@@ -91,6 +91,7 @@ function transportFixture(
                 assert.ok(localDraft);
                 return localDraft.binding;
             }
+            if (command.kind === "side-chat-links") return { kind: "available", links: [] };
             assert.equal(command.kind, "context");
             return { accountId: "account", userId: "user", sections: [] };
         },
@@ -121,6 +122,8 @@ function transportFixture(
         switch (method) {
             case "thread/list":
                 return page(host === threadHost && !archived ? [structuredClone(thread)] : []);
+            case "thread/loaded/list":
+                return page([]);
             case "project/list":
                 return page([
                     host === remote

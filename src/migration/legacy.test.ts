@@ -564,6 +564,7 @@ function boardForMigration(runtime: ReturnType<typeof runtimeFixture>) {
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: hosts }),
         sidebar: async (command) => {
+            if (command.kind === "side-chat-links") return { kind: "available", links: [] };
             assert.equal(command.kind, "context");
             return { ...context };
         },
@@ -576,7 +577,9 @@ function boardForMigration(runtime: ReturnType<typeof runtimeFixture>) {
             if (!available.has(hostId)) throw new Error("fixture offline");
             const active = request.method === "thread/list" && !request.params.archived;
             assert.ok(
-                ["thread/list", "thread/turns/list", "project/list"].includes(request.method),
+                ["thread/list", "thread/loaded/list", "thread/turns/list", "project/list"].includes(
+                    request.method,
+                ),
             );
             desktop.receive({
                 type: "mcp-response",

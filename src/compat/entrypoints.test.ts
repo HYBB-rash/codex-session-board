@@ -144,11 +144,21 @@ test("HTTP and PWA use loopback, active origin and validated shared operations",
 test("offline account-specific snapshots never reissue writes or previews", async (test) => {
     let online = true;
     let updates = 0;
+    const liveSideChat = {
+        coverage: "confirmed",
+        items: [{ threadId: "side", title: "侧边会话", state: "running" }],
+    };
     const previous = {
         ...example,
         states: { ...example.states, to_archive: "待归档" },
-        sessions: example.sessions.map((card) => ({ ...card, state: "to_archive" })),
-        archivedSessions: [{ id: "archived", canOpen: true, canRestore: true }],
+        sessions: example.sessions.map((card) => ({
+            ...card,
+            state: "to_archive",
+            sideChatActivity: liveSideChat,
+        })),
+        archivedSessions: [
+            { id: "archived", canOpen: true, canRestore: true, sideChatActivity: liveSideChat },
+        ],
     };
     const { url, switchAccount } = await fixture(test, async (path) => {
         if (!online) throw new HostUnavailableError();
@@ -160,15 +170,25 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     const stale = (await (await fetch(new URL("/api/sessions", url))).json()) as {
         offline: boolean;
         states: object;
-        sessions: { state: string; readOnly: boolean; canOpen: boolean }[];
-        archivedSessions: { canRestore: boolean }[];
+        sessions: {
+            state: string;
+            readOnly: boolean;
+            canOpen: boolean;
+            sideChatActivity: object;
+        }[];
+        archivedSessions: { canRestore: boolean; sideChatActivity: object }[];
     };
     assert.equal(stale.offline, true);
     assert.equal(stale.sessions[0]?.readOnly, true);
     assert.equal(stale.sessions[0]?.canOpen, false);
     assert.equal(stale.sessions[0]?.state, "review");
+    assert.deepEqual(stale.sessions[0]?.sideChatActivity, { coverage: "pending", items: [] });
     assert.ok(!Object.hasOwn(stale.states, "to_archive"));
     assert.equal(stale.archivedSessions[0]?.canRestore, false);
+    assert.deepEqual(stale.archivedSessions[0]?.sideChatActivity, {
+        coverage: "pending",
+        items: [],
+    });
     const info = (await (await fetch(new URL("/api/info", url))).json()) as {
         requestToken: string;
     };

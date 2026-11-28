@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { migratedState } from "../extensions/placement.js";
+import { pendingSideChatActivity } from "../extensions/side-chat.js";
 import { object } from "./operations.js";
 
 export function snapshot(value: unknown) {
@@ -45,6 +46,7 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
     const offlineCard = (session: object) => ({
         ...session,
         state: migratedState(object<"state">(session)?.state),
+        sideChatActivity: pendingSideChatActivity,
         readOnly: true,
         canOpen: false,
         canArchive: false,
@@ -59,6 +61,7 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
         states,
         health: {
             ...object(current.health),
+            ...offlineSideChatHealth(current.health),
             error: "Codex 窗口离线，显示此前读取的只读快照",
             lastSuccessAt: capturedAt / 1000,
             scanComplete: false,
@@ -77,6 +80,21 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
             }),
         }),
         offline: true,
+    };
+}
+
+function offlineSideChatHealth(health: unknown) {
+    const { remoteConnections } = object<"remoteConnections">(health) ?? {};
+    return {
+        sideChatCoverage: "pending",
+        sideChatError: undefined,
+        ...(Array.isArray(remoteConnections) && {
+            remoteConnections: remoteConnections.map((connection: unknown) => ({
+                ...object(connection),
+                sideChatCoverage: "pending",
+                sideChatError: undefined,
+            })),
+        }),
     };
 }
 

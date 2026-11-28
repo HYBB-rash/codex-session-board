@@ -6,7 +6,7 @@ import {
     createDesktopConnection,
     type DesktopConnection,
     hostId,
-    type ThreadId,
+    isThreadId,
 } from "../extensions/desktop/connection.js";
 import type { LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
@@ -28,6 +28,9 @@ export type MountBoard = (
 
 export type MountTasks = (container: HTMLElement, board: BoardService) => () => void;
 
+const sideChatNotification = /^(turn\/(started|completed)|thread\/status\/changed)$/;
+const boardNotification = /^(thread\/(archived|unarchived)|item\/completed)$/;
+
 function observeDesktop(desktop: DesktopConnection, board: BoardService): void {
     const receive = (data: unknown) => {
         const packet = desktop.receive(data);
@@ -35,12 +38,8 @@ function observeDesktop(desktop: DesktopConnection, board: BoardService): void {
         const thread = packet?.params?.threadId;
         const watch = packet?.params?.watchId;
         const paths = packet?.params?.changedPaths;
-        if (
-            host &&
-            packet?.type === "codex-app-server-connection-changed" &&
-            packet.state === "connected"
-        )
-            board.archiveHostReconnected(host);
+        if (host && packet?.type === "codex-app-server-connection-changed")
+            board.sideChatConnectionChanged(host, packet.state === "connected");
         if (
             host &&
             packet?.type === "mcp-notification" &&
@@ -58,13 +57,12 @@ function observeDesktop(desktop: DesktopConnection, board: BoardService): void {
         if (
             packet?.type === "mcp-notification" &&
             host &&
-            typeof thread === "string" &&
-            typeof packet.method === "string" &&
-            /^(turn\/(started|completed)|thread\/(status\/changed|archived|unarchived)|item\/completed)$/.test(
-                packet.method,
-            )
+            isThreadId(thread) &&
+            typeof packet.method === "string"
         ) {
-            board.notice(host, thread as ThreadId);
+            const sideChat = sideChatNotification.test(packet.method);
+            if (sideChat || boardNotification.test(packet.method))
+                board.notice(host, thread, sideChat);
         }
     };
     window.addEventListener("message", ({ data, origin, source }) => {

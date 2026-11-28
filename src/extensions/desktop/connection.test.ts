@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createDesktopConnection, hostId, localHostId, type ThreadId } from "./connection.js";
+import {
+    createDesktopConnection,
+    hostId,
+    localHostId,
+    type SidebarContext,
+    type ThreadId,
+} from "./connection.js";
 
 const remoteName = "remote-ssh-discovered:fixture";
 const thread = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" as ThreadId;
@@ -130,4 +136,126 @@ test("native discovery and title calls use the existing connection with specific
     await desktop.read(connection, thread, false);
     await desktop.rename(connection, thread, "name");
     assert.deepEqual(methods, ["thread/read", "thread/name/set"]);
+});
+
+test("loaded pagination sends its opaque cursor and requires UUID rows with an explicit next cursor", async (context) => {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    const requests: object[] = [];
+    let result: unknown;
+    const desktop = createDesktopConnection({
+        bootstrap: () => ({ catalogHostIds: [remoteName] }),
+        async send(packet) {
+            const { request, hostId: sentHost } = packet as {
+                hostId: string;
+                request: { id: string; method: string; params: object };
+            };
+            assert.equal(sentHost, remoteName);
+            assert.equal(request.method, "thread/loaded/list");
+            requests.push(request.params);
+            desktop.receive({
+                type: "mcp-response",
+                hostId: sentHost,
+                message: { id: request.id, result },
+            });
+        },
+        async sidebar() {},
+    });
+    desktop.knownHosts();
+    const remote = hostId(remoteName);
+    assert.ok(remote);
+    const connection = desktop.capture(remote);
+    result = { data: [thread], nextCursor: "opaque" };
+    assert.deepEqual(await desktop.loaded(connection, null, 100), result);
+    result = { data: [], nextCursor: null };
+    assert.deepEqual(await desktop.loaded(connection, "opaque", 100), result);
+    assert.deepEqual(requests, [
+        { cursor: null, limit: 100 },
+        { cursor: "opaque", limit: 100 },
+    ]);
+    for (const invalid of [
+        { data: [{ id: thread }], nextCursor: null },
+        { data: ["not-a-uuid"], nextCursor: null },
+        { data: [] },
+        { data: [], nextCursor: "" },
+    ]) {
+        result = invalid;
+        await assert.rejects(desktop.loaded(connection, null, 100), /分页回执无效/);
+    }
+});
+
+const sidebarContext: SidebarContext = {
+    accountId: "account",
+    userId: "user",
+    sections: [],
+};
+
+function sideChatConnection(sidebar: Parameters<typeof createDesktopConnection>[0]["sidebar"]) {
+    const desktop = createDesktopConnection({
+        bootstrap: () => ({ catalogHostIds: [localHostId] }),
+        async send() {},
+        sidebar,
+    });
+    desktop.knownHosts();
+    return { desktop, connection: desktop.capture(localHostId) };
+}
+
+function delayedSidebarReply() {
+    let resolve = (_value: unknown) => {};
+    const promise = new Promise<unknown>((finish) => {
+        resolve = finish;
+    });
+    return { promise, resolve };
+}
+
+test("native side chat links send the scoped identity and validate the response", async (context) => {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    let result: unknown = { kind: "available", links: [] };
+    const { desktop, connection } = sideChatConnection(async (command) => {
+        assert.deepEqual(command, {
+            kind: "side-chat-links",
+            hostId: localHostId,
+            accountId: sidebarContext.accountId,
+            userId: sidebarContext.userId,
+        });
+        return result;
+    });
+    assert.deepEqual(await desktop.sideChatLinks(connection, sidebarContext), result);
+    result = { kind: "unavailable", reason: "missing capability" };
+    assert.deepEqual(await desktop.sideChatLinks(connection, sidebarContext), result);
+    result = { kind: "available", links: [{ parentThreadId: thread, childThreadId: false }] };
+    assert.deepEqual(await desktop.sideChatLinks(connection, sidebarContext), {
+        kind: "unavailable",
+        reason: "Codex 侧边会话关系回执无效",
+    });
+});
+
+test("a native side chat link reply fails after connection replacement or its deadline", async (context) => {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    const pending = delayedSidebarReply();
+    const { desktop, connection } = sideChatConnection(() => pending.promise);
+    const old = desktop.sideChatLinks(connection, sidebarContext);
+    for (const state of ["error", "connected"]) {
+        desktop.receive({
+            type: "codex-app-server-connection-changed",
+            hostId: localHostId,
+            state,
+        });
+    }
+    pending.resolve({ kind: "available", links: [] });
+    await assert.rejects(old, /连接已变更/);
+
+    const late = delayedSidebarReply();
+    const next = sideChatConnection(() => late.promise);
+    await assert.rejects(
+        next.desktop.sideChatLinks(next.connection, sidebarContext, 10),
+        /读取超时/,
+    );
+    late.resolve({ kind: "available", links: [] });
+    next.desktop.assertCurrent(next.connection);
 });

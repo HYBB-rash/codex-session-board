@@ -69,7 +69,8 @@ function desktopFixture(
     async function handle({ method, params }: Packet["request"]): Promise<unknown> {
         if (method === "thread/list")
             return { data: params.archived ? [] : [...threads.values()], nextCursor: null };
-        if (method === "project/list") return { data: [], nextCursor: null };
+        if (method === "project/list" || method === "thread/loaded/list")
+            return { data: [], nextCursor: null };
         const row = params.threadId && threads.get(params.threadId);
         assert.ok(row);
         if (method === "thread/turns/list") return { data: row.turns, nextCursor: null };
@@ -84,6 +85,7 @@ function desktopFixture(
         bootstrap: () => ({ catalogHostIds: [localHostId] }),
         async sidebar(command) {
             if (command.kind === "context") return readContext();
+            if (command.kind === "side-chat-links") return { kind: "available", links: [] };
             assert.equal(command.kind, "move");
             const row = threads.get(command.threadId as ThreadId);
             const section = sections.find(({ id }) => id === command.to);

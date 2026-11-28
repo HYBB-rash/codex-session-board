@@ -105,6 +105,7 @@ export function createBoardFixture(directory, states, hooks = {}) {
                 result = page(request.params.archived ? [] : [thread]);
                 break;
             case "project/list":
+            case "thread/loaded/list":
                 result = page([]);
                 break;
             case "thread/turns/list":
@@ -123,6 +124,7 @@ export function createBoardFixture(directory, states, hooks = {}) {
 
     function sidebar(command) {
         if (command.kind === "context") return { ...identity, sections: sections };
+        if (command.kind === "side-chat-links") return { kind: "available", links: [] };
         assert.equal(command.kind, "move");
         assert.equal(command.accountId, identity.accountId);
         assert.equal(command.userId, identity.userId);
