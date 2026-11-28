@@ -72,6 +72,9 @@ import {
     sideChatArchiveReason,
 } from "./side-chat.js";
 import { type ArchiveClaim, createTaskStore, isTaskConflict } from "./task-store.js";
+import { type CachedTodo, createTodoService } from "./todo/service.js";
+import type { TodoStoreTarget } from "./todo/store.js";
+import type { TodoOpenRequest, TodoRecord, TodoTarget } from "./todo/types.js";
 
 interface BoardPorts {
     load(account: string): Promise<LoadedBoardRecords>;
@@ -87,6 +90,8 @@ interface BoardPorts {
     updateStatus(start: boolean): Promise<unknown>;
     loadTaskCache?(account: string): Promise<Card[]>;
     saveTaskCache?(account: string, cards: Card[]): Promise<void>;
+    loadTodoCache?(account: string): Promise<CachedTodo[]>;
+    saveTodoCache?(account: string, cards: CachedTodo[]): Promise<void>;
     proof(stage: string, detail: Record<string, unknown>): void;
 }
 
@@ -550,6 +555,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         restoring: new Set<string>(),
     };
     const taskStore = createTaskStore(desktop);
+    const todos = createTodoService(desktop, {
+        scope: requiredScope,
+        fresh: freshContext,
+        target: todoTarget,
+        verify: verifyTodoTarget,
+        place: placeTodoThread,
+        published: publishRestoredThread,
+        changed() {
+            publishSnapshot();
+            void rememberTodos();
+        },
+        proof: ports.proof,
+    });
     const sideChats = createSideChatObserver(
         desktop,
         (host) =>
@@ -669,14 +687,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.titleStartedAt = titleStartedAt;
         runtime.context = context;
         ports.authority(account);
-        await Promise.all(desktop.knownHosts().map((host) => refreshHost(host, context)));
+        const hosts = desktop.knownHosts();
+        await Promise.all(hosts.map((host) => refreshHost(host, context)));
+        await todos.refresh(context, hosts);
         requireAccount(account);
         await rememberTasks(context);
+        await rememberTodos();
     }
 
     async function loadAccount(account: string, shared: boolean): Promise<void> {
-        const [{ records, legacyCachedCards }, ledger, accountScope, taskCache] = await Promise.all(
-            [
+        const [{ records, legacyCachedCards }, ledger, accountScope, taskCache, todoCache] =
+            await Promise.all([
                 ports.load(account),
                 ports.loadLedger(account),
                 scopeDigest(account),
@@ -684,8 +705,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     ports.proof("board-task-cache-failed", { error: errorText(error) });
                     return [];
                 }),
-            ],
-        );
+                ports.loadTodoCache?.(account).catch((error: unknown) => {
+                    ports.proof("todo-cache-failed", { error: errorText(error) });
+                    return [];
+                }),
+            ]);
         if (account !== accountKey(await desktop.context())) throw new Error("Codex 账号已变更");
         runtime.hosts.clear();
         sideChats.clear();
@@ -703,6 +727,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.legacyCachedCards = legacyCachedCards;
         runtime.ledger = ledger;
         runtime.accountScope = accountScope;
+        todos.activate(accountScope, todoCache ?? []);
+    }
+
+    async function rememberTodos() {
+        if (!runtime.context) return;
+        try {
+            await ports.saveTodoCache?.(accountKey(runtime.context), todos.cache());
+        } catch (error) {
+            ports.proof("todo-cache-failed", { error: errorText(error) });
+        }
     }
 
     function rememberHostTasks(hostId: HostId, host: HostSnapshot, context: SidebarContext) {
@@ -890,21 +924,25 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
+    async function readHostProjects(connection: HostConnection) {
+        const projects = new Map<string, HostProject>();
+        const cursors = new Set<string>();
+        let cursor: string | null = null;
+        do {
+            const page = await desktop.projects(connection, cursor);
+            for (const project of page.data) projects.set(project.id, project);
+            cursor = page.nextCursor;
+            if (cursor && cursors.has(cursor)) throw new Error("项目分页游标重复");
+            if (cursor) cursors.add(cursor);
+        } while (cursor);
+        await freshContext();
+        desktop.assertCurrent(connection);
+        return projects;
+    }
+
     async function refreshProjects(connection: HostConnection, host: HostSnapshot): Promise<void> {
         try {
-            const projects = new Map<string, HostProject>();
-            const cursors = new Set<string>();
-            let cursor: string | null = null;
-            do {
-                const page = await desktop.projects(connection, cursor);
-                for (const project of page.data) projects.set(project.id, project);
-                cursor = page.nextCursor;
-                if (cursor && cursors.has(cursor)) throw new Error("项目分页游标重复");
-                if (cursor) cursors.add(cursor);
-            } while (cursor);
-            await freshContext();
-            desktop.assertCurrent(connection);
-            host.projects = projects;
+            host.projects = await readHostProjects(connection);
             host.projectRead = true;
         } catch (error) {
             host.projectError = errorText(error);
@@ -1427,7 +1465,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const context = requiredContext();
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
-        const boardSessions = sessions(context, states);
+        const boardSessions = sessions(context, states).filter(({ id }) => !todos.hidesThread(id));
         const history = archiveHistory(runtime.ledger.batches);
         const remoteIds = new Set([
             ...runtime.hosts.keys(),
@@ -1442,6 +1480,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             hostTaskState: hostTasks(),
             states,
             sessions: boardSessions,
+            todoSupported: todos.available(),
+            todos: todos.cards(),
+            todoHandoffs: todos.handoffs(),
             archivedSessions: boardSessions.flatMap((card) => {
                 if (!card.archived) return [];
                 const receipt = history.get(card.id);
@@ -2024,6 +2065,66 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return { hostId, project };
         }
         throw new Error("项目已变更，请刷新后选择");
+    }
+
+    function todoTarget(request: TodoOpenRequest) {
+        const selected = request.projectId ? findProject(request.projectId) : null;
+        const hostId = draftHost(desktop, request.hostId, selected?.hostId);
+        return {
+            hostId,
+            projectId: selected?.project.id ?? null,
+            roots: selected?.project.roots.map(({ path }) => path) ?? [],
+        };
+    }
+
+    async function verifyTodoTarget(
+        target: Pick<TodoTarget, "hostId" | "projectId">,
+        connection: HostConnection,
+    ) {
+        if (target.hostId !== connection.hostId) throw new Error("TODO 的执行主机已变更");
+        if (!target.projectId) return { ...target, roots: [] };
+        const project = (await readHostProjects(connection)).get(target.projectId);
+        if (!project) throw new Error("项目已变更，请刷新后选择");
+        return { ...target, roots: project.roots.map(({ path }) => path) };
+    }
+
+    async function placeTodoThread(
+        owner: SidebarContext,
+        current: TodoStoreTarget,
+        record: TodoRecord,
+    ) {
+        const { connection } = current;
+        const phase = record.phase;
+        if (phase.kind !== "placing") throw new Error("TODO 尚未确认启动");
+        const context = await freshContext(owner);
+        const to = sectionFor(context, "in_progress", connection.hostId);
+        if (!to) throw new Error("Codex 侧栏缺少唯一的「进行中」分区");
+        const before = await desktop.read(connection, phase.threadId, false);
+        if (before.cwd !== phase.cwd || before.projectId !== record.target.projectId)
+            throw new Error("TODO 会话的项目或工作目录不一致");
+        const previous = placement(context, connection.hostId, before);
+        if (previous.sectionId !== to) {
+            if (before.section && !previous.sectionId) throw new Error("TODO 会话已有其他归列");
+            await desktop.move(connection, context, before.id, previous.sectionId, to);
+        }
+        const verified = await freshContext(owner);
+        const after = await desktop.read(connection, phase.threadId, false);
+        if (placement(verified, connection.hostId, after).sectionId !== to)
+            throw new Error("Codex 尚未确认 TODO 会话归列");
+        await placeTodoTask(verified, connection, after.id);
+        return after;
+    }
+
+    async function placeTodoTask(
+        owner: SidebarContext,
+        connection: HostConnection,
+        threadId: ThreadId,
+    ) {
+        if (!hostTasks()) return;
+        const id = cardId({ hostId: connection.hostId, threadId });
+        const target = currentTaskTarget(connection);
+        if (!(await taskStore.heads(target)).versions.has(threadId))
+            await commitRecord(owner, id, 0, { ...emptyRecord, version: 1, state: "in_progress" });
     }
 
     function persistDraft(record: DraftRecord): Promise<DraftRecord> {
@@ -3108,6 +3209,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function request(path: string, body?: object, account?: string): Promise<unknown> {
         if (account !== undefined) requireAccount(account);
+        if (path.startsWith("/api/todo/")) return requestTodo(path, body);
         if (
             [
                 "/api/archive-migration/preview",
@@ -3149,6 +3251,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             case "/api/plugin-update":
                 return ports.updateStatus(body !== undefined);
         }
+        throw new Error(unsupportedOperation);
+    }
+
+    function requestTodo(path: string, body?: object) {
+        if (!body) throw new Error("缺少 TODO 启动参数");
+        const input = body as TodoOpenRequest;
+        if (path === "/api/todo/run") return todos.run(input);
+        if (path === "/api/todo/reconcile") return todos.check(input);
         throw new Error(unsupportedOperation);
     }
 
@@ -3199,6 +3309,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return () => runtime.listeners.delete(update);
         },
         snapshot,
+        openTodo: async (body: object | undefined) => {
+            if (!body) throw new Error("缺少 TODO 编辑参数");
+            return todos.open(body as TodoOpenRequest);
+        },
         update: updateSession,
         request,
         openBesideBoard: (id: string) => open(id, true),

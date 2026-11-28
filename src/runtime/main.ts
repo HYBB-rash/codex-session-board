@@ -319,6 +319,11 @@ function registerBoardStorage(ipcMain: IpcMain): void {
             throw new Error("enhancer IPC rejected");
         return storage.taskCache(account, cards);
     });
+    ipcMain.handle("codex-enhancer:todo-cache", (event, account: unknown, cards?: unknown) => {
+        if (!boardFrame(event) || typeof account !== "string")
+            throw new Error("enhancer IPC rejected");
+        return storage.todoCache(account, cards);
+    });
     ipcMain.handle("codex-enhancer:board-ledger", (event, account, value) => {
         if (!boardFrame(event) || typeof account !== "string")
             throw new Error("enhancer IPC rejected");

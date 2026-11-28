@@ -15,9 +15,9 @@ import { pendingSideChatActivity } from "../extensions/side-chat.js";
 import { object } from "./operations.js";
 
 export function snapshot(value: unknown) {
-    const input = object(value);
+    const input = object<"todoSupported">(value);
     if (!input) return null;
-    const { states, sessions, health, projectCatalog, archivedSessions } = input;
+    const { states, sessions, health, projectCatalog, archivedSessions, todoSupported } = input;
     if (
         !object(states) ||
         !Array.isArray(sessions) ||
@@ -36,6 +36,7 @@ export function snapshot(value: unknown) {
         health,
         projectCatalog,
         archivedSessions,
+        ...(typeof todoSupported === "boolean" && { todoSupported }),
     };
 }
 
@@ -73,6 +74,7 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
         },
         projectCatalog: { ...object(current.projectCatalog), cached: true, pending: false },
         sessions: current.sessions.map(offlineCard),
+        ...(typeof current.todoSupported === "boolean" && { todoSupported: false }),
         ...(Array.isArray(current.archivedSessions) && {
             archivedSessions: current.archivedSessions.flatMap((row: unknown) => {
                 const session = object(row);

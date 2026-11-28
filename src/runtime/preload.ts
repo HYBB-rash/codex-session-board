@@ -11,8 +11,10 @@ import {
 import type { LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
-import type { BoardConversation } from "../ui/controller";
+import type { CachedTodo } from "../extensions/todo/service.js";
+import type { BoardConversation, BoardRequest } from "../ui/controller";
 import type { BoardRelayRequest } from "./board/broker.js";
+import { bindTodoDrawer } from "./board/todo-drawer.js";
 import { startUiHost } from "./host.js";
 
 function proof(stage: string, extra: Record<string, unknown> = {}): void {
@@ -21,7 +23,7 @@ function proof(stage: string, extra: Record<string, unknown> = {}): void {
 
 export type MountBoard = (
     panel: HTMLElement,
-    request: (path: string, body?: object) => Promise<unknown>,
+    request: BoardRequest,
     close: () => void,
     conversation: BoardConversation,
 ) => () => void;
@@ -104,6 +106,12 @@ function connectBoard(desktop: DesktopConnection, closePage: () => void): BoardS
         async saveTaskCache(account, cards) {
             await ipcRenderer.invoke("codex-enhancer:task-cache", account, cards);
         },
+        async loadTodoCache(account) {
+            return (await ipcRenderer.invoke("codex-enhancer:todo-cache", account)) as CachedTodo[];
+        },
+        async saveTodoCache(account, cards) {
+            await ipcRenderer.invoke("codex-enhancer:todo-cache", account, cards);
+        },
         async save(update) {
             await ipcRenderer.invoke("codex-enhancer:board-records", update);
         },
@@ -180,12 +188,21 @@ function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
         mountPage(id, panel, close, showConversation, openConversation) {
             if (id !== "session-board") return;
             closePage = close;
+            const todo = bindTodoDrawer(
+                desktop,
+                board,
+                () => showConversation(false),
+                openConversation,
+                proof,
+            );
             const unmount = mountBoard(
                 panel,
-                (path, body) =>
-                    path === "/api/new"
-                        ? board.createBesideBoard(body, () => showConversation(true, "draft"))
-                        : board.request(path, body),
+                (path, body, origin) => {
+                    if (path === "/api/new")
+                        return board.createBesideBoard(body, () => showConversation(true, "draft"));
+                    if (path === "/api/todo/open") return todo.open(body, origin);
+                    return board.request(path, body);
+                },
                 close,
                 {
                     open: (id, origin) => openConversation(() => board.openBesideBoard(id), origin),
@@ -194,6 +211,7 @@ function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
             );
             return () => {
                 closePage = undefined;
+                todo.stop();
                 unmount();
             };
         },

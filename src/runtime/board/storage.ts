@@ -4,13 +4,14 @@ import type { BoardLedger } from "../../extensions/archive.js";
 import {
     createBoardLedgers,
     createBoardRecords,
-    createTaskCardCache,
+    createCardCache,
     type PhaseIntent,
     type RecordWrite,
     startTitleEpoch,
     type TitleResolution,
 } from "../../extensions/records.js";
 import type { Card } from "../../extensions/service.js";
+import type { CachedTodo } from "../../extensions/todo/service.js";
 import { createLegacyBoardRuntime } from "../../migration/runtime.js";
 
 function isFields<T extends object>(value: unknown): value is T {
@@ -28,7 +29,8 @@ function readJson(filePath: string): unknown {
 export function createBoardStorage(directory: string) {
     const records = createBoardRecords(path.join(directory, "records.json"));
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
-    const tasks = createTaskCardCache(path.join(directory, "task-cache.json"));
+    const tasks = createCardCache<Card>(path.join(directory, "task-cache.json"));
+    const todos = createCardCache<CachedTodo>(path.join(directory, "todo-cache.json"));
     const titleEpochFile = path.join(directory, "title-activation.json");
     const legacy = createLegacyBoardRuntime(directory);
 
@@ -36,6 +38,13 @@ export function createBoardStorage(directory: string) {
         if (cards === undefined) return tasks.read(account);
         if (!Array.isArray(cards)) throw new Error("Invalid task cache");
         tasks.save(account, cards as Card[]);
+        return undefined;
+    }
+
+    function todoCache(account: string, cards?: unknown): unknown {
+        if (cards === undefined) return todos.read(account);
+        if (!Array.isArray(cards)) throw new Error("Invalid TODO cache");
+        todos.save(account, cards as CachedTodo[]);
         return undefined;
     }
 
@@ -100,7 +109,7 @@ export function createBoardStorage(directory: string) {
         return records.settleTitle(value, legacy.forAccount(value.account)?.board.cards);
     }
 
-    return { taskCache, ledger, config, titleEpoch, phaseIntent, record, titleResult };
+    return { taskCache, todoCache, ledger, config, titleEpoch, phaseIntent, record, titleResult };
 }
 
 export type BoardStorage = ReturnType<typeof createBoardStorage>;

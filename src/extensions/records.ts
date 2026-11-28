@@ -6,7 +6,6 @@ import { type BoardLedger, emptyLedger } from "./archive.js";
 import type { ThreadRef } from "./desktop/connection.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
-import type { Card } from "./service.js";
 
 export interface CardRecord {
     state?: BoardState | null;
@@ -83,13 +82,13 @@ function readRecord<T>(file: string): Record<string, T> {
     }
 }
 
-export function createTaskCardCache(file: string) {
+export function createCardCache<Entry>(file: string) {
     return {
         read(account: string) {
-            return readRecord<Card[]>(file)[account] ?? [];
+            return readRecord<Entry[]>(file)[account] ?? [];
         },
-        save(account: string, cards: Card[]) {
-            const previous = readRecord<Card[]>(file);
+        save(account: string, cards: Entry[]) {
+            const previous = readRecord<Entry[]>(file);
             if (isDeepStrictEqual(previous[account], cards)) return;
             atomicWrite(file, { ...previous, [account]: cards });
         },

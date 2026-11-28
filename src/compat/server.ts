@@ -164,7 +164,12 @@ async function dispatch(
     }
     if (account !== runtime.options.cacheAccount?.())
         throw new RequestError(409, "Codex 账号已变更，请重新读取看板");
-    if (operation.action === "Snapshot") persist(runtime, account, result);
+    if (operation.action === "Snapshot") {
+        persist(runtime, account, result);
+        const view = result as { todoSupported?: boolean } | null;
+        if (view && typeof view.todoSupported === "boolean")
+            return { ...view, todoSupported: false };
+    }
     return result;
 }
 

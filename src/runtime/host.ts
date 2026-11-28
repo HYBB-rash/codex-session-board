@@ -19,6 +19,7 @@ export interface UiHostOptions {
         openConversation: (
             navigate: () => Promise<unknown>,
             origin?: HTMLElement,
+            options?: { draft?: boolean; closed?(): void },
         ) => Promise<boolean>,
     ): (() => void) | undefined;
 }
@@ -68,6 +69,7 @@ interface ConversationOverlay {
     previousFocus: HTMLElement | null;
     centered: boolean;
     loading: HTMLElement | null;
+    closed?: () => void;
 }
 
 interface HostState {
@@ -495,7 +497,13 @@ function closeConversation(host: HostState, restoreFocus = false): void {
     drawer.scrim.remove();
     if (drawer.background) drawer.background.inert = false;
     place(host);
+    drawer.closed?.();
     if (restoreFocus) drawer.previousFocus?.focus({ preventScroll: true });
+}
+
+function dismissConversation(host: HostState) {
+    const savingTodo = `${ACTIVE_MAIN} [data-codex-enhancer-todo-submit][aria-busy="true"]`;
+    if (!document.querySelector(savingTodo)) closeConversation(host, true);
 }
 
 function mountConversation(
@@ -503,6 +511,7 @@ function mountConversation(
     panel: HTMLElement,
     loading: HTMLElement | null,
     returnFocus: Element | null,
+    closed?: () => void,
 ) {
     if (host.drawer) return null;
     const content = panel.firstElementChild;
@@ -517,7 +526,7 @@ function mountConversation(
     label.style.cssText =
         "position:absolute;top:6px;right:16px;padding:3px 10px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:8px;background:Canvas;";
     scrim.append(label);
-    scrim.addEventListener("click", () => closeConversation(host, true));
+    scrim.addEventListener("click", () => dismissConversation(host));
     const style = document.createElement("style");
     const drawer: ConversationOverlay = {
         style,
@@ -527,6 +536,7 @@ function mountConversation(
         previousFocus: isHtmlElement(returnFocus) ? returnFocus : null,
         centered: loading !== null,
         loading,
+        ...(closed ? { closed } : {}),
     };
     host.drawer = drawer;
     if (background) background.inert = true;
@@ -539,7 +549,7 @@ function mountConversation(
 
 function showConversation(host: HostState, visible: boolean, mode?: "draft"): void {
     if (!visible) {
-        closeConversation(host);
+        closeConversation(host, true);
         return;
     }
     const panel = host.panel;
@@ -636,14 +646,14 @@ async function animateConversation(drawer: ConversationOverlay, origin?: DOMRect
     await motion.finished;
 }
 
-async function waitForConversation(host: HostState, drawer: ConversationOverlay) {
+async function waitForConversation(host: HostState, drawer: ConversationOverlay, draft = false) {
     const deadline = performance.now() + 5000;
+    const selector = draft
+        ? '.ProseMirror[data-codex-composer][contenteditable="true"]'
+        : CONVERSATION_CONTENT;
     while (host.drawer === drawer) {
         const surface = document.querySelector(ACTIVE_MAIN);
-        if (
-            isHtmlElement(surface) &&
-            [...surface.querySelectorAll(CONVERSATION_CONTENT)].some(visible)
-        )
+        if (isHtmlElement(surface) && [...surface.querySelectorAll(selector)].some(visible))
             return surface;
         if (performance.now() >= deadline) throw new Error("等待 Codex 会话加载超时。");
         await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
@@ -651,10 +661,29 @@ async function waitForConversation(host: HostState, drawer: ConversationOverlay)
     return null;
 }
 
+function revealConversation(
+    host: HostState,
+    drawer: ConversationOverlay,
+    surface: HTMLElement,
+    draft: boolean,
+) {
+    drawer.loading?.remove();
+    drawer.loading = null;
+    if (draft) drawer.centered = false;
+    place(host);
+    const editor = draft
+        ? [...surface.querySelectorAll<HTMLElement>('.ProseMirror[contenteditable="true"]')].find(
+              visible,
+          )
+        : null;
+    (editor ?? surface).focus({ preventScroll: true });
+}
+
 async function openConversation(
     host: HostState,
     navigate: () => Promise<unknown>,
     origin?: HTMLElement,
+    options?: { draft?: boolean; closed?(): void },
 ): Promise<boolean> {
     const panel = host.panel;
     if (!panel) return false;
@@ -664,18 +693,20 @@ async function openConversation(
     const loading = loadingConversation(origin);
     const root = panel.firstElementChild?.shadowRoot;
     const focus = root?.activeElement ?? document.activeElement;
-    const trigger = origin && !origin.contains(focus) ? origin.querySelector("button") : focus;
-    const drawer = mountConversation(host, panel, loading, trigger);
+    const trigger =
+        origin && !origin.contains(focus)
+            ? origin.matches("button")
+                ? origin
+                : origin.querySelector("button")
+            : focus;
+    const drawer = mountConversation(host, panel, loading, trigger, options?.closed);
     if (!drawer) return false;
     drawer.scrim.focus({ preventScroll: true });
     try {
         await Promise.all([animateConversation(drawer, start), navigate()]);
-        const surface = await waitForConversation(host, drawer);
+        const surface = await waitForConversation(host, drawer, options?.draft);
         if (!surface || host.drawer !== drawer) return false;
-        loading.remove();
-        drawer.loading = null;
-        place(host);
-        surface.focus({ preventScroll: true });
+        revealConversation(host, drawer, surface, options?.draft === true);
         return true;
     } catch (error) {
         if (host.drawer !== drawer) return false;
@@ -689,7 +720,7 @@ function dismissOnEscape(host: HostState, event: KeyboardEvent): void {
     if (isElement(event.target) && event.target.closest("dialog, [role=dialog], [role=menu]"))
         return;
     event.preventDefault();
-    closeConversation(host, true);
+    dismissConversation(host);
 }
 
 function nativeButtonClass(): string {
@@ -749,9 +780,9 @@ function openPage(host: HostState, item: SidebarItemRegistration): void {
         (visible, mode) => {
             if (host.panel === panel) showConversation(host, visible, mode);
         },
-        (navigate, origin) =>
+        (navigate, origin, options) =>
             host.panel === panel
-                ? openConversation(host, navigate, origin)
+                ? openConversation(host, navigate, origin, options)
                 : Promise.resolve(false),
     );
     if (!host.unmount) panel.append(pageContent(host, item));
