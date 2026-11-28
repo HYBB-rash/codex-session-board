@@ -19,11 +19,14 @@ import { createTodoStore, type TodoStoreTarget } from "./store.js";
 import {
     type TodoCard,
     type TodoComposerBinding,
+    type TodoDeleteRequest,
+    type TodoDeleteResult,
     type TodoInput,
     type TodoOpenRequest,
     type TodoPhase,
     type TodoRecord,
     type TodoTarget,
+    todoEditable,
     todoIdPattern,
 } from "./types.js";
 
@@ -49,7 +52,7 @@ interface TodoPorts {
 const changed = "TODO 已在另一端更新，请重新打开";
 const unavailable = "此 Codex 版本暂不支持 TODO";
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const editable = (record: TodoRecord) => ["draft", "retry"].includes(record.phase.kind);
+const editable = (record: TodoRecord) => todoEditable(record.phase.kind);
 const hostKey = (host: string, id: string) => JSON.stringify([host, id]);
 const claimLifetimeMs = 5 * 60 * 1000;
 
@@ -69,6 +72,7 @@ function toCache(record: TodoRecord, running: boolean): CachedTodo | null {
             projectId: target.projectId,
             cwd: target.cwd,
             revision: record.revision,
+            sequence: record.sequence,
             preview: input.text,
             attachmentCount: input.attachments.length,
             updatedAt: record.updatedAt,
@@ -220,6 +224,69 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         if (!record || record.revision !== revision) throw new Error(changed);
         if (!editable(record)) throw new Error("这条 TODO 已开始启动，请刷新后查看");
         return record;
+    }
+
+    async function deletionTarget(request: TodoDeleteRequest) {
+        if (!supported) throw new Error(unavailable);
+        if (
+            typeof request.id !== "string" ||
+            !todoIdPattern.test(request.id) ||
+            typeof request.operation !== "string" ||
+            !todoIdPattern.test(request.operation) ||
+            !Number.isSafeInteger(request.revision) ||
+            !Number.isSafeInteger(request.sequence)
+        )
+            throw new Error("TODO 删除请求无效");
+        const owner = await ports.fresh();
+        const { current } = await checkedTarget(request, owner);
+        const record = await store.latest(current, request.id);
+        await ports.fresh(owner);
+        desktop.assertCurrent(current.connection);
+        return { current, record };
+    }
+
+    async function remove(request: TodoDeleteRequest): Promise<TodoDeleteResult> {
+        const target = await deletionTarget(request).catch((error: unknown) => errorText(error));
+        if (typeof target === "string") return { status: "rejected", message: target };
+        const { current, record } = target;
+        if (record?.sequence !== request.sequence) return observeDeletion(current, record, request);
+        if (record.revision !== request.revision) return { status: "rejected", message: changed };
+        if (!editable(record))
+            return { status: "rejected", message: "只有草稿或可重试运行的 TODO 可以删除" };
+        const actual = await store.commit(current, {
+            ...record,
+            operation: request.operation,
+            sequence: record.sequence + 1,
+            revision: record.revision + 1,
+            updatedAt: Date.now() / 1000,
+            phase: { kind: "complete", deleted: true, threadId: "" },
+        });
+        return observeDeletion(current, actual, request);
+    }
+
+    function observeDeletion(
+        current: TodoStoreTarget,
+        record: TodoRecord | undefined,
+        request: TodoDeleteRequest,
+    ): TodoDeleteResult {
+        if (!record) return { status: "rejected", message: changed };
+        if (record.sequence === request.sequence) return { status: "unchanged" };
+        track(current.scope, record);
+        ports.changed();
+        if (
+            record.sequence === request.sequence + 1 &&
+            record.revision === request.revision + 1 &&
+            record.phase.kind === "complete" &&
+            record.phase.deleted &&
+            record.operation === request.operation
+        )
+            return { status: "deleted" };
+        return { status: "rejected", message: changed };
+    }
+
+    async function deletionStatus(request: TodoDeleteRequest) {
+        const { current, record } = await deletionTarget(request);
+        return observeDeletion(current, record, request);
     }
 
     async function restore(current: TodoStoreTarget, record: TodoRecord): Promise<TodoInput> {
@@ -475,7 +542,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         owner: SidebarContext,
         current: TodoStoreTarget,
         sending: TodoRecord,
-        phase: Extract<TodoPhase, { threadId: string }>,
+        phase: Extract<TodoPhase, { kind: "sending" | "checking" }>,
         params: object,
     ) {
         let sent = false;
@@ -548,7 +615,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
 
     async function findFirstMessage(
         current: TodoStoreTarget,
-        phase: Extract<TodoPhase, { threadId: string }>,
+        phase: Extract<TodoPhase, { kind: "sending" | "checking" }>,
     ) {
         let cursor: string | null = null;
         do {
@@ -603,6 +670,8 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         refresh,
         open,
         run,
+        remove,
+        deletionStatus,
         check,
         available: () => supported,
         cache: () => [...cached.values()],
@@ -616,7 +685,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         handoffs: () =>
             Object.fromEntries(
                 [...records].flatMap(([key, { phase, target }]) =>
-                    phase.kind === "complete"
+                    phase.kind === "complete" && !phase.deleted
                         ? [[key, cardId({ hostId: target.hostId, threadId: phase.threadId })]]
                         : [],
                 ),

@@ -15,6 +15,7 @@ export interface TodoCard {
     projectId: string | null;
     cwd: string;
     revision: number;
+    sequence: number;
     preview: string;
     attachmentCount: number;
     updatedAt: number;
@@ -108,7 +109,11 @@ export type TodoPhase =
     | ({ kind: "retry"; message: string } & Pick<Attempt, "worktreeRoot" | "worktreeCheckout">)
     | (Attempt & { kind: "preparing"; expiresAt: number })
     | (Dispatch & { kind: "sending" | "checking" })
-    | (Dispatch & { kind: "placing" | "complete"; turnId: string });
+    | (Dispatch & { kind: "placing" | "complete"; turnId: string; deleted?: never })
+    | { kind: "complete"; deleted: true; threadId: "" };
+
+export const todoEditable = (status: TodoCard["status"] | TodoPhase["kind"]) =>
+    status === "draft" || status === "retry";
 
 export interface TodoRecord {
     id: string;
@@ -127,6 +132,15 @@ export interface TodoOpenRequest {
     projectId?: string | null;
     revision?: number;
 }
+
+export type TodoDeleteRequest = Pick<TodoCard, "id" | "hostId" | "revision" | "sequence"> & {
+    operation: string;
+};
+
+export type TodoDeleteResult =
+    | { status: "deleted" }
+    | { status: "rejected"; message: string }
+    | { status: "unchanged" };
 
 export interface TodoComposerBinding {
     id: string;

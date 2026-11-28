@@ -708,13 +708,21 @@ dialog h2 {
 .todo-status {
     color: var(--warning);
 }
-.todo-run {
+.todo-run,
+.todo-delete {
     min-height: 29px;
     padding: 3px 8px;
 }
-.todo-run:disabled {
+.todo-delete {
+    color: var(--muted);
+}
+.todo-run:disabled,
+.todo-delete:disabled {
     opacity: 1;
     color: var(--muted);
+}
+.todo-delete:hover:not(:disabled) {
+    color: var(--danger);
 }
 .todo-play {
     font-size: 10px;

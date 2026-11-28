@@ -51,7 +51,8 @@
                     :key="card.key"
                     :card="card"
                     :edit="dependencies.editTodo"
-                    :run="dependencies.runTodo"/>
+                    :run="dependencies.runTodo"
+                    :remove="dependencies.deleteTodo"/>
             </TransitionGroup>
         </div>
     </section>

@@ -374,6 +374,7 @@ export function startBoardPage(
                 createTodo: newTarget.openTodo,
                 editTodo: todos.edit,
                 runTodo: todos.run,
+                deleteTodo: todos.remove,
             },
         );
     }
@@ -532,6 +533,13 @@ export function startBoardPage(
         render,
         invalidateSnapshot,
         load,
+        deleted({ id, hostId }) {
+            if (data.todos)
+                data = {
+                    ...data,
+                    todos: data.todos.filter((card) => card.id !== id || card.hostId !== hostId),
+                };
+        },
     });
     const newTarget = mountNewTarget();
     const assignment = mountAssignment();

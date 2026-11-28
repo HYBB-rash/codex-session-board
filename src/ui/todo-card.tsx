@@ -1,6 +1,7 @@
 import { defineComponent, type PropType } from "vue";
+import { todoEditable } from "../extensions/todo/types.js";
 import { CardProject } from "./shared/card/details";
-import { type TodoPresentation, todoEditable } from "./todos";
+import type { TodoPresentation } from "./todos";
 
 const statuses = {
     draft: "运行",
@@ -24,7 +25,7 @@ function TodoRun({ card, run }: { card: TodoPresentation; run(): void }) {
             type="button"
             class="todo-run"
             data-action="todo-run"
-            disabled={starting || Boolean(card.unavailable)}
+            disabled={starting || card.deleting || Boolean(card.unavailable)}
             title={card.unavailable || status}
             aria-label={starting ? status : `${status} ${card.title}`}
             onClick={run}>
@@ -32,6 +33,23 @@ function TodoRun({ card, run }: { card: TodoPresentation; run(): void }) {
                 {starting ? "" : "▶"}
             </span>
             {status}
+        </button>
+    );
+}
+
+function TodoDelete({ card, remove }: { card: TodoPresentation; remove(): void }) {
+    if (!card.deleting && !todoEditable(card.status)) return null;
+    return (
+        <button
+            type="button"
+            class="todo-delete"
+            data-action="todo-delete"
+            disabled={card.deleting || Boolean(card.unavailable)}
+            title={card.unavailable || "删除 TODO"}
+            aria-label={`${card.deleting ? "正在删除" : "删除"} ${card.title}`}
+            onClick={remove}>
+            {card.deleting && <span class="todo-spinner" aria-hidden="true" />}
+            {card.deleting ? "删除中" : "删除"}
         </button>
     );
 }
@@ -44,6 +62,7 @@ export default defineComponent({
             required: true,
         },
         run: { type: Function as PropType<(card: TodoPresentation) => void>, required: true },
+        remove: { type: Function as PropType<(card: TodoPresentation) => void>, required: true },
     },
     setup(props) {
         function edit(event: MouseEvent) {
@@ -64,13 +83,13 @@ export default defineComponent({
                     data-todo-host={card.hostId}
                     data-todo-status={card.status}
                     aria-label={card.title}
-                    aria-busy={card.status === "starting"}>
+                    aria-busy={card.status === "starting" || card.deleting}>
                     <button
                         type="button"
                         class="card-title title"
                         data-action="todo-edit"
                         title={card.unavailable || "编辑 TODO"}
-                        disabled={!editable || Boolean(card.unavailable)}
+                        disabled={!editable || card.deleting || Boolean(card.unavailable)}
                         onClick={edit}>
                         {card.title}
                     </button>
@@ -81,6 +100,7 @@ export default defineComponent({
                             <span class="todo-attachments">{card.attachmentCount} 个附件</span>
                         )}
                         <TodoRun card={card} run={() => props.run(card)} />
+                        <TodoDelete card={card} remove={() => props.remove(card)} />
                     </div>
                     {message && <p class="todo-message">{message}</p>}
                 </article>

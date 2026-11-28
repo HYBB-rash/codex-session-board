@@ -73,7 +73,7 @@ import {
 import { type ArchiveClaim, createTaskStore, isTaskConflict } from "./task-store.js";
 import { type CachedTodo, createTodoService } from "./todo/service.js";
 import type { TodoStoreTarget } from "./todo/store.js";
-import type { TodoOpenRequest, TodoRecord, TodoTarget } from "./todo/types.js";
+import type { TodoDeleteRequest, TodoOpenRequest, TodoRecord, TodoTarget } from "./todo/types.js";
 
 interface BoardPorts {
     load(account: string): Promise<LoadedBoardRecords>;
@@ -3235,7 +3235,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function requestTodo(path: string, body?: object) {
-        if (!body) throw new Error("缺少 TODO 启动参数");
+        if (!body) throw new Error("缺少 TODO 操作参数");
+        if (path === "/api/todo/delete") return todos.remove(body as TodoDeleteRequest);
+        if (path === "/api/todo/delete-status")
+            return todos.deletionStatus(body as TodoDeleteRequest);
         const input = body as TodoOpenRequest;
         if (path === "/api/todo/run") return todos.run(input);
         if (path === "/api/todo/reconcile") return todos.check(input);

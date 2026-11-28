@@ -1,4 +1,10 @@
-import type { TodoCard, TodoOpenRequest } from "../extensions/todo/types.js";
+import {
+    type TodoCard,
+    type TodoDeleteRequest,
+    type TodoDeleteResult,
+    type TodoOpenRequest,
+    todoEditable,
+} from "../extensions/todo/types.js";
 import type { CatalogProject, mountBoardBrowse } from "./browse/scope";
 import type { BoardRequest, BoardSnapshot } from "./controller";
 import type { ProjectTag } from "./shared/card/details";
@@ -9,6 +15,7 @@ export interface TodoPresentation extends TodoCard {
     excerpt: string;
     project: ProjectTag;
     unavailable: string;
+    deleting: boolean;
 }
 
 export interface TodoColumnModel {
@@ -26,14 +33,18 @@ interface TodoPorts {
     render(): void;
     invalidateSnapshot(): void;
     load(): Promise<void>;
+    deleted(card: TodoCard): void;
+}
+
+interface PendingDeletion {
+    card: TodoCard;
+    request: TodoDeleteRequest;
+    readbackError?: string;
 }
 
 const unsupported = "此 Codex 版本暂不支持 TODO";
 const offline = "目标主机离线，恢复连接后可继续";
 const cardKey = ({ id, hostId }: Pick<TodoCard, "id" | "hostId">) => JSON.stringify([hostId, id]);
-
-export const todoEditable = (status: TodoCard["status"]) =>
-    status === "draft" || status === "retry";
 
 function errorMessage(cause: unknown) {
     return cause instanceof Error ? cause.message : String(cause);
@@ -62,6 +73,7 @@ export function createBoardTodos(ports: TodoPorts) {
     const { state } = browse.filters;
     const pending = new Set<string>();
     const refreshing = new Set<string>();
+    const deleting = new Map<string, PendingDeletion>();
     let opening = false;
 
     function hostConnected(hostId: string) {
@@ -120,12 +132,13 @@ export function createBoardTodos(ports: TodoPorts) {
     }
 
     function editable(card: TodoCard) {
-        return !pending.has(cardKey(card)) && todoEditable(card.status);
+        const key = cardKey(card);
+        return !pending.has(key) && !deleting.has(key) && todoEditable(card.status);
     }
 
     function actionBlock(card: TodoCard) {
         if (snapshot().todoSupported !== true) return unsupported;
-        if (card.offline) return offline;
+        if (card.offline || !hostConnected(card.hostId)) return offline;
         if (ports.locked()) return "等待当前操作完成";
         return "";
     }
@@ -133,7 +146,9 @@ export function createBoardTodos(ports: TodoPorts) {
     function model(): TodoColumnModel | undefined {
         const { todos, todoSupported, todoHandoffs } = snapshot();
         if (todoSupported === undefined && !todos?.length) return;
-        const cards = [...(todos ?? [])].sort((left, right) => right.updatedAt - left.updatedAt);
+        const visible = new Map((todos ?? []).map((card) => [cardKey(card), card]));
+        for (const [key, { card }] of deleting) if (!visible.has(key)) visible.set(key, card);
+        const cards = [...visible.values()].sort((left, right) => right.updatedAt - left.updatedAt);
         return {
             unavailable: availability(),
             handoffs: todoHandoffs ?? {},
@@ -152,6 +167,7 @@ export function createBoardTodos(ports: TodoPorts) {
                                 : card.status,
                         project,
                         unavailable: actionBlock(card),
+                        deleting: deleting.has(key),
                     },
                 ];
             }),
@@ -199,10 +215,56 @@ export function createBoardTodos(ports: TodoPorts) {
         }
     }
 
+    function finishDeletion(card: TodoCard, result: TodoDeleteResult, message: string) {
+        deleting.delete(cardKey(card));
+        if (result.status === "deleted") ports.deleted(card);
+        else ports.announce(result.status === "rejected" ? result.message : message, true);
+        ports.invalidateSnapshot();
+        ports.render();
+        void ports.load();
+    }
+
+    async function confirmDeletion(deletion: PendingDeletion) {
+        const message = deletion.readbackError;
+        if (message === undefined) return;
+        delete deletion.readbackError;
+        let result: TodoDeleteResult;
+        try {
+            result = (await ports.request(
+                "/api/todo/delete-status",
+                deletion.request,
+            )) as TodoDeleteResult;
+        } catch {
+            deletion.readbackError = message;
+            return;
+        }
+        finishDeletion(deletion.card, result, message);
+    }
+
+    async function remove(card: TodoCard) {
+        if (!editable(card) || actionBlock(card) || opening) return;
+        const { id, hostId, revision, sequence } = card;
+        const request = { id, hostId, revision, sequence, operation: crypto.randomUUID() };
+        const deletion: PendingDeletion = { card, request };
+        deleting.set(cardKey(card), deletion);
+        ports.invalidateSnapshot();
+        ports.announce("");
+        ports.render();
+        let result: TodoDeleteResult;
+        try {
+            result = (await ports.request("/api/todo/delete", request)) as TodoDeleteResult;
+        } catch (cause) {
+            deletion.readbackError = errorMessage(cause);
+            return confirmDeletion(deletion);
+        }
+        finishDeletion(card, result, "目标主机未删除这条 TODO，请重试");
+    }
+
     function update() {
         for (const key of refreshing) pending.delete(key);
         refreshing.clear();
+        for (const deletion of deleting.values()) void confirmDeletion(deletion);
     }
 
-    return { model, create, edit, run, update, hostConnected, canCreateProject };
+    return { model, create, edit, run, remove, update, hostConnected, canCreateProject };
 }

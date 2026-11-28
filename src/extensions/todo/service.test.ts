@@ -608,3 +608,59 @@ test("an edit replaces the same draft and prevents stale saves and runs", async 
     assert.equal(current.binding.id, draft.binding.id);
     assert.equal(current.binding.input?.text, text);
 });
+
+test("a confirmed deletion survives a new window and rejects stale edits and runs", async () => {
+    const state = fixture();
+    const { service, request } = await saveDraft(state);
+    const other = state.window();
+    await other.refresh(owner, [hostId]);
+    const edit = await other.open(request);
+    const removal = { ...request, sequence: 1, operation: crypto.randomUUID() };
+    assert.deepEqual(await service.remove(removal), { status: "deleted" });
+    const restarted = state.window();
+    await restarted.refresh(owner, [hostId]);
+    assert.equal(restarted.cards().length, 0);
+    assert.deepEqual(restarted.handoffs(), {});
+    assert.deepEqual(await restarted.deletionStatus(removal), { status: "deleted" });
+    assert.deepEqual(await restarted.remove(removal), { status: "deleted" });
+    await assert.rejects(edit.save(input, crypto.randomUUID()), /已在另一端更新/);
+    await assert.rejects(restarted.run(request), /已在另一端更新/);
+});
+
+test("the host rejects deleting a checking TODO and can still place its original turn", async () => {
+    const state = fixture();
+    const { service, request } = await saveDraft(state);
+    await service.run(request);
+    const card = await until(() => service.cards().find(({ status }) => status === "checking"));
+    const removal = { ...request, sequence: card.sequence, operation: crypto.randomUUID() };
+    assert.deepEqual(await service.remove(removal), {
+        status: "rejected",
+        message: "只有草稿或可重试运行的 TODO 可以删除",
+    });
+    assert.equal(service.cards()[0]?.sequence, card.sequence);
+    state.accept();
+    await service.check(request);
+    await assertHandoff(service, request);
+    assert.equal(state.placements(), 1);
+    assert.equal(state.attempts.length, 1);
+});
+
+test("a draft delete request becomes stale when a launch advances to retry", async () => {
+    const state = fixture({ rejectFirstSend: true });
+    const { service, request } = await saveDraft(state);
+    const removal = { ...request, sequence: 1, operation: crypto.randomUUID() };
+    await service.run(request);
+    const retry = await until(() => service.cards().find(({ status }) => status === "retry"));
+    assert.equal(retry.revision, removal.revision);
+    assert.equal((await service.remove(removal)).status, "rejected");
+    assert.deepEqual(
+        await service.remove({
+            ...removal,
+            sequence: retry.sequence,
+            operation: crypto.randomUUID(),
+        }),
+        { status: "deleted" },
+    );
+    assert.equal(service.cards().length, 0);
+    assert.equal(state.attempts.length, 1);
+});

@@ -49,6 +49,7 @@ export interface BoardDependencies {
     createTodo: (origin: HTMLElement) => void;
     editTodo: (card: TodoCard, origin: HTMLElement) => void;
     runTodo: (card: TodoCard) => void;
+    deleteTodo: (card: TodoCard) => void;
 }
 
 export type BoardControls = BoardDependencies & { drag: ReturnType<typeof createCardDrag> };
