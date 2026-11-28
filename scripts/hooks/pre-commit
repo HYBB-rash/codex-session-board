@@ -1,17 +1,11 @@
 #!/usr/bin/bash
 set -euo pipefail
 
-script="${BASH_SOURCE[0]}"
-while [ -L "$script" ]; do
-    dir="$(CDPATH= cd -- "$(dirname -- "$script")" && pwd)"
-    target="$(readlink -- "$script")"
-    case "$target" in
-        /*) script="$target" ;;
-        *) script="$dir/$target" ;;
-    esac
-done
-root="$(CDPATH= cd -- "$(dirname -- "$script")/../.." && pwd)"
-cd "$root"
+cd "$(git rev-parse --show-toplevel)"
+
+if [ -f scripts/hooks/version.sh ]; then
+    bash scripts/hooks/version.sh reset
+fi
 
 max_files=15
 max_lines=400
@@ -62,4 +56,8 @@ if ! npm run lint --silent; then
     failed=1
 fi
 
-exit "$failed"
+if [ "$failed" -ne 0 ]; then exit "$failed"; fi
+
+if [ -f scripts/hooks/version.sh ]; then
+    exec bash scripts/hooks/version.sh prepare
+fi
