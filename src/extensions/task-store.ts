@@ -81,8 +81,7 @@ function parseRevision(text: string, version: number): Revision {
     };
 }
 
-export function createTaskStore(desktop: DesktopConnection) {
-    const targets = new Map<HostId, { epoch: number; scope: string; ready: Promise<Target> }>();
+export function createHostStore(desktop: DesktopConnection, namespace: string) {
     const files = desktop.taskFiles;
 
     async function publish(
@@ -90,11 +89,13 @@ export function createTaskStore(desktop: DesktopConnection) {
         directory: string,
         name: string,
         data: string,
+        binary = false,
     ) {
         const destination = `${directory}/${name}`;
         const temporary = `${directory}/.draft-${crypto.randomUUID()}`;
+        const read = binary ? files.readBase64 : files.read;
         try {
-            await files.write(connection, temporary, data);
+            await (binary ? files.writeBase64 : files.write)(connection, temporary, data);
             try {
                 const result = await desktop.taskCommand(connection, directory, [
                     "/bin/ln",
@@ -102,16 +103,16 @@ export function createTaskStore(desktop: DesktopConnection) {
                     destination,
                 ]);
                 if (result.exitCode !== 0) {
-                    return await files.read(connection, destination).catch(() => {
+                    return await read(connection, destination).catch(() => {
                         throw new Error(result.stderr?.trim() || "目标主机未提交任务记录");
                     });
                 }
             } catch (error) {
-                return await files.read(connection, destination).catch(() => {
+                return await read(connection, destination).catch(() => {
                     throw error;
                 });
             }
-            return await files.read(connection, destination);
+            return await read(connection, destination);
         } finally {
             await files.remove(connection, temporary).catch(() => undefined);
         }
@@ -121,10 +122,10 @@ export function createTaskStore(desktop: DesktopConnection) {
         connection: HostConnection,
         scope: string,
         identity: Pick<SidebarContext, "accountId" | "userId">,
-    ): Promise<Target> {
+    ) {
         if (!/^[0-9a-f]{64}$/.test(scope)) throw new Error("任务账号标识无效");
         const home = await desktop.dataHome(connection, identity);
-        const directory = `${home}/enhancer-tasks-v1-${scope}`;
+        const directory = `${home}/${namespace}-${scope}`;
         const result = await desktop.taskCommand(connection, home, [
             "/bin/sh",
             "-c",
@@ -138,9 +139,21 @@ export function createTaskStore(desktop: DesktopConnection) {
             ? await files.read(connection, `${directory}/identity`)
             : await publish(connection, directory, "identity", crypto.randomUUID());
         if (!uuid.test(id)) throw new Error("目标主机的任务存储标识无效");
+        return { connection, directory, id };
+    }
+    return { publish, open };
+}
+
+export function createTaskStore(desktop: DesktopConnection) {
+    const targets = new Map<HostId, { epoch: number; scope: string; ready: Promise<Target> }>();
+    const files = desktop.taskFiles;
+    const { open, publish } = createHostStore(desktop, "enhancer-tasks-v1");
+
+    async function watch(connection: HostConnection, scope: string, identity: SidebarContext) {
+        const target = await open(connection, scope, identity);
         const watchId = crypto.randomUUID();
-        void files.watch(connection, directory, watchId).catch(() => undefined);
-        return { connection, directory, id, watchId };
+        void files.watch(connection, target.directory, watchId).catch(() => undefined);
+        return { ...target, watchId };
     }
 
     function target(connection: HostConnection, scope: string, identity: SidebarContext) {
@@ -151,7 +164,7 @@ export function createTaskStore(desktop: DesktopConnection) {
                 .then(({ watchId }) => files.unwatch(connection, watchId))
                 .catch(() => undefined);
         }
-        const ready = open(connection, scope, identity).catch((error: unknown) => {
+        const ready = watch(connection, scope, identity).catch((error: unknown) => {
             if (targets.get(connection.hostId)?.ready === ready) targets.delete(connection.hostId);
             throw error;
         });

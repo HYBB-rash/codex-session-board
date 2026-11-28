@@ -58,6 +58,7 @@ export interface Turn {
     items: {
         id: string;
         type: string;
+        clientId?: string;
         phase?: string;
         text?: string;
         content?: { type: string; text?: string }[];
@@ -106,6 +107,11 @@ type PageMethod = "thread/list" | "thread/loaded/list" | "thread/turns/list" | "
 type NativeMethod =
     | PageMethod
     | "thread/read"
+    | "thread/start"
+    | "turn/start"
+    | "model/list"
+    | "skills/list"
+    | "permissionProfile/list"
     | "thread/name/set"
     | "thread/metadata/update"
     | "thread/archive"
@@ -416,7 +422,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
     function turns(
         connection: HostConnection,
         threadId: ThreadId,
-        itemsView: "summary" | "notLoaded",
+        itemsView: "summary" | "notLoaded" | "full",
         cursor: string | null = null,
         timeoutMs?: number,
     ): Promise<Page<Turn>> {
@@ -528,22 +534,42 @@ export function createDesktopConnection(transport: DesktopTransport) {
         return home.replace(/\/+$/, "");
     }
 
-    async function taskCommand(connection: HostConnection, cwd: string, command: string[]) {
-        const result = (await request(connection, "command/exec", {
-            command,
-            cwd,
-            timeoutMs: 5000,
-            outputBytesCap: 4096,
-            sandboxPolicy: {
-                type: "workspaceWrite",
-                writableRoots: [cwd],
-                networkAccess: false,
-                excludeTmpdirEnvVar: true,
-                excludeSlashTmp: true,
+    async function taskCommand(
+        connection: HostConnection,
+        cwd: string,
+        command: string[],
+        options: { writableRoots?: string[]; timeoutMs?: number } = {},
+    ) {
+        const result = (await request(
+            connection,
+            "command/exec",
+            {
+                command,
+                cwd,
+                timeoutMs: options.timeoutMs ?? 5000,
+                outputBytesCap: 16384,
+                sandboxPolicy: {
+                    type: "workspaceWrite",
+                    writableRoots: options.writableRoots ?? [cwd],
+                    networkAccess: false,
+                    excludeTmpdirEnvVar: true,
+                    excludeSlashTmp: true,
+                },
             },
-        })) as { exitCode?: number; stderr?: string } | null;
+            options.timeoutMs === undefined
+                ? undefined
+                : options.timeoutMs + nativeRequestTimeoutMs,
+        )) as { exitCode?: number; stdout?: string; stderr?: string } | null;
         if (!Number.isSafeInteger(result?.exitCode)) throw new Error("目标主机命令回执无效");
-        return result as { exitCode: number; stderr?: string };
+        return result as { exitCode: number; stdout?: string; stderr?: string };
+    }
+
+    async function readFileBase64(connection: HostConnection, path: string): Promise<string> {
+        const reply = (await request(connection, "fs/readFile", { path })) as {
+            dataBase64?: string;
+        } | null;
+        if (typeof reply?.dataBase64 !== "string") throw new Error("目标主机文件回执无效");
+        return reply.dataBase64;
     }
 
     const taskFiles = {
@@ -555,20 +581,23 @@ export function createDesktopConnection(transport: DesktopTransport) {
             return reply.entries;
         },
         async read(connection: HostConnection, path: string): Promise<string> {
-            const reply = (await request(connection, "fs/readFile", { path })) as {
-                dataBase64?: string;
-            } | null;
-            if (typeof reply?.dataBase64 !== "string") throw new Error("目标主机文件回执无效");
             return new TextDecoder("utf-8", { fatal: true }).decode(
-                Uint8Array.from(atob(reply.dataBase64), (byte) => byte.charCodeAt(0)),
+                Uint8Array.from(atob(await readFileBase64(connection, path)), (byte) =>
+                    byte.charCodeAt(0),
+                ),
             );
         },
         write(connection: HostConnection, path: string, text: string) {
             const bytes = new TextEncoder().encode(text);
-            return request(connection, "fs/writeFile", {
+            return taskFiles.writeBase64(
+                connection,
                 path,
-                dataBase64: btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")),
-            });
+                btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")),
+            );
+        },
+        readBase64: readFileBase64,
+        writeBase64(connection: HostConnection, path: string, dataBase64: string) {
+            return request(connection, "fs/writeFile", { path, dataBase64 });
         },
         remove(connection: HostConnection, path: string) {
             return request(connection, "fs/remove", { path, force: true, recursive: false });
@@ -582,9 +611,22 @@ export function createDesktopConnection(transport: DesktopTransport) {
     };
 
     async function navigate(
-        command: Extract<DesktopCommand, { kind: "open" | "new" | "settings" | "draft" }>,
+        command: Extract<
+            DesktopCommand,
+            {
+                kind:
+                    | "open"
+                    | "new"
+                    | "settings"
+                    | "draft"
+                    | "todo-native-status"
+                    | "todo-native-open"
+                    | "todo-native-close"
+                    | "todo-worktree";
+            }
+        >,
     ): Promise<unknown> {
-        if (command.kind === "open" || command.kind === "new") {
+        if ("hostId" in command) {
             const target = hostId(command.hostId);
             if (target) requireManagedHost(target);
         }
@@ -630,6 +672,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         assignProject,
         setArchived,
         read,
+        request,
         context,
         sideChatLinks,
         dataHome,
