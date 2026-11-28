@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { IpcMainEvent } from "electron";
+import { type TodoComposerBinding, type TodoSettings, todoIdPattern } from "../todo/types.js";
 import { hostId as parseHostId } from "./connection.js";
 import { type DesktopCommand, type DesktopRequest, desktopWorldSource } from "./world.js";
 
@@ -48,23 +49,74 @@ export async function matchesLocalProjectRoot(cwd: string, roots: readonly strin
     return (await Promise.all(roots.map(resolvedDirectory))).includes(directory);
 }
 
-function parseDesktopCommand(value: unknown): DesktopRequest {
-    if (typeof value !== "object" || value === null)
-        throw new Error("Invalid board desktop request");
-    const command = value as Partial<Omit<Extract<DesktopCommand, { kind: "move" }>, "kind">> & {
-        kind?: unknown;
-        projectId?: unknown;
-        roots?: unknown;
-        besideBoard?: unknown;
-        draftId?: unknown;
-        cwd?: unknown;
-    };
+type TodoDesktopFields = {
+    kind?: unknown;
+    projectId?: unknown;
+    roots?: unknown;
+    cwd?: unknown;
+    binding?: TodoComposerBinding;
+    worktreesRoot?: unknown;
+    options?: TodoSettings["worktree"];
+};
+
+function parseTodoCommand(
+    command: TodoDesktopFields,
+    owner: { accountId: string; userId: string; hostId: string },
+): DesktopCommand {
+    if (command.kind === "todo-native-open") {
+        const target = parseNewTarget(command.projectId, command.roots);
+        const binding = command.binding;
+        if (
+            !target ||
+            !binding ||
+            !todoIdPattern.test(binding.id) ||
+            binding.hostId !== owner.hostId ||
+            binding.projectId !== target.projectId
+        )
+            throw new Error("Invalid TODO composer target");
+        return { kind: "todo-native-open", ...owner, ...target, binding };
+    }
+    const { cwd, worktreesRoot, options } = command;
+    if (
+        typeof cwd !== "string" ||
+        !isAbsolute(cwd) ||
+        typeof worktreesRoot !== "string" ||
+        !isAbsolute(worktreesRoot) ||
+        !options ||
+        !["branch", "working-tree"].includes(options.startingState?.type)
+    )
+        throw new Error("Invalid TODO worktree target");
+    return { kind: "todo-worktree", ...owner, cwd, worktreesRoot, options };
+}
+
+type DesktopFields = Partial<Omit<Extract<DesktopCommand, { kind: "move" }>, "kind">> &
+    TodoDesktopFields & { besideBoard?: unknown; draftId?: unknown; id?: unknown };
+
+function parseStandaloneCommand(command: DesktopFields): DesktopRequest | undefined {
     switch (command.kind) {
         case "context":
             return { kind: "context" };
+        case "todo-native-status":
+            return { kind: "todo-native-status" };
+        case "todo-native-close":
+            if (typeof command.id !== "string" || !todoIdPattern.test(command.id))
+                throw new Error("Invalid TODO ID");
+            return { kind: "todo-native-close", id: command.id };
         case "local-project-root":
             return parseLocalProjectRoot(command.cwd, command.roots);
+        default:
+            return undefined;
     }
+}
+
+function parseDesktopCommand(value: unknown): DesktopRequest {
+    if (typeof value !== "object" || value === null)
+        throw new Error("Invalid board desktop request");
+    const command = value as DesktopFields;
+    return parseStandaloneCommand(command) ?? parseAuthenticatedCommand(command);
+}
+
+function parseAuthenticatedCommand(command: DesktopFields): DesktopRequest {
     const { accountId, userId, hostId, threadId, from, to } = command;
     if (typeof accountId !== "string" || typeof userId !== "string")
         throw new Error("Invalid board account");
@@ -83,6 +135,9 @@ function parseDesktopCommand(value: unknown): DesktopRequest {
             return { kind: "side-chat-links", ...account, hostId };
         case "new":
             return parseNewCommand(command.projectId, command.roots, { ...account, hostId });
+        case "todo-native-open":
+        case "todo-worktree":
+            return parseTodoCommand(command, { ...account, hostId });
     }
     if (!validThreadId(threadId)) throw new Error("Invalid thread ID");
     if (command.kind === "open")

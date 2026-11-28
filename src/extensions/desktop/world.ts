@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import type { SideChatLinks, ThreadId } from "./connection.js";
 
 export interface SectionMove {
@@ -14,11 +15,27 @@ export interface SectionMove {
 
 export type DesktopCommand =
     | { kind: "context" }
+    | { kind: "todo-native-status" }
+    | { kind: "todo-native-close"; id: string }
     | SectionMove
     | (DesktopAccount &
           (
               | { kind: "open"; hostId: string; threadId: string; besideBoard?: boolean }
               | { kind: "new"; hostId: string; projectId: string | null; roots: string[] }
+              | {
+                    kind: "todo-native-open";
+                    hostId: string;
+                    projectId: string | null;
+                    roots: string[];
+                    binding: TodoComposerBinding;
+                }
+              | {
+                    kind: "todo-worktree";
+                    hostId: string;
+                    cwd: string;
+                    worktreesRoot: string;
+                    options: NonNullable<TodoSettings["worktree"]>;
+                }
               | { kind: "draft"; draftId: string }
               | { kind: "data-home"; hostId: string }
               | { kind: "side-chat-links"; hostId: string }
@@ -32,6 +49,25 @@ export type DesktopRequest =
 interface DesktopAccount {
     accountId: string;
     userId: string;
+}
+
+function todoNative() {
+    const hook = Reflect.get(window, "__codexEnhancerTodoNative") as
+        | {
+              version?: number;
+              arm?: (binding: TodoComposerBinding & DesktopAccount) => void;
+              disarm?: (id: string) => void;
+              ready?: (id: string) => boolean;
+              failure?: (id: string) => string | null;
+          }
+        | undefined;
+    return hook?.version === 1 &&
+        typeof hook.arm === "function" &&
+        typeof hook.disarm === "function" &&
+        typeof hook.ready === "function" &&
+        typeof hook.failure === "function"
+        ? { arm: hook.arm, disarm: hook.disarm, ready: hook.ready, failure: hook.failure }
+        : undefined;
 }
 
 interface DesktopSection {
@@ -92,6 +128,7 @@ interface ComposerModule {
             freshDraft: true;
             prefillComposerMode: "local";
             prefillRemoteExecutionHostId?: string;
+            codexEnhancerTodoId?: string;
         },
     ): unknown;
 }
@@ -201,7 +238,7 @@ function workspaceModule(modules: DesktopModules): WorkspaceModule {
 }
 
 function composerProject(
-    command: Extract<DesktopCommand, { kind: "new" }>,
+    command: Pick<Extract<DesktopCommand, { kind: "new" }>, "hostId" | "projectId" | "roots">,
     workspace: WorkspaceModule,
     scope: DesktopScope,
 ) {
@@ -296,14 +333,17 @@ async function observeDraft(
 }
 
 async function openComposer(
-    command: Extract<DesktopCommand, { kind: "new" }>,
+    command: Extract<DesktopCommand, { kind: "new" | "todo-native-open" }>,
     modules: DesktopModules,
     scope: DesktopScope,
 ) {
     const workspace =
         command.projectId === null && command.hostId === "local" ? {} : workspaceModule(modules);
     const activeProject = composerProject(command, workspace, scope);
-    if (activeProject === undefined) return registerRemoteProject(command, modules);
+    if (activeProject === undefined) {
+        if (command.kind === "new") return registerRemoteProject(command, modules);
+        throw new Error("Codex 尚未登记此 TODO 项目");
+    }
     const composer: ComposerModule = exported(modules, [
         "startNewConversation:",
         "defaultCloudEnvironment",
@@ -311,6 +351,24 @@ async function openComposer(
     ]);
     const start = composer.startNewConversation;
     if (!start) throw new Error("当前 Codex 版本未提供原生输入页入口");
+    const options = {
+        activeProject,
+        codexAppMode: "codex" as const,
+        freshDraft: true as const,
+        prefillComposerMode: "local" as const,
+        ...(command.hostId === "local" ? {} : { prefillRemoteExecutionHostId: command.hostId }),
+    };
+    if (command.kind === "todo-native-open")
+        return openTodoComposer(
+            {
+                ...command,
+                binding: {
+                    ...command.binding,
+                    projectId: activeProject?.projectId ?? null,
+                },
+            },
+            () => start(scope, { ...options, codexEnhancerTodoId: command.binding.id }),
+        );
     const drafts: DraftModule =
         activeProject?.projectKind === "local"
             ? exported(
@@ -320,13 +378,7 @@ async function openComposer(
               )
             : {};
     const previous = drafts.RH && scope.get(drafts.RH, "new-conversation");
-    await start(scope, {
-        activeProject,
-        codexAppMode: "codex",
-        freshDraft: true,
-        prefillComposerMode: "local",
-        ...(command.hostId === "local" ? {} : { prefillRemoteExecutionHostId: command.hostId }),
-    });
+    await start(scope, options);
     if (activeProject?.projectKind === "local") {
         return (
             (await observeDraft(scope, drafts, workspace.Gt, activeProject.projectId, previous)) ??
@@ -334,6 +386,61 @@ async function openComposer(
         );
     }
     return "composer";
+}
+
+async function openTodoComposer(
+    command: Extract<DesktopCommand, { kind: "todo-native-open" }>,
+    start: () => unknown,
+) {
+    const native = todoNative();
+    if (!native) throw new Error("此 Codex 版本暂不支持 TODO");
+    const { binding, accountId, userId } = command;
+    native.arm({ ...binding, accountId, userId });
+    try {
+        await start();
+        for (let attempt = 0; attempt < 120; attempt++) {
+            if (native.ready(binding.id) || native.failure(binding.id)) return "composer";
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
+        }
+        throw new Error("TODO 原生输入栏未就绪，请重试");
+    } catch (error) {
+        native.disarm(binding.id);
+        throw error;
+    }
+}
+
+async function todoWorktree(
+    command: Extract<DesktopCommand, { kind: "todo-worktree" }>,
+    modules: DesktopModules,
+    scope: DesktopScope,
+) {
+    if (!todoNative()) throw new Error("此 Codex 版本暂不支持 TODO");
+    const home = (await executionDataHome(modules, command.hostId)).replace(/\/+$/, "");
+    const leaf = command.worktreesRoot.slice(`${home}/worktrees/`.length);
+    if (!command.worktreesRoot.startsWith(`${home}/worktrees/`) || !/^todo-[\da-f-]+$/.test(leaf))
+        throw new Error("Codex 工作树目录不一致");
+    const host = modules("ndjw") as { fm?: DesktopAtom<{ id: string }> };
+    const worker = modules("iQgv") as {
+        V?: (name: string) => { request(value: object): Promise<unknown> };
+    };
+    if (!host.fm || !worker.V) throw new Error("Codex 原生工作树入口不可用");
+    const hostConfig = scope.get(host.fm, command.hostId);
+    if (hostConfig?.id !== command.hostId) throw new Error("Codex 工作树主机不一致");
+    return worker.V("git").request({
+        method: "create-worktree",
+        params: {
+            cwd: command.cwd,
+            hostConfig,
+            name: "checkout",
+            startingState: command.options.startingState,
+            useExactStartingRef: command.options.startingState.type === "branch",
+            localEnvironmentConfigPath: command.options.environmentConfigPath,
+            allowSetupFailure: false,
+            worktreesRoot: command.worktreesRoot,
+            streamId: crypto.randomUUID(),
+            setUpSyncedBranch: false,
+        },
+    });
 }
 
 async function navigate(
@@ -536,6 +643,8 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     ) {
         throw new Error("Codex desktop window is unavailable");
     }
+    if (command.kind === "todo-native-status") return todoNative() !== undefined;
+    if (command.kind === "todo-native-close") return todoNative()?.disarm(command.id);
     const modules = await loadedModules();
     const scope = appScope();
     const { accountId, userId } = desktopAccount(modules, scope);
@@ -549,17 +658,27 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     if (accountId !== command.accountId || userId !== command.userId || scope !== appScope()) {
         throw new Error("Codex account retired");
     }
-    if (command.kind === "draft") return boundDraft(scope, command.draftId);
-    if (command.kind === "side-chat-links") return sideChatLinks(modules, scope, command.hostId);
-    if (command.kind === "data-home") {
-        const home = await executionDataHome(modules, command.hostId);
-        const current = desktopAccount(modules, appScope());
-        if (current.accountId !== accountId || current.userId !== userId)
-            throw new Error("Codex account retired");
-        return home;
+    switch (command.kind) {
+        case "draft":
+            return boundDraft(scope, command.draftId);
+        case "side-chat-links":
+            return sideChatLinks(modules, scope, command.hostId);
+        case "data-home": {
+            const home = await executionDataHome(modules, command.hostId);
+            const current = desktopAccount(modules, appScope());
+            if (current.accountId !== accountId || current.userId !== userId)
+                throw new Error("Codex account retired");
+            return home;
+        }
+        case "move":
+            return moveSection(command, modules, scope);
+        case "todo-worktree":
+            return todoWorktree(command, modules, scope);
+        case "todo-native-open":
+            return openComposer(command, modules, scope);
+        default:
+            return navigate(command, modules, scope);
     }
-    if (command.kind === "move") return moveSection(command, modules, scope);
-    return navigate(command, modules, scope);
 }
 
 export function desktopWorldSource(command: DesktopCommand): string {
@@ -570,9 +689,12 @@ export function desktopWorldSource(command: DesktopCommand): string {
         resolveLocalProjectId,
         workspaceModule,
         composerProject,
+        todoNative,
+        todoWorktree,
         registerRemoteProject,
         observeDraft,
         openComposer,
+        openTodoComposer,
         navigate,
         loadedModules,
         exported,
