@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>会话看板 · TODO 交互草图</title>
+        <link rel="stylesheet" href="../../src/ui/page.css">
+        <style>
+        .column.todo {
+            --accent: var(--purple);
+        }
+        .prototype-label {
+            color: var(--muted);
+            font-size: 12px;
+        }
+        .todo-create {
+            flex: none;
+            justify-content: flex-start;
+            gap: 10px;
+            min-height: 54px;
+            padding: 10px 13px;
+            border-style: dashed;
+            border-radius: 10px;
+            color: var(--purple);
+        }
+        .todo-create:hover {
+            border-color: var(--purple);
+        }
+        .todo-create-mark {
+            display: grid;
+            width: 24px;
+            height: 24px;
+            place-items: center;
+            border-radius: 6px;
+            background: color-mix(in srgb, var(--purple) 12%, transparent);
+            font-size: 16px;
+        }
+        .todo-title {
+            justify-content: flex-start;
+            font-weight: 650;
+        }
+        .todo-preview {
+            display: -webkit-box;
+            margin: 8px 0 0;
+            overflow: hidden;
+            white-space: pre-line;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 3;
+        }
+        .run-todo {
+            min-height: 29px;
+            margin-left: auto;
+            padding: 3px 8px;
+        }
+        .run-todo:disabled {
+            opacity: 1;
+            color: var(--muted);
+        }
+        .todo-uncertain {
+            margin-left: auto;
+            color: var(--warning);
+            font-size: 12px;
+        }
+        .run-todo-mark {
+            font-size: 10px;
+        }
+        .spinner {
+            width: 12px;
+            height: 12px;
+            border: 1.5px solid var(--line);
+            border-top-color: var(--blue);
+            border-radius: 50%;
+            animation: spin 650ms linear infinite;
+        }
+        .entered {
+            animation: enter-card 320ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+        }
+        .moving-copy {
+            position: fixed;
+            z-index: 2;
+            pointer-events: none;
+            overflow: hidden;
+        }
+        .empty-column {
+            color: var(--muted);
+        }
+        .feedback {
+            min-height: 1.5em;
+            margin-left: 8px;
+        }
+        .feedback:empty {
+            display: block;
+        }
+        #todo-dialog {
+            position: fixed;
+            inset: 10px 12px 10px auto;
+            width: min(570px, calc(100vw - 24px));
+            max-width: none;
+            max-height: none;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            box-shadow: var(--shadow);
+        }
+        #todo-dialog[open] {
+            display: block;
+            animation: open-drawer 250ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+        }
+        #todo-dialog::backdrop {
+            background: light-dark(#262d4325, #0b0c1070);
+            animation: fade-in 250ms both;
+        }
+        #todo-dialog[open].closing {
+            animation: close-drawer 220ms ease-in both;
+        }
+        #todo-dialog.closing::backdrop {
+            animation: fade-in 220ms reverse both;
+        }
+        .drawer-form {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+        .drawer-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 9px 13px 9px 19px;
+            border-bottom: 1px solid var(--line);
+        }
+        .drawer-header h2 {
+            margin: 0;
+        }
+        .drawer-close {
+            font-size: 18px;
+            line-height: 1;
+        }
+        .drawer-content {
+            display: grid;
+            flex: 1;
+            align-content: center;
+            gap: 14px;
+            padding: clamp(16px, 4vw, 34px);
+            overflow: auto;
+        }
+        .drawer-content h3 {
+            margin: 0;
+            font-size: 23px;
+            font-weight: 600;
+            letter-spacing: -0.03em;
+        }
+        .composer {
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            box-shadow: 0 2px 6px #0000000d;
+        }
+        .composer:focus-within {
+            border-color: var(--hover);
+        }
+        .composer textarea {
+            display: block;
+            width: 100%;
+            min-height: 105px;
+            resize: vertical;
+            padding: 14px 15px 5px;
+            border: none;
+            outline: none;
+            background: transparent;
+        }
+        .composer-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 9px;
+        }
+        .composer-actions select {
+            width: auto;
+            max-width: 100%;
+            font-size: 12px;
+        }
+        .composer-save {
+            flex: none;
+            gap: 6px;
+            margin-left: auto;
+            border-radius: 18px;
+            padding: 5px 10px;
+        }
+        .composer-save .spinner {
+            border-color: currentColor transparent transparent;
+        }
+        .composer-status {
+            color: var(--muted);
+            font-size: 12px;
+            min-height: 18px;
+        }
+        @keyframes spin {
+            to {
+                transform: rotate(1turn);
+            }
+        }
+        @keyframes enter-card {
+            from {
+                opacity: 0.2;
+                transform: translateY(-8px);
+            }
+        }
+        @keyframes open-drawer {
+            from {
+                opacity: 0.45;
+                transform: translateX(45px);
+            }
+        }
+        @keyframes close-drawer {
+            to {
+                opacity: 0;
+                transform: translateX(32px);
+            }
+        }
+        @keyframes fade-in {
+            from {
+                opacity: 0;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #todo-dialog[open],
+            #todo-dialog[open].closing,
+            #todo-dialog::backdrop,
+            #todo-dialog.closing::backdrop,
+            .entered,
+            .spinner {
+                animation: none;
+            }
+        }
+        </style>
+    </head>
+    <body>
+        <main class="board-page">
+            <div class="shell">
+                <header class="page-header">
+                    <h1>会话</h1>
+                    <div class="health ready">
+                        <span id="health-summary">本机和 MacBook · 示例数据</span>
+                    </div>
+                    <div class="header-actions">
+                        <span class="prototype-label">TODO 交互草图</span>
+                        <button id="new-session" type="button" class="primary">＋ 新建会话</button>
+                    </div>
+                </header>
+                <div class="toolbar">
+                    <div class="filters">
+                        <label class="filter-field"
+                            >主机
+                            <select id="host-filter">
+                                <option value="">全部主机</option>
+                                <option>本机</option>
+                                <option>MacBook</option>
+                            </select>
+                        </label>
+                        <label class="filter-field"
+                            >搜索
+                            <input
+                                id="search-filter"
+                                type="search"
+                                placeholder="搜索会话和 TODO"
+                            ></label
+                        >
+                    </div>
+                    <label class="filter-field">
+                        模拟结果
+                        <select id="scenario">
+                            <option value="success">启动成功</option>
+                            <option value="save-failure">保存失败</option>
+                            <option value="offline">主机未连接</option>
+                            <option value="unknown">启动回执丢失</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="scope-row">
+                    <nav class="jump" aria-label="跳转到状态列"></nav>
+                    <span id="filter-scope">全部项目</span>
+                </div>
+                <div id="feedback" class="feedback" role="status"></div>
+                <div id="board-workspace">
+                    <section class="board-viewport" aria-label="横向滚动查看全部状态列">
+                        <div id="board" class="board"></div>
+                    </section>
+                </div>
+            </div>
+            <dialog id="todo-dialog" aria-labelledby="drawer-title">
+                <form class="drawer-form">
+                    <header class="drawer-header">
+                        <h2 id="drawer-title">新建 TODO</h2>
+                        <button type="button" class="quiet drawer-close" aria-label="关闭输入栏">
+                            ×
+                        </button>
+                    </header>
+                    <div class="drawer-content">
+                        <h3 id="composer-heading">想让 Codex 做什么？</h3>
+                        <div class="composer">
+                            <textarea
+                                id="prompt"
+                                autofocus
+                                aria-label="任务内容"
+                                placeholder="描述你想做的事"
+                            ></textarea>
+                            <div class="composer-actions">
+                                <select id="host" aria-label="执行主机">
+                                    <option>本机</option>
+                                    <option>MacBook</option>
+                                </select>
+                                <select id="project" aria-label="项目">
+                                    <option>codex-enhance-demo</option>
+                                    <option>个人工具</option>
+                                    <option>无项目</option>
+                                </select>
+                                <button
+                                    type="submit"
+                                    class="primary composer-save"
+                                    disabled
+                                ></button>
+                            </div>
+                        </div>
+                        <div id="composer-status" class="composer-status" role="status"></div>
+                    </div>
+                </form>
+            </dialog>
+        </main>
+        <template id="card-template">
+            <article class="card">
+                <div class="card-title-row">
+                    <button type="button" class="card-title todo-title"></button>
+                </div>
+                <p class="card-note todo-preview"></p>
+                <div class="card-footer">
+                    <time class="target"></time>
+                    <button type="button" class="run-todo">
+                        <span class="run-todo-mark" aria-hidden="true">▶</span> 运行
+                    </button>
+                </div>
+            </article>
+        </template>
+    </body>
+</html>
