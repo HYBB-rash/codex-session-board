@@ -544,59 +544,12 @@ function mountConversation(
     return conversation;
 }
 
-function loadingProjectIcon(): HTMLElement {
-    const icon = document.createElement("span");
-    icon.setAttribute("aria-hidden", "true");
-    icon.style.cssText =
-        "display:grid;place-items:center;inline-size:var(--spacing-token-button-composer,28px);flex:none;";
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("width", "16");
-    svg.setAttribute("height", "16");
-    const outline = document.createElementNS(svg.namespaceURI, "path");
-    outline.setAttribute(
-        "d",
-        "M2 7.3h12M3.8 2.7h2.3l1.7 1.2h4.4A1.8 1.8 0 0 1 14 5.7v5.8a1.8 1.8 0 0 1-1.8 1.8H3.8A1.8 1.8 0 0 1 2 11.5v-7a1.8 1.8 0 0 1 1.8-1.8Z",
-    );
-    outline.setAttribute("fill", "none");
-    outline.setAttribute("stroke", "currentColor");
-    svg.append(outline);
-    icon.append(svg);
-    return icon;
-}
-
-function loadingTitlebar(titleText: string, origin?: HTMLElement): HTMLElement {
-    const native = nativeTitlebar();
-    const height = native?.getBoundingClientRect().height || 46;
-    const start = native?.querySelector(TITLEBAR_START)?.getBoundingClientRect().width ?? 0;
-    const inset = native?.closest('[data-app-shell-sidebar-open="false"]')
-        ? "calc(var(--spacing-token-button-composer,28px) + 8px)"
-        : `${start + 8}px`;
-    const header = document.createElement("div");
-    header.style.cssText = `display:flex;align-items:center;block-size:${height}px;padding-inline:${inset} 8px;margin:-1px -1px 0;`;
-    const title = document.createElement("div");
-    title.className =
-        "px-conversation-title-inline text-default text-conversation-title font-[510] leading-5";
-    title.style.cssText = "min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
-    title.textContent = titleText;
-    if (origin?.hasAttribute("data-conversation-workspace")) header.append(loadingProjectIcon());
-    header.append(title);
-    return header;
-}
-
-function loadingConversation(origin?: HTMLElement): HTMLElement {
+function loadingConversation(): HTMLElement {
     const loading = document.createElement("section");
-    const title = origin?.getAttribute("aria-label") ?? "会话";
     loading.setAttribute(LOADING, "");
-    loading.setAttribute("aria-label", title);
+    loading.setAttribute("aria-label", "正在打开会话");
     loading.style.cssText =
         "position:fixed;z-index:2;margin:0;box-sizing:border-box;overflow:hidden;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:16px;background:var(--color-surface,Canvas);box-shadow:0 18px 56px light-dark(#141b353b,#0009);";
-    const status = document.createElement("div");
-    status.setAttribute("role", "status");
-    status.style.cssText =
-        "position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;opacity:.72;";
-    status.textContent = "正在打开会话…";
-    loading.append(loadingTitlebar(title, origin), status);
     return loading;
 }
 
@@ -615,10 +568,6 @@ async function animateConversation(
         easing: "cubic-bezier(.22,.78,.24,1)",
     });
     scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 });
-    loading.lastElementChild?.animate(
-        [{ opacity: 0 }, { opacity: 0, offset: 0.34 }, { opacity: 0.72 }],
-        { duration: 350 },
-    );
     await motion.finished;
 }
 
@@ -650,7 +599,7 @@ async function openConversation(
     const box = contentBox();
     if (!box) throw new Error("当前 Codex 窗口未提供会话区域。");
     const start = origin?.getBoundingClientRect();
-    const loading = loadingConversation(origin);
+    const loading = loadingConversation();
     const root = panel.firstElementChild?.shadowRoot;
     const focus = root?.activeElement ?? document.activeElement;
     const trigger =

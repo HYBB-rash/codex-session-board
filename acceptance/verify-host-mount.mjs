@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 const runtime = resolve(process.argv[2] ?? "dist/runtime");
 const browser = process.env.BOARD_TEST_BROWSER ?? "google-chrome";
 const fixture = `<!doctype html>
+<meta charset="utf-8">
 <title>Enhancer mount fixture</title>
 <style>
   .text-conversation-title { font-size: 13px; }
@@ -26,9 +27,10 @@ const fixture = `<!doctype html>
       <div data-app-shell-main-titlebar style="position:absolute;inset:0;display:flex">
         <button id="toggle-side-chat">Side chat</button>
         <button data-thread-summary-panel-toggle aria-expanded="false" aria-controls="summary-popup">Summary</button>
-        <span class="text-default text-conversation-title font-[510] leading-5"
-          style="position:absolute;left:36px;top:8px;pointer-events:none">
-          Example session</span>
+        <button type="button" aria-haspopup="menu" aria-expanded="false">
+          <span aria-hidden="true" data-project-icon>⌂</span>
+          <span class="text-conversation-title font-[510] leading-5">Example session</span>
+        </button>
       </div>
       <div data-app-shell-header-slot="end" style="margin-left:auto;min-width:max-content"></div>
       <div id="tab-header" data-app-shell-focus-area="right-panel" style="position:absolute;inset-inline-end:0" hidden>
@@ -175,8 +177,8 @@ const fixture = `<!doctype html>
     draftShell.getAnimations()[0].finish();
     const draftDestination = draftShell.getBoundingClientRect();
     await settle();
-    if (!openPage.contains(draftShell) || openPage.style.clipPath)
-      throw new Error("the board exposed the native draft before its editor was ready");
+    if (!openPage.contains(draftShell) || draftShell.hasChildNodes() || openPage.style.clipPath)
+      throw new Error("the draft popup was not blank while waiting for its editor");
     const draftEditor = document.createElement("div");
     draftEditor.className = "ProseMirror";
     draftEditor.contentEditable = "true";
@@ -195,7 +197,7 @@ const fixture = `<!doctype html>
       throw new Error("the board is still interactive behind the conversation");
     function isClickable(control) {
       const bounds = control.getBoundingClientRect();
-      return document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2) === control;
+      return control.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2));
     }
     if (!isClickable(toggleSideChat)) {
       const bounds = toggleSideChat.getBoundingClientRect();
@@ -251,7 +253,6 @@ const fixture = `<!doctype html>
       throw new Error("dismissing the popup did not restore the existing native tab layout");
     toggleSideChat.click();
     draftEditor.remove();
-    card.setAttribute("data-conversation-workspace", "");
     const cardRect = card.getBoundingClientRect();
     card.focus();
     const opened = openConversation(() => Promise.resolve(), card);
@@ -259,11 +260,11 @@ const fixture = `<!doctype html>
     if (!shell || !input.parentElement.inert || openPage.style.clipPath)
       throw new Error("loading did not keep the native conversation covered");
     const nativeTitle = titlebar.querySelector(".text-conversation-title");
-    const loadingTitle = shell.querySelector(".text-conversation-title");
-    if (!shell.querySelector('span[aria-hidden="true"] > svg'))
-      throw new Error("the project icon was missing at the start of the animation");
-    if (getComputedStyle(loadingTitle).font !== getComputedStyle(nativeTitle).font)
-      throw new Error("the loading window changed the conversation title typography");
+    const nativeIcon = titlebar.querySelector("[data-project-icon]");
+    const nativeMenu = nativeTitle.closest("button");
+    const titleFont = getComputedStyle(nativeTitle).font;
+    if (shell.hasChildNodes() || !shell.getAttribute("aria-label"))
+      throw new Error("the loading popup was not blank or lacked an accessible name");
     const motion = shell.getAnimations()[0];
     motion.pause();
     motion.currentTime = 0;
@@ -272,7 +273,6 @@ const fixture = `<!doctype html>
     const midway = shell.getBoundingClientRect();
     motion.finish();
     const destination = shell.getBoundingClientRect();
-    const loadingTitleBounds = loadingTitle.getBoundingClientRect();
     if (!["left", "top", "width", "height"].every(key => near(start[key], cardRect[key])) ||
         midway.width <= start.width || midway.width >= destination.width ||
         midway.height <= start.height || midway.height >= destination.height)
@@ -284,10 +284,16 @@ const fixture = `<!doctype html>
       throw new Error("the native conversation did not replace the loading shell");
     const centeredTitlebar = titlebar.getBoundingClientRect();
     const centeredSurface = conversation.getBoundingClientRect();
-    const nativeTitleBounds = nativeTitle.getBoundingClientRect();
-    if (!near(loadingTitleBounds.left, nativeTitleBounds.left) ||
-        !near(loadingTitleBounds.top, nativeTitleBounds.top))
-      throw new Error("the title moved at the end of the expansion");
+    if (getComputedStyle(nativeTitle).font !== titleFont ||
+        getComputedStyle(nativeTitle).clipPath !== "none" ||
+        !nativeTitle.getClientRects().length || !nativeIcon.getClientRects().length)
+      throw new Error("the ready popup did not show the native title and project icon intact");
+    nativeMenu.onclick = () => nativeMenu.setAttribute("aria-expanded", "true");
+    if (!isClickable(nativeMenu)) throw new Error("the native conversation menu cannot be reached");
+    nativeMenu.click();
+    if (nativeMenu.getAttribute("aria-expanded") !== "true")
+      throw new Error("the native conversation menu did not open");
+    nativeMenu.setAttribute("aria-expanded", "false");
     if (!near((destination.left + destination.right) / 2, (boardRect.left + boardRect.right) / 2) ||
         !near((destination.top + destination.bottom) / 2, (boardRect.top + boardRect.bottom) / 2) ||
         !near(centeredTitlebar.left, destination.left) || !near(centeredTitlebar.top, destination.top) ||
@@ -417,10 +423,8 @@ const fixture = `<!doctype html>
     content.removeAttribute("data-thread-find-target");
     const composer = content.querySelector("input");
     composer.setAttribute("data-thread-find-composer", "");
-    card.removeAttribute("data-conversation-workspace");
     const emptyConversation = openConversation(() => Promise.resolve(), card);
     const emptyShell = openPage.querySelector(loading);
-    if (emptyShell.querySelector("svg")) throw new Error("a card without a workspace showed a project icon");
     emptyShell.getAnimations()[0].finish();
     if (!await emptyConversation) throw new Error("a conversation with only a composer did not open");
     closeConversation();

@@ -63,7 +63,6 @@ export default defineComponent({
                     data-todo-id={card.id}
                     data-todo-host={card.hostId}
                     data-todo-status={card.status}
-                    data-conversation-workspace=""
                     aria-label={card.title}
                     aria-busy={card.status === "starting"}>
                     <button

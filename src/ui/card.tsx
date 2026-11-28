@@ -209,9 +209,6 @@ export default defineComponent({
                     ]}
                     data-id={session.id}
                     data-side-chat-host=""
-                    data-conversation-workspace={
-                        session.projectId || session.cwd?.trim() ? "" : undefined
-                    }
                     aria-label={session.title}
                     aria-busy={pending ? "true" : undefined}
                     draggable={actions.canAdjust}
