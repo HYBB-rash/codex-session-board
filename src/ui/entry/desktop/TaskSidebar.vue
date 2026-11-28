@@ -14,7 +14,7 @@
         role="status">
         {{ host.hostLabel }} · {{ host.reason }}
     </p>
-    <details v-for="group in groups" :key="group.state" class="task-group" open>
+    <details v-for="group in groups" :key="group.state" class="task-group" :open="group.state !== ''">
         <summary class="task-disclosure">{{ group.label }}</summary>
         <p v-if="!group.rows.length" class="task-hint">暂无任务</p>
         <ul v-else class="task-list">
