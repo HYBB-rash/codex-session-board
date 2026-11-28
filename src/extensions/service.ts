@@ -65,6 +65,12 @@ import type {
     TitleResolution,
 } from "./records.js";
 import { type BoardSettings, defaults } from "./settings.js";
+import {
+    createSideChatObserver,
+    pendingSideChatActivity,
+    type SideChatActivity,
+    sideChatArchiveReason,
+} from "./side-chat.js";
 import { type ArchiveClaim, createTaskStore, isTaskConflict } from "./task-store.js";
 
 interface BoardPorts {
@@ -135,6 +141,7 @@ export interface Card {
     projectId: string | null;
     updatedAt: number;
     state: BoardState | null;
+    sideChatActivity: SideChatActivity;
     sectionVersion: string | null;
     version: number;
     inputVersion: number;
@@ -444,6 +451,16 @@ function isLive(desktop: DesktopConnection, host: HostSnapshot): boolean {
     }
 }
 
+function sideChatRoots(host: HostSnapshot | undefined): Set<ThreadId> {
+    const roots = new Set<ThreadId>();
+    if (!host) return roots;
+    for (const id of [...host.currentActive, ...host.currentArchived]) {
+        const thread = host.active.get(id) ?? host.archived.get(id);
+        if (thread && !thread.attachedToThreadId && !thread.parentThreadId) roots.add(id);
+    }
+    return roots;
+}
+
 function canWrite(settings: BoardSettings, threadId: ThreadId): boolean {
     return settings.writableThreadIds?.includes(threadId) ?? true;
 }
@@ -533,6 +550,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         restoring: new Set<string>(),
     };
     const taskStore = createTaskStore(desktop);
+    const sideChats = createSideChatObserver(
+        desktop,
+        (host) =>
+            runtime.context && {
+                identity: runtime.context,
+                roots: sideChatRoots(runtime.hosts.get(host)),
+                maxPages: runtime.settings.maxPages,
+            },
+        publishSnapshot,
+    );
 
     function hostTasks() {
         return runtime.settings.taskState !== undefined;
@@ -608,7 +635,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.refreshing ??= readBoard()
             .then(() => publishSnapshot())
             .catch((error: unknown) => {
+                sideChats.clear();
                 ports.authority(undefined);
+                publishSnapshot();
                 throw error;
             })
             .finally(() => {
@@ -629,6 +658,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (switched && runtime.context) {
             runtime.context = undefined;
             runtime.accountScope = null;
+            sideChats.clear();
             ports.authority(undefined);
         }
         const settings = await ports.settings(account);
@@ -658,6 +688,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
         if (account !== accountKey(await desktop.context())) throw new Error("Codex 账号已变更");
         runtime.hosts.clear();
+        sideChats.clear();
         runtime.changed.clear();
         runtime.runtimeDirty.clear();
         runtime.historyReads.clear();
@@ -667,7 +698,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.taskCache = new Map(
             (taskCache ?? [])
                 .filter((card) => card.accountScope === accountScope)
-                .map((card) => [card.id, card]),
+                .map((card) => [card.id, { ...card, sideChatActivity: pendingSideChatActivity }]),
         );
         runtime.legacyCachedCards = legacyCachedCards;
         runtime.ledger = ledger;
@@ -680,7 +711,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         invalidateHostCache(hostId, host, activeReady);
         for (const card of hostCards(hostId, host, context)) {
             if (card.presence === "present" && (card.archived ? host.archiveRead : activeReady))
-                runtime.taskCache.set(card.id, card);
+                runtime.taskCache.set(card.id, {
+                    ...card,
+                    sideChatActivity: pendingSideChatActivity,
+                });
         }
     }
 
@@ -816,7 +850,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (runtime.ledger.archiveMigrationEnabled)
             await migrateArchiveHost(connection, host, context);
         await Promise.all([
-            refreshArchives(connection, host),
+            refreshArchives(connection, host).then(() => sideChats.refresh(connection)),
             refreshProjects(connection, host),
             observeConnectedHost(connection, host, context),
         ]);
@@ -877,7 +911,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    function notice(hostId: HostId, threadId: ThreadId): void {
+    function notice(hostId: HostId, threadId: ThreadId, sideChat = false): void {
         if (hostManagementError(hostId)) return;
         let connection: HostConnection;
         try {
@@ -889,6 +923,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const ids = previous?.epoch === connection.epoch ? previous.ids : new Set<ThreadId>();
         ids.add(threadId);
         runtime.runtimeDirty.set(hostId, { epoch: connection.epoch, ids });
+        if (sideChat) sideChats.notice(connection, threadId);
     }
 
     function taskChanged(hostId: HostId, watchId: string, paths: string[]) {
@@ -1162,6 +1197,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const canDefer = hostTasks() ? taskReady : sectionFor(context, "deferred", hostId) !== null;
         const editable = canEditCard(thread.id, live && taskReady && position.managed, archived);
         const confirmed = host?.taskConfirmedAt;
+        const sideChatActivity = live
+            ? sideChats.activity(hostId, thread.id)
+            : pendingSideChatActivity;
         return {
             id,
             accountScope: scope,
@@ -1172,6 +1210,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
             updatedAt: thread.updatedAt,
             state,
+            sideChatActivity,
             sectionVersion: scopedSectionVersion(position, scope),
             version: record.version,
             inputVersion: record.inputVersion,
@@ -1190,7 +1229,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             source: "codex",
             hostLabel: hostLabel(hostId),
             followUp: needsInputConfirmation(record),
-            ...archiveCardFields(id, host, thread, { live, archived, taskReady }),
+            ...archiveCardFields(id, host, thread, { live, archived, taskReady, sideChatActivity }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
     }
@@ -1199,10 +1238,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: string,
         host: HostSnapshot | undefined,
         thread: Thread,
-        { live, archived, taskReady }: { live: boolean; archived: boolean; taskReady: boolean },
+        {
+            live,
+            archived,
+            taskReady,
+            sideChatActivity,
+        }: {
+            live: boolean;
+            archived: boolean;
+            taskReady: boolean;
+            sideChatActivity: SideChatActivity;
+        },
     ) {
         const writable = taskReady && canWrite(runtime.settings, thread.id);
-        const archiveReason = archiveBlocked(thread, live, writable && !archived);
+        const archiveReason =
+            archiveBlocked(thread, live, writable && !archived) ??
+            sideChatArchiveReason(sideChatActivity);
         const baseline = runtime.historyReads.get(id);
         return {
             canArchive: archiveReason === undefined,
@@ -1289,6 +1340,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             projectId: null,
             updatedAt,
             state,
+            sideChatActivity: pendingSideChatActivity,
             sectionVersion: null,
             version: record.version,
             inputVersion: record.inputVersion,
@@ -1361,6 +1413,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             taskStateError: host?.taskError,
             taskStateConfirmedAt: host?.taskConfirmedAt,
             historyError: host?.historyError,
+            ...sideChats.health(hostId),
             catalog: {
                 complete: connected && host?.projectRead === true,
                 cached: !connected || host?.projectRead !== true,
@@ -2316,14 +2369,33 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             archivePrecondition,
         );
         try {
+            const activity = await sideChats
+                .beforeArchive(connection, card.threadId)
+                .catch(archivePrecondition);
+            if (activity.error !== undefined) throw new ArchivePreconditionError(activity.error);
             const verified = await verifyArchive(item).catch(archivePrecondition);
             if (verified.connection.epoch !== connection.epoch)
                 throw new ArchivePreconditionError("归档核对期间连接已变更");
+            requireArchiveCurrent(connection, verified.context, activity.changed);
             await desktop.setArchived(connection, card.threadId, true);
             await freshContext(verified.context);
         } catch (error) {
             if (!definiteArchiveFailure(error)) throw error;
             await claim?.settle();
+            archivePrecondition(error);
+        }
+    }
+
+    function requireArchiveCurrent(
+        connection: HostConnection,
+        context: SidebarContext,
+        activityChanged: () => boolean,
+    ) {
+        try {
+            requireAccount(accountKey(context));
+            desktop.assertCurrent(connection);
+            if (activityChanged()) throw new Error("会话执行状态已更新，请核对后重试");
+        } catch (error) {
             archivePrecondition(error);
         }
     }
@@ -3106,25 +3178,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             );
     }
 
-    function archiveHostReconnected(hostId: HostId) {
+    function sideChatConnectionChanged(hostId: HostId, connected: boolean) {
+        if (!connected) {
+            sideChats.disconnect(hostId);
+            return;
+        }
         if (!runtime.context || hostManagementError(hostId)) return;
-        if (
-            runtime.ledger.archiveMigrationEnabled ||
-            archive
-                .batches()
-                .some(({ items }) =>
-                    items.some(
-                        ({ id, status }) =>
-                            status === "pending" && cardThread(id).hostId === hostId,
-                    ),
-                )
-        )
-            queueArchiveRead();
+        queueArchiveRead();
     }
 
     return {
         refresh,
-        archiveHostReconnected,
+        sideChatConnectionChanged,
         notice,
         taskChanged,
         subscribe(listener: (value: ReturnType<typeof snapshot>) => void) {
