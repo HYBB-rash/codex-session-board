@@ -14,7 +14,7 @@ import {
 } from "./archive.js";
 import { fileProof } from "./target.js";
 
-function fixture(context: TestContext) {
+function fixture(context: TestContext, loader = `/*${SENTINEL}*/\n`) {
     const directory = fs.mkdtempSync(path.join(tmpdir(), "enhancer-in-place-"));
     context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const transaction = {
@@ -31,7 +31,7 @@ function fixture(context: TestContext) {
     fs.chmodSync(transaction.archive, 0o640);
     fs.utimesSync(transaction.archive, 1000000, 1000000);
     const before = fileProof(transaction.archive);
-    const proofs = prepareArchive(transaction, entry, before, `/*${SENTINEL}*/\n`);
+    const proofs = prepareArchive(transaction, entry, before, loader);
     return { transaction, before, proofs, entry };
 }
 
@@ -58,6 +58,25 @@ test(
         assert.deepEqual(fileProof(transaction.archive), before);
         assert.equal(archivePosition(transaction, proofs), "original");
         assert.equal(stopped.mock.callCount(), 2);
+    },
+);
+
+test(
+    "an interrupted native upgrade recognizes either archive and can restore the original",
+    linuxOnly,
+    (context) => {
+        const { transaction, before, proofs } = fixture(context);
+        const next = fixture(context, `/*${SENTINEL} native patch*/\n`);
+        const pending = { ...proofs, nextPatched: next.proofs.patched };
+        const stopped = () => {};
+        commitArchive(transaction, proofs, stopped);
+        assert.equal(archivePosition(transaction, pending), "patched");
+
+        fs.renameSync(next.transaction.staged, transaction.archive);
+        assert.equal(archivePosition(transaction, proofs), "unknown");
+        assert.equal(archivePosition(transaction, pending), "patched");
+        restoreArchive(transaction, pending, stopped);
+        assert.deepEqual(fileProof(transaction.archive), before);
     },
 );
 

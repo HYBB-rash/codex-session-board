@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_RECEIPT, IN_PLACE_ROOT } from "../constants.js";
-import type { ArchiveTransaction } from "./archive.js";
+import type { ArchiveProof, ArchiveTransaction } from "./archive.js";
 import { assertSystemPath, type FileProof } from "./target.js";
 
 interface OriginalInstallation {
@@ -16,7 +16,7 @@ interface OriginalInstallation {
 }
 
 export type InPlaceInstallation = OriginalInstallation &
-    ({ phase: "preparing" } | { phase: "prepared" | "installed" | "removing"; patched: FileProof });
+    ({ phase: "preparing" } | ({ phase: "prepared" | "installed" | "removing" } & ArchiveProof));
 
 export function newInstallation(
     details: Omit<OriginalInstallation, "schema" | "transactionId">,
@@ -49,7 +49,7 @@ export function readInPlaceInstallation(): InPlaceInstallation | null {
     }
     const value: unknown = JSON.parse(fs.readFileSync(receipt, "utf8"));
     const installation = value as Partial<
-        OriginalInstallation & { phase: unknown; patched: FileProof }
+        OriginalInstallation & ArchiveProof & { phase: unknown }
     > | null;
     if (
         installation?.schema !== 1 ||
@@ -66,7 +66,8 @@ export function readInPlaceInstallation(): InPlaceInstallation | null {
         !(
             installation.phase === "preparing" ||
             (["prepared", "installed", "removing"].includes(String(installation.phase)) &&
-                isMetadata(installation.patched))
+                isMetadata(installation.patched) &&
+                (installation.nextPatched === undefined || isMetadata(installation.nextPatched)))
         )
     )
         throw new Error("原地安装记录无法核对");

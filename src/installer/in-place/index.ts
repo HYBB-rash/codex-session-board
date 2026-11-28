@@ -14,6 +14,7 @@ import {
     prepareArchive,
     restoreArchive,
     syncDirectory,
+    upgradeNativeArchive,
     writeInstallationReceipt,
 } from "./archive.js";
 import { notifyInPlace, readRuntimeFile } from "./bootstrap.js";
@@ -280,14 +281,30 @@ export function adjustInPlaceRelease(candidate?: string): string {
     return withRpmLock(
         () => {
             const installation = readInPlaceInstallation();
-            if (
-                installation?.phase !== "installed" ||
-                archivePosition(inPlaceTransaction(installation), installation) !== "patched"
-            )
+            if (installation?.phase !== "installed")
+                throw new Error("当前 Codex 的原地安装记录无法核对");
+            const transaction = inPlaceTransaction(installation);
+            if (archivePosition(transaction, installation) !== "patched")
                 throw new Error("当前 Codex 的原地安装记录无法核对");
             const store = inPlaceReleaseStore();
-            const release = candidate ? activateRelease(candidate, store) : rollbackRelease(store);
-            return release.version;
+            if (!candidate) return rollbackRelease(store).version;
+            verifyInPlaceRelease(candidate);
+            upgradeNativeArchive(transaction, installation, inPlaceLoader(), () => {
+                assertStopped();
+                assertOriginalRpmRecorded(
+                    transaction.archive,
+                    installation.package,
+                    installation.original,
+                );
+                if (readInPlaceBuildVersion() !== installation.version)
+                    throw new Error("Codex 构建与原地安装记录不同");
+                assertCompatibleExecutables(
+                    path.join(IN_PLACE_APP, "ChatGPT"),
+                    installation.version,
+                );
+                assertStopped();
+            });
+            return activateRelease(candidate, store).version;
         },
         { requiresStopped: false },
     );

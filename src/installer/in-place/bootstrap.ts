@@ -88,9 +88,8 @@ export function startInPlace(): void {
         if (installation.version !== version)
             throw new Error(`客户端已经替换已登记的 ${installation.version} 构建`);
         assertCompatibleExecutables(process.execPath, version);
-        if (
-            archiveDigest(path.join(IN_PLACE_APP, IN_PLACE_ARCHIVE)) !== installation.patched.sha256
-        )
+        const digest = archiveDigest(path.join(IN_PLACE_APP, IN_PLACE_ARCHIVE));
+        if (digest !== installation.patched.sha256 && digest !== installation.nextPatched?.sha256)
             throw new Error("客户端启动归档已变化");
         const electron = require("electron") as {
             app?: App;
