@@ -1,3 +1,4 @@
+import type { TodoCard } from "../extensions/todo/types.js";
 import { mountBoardArchive } from "./archive/controls";
 import { type CatalogProject, type HostIdentity, mountBoardBrowse } from "./browse/scope";
 import { type BoardModel, mountBoard } from "./columns";
@@ -34,9 +35,12 @@ export interface BoardSnapshot {
     fourColumns?: boolean;
     pendingDrafts?: { project: string; requestId: string }[];
     columnSorts?: Record<string, SortPreference>;
+    todoSupported?: boolean;
+    todos?: TodoCard[];
+    todoHandoffs?: Record<string, string>;
 }
 
-export type BoardRequest = (path: string, body?: object) => Promise<unknown>;
+export type BoardRequest = (path: string, body?: object, origin?: HTMLElement) => Promise<unknown>;
 
 export interface BoardConversation {
     open(id: string, origin?: HTMLElement): Promise<boolean>;

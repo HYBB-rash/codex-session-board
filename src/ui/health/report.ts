@@ -3,6 +3,7 @@ import type { BoardSnapshot } from "../controller";
 import type { BoardSession } from "../session";
 
 interface HostHealth {
+    connected?: boolean;
     error?: string | null;
     runtimeError?: string | null;
     nativeError?: string | null;
@@ -29,8 +30,7 @@ export interface BoardHealth extends HostHealth {
     nativeConnections?: boolean;
     remoteError?: string | null;
     remoteCacheErrors?: unknown[];
-    remoteConnections?: (HostIdentity &
-        HostHealth & { connected?: boolean; catalog?: HostCatalog })[];
+    remoteConnections?: (HostIdentity & HostHealth & { catalog?: HostCatalog })[];
     remoteConnectionErrors?: (HostIdentity & { error?: string })[];
     remoteHosts?: (HostIdentity & { connectionRequired?: boolean; error?: string })[];
     remoteRegistry?: HostIdentity[];
