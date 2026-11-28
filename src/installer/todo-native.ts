@@ -1,0 +1,276 @@
+import { patchEntries } from "./asar.js";
+import { todoNativeBootSource } from "./todo-native-bridge.js";
+import { patchTodoPermissions } from "./todo-native-permissions.js";
+
+const supportedArchive = "641776c60cdda9c8a1048cfb0a775137e8d1fba1fbb3e7cf2f372ad3c011cde0";
+const composerEntry = "993845.5743eb1d3a.js";
+const environmentEntry = "49792.2797e14fe9.js";
+const bootEntry = "webview/assets/348410.74c471ad5c.js";
+const modelEntries = [
+    "164925.2d4f802116.js",
+    "27917.a4f79f283a.js",
+    "323817.f45fc96b8f.js",
+    "415411.bda2cbb186.js",
+    "463588.e829239993.js",
+    "615696.830ee74f68.js",
+    "619115.480029849c.js",
+];
+const modeEntries = [
+    "122975.3dc2da5ba4.js",
+    "268134.9d35b4d545.js",
+    "29761.7576f54133.js",
+    "404622.36b46eef77.js",
+    "615696.830ee74f68.js",
+    "691806.73cf1c59ae.js",
+];
+const permissionEntries = [
+    "209295.0d5d4181ef.js",
+    "209592.2f558565f3.js",
+    "268134.9d35b4d545.js",
+    "29761.7576f54133.js",
+    "415411.bda2cbb186.js",
+    "510437.774f99d12d.js",
+    "634554.f9bae82dc1.js",
+    "662827.f0e915b961.js",
+    "887074.1b23f2c72c.js",
+    "904989.f9f45e137d.js",
+];
+const bridge = "globalThis.__codexEnhancerTodoNative";
+
+function replaceOnce(source: string, anchor: string, replace: string): string {
+    const offset = source.indexOf(anchor);
+    if (offset === -1 || source.indexOf(anchor, offset + anchor.length) !== -1)
+        throw new Error(`TODO native anchor changed: ${anchor}`);
+    return source.slice(0, offset) + replace + source.slice(offset + anchor.length);
+}
+
+function patchModel(source: string): string {
+    const marker = source.indexOf("modelSettingsPersistAsDefault:");
+    const start = marker - 1100;
+    const snippet = source.slice(start, marker);
+    const setter = [...snippet.matchAll(/=\s*async\((\w+),(\w+),(\w+)\)=>\{(?=\(0,\w+\.OS\))/g)].at(
+        -1,
+    );
+    const assignment = snippet.match(/,([\w$]+)=([\w$]+)&&([\w$]+)\?\.persistAsDefault===!1/);
+    const isDraft = assignment?.[2];
+    const options = setter?.[3];
+    if (!setter || !isDraft || !options || assignment?.[3] !== options)
+        throw new Error("TODO model setter changed");
+    const offset = start + setter.index + setter[0].length;
+    const guard = `const todoModelOptions=${bridge}?.model(${isDraft},${options});if(todoModelOptions===null)return!1;${options}=todoModelOptions??${options};`;
+    return source.slice(0, offset) + guard + source.slice(offset);
+}
+
+function patchEnvironment(source: string) {
+    const entry = 'nn0H:(function(e,t,n){var r=n("QosV")';
+    const withReact = replaceOnce(
+        source,
+        entry,
+        entry.replace("var r=", 'const todoEnvironmentReact=n("zd8w");var r='),
+    );
+    const selection = "g=y(c,l),_=(0,i.Ul)(null==g?void 0:v)??{},";
+    const withSelection = replaceOnce(
+        withReact,
+        selection,
+        "g=y(c,l),todoSaved=(0,i.Ul)(null==g?void 0:v)??{}," +
+            `todoEnvironment=todoEnvironmentReact.useSyncExternalStore(${bridge}?.subscribePermission??(()=>()=>{}),()=>${bridge}?.environment(l,c)),` +
+            "_=todoEnvironment===void 0?todoSaved:{...todoSaved,[g]:todoEnvironment},",
+    );
+    const update = "U=e=>{null!=g&&f.set(v,t=>({...t,[g]:e}))}";
+    const withUpdate = replaceOnce(
+        withSelection,
+        update,
+        update.replace("{null", `{if(${bridge}?.setEnvironment(l,c,e))return;null`),
+    );
+    const reset = "a=()=>{if(null==g)return;let e=`${l}:`;f.set(v";
+    return replaceOnce(
+        withUpdate,
+        reset,
+        reset.replace("{if", `{if(${bridge}?.setEnvironment(l,c,null))return;if`),
+    );
+}
+
+function patchMode(source: string) {
+    const start = source.search(/\bV7vi\(e,t,\w+\)\{/);
+    const module = source.slice(start, start + 4100);
+    const entry = module.match(/^V7vi\(e,t,(\w+)\)\{/);
+    const thread = module.match(/,(\w+)=void 0===e\?null:e,/);
+    const saved = module.match(/(\w+)=\(0,\w+\.Ul\)\(\w+\._\)/);
+    if (!entry || !thread || !saved) throw new Error("TODO collaboration mode changed");
+    const withReact = replaceOnce(
+        module,
+        entry[0],
+        `${entry[0]}const todoModeReact=${entry[1]}("zd8w");`,
+    );
+    const withSelection = replaceOnce(
+        withReact,
+        saved[0],
+        `todoSavedMode=${saved[0].split("=")[1]},${saved[1]}=todoModeReact.useSyncExternalStore(` +
+            `${bridge}?.subscribePermission??(()=>()=>{}),()=>${bridge}?.mode(${thread[1]}))??todoSavedMode`,
+    );
+    const setter = `async e=>{if(${thread[1]}){try{await `;
+    const updated = replaceOnce(
+        withSelection,
+        setter,
+        setter.replace("{if", `{if(${bridge}?.setMode(${thread[1]},e))return;if`),
+    );
+    return source.slice(0, start) + updated + source.slice(start + module.length);
+}
+
+function patchPrewarm(source: string): string {
+    const receive = "let gf=function(e){";
+    const scoped = replaceOnce(source, receive, "let gf=function(e,todoDraft){");
+    const send = "Y}(nB);ak[311]";
+    const guarded = replaceOnce(scoped, send, "Y}(nB,todoRoute);ak[311]");
+    const run = "let Q=(0,nM.K)(l);g[36]";
+    const blocked = replaceOnce(guarded, run, "let Q=(0,nM.K)(()=>{if(!todoDraft)l()});g[36]");
+    const schedule = "let Y=(0,nM.K)(r);return g[42]";
+    return replaceOnce(blocked, schedule, "let Y=(0,nM.K)(()=>{if(!todoDraft)r()});return g[42]");
+}
+
+function bindComposer(): string {
+    return [
+        `if(todoRoute)${bridge}?.bind(todoRoute,{`,
+        "accountId:lz.get(j.chatGptAuthenticatedAccountId$),userId:lz.get(j.chatGptAuthenticatedUserId$),",
+        "hostId:gW.executionOptions?.hostId??rO.hostId,",
+        "projectId:gW.projectAssignment?.projectId??r_??dp?.id??rF??null,",
+        'cwd:gW.cwd??null,draftId:lz.get(tK.RH,"new-conversation"),',
+        'editor:iq.view.dom,sendLabel:sa.formatMessage({id:"composer.submitButtonTooltip.send",defaultMessage:"Send"}),',
+        'settingsReady:lz.value.kind==="new"&&!ig.modelSettings.isLoading,',
+        "read:()=>({",
+        "text:iq.getText(),persisted:iq.getPersistedText(),document:iq.view.state.doc.toJSON(),",
+        "hostId:gW.executionOptions?.hostId??rO.hostId,cwd:gW.cwd??null,",
+        "images:lz.get(ov.gy)??[],",
+        "files:[...(lz.get(ov.np)?.fileAttachments??[]),...(lz.get(ov.np)?.addedFiles??[])],",
+        "settings:{model:aG?.settings?.model??ig.modelSettings.model??null,",
+        "effort:aG?.settings?.reasoning_effort??ig.modelSettings.reasoningEffort??null,",
+        'mode:hL?"plan":"default",',
+        "permission:{mode:ft.permissions.agentMode,profileId:ft.permissions.permissionProfileId,",
+        "useOverride:ft.permissions.shouldSendPermissionOverrides,",
+        "selection:ft.permissions.permissionSelection,",
+        "approvalPolicy:ce?.approvalPolicy??ft.permissions.permissionSelection?.approvalPolicy??null},",
+        'worktree:gW.type==="worktree"?{startingState:gW.startingState??{type:"branch",branchName:gn??"HEAD"},',
+        "environmentConfigPath:gW.environmentConfigPath??null}:null}",
+        "}),",
+        "resetDocument:document=>{const view=iq.view;const state=view.state;",
+        "const doc=document?state.schema.nodeFromJSON(document):state.schema.topNodeType.createAndFill();",
+        'view.dispatch(state.tr.replaceWith(0,state.doc.content.size,doc.content).setMeta("addToHistory",false));',
+        "const current=view.state,plugins=current.plugins,withoutHistory=plugins.filter(plugin=>!/^history(?:\\$|$)/.test(plugin.key));",
+        "if(withoutHistory.length!==plugins.length)view.updateState(current.reconfigure({plugins:withoutHistory}).reconfigure({plugins}))},",
+        'restoreImages:images=>(0,ov.Rh)(lz,"imageAttachments",images),',
+        'restoreFiles:files=>{(0,ov.Rh)(lz,"fileAttachments",[]);(0,ov.Rh)(lz,"addedFiles",files)},',
+        'appendFiles:files=>(0,ov.Rh)(lz,"addedFiles",[...(lz.get(ov.np)?.addedFiles??[]),...files]),',
+        'restoreMode:mode=>{if((aG?.mode??"default")!==mode)aJ(mode)},',
+        'restoreWorktree:worktree=>{if(!worktree)return;cI("worktree");(0,ov.Kk)(lz,draft=>{',
+        "draft.asyncThreadStartingState=worktree.startingState;",
+        "draft.defaultBranchSnapshot=gn??worktree.startingState.branchName})},",
+        "restoreModel:(model,effort)=>ig.setModelAndReasoningEffort(model,effort??ig.modelSettings.reasoningEffort,{persistAsDefault:!1}),",
+        "restorePermission:permission=>{",
+        "if(permission.mode!==d7)todoSetPermissionMode(permission.mode);",
+        "if((permission.profileId??null)!==(ct??null))todoSetPermissionProfile(permission.profileId??null)",
+        "}",
+        "});",
+    ].join("");
+}
+
+function patchSubmit(source: string): string {
+    const submit = "let vx=(0,nM.K)(on);";
+    const withSubmit = replaceOnce(
+        source,
+        submit,
+        "let vx=(0,nM.K)((...args)=>{if(!todoRoute)return on(...args);" +
+            'if(args[0]?.followUpGesture!=="primary")return;' +
+            `if(${bridge})return ${bridge}.save(todoRoute,iq.view.dom);` +
+            'lz.get(W.Id).danger("无法保存 TODO，输入已保留")});',
+    );
+    const leaf = "submitButtonMode:eo,submitTarget:ea}){let el=";
+    const withoutFallback = replaceOnce(
+        withSubmit,
+        leaf,
+        "submitButtonMode:eo,submitTarget:ea}){if(ea.enhancerTodoId)return false;let el=",
+    );
+    const early = "let q=(0,nM.K)(async(a={})=>{let l=";
+    const withoutNative = replaceOnce(
+        withoutFallback,
+        early,
+        "let q=(0,nM.K)(async(a={})=>{if(c.enhancerTodoId)return;let l=",
+    );
+    const target = "},submitTarget:gW}),vf=vu,vg=vm,vv=";
+    return replaceOnce(
+        withoutNative,
+        target,
+        "},submitTarget:todoRoute?{...gW,enhancerTodoId:todoRoute}:gW}),vf=vu,vg=vm,vv=",
+    );
+}
+
+function patchComposer(source: string): string {
+    const route = "let ft=tC,fu=";
+    const withRoute = replaceOnce(
+        source,
+        route,
+        'const todoRoute=typeof rP?.codexEnhancerTodoId==="string"?rP.codexEnhancerTodoId:null;let ft=tC,fu=',
+    );
+    const permission = "let{agentMode:d7,isAgentModeLoading:d8,";
+    const withPermission = replaceOnce(
+        patchSubmit(patchPrewarm(withRoute)),
+        permission,
+        "let{setAgentMode:todoSetPermissionMode,setPermissionProfileId:todoSetPermissionProfile,agentMode:d7,isAgentModeLoading:d8,",
+    );
+    const editor = 'wq=iW.ui?.active===!0&&"synthetic"===iW.ui.activation;';
+    const bound = replaceOnce(withPermission, editor, editor + bindComposer());
+    return patchFilePicker(bound);
+}
+
+function patchFilePicker(source: string): string {
+    const picker = "v7=function(e){let t,n,l,r,i,d,c,u=(0,a.c)(52),";
+    const scoped = replaceOnce(
+        source,
+        picker,
+        picker.replace("{let", "{const todoPickerId=e.enhancerTodoId;let"),
+    );
+    const picked = 'return"local"!==e.executionTargetHostId&&null!=n&&t.push';
+    const withPicker = replaceOnce(
+        scoped,
+        picked,
+        `if(e.enhancerTodoId&&"local"!==e.executionTargetHostId)t.push({disabled:!1,icon:"paperclip",id:"todo-pick-client-files",label:"从本机添加文件到 TODO",run:()=>${bridge}?.pickFiles(e.enhancerTodoId)});${picked}`,
+    );
+    const actionProps = "let m={addPickedFiles:x,appshot:t,executionTargetHostId:f,";
+    const withAction = replaceOnce(
+        withPicker,
+        actionProps,
+        "let m={enhancerTodoId:todoPickerId,addPickedFiles:x,appshot:t,executionTargetHostId:f,",
+    );
+    const pickerProps = "}({executionTargetCwd:rO.cwd,executionTargetHostId:dC,getAppshot";
+    return replaceOnce(
+        withAction,
+        pickerProps,
+        pickerProps.replace("{", "{enhancerTodoId:todoRoute,"),
+    );
+}
+
+export function supportsTodoNative(originalHash: string): boolean {
+    return originalHash === supportedArchive;
+}
+
+export function patchTodoNative(archive: string, originalHash: string): boolean {
+    if (!supportsTodoNative(originalHash)) return false;
+    const boot = Buffer.from(todoNativeBootSource());
+    const asset = (entry: string, transform: (source: string) => string) =>
+        [
+            `webview/assets/async/${entry}`,
+            (input: Buffer) => Buffer.from(transform(input.toString("utf8"))),
+        ] as const;
+    patchEntries(archive, [
+        asset(composerEntry, patchComposer),
+        asset(environmentEntry, patchEnvironment),
+        ...[...new Set([...modelEntries, ...modeEntries, ...permissionEntries])].map((entry) =>
+            asset(entry, (source) => {
+                const model = modelEntries.includes(entry) ? patchModel(source) : source;
+                const mode = modeEntries.includes(entry) ? patchMode(model) : model;
+                return permissionEntries.includes(entry) ? patchTodoPermissions(mode) : mode;
+            }),
+        ),
+        [bootEntry, (input) => Buffer.concat([boot, input])],
+    ]);
+    return true;
+}

@@ -37,6 +37,7 @@ import {
 import { signEmbeddedCopy, verifyOfficialCopy } from "./mac/signing.js";
 import * as paths from "./paths.js";
 import { activateRelease } from "./release/store.js";
+import { patchTodoNative } from "./todo-native.js";
 
 export { assertTestCopyStopped } from "./copy.js";
 
@@ -439,7 +440,10 @@ function patchStartupEntry(
     if (!patched.bytes.includes(Buffer.from(SENTINEL))) {
         throw new Error("loader sentinel was not written into the startup entry");
     }
-    if (patched.changed) verifyPatch(backupPath, archivePath, entry, stub.length);
+    if (patched.changed) {
+        patchTodoNative(archivePath, originalSha256);
+        verifyPatch(backupPath, archivePath, entry, stub.length);
+    }
     return { changed: patched.changed, originalSha256, backupPath };
 }
 
