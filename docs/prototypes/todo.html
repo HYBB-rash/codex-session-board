@@ -342,5 +342,365 @@
                 </div>
             </article>
         </template>
+        <script>
+        const select = (selector) => document.querySelector(selector);
+        const states = [
+            ["todo", "TODO"],
+            ["in_progress", "进行中"],
+            ["review", "待审阅"],
+            ["deferred", "待处理"],
+            ["blocked", "已阻塞"],
+        ];
+        const examples = [
+            [
+                "todo",
+                "检查看板在窄窗口的布局",
+                "确认横向滚动时列名和卡片内容仍然好读，记录需要调整的地方。",
+                "本机",
+                "codex-enhance-demo",
+            ],
+            [
+                "todo",
+                "整理周报里的部署记录",
+                "把这周的检查结果汇总到一份记录，标清哪些项目还有待核对。",
+                "MacBook",
+                "个人工具",
+            ],
+            [
+                "in_progress",
+                "梳理原生会话预览链路",
+                "正在核对看板打开会话时的焦点和返回行为。",
+                "本机",
+                "codex-enhance-demo",
+            ],
+            [
+                "review",
+                "整理归档验收用例",
+                "本机恢复场景已验证，等审阅后补上结果。",
+                "本机",
+                "codex-enhance-demo",
+            ],
+            ["deferred", "核对远端项目目录", "等下次连上测试机再核对目录。", "MacBook", "个人工具"],
+            [
+                "blocked",
+                "检查旧会话的项目归属",
+                "等待目标目录权限恢复。",
+                "本机",
+                "codex-enhance-demo",
+            ],
+        ];
+        const storageKey = "enhancer-todo-interaction-sketch-v1";
+        const starterCards = examples.map(([state, title, text, host, project], index) => ({
+            id: `example-${index}`,
+            state,
+            title,
+            text,
+            host,
+            project,
+        }));
+        let cards = starterCards;
+        try {
+            cards = JSON.parse(localStorage.getItem(storageKey) ?? "null") ?? starterCards;
+        } catch {}
+
+        const columns = new Map();
+        const running = new Set();
+        const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+        const pause = (duration) => new Promise((done) => setTimeout(done, duration));
+        const dialog = select("#todo-dialog");
+        const form = select(".drawer-form");
+        const prompt = select("#prompt");
+        const host = select("#host");
+        const project = select("#project");
+        const save = select(".composer-save");
+        const hostFilter = select("#host-filter");
+        const searchFilter = select("#search-filter");
+        const feedback = select("#feedback");
+        const scenario = select("#scenario");
+        const status = select("#composer-status");
+        const create = document.createElement("button");
+        let draft;
+        let saving = false;
+        let returnFocus;
+        create.className = "todo-create";
+        create.innerHTML = '<span class="todo-create-mark" aria-hidden="true">+</span>新建 TODO';
+        create.onclick = () => openDraft("todo", create);
+
+        for (const [state, label] of states) {
+            const column = document.createElement("section");
+            column.className = `column ${state}`;
+            column.setAttribute("aria-label", label);
+            column.innerHTML = `<div class="column-heading"><h2>${label}</h2><span class="column-count"></span></div><div class="cards"></div>`;
+            select("#board").append(column);
+            columns.set(state, column);
+            const jump = document.createElement("button");
+            jump.textContent = label;
+            jump.onclick = () =>
+                column.scrollIntoView({
+                    behavior: reducedMotion.matches ? "instant" : "smooth",
+                    block: "nearest",
+                    inline: "start",
+                });
+            select(".jump").append(jump);
+        }
+
+        function write(next) {
+            localStorage.setItem(storageKey, JSON.stringify(next));
+            cards = next;
+        }
+
+        function makeCard(card) {
+            const element = select("#card-template").content.firstElementChild.cloneNode(true);
+            element.dataset.card = card.id;
+            const title = element.querySelector(".card-title");
+            const text = element.querySelector(".todo-preview");
+            const run = element.querySelector(".run-todo");
+            title.textContent = card.title;
+            const lines = card.text.trim().split("\n");
+            text.textContent = lines[0] === card.title ? lines.slice(1).join("\n") : card.text;
+            text.hidden = !text.textContent;
+            element.querySelector(".target").textContent = `${card.host} · ${card.project}`;
+            if (card.state === "todo") {
+                title.onclick = () => openDraft("todo", title, card);
+                run.onclick = () => runTodo(card, element);
+                run.setAttribute("aria-label", `运行 ${card.title}`);
+                if (card.runState === "unknown") {
+                    title.disabled = true;
+                    run.replaceWith(
+                        Object.assign(document.createElement("span"), {
+                            className: "todo-uncertain",
+                            textContent: "待核对",
+                            title: "正在等待启动结果，刷新后继续核对",
+                        }),
+                    );
+                } else if (running.has(card.id)) {
+                    run.disabled = true;
+                    run.innerHTML = '<span class="spinner" aria-hidden="true"></span> 启动中';
+                }
+            } else {
+                title.replaceWith(
+                    Object.assign(document.createElement("strong"), { textContent: card.title }),
+                );
+                run.remove();
+            }
+            return element;
+        }
+
+        function render(enteredId) {
+            const search = searchFilter.value.trim().toLowerCase();
+            const visible = cards.filter(
+                (card) =>
+                    (!hostFilter.value || hostFilter.value === card.host) &&
+                    `${card.title}\n${card.text}`.toLowerCase().includes(search),
+            );
+            for (const [state, column] of columns) {
+                const entries = visible.filter((card) => card.state === state);
+                const elements = entries.map(makeCard);
+                column.querySelector(".column-count").textContent = entries.length;
+                if (state === "todo") elements.unshift(create);
+                if (!entries.length && state !== "todo") {
+                    elements.push(
+                        Object.assign(document.createElement("div"), {
+                            className: "empty-column",
+                            textContent: "暂无匹配的会话",
+                        }),
+                    );
+                }
+                column.querySelector(".cards").replaceChildren(...elements);
+            }
+            const entered = enteredId
+                ? document.querySelector(`[data-card="${CSS.escape(enteredId)}"]`)
+                : null;
+            entered?.classList.add("entered");
+            return entered;
+        }
+
+        function openDraft(mode, origin, card) {
+            if (card && running.has(card.id)) return;
+            returnFocus = origin;
+            draft = { mode, id: card?.id };
+            select("#drawer-title").textContent = card
+                ? "编辑 TODO"
+                : mode === "todo"
+                  ? "新建 TODO"
+                  : "新建会话";
+            prompt.value = card?.text ?? "";
+            host.value = card?.host ?? (hostFilter.value || "本机");
+            project.value = card?.project ?? "codex-enhance-demo";
+            status.textContent =
+                mode === "todo"
+                    ? "按 Enter 保存，Shift + Enter 换行。保存后可在 TODO 列手动运行。"
+                    : "示例会话会直接进入进行中。";
+            updateSave();
+            dialog.showModal();
+            prompt.focus();
+        }
+
+        function updateSave() {
+            save.disabled = saving || !prompt.value.trim();
+            save.innerHTML = saving
+                ? '<span class="spinner" aria-hidden="true"></span> 正在保存'
+                : `<span aria-hidden="true">↑</span> ${draft.mode === "todo" ? "保存 TODO" : "发送"}`;
+        }
+
+        async function closeDraft() {
+            dialog.classList.add("closing");
+            await Promise.all(
+                dialog.getAnimations().map((animation) => animation.finished.catch(() => {})),
+            );
+            dialog.close();
+            dialog.classList.remove("closing");
+            returnFocus?.focus({ preventScroll: true });
+        }
+
+        async function saveDraft(event) {
+            event.preventDefault();
+            if (saving || !prompt.value.trim()) return;
+            const text = prompt.value;
+            const firstLine = text.trim().split("\n", 1)[0];
+            const title =
+                Array.from(firstLine).length > 36
+                    ? `${Array.from(firstLine).slice(0, 36).join("")}…`
+                    : firstLine;
+            const card = {
+                id: draft.id ?? crypto.randomUUID(),
+                state: draft.mode === "todo" ? "todo" : "in_progress",
+                title,
+                text,
+                host: host.value,
+                project: project.value,
+            };
+            setSaving(true);
+            try {
+                await pause(reducedMotion.matches ? 0 : 540);
+                if (scenario.value === "save-failure") throw new Error("模拟保存失败");
+                write([card, ...cards.filter(({ id }) => id !== card.id)]);
+                await closeDraft();
+                if (hostFilter.value && hostFilter.value !== card.host)
+                    hostFilter.value = card.host;
+                searchFilter.value = "";
+                const entered = render(card.id);
+                entered?.scrollIntoView({ block: "nearest", inline: "nearest" });
+                (entered?.querySelector("button") ?? create).focus({ preventScroll: true });
+                feedback.textContent = card.state === "todo" ? "TODO 已保存" : "示例会话已启动";
+            } catch {
+                status.textContent = "保存失败，内容仍在输入栏。";
+            } finally {
+                setSaving(false);
+            }
+        }
+
+        function setSaving(value) {
+            saving =
+                prompt.readOnly =
+                host.disabled =
+                project.disabled =
+                select(".drawer-close").disabled =
+                    value;
+            updateSave();
+        }
+
+        async function runTodo(card, element) {
+            if (running.has(card.id) || card.runState === "unknown") return;
+            const result = scenario.value;
+            running.add(card.id);
+            const run = element.querySelector(".run-todo");
+            run.disabled = true;
+            run.innerHTML = '<span class="spinner" aria-hidden="true"></span> 启动中';
+            feedback.textContent = `正在 ${card.host} 启动任务…`;
+            await pause(reducedMotion.matches ? 150 : 1050);
+            const origin = document.querySelector(`[data-card="${CSS.escape(card.id)}"]`);
+            const start = origin?.getBoundingClientRect();
+            const ghost = origin?.cloneNode(true);
+            running.delete(card.id);
+            if (result === "offline") {
+                render();
+                feedback.textContent = `无法连接 ${card.host}。草稿已保留，连接后可重试。`;
+                return;
+            }
+            if (result === "unknown") {
+                write(
+                    cards.map((entry) =>
+                        entry.id === card.id ? { ...entry, runState: "unknown" } : entry,
+                    ),
+                );
+                render();
+                feedback.textContent = "启动结果待核对，已保留草稿。";
+                return;
+            }
+            try {
+                write([
+                    { ...card, state: "in_progress" },
+                    ...cards.filter(({ id }) => id !== card.id),
+                ]);
+            } catch {
+                render();
+                feedback.textContent = "启动结果保存失败，TODO 已保留。";
+                return;
+            }
+            render();
+            const destination = document.querySelector(`[data-card="${CSS.escape(card.id)}"]`);
+            if (start && destination && ghost && !reducedMotion.matches)
+                await animateMove(ghost, start, destination);
+            if (!running.size) feedback.textContent = "任务已进入进行中";
+        }
+
+        async function animateMove(ghost, start, destination) {
+            const end = destination.getBoundingClientRect();
+            ghost.classList.add("moving-copy");
+            ghost.setAttribute("aria-hidden", "true");
+            ghost.inert = true;
+            Object.assign(ghost.style, {
+                left: `${start.left}px`,
+                top: `${start.top}px`,
+                width: `${start.width}px`,
+                height: `${start.height}px`,
+            });
+            destination.style.visibility = "hidden";
+            select(".board-page").append(ghost);
+            try {
+                await ghost.animate(
+                    [
+                        { transform: "translate(0, 0)", opacity: 1 },
+                        {
+                            transform: `translate(${end.left - start.left}px, ${end.top - start.top}px)`,
+                            opacity: 0.25,
+                        },
+                    ],
+                    { duration: 360, easing: "cubic-bezier(.2,.75,.25,1)" },
+                ).finished;
+            } finally {
+                ghost.remove();
+                destination.style.visibility = "";
+                destination.classList.add("entered");
+            }
+        }
+
+        prompt.addEventListener("input", updateSave);
+        prompt.addEventListener("keydown", (event) => {
+            if (
+                event.key !== "Enter" ||
+                event.shiftKey ||
+                event.isComposing ||
+                event.keyCode === 229
+            )
+                return;
+            event.preventDefault();
+            form.requestSubmit();
+        });
+        form.addEventListener("submit", saveDraft);
+        dialog.addEventListener("cancel", (event) => {
+            event.preventDefault();
+            if (!saving) void closeDraft();
+        });
+        dialog.addEventListener("click", (event) => {
+            if (event.target === dialog && !saving) void closeDraft();
+        });
+        select(".drawer-close").onclick = closeDraft;
+        select("#new-session").onclick = (event) => openDraft("in_progress", event.currentTarget);
+        hostFilter.addEventListener("change", () => render());
+        searchFilter.addEventListener("input", () => render());
+        render();
+        </script>
     </body>
 </html>
