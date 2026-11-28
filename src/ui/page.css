@@ -302,9 +302,6 @@ dialog textarea {
 :is([data-tone="waitingApproval"], [data-tone="waitingInput"]) > .side-chat-activity-icon {
     border-width: 2px;
 }
-[data-tone="pending"] > .side-chat-activity-icon {
-    border-style: dashed;
-}
 .side-chat-activity-chevron {
     flex: 0 0 6px;
     height: 6px;

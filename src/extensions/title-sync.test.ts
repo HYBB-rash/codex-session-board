@@ -125,7 +125,8 @@ function testRecords(testContext: TestContext) {
     return { records, titleEpoch, file };
 }
 
-function assertMoveProof(stage: string): void {
+function assertBoardProof(stage: string): void {
+    if (stage === "board-side-chat-coverage") return;
     assert.equal(stage, "board-native-move");
 }
 
@@ -175,7 +176,7 @@ function fixture(testContext: TestContext) {
             closePage: () => assert.fail("Title must not navigate"),
             authority: () => {},
             updateStatus: async () => assert.fail("Title must not change release"),
-            proof: assertMoveProof,
+            proof: assertBoardProof,
         });
     }
 

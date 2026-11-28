@@ -129,6 +129,7 @@ function fixture(testContext: TestContext, maxPages = 3) {
     testContext.after(() => Reflect.set(globalThis, "window", oldWindow));
     const records: Record<string, CardRecord> = {};
     const ledgers = new Map<string, BoardLedger>();
+    const proofs: { stage: string; detail: Record<string, unknown> }[] = [];
     const settings: typeof defaults = { ...defaults, maxPages, pageSize: 2, historyPerPoll: 1 };
     const native: NativeFixture = {
         hosts: [localHostId],
@@ -183,10 +184,10 @@ function fixture(testContext: TestContext, maxPages = 3) {
         titleEpoch: async () => assert.fail("Titles disabled"),
         closePage: () => (native.closePage ?? (() => assert.ok(native.open)))(),
         authority: () => {},
-        proof: () => {},
+        proof: (stage, detail) => proofs.push({ stage, detail }),
         updateStatus: async () => assert.fail("Discovery must not change release"),
     });
-    return { native, service, desktop, records, ledgers, settings };
+    return { native, service, desktop, records, ledgers, settings, proofs };
 }
 
 function deferred<Value>() {
@@ -666,7 +667,6 @@ test("loaded side chats are grouped by native host and root, with separate task 
     assert.equal(initial?.state, "review");
     assert.equal(initial?.archiveReason, "侧边会话正在等待批准");
     assert.deepEqual(initial?.sideChatActivity, {
-        coverage: "confirmed",
         items: [
             { threadId: sideApproval, title: "original", state: "waitingApproval" },
             { threadId: sideInput, title: "讨论输入", state: "waitingInput" },
@@ -687,14 +687,14 @@ test("loaded side chats are grouped by native host and root, with separate task 
         thread.status = { type: terminal };
     }
     await service.refresh();
-    assert.deepEqual(card()?.sideChatActivity, { coverage: "confirmed", items: [] });
+    assert.deepEqual(card()?.sideChatActivity, { items: [] });
     assert.equal(card()?.state, initial?.state);
     assert.equal(card()?.version, initial?.version);
     assert.equal(card()?.title, initial?.title);
 });
 
 test("a known side-chat read failure affects its root while a partial directory affects the entire host", async (testContext) => {
-    const { native, service } = fixture(testContext);
+    const { native, service, proofs } = fixture(testContext);
     const { writes } = archiveFixture(native);
     const readMain = native.read;
     assert.ok(readMain);
@@ -711,13 +711,30 @@ test("a known side-chat read failure affects its root while a partial directory 
     await service.refresh();
     const lookup = (threadId: ThreadId) =>
         service.snapshot().sessions.find((card) => card.threadId === threadId);
-    assert.deepEqual(lookup(first)?.sideChatActivity, { coverage: "pending", items: [] });
+    assert.deepEqual(lookup(first)?.sideChatActivity, { items: [] });
     assert.equal(lookup(second)?.canArchive, true);
-    assert.equal(service.snapshot().health.sideChatCoverage, "pending");
+    assert.equal(Object.hasOwn(service.snapshot().health, "sideChatCoverage"), false);
     native.loaded = () => ({ data: [], nextCursor: "repeated" });
     await service.refresh();
-    assert.equal(lookup(second)?.archiveReason, "侧边会话状态待确认");
-    assert.match(service.snapshot().health.sideChatError ?? "", /重复/);
+    const blocked = lookup(second);
+    assert.ok(blocked);
+    assert.equal(blocked.canArchive, false);
+    assert.equal(blocked.archiveReason, "暂时无法归档，请稍后重试");
+    assert.equal(Object.hasOwn(service.snapshot().health, "sideChatError"), false);
+    const statusLogs = () => proofs.filter(({ stage }) => stage === "board-side-chat-coverage");
+    assert.partialDeepStrictEqual(statusLogs().at(-1)?.detail, {
+        hostId: localHostId,
+        coverage: "pending",
+        error: "已加载会话目录返回了重复的分页游标",
+    });
+    const afterFailure = statusLogs().length;
+    const response = (await service.request("/api/archive", archiveClick(blocked))) as {
+        item: { status: string; message?: string };
+    };
+    assert.equal(response.item.status, "rejected");
+    assert.match(response.item.message ?? "", /暂时无法归档，请稍后重试/);
+    await service.refresh();
+    assert.equal(statusLogs().length, afterFailure);
     assert.deepEqual(writes, []);
 });
 
@@ -807,10 +824,10 @@ test("a notified side chat cannot publish the older in-flight read", {
     await started.promise;
     const counts: number[] = [];
     const unsubscribe = service.subscribe(({ sessions }) => {
-        const activity = sessions.find(({ id }) => id === second)?.sideChatActivity;
-        if (!activity) return;
-        counts.push(activity.items.length);
-        if (activity.coverage === "confirmed") completed.resolve();
+        const card = sessions.find(({ id }) => id === second);
+        if (!card) return;
+        counts.push(card.sideChatActivity.items.length);
+        if (card.canArchive) completed.resolve();
     });
     testContext.after(unsubscribe);
     service.notice(localHostId, sideRunning, true);
@@ -844,7 +861,6 @@ test("unavailable native registration preserves persistent activity and clears o
     await service.refresh();
     const active = () => service.snapshot().sessions[0]?.sideChatActivity;
     assert.deepEqual(active(), {
-        coverage: "pending",
         items: [{ threadId: sideRunning, title: "original", state: "running" }],
     });
     const connection = (state: string) => {
@@ -852,18 +868,17 @@ test("unavailable native registration preserves persistent activity and clears o
         service.sideChatConnectionChanged(remote, state === "connected");
     };
     connection("error");
-    assert.deepEqual(active(), { coverage: "pending", items: [] });
+    assert.deepEqual(active(), { items: [] });
     native.loaded = () => ({ data: [sideRunning], nextCursor: null });
     connection("connected");
     await service.refresh();
     assert.deepEqual(active(), {
-        coverage: "confirmed",
         items: [{ threadId: sideRunning, title: "original", state: "running" }],
     });
     native.accountId = "second-account";
     native.loaded = () => ({ data: [], nextCursor: null });
     await service.refresh();
-    assert.deepEqual(active(), { coverage: "confirmed", items: [] });
+    assert.deepEqual(active(), { items: [] });
 });
 
 test("manual archive blocks waiting and stale turns and allows an explicit retry after a proven rejection", async (testContext) => {

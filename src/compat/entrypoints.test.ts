@@ -151,6 +151,13 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     const previous = {
         ...example,
         states: { ...example.states, to_archive: "待归档" },
+        health: {
+            ...example.health,
+            sideChatCoverage: "confirmed",
+            remoteConnections: [
+                { hostId: "ssh", sideChatCoverage: "pending", sideChatError: "fixture" },
+            ],
+        },
         sessions: example.sessions.map((card) => ({
             ...card,
             state: "to_archive",
@@ -170,6 +177,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     const stale = (await (await fetch(new URL("/api/sessions", url))).json()) as {
         offline: boolean;
         states: object;
+        health: { remoteConnections: object[] };
         sessions: {
             state: string;
             readOnly: boolean;
@@ -182,13 +190,12 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     assert.equal(stale.sessions[0]?.readOnly, true);
     assert.equal(stale.sessions[0]?.canOpen, false);
     assert.equal(stale.sessions[0]?.state, "review");
-    assert.deepEqual(stale.sessions[0]?.sideChatActivity, { coverage: "pending", items: [] });
+    assert.deepEqual(stale.sessions[0]?.sideChatActivity, { items: [] });
+    assert.equal(Object.hasOwn(stale.health, "sideChatCoverage"), false);
+    assert.deepEqual(stale.health.remoteConnections, [{ hostId: "ssh" }]);
     assert.ok(!Object.hasOwn(stale.states, "to_archive"));
     assert.equal(stale.archivedSessions[0]?.canRestore, false);
-    assert.deepEqual(stale.archivedSessions[0]?.sideChatActivity, {
-        coverage: "pending",
-        items: [],
-    });
+    assert.deepEqual(stale.archivedSessions[0]?.sideChatActivity, { items: [] });
     const info = (await (await fetch(new URL("/api/info", url))).json()) as {
         requestToken: string;
     };

@@ -67,8 +67,10 @@ import type {
 import { type BoardSettings, defaults } from "./settings.js";
 import {
     createSideChatObserver,
-    pendingSideChatActivity,
+    emptySideChatActivity,
+    pendingSideChatObservation,
     type SideChatActivity,
+    type SideChatObservation,
     sideChatArchiveReason,
 } from "./side-chat.js";
 import { type ArchiveClaim, createTaskStore, isTaskConflict } from "./task-store.js";
@@ -577,6 +579,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 maxPages: runtime.settings.maxPages,
             },
         publishSnapshot,
+        (detail) => ports.proof("board-side-chat-coverage", detail),
     );
 
     function hostTasks() {
@@ -722,7 +725,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.taskCache = new Map(
             (taskCache ?? [])
                 .filter((card) => card.accountScope === accountScope)
-                .map((card) => [card.id, { ...card, sideChatActivity: pendingSideChatActivity }]),
+                .map((card) => [card.id, { ...card, sideChatActivity: emptySideChatActivity }]),
         );
         runtime.legacyCachedCards = legacyCachedCards;
         runtime.ledger = ledger;
@@ -747,7 +750,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (card.presence === "present" && (card.archived ? host.archiveRead : activeReady))
                 runtime.taskCache.set(card.id, {
                     ...card,
-                    sideChatActivity: pendingSideChatActivity,
+                    sideChatActivity: emptySideChatActivity,
                 });
         }
     }
@@ -1237,7 +1240,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const confirmed = host?.taskConfirmedAt;
         const sideChatActivity = live
             ? sideChats.activity(hostId, thread.id)
-            : pendingSideChatActivity;
+            : pendingSideChatObservation;
         return {
             id,
             accountScope: scope,
@@ -1248,7 +1251,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
             updatedAt: thread.updatedAt,
             state,
-            sideChatActivity,
+            sideChatActivity: { items: sideChatActivity.items },
             sectionVersion: scopedSectionVersion(position, scope),
             version: record.version,
             inputVersion: record.inputVersion,
@@ -1285,7 +1288,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             live: boolean;
             archived: boolean;
             taskReady: boolean;
-            sideChatActivity: SideChatActivity;
+            sideChatActivity: SideChatObservation;
         },
     ) {
         const writable = taskReady && canWrite(runtime.settings, thread.id);
@@ -1378,7 +1381,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             projectId: null,
             updatedAt,
             state,
-            sideChatActivity: pendingSideChatActivity,
+            sideChatActivity: emptySideChatActivity,
             sectionVersion: null,
             version: record.version,
             inputVersion: record.inputVersion,
@@ -1451,7 +1454,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             taskStateError: host?.taskError,
             taskStateConfirmedAt: host?.taskConfirmedAt,
             historyError: host?.historyError,
-            ...sideChats.health(hostId),
             catalog: {
                 complete: connected && host?.projectRead === true,
                 cached: !connected || host?.projectRead !== true,

@@ -368,7 +368,7 @@ async function checkSideChat({ find }, { calls, sideChat }) {
     const refresh = () => find("#refresh").click();
     sideChat(
         {
-            coverage: "confirmed",
+            coverage: "pending",
             items: [{ threadId: "child", title: "独立核对", state: "running" }],
         },
         "侧边会话正在执行",
@@ -391,19 +391,27 @@ async function checkSideChat({ find }, { calls, sideChat }) {
         "side chat title missing",
     );
     requireInBrowser(
+        !card.textContent.includes("状态待确认"),
+        "internal side-chat coverage leaked",
+    );
+    requireInBrowser(
         card.closest(".column") === column && calls.length === 0,
         "side-chat toggle moved or opened the main chat",
     );
-    sideChat({ coverage: "confirmed", items: [] });
+    sideChat({ coverage: "pending", items: [] }, "暂时无法归档，请稍后重试");
     refresh();
     await until(
         () => toggle.closest(".side-chat-activity-reveal").inert,
-        "inactive side chat remained visible",
+        "pending-only side chat remained visible",
     );
+    const archive = card.querySelector('[data-action="archive"]');
     requireInBrowser(
-        !card.querySelector('[data-action="archive"]').disabled,
-        "archive did not recover",
+        archive.disabled && !archive.title.includes("状态待确认"),
+        "archive guard leaked internal coverage",
     );
+    sideChat({ items: [] });
+    refresh();
+    await until(() => !archive.disabled, "archive did not recover");
 }
 
 async function fixture(scope) {

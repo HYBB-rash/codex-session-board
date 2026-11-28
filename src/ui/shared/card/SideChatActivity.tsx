@@ -6,8 +6,7 @@ const labels = {
     waitingApproval: "待批准",
     waitingInput: "待输入",
     running: "执行中",
-    pending: "状态待确认",
-} satisfies Record<SideChatState | "pending", string>;
+} satisfies Record<SideChatState, string>;
 let nextDetailsId = 0;
 
 function summarize(activity: SideChatActivity) {
@@ -15,8 +14,7 @@ function summarize(activity: SideChatActivity) {
     for (const { state } of activity.items) counts[state]++;
     const present = states.filter((state) => counts[state] > 0);
     const parts = present.map((state) => `${counts[state]} 条${labels[state]}`);
-    if (activity.coverage === "pending") parts.push(labels.pending);
-    return { text: parts.join(" · "), tone: present[0] ?? "pending" };
+    return { text: parts.join(" · "), tone: present[0] };
 }
 
 function focusDestination(button: HTMLButtonElement) {
@@ -50,12 +48,6 @@ function ActivityItems({ activity }: { activity: SideChatActivity }) {
                     <span>{labels[state]}</span>
                 </li>
             ))}
-            {activity.coverage === "pending" && (
-                <li data-tone="pending">
-                    <span>侧边会话范围</span>
-                    <span>{labels.pending}</span>
-                </li>
-            )}
         </ul>
     );
 }
@@ -72,7 +64,7 @@ export default defineComponent({
         watch(
             () => summary.value.text,
             (text) => {
-                announcement.value = text ? `侧边会话 ${text}` : "侧边会话已无活动";
+                announcement.value = text ? `侧边会话 ${text}` : "";
                 if (text) return;
                 expanded.value = false;
                 void restoreFocus(toggle.value, () => Boolean(summary.value.text));

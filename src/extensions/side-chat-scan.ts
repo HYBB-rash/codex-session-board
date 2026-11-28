@@ -17,18 +17,26 @@ interface SideChatItem {
 }
 
 export interface SideChatActivity {
-    coverage: "confirmed" | "pending";
     items: readonly SideChatItem[];
 }
 
-export const pendingReason = "侧边会话状态待确认";
+export interface SideChatObservation extends SideChatActivity {
+    coverage: "confirmed" | "pending";
+}
+
+const pendingReason = "侧边会话状态待确认";
 const pendingRelation = "有侧边会话的归属待确认";
 const staleReason = "侧边会话读数已过期";
 const requestTime = 3000;
 export const freshTime = 12000;
 const concurrentReads = 4;
 
-export const pendingSideChatActivity: SideChatActivity = { coverage: "pending", items: [] };
+export const emptySideChatActivity: SideChatActivity = { items: [] };
+export const pendingSideChatObservation: SideChatObservation = {
+    ...emptySideChatActivity,
+    coverage: "pending",
+};
+export const archiveUnavailableReason = "暂时无法归档，请稍后重试";
 
 const priorities: Record<SideChatState, number> = {
     waitingApproval: 0,
@@ -42,12 +50,12 @@ const archiveReasons: Record<SideChatState, string> = {
     running: "侧边会话正在执行",
 };
 
-export function sideChatArchiveReason(activity: SideChatActivity): string | undefined {
+export function sideChatArchiveReason(activity: SideChatObservation): string | undefined {
     const item = activity.items[0];
     return item
         ? archiveReasons[item.state]
         : activity.coverage === "pending"
-          ? pendingReason
+          ? archiveUnavailableReason
           : undefined;
 }
 
@@ -294,7 +302,7 @@ export function coverageError(scan: Scan, at: number, root?: ThreadId): string |
     return undefined;
 }
 
-export function activity(scan: Scan, root: ThreadId): SideChatActivity {
+export function activity(scan: Scan, root: ThreadId): SideChatObservation {
     const now = performance.now();
     const items = [...scan.facts.values()]
         .flatMap((fact) =>

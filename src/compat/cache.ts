@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { migratedState } from "../extensions/placement.js";
-import { pendingSideChatActivity } from "../extensions/side-chat.js";
+import { emptySideChatActivity } from "../extensions/side-chat.js";
 import { object } from "./operations.js";
 
 export function snapshot(value: unknown) {
@@ -47,7 +47,7 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
     const offlineCard = (session: object) => ({
         ...session,
         state: migratedState(object<"state">(session)?.state),
-        sideChatActivity: pendingSideChatActivity,
+        sideChatActivity: emptySideChatActivity,
         readOnly: true,
         canOpen: false,
         canArchive: false,
@@ -61,8 +61,7 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
         ...current,
         states,
         health: {
-            ...object(current.health),
-            ...offlineSideChatHealth(current.health),
+            ...cachedHealth(current.health),
             error: "Codex 窗口离线，显示此前读取的只读快照",
             lastSuccessAt: capturedAt / 1000,
             scanComplete: false,
@@ -85,18 +84,22 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
     };
 }
 
-function offlineSideChatHealth(health: unknown) {
-    const { remoteConnections } = object<"remoteConnections">(health) ?? {};
+function stripSideChatDiagnostics(value: unknown) {
+    const {
+        sideChatCoverage: _coverage,
+        sideChatError: _error,
+        ...fields
+    } = object<"sideChatCoverage" | "sideChatError" | "remoteConnections">(value) ?? {};
+    return fields;
+}
+
+function cachedHealth(health: unknown) {
+    const { remoteConnections, ...fields } = stripSideChatDiagnostics(health);
     return {
-        sideChatCoverage: "pending",
-        sideChatError: undefined,
-        ...(Array.isArray(remoteConnections) && {
-            remoteConnections: remoteConnections.map((connection: unknown) => ({
-                ...object(connection),
-                sideChatCoverage: "pending",
-                sideChatError: undefined,
-            })),
-        }),
+        ...fields,
+        remoteConnections: Array.isArray(remoteConnections)
+            ? remoteConnections.map(stripSideChatDiagnostics)
+            : remoteConnections,
     };
 }
 

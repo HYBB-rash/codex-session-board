@@ -7,19 +7,22 @@ import type {
 } from "./desktop/connection.js";
 import {
     activity,
+    archiveUnavailableReason,
     collect,
     coverageError,
     freshTime,
-    pendingReason,
-    pendingSideChatActivity,
+    pendingSideChatObservation,
     type Scan,
     type ScanContext,
+    type SideChatObservation,
     sideChatArchiveReason,
 } from "./side-chat-scan.js";
 
 export {
-    pendingSideChatActivity,
+    emptySideChatActivity,
+    pendingSideChatObservation,
     type SideChatActivity,
+    type SideChatObservation,
     type SideChatState,
     sideChatArchiveReason,
 } from "./side-chat-scan.js";
@@ -39,6 +42,7 @@ interface Collector {
     dirty: Set<ThreadId>;
     timer: Timer;
     expiry: Timer;
+    loggedCoverageError: string | null | undefined;
     tail: Promise<unknown>;
 }
 
@@ -51,6 +55,7 @@ function newCollector(connection: HostConnection): Collector {
         dirty: new Set(),
         timer: undefined,
         expiry: undefined,
+        loggedCoverageError: null,
         tail: Promise.resolve(),
     };
 }
@@ -143,6 +148,7 @@ export function createSideChatObserver(
     desktop: DesktopConnection,
     context: (host: HostId) => ScanContext | undefined,
     publish: () => void,
+    report: (detail: Record<string, unknown>) => void,
 ) {
     const hosts = new Map<HostId, Collector>();
 
@@ -151,11 +157,28 @@ export function createSideChatObserver(
         hosts.clear();
     }
 
-    function disconnect(host: HostId) {
+    function reportCoverage(entry: Collector, error: string | undefined) {
+        if (entry.loggedCoverageError === error) return;
+        entry.loggedCoverageError = error;
+        report({
+            hostId: entry.connection.hostId,
+            epoch: entry.connection.epoch,
+            coverage: error === undefined ? "confirmed" : "pending",
+            ...(error !== undefined && { error }),
+        });
+    }
+
+    function publishScan(entry: Collector) {
+        reportCoverage(entry, coverageError(entry.scan, performance.now()));
+        publish();
+    }
+
+    function disconnect(host: HostId, reason = "Codex 连接已断开") {
         const entry = hosts.get(host);
         if (!entry) return;
         stop(entry);
         hosts.delete(host);
+        reportCoverage(entry, reason);
         publish();
     }
 
@@ -200,17 +223,18 @@ export function createSideChatObserver(
         if (!isCurrent(entry)) return undefined;
         if (identity !== "confirmed") {
             if (identity === "changed") {
+                reportCoverage(entry, "Codex 账号已变更");
                 clear();
                 publish();
             } else {
-                disconnect(connection.hostId);
+                disconnect(connection.hostId, "无法核对 Codex 账号");
             }
             return undefined;
         }
         keepPending(entry, revision, result);
         entry.scan = result;
-        scheduleExpiry(entry, publish);
-        publish();
+        scheduleExpiry(entry, () => publishScan(entry));
+        publishScan(entry);
         return result;
     }
 
@@ -248,12 +272,12 @@ export function createSideChatObserver(
 
     async function beforeArchive(connection: HostConnection, root: ThreadId) {
         const settings = context(connection.hostId);
-        if (!settings) return { error: pendingReason };
+        if (!settings) return { error: archiveUnavailableReason };
         const entry = current(connection);
         const deadline = performance.now() + scanTime;
         const revision = entry.revision;
         const result = await queueJob(entry, () => observe(entry, deadline));
-        if (!result || performance.now() >= deadline) return { error: pendingReason };
+        if (!result || performance.now() >= deadline) return { error: archiveUnavailableReason };
         const error = sideChatArchiveReason(activity(result, root));
         if (error !== undefined) return { error };
         return {
@@ -272,17 +296,9 @@ export function createSideChatObserver(
         notice,
         disconnect,
         clear,
-        activity(host: HostId, root: ThreadId) {
+        activity(host: HostId, root: ThreadId): SideChatObservation {
             const entry = get(host);
-            return entry ? activity(entry.scan, root) : pendingSideChatActivity;
-        },
-        health(host: HostId) {
-            const entry = get(host);
-            const error = entry && coverageError(entry.scan, performance.now());
-            return {
-                sideChatCoverage: entry && !error ? ("confirmed" as const) : ("pending" as const),
-                ...(error !== undefined && { sideChatError: error }),
-            };
+            return entry ? activity(entry.scan, root) : pendingSideChatObservation;
         },
         beforeArchive,
     };
