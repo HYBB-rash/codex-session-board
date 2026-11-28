@@ -2,6 +2,7 @@ import { defineComponent, onBeforeUnmount, onMounted, type PropType, shallowRef 
 import type { BoardControls, BoardModel } from "./columns";
 import type { BoardSession } from "./session";
 import { CardNote, CardProject } from "./shared/card/details";
+import SideChatActivity from "./shared/card/SideChatActivity";
 
 type CardActions = ReturnType<BoardControls["actions"]>;
 
@@ -136,6 +137,7 @@ function CardTitle({
                 class="title card-title"
                 type="button"
                 data-action={preview ? "preview" : "open-conversation"}
+                data-side-chat-focus=""
                 disabled={pending}
                 title={`${preview ? "预览回复" : "打开会话"}：${session.title}`}
                 aria-controls={preview ? "reply-reader" : undefined}
@@ -155,6 +157,7 @@ function CardTitle({
                 type="button"
                 class={["quiet", "archive-check", { spinning: actions.spinning }]}
                 data-action="archive"
+                data-side-chat-focus="primary"
                 aria-label={archiveLabel}
                 aria-busy={actions.spinning}
                 title={actions.archiveMessage ?? session.archiveReason ?? archiveLabel}
@@ -180,7 +183,9 @@ export default defineComponent({
         function openFromBackground(event: MouseEvent) {
             const { session, model, dependencies } = props;
             if (model.moving?.id === session.id || !(event.target instanceof Element)) return;
-            const control = event.target.closest("button,a,input,select,textarea,details");
+            const control = event.target.closest(
+                "button,a,input,select,textarea,details,.side-chat-activity",
+            );
             if (!control || !article.value?.contains(control))
                 dependencies.openCard(session, false, article.value);
         }
@@ -203,6 +208,7 @@ export default defineComponent({
                         },
                     ]}
                     data-id={session.id}
+                    data-side-chat-host=""
                     data-conversation-workspace={
                         session.projectId || session.cwd?.trim() ? "" : undefined
                     }
@@ -218,6 +224,9 @@ export default defineComponent({
                         actions={actions}
                         pending={pending}
                     />
+                    {session.sideChatActivity && (
+                        <SideChatActivity activity={session.sideChatActivity} />
+                    )}
                     <CardProject project={dependencies.project(session)} />
                     <CardStatus
                         session={session}

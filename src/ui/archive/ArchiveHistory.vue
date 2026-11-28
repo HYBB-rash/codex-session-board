@@ -5,11 +5,12 @@
 <dialog ref="dialog" class="archive-history" aria-labelledby="archive-history-title" @close="back">
     <header class="archive-heading">
         <h2 id="archive-history-title">{{ selected?.title ?? "已归档会话" }}</h2>
-        <button type="button" class="quiet" @click="dialog?.close()">关闭</button>
+        <button type="button" class="quiet" data-side-chat-fallback @click="dialog?.close()">关闭</button>
     </header>
     <p v-if="message" class="feedback" role="status">{{ message }}</p>
     <template v-if="selected">
-        <button type="button" class="quiet" @click="back">返回已归档会话</button>
+        <button type="button" class="quiet" data-side-chat-fallback @click="back">返回已归档会话</button>
+        <SideChatActivity v-if="selectedActivity" :activity="selectedActivity" />
         <p v-if="loading" role="status">正在读取会话…</p>
         <p v-else-if="turns && !turns.some((turn) => turn.messages.length)">此会话没有文本记录。</p>
         <div v-else class="archive-transcript">
@@ -25,9 +26,10 @@
         <input v-model="query" type="search" placeholder="搜索标题、主机或项目" aria-label="搜索已归档会话">
         <p v-if="!matches.length">{{ query ? "没有匹配的会话。" : "暂无已归档会话。" }}</p>
         <ul v-else class="archive-entries">
-            <li v-for="session in matches" :key="session.id" :data-archive-id="session.id">
+            <li v-for="session in matches" :key="session.id" :data-archive-id="session.id" data-side-chat-host>
                 <div>
                     <strong>{{ session.title }}</strong>
+                    <SideChatActivity v-if="session.sideChatActivity" :activity="session.sideChatActivity" />
                     <div class="meta">{{ session.hostLabel }} · {{ project(session) || session.cwd || "默认工作区" }}</div>
                     <div class="meta">
                         {{ session.archivedAt ? `归档回执 ${date(session.archivedAt)}` : "归档时间未知" }}
@@ -36,7 +38,7 @@
                     </div>
                 </div>
                 <div class="archive-entry-actions">
-                    <button type="button" class="row-action" :disabled="!session.canOpen" @click="open(session)">
+                    <button type="button" class="row-action" data-side-chat-focus :disabled="!session.canOpen" @click="open(session)">
                         打开
                     </button>
                     <button type="button" class="row-action" :disabled="!session.canRestore || restoring.has(session.id)" @click="restoreArchive(session.id)">
@@ -52,6 +54,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 import type { BoardSession } from "../session";
+import SideChatActivity from "../shared/card/SideChatActivity";
 
 interface HistoryTurn {
     id: string;
@@ -73,6 +76,10 @@ const message = ref("");
 const loading = ref(false);
 const restoring = reactive(new Set<string>());
 let readSequence = 0;
+
+const selectedActivity = computed(() => props.sessions().find((session) =>
+    session.id === selected.value?.id && session.accountScope === selected.value?.accountScope,
+)?.sideChatActivity);
 
 const matches = computed(() => {
     const text = query.value.trim().toLowerCase();

@@ -1,3 +1,4 @@
+import type { SideChatActivity } from "../extensions/side-chat.js";
 import type { PreviewSession } from "./preview/mount";
 
 export interface BoardSession extends PreviewSession {
@@ -21,6 +22,7 @@ export interface BoardSession extends PreviewSession {
     archiveChecking?: boolean;
     archiveReason?: string;
     archiveMessage?: string;
+    sideChatActivity?: SideChatActivity;
     archiveTurnId?: string | null;
     archiveInputKey?: string | null;
     archiveRestorePending?: boolean;

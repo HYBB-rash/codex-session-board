@@ -94,6 +94,10 @@ details[open] > .task-disclosure::after {
     border-radius: var(--task-radius);
 }
 
+.task-list > li > .side-chat-activity {
+    margin-inline: var(--task-inset);
+}
+
 .tasks .task-disclosure:hover,
 .tasks .task-row:focus-within,
 .tasks .task-row:hover {

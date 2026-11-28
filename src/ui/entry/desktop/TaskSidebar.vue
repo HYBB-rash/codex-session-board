@@ -18,11 +18,12 @@
         <summary class="task-disclosure">{{ group.label }}</summary>
         <p v-if="!group.rows.length" class="task-hint">暂无任务</p>
         <ul v-else class="task-list">
-            <li v-for="card in group.rows" :key="card.id">
+            <li v-for="card in group.rows" :key="card.id" data-side-chat-host>
                 <div class="task-row">
                     <button
                         class="task-title"
                         type="button"
+                        data-side-chat-focus
                         :disabled="!card.canOpen"
                         :title="card.title"
                         @click="open(card.id)">
@@ -45,6 +46,7 @@
                         <span aria-hidden="true">⋯</span>
                     </button>
                 </div>
+                <SideChatActivity v-if="card.sideChatActivity" :activity="card.sideChatActivity" />
                 <p v-if="card.presence === 'cachedUnknown'" class="task-hint">{{ cachedLabel(card) }}</p>
             </li>
         </ul>
@@ -59,6 +61,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { BoardService } from "../../../extensions/service";
 import { mountCardEditor } from "../../edit/mount";
 import type { BoardSession } from "../../session";
+import SideChatActivity from "../../shared/card/SideChatActivity";
 import { sortColumn } from "../../sorting";
 
 const { board, setEnhancerVisible } = defineProps<{

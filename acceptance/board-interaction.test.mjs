@@ -111,7 +111,18 @@ function boardHost(frame, result, scope) {
             if (Object.hasOwn(operations, name)) return operations[name](args);
         }),
     );
-    return { calls, current: () => session };
+    return {
+        calls,
+        current: () => session,
+        sideChat(activity, archiveReason) {
+            session = {
+                ...session,
+                sideChatActivity: activity,
+                archiveReason,
+                canArchive: !archiveReason,
+            };
+        },
+    };
 }
 
 function messageHandler(frame, result, runTool) {
@@ -351,6 +362,50 @@ async function checkArchive({ find }, { calls, current }) {
     await until(() => !find(row) && find(".card"), "restored card didn't return");
 }
 
+async function checkSideChat({ find }, { calls, sideChat }) {
+    const card = find("article.card");
+    const column = card.closest(".column");
+    const refresh = () => find("#refresh").click();
+    sideChat(
+        {
+            coverage: "confirmed",
+            items: [{ threadId: "child", title: "独立核对", state: "running" }],
+        },
+        "侧边会话正在执行",
+    );
+    refresh();
+    const toggle = await until(
+        () => card.querySelector('[data-action="side-chat-activity"]'),
+        "active side-chat summary did not appear",
+    );
+    requireInBrowser(toggle.dataset.tone === "running", "running side chat has wrong tone");
+    requireInBrowser(
+        card.querySelector('[data-action="archive"]').disabled,
+        "running side chat can archive",
+    );
+    toggle.click();
+    const details = find(`#${toggle.getAttribute("aria-controls")}`);
+    await until(() => toggle.getAttribute("aria-expanded") === "true", "did not expand details");
+    requireInBrowser(
+        !details.inert && details.textContent.includes("独立核对"),
+        "side chat title missing",
+    );
+    requireInBrowser(
+        card.closest(".column") === column && calls.length === 0,
+        "side-chat toggle moved or opened the main chat",
+    );
+    sideChat({ coverage: "confirmed", items: [] });
+    refresh();
+    await until(
+        () => toggle.closest(".side-chat-activity-reveal").inert,
+        "inactive side chat remained visible",
+    );
+    requireInBrowser(
+        !card.querySelector('[data-action="archive"]').disabled,
+        "archive did not recover",
+    );
+}
+
 async function fixture(scope) {
     const result = document.querySelector("output");
     const frame = document.querySelector("iframe");
@@ -365,8 +420,8 @@ async function fixture(scope) {
             style.display === "flex" && style.getPropertyValue("--bg"),
             "offline board styles are absent",
         );
-        if (scope === "archive") {
-            await checkArchive(controls, host);
+        if (scope === "archive" || scope === "side-chat") {
+            await (scope === "archive" ? checkArchive : checkSideChat)(controls, host);
             result.textContent = "passed";
             return;
         }
@@ -404,6 +459,7 @@ async function check(context, scope) {
         checkMissingDeferredSection,
         checkRemoteControl,
         checkArchive,
+        checkSideChat,
         fixture,
     ].join("\n");
     const html = `<!doctype html><meta charset="utf-8"><title>Board interaction fixture</title>
@@ -445,3 +501,5 @@ test("the board explains that Remote Control requires switching to SSH", (contex
     check(context, "remote-control"));
 test("a card stays put while archiving, then can be found, opened and restored in history", (context) =>
     check(context, "archive"));
+test("side-chat status expands without opening or moving the main card and clears when idle", (context) =>
+    check(context, "side-chat"));
