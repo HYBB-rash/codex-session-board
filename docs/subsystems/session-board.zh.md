@@ -9,3 +9,7 @@
 ## 本地状态与公开操作
 
 看板通过[运行时存储适配器](../../src/runtime/board/storage.ts)保存自己的备注和偏好。[归档台账](../../src/extensions/archive.ts)追踪看板发起的归档与恢复。会话写入经由桌面连接执行。[兼容操作](../../src/compat/operations.ts)为 CLI 和 MCP 共享操作定义，[兼容服务](../../src/compat/server.ts)把实时请求转发给运行时，并在需要时提供缓存读取。
+
+## TODO 启动校验
+
+创建会话前，[TODO 启动服务](../../src/extensions/todo/service.ts)核对执行主机、项目和工作目录，并准备已保存的附件及显式选择的技能。行内文件引用随正文保留原路径和行号，文件可读性及行号是否有效由执行中的会话判断。
