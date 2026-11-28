@@ -1,52 +1,96 @@
 <template>
-<details v-if="model?.hostTaskState" :key="model.accountScope" class="tasks">
-    <summary>全部任务</summary>
-    <p v-for="host in model.health.unsupportedRemoteHosts" :key="host.hostId" role="status">
+<label v-if="model?.hostTaskState" class="task-view">
+    <span>任务分区</span>
+    <select v-model="view">
+        <option value="enhancer">全部任务</option>
+        <option value="native">原生分区</option>
+    </select>
+</label>
+<div v-if="model?.hostTaskState" v-show="showEnhancer" :key="model.accountScope" class="tasks">
+    <p
+        v-for="host in model.health.unsupportedRemoteHosts"
+        :key="host.hostId"
+        class="task-hint"
+        role="status">
         {{ host.hostLabel }} · {{ host.reason }}
     </p>
-    <details v-for="group in groups" :key="group.state" class="task-group">
-        <summary>{{ group.label }} <span>{{ group.rows.length }}</span></summary>
-        <div v-for="card in group.rows" :key="card.id" class="task-row">
-            <button
-                class="task-title"
-                type="button"
-                :disabled="!card.canOpen"
-                :title="card.title"
-                @click="open(card.id)">
-                {{ card.title }}
-            </button>
-            <small v-if="card.remote || card.presence === 'cachedUnknown'">
-                {{ card.hostLabel }}{{ cachedLabel(card) }}
-            </small>
-            <button
-                v-if="!card.readOnly"
-                type="button"
-                :data-task-edit="card.id"
-                :aria-label="`调整 ${card.title}`"
-                @click="edit(card, $event)">
-                调整
-            </button>
-        </div>
+    <details v-for="group in groups" :key="group.state" class="task-group" open>
+        <summary class="task-disclosure">{{ group.label }}</summary>
+        <p v-if="!group.rows.length" class="task-hint">暂无任务</p>
+        <ul v-else class="task-list">
+            <li v-for="card in group.rows" :key="card.id">
+                <div class="task-row">
+                    <button
+                        class="task-title"
+                        type="button"
+                        :disabled="!card.canOpen"
+                        :title="card.title"
+                        @click="open(card.id)">
+                        {{ card.title }}
+                    </button>
+                    <span
+                        v-if="card.remote"
+                        class="task-remote"
+                        role="img"
+                        :title="card.hostLabel || '远程主机'"
+                        :aria-label="card.hostLabel || '远程主机'"></span>
+                    <button
+                        v-if="!card.readOnly"
+                        class="task-edit"
+                        type="button"
+                        title="调整任务"
+                        :data-task-edit="card.id"
+                        :aria-label="`调整 ${card.title}`"
+                        @click="edit(card, $event)">
+                        <span aria-hidden="true">⋯</span>
+                    </button>
+                </div>
+                <p v-if="card.presence === 'cachedUnknown'" class="task-hint">{{ cachedLabel(card) }}</p>
+            </li>
+        </ul>
     </details>
-    <p v-if="message" role="alert">{{ message }}</p>
-</details>
-<div ref="editorHost"></div>
+    <p v-if="message" class="task-hint" role="alert">{{ message }}</p>
+</div>
+<div ref="editorHost" class="task-editor"></div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { BoardService } from "../../../extensions/service";
 import { mountCardEditor } from "../../edit/mount";
 import type { BoardSession } from "../../session";
 import { sortColumn } from "../../sorting";
 
-const { board } = defineProps<{ board: BoardService }>();
+const { board, setEnhancerVisible } = defineProps<{
+    board: BoardService;
+    setEnhancerVisible: (visible: boolean) => void;
+}>();
 const model = shallowRef<ReturnType<BoardService["snapshot"]>>();
+const viewKey = "codex-enhancer:task-sidebar-view";
+const view = ref(readView());
+const showEnhancer = computed(() => model.value?.hostTaskState === true && view.value === "enhancer");
 const message = ref("");
 const editorHost = ref<HTMLElement>();
 let editor: ReturnType<typeof mountCardEditor> | undefined;
 let trigger: HTMLElement | undefined;
 let stop: (() => void) | undefined;
+
+function readView(): "enhancer" | "native" {
+    try {
+        return localStorage.getItem(viewKey) === "native" ? "native" : "enhancer";
+    } catch {
+        return "enhancer";
+    }
+}
+
+watch(view, (mode) => {
+    try {
+        localStorage.setItem(viewKey, mode);
+    } catch {
+        return;
+    }
+});
+watch(showEnhancer, setEnhancerVisible, { flush: "post" });
 
 const groups = computed(() => {
     const snapshot = model.value;
@@ -80,10 +124,9 @@ function edit(card: BoardSession, event: MouseEvent) {
 }
 
 function cachedLabel(card: BoardSession) {
-    if (card.presence !== "cachedUnknown") return "";
     return card.taskStateConfirmedAt
-        ? ` · 离线，确认于 ${new Date(card.taskStateConfirmedAt * 1000).toLocaleString()}`
-        : " · 离线，尚未确认";
+        ? `离线，确认于 ${new Date(card.taskStateConfirmedAt * 1000).toLocaleString()}`
+        : "离线，尚未确认";
 }
 
 function restoreFocus() {
@@ -93,7 +136,7 @@ function restoreFocus() {
         return;
     }
     const root = editorHost.value?.getRootNode() as ShadowRoot | undefined;
-    root?.querySelector<HTMLElement>(".tasks > summary")?.focus();
+    root?.querySelector<HTMLSelectElement>(".task-view select")?.focus();
 }
 
 onMounted(() => {

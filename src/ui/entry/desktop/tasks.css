@@ -1,40 +1,189 @@
-.tasks {
-    margin: 0.25rem 0.5rem;
-    color: inherit;
-    font: inherit;
+.tasks,
+.task-view {
+    --task-muted: var(
+        --color-token-text-secondary,
+        color-mix(in srgb, currentColor 65%, transparent)
+    );
+    --task-hover: var(
+        --color-token-list-hover-background,
+        color-mix(in srgb, currentColor 8%, transparent)
+    );
+    --task-radius: var(--radius-token-row, 10px);
+    --task-inset: 8px;
+    color: var(--color-token-text-primary, inherit);
 }
 
-.tasks summary {
+.task-view {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 4px 10px 0;
+    padding-inline: var(--task-inset);
+    color: var(--task-muted);
+    font-size: var(--text-xs, 0.75rem);
+}
+
+.task-view select {
+    height: 26px;
+    padding-inline: 4px;
+    border: 0;
+    border-radius: var(--task-radius);
+    background: transparent;
     cursor: pointer;
-    padding: 0.25rem;
 }
 
-.task-group {
-    padding-inline-start: 0.75rem;
+.task-view select:hover {
+    background: var(--task-hover);
 }
 
-.task-group summary span,
-.task-row small {
-    opacity: 0.7;
+.tasks {
+    margin: 4px 10px 8px;
+    font-size: var(--text-sm, 0.875rem);
+    line-height: 1.4;
+}
+
+.task-disclosure {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 30px;
+    padding: 4px var(--task-inset);
+    border-radius: var(--task-radius);
+    cursor: pointer;
+    list-style: none;
+}
+
+.task-disclosure::-webkit-details-marker {
+    display: none;
+}
+
+.task-group > .task-disclosure {
+    color: var(--task-muted);
+}
+
+.task-disclosure::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-inline: 4px;
+    border: solid var(--task-muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+}
+
+details[open] > .task-disclosure::after {
+    transform: translateY(-2px) rotate(45deg);
+}
+
+.task-group + .task-group {
+    margin-block-start: 8px;
+}
+
+.task-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
 }
 
 .task-row {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
-    padding-inline-start: 0.5rem;
+    gap: 4px;
+    min-width: 0;
+    padding-inline-end: 4px;
+    border-radius: var(--task-radius);
 }
 
-.task-row button {
-    padding: 0.15rem 0.35rem;
-    font: inherit;
+.tasks .task-disclosure:hover,
+.tasks .task-row:focus-within,
+.tasks .task-row:hover {
+    background: var(--task-hover);
+}
+
+.tasks button {
+    display: block;
+    border: 0;
+    background: transparent;
+    border-radius: var(--task-radius);
+    line-height: inherit;
+}
+
+.tasks :is(summary, button):focus-visible,
+.task-view select:focus-visible {
+    outline: 2px solid var(--color-token-text-link-foreground, Highlight);
+    outline-offset: -2px;
 }
 
 .task-title {
     min-width: 0;
     flex: 1;
+    min-height: 30px;
+    padding: 4px var(--task-inset);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     text-align: start;
+}
+
+.tasks .task-title:disabled {
+    color: var(--task-muted);
+    opacity: 1;
+}
+
+.task-edit {
+    flex: 0 0 26px;
+    height: 26px;
+    padding: 0;
+    color: var(--task-muted);
+}
+
+.tasks .task-edit:hover {
+    background: var(--task-hover);
+    color: inherit;
+}
+
+.task-edit span {
+    font-size: 16px;
+    line-height: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .task-row:not(:hover, :focus-within) .task-edit,
+    .task-group[open] > .task-disclosure:not(:hover, :focus-visible)::after {
+        opacity: 0;
+    }
+}
+
+.task-remote {
+    position: relative;
+    flex: 0 0 11px;
+    height: 11px;
+    margin-inline-end: 3px;
+    border: 1px solid;
+    border-radius: 50%;
+    color: var(--color-token-text-link-foreground, LinkText);
+}
+
+.task-remote::before,
+.task-remote::after {
+    content: "";
+    position: absolute;
+    inset: 0 25%;
+    border: solid currentColor;
+    border-width: 0 1px;
+    border-radius: 50%;
+}
+
+.task-remote::after {
+    inset: 50% 0 auto;
+    border-width: 1px 0 0;
+    border-radius: 0;
+}
+
+.task-hint {
+    margin: 0;
+    padding: 4px var(--task-inset);
+    color: var(--task-muted);
+    font-size: var(--text-xs, 0.75rem);
+    overflow-wrap: anywhere;
 }
