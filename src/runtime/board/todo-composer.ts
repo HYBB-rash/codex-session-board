@@ -3,6 +3,7 @@
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { BoardService } from "../../extensions/service.js";
 import type { TodoInput } from "../../extensions/todo/types.js";
+import type { OpenConversation } from "../host.js";
 
 interface Submission {
     id: string;
@@ -22,15 +23,11 @@ function submission(event: Event): Submission | undefined {
     return undefined;
 }
 
-export function bindTodoDrawer(
+export function bindTodoComposer(
     desktop: DesktopConnection,
     board: BoardService,
     close: () => void,
-    openConversation: (
-        navigate: () => Promise<unknown>,
-        origin?: HTMLElement,
-        options?: { draft?: boolean; closed?(): void },
-    ) => Promise<boolean>,
+    openConversation: OpenConversation,
     report: (stage: string, detail: Record<string, unknown>) => void,
 ) {
     let active: Awaited<ReturnType<BoardService["openTodo"]>> | undefined;

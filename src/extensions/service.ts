@@ -2127,7 +2127,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return persistDraft({ ...draft, stage: "abandoned" }).then(() => ({ ok: true }));
     }
 
-    async function resumeDraft(input: DraftInput, draft: DraftRecord, showDraft?: () => void) {
+    type ShowDraft = () => void | Promise<void>;
+
+    async function resumeDraft(input: DraftInput, draft: DraftRecord, showDraft?: ShowDraft) {
         const owner = requiredContext();
         const requestId = draft.requestId;
         const pending = { ok: false, pending: true, requestId };
@@ -2143,14 +2145,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await open(card.id, showDraft !== undefined);
         await freshContext(owner);
         await persistDraft({ ...draft, stage: "opened" });
-        showDraft?.();
+        await showDraft?.();
         return { ok: true, requestId };
     }
 
     async function launchDraft(
         input: DraftInput,
         owner: SidebarContext,
-        showDraft?: () => void,
+        showDraft?: ShowDraft,
         record?: DraftRecord,
     ) {
         const { projectId } = input;
@@ -2177,7 +2179,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 },
             );
         }
-        if (showDraft && result !== "registration") showDraft();
+        if (showDraft && result !== "registration") await showDraft();
         else ports.closePage();
         return {
             ok: true,
@@ -2240,7 +2242,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         input: DraftInput,
         owner: SidebarContext,
         draft: DraftRecord,
-        showDraft?: () => void,
+        showDraft?: ShowDraft,
     ) {
         const record = await persistDraft(draft);
         try {
@@ -2255,7 +2257,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function create(input: DraftInput, showDraft?: () => void) {
+    async function create(input: DraftInput, showDraft?: ShowDraft) {
         const owner = requiredContext();
         requireRequestedHost(input.hostId);
         const { projectId, operationId } = input;
@@ -2273,7 +2275,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         owner: SidebarContext,
         projectId: string | undefined,
         operationId: string,
-        showDraft?: () => void,
+        showDraft?: ShowDraft,
     ) {
         if (!projectId || !/^[0-9a-f-]{36}$/i.test(operationId))
             throw new Error("新建操作 ID 无效");
@@ -2287,7 +2289,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         owner: SidebarContext,
         projectId: string,
         operationId: string,
-        showDraft?: () => void,
+        showDraft?: ShowDraft,
     ) {
         const key = JSON.stringify([accountKey(owner), operationId]);
         const opening = runtime.openingDrafts.get(key);
@@ -3294,7 +3296,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         update: updateSession,
         request,
         openBesideBoard: (id: string) => open(id, true),
-        createBesideBoard: (body: object | undefined, showDraft: () => void) =>
+        createBesideBoard: (body: object | undefined, showDraft: ShowDraft) =>
             create((body ?? {}) as DraftInput, showDraft),
     };
 }

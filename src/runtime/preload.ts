@@ -14,7 +14,7 @@ import { readSettings } from "../extensions/settings.js";
 import type { CachedTodo } from "../extensions/todo/service.js";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
 import type { BoardRelayRequest } from "./board/broker.js";
-import { bindTodoDrawer } from "./board/todo-drawer.js";
+import { bindTodoComposer } from "./board/todo-composer.js";
 import { startUiHost } from "./host.js";
 
 function proof(stage: string, extra: Record<string, unknown> = {}): void {
@@ -185,28 +185,33 @@ function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
         ...(mountTasks
             ? { mountTasks: (container: HTMLElement) => mountTasks(container, board) }
             : {}),
-        mountPage(id, panel, close, showConversation, openConversation) {
+        mountPage(id, panel, close, closeConversation, openConversation) {
             if (id !== "session-board") return;
             closePage = close;
-            const todo = bindTodoDrawer(
+            const todo = bindTodoComposer(
                 desktop,
                 board,
-                () => showConversation(false),
+                closeConversation,
                 openConversation,
                 proof,
             );
             const unmount = mountBoard(
                 panel,
                 (path, body, origin) => {
-                    if (path === "/api/new")
-                        return board.createBesideBoard(body, () => showConversation(true, "draft"));
+                    if (path === "/api/new") {
+                        const root = panel.firstElementChild?.shadowRoot;
+                        const trigger = origin ?? root?.getElementById("new-session") ?? undefined;
+                        return board.createBesideBoard(body, async () => {
+                            await openConversation(async () => {}, trigger, { draft: true });
+                        });
+                    }
                     if (path === "/api/todo/open") return todo.open(body, origin);
                     return board.request(path, body);
                 },
                 close,
                 {
                     open: (id, origin) => openConversation(() => board.openBesideBoard(id), origin),
-                    close: () => showConversation(false),
+                    close: closeConversation,
                 },
             );
             return () => {

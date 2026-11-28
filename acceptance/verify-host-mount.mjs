@@ -94,7 +94,7 @@ const fixture = `<!doctype html>
       throw new Error("unexpected module " + name);
     });
     row.hidden = true;
-    let setConversationVisible;
+    let closeConversation;
     let openConversation;
     let unmounts = 0;
     const host = runtime.startUiHost({
@@ -104,8 +104,8 @@ const fixture = `<!doctype html>
       },
       subscribe() {},
       proof() {},
-      mountPage(_id, panel, _close, showConversation, open) {
-        setConversationVisible = showConversation;
+      mountPage(_id, panel, _close, close, open) {
+        closeConversation = close;
         openConversation = open;
         const content = document.createElement("div");
         const card = document.createElement("button");
@@ -158,31 +158,45 @@ const fixture = `<!doctype html>
     window.addEventListener("resize", sizeNativePanes);
     const input = openPage.querySelector("input");
     input.value = "keep the board state";
-    input.focus();
+    const card = openPage.querySelector("div > button");
+    card.focus();
     const fullWidth = openPage.getBoundingClientRect().width;
-    setConversationVisible(true);
     const boardRect = openPage.getBoundingClientRect();
-    const drawerRect = conversation.getBoundingClientRect();
+    const near = (first, second) => Math.abs(first - second) < 1;
+    const centered = (bounds, board) =>
+      near((bounds.left + bounds.right) / 2, (board.left + board.right) / 2) &&
+      near((bounds.top + bounds.bottom) / 2, (board.top + board.bottom) / 2);
+    let draftClosed = 0;
+    const draft = openConversation(() => Promise.resolve(), card, {
+      draft: true,
+      closed: () => draftClosed++,
+    });
+    const draftShell = openPage.querySelector(loading);
+    draftShell.getAnimations()[0].finish();
+    const draftDestination = draftShell.getBoundingClientRect();
+    await settle();
+    if (!openPage.contains(draftShell) || openPage.style.clipPath)
+      throw new Error("the board exposed the native draft before its editor was ready");
+    const draftEditor = document.createElement("div");
+    draftEditor.className = "ProseMirror";
+    draftEditor.contentEditable = "true";
+    content.append(draftEditor);
+    if (!await draft || openPage.contains(draftShell) || document.activeElement !== draftEditor)
+      throw new Error("the draft did not replace its loading popup and focus the editor");
+    const draftRect = conversation.getBoundingClientRect();
     const titlebarRect = titlebar.getBoundingClientRect();
-    if (boardRect.width !== fullWidth || drawerRect.left <= boardRect.left ||
-        drawerRect.right >= boardRect.right || drawerRect.bottom >= boardRect.bottom ||
-        drawerRect.top <= boardRect.top)
-      throw new Error("native conversation does not float over the full-width board " +
-        JSON.stringify({ fullWidth, boardRect, drawerRect }));
-    if (drawerRect.left - boardRect.left > 203)
-      throw new Error("the drawer is narrower than the marked edge in a 1464px workspace");
-    if (titlebarRect.left !== drawerRect.left || titlebarRect.right !== drawerRect.right ||
-        titlebarRect.top <= boardRect.top || titlebarRect.bottom !== drawerRect.top)
-      throw new Error("the native titlebar and conversation do not share the same drawer");
+    if (!centered(draftDestination, boardRect) || !near(titlebarRect.top, draftDestination.top) ||
+        !near(draftRect.left, draftDestination.left) || !near(draftRect.right, draftDestination.right) ||
+        !near(draftRect.bottom, draftDestination.bottom) || !near(titlebarRect.bottom, draftRect.top))
+      throw new Error("the draft popup moved when the native composer replaced the loading shell");
     const backdrop = openPage.querySelector(scrim);
-    if (!backdrop || document.elementFromPoint(boardRect.left + 8, drawerRect.top + 4) !== backdrop ||
-        !input.parentElement.inert || document.activeElement !== conversation)
+    if (!backdrop || document.elementFromPoint(boardRect.left + 8, draftRect.top + 4) !== backdrop ||
+        !input.parentElement.inert)
       throw new Error("the board is still interactive behind the conversation");
     function isClickable(control) {
       const bounds = control.getBoundingClientRect();
       return document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2) === control;
     }
-    const near = (first, second) => Math.abs(first - second) < 1;
     if (!isClickable(toggleSideChat)) {
       const bounds = toggleSideChat.getBoundingClientRect();
       const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
@@ -199,42 +213,44 @@ const fixture = `<!doctype html>
         throw new Error(label + " blocks the native chat controls");
     }
     toggleSideChat.click();
+    await settle();
     checkNativeSplit("opening side chat");
     sidePanel.querySelector("input").value = "side chat draft";
     previewTab.click();
+    await settle();
     checkNativeSplit("switching to a native tab");
     toggleSideChat.click();
-    if (content.getBoundingClientRect().width !== drawerRect.width)
+    await settle();
+    if (!near(content.getBoundingClientRect().width, draftRect.width))
       throw new Error("hiding native tabs did not return the full width to the main chat");
     toggleSideChat.click();
     const originalWorkspaceWidth = workspace.style.width;
     workspace.style.width = "360px";
     window.dispatchEvent(new Event("resize"));
-    const narrowDrawer = conversation.getBoundingClientRect();
+    const narrowDraft = conversation.getBoundingClientRect();
+    const narrowTitlebar = titlebar.getBoundingClientRect();
     const narrowBoard = openPage.getBoundingClientRect();
-    if (narrowDrawer.left <= narrowBoard.left || narrowDrawer.right >= narrowBoard.right ||
-        narrowDrawer.top !== drawerRect.top)
-      throw new Error("the drawer does not remain docked to the right on resize");
+    if (!centered(new DOMRect(narrowDraft.left, narrowTitlebar.top, narrowDraft.width,
+        narrowDraft.bottom - narrowTitlebar.top), narrowBoard))
+      throw new Error("the draft popup did not stay centered on resize");
     checkNativeSplit("resizing with the side chat open");
     backdrop.click();
-    if (openPage.querySelector(scrim) || input.parentElement.inert || document.activeElement !== input)
+    if (openPage.querySelector(scrim) || input.parentElement.inert || document.activeElement !== card ||
+        draftClosed !== 1)
       throw new Error("backdrop click did not dismiss the conversation and restore board focus");
     workspace.style.width = originalWorkspaceWidth;
     window.dispatchEvent(new Event("resize"));
-    setConversationVisible(true);
-    conversation.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
-    if (openPage.querySelector(scrim)) throw new Error("Escape did not dismiss the conversation");
     if (openPage.getBoundingClientRect().width !== fullWidth ||
         conversation.getBoundingClientRect().left !== openPage.getBoundingClientRect().left ||
         input.value !== "keep the board state" || unmounts !== 0)
-      throw new Error("dismissing the drawer did not preserve the board layout and state");
+      throw new Error("dismissing the popup did not preserve the board layout and state");
     if (!sidePanel.getClientRects().length || !rightTabs.getClientRects().length ||
         sidePanel.querySelector("input").value !== "side chat draft" ||
         getComputedStyle(content).width !== content.style.width ||
         getComputedStyle(titlebar).position === "fixed")
-      throw new Error("dismissing the drawer did not restore the existing native tab layout");
+      throw new Error("dismissing the popup did not restore the existing native tab layout");
     toggleSideChat.click();
-    const card = openPage.querySelector("div > button");
+    draftEditor.remove();
     card.setAttribute("data-conversation-workspace", "");
     const cardRect = card.getBoundingClientRect();
     card.focus();
@@ -393,7 +409,8 @@ const fixture = `<!doctype html>
     await settle();
     if (!near(conversation.getBoundingClientRect().width, centeredSurface.width))
       throw new Error("closing the inline summary did not restore the single-pane width");
-    openPage.querySelector(scrim).click();
+    conversation.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
+    if (openPage.querySelector(scrim)) throw new Error("Escape did not dismiss the conversation");
     if (document.activeElement !== card) throw new Error("closing did not focus the originating card");
     if (getComputedStyle(content).scrollbarWidth === "none")
       throw new Error("closing the floating window did not restore the native scrollbar");
@@ -406,7 +423,9 @@ const fixture = `<!doctype html>
     if (emptyShell.querySelector("svg")) throw new Error("a card without a workspace showed a project icon");
     emptyShell.getAnimations()[0].finish();
     if (!await emptyConversation) throw new Error("a conversation with only a composer did not open");
-    openPage.querySelector(scrim).click();
+    closeConversation();
+    if (openPage.querySelector(scrim) || document.activeElement !== card)
+      throw new Error("closing the conversation did not restore board focus");
     composer.removeAttribute("data-thread-find-composer");
     let completeNavigation;
     const canceled = openConversation(() => new Promise(resolve => { completeNavigation = resolve; }), card);
@@ -431,9 +450,10 @@ const fixture = `<!doctype html>
     await check(null, "inert rail retained an inaccessible launcher");
     rail.removeAttribute("inert");
     await check(rail, "restored rail did not regain the launcher");
-    setConversationVisible(true);
+    const stopping = openConversation(() => Promise.resolve(), card);
     host.stop();
-    if (unmounts !== 1 || getComputedStyle(conversation).position === "fixed" || document.querySelector(scrim))
+    if (await stopping || unmounts !== 1 || getComputedStyle(conversation).position === "fixed" ||
+        document.querySelector(scrim))
       throw new Error("host stop did not restore the original native layout");
     window.dispatchEvent(new Event("resize"));
     await check(null, "stopped host retained a launcher");
