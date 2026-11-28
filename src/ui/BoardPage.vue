@@ -117,7 +117,7 @@
         <form id="new-target-form">
             <h2 id="new-target-title">选择新会话的位置</h2>
             <label for="new-host">主机</label><select id="new-host" required></select>
-            <label for="new-project">在这个项目中打开新会话</label><select id="new-project" required></select>
+            <label id="new-project-label" for="new-project">在这个项目中打开新会话</label><select id="new-project" required></select>
             <p id="new-target-hint" class="reason">使用客户端中已登记的项目。不会发送输入。</p>
             <div class="dialog-actions">
                 <button type="button" id="new-target-cancel">取消</button><button id="new-target-open" type="submit" class="primary">打开新会话</button>

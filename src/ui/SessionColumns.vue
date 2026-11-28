@@ -19,6 +19,43 @@
     @dragover="dependencies.drag.track"
     @dragleave="dependencies.drag.leaveBoard">
     <section
+        v-if="model.todo"
+        id="column-todo"
+        class="column todo"
+        data-state="todo"
+        aria-label="TODO">
+        <div class="column-heading">
+            <h2>TODO</h2>
+            <span class="column-count" :aria-label="`${model.todo.cards.length} 条 TODO`">
+                {{ model.todo.cards.length }}
+            </span>
+        </div>
+        <div class="cards">
+            <button
+                id="new-todo"
+                type="button"
+                class="todo-create"
+                aria-label="新建 TODO"
+                :disabled="Boolean(model.todo.unavailable)"
+                :title="model.todo.unavailable"
+                @click="createTodo">
+                <span class="todo-create-mark" aria-hidden="true">+</span>
+                新建 TODO
+            </button>
+            <p v-if="model.todo.unavailable" class="todo-create-hint">
+                {{ model.todo.unavailable }}
+            </p>
+            <TransitionGroup name="todo-card">
+                <TodoCard
+                    v-for="card in model.todo.cards"
+                    :key="card.key"
+                    :card="card"
+                    :edit="dependencies.editTodo"
+                    :run="dependencies.runTodo"/>
+            </TransitionGroup>
+        </div>
+    </section>
+    <section
         v-for="column in model.columns"
         :id="`column-${column.state}`"
         :key="column.state"
@@ -84,6 +121,11 @@
 import ColumnSort from "./ColumnSort.vue";
 import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";
+import TodoCard from "./todo-card";
 
-defineProps<{ model: BoardModel; dependencies: BoardControls; unplaced?: boolean }>();
+const props = defineProps<{ model: BoardModel; dependencies: BoardControls; unplaced?: boolean }>();
+
+function createTodo(event: MouseEvent) {
+    props.dependencies.createTodo(event.currentTarget as HTMLButtonElement);
+}
 </script>

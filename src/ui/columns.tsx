@@ -1,4 +1,5 @@
 import { render } from "vue";
+import type { TodoCard } from "../extensions/todo/types.js";
 import type { mountBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
 import { type BoardElements, createBoardLayout } from "./layout";
@@ -6,6 +7,7 @@ import BoardColumns from "./SessionColumns.vue";
 import type { BoardSession } from "./session";
 import type { ProjectTag } from "./shared/card/details";
 import { type SortMenuProps, type SortPreference, sortColumn } from "./sorting";
+import type { TodoColumnModel } from "./todos";
 
 export interface BoardModel {
     states: Record<string, string>;
@@ -24,6 +26,7 @@ export interface BoardModel {
     selectedId: string | undefined;
     moving?: { id: string; state: string | null; from: string | null } | null;
     unconfirmed: string[];
+    todo: TodoColumnModel | undefined;
 }
 
 export interface BoardDependencies {
@@ -43,6 +46,9 @@ export interface BoardDependencies {
     refresh: () => void;
     announce: (message: string, error?: boolean) => void;
     move: (session: BoardSession, state: string) => void;
+    createTodo: (origin: HTMLElement) => void;
+    editTodo: (card: TodoCard, origin: HTMLElement) => void;
+    runTodo: (card: TodoCard) => void;
 }
 
 export type BoardControls = BoardDependencies & { drag: ReturnType<typeof createCardDrag> };

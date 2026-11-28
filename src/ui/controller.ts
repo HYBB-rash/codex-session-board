@@ -15,6 +15,7 @@ import { mountBoardSessionReader } from "./preview/reader";
 import { mountBoardRefresh } from "./refresh";
 import type { BoardSession } from "./session";
 import { createColumnSortSave, type SortPreference } from "./sorting";
+import { createBoardTodos } from "./todos";
 
 export interface BoardSnapshot {
     accountScope?: string;
@@ -94,10 +95,10 @@ export function startBoardPage(
     const invalidateSnapshot = () => {
         refresh.invalidate();
     };
-    const request: BoardRequest = async (path, body) => {
+    const request: BoardRequest = async (path, body, origin) => {
         lifetime.signal.throwIfAborted();
         if (body !== undefined) updateFilterLock();
-        const result = await transport(path, body);
+        const result = await transport(path, body, origin);
         lifetime.signal.throwIfAborted();
         return result;
     };
@@ -273,6 +274,8 @@ export function startBoardPage(
                 button: byId("new-session"),
                 dialog: byId("new-target"),
                 form: byId("new-target-form"),
+                title: byId("new-target-title"),
+                projectLabel: byId("new-project-label"),
                 host: byId("new-host"),
                 project: byId("new-project"),
                 submit: byId("new-target-open"),
@@ -291,6 +294,7 @@ export function startBoardPage(
                 creating: creatingNow,
                 canCreateProject: newSession.canCreateProject,
                 create: newSession.create,
+                todo: todos,
                 updateFilterLock,
                 announce,
                 load,
@@ -367,6 +371,9 @@ export function startBoardPage(
                 announce,
                 move: edits.move,
                 refresh: render,
+                createTodo: newTarget.openTodo,
+                editTodo: todos.edit,
+                runTodo: todos.run,
             },
         );
     }
@@ -446,6 +453,7 @@ export function startBoardPage(
             },
             moving: visible.some((session) => session.id === moving?.id) ? moving : null,
             unconfirmed: [...edits.unconfirmed.keys()],
+            todo: todos.model(),
         };
     }
 
@@ -466,6 +474,7 @@ export function startBoardPage(
         reader.preview.update(next.sessions, false);
         edits.reconcile(next.sessions);
         newSession.update(next);
+        todos.update();
         render();
     }
 
@@ -514,6 +523,16 @@ export function startBoardPage(
     const edits = mountEdits();
     const movePanel = mountMovePanel();
     const newSession = mountNewSession();
+    const todos = createBoardTodos({
+        request,
+        snapshot,
+        browse,
+        locked: filtersLocked,
+        announce,
+        render,
+        invalidateSnapshot,
+        load,
+    });
     const newTarget = mountNewTarget();
     const assignment = mountAssignment();
     const board = mountColumns();
@@ -525,6 +544,14 @@ export function startBoardPage(
     const refresh = mountRefresh(replaceAccount, initial !== undefined);
     browse.filters.update(data);
     const poll = window.setInterval(load, 4000);
+    window.addEventListener(
+        "codex-enhancer:todo-changed",
+        () => {
+            invalidateSnapshot();
+            void load();
+        },
+        { signal: lifetime.signal },
+    );
     if (initial) applySnapshot(initial);
     else void load();
 
