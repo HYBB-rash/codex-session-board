@@ -1,0 +1,21 @@
+# Agent Note: Reuse the desktop window's connections
+
+Status: implemented
+
+English | [中文](2026-11-22-reuse-desktop-connections.zh.md)
+
+## Problem
+
+The board needs to manage sessions on the hosts already connected to the desktop. Backend discovery and separate SSH connections would have to reproduce the desktop's account, connection, and native section mapping.
+
+## Decision
+
+The board uses the window's desktop connection for live session operations. See the [session board contract](../../../../docs/subsystems/session-board.md) for the current responsibility split.
+
+## Alternatives considered
+
+The previous plugin discovered backends and kept its own SSH and probe lifecycle. Reusing that approach would duplicate connection management and section resolution. The [rewrite investigation](../../../../docs/session-board-typescript-investigation.md#已有连接能替代哪些插件工作) records what the desktop could already provide.
+
+## Consequences
+
+When a host disconnects, live operations depend on the desktop reconnecting. Cached data can support display. Changes to the desktop bridge need acceptance on an actual window with both local and remote hosts.

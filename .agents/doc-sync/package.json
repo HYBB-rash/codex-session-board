@@ -1,0 +1,20 @@
+{
+    "name": "codex-enhancer-doc-sync",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "verify-md-links": "tsx verify-md-links.ts",
+        "verify-doc-budgets": "tsx verify-doc-budgets.ts",
+        "verify-agent-note-classification": "tsx verify-agent-note-classification.ts",
+        "verify-agent-note-format": "tsx verify-agent-note-format.ts",
+        "verify-translation-pairing": "tsx verify-translation-pairing.ts",
+        "verify-archived-agent-notes": "tsx verify-archived-agent-notes.ts",
+        "doc-sync": "npm run verify-md-links && npm run verify-doc-budgets && npm run verify-agent-note-classification && npm run verify-agent-note-format && npm run verify-translation-pairing && npm run verify-archived-agent-notes"
+    },
+    "devDependencies": {
+        "mdast-util-from-markdown": "^2.1.0",
+        "mdast-util-gfm": "^3.1.0",
+        "micromark-extension-gfm": "^3.0.0",
+        "tsx": "^4.23.13"
+    }
+}

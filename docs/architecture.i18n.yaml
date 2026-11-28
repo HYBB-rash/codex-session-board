@@ -1,0 +1,13 @@
+# Bilingual-pair consistency record for architecture.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/architecture.md
+/codex-enhancer-architecture:
+  en: 4392451283370afa
+  zh: bece81567cad8529
+/codex-enhancer-architecture/startup-and-request-flow:
+  en: ecd5847f0b78bfcd
+  zh: d95c688a430c7ff3
+/codex-enhancer-architecture/verification:
+  en: 2840ebf2a0ec6891
+  zh: ecc4b872256396d3

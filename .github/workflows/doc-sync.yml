@@ -1,0 +1,29 @@
+name: Documentation checks
+
+on: [push, pull_request]
+
+permissions:
+    contents: read
+
+jobs:
+    doc-sync:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+            - run: npm ci --prefix .agents/doc-sync
+            - name: Resolve archive baseline
+              env:
+                  ARCHIVE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+              run: |
+                  if [[ -z "$ARCHIVE_BASE" || "$ARCHIVE_BASE" =~ ^0+$ ]]; then
+                    ARCHIVE_BASE=$(git rev-parse --verify HEAD^ 2>/dev/null) || ARCHIVE_BASE=$(git rev-parse HEAD)
+                  elif ! git cat-file -e "$ARCHIVE_BASE^{commit}"; then
+                    git fetch --no-tags origin "$ARCHIVE_BASE"
+                  fi
+                  printf 'DSH_ARCHIVE_BASE_REF=%s\n' "$ARCHIVE_BASE" >> "$GITHUB_ENV"
+            - run: npm --prefix .agents/doc-sync run doc-sync

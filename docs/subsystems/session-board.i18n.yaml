@@ -1,0 +1,13 @@
+# Bilingual-pair consistency record for session-board.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/session-board.md
+/session-board-boundaries:
+  en: 6c4f0cb00f313628
+  zh: cf7deb59c1fae4d2
+/session-board-boundaries/desktop-ownership:
+  en: d5e3031cf55526b0
+  zh: 3a8f4c537a6459cf
+/session-board-boundaries/local-state-and-public-operations:
+  en: e9aedefdf8718865
+  zh: 0892fc5ff3997470

@@ -12,6 +12,8 @@
             "!package-lock.json",
             "!!**/dist",
             "!!**/node_modules",
+            "!!.agents/doc-sync",
+            "!**/*.i18n.yaml",
             "!acceptance/contract.lock.json",
             "!acceptance/requirements.json",
             "!!**/state",

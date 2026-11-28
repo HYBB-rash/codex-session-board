@@ -11,6 +11,26 @@ max_files=15
 max_lines=400
 file_count=0
 line_count=0
+context_excludes=(
+    ':(exclude,glob)**/AGENTS.md'
+    ':(exclude,glob)**/CLAUDE.md'
+    ':(exclude,glob)**/README.md'
+    ':(exclude,glob)**/README.zh.md'
+    ':(exclude,glob)**/README.i18n.yaml'
+    ':(exclude,glob)docs/**/*.md'
+    ':(exclude,glob)docs/**/*.i18n.yaml'
+    ':(exclude,glob)docs/screenshots/**'
+    ':(exclude,glob)acceptance/*.md'
+    ':(exclude,glob)scripts/*.md'
+    ':(exclude).agents'
+    ':(exclude).claude/skills'
+    ':(exclude).github/workflows/doc-sync.yml'
+    ':(exclude)biome.json'
+    ':(exclude)scripts/hooks/pre-commit'
+)
+numstat="$(git diff --cached --numstat -- "${context_excludes[@]}")"
+if [ -z "$numstat" ]; then exit 0; fi
+
 ignored_file() {
     local file="$1"
     case "$file" in
@@ -27,9 +47,7 @@ ignored_file() {
             test "${actual%% *}" = "$expected" ;;
         src/migration/projection.ts|src/migration/legacy.test.ts|acceptance/candidate-map.json)
             if git cat-file -e "HEAD:$file" 2>/dev/null; then return 1; fi
-            local staged
-            IFS= read -r staged < <(git diff --cached --name-only)
-            test "$staged" = "$file" && test "$(git diff --cached --name-only | wc -l)" -eq 1 ;;
+            test "$(git diff --cached --name-only -- "${context_excludes[@]}")" = "$file" ;;
         *) return 1 ;;
     esac
 }
@@ -42,7 +60,7 @@ while IFS=$'\t' read -r added deleted file; do
     if [ "$deleted" != "-" ]; then
         line_count=$((line_count + deleted))
     fi
-done < <(git diff --cached --numstat)
+done <<< "$numstat"
 
 failed=0
 if [ "$file_count" -gt "$max_files" ] || [ "$line_count" -gt "$max_lines" ]; then

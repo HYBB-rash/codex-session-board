@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for README.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write .agents/notes/README.md
+/agent-notes:
+  en: e36b33f9006d8c8a
+  zh: ae2e592e1a0abef8
+/agent-notes/when-to-write-one:
+  en: 45481a6ad6923c34
+  zh: a4aabf1a1c33d0ab
+/agent-notes/classification-and-format:
+  en: 420edfb6ae69c36e
+  zh: 465a8cc8094ff555
+/agent-notes/maintenance:
+  en: 8fe159d16cb648d0
+  zh: a99b7fb1d95732f7

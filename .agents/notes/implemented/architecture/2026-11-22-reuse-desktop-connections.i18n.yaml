@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-22-reuse-desktop-connections.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write .agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md
+/agent-note-reuse-the-desktop-window-s-connections:
+  en: 80e6c20619455368
+  zh: 301710f6230c5f4f
+/agent-note-reuse-the-desktop-window-s-connections/problem:
+  en: 173bb9b02d677671
+  zh: 60e872e8d8947305
+/agent-note-reuse-the-desktop-window-s-connections/decision:
+  en: 123c790988230a8a
+  zh: 755964462588958a
+/agent-note-reuse-the-desktop-window-s-connections/alternatives-considered:
+  en: 1432915b0013773c
+  zh: 965ea43e0f7e10ca
+/agent-note-reuse-the-desktop-window-s-connections/consequences:
+  en: 358cfd7859bdb347
+  zh: aaae4745841806d5
