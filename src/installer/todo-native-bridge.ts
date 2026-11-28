@@ -83,6 +83,7 @@ function createTodoNativeBridge() {
     let active: Session | undefined;
     const permissionListeners = new Set<() => void>();
     const fileUri = "codex-enhancer-todo:";
+    const maxAttachmentBytes = 24 * 1024 * 1024;
 
     function matching(id?: string) {
         return active?.binding.id === id ? active : undefined;
@@ -266,6 +267,150 @@ function createTodoNativeBridge() {
         });
     }
 
+    async function bytes(blob: Blob) {
+        if (blob.size > maxAttachmentBytes) throw new Error("附件超过 24 MiB");
+        return new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error("附件不可读取，请重新附加"));
+            reader.onload = () => resolve(String(reader.result));
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    function dataParts(url: string) {
+        const result = /^data:([^;,]*);base64,([a-zA-Z0-9+/]*={0,2})$/.exec(url);
+        if (result?.[2] === undefined) throw new Error("附件不可读取，请重新附加");
+        if (result[2].length > Math.ceil(maxAttachmentBytes / 3) * 4)
+            throw new Error("附件超过 24 MiB");
+        return { mime: result[1] || "application/octet-stream", dataBase64: result[2] };
+    }
+
+    async function imageInput(image: NativeImage): Promise<TodoAttachmentInput> {
+        const url = image.src.startsWith("blob:")
+            ? await bytes(await (await fetch(image.src)).blob())
+            : image.src;
+        if (!url.startsWith("data:image/")) throw new Error("附件不可读取，请重新附加");
+        return {
+            kind: "image",
+            name: image.filename ?? "image.png",
+            ...(image.id ? { id: image.id } : {}),
+            ...dataParts(url),
+        };
+    }
+
+    async function fileData(entry: NativeFile): Promise<{ dataBase64?: string; mime?: string }> {
+        if (entry.file) return dataParts(await bytes(entry.file));
+        return entry.dataBase64 === undefined
+            ? {}
+            : { dataBase64: entry.dataBase64, mime: entry.mediaType ?? "application/octet-stream" };
+    }
+
+    async function fileInput(entry: NativeFile): Promise<TodoAttachmentInput> {
+        const nativePath = entry.fsPath ?? entry.path;
+        const path = nativePath?.startsWith(fileUri) ? undefined : nativePath;
+        const name = entry.name || entry.label || entry.file?.name || path?.split(/[/\\]/).at(-1);
+        if (!name) throw new Error("附件不可读取，请重新附加");
+        const data = await fileData(entry);
+        if (data.dataBase64 === undefined && !path) throw new Error("附件不可读取，请重新附加");
+        return {
+            kind: "file",
+            name,
+            ...(entry.id ? { id: entry.id } : {}),
+            ...data,
+            ...(path ? { path } : {}),
+        };
+    }
+
+    async function inputFor(session: Session, native: NativeComposer): Promise<TodoInput> {
+        const { files, images, ...input } = native.read();
+        const attachments = await Promise.all([...images.map(imageInput), ...files.map(fileInput)]);
+        if (!input.text.trim() && attachments.length === 0) throw new Error("请输入待办内容");
+        if (
+            attachments.reduce(
+                (total, attachment) => total + (attachment.dataBase64?.length ?? 0),
+                0,
+            ) >
+            Math.ceil(maxAttachmentBytes / 3) * 4
+        )
+            throw new Error("附件总大小超过 24 MiB");
+        if (session.explicitModel && !input.settings.model)
+            throw new Error("所选模型在目标主机不可用");
+        if (!session.explicitModel) input.settings.model = null;
+        if (input.settings.worktree && session.environment !== undefined)
+            input.settings.worktree.environmentConfigPath = session.environment;
+        return { ...input, attachments };
+    }
+
+    function finish(session: Session, message?: string) {
+        window.clearTimeout(session.saving?.timeout);
+        session.saving?.unlock();
+        delete session.saving;
+        decorate(session);
+        if (message) {
+            error(session, message);
+            return;
+        }
+        session.settled = true;
+        disarm(session.binding.id);
+    }
+
+    function ownsEditor(session: Session, editor: HTMLElement) {
+        const native = session.native;
+        return native && native.editor === editor && compatible(session, native) ? native : null;
+    }
+
+    function save(id: string, editor: HTMLElement) {
+        const session = matching(id);
+        if (!session || session.saving || session.settled) return;
+        const native = ownsEditor(session, editor);
+        if (!native) {
+            error(session, "目标主机或项目已变更");
+            return;
+        }
+        if (!session.ready) {
+            error(session, session.failure ?? "原生输入栏仍在连接");
+            return;
+        }
+        return requestSave(session, native);
+    }
+
+    function dispatchSave(session: Session, saving: PendingSave, input: TodoInput) {
+        const payload = JSON.stringify(input);
+        const previous = session.previousSave;
+        const requestId = payload === previous?.payload ? previous.id : crypto.randomUUID();
+        saving.id = requestId;
+        session.previousSave = { id: requestId, payload };
+        window.dispatchEvent(
+            new CustomEvent("codex-enhancer:todo-submit", {
+                detail: JSON.stringify({ id: session.binding.id, requestId, input }),
+            }),
+        );
+    }
+
+    async function requestSave(session: Session, native: NativeComposer) {
+        session.badge?.remove();
+        const root = rooted(native);
+        const rootWasInert = root instanceof HTMLElement && root.inert;
+        if (root instanceof HTMLElement) root.inert = true;
+        const saving: PendingSave = {
+            id: "",
+            timeout: window.setTimeout(() => finish(session, "保存服务未响应"), 60_000),
+            unlock() {
+                if (root instanceof HTMLElement) root.inert = rootWasInert;
+            },
+        };
+        session.saving = saving;
+        decorate(session);
+        try {
+            const input = await inputFor(session, native);
+            if (active !== session || session.saving !== saving) return;
+            dispatchSave(session, saving, input);
+        } catch (failure) {
+            if (session.saving === saving)
+                finish(session, failure instanceof Error ? failure.message : String(failure));
+        }
+    }
+
     function model(isDraft: boolean, options?: ModelOptions) {
         const session = active;
         if (!session || !rooted(session.native)) return options;
@@ -338,6 +483,50 @@ function createTodoNativeBridge() {
         return true;
     }
 
+    async function pickFiles(id: string) {
+        const session = matching(id);
+        if (!session?.ready || session.saving || !session.native) return;
+        const chooser = document.createElement("input");
+        chooser.type = "file";
+        chooser.multiple = true;
+        chooser.onchange = async () => {
+            try {
+                const staged = await Promise.all(
+                    [...(chooser.files ?? [])].map(async (file) => ({
+                        ...dataParts(await bytes(file)),
+                        file,
+                        label: file.name,
+                        path: `${fileUri}${crypto.randomUUID()}`,
+                    })),
+                );
+                const native = session.native;
+                if (session !== active || !native) return;
+                native.appendFiles(staged);
+            } catch (failure) {
+                error(session, failure instanceof Error ? failure.message : String(failure));
+            }
+        };
+        chooser.click();
+    }
+
+    window.addEventListener("codex-enhancer:todo-result", (event) => {
+        if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
+        try {
+            const result = JSON.parse(event.detail) as {
+                id: string;
+                requestId: string;
+                error?: string;
+            };
+            const session = matching(result.id);
+            if (result.requestId && session?.saving?.id === result.requestId) {
+                event.preventDefault();
+                finish(session, result.error);
+            }
+        } catch (failure) {
+            console.error("TODO result could not be read", failure);
+        }
+    });
+
     Object.defineProperty(window, bridgeKey, {
         value: Object.freeze({
             version: 1,
@@ -346,6 +535,7 @@ function createTodoNativeBridge() {
             ready: (id: string) => matching(id)?.ready === true,
             failure: (id: string) => matching(id)?.failure ?? null,
             bind,
+            save,
             model,
             permission,
             setPermission,
@@ -354,6 +544,7 @@ function createTodoNativeBridge() {
             setMode,
             environment,
             setEnvironment,
+            pickFiles,
         }),
     });
 }
