@@ -1,7 +1,7 @@
 /** Verify and append-seal the frozen Agent Note archive. */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { AGENT_NOTE_CLASSES, agentNoteRoot } from './agent-note-tree.ts'
 import {
@@ -31,12 +31,14 @@ const kinds = new Set<string>()
 if (!existsSync(resolve(archiveRoot, 'AGENTS.md'))) errors.push('archived/AGENTS.md is required')
 const artifacts = new Map<string, Buffer>()
 for (const entry of readdirSync(archiveRoot, { withFileTypes: true })) {
+  if (entry.name === 'CLAUDE.md' && entry.isSymbolicLink()
+    && readlinkSync(resolve(archiveRoot, entry.name)) === 'AGENTS.md') continue
   if (entry.isFile()) {
     if (!allowedRootFiles.has(entry.name)) errors.push(`archived/${entry.name}: unexpected root file`)
     continue
   }
   if (!entry.isDirectory()) {
-    errors.push(`archived/${entry.name}: only regular files and kind directories are allowed`)
+    errors.push(`archived/${entry.name}: expected a regular file, a kind directory, or CLAUDE.md -> AGENTS.md`)
     continue
   }
   if (!(AGENT_NOTE_CLASSES as readonly string[]).includes(entry.name)) {
