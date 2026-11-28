@@ -44,6 +44,7 @@ const FULL_WIDTH_PANE = '[data-app-shell-right-panel-full-width="true"]';
 const CONVERSATION_CONTENT =
     ':is([data-thread-find-target="conversation"], [data-thread-find-composer]):not([data-app-shell-focus-area="right-panel"] *)';
 const TITLEBAR = '[data-app-shell-titlebar]:not([data-app-shell-active-page="false"] *)';
+const TITLEBAR_START = '[data-app-shell-header-slot="start"]';
 const DRAWER_TITLEBAR = "data-codex-enhancer-conversation-titlebar";
 const PAGE_SIDEBAR = "[data-app-shell-page-sidebar]";
 const SIDEBAR_SCROLL = "[data-app-action-sidebar-scroll]";
@@ -256,11 +257,15 @@ function contentBox(): DOMRect | null {
     return new DOMRect(left, bounds.top, width, bounds.height);
 }
 
-function drawerTitlebar(drawer: ConversationOverlay): number {
+function nativeTitlebar(): HTMLElement | null {
     const surface = document.querySelector(ACTIVE_MAIN);
     const frame = surface?.closest("[data-app-shell-frame]") ?? document;
     const header = [...frame.querySelectorAll(TITLEBAR)].find(visible);
-    const titlebar = surface && isHtmlElement(header) && !surface.contains(header) ? header : null;
+    return surface && isHtmlElement(header) && !surface.contains(header) ? header : null;
+}
+
+function drawerTitlebar(drawer: ConversationOverlay): number {
+    const titlebar = nativeTitlebar();
     if (drawer.titlebar !== titlebar) {
         drawer.titlebar?.removeAttribute(DRAWER_TITLEBAR);
         titlebar?.setAttribute(DRAWER_TITLEBAR, "");
@@ -358,7 +363,7 @@ function placeDrawer(box: DOMRect, panel: HTMLElement, drawer: ConversationOverl
             border-radius: ${radius}px ${radius}px 0 0;
             -webkit-app-region: no-drag;
         }
-        [${DRAWER_TITLEBAR}] [data-app-shell-header-slot="start"] {
+        [${DRAWER_TITLEBAR}] ${TITLEBAR_START} {
             width: max-content !important;
         }
         [${SCRIM}]::before {
@@ -554,22 +559,59 @@ function showConversation(host: HostState, visible: boolean, mode?: "draft"): vo
     (editor ?? surface).focus({ preventScroll: true });
 }
 
+function loadingProjectIcon(): HTMLElement {
+    const icon = document.createElement("span");
+    icon.setAttribute("aria-hidden", "true");
+    icon.style.cssText =
+        "display:grid;place-items:center;inline-size:var(--spacing-token-button-composer,28px);flex:none;";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    const outline = document.createElementNS(svg.namespaceURI, "path");
+    outline.setAttribute(
+        "d",
+        "M2 7.3h12M3.8 2.7h2.3l1.7 1.2h4.4A1.8 1.8 0 0 1 14 5.7v5.8a1.8 1.8 0 0 1-1.8 1.8H3.8A1.8 1.8 0 0 1 2 11.5v-7a1.8 1.8 0 0 1 1.8-1.8Z",
+    );
+    outline.setAttribute("fill", "none");
+    outline.setAttribute("stroke", "currentColor");
+    svg.append(outline);
+    icon.append(svg);
+    return icon;
+}
+
+function loadingTitlebar(titleText: string, origin?: HTMLElement): HTMLElement {
+    const native = nativeTitlebar();
+    const height = native?.getBoundingClientRect().height || 46;
+    const start = native?.querySelector(TITLEBAR_START)?.getBoundingClientRect().width ?? 0;
+    const inset = native?.closest('[data-app-shell-sidebar-open="false"]')
+        ? "calc(var(--spacing-token-button-composer,28px) + 8px)"
+        : `${start + 8}px`;
+    const header = document.createElement("div");
+    header.style.cssText = `display:flex;align-items:center;block-size:${height}px;padding-inline:${inset} 8px;margin:-1px -1px 0;`;
+    const title = document.createElement("div");
+    title.className =
+        "px-conversation-title-inline text-default text-conversation-title font-[510] leading-5";
+    title.style.cssText = "min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+    title.textContent = titleText;
+    if (origin?.hasAttribute("data-conversation-workspace")) header.append(loadingProjectIcon());
+    header.append(title);
+    return header;
+}
+
 function loadingConversation(origin?: HTMLElement): HTMLElement {
     const loading = document.createElement("section");
+    const title = origin?.getAttribute("aria-label") ?? "会话";
     loading.setAttribute(LOADING, "");
-    loading.setAttribute("aria-label", origin?.getAttribute("aria-label") ?? "会话");
+    loading.setAttribute("aria-label", title);
     loading.style.cssText =
         "position:fixed;z-index:2;margin:0;box-sizing:border-box;overflow:hidden;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:16px;background:var(--color-surface,Canvas);box-shadow:0 18px 56px light-dark(#141b353b,#0009);";
-    const title = document.createElement("strong");
-    title.style.cssText =
-        "display:block;padding:14px 18px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
-    title.textContent = origin?.getAttribute("aria-label") ?? "会话";
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     status.style.cssText =
         "position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;opacity:.72;";
     status.textContent = "正在打开会话…";
-    loading.append(title, status);
+    loading.append(loadingTitlebar(title, origin), status);
     return loading;
 }
 

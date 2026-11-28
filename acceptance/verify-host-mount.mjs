@@ -10,6 +10,11 @@ const runtime = resolve(process.argv[2] ?? "dist/runtime");
 const browser = process.env.BOARD_TEST_BROWSER ?? "google-chrome";
 const fixture = `<!doctype html>
 <title>Enhancer mount fixture</title>
+<style>
+  .text-conversation-title { font-size: 13px; }
+  [class~="font-[510]"] { font-weight: 510; }
+  .leading-5 { line-height: 20px; }
+</style>
 <div id="row"><button data-sidebar-destination>Conversations</button></div>
 <nav id="rail" data-app-navigation-rail>
   <button data-sidebar-destination>Apps</button>
@@ -21,6 +26,9 @@ const fixture = `<!doctype html>
       <div data-app-shell-main-titlebar style="position:absolute;inset:0;display:flex">
         <button id="toggle-side-chat">Side chat</button>
         <button data-thread-summary-panel-toggle aria-expanded="false" aria-controls="summary-popup">Summary</button>
+        <span class="text-default text-conversation-title font-[510] leading-5"
+          style="position:absolute;left:36px;top:8px;pointer-events:none">
+          Example session</span>
       </div>
       <div data-app-shell-header-slot="end" style="margin-left:auto;min-width:max-content"></div>
       <div id="tab-header" data-app-shell-focus-area="right-panel" style="position:absolute;inset-inline-end:0" hidden>
@@ -227,12 +235,19 @@ const fixture = `<!doctype html>
       throw new Error("dismissing the drawer did not restore the existing native tab layout");
     toggleSideChat.click();
     const card = openPage.querySelector("div > button");
+    card.setAttribute("data-conversation-workspace", "");
     const cardRect = card.getBoundingClientRect();
     card.focus();
     const opened = openConversation(() => Promise.resolve(), card);
     const shell = openPage.querySelector(loading);
     if (!shell || !input.parentElement.inert || openPage.style.clipPath)
       throw new Error("loading did not keep the native conversation covered");
+    const nativeTitle = titlebar.querySelector(".text-conversation-title");
+    const loadingTitle = shell.querySelector(".text-conversation-title");
+    if (!shell.querySelector('span[aria-hidden="true"] > svg'))
+      throw new Error("the project icon was missing at the start of the animation");
+    if (getComputedStyle(loadingTitle).font !== getComputedStyle(nativeTitle).font)
+      throw new Error("the loading window changed the conversation title typography");
     const motion = shell.getAnimations()[0];
     motion.pause();
     motion.currentTime = 0;
@@ -241,6 +256,7 @@ const fixture = `<!doctype html>
     const midway = shell.getBoundingClientRect();
     motion.finish();
     const destination = shell.getBoundingClientRect();
+    const loadingTitleBounds = loadingTitle.getBoundingClientRect();
     if (!["left", "top", "width", "height"].every(key => near(start[key], cardRect[key])) ||
         midway.width <= start.width || midway.width >= destination.width ||
         midway.height <= start.height || midway.height >= destination.height)
@@ -252,6 +268,10 @@ const fixture = `<!doctype html>
       throw new Error("the native conversation did not replace the loading shell");
     const centeredTitlebar = titlebar.getBoundingClientRect();
     const centeredSurface = conversation.getBoundingClientRect();
+    const nativeTitleBounds = nativeTitle.getBoundingClientRect();
+    if (!near(loadingTitleBounds.left, nativeTitleBounds.left) ||
+        !near(loadingTitleBounds.top, nativeTitleBounds.top))
+      throw new Error("the title moved at the end of the expansion");
     if (!near((destination.left + destination.right) / 2, (boardRect.left + boardRect.right) / 2) ||
         !near((destination.top + destination.bottom) / 2, (boardRect.top + boardRect.bottom) / 2) ||
         !near(centeredTitlebar.left, destination.left) || !near(centeredTitlebar.top, destination.top) ||
@@ -380,8 +400,11 @@ const fixture = `<!doctype html>
     content.removeAttribute("data-thread-find-target");
     const composer = content.querySelector("input");
     composer.setAttribute("data-thread-find-composer", "");
+    card.removeAttribute("data-conversation-workspace");
     const emptyConversation = openConversation(() => Promise.resolve(), card);
-    openPage.querySelector(loading).getAnimations()[0].finish();
+    const emptyShell = openPage.querySelector(loading);
+    if (emptyShell.querySelector("svg")) throw new Error("a card without a workspace showed a project icon");
+    emptyShell.getAnimations()[0].finish();
     if (!await emptyConversation) throw new Error("a conversation with only a composer did not open");
     openPage.querySelector(scrim).click();
     composer.removeAttribute("data-thread-find-composer");
