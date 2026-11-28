@@ -13,3 +13,7 @@ The board stores its own annotations and preferences through the [runtime storag
 ## TODO launch validation
 
 Before creating a thread, the [TODO launch service](../../src/extensions/todo/service.ts) verifies the execution host, project, and working directory and prepares saved attachments and explicitly selected skills. Inline file references retain their original paths and line numbers in the prompt. The running thread determines whether those files are readable and their line numbers are valid.
+
+## TODO deletion
+
+The [TODO service](../../src/extensions/todo/service.ts) rereads the latest record on its owning host before deleting a draft or retryable TODO. Deletion, edits, and launch claims compete for the same next journal entry. After a lost acknowledgment, the board reads the owning host to confirm the deletion before removing the card. Deletion writes a terminal marker for the TODO and leaves its native thread, worktree, and shared attachments under their existing owners. Older clients recognize the terminal phase and hide the card on readback.
