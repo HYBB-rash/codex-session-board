@@ -13,6 +13,8 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 `live/` 存放工作区的真机验收工具。用 `python3 -B acceptance/live/board-accept.py --help` 查看 Mac 副本验收入口，运行记录和日志写入 `state/acceptance/cli-runs/`。
 
+[桌面侧栏未归列会话](task-sidebar.zh.md)记录了隔离窗口的复现步骤和检查结果。
+
 ## Fedora RPM 兼容性
 
 适配新的 Codex RPM 时，先用打包后的看板运行本机会话验收，通过后再安装到日用客户端。准备一个与目标宿主同版本的 Fedora Podman 测试镜像，镜像需要有非 root 用户 `tester`、Codex RPM 的运行依赖、Xvfb、D-Bus、Node.js 22、`curl`、`jq` 和原地安装所用的系统工具。
