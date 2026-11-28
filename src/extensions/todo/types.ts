@@ -25,7 +25,13 @@ export interface TodoCard {
 
 export interface ComposerDocument {
     type: string;
-    attrs?: { fsPath?: unknown; path?: unknown; label?: unknown; name?: unknown };
+    attrs?: {
+        fsPath?: unknown;
+        path?: unknown;
+        label?: unknown;
+        name?: unknown;
+        promptLinkLabel?: unknown;
+    };
     content?: ComposerDocument[];
 }
 

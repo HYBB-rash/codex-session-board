@@ -72,13 +72,24 @@ export async function verifyTodoWorktree(
     return checkout;
 }
 
-function mentions(node: ComposerDocument): ComposerDocument[] {
-    if (["atMention", "skillMention"].includes(node.type)) return [node];
-    return (node.content ?? []).flatMap(mentions);
+function skillMentions(node: ComposerDocument): ComposerDocument[] {
+    if (node.type === "atMention") return [];
+    if (node.type === "skillMention") return [node];
+    return (node.content ?? []).flatMap(skillMentions);
 }
 
 function executionPath(path: string, source: string, cwd: string) {
     return path.startsWith(`${source}/`) ? `${cwd}${path.slice(source.length)}` : path;
+}
+
+function skillLink(label: string, path: string) {
+    const escapedLabel = label
+        .replaceAll("\\", "\\\\")
+        .replaceAll("[", "\\[")
+        .replaceAll("](", "]\\(")
+        .replaceAll("]", "\\]");
+    const escapedPath = path.replace(/[\\)]/g, "\\$&");
+    return `[${escapedLabel}](${escapedPath})`;
 }
 
 async function projectText(
@@ -89,7 +100,7 @@ async function projectText(
 ) {
     const source = record.input.cwd ?? record.target.cwd;
     let text = record.input.text;
-    for (const { type, attrs } of mentions(record.input.document)) {
+    for (const { attrs } of skillMentions(record.input.document)) {
         const raw = attrs?.fsPath ?? attrs?.path;
         if (typeof raw !== "string" || !raw || raw.includes("\0"))
             throw new Error("文件或技能不可用");
@@ -97,10 +108,10 @@ async function projectText(
         await desktop.taskFiles.readBase64(connection, path).catch(() => {
             throw new Error(`文件或技能不可用：${String(attrs?.label ?? attrs?.name ?? raw)}`);
         });
-        if (type === "skillMention") {
-            await requireSkill(desktop, connection, cwd, path, attrs?.name);
-            text = text.replaceAll(`](${raw})`, `](${path})`);
-        }
+        await requireSkill(desktop, connection, cwd, path, attrs?.name);
+        const label = attrs?.promptLinkLabel;
+        const linkLabel = typeof label === "string" && label ? label : `$${String(attrs?.name)}`;
+        text = text.replaceAll(skillLink(linkLabel, raw), () => skillLink(linkLabel, path));
     }
     return text.length ? `${text}\n` : "";
 }
