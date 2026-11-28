@@ -114,13 +114,8 @@ function boardHost(frame, result, scope) {
     return {
         calls,
         current: () => session,
-        sideChat(activity, archiveReason) {
-            session = {
-                ...session,
-                sideChatActivity: activity,
-                archiveReason,
-                canArchive: !archiveReason,
-            };
+        sideChat(activity) {
+            session = { ...session, sideChatActivity: activity };
         },
     };
 }
@@ -366,13 +361,7 @@ async function checkSideChat({ find }, { calls, sideChat }) {
     const card = find("article.card");
     const column = card.closest(".column");
     const refresh = () => find("#refresh").click();
-    sideChat(
-        {
-            coverage: "pending",
-            items: [{ threadId: "child", title: "独立核对", state: "running" }],
-        },
-        "侧边会话正在执行",
-    );
+    sideChat({ items: [{ threadId: "child", title: "独立核对", state: "running" }] });
     refresh();
     const toggle = await until(
         () => card.querySelector('[data-action="side-chat-activity"]'),
@@ -380,8 +369,8 @@ async function checkSideChat({ find }, { calls, sideChat }) {
     );
     requireInBrowser(toggle.dataset.tone === "running", "running side chat has wrong tone");
     requireInBrowser(
-        card.querySelector('[data-action="archive"]').disabled,
-        "running side chat can archive",
+        !card.querySelector('[data-action="archive"]').disabled,
+        "running side chat disabled archive",
     );
     toggle.click();
     const details = find(`#${toggle.getAttribute("aria-controls")}`);
@@ -398,20 +387,14 @@ async function checkSideChat({ find }, { calls, sideChat }) {
         card.closest(".column") === column && calls.length === 0,
         "side-chat toggle moved or opened the main chat",
     );
-    sideChat({ coverage: "pending", items: [] }, "暂时无法归档，请稍后重试");
+    sideChat({ items: [] });
     refresh();
     await until(
         () => toggle.closest(".side-chat-activity-reveal").inert,
-        "pending-only side chat remained visible",
+        "idle side chat remained visible",
     );
     const archive = card.querySelector('[data-action="archive"]');
-    requireInBrowser(
-        archive.disabled && !archive.title.includes("状态待确认"),
-        "archive guard leaked internal coverage",
-    );
-    sideChat({ items: [] });
-    refresh();
-    await until(() => !archive.disabled, "archive did not recover");
+    requireInBrowser(!archive.disabled, "archive was disabled after the side-chat status cleared");
 }
 
 async function fixture(scope) {

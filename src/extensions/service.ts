@@ -68,10 +68,7 @@ import { type BoardSettings, defaults } from "./settings.js";
 import {
     createSideChatObserver,
     emptySideChatActivity,
-    pendingSideChatObservation,
     type SideChatActivity,
-    type SideChatObservation,
-    sideChatArchiveReason,
 } from "./side-chat.js";
 import { type ArchiveClaim, createTaskStore, isTaskConflict } from "./task-store.js";
 import { type CachedTodo, createTodoService } from "./todo/service.js";
@@ -1240,7 +1237,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const confirmed = host?.taskConfirmedAt;
         const sideChatActivity = live
             ? sideChats.activity(hostId, thread.id)
-            : pendingSideChatObservation;
+            : emptySideChatActivity;
         return {
             id,
             accountScope: scope,
@@ -1251,7 +1248,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
             updatedAt: thread.updatedAt,
             state,
-            sideChatActivity: { items: sideChatActivity.items },
+            sideChatActivity,
             sectionVersion: scopedSectionVersion(position, scope),
             version: record.version,
             inputVersion: record.inputVersion,
@@ -1270,7 +1267,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             source: "codex",
             hostLabel: hostLabel(hostId),
             followUp: needsInputConfirmation(record),
-            ...archiveCardFields(id, host, thread, { live, archived, taskReady, sideChatActivity }),
+            ...archiveCardFields(id, host, thread, { live, archived, taskReady }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
     }
@@ -1279,22 +1276,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: string,
         host: HostSnapshot | undefined,
         thread: Thread,
-        {
-            live,
-            archived,
-            taskReady,
-            sideChatActivity,
-        }: {
-            live: boolean;
-            archived: boolean;
-            taskReady: boolean;
-            sideChatActivity: SideChatObservation;
-        },
+        { live, archived, taskReady }: { live: boolean; archived: boolean; taskReady: boolean },
     ) {
         const writable = taskReady && canWrite(runtime.settings, thread.id);
-        const archiveReason =
-            archiveBlocked(thread, live, writable && !archived) ??
-            sideChatArchiveReason(sideChatActivity);
+        const archiveReason = archiveBlocked(thread, live, writable && !archived);
         const baseline = runtime.historyReads.get(id);
         return {
             canArchive: archiveReason === undefined,
@@ -2472,14 +2457,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             archivePrecondition,
         );
         try {
-            const activity = await sideChats
-                .beforeArchive(connection, card.threadId)
-                .catch(archivePrecondition);
-            if (activity.error !== undefined) throw new ArchivePreconditionError(activity.error);
             const verified = await verifyArchive(item).catch(archivePrecondition);
             if (verified.connection.epoch !== connection.epoch)
                 throw new ArchivePreconditionError("归档核对期间连接已变更");
-            requireArchiveCurrent(connection, verified.context, activity.changed);
+            requireArchiveCurrent(connection, verified.context);
             await desktop.setArchived(connection, card.threadId, true);
             await freshContext(verified.context);
         } catch (error) {
@@ -2489,15 +2470,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    function requireArchiveCurrent(
-        connection: HostConnection,
-        context: SidebarContext,
-        activityChanged: () => boolean,
-    ) {
+    function requireArchiveCurrent(connection: HostConnection, context: SidebarContext) {
         try {
             requireAccount(accountKey(context));
             desktop.assertCurrent(connection);
-            if (activityChanged()) throw new Error("会话执行状态已更新，请核对后重试");
         } catch (error) {
             archivePrecondition(error);
         }

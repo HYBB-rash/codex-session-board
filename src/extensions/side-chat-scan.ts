@@ -20,10 +20,6 @@ export interface SideChatActivity {
     items: readonly SideChatItem[];
 }
 
-export interface SideChatObservation extends SideChatActivity {
-    coverage: "confirmed" | "pending";
-}
-
 const pendingReason = "侧边会话状态待确认";
 const pendingRelation = "有侧边会话的归属待确认";
 const staleReason = "侧边会话读数已过期";
@@ -32,32 +28,12 @@ export const freshTime = 12000;
 const concurrentReads = 4;
 
 export const emptySideChatActivity: SideChatActivity = { items: [] };
-export const pendingSideChatObservation: SideChatObservation = {
-    ...emptySideChatActivity,
-    coverage: "pending",
-};
-export const archiveUnavailableReason = "暂时无法归档，请稍后重试";
 
 const priorities: Record<SideChatState, number> = {
     waitingApproval: 0,
     waitingInput: 1,
     running: 2,
 };
-
-const archiveReasons: Record<SideChatState, string> = {
-    waitingApproval: "侧边会话正在等待批准",
-    waitingInput: "侧边会话正在等待输入",
-    running: "侧边会话正在执行",
-};
-
-export function sideChatArchiveReason(activity: SideChatObservation): string | undefined {
-    const item = activity.items[0];
-    return item
-        ? archiveReasons[item.state]
-        : activity.coverage === "pending"
-          ? archiveUnavailableReason
-          : undefined;
-}
 
 export interface ScanContext {
     identity: SidebarContext;
@@ -286,23 +262,19 @@ async function readFacts(
     return facts;
 }
 
-export function coverageError(scan: Scan, at: number, root?: ThreadId): string | undefined {
+export function coverageError(scan: Scan, at: number): string | undefined {
     if (scan.directoryError) return scan.directoryError;
     if (scan.completeAt === null) return pendingReason;
     if (at - scan.completeAt >= freshTime) return staleReason;
     for (const fact of scan.facts.values()) {
-        if (
-            fact.root === null ||
-            (root !== undefined && fact.root !== undefined && fact.root !== root)
-        )
-            continue;
+        if (fact.root === null) continue;
         if (fact.error) return fact.error;
         if (at - fact.at >= freshTime) return staleReason;
     }
     return undefined;
 }
 
-export function activity(scan: Scan, root: ThreadId): SideChatObservation {
+export function activity(scan: Scan, root: ThreadId): SideChatActivity {
     const now = performance.now();
     const items = [...scan.facts.values()]
         .flatMap((fact) =>
@@ -315,7 +287,7 @@ export function activity(scan: Scan, root: ThreadId): SideChatObservation {
                 priorities[left.state] - priorities[right.state] ||
                 left.threadId.localeCompare(right.threadId),
         );
-    return { coverage: coverageError(scan, now, root) ? "pending" : "confirmed", items };
+    return { items };
 }
 
 export async function collect(

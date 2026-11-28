@@ -665,7 +665,7 @@ test("loaded side chats are grouped by native host and root, with separate task 
     const card = () => service.snapshot().sessions.find(({ hostId }) => hostId === localHostId);
     const initial = card();
     assert.equal(initial?.state, "review");
-    assert.equal(initial?.archiveReason, "侧边会话正在等待批准");
+    assert.equal(initial?.canArchive, true);
     assert.deepEqual(initial?.sideChatActivity, {
         items: [
             { threadId: sideApproval, title: "original", state: "waitingApproval" },
@@ -693,7 +693,7 @@ test("loaded side chats are grouped by native host and root, with separate task 
     assert.equal(card()?.title, initial?.title);
 });
 
-test("a known side-chat read failure affects its root while a partial directory affects the entire host", async (testContext) => {
+test("side-chat read failures and incomplete directories do not block archive", async (testContext) => {
     const { native, service, proofs } = fixture(testContext);
     const { writes } = archiveFixture(native);
     const readMain = native.read;
@@ -714,12 +714,14 @@ test("a known side-chat read failure affects its root while a partial directory 
     assert.deepEqual(lookup(first)?.sideChatActivity, { items: [] });
     assert.equal(lookup(second)?.canArchive, true);
     assert.equal(Object.hasOwn(service.snapshot().health, "sideChatCoverage"), false);
-    native.loaded = () => ({ data: [], nextCursor: "repeated" });
+    let directoryReads = 0;
+    native.loaded = () => {
+        directoryReads++;
+        return { data: [], nextCursor: "repeated" };
+    };
     await service.refresh();
-    const blocked = lookup(second);
-    assert.ok(blocked);
-    assert.equal(blocked.canArchive, false);
-    assert.equal(blocked.archiveReason, "暂时无法归档，请稍后重试");
+    const card = lookup(second);
+    assert.ok(card?.canArchive);
     assert.equal(Object.hasOwn(service.snapshot().health, "sideChatError"), false);
     const statusLogs = () => proofs.filter(({ stage }) => stage === "board-side-chat-coverage");
     assert.partialDeepStrictEqual(statusLogs().at(-1)?.detail, {
@@ -728,17 +730,44 @@ test("a known side-chat read failure affects its root while a partial directory 
         error: "已加载会话目录返回了重复的分页游标",
     });
     const afterFailure = statusLogs().length;
-    const response = (await service.request("/api/archive", archiveClick(blocked))) as {
-        item: { status: string; message?: string };
+    const readsBeforeArchive = directoryReads;
+    const response = (await service.request("/api/archive", archiveClick(card))) as {
+        item: { status: string };
     };
-    assert.equal(response.item.status, "rejected");
-    assert.match(response.item.message ?? "", /暂时无法归档，请稍后重试/);
+    assert.equal(response.item.status, "archived");
+    assert.equal(directoryReads, readsBeforeArchive);
+    assert.deepEqual(writes, [second]);
     await service.refresh();
     assert.equal(statusLogs().length, afterFailure);
-    assert.deepEqual(writes, []);
 });
 
-test("side chat notification after archive collection vetoes the write and allows a later retry", async (testContext) => {
+test("an active temporary side chat without a known parent does not block archive", async (testContext) => {
+    const { native, service, proofs } = fixture(testContext);
+    const { writes } = archiveFixture(native);
+    const readMain = native.read;
+    assert.ok(readMain);
+    const child = row(sideRunning, {
+        ephemeral: true,
+        status: { type: "active", activeFlags: [] },
+    });
+    native.loaded = () => ({ data: [sideRunning], nextCursor: null });
+    native.read = (host, id) => (id === sideRunning ? child : readMain(host, id));
+    await service.refresh();
+    const card = service.snapshot().sessions.find(({ id }) => id === second);
+    assert.ok(card?.canArchive);
+    assert.deepEqual(card.sideChatActivity, { items: [] });
+    assert.partialDeepStrictEqual(
+        proofs.findLast(({ stage }) => stage === "board-side-chat-coverage")?.detail,
+        { error: "有侧边会话的归属待确认" },
+    );
+    const outcome = (await service.request("/api/archive", archiveClick(card))) as {
+        item: { status: string };
+    };
+    assert.equal(outcome.item.status, "archived");
+    assert.deepEqual(writes, [second]);
+});
+
+test("a side chat can start while its main conversation is being archived", async (testContext) => {
     const { native, service } = fixture(testContext);
     const { writes } = archiveFixture(native);
     const readMain = native.read;
@@ -765,37 +794,31 @@ test("side chat notification after archive collection vetoes the write and allow
     child.status = { type: "active", activeFlags: [] };
     service.notice(localHostId, sideRunning, true);
     release.resolve();
-    const outcome = (await attempt) as { item: { status: string; message?: string } };
-    assert.equal(outcome.item.status, "rejected");
-    assert.match(outcome.item.message ?? "", /执行状态已更新/);
-    assert.deepEqual(writes, []);
-    await service.refresh();
-    assert.equal(card().archiveReason, "侧边会话正在执行");
-    child.status = { type: "idle" };
-    await service.refresh();
-    assert.equal(card().canArchive, true);
-    await service.request("/api/archive", archiveClick(card()));
+    const outcome = (await attempt) as { item: { status: string } };
+    assert.equal(outcome.item.status, "archived");
     assert.deepEqual(writes, [second]);
 });
 
-test("archive rechecks a newly active child even without a notification", async (testContext) => {
+test("archive succeeds while a displayed side chat is waiting for input", async (testContext) => {
     const { native, service } = fixture(testContext);
     const { writes } = archiveFixture(native);
     const readMain = native.read;
     assert.ok(readMain);
-    const child = row(sideRunning, { attachedToThreadId: second, status: { type: "idle" } });
+    const child = row(sideRunning, {
+        attachedToThreadId: second,
+        status: { type: "active", activeFlags: ["waitingOnUserInput"] },
+    });
     native.loaded = () => ({ data: [sideRunning], nextCursor: null });
     native.read = (host, id) => (id === sideRunning ? child : readMain(host, id));
     await service.refresh();
     const card = service.snapshot().sessions.find(({ id }) => id === second);
     assert.ok(card?.canArchive);
-    child.status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+    assert.equal(card.sideChatActivity.items[0]?.state, "waitingInput");
     const outcome = (await service.request("/api/archive", archiveClick(card))) as {
-        item: { status: string; message?: string };
+        item: { status: string };
     };
-    assert.equal(outcome.item.status, "rejected");
-    assert.match(outcome.item.message ?? "", /侧边会话正在等待输入/);
-    assert.deepEqual(writes, []);
+    assert.equal(outcome.item.status, "archived");
+    assert.deepEqual(writes, [second]);
 });
 
 test("a notified side chat cannot publish the older in-flight read", {
@@ -827,7 +850,7 @@ test("a notified side chat cannot publish the older in-flight read", {
         const card = sessions.find(({ id }) => id === second);
         if (!card) return;
         counts.push(card.sideChatActivity.items.length);
-        if (card.canArchive) completed.resolve();
+        if (count === 2) completed.resolve();
     });
     testContext.after(unsubscribe);
     service.notice(localHostId, sideRunning, true);
