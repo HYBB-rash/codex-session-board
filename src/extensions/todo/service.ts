@@ -4,16 +4,24 @@ import {
     type HostConnection,
     type HostId,
     hostId,
+    isDefiniteNativeWriteFailure,
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
-import { projectDirectory } from "./execution.js";
+import {
+    prepareTodoExecution,
+    projectDirectory,
+    provisionTodoWorktree,
+    startTodoThread,
+    verifyTodoWorktree,
+} from "./execution.js";
 import { createTodoStore, type TodoStoreTarget } from "./store.js";
 import {
     type TodoCard,
     type TodoComposerBinding,
     type TodoInput,
     type TodoOpenRequest,
+    type TodoPhase,
     type TodoRecord,
     type TodoTarget,
     todoIdPattern,
@@ -43,6 +51,7 @@ const unavailable = "此 Codex 版本暂不支持 TODO";
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const editable = (record: TodoRecord) => ["draft", "retry"].includes(record.phase.kind);
 const hostKey = (host: string, id: string) => JSON.stringify([host, id]);
+const claimLifetimeMs = 5 * 60 * 1000;
 
 function toCache(record: TodoRecord, running: boolean): CachedTodo | null {
     const { phase, input, target } = record;
@@ -94,12 +103,28 @@ function checkInput(input: TodoInput, target: TodoDestination) {
     if (!input.text.trim() && !input.attachments.length) throw new Error("请输入要保存的 TODO");
 }
 
+function worktreeRoot(current: TodoStoreTarget, record: TodoRecord, operation: string) {
+    const home = current.directory.slice(0, current.directory.lastIndexOf("/"));
+    return `${home}/worktrees/todo-${record.id}-${operation}`;
+}
+
+function worktreeBinding(phase: TodoPhase) {
+    if ("worktreeCheckout" in phase && phase.worktreeRoot && phase.worktreeCheckout)
+        return { worktreeRoot: phase.worktreeRoot, worktreeCheckout: phase.worktreeCheckout };
+    return {};
+}
+
+function retryPhase(phase: TodoPhase, message: string): TodoPhase {
+    return { kind: "retry", message, ...worktreeBinding(phase) };
+}
+
 export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) {
     const store = createTodoStore(desktop);
     const records = new Map<string, TodoRecord>();
     const cached = new Map<string, CachedTodo>();
     const online = new Set<HostId>();
     const running = new Set<string>();
+    const recovering = new Set<string>();
     let scope: string | undefined;
     let supported = false;
 
@@ -136,6 +161,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         online.add(host);
         for (const record of found) {
             track(account, record);
+            queueRecovery(account, owner, current, record);
         }
     }
 
@@ -168,6 +194,21 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         if (scope !== account) throw new Error("Codex 账号已变更");
         const current = await store.target(desktop.capture(host), account, owner);
         return { host, account, current };
+    }
+
+    async function changedPhase(current: TodoStoreTarget, record: TodoRecord, phase: TodoPhase) {
+        const account = current.scope;
+        if (scope !== account) throw new Error("Codex 账号已变更");
+        const operation = crypto.randomUUID();
+        const actual = await store.commit(current, {
+            ...record,
+            operation,
+            sequence: record.sequence + 1,
+            phase,
+        });
+        track(account, actual);
+        ports.changed();
+        return actual.operation === operation ? actual : undefined;
     }
 
     async function requireDraft(
@@ -309,10 +350,260 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         ports.changed();
     }
 
+    async function run(request: TodoOpenRequest) {
+        if (!supported) throw new Error(unavailable);
+        const owner = await ports.fresh();
+        const { account, current } = await checkedTarget(request, owner);
+        if (!request.id) throw new Error("缺少 TODO 标识");
+        const record = await requireDraft(current, request.id, request.revision);
+        const operation = crypto.randomUUID();
+        const key = workKey(account, record);
+        const worktree = worktreeBinding(record.phase);
+        if (running.has(key)) throw new Error("这条 TODO 已开始启动，请刷新后查看");
+        running.add(key);
+        try {
+            const claim = await changedPhase(current, record, {
+                kind: "preparing",
+                operation,
+                cwd: worktree.worktreeCheckout?.cwd ?? record.target.cwd,
+                expiresAt: Date.now() + claimLifetimeMs,
+                ...(record.input.settings.worktree
+                    ? {
+                          worktreeRoot: worktreeRoot(current, record, operation),
+                          ...worktree,
+                      }
+                    : {}),
+            });
+            if (!claim) throw new Error(changed);
+            void launch(account, owner, current, claim)
+                .catch((error: unknown) =>
+                    ports.proof("todo-launch-state-unconfirmed", {
+                        id: record.id,
+                        error: errorText(error),
+                    }),
+                )
+                .finally(() => {
+                    running.delete(key);
+                    const latest = records.get(hostKey(record.target.hostId, record.id));
+                    if (latest) track(account, latest);
+                    ports.changed();
+                });
+            return { ok: true };
+        } catch (error) {
+            running.delete(key);
+            throw error;
+        }
+    }
+
+    async function prepareWorkspace(
+        owner: SidebarContext,
+        current: TodoStoreTarget,
+        claim: TodoRecord,
+    ) {
+        const { phase, target } = claim;
+        if (phase.kind !== "preparing") throw new Error("TODO 启动认领无效");
+        const { connection } = current;
+        await ports.fresh(owner);
+        const destination = await ports.verify(target, connection);
+        if ((await validateDirectory(current, destination, target.cwd)) !== target.cwd)
+            throw new Error("项目目录已变更");
+        if (!phase.worktreeRoot) return claim;
+        const existing = phase.worktreeCheckout;
+        const workspace =
+            existing?.cwd ??
+            (await provisionTodoWorktree(desktop, connection, owner, claim, phase.worktreeRoot));
+        const checkout = await verifyTodoWorktree(
+            desktop,
+            connection,
+            target.cwd,
+            workspace,
+            existing,
+        );
+        if (existing) return claim;
+        return changedPhase(current, claim, {
+            ...phase,
+            cwd: checkout.cwd,
+            worktreeCheckout: checkout,
+        });
+    }
+
+    async function initialize(owner: SidebarContext, current: TodoStoreTarget, claim: TodoRecord) {
+        const { phase } = claim;
+        if (phase.kind !== "preparing") throw new Error("TODO 启动认领无效");
+        const { connection } = current;
+        const ready = await prepareTodoExecution(desktop, store, current, claim, phase.cwd);
+        await ports.fresh(owner);
+        const thread = await startTodoThread(desktop, connection, ready.threadParams);
+        const params = ready.turnParams(thread.model, thread.effort);
+        return {
+            cwd: phase.cwd,
+            params,
+            threadId: thread.threadId,
+            operation: phase.operation,
+            ...worktreeBinding(phase),
+        };
+    }
+
+    async function launch(
+        account: string,
+        owner: SidebarContext,
+        current: TodoStoreTarget,
+        claim: TodoRecord,
+    ) {
+        let binding: Awaited<ReturnType<typeof initialize>>;
+        let prepared = claim;
+        try {
+            const workspace = await prepareWorkspace(owner, current, claim);
+            if (!workspace) return;
+            prepared = workspace;
+            binding = await initialize(owner, current, prepared);
+            await ports.fresh(owner);
+        } catch (error) {
+            await ports.fresh(owner);
+            await changedPhase(current, prepared, retryPhase(prepared.phase, errorText(error)));
+            return;
+        }
+        const { params, ...intent } = binding;
+        const phase = { ...intent, kind: "sending" as const, messageId: crypto.randomUUID() };
+        const sending = await changedPhase(current, prepared, phase);
+        if (!sending) return;
+        await sendFirstTurn(account, owner, current, sending, phase, params);
+    }
+
+    async function sendFirstTurn(
+        account: string,
+        owner: SidebarContext,
+        current: TodoStoreTarget,
+        sending: TodoRecord,
+        phase: Extract<TodoPhase, { threadId: string }>,
+        params: object,
+    ) {
+        let sent = false;
+        let reply: { turn?: { id: string } } | null;
+        try {
+            await ports.fresh(owner);
+            sent = true;
+            reply = (await desktop.request(current.connection, "turn/start", {
+                ...params,
+                threadId: phase.threadId,
+                clientUserMessageId: phase.messageId,
+            })) as typeof reply;
+        } catch (error) {
+            if (scope !== account) return;
+            const next: TodoPhase =
+                !sent || isDefiniteNativeWriteFailure(error)
+                    ? retryPhase(phase, errorText(error))
+                    : { ...phase, kind: "checking" };
+            await changedPhase(current, sending, next);
+            return;
+        }
+        if (scope !== account) return;
+        const turnId = reply?.turn?.id;
+        if (typeof turnId !== "string") {
+            await changedPhase(current, sending, { ...phase, kind: "checking" });
+            return;
+        }
+        const accepted = await changedPhase(current, sending, {
+            ...phase,
+            kind: "placing",
+            turnId,
+        });
+        if (accepted) await finishPlacement(owner, current, accepted);
+    }
+
+    async function finishPlacement(
+        owner: SidebarContext,
+        current: TodoStoreTarget,
+        record: TodoRecord,
+    ) {
+        if (record.phase.kind !== "placing") return;
+        const thread = await ports.place(owner, current, record);
+        await ports.fresh(owner);
+        ports.published(record.target.hostId, thread);
+        await changedPhase(current, record, { ...record.phase, kind: "complete" });
+    }
+
+    async function reconcile(owner: SidebarContext, current: TodoStoreTarget, record: TodoRecord) {
+        await ports.fresh(owner);
+        const { phase } = record;
+        if (phase.kind === "preparing" && phase.expiresAt < Date.now()) {
+            await changedPhase(
+                current,
+                record,
+                retryPhase(phase, "上次启动在发送首条消息前中断，可以重试"),
+            );
+        } else if (phase.kind === "placing") {
+            await finishPlacement(owner, current, record);
+        } else if (phase.kind === "sending" || phase.kind === "checking") {
+            const turnId = await findFirstMessage(current, phase);
+            if (!turnId) return;
+            const accepted = await changedPhase(current, record, {
+                ...phase,
+                kind: "placing",
+                turnId,
+            });
+            if (accepted) await finishPlacement(owner, current, accepted);
+        }
+    }
+
+    async function findFirstMessage(
+        current: TodoStoreTarget,
+        phase: Extract<TodoPhase, { threadId: string }>,
+    ) {
+        let cursor: string | null = null;
+        do {
+            const turns = await desktop.turns(current.connection, phase.threadId, "full", cursor);
+            const turn = turns.data.find(({ items }) =>
+                items.some(
+                    ({ type, clientId }) => type === "userMessage" && clientId === phase.messageId,
+                ),
+            );
+            if (turn) return turn.id;
+            cursor = turns.nextCursor;
+        } while (cursor !== null);
+        return undefined;
+    }
+
+    function queueRecovery(
+        account: string,
+        owner: SidebarContext,
+        current: TodoStoreTarget,
+        record: TodoRecord,
+    ) {
+        const key = workKey(account, record);
+        if (
+            !supported ||
+            editable(record) ||
+            record.phase.kind === "complete" ||
+            running.has(key) ||
+            recovering.has(key)
+        )
+            return;
+        if (record.phase.kind === "preparing" && record.phase.expiresAt >= Date.now()) return;
+        recovering.add(key);
+        void reconcile(owner, current, record)
+            .catch((error: unknown) =>
+                ports.proof("todo-reconcile-pending", { id: record.id, error: errorText(error) }),
+            )
+            .finally(() => recovering.delete(key));
+    }
+
+    async function check(request: TodoOpenRequest) {
+        const owner = await ports.fresh();
+        const { account, current } = await checkedTarget(request, owner);
+        if (!request.id) throw new Error("缺少 TODO 标识");
+        const record = await store.latest(current, request.id);
+        if (!record || record.revision !== request.revision) throw new Error(changed);
+        queueRecovery(account, owner, current, record);
+        return { ok: true };
+    }
+
     return {
         activate,
         refresh,
         open,
+        run,
+        check,
         available: () => supported,
         cache: () => [...cached.values()],
         cards: () =>
