@@ -9,6 +9,7 @@ import {
     hostId,
     localHostId,
     type SidebarContext,
+    type SideChatLinks,
     type Thread,
     type ThreadId,
     type Turn,
@@ -25,6 +26,10 @@ const wslHost = "remote-wsl:fixture";
 const first = "00000000-0000-4000-8000-000000000011" as ThreadId;
 const second = "00000000-0000-4000-8000-000000000012" as ThreadId;
 const vscode = "00000000-0000-4000-8000-000000000015" as ThreadId;
+const sideRunning = "00000000-0000-4000-8000-000000000016" as ThreadId;
+const sideInput = "00000000-0000-4000-8000-000000000017" as ThreadId;
+const sideApproval = "00000000-0000-4000-8000-000000000018" as ThreadId;
+const independent = "00000000-0000-4000-8000-000000000019" as ThreadId;
 
 function row(id: ThreadId, fields: Partial<Thread> = {}): Thread {
     return {
@@ -64,6 +69,8 @@ interface NativeFixture {
     unarchive?: (id: ThreadId, host: string) => void;
     move?: (command: Extract<DesktopCommand, { kind: "move" }>) => void;
     list(host: string, args: ListArgs): { data: Thread[]; nextCursor: string | null };
+    loaded?: (host: string, args: ListArgs) => { data: ThreadId[]; nextCursor: string | null };
+    sideChatLinks?: (host: string) => SideChatLinks;
     history?: (id: ThreadId) => Turn[];
     read?: (host: string, id: ThreadId) => Thread | Promise<Thread>;
     open?: (command: Extract<DesktopCommand, { kind: "open" }>) => void;
@@ -76,6 +83,8 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
     switch (method) {
         case "thread/list":
             return native.list(host, params);
+        case "thread/loaded/list":
+            return native.loaded?.(host, params) ?? { data: [], nextCursor: null };
         case "thread/turns/list":
             return { data: native.history?.(params.threadId) ?? [], nextCursor: null };
         case "thread/read":
@@ -106,6 +115,8 @@ function discoverySidebar(native: NativeFixture, command: DesktopRequest) {
             ...(native.remoteHostNames ? { remoteHostNames: native.remoteHostNames } : {}),
         };
     if (command.kind === "data-home") return native.dataHome?.(command.hostId);
+    if (command.kind === "side-chat-links")
+        return native.sideChatLinks?.(command.hostId) ?? { kind: "available", links: [] };
     if (command.kind === "move" && native.move) return native.move(command);
     assert.equal(command.kind, "open");
     assert.ok(native.open);
@@ -573,6 +584,287 @@ function archiveClick(
         attemptId: crypto.randomUUID(),
     };
 }
+
+test("loaded side chats are grouped by native host and root, with separate task state", async (testContext) => {
+    const { native, service } = fixture(testContext);
+    const section = "review" as SidebarContext["sections"][number]["id"];
+    const replica = "review-replica" as NonNullable<Thread["section"]>["id"];
+    native.hosts = [localHostId, remoteName];
+    native.sections = [
+        {
+            id: section,
+            name: "待审阅",
+            hostSectionIds: { local: replica, [remoteName]: replica },
+            itemKeys: [],
+        },
+    ];
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : [row(first, { section: { id: replica, name: "待审阅" } })],
+        nextCursor: null,
+    });
+    const sideChats = new Map([
+        [
+            sideRunning,
+            row(sideRunning, {
+                name: " ",
+                attachedToThreadId: first,
+                status: { type: "active", activeFlags: [] },
+            }),
+        ],
+        [
+            sideInput,
+            row(sideInput, {
+                name: " 讨论输入 ",
+                attachedToThreadId: sideRunning,
+                status: { type: "active", activeFlags: ["waitingOnUserInput"] },
+            }),
+        ],
+        [
+            sideApproval,
+            row(sideApproval, {
+                ephemeral: true,
+                status: {
+                    type: "active",
+                    activeFlags: ["waitingOnUserInput", "waitingOnApproval"],
+                },
+            }),
+        ],
+        [
+            independent,
+            row(independent, {
+                attachedToThreadId: null,
+                status: { type: "active", activeFlags: [] },
+            }),
+        ],
+        [
+            vscode,
+            row(vscode, { parentThreadId: first, status: { type: "active", activeFlags: [] } }),
+        ],
+    ]);
+    native.loaded = (host, { cursor, limit }) => {
+        assert.equal(limit, 100);
+        if (host !== localHostId) return { data: [sideRunning], nextCursor: null };
+        return cursor
+            ? { data: [...sideChats.keys()], nextCursor: null }
+            : { data: [first, sideRunning], nextCursor: "next" };
+    };
+    native.sideChatLinks = (host) => ({
+        kind: "available",
+        links:
+            host === localHostId
+                ? [{ parentThreadId: sideInput, childThreadId: sideApproval }]
+                : [],
+    });
+    native.read = (host, id) => {
+        const thread = sideChats.get(id);
+        assert.ok(thread);
+        return host === localHostId ? thread : { ...thread, name: "远程侧聊" };
+    };
+    await service.refresh();
+    const card = () => service.snapshot().sessions.find(({ hostId }) => hostId === localHostId);
+    const initial = card();
+    assert.equal(initial?.state, "review");
+    assert.equal(initial?.archiveReason, "侧边会话正在等待批准");
+    assert.deepEqual(initial?.sideChatActivity, {
+        coverage: "confirmed",
+        items: [
+            { threadId: sideApproval, title: "original", state: "waitingApproval" },
+            { threadId: sideInput, title: "讨论输入", state: "waitingInput" },
+            { threadId: sideRunning, title: "未命名侧边会话", state: "running" },
+        ],
+    });
+    const remote = service.snapshot().sessions.find(({ hostId }) => hostId === remoteName);
+    assert.deepEqual(remote?.sideChatActivity.items, [
+        { threadId: sideRunning, title: "远程侧聊", state: "running" },
+    ]);
+    for (const [id, terminal] of [
+        [sideApproval, "idle"],
+        [sideInput, "systemError"],
+        [sideRunning, "notLoaded"],
+    ] as const) {
+        const thread = sideChats.get(id);
+        assert.ok(thread);
+        thread.status = { type: terminal };
+    }
+    await service.refresh();
+    assert.deepEqual(card()?.sideChatActivity, { coverage: "confirmed", items: [] });
+    assert.equal(card()?.state, initial?.state);
+    assert.equal(card()?.version, initial?.version);
+    assert.equal(card()?.title, initial?.title);
+});
+
+test("a known side-chat read failure affects its root while a partial directory affects the entire host", async (testContext) => {
+    const { native, service } = fixture(testContext);
+    const { writes } = archiveFixture(native);
+    const readMain = native.read;
+    assert.ok(readMain);
+    native.loaded = () => ({ data: [sideRunning], nextCursor: null });
+    native.read = (host, id) =>
+        id === sideRunning
+            ? row(id, { attachedToThreadId: first, status: { type: "active", activeFlags: [] } })
+            : readMain(host, id);
+    await service.refresh();
+    native.read = (host, id) => {
+        if (id === sideRunning) throw new Error("fixture side chat unavailable");
+        return readMain(host, id);
+    };
+    await service.refresh();
+    const lookup = (threadId: ThreadId) =>
+        service.snapshot().sessions.find((card) => card.threadId === threadId);
+    assert.deepEqual(lookup(first)?.sideChatActivity, { coverage: "pending", items: [] });
+    assert.equal(lookup(second)?.canArchive, true);
+    assert.equal(service.snapshot().health.sideChatCoverage, "pending");
+    native.loaded = () => ({ data: [], nextCursor: "repeated" });
+    await service.refresh();
+    assert.equal(lookup(second)?.archiveReason, "侧边会话状态待确认");
+    assert.match(service.snapshot().health.sideChatError ?? "", /重复/);
+    assert.deepEqual(writes, []);
+});
+
+test("side chat notification after archive collection vetoes the write and allows a later retry", async (testContext) => {
+    const { native, service } = fixture(testContext);
+    const { writes } = archiveFixture(native);
+    const readMain = native.read;
+    assert.ok(readMain);
+    const child = row(sideRunning, { attachedToThreadId: second, status: { type: "idle" } });
+    native.loaded = () => ({ data: [sideRunning], nextCursor: null });
+    native.read = (host, id) => (id === sideRunning ? child : readMain(host, id));
+    await service.refresh();
+    const card = () => {
+        const result = service.snapshot().sessions.find(({ id }) => id === second);
+        assert.ok(result);
+        return result;
+    };
+    const reachedMainVerification = deferred<void>();
+    const release = deferred<void>();
+    native.read = async (host, id) => {
+        if (id === sideRunning) return child;
+        reachedMainVerification.resolve();
+        await release.promise;
+        return readMain(host, id);
+    };
+    const attempt = service.request("/api/archive", archiveClick(card()));
+    await reachedMainVerification.promise;
+    child.status = { type: "active", activeFlags: [] };
+    service.notice(localHostId, sideRunning, true);
+    release.resolve();
+    const outcome = (await attempt) as { item: { status: string; message?: string } };
+    assert.equal(outcome.item.status, "rejected");
+    assert.match(outcome.item.message ?? "", /执行状态已更新/);
+    assert.deepEqual(writes, []);
+    await service.refresh();
+    assert.equal(card().archiveReason, "侧边会话正在执行");
+    child.status = { type: "idle" };
+    await service.refresh();
+    assert.equal(card().canArchive, true);
+    await service.request("/api/archive", archiveClick(card()));
+    assert.deepEqual(writes, [second]);
+});
+
+test("archive rechecks a newly active child even without a notification", async (testContext) => {
+    const { native, service } = fixture(testContext);
+    const { writes } = archiveFixture(native);
+    const readMain = native.read;
+    assert.ok(readMain);
+    const child = row(sideRunning, { attachedToThreadId: second, status: { type: "idle" } });
+    native.loaded = () => ({ data: [sideRunning], nextCursor: null });
+    native.read = (host, id) => (id === sideRunning ? child : readMain(host, id));
+    await service.refresh();
+    const card = service.snapshot().sessions.find(({ id }) => id === second);
+    assert.ok(card?.canArchive);
+    child.status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+    const outcome = (await service.request("/api/archive", archiveClick(card))) as {
+        item: { status: string; message?: string };
+    };
+    assert.equal(outcome.item.status, "rejected");
+    assert.match(outcome.item.message ?? "", /侧边会话正在等待输入/);
+    assert.deepEqual(writes, []);
+});
+
+test("a notified side chat cannot publish the older in-flight read", {
+    timeout: 5000,
+}, async (testContext) => {
+    const { native, service } = fixture(testContext);
+    archiveFixture(native);
+    const started = deferred<void>();
+    const earlier = deferred<Thread>();
+    const completed = deferred<void>();
+    const old = row(sideRunning, {
+        attachedToThreadId: second,
+        status: { type: "active", activeFlags: [] },
+    });
+    native.loaded = () => ({ data: [sideRunning], nextCursor: null });
+    let count = 0;
+    native.read = async (_host, id) => {
+        assert.equal(id, sideRunning);
+        if (count++ === 0) {
+            started.resolve();
+            return earlier.promise;
+        }
+        return { ...old, status: { type: "idle" } };
+    };
+    const refresh = service.refresh();
+    await started.promise;
+    const counts: number[] = [];
+    const unsubscribe = service.subscribe(({ sessions }) => {
+        const activity = sessions.find(({ id }) => id === second)?.sideChatActivity;
+        if (!activity) return;
+        counts.push(activity.items.length);
+        if (activity.coverage === "confirmed") completed.resolve();
+    });
+    testContext.after(unsubscribe);
+    service.notice(localHostId, sideRunning, true);
+    earlier.resolve(old);
+    await refresh;
+    await completed.promise;
+    assert.ok(counts.length > 1);
+    assert.ok(counts.every((total) => total === 0));
+    assert.equal(count, 2);
+});
+
+test("unavailable native registration preserves persistent activity and clears on reconnection and account change", async (testContext) => {
+    const { desktop, native, service } = fixture(testContext);
+    native.hosts = [remoteName];
+    const remote = hostId(remoteName);
+    assert.ok(remote);
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : [row(first)],
+        nextCursor: null,
+    });
+    native.loaded = () => ({ data: [sideRunning, sideInput], nextCursor: null });
+    native.read = (_host, id) =>
+        row(id, {
+            ...(id === sideRunning ? { attachedToThreadId: first } : { ephemeral: true }),
+            status: { type: "active", activeFlags: [] },
+        });
+    native.sideChatLinks = () => ({
+        kind: "unavailable",
+        reason: "native registration unavailable",
+    });
+    await service.refresh();
+    const active = () => service.snapshot().sessions[0]?.sideChatActivity;
+    assert.deepEqual(active(), {
+        coverage: "pending",
+        items: [{ threadId: sideRunning, title: "original", state: "running" }],
+    });
+    const connection = (state: string) => {
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remote, state });
+        service.sideChatConnectionChanged(remote, state === "connected");
+    };
+    connection("error");
+    assert.deepEqual(active(), { coverage: "pending", items: [] });
+    native.loaded = () => ({ data: [sideRunning], nextCursor: null });
+    connection("connected");
+    await service.refresh();
+    assert.deepEqual(active(), {
+        coverage: "confirmed",
+        items: [{ threadId: sideRunning, title: "original", state: "running" }],
+    });
+    native.accountId = "second-account";
+    native.loaded = () => ({ data: [], nextCursor: null });
+    await service.refresh();
+    assert.deepEqual(active(), { coverage: "confirmed", items: [] });
+});
 
 test("manual archive blocks waiting and stale turns and allows an explicit retry after a proven rejection", async (testContext) => {
     const { native, service } = fixture(testContext);
