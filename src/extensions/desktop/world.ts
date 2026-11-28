@@ -1,5 +1,7 @@
 /// <reference lib="dom" />
 
+import type { SideChatLinks, ThreadId } from "./connection.js";
+
 export interface SectionMove {
     kind: "move";
     accountId: string;
@@ -19,6 +21,7 @@ export type DesktopCommand =
               | { kind: "new"; hostId: string; projectId: string | null; roots: string[] }
               | { kind: "draft"; draftId: string }
               | { kind: "data-home"; hostId: string }
+              | { kind: "side-chat-links"; hostId: string }
               | { kind: "settings" }
           ));
 
@@ -134,6 +137,14 @@ interface SidebarModule {
 
 interface RemoteConnectionsModule {
     u8?: DesktopAtom<{ hostId: string; displayName?: string }[] | undefined>;
+}
+
+interface SideChatRelationModule {
+    O_?: DesktopAtom<unknown>;
+}
+
+interface ConversationHostModule {
+    sb?: DesktopAtom<unknown>;
 }
 
 function shellFibers(): Fiber | undefined {
@@ -326,7 +337,7 @@ async function openComposer(
 }
 
 async function navigate(
-    command: Exclude<DesktopCommand, { kind: "context" | "move" | "draft" | "data-home" }>,
+    command: Extract<DesktopCommand, { kind: "open" | "new" | "settings" }>,
     modules: DesktopModules,
     scope: DesktopScope,
 ) {
@@ -424,6 +435,55 @@ function sidebarContext(modules: DesktopModules, scope: DesktopScope) {
     return { sections: Array.isArray(current) ? current : [], move: sidebar.f2 };
 }
 
+export function isThreadId(value: unknown): value is ThreadId {
+    return (
+        typeof value === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+    );
+}
+
+export function sideChatLinks(
+    modules: DesktopModules,
+    scope: DesktopScope,
+    hostId: string,
+): SideChatLinks {
+    const relation: SideChatRelationModule = exported(
+        modules,
+        ["Bs:", "O_:", "w1:", "new Map"],
+        false,
+    );
+    const host: ConversationHostModule = exported(
+        modules,
+        ["lG:", "qX:", "sb:", "managerHostId??null", '??"local"'],
+        false,
+    );
+    if (!relation.O_ || !host.sb)
+        return { kind: "unavailable", reason: "当前 Codex 版本未提供侧边会话关系" };
+    const hostAtom = host.sb;
+    return linksForHost(scope.get(relation.O_), hostId, (id) => scope.get(hostAtom, id));
+}
+
+function linksForHost(
+    registry: unknown,
+    hostId: string,
+    conversationHost: (id: ThreadId) => unknown,
+): SideChatLinks {
+    if (!(registry instanceof Map))
+        return { kind: "unavailable", reason: "Codex 侧边会话登记表无效" };
+    const links = [];
+    for (const [parentThreadId, children] of registry) {
+        if (!isThreadId(parentThreadId) || !Array.isArray(children) || !children.every(isThreadId))
+            return { kind: "unavailable", reason: "Codex 侧边会话登记表无效" };
+        const parentHost = conversationHost(parentThreadId);
+        if (parentHost !== hostId) continue;
+        for (const childThreadId of children) {
+            if (conversationHost(childThreadId) === hostId)
+                links.push({ parentThreadId, childThreadId });
+        }
+    }
+    return { kind: "available", links };
+}
+
 async function executionDataHome(modules: DesktopModules, hostId: string) {
     const paths = exported(modules, [
         "executionPaths.readHomePaths",
@@ -454,6 +514,20 @@ async function boundDraft(scope: DesktopScope, draftId: string) {
     }
 }
 
+async function moveSection(command: SectionMove, modules: DesktopModules, scope: DesktopScope) {
+    const { sections, move } = sidebarContext(modules, scope);
+    const itemKey = `codex:thread:local:${command.threadId}`;
+    const ownedKey = `codex:thread:${command.hostId}:${command.threadId}`;
+    const sidebarPosition = sections.find((section) => section.itemKeys.includes(ownedKey));
+    if (!sections.some((section) => section.id === command.to) || typeof move !== "function") {
+        throw new Error("Codex destination section is unavailable");
+    }
+    if (sidebarPosition && sidebarPosition.id !== command.from)
+        throw new Error("Sidebar placement changed");
+    await move(scope, command.to, itemKey, null, { threadHostId: command.hostId });
+    return null;
+}
+
 async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     if (
         window.top !== window ||
@@ -476,6 +550,7 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
         throw new Error("Codex account retired");
     }
     if (command.kind === "draft") return boundDraft(scope, command.draftId);
+    if (command.kind === "side-chat-links") return sideChatLinks(modules, scope, command.hostId);
     if (command.kind === "data-home") {
         const home = await executionDataHome(modules, command.hostId);
         const current = desktopAccount(modules, appScope());
@@ -483,18 +558,8 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
             throw new Error("Codex account retired");
         return home;
     }
-    if (command.kind !== "move") return navigate(command, modules, scope);
-    const { sections, move } = sidebarContext(modules, scope);
-    const itemKey = `codex:thread:local:${command.threadId}`;
-    const ownedKey = `codex:thread:${command.hostId}:${command.threadId}`;
-    const sidebarPosition = sections.find((section) => section.itemKeys.includes(ownedKey));
-    if (!sections.some((section) => section.id === command.to) || typeof move !== "function") {
-        throw new Error("Codex destination section is unavailable");
-    }
-    if (sidebarPosition && sidebarPosition.id !== command.from)
-        throw new Error("Sidebar placement changed");
-    await move(scope, command.to, itemKey, null, { threadHostId: command.hostId });
-    return null;
+    if (command.kind === "move") return moveSection(command, modules, scope);
+    return navigate(command, modules, scope);
 }
 
 export function desktopWorldSource(command: DesktopCommand): string {
@@ -514,8 +579,12 @@ export function desktopWorldSource(command: DesktopCommand): string {
         remoteHostNames,
         desktopAccount,
         sidebarContext,
+        isThreadId,
+        sideChatLinks,
+        linksForHost,
         executionDataHome,
         boundDraft,
+        moveSection,
         desktopWorld,
     ].map((fn) => fn.toString());
     return `(()=>{${functions.join("\n")}\nreturn desktopWorld(${JSON.stringify(command)});})()`;

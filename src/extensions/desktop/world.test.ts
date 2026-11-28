@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveLocalProjectId } from "./world.js";
+import { resolveLocalProjectId, sideChatLinks } from "./world.js";
 
 const roots = ["/workspace/main", "/workspace/shared"];
 const projects = {
@@ -20,4 +20,79 @@ test("local composer preserves an exact ID and rejects ambiguous root matches", 
         () => resolveLocalProjectId(duplicateRoots, "server-project", roots),
         /多个本机项目使用相同目录/,
     );
+});
+
+const parent = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const child = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const remoteParent = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const remoteChild = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const unknown = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const remote = "remote-ssh-discovered:fixture";
+
+function desktopSideChatFixture(registry: unknown) {
+    const nativeHosts = new Map([
+        [parent, "local"],
+        [child, "local"],
+        [remoteParent, remote],
+        [remoteChild, remote],
+    ]);
+    const relation = { O_: { value: registry } };
+    const host = {
+        sb: { value: nativeHosts },
+        qX: { value: "local fallback" },
+    };
+    const marker = (source: string) => ({ toString: () => source });
+    const modules = Object.assign((key: string) => (key === "relation" ? relation : host), {
+        m: {
+            relation: marker("Bs: O_: w1: new Map"),
+            host: marker('lG: qX: sb: managerHostId??null ??"local"'),
+        },
+    });
+    const scope = {
+        get<Value>(atom: { value: Value }, threadId?: string): Value {
+            if (atom === relation.O_) return atom.value;
+            assert.equal(atom, host.sb);
+            return (nativeHosts.get(threadId ?? "") ?? null) as Value;
+        },
+        set: assert.fail,
+    };
+    return { modules, scope };
+}
+
+test("side chat relation requires both endpoints to match the strict host selector", () => {
+    const { modules, scope } = desktopSideChatFixture(
+        new Map([
+            [parent, [child, unknown, remoteChild]],
+            [remoteParent, [remoteChild, child]],
+            [unknown, [child]],
+        ]),
+    );
+    assert.deepEqual(sideChatLinks(modules, scope, "local"), {
+        kind: "available",
+        links: [{ parentThreadId: parent, childThreadId: child }],
+    });
+    assert.deepEqual(sideChatLinks(modules, scope, remote), {
+        kind: "available",
+        links: [{ parentThreadId: remoteParent, childThreadId: remoteChild }],
+    });
+});
+
+test("empty, malformed and unsupported side chat registries produce distinct results", () => {
+    const empty = desktopSideChatFixture(new Map());
+    assert.deepEqual(sideChatLinks(empty.modules, empty.scope, "local"), {
+        kind: "available",
+        links: [],
+    });
+    for (const value of [{}, new Map([["bad parent", [child]]]), new Map([[parent, [false]]])]) {
+        const invalid = desktopSideChatFixture(value);
+        assert.deepEqual(sideChatLinks(invalid.modules, invalid.scope, "local"), {
+            kind: "unavailable",
+            reason: "Codex 侧边会话登记表无效",
+        });
+    }
+    const unsupported = Object.assign(empty.modules, { m: {} });
+    assert.deepEqual(sideChatLinks(unsupported, empty.scope, "local"), {
+        kind: "unavailable",
+        reason: "当前 Codex 版本未提供侧边会话关系",
+    });
 });

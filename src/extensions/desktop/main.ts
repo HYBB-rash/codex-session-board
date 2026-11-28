@@ -79,6 +79,8 @@ function parseDesktopCommand(value: unknown): DesktopRequest {
     switch (command.kind) {
         case "data-home":
             return { kind: "data-home", ...account, hostId };
+        case "side-chat-links":
+            return { kind: "side-chat-links", ...account, hostId };
         case "new":
             return parseNewCommand(command.projectId, command.roots, { ...account, hostId });
     }

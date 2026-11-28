@@ -1,6 +1,8 @@
 /// <reference lib="dom" />
 
-import type { DesktopCommand, DesktopRequest } from "./world.js";
+import { type DesktopCommand, type DesktopRequest, isThreadId } from "./world.js";
+
+export { isThreadId } from "./world.js";
 
 declare const hostBrand: unique symbol;
 declare const threadBrand: unique symbol;
@@ -13,12 +15,20 @@ export type LogicalSectionId = string & { readonly [logicalBrand]: true };
 export type HostSectionId = string & { readonly [replicaBrand]: true };
 export const localHostId = "local" as HostId;
 const interactiveSources = ["cli", "vscode", "appServer"];
-const threadIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface ThreadRef {
     hostId: HostId;
     threadId: ThreadId;
 }
+
+export interface SideChatLink {
+    parentThreadId: ThreadId;
+    childThreadId: ThreadId;
+}
+
+export type SideChatLinks =
+    | { kind: "available"; links: SideChatLink[] }
+    | { kind: "unavailable"; reason: string };
 
 export interface Thread {
     id: ThreadId;
@@ -32,6 +42,8 @@ export interface Thread {
     section: { id: HostSectionId; name: string } | null;
     sectionEnteredAt: number | null;
     ephemeral: boolean;
+    attachedToThreadId?: ThreadId | null;
+    parentThreadId?: ThreadId | null;
     source?: string | { custom: string } | { subAgent: unknown };
     status: { type: string; activeFlags?: string[] };
     turns: Turn[];
@@ -90,7 +102,7 @@ interface Page<T> {
     nextCursor: string | null;
 }
 
-type PageMethod = "thread/list" | "thread/turns/list" | "project/list";
+type PageMethod = "thread/list" | "thread/loaded/list" | "thread/turns/list" | "project/list";
 type NativeMethod =
     | PageMethod
     | "thread/read"
@@ -146,14 +158,14 @@ export function cardId(ref: ThreadRef): string {
 }
 
 export function cardThread(id: string): ThreadRef {
-    if (threadIdPattern.test(id)) return { hostId: localHostId, threadId: id as ThreadId };
+    if (isThreadId(id)) return { hostId: localHostId, threadId: id };
     if (!id.startsWith("[")) throw new Error("看板会话 ID 无效");
     const pair: unknown = JSON.parse(id);
     if (Array.isArray(pair) && pair.length === 2) {
         const [host, thread] = pair;
         const target = typeof host === "string" ? hostId(host) : null;
-        if (target && typeof thread === "string" && threadIdPattern.test(thread)) {
-            const reference = { hostId: target, threadId: thread as ThreadId };
+        if (target && isThreadId(thread)) {
+            const reference = { hostId: target, threadId: thread };
             if (cardId(reference) === id) return reference;
         }
     }
@@ -161,8 +173,7 @@ export function cardThread(id: string): ThreadRef {
 }
 
 export function interactiveThread(thread: Thread): boolean {
-    if (thread.ephemeral || typeof thread.id !== "string" || !threadIdPattern.test(thread.id))
-        return false;
+    if (thread.ephemeral || !isThreadId(thread.id)) return false;
     return (
         thread.source === undefined ||
         (typeof thread.source === "string" && interactiveSources.includes(thread.source))
@@ -181,6 +192,25 @@ export function isDefiniteNativeWriteFailure(error: unknown) {
         typeof error.code === "number" &&
         [-32600, -32601, -32602].includes(error.code)
     );
+}
+
+function isSideChatLink(value: unknown): value is SideChatLink {
+    if (typeof value !== "object" || value === null) return false;
+    const { parentThreadId, childThreadId } = value as Partial<SideChatLink>;
+    return isThreadId(parentThreadId) && isThreadId(childThreadId);
+}
+
+function sideChatLinkReply(value: unknown): SideChatLinks {
+    const reply = value as Partial<SideChatLinks> | null;
+    if (
+        reply?.kind === "available" &&
+        Array.isArray(reply.links) &&
+        reply.links.every(isSideChatLink)
+    )
+        return { kind: "available", links: reply.links };
+    if (reply?.kind === "unavailable" && typeof reply.reason === "string" && reply.reason)
+        return { kind: "unavailable", reason: reply.reason };
+    return { kind: "unavailable", reason: "Codex 侧边会话关系回执无效" };
 }
 
 export function createDesktopConnection(transport: DesktopTransport) {
@@ -353,6 +383,29 @@ export function createDesktopConnection(transport: DesktopTransport) {
         });
     }
 
+    async function loaded(
+        connection: HostConnection,
+        cursor: string | null,
+        limit: number,
+        timeoutMs?: number,
+    ): Promise<Page<ThreadId>> {
+        const reply = (await request(
+            connection,
+            "thread/loaded/list",
+            { cursor, limit },
+            timeoutMs,
+        )) as Partial<Page<unknown>> | null;
+        assertCurrent(connection);
+        if (
+            !Array.isArray(reply?.data) ||
+            !reply.data.every(isThreadId) ||
+            (reply.nextCursor !== null &&
+                (typeof reply.nextCursor !== "string" || reply.nextCursor === ""))
+        )
+            throw new Error("Codex thread/loaded/list 分页回执无效");
+        return { data: reply.data, nextCursor: reply.nextCursor };
+    }
+
     function projects(
         connection: HostConnection,
         cursor: string | null,
@@ -428,6 +481,35 @@ export function createDesktopConnection(transport: DesktopTransport) {
 
     async function context(): Promise<SidebarContext> {
         return (await transport.sidebar({ kind: "context" })) as SidebarContext;
+    }
+
+    async function sideChatLinks(
+        connection: HostConnection,
+        { accountId, userId }: SidebarContext,
+        timeoutMs = nativeRequestTimeoutMs,
+    ): Promise<SideChatLinks> {
+        assertCurrent(connection);
+        let timeout: number | undefined;
+        try {
+            const result = await Promise.race([
+                transport.sidebar({
+                    kind: "side-chat-links",
+                    hostId: connection.hostId,
+                    accountId,
+                    userId,
+                }),
+                new Promise<never>((_resolve, reject) => {
+                    timeout = window.setTimeout(
+                        () => reject(new Error("Codex 侧边会话关系读取超时")),
+                        timeoutMs,
+                    );
+                }),
+            ]);
+            assertCurrent(connection);
+            return sideChatLinkReply(result);
+        } finally {
+            window.clearTimeout(timeout);
+        }
     }
 
     async function dataHome(
@@ -541,6 +623,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         assertCurrent,
         receive,
         list,
+        loaded,
         projects,
         turns,
         rename,
@@ -548,6 +631,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         setArchived,
         read,
         context,
+        sideChatLinks,
         dataHome,
         taskCommand,
         taskFiles,
