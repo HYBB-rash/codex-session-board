@@ -146,7 +146,7 @@ node dist/bin/codex-session-board.js migrate --rollback MIGRATION_ID
 
 ## 构建和复验
 
-开发时运行一次 `bash scripts/install-git-hooks.sh` 安装 Git hooks。之后每次提交有暂存改动且通过检查时，hook 会把 `package.json` 和 `package-lock.json` 的补丁版本号一起写入该提交。
+开发时运行一次 `bash scripts/install-git-hooks.sh` 安装 Git hooks。产品改动通过提交检查后，hook 会把 `package.json` 和 `package-lock.json` 的新补丁版本号一起写入该提交。项目上下文的计数、校验和提交规则见[上下文提交](AGENTS.md#上下文提交)。
 
 ```bash
 npm ci
