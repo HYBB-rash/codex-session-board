@@ -224,48 +224,68 @@ export function patchEntry(
     entryPath: string,
     transform: (current: Buffer) => Buffer,
 ): PatchResult {
-    const archive = openArchive(archivePath);
-    try {
+    const [result] = patchEntries(archivePath, [[entryPath, transform]]);
+    if (!result) throw new Error(`asar entry was not processed: ${entryPath}`);
+    return result;
+}
+
+type EntryTransform = readonly [entryPath: string, transform: (current: Buffer) => Buffer];
+
+function patchArchiveEntries(archive: Archive, transforms: readonly EntryTransform[]) {
+    let dataEnd = archive.size - archive.dataStart;
+    const visited = new Set<string>();
+    return transforms.map(([entryPath, transform]) => {
+        if (visited.has(entryPath)) throw new Error(`duplicate asar entry: ${entryPath}`);
+        visited.add(entryPath);
         const node = lookup(archive.header, entryPath);
         if (!node || "files" in node) throw new Error(`asar entry is not a file: ${entryPath}`);
         const current = readEntry(archive, entryPath);
-        const next = Buffer.from(transform(current));
-        if (next.equals(current)) return { changed: false, bytes: next };
+        const bytes = Buffer.from(transform(current));
+        if (bytes.equals(current)) return { changed: false, bytes };
+        node.offset = String(dataEnd);
+        node.size = bytes.length;
+        node.integrity = integrityFor(bytes);
+        dataEnd += bytes.length;
+        return { changed: true, bytes };
+    });
+}
 
-        const dataSize = archive.size - archive.dataStart;
-        node.offset = String(dataSize);
-        node.size = next.length;
-        node.integrity = integrityFor(next);
-        const header = encodeHeader(archive.header);
-        const nextPath = `${archivePath}.codex-enhancer-next`;
-        const output = fs.openSync(nextPath, "w", 0o644);
-        try {
-            fs.writeSync(output, header);
-            const buffer = Buffer.alloc(1024 * 1024);
-            let remaining = dataSize;
-            let position = archive.dataStart;
-            while (remaining > 0) {
-                const read = fs.readSync(
-                    archive.fd,
-                    buffer,
-                    0,
-                    Math.min(buffer.length, remaining),
-                    position,
-                );
-                if (read <= 0) throw new Error("asar data section ended early");
-                fs.writeSync(output, buffer, 0, read);
-                position += read;
-                remaining -= read;
-            }
-            fs.writeSync(output, next);
-        } catch (error) {
-            fs.closeSync(output);
-            fs.rmSync(nextPath, { force: true });
-            throw error;
+function writePatchedArchive(archive: Archive, archivePath: string, changed: PatchResult[]): void {
+    const nextPath = `${archivePath}.codex-enhancer-next`;
+    const output = fs.openSync(nextPath, "w", 0o644);
+    try {
+        fs.writeSync(output, encodeHeader(archive.header));
+        const buffer = Buffer.alloc(1024 * 1024);
+        let position = archive.dataStart;
+        while (position < archive.size) {
+            const read = fs.readSync(
+                archive.fd,
+                buffer,
+                0,
+                Math.min(buffer.length, archive.size - position),
+                position,
+            );
+            if (read <= 0) throw new Error("asar data section ended early");
+            fs.writeSync(output, buffer, 0, read);
+            position += read;
         }
+        for (const { bytes } of changed) fs.writeSync(output, bytes);
+    } catch (error) {
         fs.closeSync(output);
-        fs.renameSync(nextPath, archivePath);
-        return { changed: true, bytes: next };
+        fs.rmSync(nextPath, { force: true });
+        throw error;
+    }
+    fs.closeSync(output);
+    fs.renameSync(nextPath, archivePath);
+}
+
+export function patchEntries(archivePath: string, transforms: readonly EntryTransform[]) {
+    const archive = openArchive(archivePath);
+    try {
+        const results = patchArchiveEntries(archive, transforms);
+        const changed = results.filter((result) => result.changed);
+        if (changed.length) writePatchedArchive(archive, archivePath, changed);
+        return results;
     } finally {
         fs.closeSync(archive.fd);
     }

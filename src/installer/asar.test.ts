@@ -9,6 +9,7 @@ import {
     createArchive,
     integrityFor,
     openArchive,
+    patchEntries,
     patchEntry,
     readEntry,
 } from "./asar.js";
@@ -64,6 +65,45 @@ test("archive round trip and patch keep the untouched file", () => {
         fs.closeSync(after.fd);
     }
     fs.rmSync(directory, { recursive: true, force: true });
+});
+
+test("renderer archive patches publish together after every transform succeeds", () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codex-enhancer-asar-"));
+    const archivePath = path.join(directory, "app.asar");
+    const entries = [
+        { path: "webview/first.js", data: "first" },
+        { path: "webview/second.js", data: "second" },
+    ];
+    try {
+        createArchive(archivePath, entries);
+        const stock = fs.readFileSync(archivePath);
+        const append = (current: Buffer) => Buffer.from(`${current};patched`);
+        assert.throws(
+            () =>
+                patchEntries(archivePath, [
+                    ["webview/first.js", append],
+                    ["webview/missing.js", append],
+                ]),
+            /missing\.js/,
+        );
+        assert.deepEqual(fs.readFileSync(archivePath), stock);
+        assert.deepEqual(
+            patchEntries(
+                archivePath,
+                entries.map(({ path: entry }) => [entry, append] as const),
+            ).map(({ changed }) => changed),
+            [true, true],
+        );
+        const archive = openArchive(archivePath);
+        try {
+            for (const { path: entry, data } of entries)
+                assert.equal(readEntry(archive, entry).toString(), `${data};patched`);
+        } finally {
+            fs.closeSync(archive.fd);
+        }
+    } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
 });
 
 test("the installed Codex archive header matches package.json", {
