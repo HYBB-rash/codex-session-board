@@ -10,6 +10,12 @@ The current Codex window owns login, host connections, projects, threads, and na
 
 The board stores its own annotations and preferences through the [runtime storage adapter](../../src/runtime/board/storage.ts). The [archive ledger](../../src/extensions/archive.ts) tracks board-initiated archive and restore operations. Thread mutations go through the desktop connection. The [compatibility operations](../../src/compat/operations.ts) share operation definitions between CLI and MCP; the [compatibility server](../../src/compat/server.ts) relays live requests to the runtime and provides cached reads when necessary.
 
+## Project management
+
+The [project management service](../../src/extensions/project-management.ts) updates the native catalog and target App Server through the current window and confirms changes by reading them back. The board stores native and target project IDs and unconfirmed operations per account. SSH and Remote Control share a board identity after both return the same project and a member thread. Remote Control alone can read and link native entries, while remote project writes require SSH to the same data source. The board mirrors external deletion once the original target ID is confirmed absent and the linked native entry still matches.
+
+Project management is disabled by default. For isolated acceptance, set `"projectManagement": true` in `session-board/config.json` under the board state directory. To roll back, set it to `false` and retain `session-board/project-journal.json` for reconciliation. Release requires live acceptance of both connection types and native entries.
+
 ## TODO launch validation
 
 Before creating a thread, the [TODO launch service](../../src/extensions/todo/service.ts) verifies the execution host, project, and working directory and prepares saved attachments and explicitly selected skills. Inline file references retain their original paths and line numbers in the prompt. The running thread determines whether those files are readable and their line numbers are valid.

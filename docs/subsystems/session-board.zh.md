@@ -10,6 +10,12 @@
 
 看板通过[运行时存储适配器](../../src/runtime/board/storage.ts)保存自己的备注和偏好。[归档台账](../../src/extensions/archive.ts)追踪看板发起的归档与恢复。会话写入经由桌面连接执行。[兼容操作](../../src/compat/operations.ts)为 CLI 和 MCP 共享操作定义，[兼容服务](../../src/compat/server.ts)把实时请求转发给运行时，并在需要时提供缓存读取。
 
+## 项目管理
+
+[项目管理服务](../../src/extensions/project-management.ts)经当前窗口更新原生项目目录和目标 App Server，读回后才确认完成。看板按账号保留原生项目 ID、目标项目 ID 和待核对操作。SSH 和 Remote Control 交叉读回同一项目与成员会话后复用看板身份。仅有 Remote Control 时可以读取及关联原生入口，远端项目写入需要同源 SSH。远端删除只在原 ID 确认消失后同步移除仍匹配的原生入口。
+
+项目管理默认关闭。使用隔离配置验收时，在看板状态目录的 `session-board/config.json` 设置 `"projectManagement": true`。回退时将该值设为 `false`，保留 `session-board/project-journal.json` 供后续核对。正式发布须完成两种连接及原生入口的现场验收。
+
 ## TODO 启动校验
 
 创建会话前，[TODO 启动服务](../../src/extensions/todo/service.ts)核对执行主机、项目和工作目录，并准备已保存的附件及显式选择的技能。行内文件引用随正文保留原路径和行号，文件可读性及行号是否有效由执行中的会话判断。
