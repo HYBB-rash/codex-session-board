@@ -43,6 +43,14 @@
         <div id="plugin-update-status" class="health" role="status" hidden></div>
         <div class="toolbar">
             <div class="filters" id="board-filters"></div>
+            <button
+                id="manage-projects"
+                class="quiet"
+                type="button"
+                aria-haspopup="dialog"
+                aria-controls="project-manager">
+                管理项目
+            </button>
         </div>
         <div class="scope-row">
             <nav class="jump" id="jump" aria-label="跳转到状态列"></nav>
@@ -86,6 +94,7 @@
             <button id="connection-help" class="quiet" type="button">连接帮助</button>
         </details>
     </main>
+    <div id="project-manager-slot"></div>
     <dialog id="health-details" aria-labelledby="health-details-title">
         <h2 id="health-details-title">连接与会话读取</h2>
         <p class="reason">
