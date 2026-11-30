@@ -83,6 +83,10 @@ export function emptyLedger(): BoardLedger {
     return { batches: [], columnSorts: {} };
 }
 
+function replaceBatch(ledger: BoardLedger, batch: ArchiveBatch): BoardLedger {
+    return { ...ledger, batches: ledger.batches.map((row) => (row.id === batch.id ? batch : row)) };
+}
+
 function archiveItemStatus(
     current: ArchiveItem,
     from: "awaiting" | "pending",
@@ -192,10 +196,7 @@ export function createArchive(ports: ArchivePorts) {
     ): Promise<ArchiveBatch> {
         return change((old) => {
             const batch = transform(requireBatch(id));
-            return {
-                next: { ...old, batches: old.batches.map((row) => (row.id === id ? batch : row)) },
-                result: batch,
-            };
+            return { next: replaceBatch(old, batch), result: batch };
         });
     }
 
@@ -227,25 +228,18 @@ export function createArchive(ports: ArchivePorts) {
                 items: batch.items.map((row) => (row.id === item.id ? next : row)),
             };
             return {
-                next: {
-                    ...old,
-                    batches: old.batches.map((row) => (row.id === id ? updated : row)),
-                },
+                next: replaceBatch(old, updated),
                 result: { item: next, changed: true },
             };
         });
     }
 
-    function pending(id: string): boolean {
-        return batches().some((batch) =>
-            batch.items.some((item) => item.id === id && item.status === "pending"),
-        );
-    }
-
     function pendingItem(id: string) {
-        return batches()
-            .flatMap((batch) => batch.items)
-            .find((item) => item.id === id && item.status === "pending");
+        for (const { items } of batches()) {
+            const pending = items.find((item) => item.id === id && item.status === "pending");
+            if (pending) return pending;
+        }
+        return undefined;
     }
 
     function reconcile(ids: ReadonlySet<string>) {
@@ -319,7 +313,7 @@ export function createArchive(ports: ArchivePorts) {
         )
             throw new Error("归档请求版本与批次登记不符");
         if (item.status !== "awaiting") return item;
-        if (batch.finishedAt !== null || submitted.has(item.id) || pending(item.id)) {
+        if (batch.finishedAt !== null || submitted.has(item.id) || pendingItem(item.id)) {
             throw new Error("这条会话已有归档记录，请先核对");
         }
         submitted.add(item.id);
@@ -400,7 +394,7 @@ export function createArchive(ports: ArchivePorts) {
         change,
         start,
         finish,
-        pending,
+        pending: (id: string) => Boolean(pendingItem(id)),
         pendingItem,
         reconcile,
         check,

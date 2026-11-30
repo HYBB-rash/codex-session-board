@@ -202,6 +202,14 @@ export interface Card {
 }
 
 const emptyRecord: CardRecord = { note: "", version: 0, inputVersion: 0 };
+const cachedCardAccess = {
+    readOnly: true,
+    canOpen: false,
+    canArchive: false,
+    archiveReason: "主机离线或会话目录暂不可核对",
+    catalogCurrent: false,
+    presence: "cachedUnknown",
+} as const;
 const titleRpcBudgetMs = 3000;
 const titleRetryDelayMs = 30000;
 const historyPollBudgetMs = 3000;
@@ -1456,7 +1464,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const record = runtime.records[id] ?? emptyRecord;
         const position = taskPlacement(context, hostId, thread);
         const state = taskState(context, hostId, thread);
-        const scope = requiredScope();
         const host = runtime.hosts.get(hostId);
         const taskReady = cardTaskReady(host, route);
         const canDefer = hostTasks() ? taskReady : sectionFor(context, "deferred", hostId) !== null;
@@ -1464,37 +1471,49 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const confirmed = host?.taskConfirmedAt;
         const sideChatActivity = cardSideChatActivity(hostId, route, thread.id, live);
         return {
-            id,
-            accountScope: scope,
-            hostId,
-            threadId: thread.id,
-            title: thread.name || thread.preview || "未命名会话",
+            ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
             cwd: thread.cwd,
             projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
             updatedAt: thread.updatedAt,
             state,
             sideChatActivity,
-            sectionVersion: scopedSectionVersion(position, scope),
-            version: record.version,
-            inputVersion: record.inputVersion,
-            note: record.note,
+            sectionVersion: scopedSectionVersion(position, requiredScope()),
             canDefer,
             ...(state === "deferred" ? { deferReason: taskDeferred(record, position) } : {}),
-            manual: record.manual === true,
             remote: hostId !== "local",
-            ordinary: true,
             canOpen: live,
             readOnly: !editable,
             archived,
             presence: live ? "present" : "cachedUnknown",
             catalogCurrent: live,
             ...confirmedTaskTime(confirmed),
-            source: "codex",
-            hostLabel: hostLabel(hostId),
             followUp: needsInputConfirmation(record),
             ...archiveCardFields(id, host, thread, { live, archived, taskReady }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
+    }
+
+    function cardDetails(
+        id: string,
+        hostId: HostId,
+        threadId: ThreadId,
+        title: string | undefined | null,
+        { version, inputVersion, note, manual }: CardRecord,
+    ) {
+        return {
+            id,
+            accountScope: requiredScope(),
+            hostId,
+            threadId,
+            title: title || "未命名会话",
+            version,
+            inputVersion,
+            note,
+            manual: manual === true,
+            ordinary: true,
+            source: "codex",
+            hostLabel: hostLabel(hostId),
+        } as const;
     }
 
     function cardTaskReady(host: HostSnapshot | undefined, route: HostId) {
@@ -1534,7 +1553,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archiveBlocked(thread: Thread, live: boolean, editable: boolean) {
-        if (!live) return "主机离线或会话目录暂不可核对";
+        if (!live) return cachedCardAccess.archiveReason;
         if (!editable) return "此会话当前只读";
         return runtimeArchiveBlock(thread.status);
     }
@@ -1597,33 +1616,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ? cached.state
                 : fallback;
         return {
-            id,
-            accountScope: requiredScope(),
-            hostId,
-            threadId,
-            title: title || "未命名会话",
+            ...cardDetails(id, hostId, threadId, title, record),
             cwd,
             projectId: null,
             updatedAt,
             state,
             sideChatActivity: emptySideChatActivity,
             sectionVersion: null,
-            version: record.version,
-            inputVersion: record.inputVersion,
-            note: record.note,
-            manual: record.manual === true,
             remote: true,
-            ordinary: true,
-            canOpen: false,
-            readOnly: true,
+            ...cachedCardAccess,
             archived,
-            presence: "cachedUnknown",
-            catalogCurrent: false,
-            source: "codex",
-            hostLabel: hostLabel(hostId),
             followUp,
-            canArchive: false,
-            archiveReason: "主机离线或会话目录暂不可核对",
             ...archiveProgress(id, runtime.hosts.get(hostId), threadId, archived),
             ...cardObservation(runtime.historyReads, id, record),
         };
@@ -1767,13 +1770,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 (card): Card => ({
                     ...card,
                     state: migratedState(card.state),
-                    readOnly: true,
-                    canOpen: false,
-                    canArchive: false,
                     canRestore: false,
-                    archiveReason: "主机离线或会话目录暂不可核对",
-                    catalogCurrent: false,
-                    presence: "cachedUnknown",
+                    ...cachedCardAccess,
                     ...archiveProgress(
                         card.id,
                         runtime.hosts.get(card.hostId),
@@ -1812,29 +1810,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
     ): Card[] {
         const connected = isLive(desktop, host);
+        const projectCard = (thread: Thread, archived: boolean) => {
+            const current = archived ? host.currentArchived : host.currentActive;
+            const live = connected && current.has(thread.id);
+            return buildCard(hostId, thread, context, live, archived, route);
+        };
         return [
-            ...[...host.active.values()].map((thread) =>
-                buildCard(
-                    hostId,
-                    thread,
-                    context,
-                    connected && host.currentActive.has(thread.id),
-                    false,
-                    route,
-                ),
-            ),
+            ...[...host.active.values()].map((thread) => projectCard(thread, false)),
             ...[...host.archived.values()]
                 .filter((thread) => !host.active.has(thread.id))
-                .map((thread) =>
-                    buildCard(
-                        hostId,
-                        thread,
-                        context,
-                        connected && host.currentArchived.has(thread.id),
-                        true,
-                        route,
-                    ),
-                ),
+                .map((thread) => projectCard(thread, true)),
         ];
     }
 
