@@ -10,6 +10,10 @@ The current Codex window owns login, host connections, projects, threads, and na
 
 The board stores its own annotations and preferences through the [runtime storage adapter](../../src/runtime/board/storage.ts). The [archive ledger](../../src/extensions/archive.ts) tracks board-initiated archive and restore operations. Thread mutations go through the desktop connection. The [compatibility operations](../../src/compat/operations.ts) share operation definitions between CLI and MCP; the [compatibility server](../../src/compat/server.ts) relays live requests to the runtime and provides cached reads when necessary.
 
+## Session cards and placement
+
+The [shared session card](../../src/ui/card.tsx) shows tags for project, side-chat activity, and archive status when applicable. After a drag or edit, the card stays at its last known placement until the [save flow](../../src/ui/edit/edits.ts) receives a valid receipt or a refresh reads the confirmed placement. The card's column communicates its placement.
+
 ## TODO launch validation
 
 Before creating a thread, the [TODO launch service](../../src/extensions/todo/service.ts) verifies the execution host, project, and working directory and prepares saved attachments and explicitly selected skills. Inline file references retain their original paths and line numbers in the prompt. The running thread determines whether those files are readable and their line numbers are valid.
