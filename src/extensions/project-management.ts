@@ -63,8 +63,20 @@ const writeActions: readonly ProjectWriteAction[] = [
 
 const unverifiedProjectWrite = "当前 SSH 连接尚未确认支持项目写入";
 
+function isProjectWrite(action: ProjectIntent["action"]): action is ProjectWriteAction {
+    return action !== "link" && action !== "mirror";
+}
+
 function projectError(message: string, name = "ProjectConflict") {
     return Object.assign(new Error(message), { name });
+}
+
+function isProjectConflict(error: unknown, intent: ProjectIntent) {
+    if (!(error instanceof Error)) return false;
+    return (
+        error.name === "ProjectConflict" ||
+        (error.name === "ProjectConsentCancelled" && intent.action !== "mirror")
+    );
 }
 
 function normalizedPath(path: string) {
@@ -85,6 +97,10 @@ function matchesProject(actual: ProjectChange | null, expected: ProjectChange | 
 
 function sameProject(actual: ProjectValue | null, expected: ProjectValue | null) {
     return actual?.id === expected?.id && matchesProject(actual, expected);
+}
+
+function sameNative(actual: NativeProjectValue | null, expected: NativeProjectValue | null) {
+    return actual?.hostId === expected?.hostId && sameProject(actual, expected);
 }
 
 function revisionOf(project: ProjectValue, native: NativeProjectValue | null) {
@@ -292,6 +308,53 @@ function changeFor(input: ProjectSubmission, before: ProjectValue | null): Proje
     return { name, roots };
 }
 
+function persistIntent(journal: ProjectJournal, intent: ProjectIntent): ProjectJournal {
+    const intents = journal.intents.filter((entry) => entry.id !== intent.id);
+    return {
+        ...journal,
+        intents: [
+            ...intents.filter((entry) => entry.done).slice(-63),
+            ...intents.filter((entry) => !entry.done),
+            intent,
+        ],
+    };
+}
+
+function sameIntent(subject: ProjectIntent, other: ProjectIntent) {
+    if (subject.key === other.key) return true;
+    if (!subject.after || !other.after) return false;
+    return subject.hostId === other.hostId && sameRoots(subject.after.roots, other.after.roots);
+}
+
+function intendedKey(host: ProjectHost, intent: ProjectIntent) {
+    return intent.targetAfter ? host.key(intent.targetAfter.id) : intent.key;
+}
+
+function tracksBinding(host: ProjectHost, binding: ProjectBinding) {
+    return (
+        host.connected &&
+        host.complete &&
+        host.acceptsNativeHost(binding.native.hostId) &&
+        host.key(binding.target.id) === binding.key
+    );
+}
+
+function needsNativeConsent(intent: ProjectIntent, previous: NativeProjectValue) {
+    const desired = desiredNativeProject(intent);
+    return desired !== null && !sameRoots(desired.roots, previous.roots);
+}
+
+function repeatResult(intent: ProjectIntent) {
+    return (
+        intent.done ??
+        ({ state: "pending", message: "已有操作待核对", projectId: intent.key } as const)
+    );
+}
+
+function canContinue(input: ProjectSubmission, intent: ProjectIntent) {
+    return input.action === "continue" && !intent.done;
+}
+
 function selectedNative(
     host: ProjectHost,
     project: ProjectValue,
@@ -320,8 +383,37 @@ export function desiredNativeProject(intent: ProjectIntent): ProjectChange | nul
     return root ? { name: intent.after.name, roots: [root] } : null;
 }
 
+function settle(journal: ProjectJournal, intent: ProjectIntent, host: ProjectHost): ProjectJournal {
+    const target = intent.targetAfter;
+    const native = intent.nativeAfter;
+    const key = intendedKey(host, intent);
+    const nativeHost = native?.hostId ?? intent.nativeBefore?.hostId;
+    const bindings = journal.bindings.filter(
+        (entry) =>
+            entry.native.hostId !== nativeHost || (entry.key !== key && entry.key !== intent.key),
+    );
+    if (!host.local && target && native) bindings.push({ key, target, native });
+    const done = { state: "applied", projectId: key } as const;
+    return persistIntent({ ...journal, bindings }, { ...intent, done });
+}
+
 export function createProjectManagement(ports: ProjectPorts) {
+    let tail: Promise<unknown> = Promise.resolve();
+    let observation: Promise<void> | undefined;
     const consents = new Map<string, RemovalConsent>();
+
+    function serial<Result>(work: () => Promise<Result>): Promise<Result> {
+        const run = tail.then(work, work);
+        tail = run.catch(() => undefined);
+        return run;
+    }
+
+    async function save(scope: string, journal: ProjectJournal) {
+        if (scope !== (await ports.scope())) throw projectError("Codex 账号已变更");
+        const next = { ...journal, revision: journal.revision + 1 };
+        await ports.store(scope, next);
+        return next;
+    }
 
     async function supportedWrites(host: ProjectHost): Promise<Set<ProjectWriteAction>> {
         if (!host.connected || !host.complete || !host.writable) return new Set();
@@ -512,5 +604,229 @@ export function createProjectManagement(ports: ProjectPorts) {
             throw projectError("该目录已有项目登记，请选择其他目录");
     }
 
-    return { readCatalog, removalPreview, prepareCreate, prepareExisting };
+    function nativeMatch(intent: ProjectIntent, native: NativeProjectValue[]) {
+        const previous = intent.nativeAfter ?? intent.nativeBefore;
+        if (previous)
+            return (
+                native.find(({ hostId, id }) => hostId === previous.hostId && id === previous.id) ??
+                null
+            );
+        const desired = desiredNativeProject(intent);
+        const candidates = native.filter(
+            ({ hostId, roots }) =>
+                hostId === intent.hostId && desired && sameRoots(roots, desired.roots),
+        );
+        if (candidates.length > 1) throw projectError("原生目录出现多个相同路径的项目");
+        return candidates[0] ?? null;
+    }
+
+    async function confirmNative(intent: ProjectIntent) {
+        const desired = desiredNativeProject(intent);
+        const current = nativeMatch(intent, (await ports.native.catalog()).entries);
+        if (matchesProject(current, desired) && (intent.nativeBefore || intent.nativeAttempted))
+            return current;
+        if (!sameNative(current, intent.nativeBefore))
+            throw projectError("原生项目目录已变更，请核对两侧记录");
+        const receipt = await ports.native.write(intent);
+        const observed = nativeMatch(
+            { ...intent, nativeAfter: receipt },
+            (await ports.native.catalog()).entries,
+        );
+        if (desired && !receipt && sameNative(observed, intent.nativeBefore))
+            throw projectError("目录授权未完成，项目没有保存", "ProjectConsentCancelled");
+        if (!matchesProject(observed, desired)) throw new Error("尚未确认原生目录变更");
+        return observed;
+    }
+
+    async function observeTarget(host: ProjectHost, intent: ProjectIntent) {
+        const id = intent.targetAfter?.id ?? intent.targetBefore?.id ?? intent.targetId;
+        if (id) return ports.target.read(host.id, id);
+        if (!host.local || !intent.after) return null;
+        const listed = await ports.target.list(host.id);
+        const matches = listed.filter((project) => matchesProject(project, intent.after));
+        if (matches.length > 1) throw projectError("目标主机出现多个同名同目录项目");
+        return matches[0] ?? null;
+    }
+
+    async function confirmTarget(host: ProjectHost, intent: ProjectIntent) {
+        const actual = await observeTarget(host, intent);
+        if (matchesProject(actual, intent.after)) return actual;
+        if (host.local || intent.action === "link" || intent.action === "mirror")
+            throw new Error("尚未确认目标项目变更");
+        if (!sameProject(actual, intent.targetBefore))
+            throw projectError("目标项目已由其他窗口修改，请重新确认");
+        const sent = await ports.target.write(host.id, intent);
+        const read = await observeTarget(host, { ...intent, targetAfter: sent });
+        if (!matchesProject(read, intent.after)) throw new Error("尚未确认目标项目变更");
+        return read;
+    }
+
+    function intentHost(intent: ProjectIntent, allowReadOnly = false) {
+        const id = intent.targetAfter?.id ?? intent.targetBefore?.id ?? intent.targetId;
+        const nativeOnly = allowReadOnly || intent.action === "link" || intent.action === "mirror";
+        return ports
+            .hosts()
+            .find(
+                (host) =>
+                    host.connected &&
+                    host.complete &&
+                    (host.writable || nativeOnly) &&
+                    (host.id === intent.hostId || (id && host.key(id) === intent.key)),
+            );
+    }
+
+    async function assertTargetExpectation(host: ProjectHost, intent: ProjectIntent) {
+        const actual = await observeTarget(host, intent);
+        const intended =
+            intent.action === "link" || intent.action === "mirror"
+                ? intent.targetBefore
+                : intent.after;
+        if (!sameProject(actual, intent.targetBefore) && !matchesProject(actual, intended))
+            throw projectError("目标项目已变更，请重新确认");
+    }
+
+    async function assertWriteSupport(host: ProjectHost, intent: ProjectIntent) {
+        const action = intent.action;
+        if (
+            !host.local &&
+            isProjectWrite(action) &&
+            !(await ports.target.supportsWrite(host.id, action))
+        )
+            throw new Error(unverifiedProjectWrite);
+    }
+
+    async function apply(scope: string, journal: ProjectJournal, intent: ProjectIntent) {
+        const host = intentHost(intent);
+        if (!host) return { state: "pending", message: "请重新连接项目所属主机" } as const;
+        try {
+            await assertWriteSupport(host, intent);
+            await assertTargetExpectation(host, intent);
+            journal = await save(
+                scope,
+                persistIntent(journal, { ...intent, nativeAttempted: true }),
+            );
+            const nativeAfter = await confirmNative(intent);
+            intent = { ...intent, nativeAttempted: true, nativeAfter };
+            journal = await save(scope, persistIntent(journal, intent));
+            const targetAfter = await confirmTarget(host, intent);
+            await save(scope, settle(journal, { ...intent, targetAfter }, host));
+            return {
+                state: "applied",
+                projectId: intendedKey(host, { ...intent, targetAfter }),
+            } as const;
+        } catch (error) {
+            const conflict = isProjectConflict(error, intent);
+            const result = {
+                state: conflict ? ("conflict" as const) : ("pending" as const),
+                message: error instanceof Error ? error.message : String(error),
+                projectId: intent.key,
+            };
+            if (conflict) await save(scope, persistIntent(journal, { ...intent, done: result }));
+            return result;
+        } finally {
+            ports.changed();
+        }
+    }
+
+    async function verifyOutstanding(
+        scope: string,
+        journal: ProjectJournal,
+        intent: ProjectIntent,
+    ) {
+        if (intent.done || !intent.nativeAttempted) return;
+        const host = intentHost(intent, true);
+        if (!host) return;
+        if (!host.local && intent.action === "create" && !intent.targetAfter) return;
+        const native = nativeMatch(intent, (await ports.native.catalog()).entries);
+        const actual = await observeTarget(host, intent);
+        if (
+            matchesProject(native, desiredNativeProject(intent)) &&
+            matchesProject(actual, intent.after)
+        ) {
+            await save(
+                scope,
+                settle(journal, { ...intent, nativeAfter: native, targetAfter: actual }, host),
+            );
+            ports.changed();
+        } else if (
+            host.local &&
+            intent.action === "remove" &&
+            intent.nativeAfter === null &&
+            sameNative(native, intent.nativeBefore) &&
+            sameProject(actual, intent.targetBefore)
+        ) {
+            const done = { state: "conflict", message: "已在 Codex 原生目录撤销移除" } as const;
+            await save(scope, persistIntent(journal, { ...intent, done }));
+            ports.changed();
+        }
+    }
+
+    async function submit(input: ProjectSubmission) {
+        if (!ports.enabled()) throw projectError("当前配置尚未启用项目管理");
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.operationId))
+            throw projectError("项目操作 ID 无效");
+        const scope = await ports.scope();
+        let journal = await ports.load(scope);
+        const previous = journal.intents.find(({ id }) => id === input.operationId);
+        if (previous)
+            return canContinue(input, previous)
+                ? apply(scope, journal, previous)
+                : repeatResult(previous);
+        if (input.action === "continue") throw projectError("操作已变更，请刷新");
+        const native = await ports.native.catalog();
+        const intent =
+            input.action === "create"
+                ? await prepareCreate(input, native)
+                : await prepareExisting(input, journal, native, scope);
+        if (journal.intents.some((entry) => !entry.done && sameIntent(entry, intent)))
+            throw projectError("该项目或目录已有操作待核对");
+        journal = await save(scope, persistIntent(journal, intent));
+        return apply(scope, journal, intent);
+    }
+
+    async function mirrorBinding(scope: string, journal: ProjectJournal, binding: ProjectBinding) {
+        if (journal.intents.some((intent) => !intent.done && intent.key === binding.key)) return;
+        const host = ports.hosts().find((entry) => tracksBinding(entry, binding));
+        if (!host) return;
+        const current = host.projects.find(({ id }) => id === binding.target.id);
+        if (current && sameProject(current, binding.target)) return;
+        const actual = await ports.target.read(host.id, binding.target.id);
+        if (!sameProject(actual, current ?? null)) return;
+        const native = findBound((await ports.native.catalog()).entries, binding) ?? null;
+        if (!sameNative(native, binding.native)) return;
+        const intent: ProjectIntent = {
+            id: crypto.randomUUID(),
+            key: binding.key,
+            action: "mirror",
+            hostId: host.id,
+            nativeBefore: binding.native,
+            targetBefore: actual,
+            targetId: binding.target.id,
+            after: actual,
+        };
+        const next = await save(scope, persistIntent(journal, intent));
+        if (!needsNativeConsent(intent, binding.native)) await apply(scope, next, intent);
+    }
+
+    async function observe() {
+        if (!ports.enabled()) return;
+        const scope = await ports.scope();
+        const { bindings, intents } = await ports.load(scope);
+        for (const intent of intents.filter((entry) => !entry.done))
+            await verifyOutstanding(scope, await ports.load(scope), intent);
+        for (const binding of bindings)
+            await mirrorBinding(scope, await ports.load(scope), binding);
+    }
+
+    return {
+        readCatalog,
+        removalPreview,
+        submit: (input: ProjectSubmission) => serial(() => submit(input)),
+        observe: () => {
+            observation ??= serial(observe).finally(() => {
+                observation = undefined;
+            });
+            return observation;
+        },
+    };
 }
