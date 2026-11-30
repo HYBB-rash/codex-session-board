@@ -5,7 +5,7 @@ import { type BoardModel, mountBoard } from "./columns";
 import { mountBoardNewSession } from "./connection/new/session";
 import { mountBoardNewTarget } from "./connection/new/target";
 import { mountProjectAssignment } from "./connection/project-assignment";
-import { mountBoardSshSetup } from "./connection/ssh-setup";
+import { mountConnectionSettings } from "./connection/settings";
 import { mountBoardEdits } from "./edit/edits";
 import { mountBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
@@ -14,7 +14,7 @@ import { mountBoardSessionReader } from "./preview/reader";
 import { mountProjectManager } from "./projects/mount";
 import { mountBoardRefresh } from "./refresh";
 import type { BoardSession } from "./session";
-import { createColumnSortSave, type SortPreference } from "./sorting";
+import { createColumnSortSave, type SortPreference, sortColumn } from "./sorting";
 import { createBoardTodos } from "./todos";
 
 export interface BoardSnapshot {
@@ -165,19 +165,6 @@ export function startBoardPage(
                 announce,
             },
         );
-    }
-
-    function mountSshSetup() {
-        return mountBoardSshSetup(byId("ssh-settings"), byId("ssh-setup"), {
-            request,
-            locked: filtersLocked,
-            available: () =>
-                data.health.nativeConnections === true || data.health.sshAliasSetup === true,
-            native: () => data.health.nativeConnections === true,
-            updateFilterLock,
-            announce,
-            load,
-        });
     }
 
     function mountArchive(): ReturnType<typeof mountBoardArchive> {
@@ -380,8 +367,7 @@ export function startBoardPage(
                 editorOpen() ||
                 newTarget.openDialog ||
                 newSession.openDialog ||
-                assignment.openDialog ||
-                sshSetup.openDialog,
+                assignment.openDialog,
         );
     const updateFilterLock = () => {
         if (!lifetime.signal.aborted) browse.filters.updateLock();
@@ -398,7 +384,7 @@ export function startBoardPage(
                         (selectedHost === "all" || host.key === selectedHost) && !host.lastRead,
                 );
         return Object.entries(data.states).map(([state, label]) => {
-            const { sessions, preference } = board.sortColumn(
+            const { sessions, preference } = sortColumn(
                 state,
                 visible.filter((session) => session.state === state),
                 data.columnSorts,
@@ -416,7 +402,7 @@ export function startBoardPage(
     function boardModel(): BoardModel {
         const visible = browse.visibleSessions();
         const unplaced = data.fourColumns
-            ? board.sortColumn(
+            ? sortColumn(
                   null,
                   visible.filter((session) => session.state === null),
               ).sessions
@@ -450,7 +436,7 @@ export function startBoardPage(
     function applySnapshot(next: BoardSnapshot) {
         data = next;
         archive.updateBoard(next);
-        sshSetup.update();
+        updateConnectionSettings();
         reader.preview.update(next.sessions, false);
         newSession.update(next);
         todos.update();
@@ -496,7 +482,13 @@ export function startBoardPage(
     const reader = mountReader();
     const reports = createReports();
     const health = mountHealth();
-    const sshSetup = mountSshSetup();
+    const updateConnectionSettings = mountConnectionSettings(byId("ssh-settings"), {
+        request,
+        locked: filtersLocked,
+        available: () => data.health.nativeConnections === true,
+        announce,
+        load,
+    });
     const archive = mountArchive();
     const edits = mountEdits();
     const newSession = mountNewSession();

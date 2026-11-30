@@ -6,7 +6,7 @@ import { type BoardElements, createBoardLayout } from "./layout";
 import BoardColumns from "./SessionColumns.vue";
 import type { BoardSession } from "./session";
 import type { ProjectTag } from "./shared/card/details";
-import { type SortMenuProps, type SortPreference, sortColumn } from "./sorting";
+import type { SortMenuProps, SortPreference } from "./sorting";
 import type { TodoColumnModel } from "./todos";
 
 export interface BoardModel {
@@ -52,26 +52,18 @@ export interface BoardDependencies {
 
 export type BoardControls = BoardDependencies & { drag: ReturnType<typeof createCardDrag> };
 
-export interface BoardHandle {
-    unmount(): void;
-    sortColumn: typeof sortColumn;
-    drag: ReturnType<typeof createCardDrag>;
-    update: (model: BoardModel, resetState?: string | null) => void;
-}
-
-export function mountBoard(elements: BoardElements, dependencies: BoardDependencies): BoardHandle {
+export function mountBoard(elements: BoardElements, dependencies: BoardDependencies) {
     const { viewport } = elements;
     const layout = createBoardLayout(elements);
     const drag = createCardDrag(viewport, dependencies);
     const controls = { ...dependencies, drag };
     return {
         drag,
-        sortColumn,
         unmount() {
             render(null, viewport);
             render(null, layout.unplacedCards);
         },
-        update: (model, resetState) =>
+        update: (model: BoardModel, resetState?: string | null) =>
             layout.update(
                 model,
                 () => {
