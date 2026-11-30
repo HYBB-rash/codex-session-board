@@ -263,10 +263,8 @@ export function resolveLocalProjectId(projects: LocalProjects, projectId: string
     const canonical = projects[projectId]?.rootPaths[0];
     if (canonical && roots.includes(canonical)) return projectId;
     if (roots.length === 0) return undefined;
-    const matches = Object.entries(projects).filter(
-        ([, { rootPaths }]) =>
-            rootPaths.length === roots.length &&
-            rootPaths.every((root, index) => root === roots[index]),
+    const matches = Object.entries(projects).filter(([, { rootPaths }]) =>
+        sameProjectRoots(rootPaths, roots),
     );
     if (matches.length > 1)
         throw new Error("Codex 中有多个本机项目使用相同目录，无法确定要打开的项目");
@@ -298,33 +296,27 @@ async function readNativeProjectRegistry(
     hostId: string,
 ): Promise<NativeProjectRegistry> {
     const { projectCatalog, projects } = services;
+    const suffix = hostId === "local" ? "Local" : "Remote";
+    const has = (method: "create" | "edit" | "rename" | "remove") =>
+        typeof projects?.[`${method}${suffix}`] === "function";
+    let entries: NativeProjectValue[];
     if (hostId === "local" && typeof projectCatalog?.readLocalProjects === "function") {
-        const entries = Object.entries((await projectCatalog.readLocalProjects()) ?? {})
+        entries = Object.entries((await projectCatalog.readLocalProjects()) ?? {})
             .filter(([id]) => !id.startsWith("g-p-"))
             .map(([id, project]) => ({ id, hostId, name: project.name, roots: project.rootPaths }));
-        return {
-            entries,
-            canCreate: typeof projects?.createLocal === "function",
-            canEdit:
-                typeof projects?.editLocal === "function" &&
-                typeof projects.renameLocal === "function",
-            canRemove: typeof projects?.removeLocal === "function",
-        };
-    }
-    if (hostId !== "local" && typeof projectCatalog?.readRemoteProjects === "function") {
-        const entries = ((await projectCatalog.readRemoteProjects()) ?? [])
+    } else if (hostId !== "local" && typeof projectCatalog?.readRemoteProjects === "function") {
+        entries = ((await projectCatalog.readRemoteProjects()) ?? [])
             .filter((project) => project.hostId === hostId)
-            .map(({ id, label, remotePath }) => ({ id, hostId, name: label, roots: [remotePath] }));
-        return {
-            entries,
-            canCreate: typeof projects?.createRemote === "function",
-            canEdit:
-                typeof projects?.editRemote === "function" &&
-                typeof projects.renameRemote === "function",
-            canRemove: typeof projects?.removeRemote === "function",
-        };
+            .map(remoteProjectValue);
+    } else {
+        throw new Error("当前 Codex 版本无法读取此主机的原生项目目录");
     }
-    throw new Error("当前 Codex 版本无法读取此主机的原生项目目录");
+    return {
+        entries,
+        canCreate: has("create"),
+        canEdit: has("edit") && has("rename"),
+        canRemove: has("remove"),
+    };
 }
 
 function authenticateProjectRegistry(
@@ -344,6 +336,18 @@ function authenticateProjectRegistry(
 
 function sameProjectRoots(left: readonly string[], right: readonly string[]) {
     return left.length === right.length && left.every((root, index) => root === right[index]);
+}
+
+function nativeProjectMatches(
+    current: NativeProjectValue | undefined,
+    desired: Pick<NativeProjectValue, "name" | "roots">,
+): current is NativeProjectValue {
+    return current?.name === desired.name && sameProjectRoots(current.roots, desired.roots);
+}
+
+function remoteProjectValue(project: NativeRemoteProject): NativeProjectValue {
+    const { id, hostId, label, remotePath } = project;
+    return { id, hostId, name: label, roots: [remotePath] };
 }
 
 function remoteProjectTarget(project: NativeProjectValue): NativeRemoteProject {
@@ -371,9 +375,7 @@ async function createRegistryProject(
     if (hostId !== "local" && projects.createRemote) {
         const { id: _id, ...target } = remoteProjectTarget({ id: "", hostId, name, roots });
         const result = await projects.createRemote({ ...target, appearance: null });
-        return result
-            ? { id: result.id, hostId, name: result.label, roots: [result.remotePath] }
-            : null;
+        return result ? remoteProjectValue({ ...result, hostId }) : null;
     }
     throw new Error("当前 Codex 版本无法新建此主机的原生项目");
 }
@@ -401,16 +403,6 @@ async function updateRegistryProject(
     return true;
 }
 
-async function removeRegistryProject(
-    { id, hostId }: NativeProjectValue,
-    projects: NonNullable<NativeProjectServices["projects"]>,
-) {
-    if (hostId === "local" && projects.removeLocal) await projects.removeLocal(id);
-    else if (hostId !== "local" && projects.removeRemote) await projects.removeRemote(id);
-    else throw new Error("当前 Codex 版本无法移除此主机的原生项目");
-    return null;
-}
-
 async function nativeProjectRegistry(
     command: NativeProjectRegistryRequest & DesktopAccount,
     modules: DesktopModules,
@@ -428,14 +420,14 @@ async function nativeProjectRegistry(
         return created;
     }
     const current = registry.entries.find(({ id }) => id === command.projectId);
-    if (
-        !current ||
-        current.name !== command.expected.name ||
-        !sameProjectRoots(current.roots, command.expected.roots)
-    )
+    if (!nativeProjectMatches(current, command.expected))
         throw new Error("Codex 原生项目已变更，请重新核对");
     if (command.action === "remove") {
-        await removeRegistryProject(current, projects);
+        if (current.hostId === "local" && projects.removeLocal)
+            await projects.removeLocal(current.id);
+        else if (current.hostId !== "local" && projects.removeRemote)
+            await projects.removeRemote(current.id);
+        else throw new Error("当前 Codex 版本无法移除此主机的原生项目");
         authenticateProjectRegistry(command, scope, modules);
         return null;
     }
@@ -443,9 +435,7 @@ async function nativeProjectRegistry(
     const readback = await readNativeProjectRegistry(services, command.hostId);
     authenticateProjectRegistry(command, scope, modules);
     const updated = readback.entries.find(({ id }) => id === current.id);
-    return updated?.name === command.name && sameProjectRoots(updated.roots, command.roots)
-        ? updated
-        : null;
+    return nativeProjectMatches(updated, command) ? updated : null;
 }
 
 function composerProject(
@@ -654,36 +644,29 @@ async function todoWorktree(
     });
 }
 
-async function navigate(
-    command: Extract<DesktopCommand, { kind: "open" | "new" | "settings" }>,
-    modules: DesktopModules,
-    scope: DesktopScope,
-) {
+async function navigate(command: Extract<DesktopCommand, { kind: "open" | "settings" }>) {
     if (command.kind === "settings") {
         await desktopRouter().navigate("/remote-connections");
         return null;
     }
-    if (command.kind === "open") {
-        if (!command.besideBoard) {
-            const row = [
-                ...document.querySelectorAll<HTMLElement>("[data-app-action-sidebar-thread-row]"),
-            ].find(
-                (candidate) =>
-                    candidate.getAttribute("data-app-action-sidebar-thread-host-id") ===
-                        command.hostId &&
-                    candidate.getAttribute("data-app-action-sidebar-thread-id") ===
-                        `local:${command.threadId}`,
-            );
-            if (row) {
-                row.click();
-                return null;
-            }
+    if (!command.besideBoard) {
+        const row = [
+            ...document.querySelectorAll<HTMLElement>("[data-app-action-sidebar-thread-row]"),
+        ].find(
+            (candidate) =>
+                candidate.getAttribute("data-app-action-sidebar-thread-host-id") ===
+                    command.hostId &&
+                candidate.getAttribute("data-app-action-sidebar-thread-id") ===
+                    `local:${command.threadId}`,
+        );
+        if (row) {
+            row.click();
+            return null;
         }
-        const query = new URLSearchParams({ hostId: command.hostId });
-        await desktopRouter().navigate(`/local/${encodeURIComponent(command.threadId)}?${query}`);
-        return null;
     }
-    return openComposer(command, modules, scope);
+    const query = new URLSearchParams({ hostId: command.hostId });
+    await desktopRouter().navigate(`/local/${encodeURIComponent(command.threadId)}?${query}`);
+    return null;
 }
 
 async function loadedModules(): Promise<DesktopModules> {
@@ -887,10 +870,11 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
             return moveSection(command, modules, scope);
         case "todo-worktree":
             return todoWorktree(command, modules, scope);
+        case "new":
         case "todo-native-open":
             return openComposer(command, modules, scope);
         default:
-            return navigate(command, modules, scope);
+            return navigate(command);
     }
 }
 
@@ -905,10 +889,11 @@ export function desktopWorldSource(command: DesktopCommand): string {
         readNativeProjectRegistry,
         authenticateProjectRegistry,
         sameProjectRoots,
+        nativeProjectMatches,
+        remoteProjectValue,
         remoteProjectTarget,
         createRegistryProject,
         updateRegistryProject,
-        removeRegistryProject,
         nativeProjectRegistry,
         composerProject,
         todoNative,
