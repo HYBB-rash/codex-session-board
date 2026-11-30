@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { settleCardTitle } from "./activity.js";
 import { type BoardLedger, emptyLedger } from "./archive.js";
 import type { ThreadRef } from "./desktop/connection.js";
 import type { DraftRecord } from "./drafts.js";
@@ -245,13 +246,7 @@ export function createBoardRecords(file: string) {
         update: TitleResolution,
         imported: Record<string, CardRecord> = {},
     ): boolean {
-        return change(update, imported, (current) => {
-            if (!current?.title) return;
-            const { title, ...record } = current;
-            return update.failure
-                ? { ...record, title: { ...title, error: update.failure } }
-                : record;
-        });
+        return change(update, imported, (current) => settleCardTitle(current, update.failure));
     }
 
     function preparePhase(update: PhaseIntent, imported: Record<string, CardRecord> = {}): boolean {

@@ -1,5 +1,12 @@
 import type { Thread, Turn } from "./desktop/connection.js";
 import { type BoardState, labels, oldArchiveSection } from "./placement.js";
+import type { CardRecord } from "./records.js";
+
+export function settleCardTitle(current: CardRecord | undefined, failure?: string) {
+    if (!current?.title) return;
+    const { title, ...record } = current;
+    return failure ? { ...record, title: { ...title, error: failure } } : record;
+}
 
 export interface Phase {
     key: string;

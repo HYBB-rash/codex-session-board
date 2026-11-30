@@ -4,6 +4,7 @@ import {
     phaseIsFromTurn,
     projectedTitle,
     runtimePhase,
+    settleCardTitle,
     turnInput,
 } from "./activity.js";
 import {
@@ -302,24 +303,6 @@ function isNewPhase(phase: Phase, current: CardRecord, since: number): boolean {
 
 function phaseForObservation(thread: Thread, latest: Turn | undefined, historyTimeout?: number) {
     return historyTimeout === undefined ? runtimePhase(thread.status, latest) : null;
-}
-
-function titleSettlement(
-    account: string,
-    id: string,
-    expected: number,
-    failure: string | undefined,
-): TitleResolution {
-    return { account, id, expected, ...(failure === undefined ? {} : { failure }) };
-}
-
-function settledTitleRecord(
-    record: CardRecord,
-    title: NonNullable<CardRecord["title"]>,
-    failure: string | undefined,
-): CardRecord {
-    const { title: _pending, ...rest } = record;
-    return failure ? { ...rest, title: { ...title, error: failure } } : rest;
 }
 
 function addUnseenThreads(rows: Map<ThreadId, Thread>, threads: readonly Thread[]): void {
@@ -1376,60 +1359,60 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         phase: Phase,
         next: CardRecord,
     ): Promise<RecordChange | undefined> {
-        if (hostTasks()) return applyHostPhase(connection, thread.id, phase, next);
+        const shared = hostTasks();
+        if (shared) {
+            const current = await desktop.read(connection, thread.id, false);
+            const latest = (await desktop.turns(connection, thread.id, "summary")).data[0];
+            if (runtimePhase(current.status, latest)?.key !== phase.key)
+                throw new Error("会话执行状态已变更，等待重新观察");
+            next.state = phase.state;
+            delete next.manualTurnId;
+        } else if (!(await moveForPhase(connection, thread, context, phase, next.version - 1))) {
+            return;
+        }
+        next.manual = false;
+        next.reason = phase.reason;
+        delete next.deferred;
+        if (runtime.settings.syncTitles && (shared || next.title || afterTitleActivation(phase)))
+            next.title = { state: phase.state };
+        return { kind: "automatic", state: phase.state };
+    }
+
+    function afterTitleActivation(phase: Phase) {
+        return (
+            !phase.terminal ||
+            (phase.at !== null &&
+                runtime.titleStartedAt !== undefined &&
+                phase.at >= Math.floor(runtime.titleStartedAt))
+        );
+    }
+
+    async function moveForPhase(
+        connection: HostConnection,
+        thread: Thread,
+        context: SidebarContext,
+        phase: Phase,
+        expected: number,
+    ) {
         const position = placement(context, connection.hostId, thread);
-        if (!position.managed) return;
+        if (!position.managed) return false;
         const current = await desktop.read(connection, thread.id, false);
-        if (placement(context, connection.hostId, current).version !== position.version) return;
+        if (placement(context, connection.hostId, current).version !== position.version)
+            return false;
         const id = cardId({ hostId: connection.hostId, threadId: thread.id });
         await freshContext(context);
         desktop.assertCurrent(connection);
         const account = accountKey(context);
-        const pending = {
-            account,
-            id,
-            expected: next.version - 1,
-            phaseKey: phase.key,
-        };
-        if (!(await ports.preparePhase(pending))) throw new Error("自动阶段已过期，请刷新后重试");
+        if (!(await ports.preparePhase({ account, id, expected, phaseKey: phase.key })))
+            throw new Error("自动阶段已过期，请刷新后重试");
         desktop.assertCurrent(connection);
         requireAccount(account);
         runtime.records[id] = {
             ...(runtime.records[id] ?? emptyRecord),
             pendingPhaseKey: phase.key,
         };
-        const after = await moveCard(phase.state, connection, context, current);
-        next.manual = false;
-        next.reason = phase.reason;
-        delete next.deferred;
-        const afterActivation =
-            !phase.terminal ||
-            (phase.at !== null &&
-                runtime.titleStartedAt !== undefined &&
-                phase.at >= Math.floor(runtime.titleStartedAt));
-        if (runtime.settings.syncTitles && (afterActivation || next.title))
-            next.title = { state: phase.state };
-        publishThread(connection.hostId, after);
-        return { kind: "automatic", state: phase.state };
-    }
-
-    async function applyHostPhase(
-        connection: HostConnection,
-        threadId: ThreadId,
-        phase: Phase,
-        next: CardRecord,
-    ): Promise<RecordChange> {
-        const current = await desktop.read(connection, threadId, false);
-        const latest = (await desktop.turns(connection, threadId, "summary")).data[0];
-        if (runtimePhase(current.status, latest)?.key !== phase.key)
-            throw new Error("会话执行状态已变更，等待重新观察");
-        next.state = phase.state;
-        next.manual = false;
-        next.reason = phase.reason;
-        delete next.manualTurnId;
-        delete next.deferred;
-        if (runtime.settings.syncTitles) next.title = { state: phase.state };
-        return { kind: "automatic", state: phase.state };
+        publishThread(connection.hostId, await moveCard(phase.state, connection, context, current));
+        return true;
     }
 
     async function retryHostTitle(connection: HostConnection, host: HostSnapshot): Promise<void> {
@@ -2225,52 +2208,41 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ): Promise<void> {
         const account = accountKey(requiredContext());
         const sync = await syncTitleWithinBudget(connection, threadId, id, record, title.state);
-        if (!sync) return;
+        if (!sync || !isCurrentTitleRecord(account, id, record)) return;
         const { updated, failure } = sync;
-        if (!isCurrentTitleRecord(account, id, record)) return;
         scheduleTitleRetry(id, record.version, failure);
-        if (hostTasks() && shouldRecordTitleResult(title, failure))
-            return resolveHostTitle(connection, id, record, title, sync);
-        if (!(await resolveLegacyTitle(account, id, record, title, failure))) return;
-        if (updated && !failure && !runtime.editing.has(id))
+        const next =
+            failure !== undefined && failure === title.error
+                ? undefined
+                : settleCardTitle(record, failure);
+        const shared = next !== undefined && hostTasks();
+        if (next && !(await saveTitleResult(account, id, record, next, failure, shared))) return;
+        if (updated && !failure && (shared || !runtime.editing.has(id)))
             publishThread(connection.hostId, updated);
     }
 
-    function shouldRecordTitleResult(
-        title: NonNullable<CardRecord["title"]>,
-        failure: string | undefined,
-    ) {
-        return failure === undefined || failure !== title.error;
-    }
-
-    async function resolveLegacyTitle(
+    async function saveTitleResult(
         account: string,
         id: string,
         record: CardRecord,
-        title: NonNullable<CardRecord["title"]>,
+        next: CardRecord,
         failure: string | undefined,
+        shared: boolean,
     ) {
-        if (!shouldRecordTitleResult(title, failure)) return true;
-        const changed = await ports.settleTitle(
-            titleSettlement(account, id, record.version, failure),
-        );
-        if (!changed || runtime.records[id] !== record) return false;
-        runtime.records[id] = settledTitleRecord(record, title, failure);
-        return true;
-    }
-
-    async function resolveHostTitle(
-        connection: HostConnection,
-        id: string,
-        record: CardRecord,
-        title: NonNullable<CardRecord["title"]>,
-        { updated, failure }: NonNullable<Awaited<ReturnType<typeof syncTitleWithinBudget>>>,
-    ) {
-        await commitRecord(requiredContext(), id, record.version, {
-            ...settledTitleRecord(record, title, failure),
-            version: record.version + 1,
+        if (shared) {
+            next.version++;
+            await commitRecord(requiredContext(), id, record.version, next);
+            return true;
+        }
+        const changed = await ports.settleTitle({
+            account,
+            id,
+            expected: record.version,
+            ...(failure === undefined ? {} : { failure }),
         });
-        if (updated && !failure) publishThread(connection.hostId, updated);
+        if (!changed || runtime.records[id] !== record) return false;
+        runtime.records[id] = next;
+        return true;
     }
 
     function isCurrentTitleRecord(account: string, id: string, record: CardRecord): boolean {
