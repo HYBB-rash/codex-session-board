@@ -1,6 +1,6 @@
 import { constants, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { sha256File } from "../file-hash.js";
+import { sha256File } from "../installer/file-hash.js";
 
 export function inspect(path: string) {
     try {

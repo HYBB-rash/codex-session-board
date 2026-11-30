@@ -1,7 +1,7 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 
-export { sha256File } from "../file-hash.js";
+export { sha256File } from "./file-hash.js";
 
 export const BLOCK_SIZE = 4 * 1024 * 1024;
 
