@@ -42,7 +42,6 @@ function CardStatus({
             {session.state === null && session.placementReason && (
                 <div class="placement-reason">{session.placementReason}</div>
             )}
-            {session.remote && session.archived && <div class="meta">已归档</div>}
             {session.remote && session.presence === "cachedUnknown" && (
                 <div class="follow">{cached}</div>
             )}
@@ -221,10 +220,15 @@ export default defineComponent({
                         actions={actions}
                         pending={pending}
                     />
-                    {session.sideChatActivity && (
-                        <SideChatActivity activity={session.sideChatActivity} />
-                    )}
-                    <CardProject project={dependencies.project(session)} />
+                    <div class="card-properties">
+                        <CardProject project={dependencies.project(session)} />
+                        {session.sideChatActivity && (
+                            <SideChatActivity activity={session.sideChatActivity} />
+                        )}
+                        {session.remote && session.archived && (
+                            <span class="card-archive-label">已归档</span>
+                        )}
+                    </div>
                     <CardStatus
                         session={session}
                         model={model}

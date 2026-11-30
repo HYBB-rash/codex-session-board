@@ -986,6 +986,46 @@ dialog h2 {
     overflow-wrap: anywhere;
     user-select: text;
 }
+.card-properties {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 6px;
+    margin-top: 6px;
+}
+.card-properties > :is(.project-tag, .side-chat-activity) {
+    max-width: 100%;
+}
+.card-properties > .project-tag {
+    margin-top: 0;
+}
+.card-properties > .project-tag[open],
+.card-properties > .side-chat-activity:has([aria-expanded="true"]) {
+    flex-basis: 100%;
+}
+.card-properties > .side-chat-activity:has(> [data-visible="false"]) {
+    position: absolute;
+    width: 0;
+}
+.card-properties .side-chat-activity-content {
+    padding-block-start: 0;
+}
+.card-properties > .project-tag > summary,
+.card-archive-label {
+    width: fit-content;
+    min-height: 27px;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font-size: 12px;
+}
+.card-properties > .project-tag > summary {
+    background: color-mix(in srgb, var(--purple) 12%, transparent);
+}
+.card-archive-label {
+    background: var(--subtle);
+    color: var(--muted);
+}
 .card-note {
     margin-top: 10px;
     color: var(--muted);

@@ -357,6 +357,34 @@ async function checkArchive({ find }, { calls, current }) {
     await until(() => !find(row) && find(".card"), "restored card didn't return");
 }
 
+function checkCardProperties(card, toggle) {
+    const properties = card.querySelector(".card-properties");
+    const project = properties.querySelector(".project-tag");
+    const summary = project.querySelector("summary");
+    const view = card.ownerDocument.defaultView;
+    requireInBrowser(properties.contains(toggle), "side chat is outside the card properties");
+    for (const label of [summary, toggle]) {
+        const style = view.getComputedStyle(label);
+        requireInBrowser(
+            style.fontSize === "12px" && style.minHeight === "27px" && style.borderRadius === "7px",
+            "card property dimensions changed",
+        );
+    }
+    summary.focus();
+    summary.click();
+    requireInBrowser(
+        project.open && project.querySelector(".project-info").textContent.includes("工作目录"),
+        "project label did not open project details",
+    );
+    summary.click();
+    card.style.width = "180px";
+    requireInBrowser(
+        toggle.getBoundingClientRect().top > summary.getBoundingClientRect().top,
+        "properties overflowed instead of wrapping",
+    );
+    card.style.removeProperty("width");
+}
+
 async function checkSideChat({ find }, { calls, sideChat }) {
     const card = find("article.card");
     const column = card.closest(".column");
@@ -368,6 +396,7 @@ async function checkSideChat({ find }, { calls, sideChat }) {
         "active side-chat summary did not appear",
     );
     requireInBrowser(toggle.dataset.tone === "running", "running side chat has wrong tone");
+    checkCardProperties(card, toggle);
     requireInBrowser(
         !card.querySelector('[data-action="archive"]').disabled,
         "running side chat disabled archive",
@@ -450,6 +479,7 @@ async function check(context, scope) {
         checkMissingDeferredSection,
         checkRemoteControl,
         checkArchive,
+        checkCardProperties,
         checkSideChat,
         fixture,
     ].join("\n");
