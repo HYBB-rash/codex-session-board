@@ -115,17 +115,6 @@
             </div>
         </form>
     </dialog>
-    <dialog id="native-consent" aria-labelledby="native-consent-title">
-        <form id="native-consent-form">
-            <h2 id="native-consent-title">确认连接和项目改动</h2>
-            <p id="native-consent-target"></p>
-            <ul id="native-consent-changes"></ul>
-            <div class="dialog-actions">
-                <button id="native-consent-cancel" type="button">取消</button>
-                <button class="primary" type="submit">同意并打开</button>
-            </div>
-        </form>
-    </dialog>
     <dialog id="ssh-setup" aria-labelledby="ssh-setup-title">
         <form id="ssh-setup-form">
             <h2 id="ssh-setup-title">远程新建连接设置</h2>

@@ -3,11 +3,6 @@ import type { BoardSnapshot } from "../../controller";
 
 interface NewSessionElements {
     button: HTMLButtonElement;
-    consentDialog: HTMLDialogElement;
-    consentForm: HTMLFormElement;
-    consentTarget: HTMLElement;
-    consentChanges: HTMLElement;
-    consentCancel: HTMLButtonElement;
     recoveryDialog: HTMLDialogElement;
     recoveryMessage: HTMLElement;
     recoveryLater: HTMLButtonElement;
@@ -21,13 +16,7 @@ interface DraftRequest {
     operationId?: string;
 }
 
-type DraftInput = Partial<DraftRequest> & { consent?: string };
-
-interface ConsentPreview {
-    token: string;
-    summary: string;
-    changes: string[];
-}
+type DraftInput = Partial<DraftRequest>;
 
 interface NewSessionResult {
     ok?: boolean;
@@ -35,7 +24,6 @@ interface NewSessionResult {
     registration?: boolean;
     requestId?: string;
     error?: string;
-    consent?: ConsentPreview;
 }
 
 interface NewSessionPorts {
@@ -64,14 +52,6 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
     const draftRequests = new Map<string, string>();
     const nativeOperations = new Map<string, string>();
     let recoveryDraft: DraftRequest | undefined;
-    let consent:
-        | {
-              projectId: string | null;
-              operationId: string | undefined;
-              requestId: string | undefined;
-              token: string;
-          }
-        | undefined;
 
     function canCreateProject(project?: CatalogProject) {
         if (!project || project.canCreate === false || project.pendingDeletion === true)
@@ -115,20 +95,13 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
         projectId: string | null,
         project: CatalogProject | undefined,
         operationId?: string,
-        consentToken?: string,
         requestId?: string,
     ): DraftInput {
-        const body: DraftInput = {};
-        if (consentToken) body.consent = consentToken;
-        if (projectId === null) return body;
-        body.projectId = projectId;
-        if (projectId.startsWith("target:") || targetProject(project) || operationId) {
-            body.operationId = operationId || nativeOperation(projectId);
-        } else {
-            const legacyRequest = requestId || draftRequests.get(projectId);
-            if (legacyRequest) body.requestId = legacyRequest;
-        }
-        return body;
+        if (projectId === null) return {};
+        if (projectId.startsWith("target:") || targetProject(project) || operationId)
+            return { projectId, operationId: operationId || nativeOperation(projectId) };
+        const legacyRequest = requestId || draftRequests.get(projectId);
+        return legacyRequest ? { projectId, requestId: legacyRequest } : { projectId };
     }
 
     function reportCreateFailure(cause: unknown, projectId: string | null, body: DraftInput) {
@@ -141,12 +114,7 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
         ports.announce(message, true);
     }
 
-    async function create(
-        projectId: string | null,
-        operationId?: string,
-        consentToken?: string,
-        requestId?: string,
-    ) {
+    async function create(projectId: string | null, operationId?: string, requestId?: string) {
         const { button } = elements;
         if (ports.creating() || ports.dragActive() || ports.saving() || ports.editorOpen()) return;
         const project = ports.snapshot().projectCatalog.items.find((item) => item.id === projectId);
@@ -154,7 +122,7 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
             ports.announce(project.createError || unavailable, true);
             return;
         }
-        const body = draftInput(projectId, project, operationId, consentToken, requestId);
+        const body = draftInput(projectId, project, operationId, requestId);
         ports.setCreating(true);
         button.disabled = true;
         ports.invalidateSnapshot();
@@ -192,10 +160,6 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
         body: DraftInput,
         project?: CatalogProject,
     ) {
-        if (result.consent) {
-            showConsent(result.consent, projectId, body);
-            return;
-        }
         if (projectId !== null && result.pending) {
             recoverPending(projectId, result, body);
             return;
@@ -215,65 +179,18 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
         );
     }
 
-    function showConsent(
-        { token, summary, changes }: ConsentPreview,
-        projectId: string | null,
-        body: DraftInput,
-    ) {
-        const { consentTarget, consentChanges, consentDialog } = elements;
-        consent = {
-            projectId,
-            operationId: body.operationId,
-            requestId: body.requestId,
-            token,
-        };
-        consentTarget.textContent = summary;
-        consentChanges.replaceChildren(
-            ...changes.map((change) => {
-                const item = document.createElement("li");
-                item.textContent = change;
-                return item;
-            }),
-        );
-        consentDialog.showModal();
-    }
-
-    function loadAfterClose() {
-        ports.updateFilterLock();
-        void ports.load();
-    }
-
-    function bindConsent() {
-        const { consentForm, consentDialog, consentCancel } = elements;
-        consentForm.onsubmit = (event) => {
-            event.preventDefault();
-            const accepted = consent;
-            if (!consentDialog.open || !accepted) return;
-            consentDialog.close();
-            void create(
-                accepted.projectId,
-                accepted.operationId,
-                accepted.token,
-                accepted.requestId,
-            );
-        };
-        consentCancel.onclick = () => consentDialog.close();
-        consentDialog.addEventListener("close", () => {
-            if (consentDialog.open) return;
-            consent = undefined;
-            loadAfterClose();
-        });
-    }
-
     function bindRecovery() {
         const { recoveryLater, recoveryDialog, recoveryRetry, recoveryRestart } = elements;
         recoveryLater.onclick = () => recoveryDialog.close();
-        recoveryDialog.addEventListener("close", () => loadAfterClose());
+        recoveryDialog.addEventListener("close", () => {
+            ports.updateFilterLock();
+            void ports.load();
+        });
         recoveryRetry.onclick = () => {
             if (!recoveryDraft || !recoveryDialog.open) return;
             recoveryDialog.close();
             const { projectId, operationId, requestId } = recoveryDraft;
-            void create(projectId, operationId, undefined, requestId);
+            void create(projectId, operationId, requestId);
         };
         recoveryRestart.onclick = () => restart();
     }
@@ -308,11 +225,6 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
             draftRequests.set(draft.project, draft.requestId);
     }
 
-    function hasPendingDraft(projectId: string) {
-        return draftRequests.has(projectId);
-    }
-
-    bindConsent();
     bindRecovery();
 
     return {
@@ -320,9 +232,7 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
         create,
         update,
         get openDialog() {
-            const { consentDialog, recoveryDialog } = elements;
-            return consentDialog.open || recoveryDialog.open;
+            return elements.recoveryDialog.open;
         },
-        hasPendingDraft,
     };
 }
