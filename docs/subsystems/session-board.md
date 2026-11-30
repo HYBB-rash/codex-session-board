@@ -6,9 +6,11 @@ English | [中文](session-board.zh.md)
 
 The current Codex window owns login, host connections, projects, threads, and native sidebar sections. The [desktop adapter](../../src/extensions/desktop/connection.ts) identifies a thread by host and thread ID and distinguishes a logical section from its host replica. The [placement rules](../../src/extensions/placement.ts) project native section membership into board columns.
 
+The board's **Codex remote connections** button opens the current window's native connection settings. [Connection entry point](../../src/ui/connection/settings.ts)
+
 ## Local state and public operations
 
-The board stores its own annotations and preferences through the [runtime storage adapter](../../src/runtime/board/storage.ts). The [archive ledger](../../src/extensions/archive.ts) tracks board-initiated archive and restore operations. Thread mutations go through the desktop connection. The [compatibility operations](../../src/compat/operations.ts) share operation definitions between CLI and MCP; the [compatibility server](../../src/compat/server.ts) relays live requests to the runtime and provides cached reads when necessary.
+The board stores its own annotations and preferences through the [runtime storage adapter](../../src/runtime/board/storage.ts). The [archive ledger](../../src/extensions/archive.ts) tracks board-initiated archive and restore operations. Thread mutations go through the desktop connection. HTTP and MCP share operation definitions and parameter validation. The CLI reaches the runtime through the same local HTTP service, which serves cached reads when needed. [Shared operations](../../src/compat/operations.ts) · [Local service](../../src/compat/server.ts)
 
 ## Session cards and placement
 
