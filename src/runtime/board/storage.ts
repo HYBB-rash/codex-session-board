@@ -1,10 +1,12 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { BoardLedger } from "../../extensions/archive.js";
+import type { ProjectJournal } from "../../extensions/project-management-types.js";
 import {
     createBoardLedgers,
     createBoardRecords,
     createCardCache,
+    createProjectJournals,
     type PhaseIntent,
     type RecordWrite,
     startTitleEpoch,
@@ -31,6 +33,7 @@ export function createBoardStorage(directory: string) {
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
     const tasks = createCardCache<Card>(path.join(directory, "task-cache.json"));
     const todos = createCardCache<CachedTodo>(path.join(directory, "todo-cache.json"));
+    const projects = createProjectJournals(path.join(directory, "project-journal.json"));
     const titleEpochFile = path.join(directory, "title-activation.json");
     const legacy = createLegacyBoardRuntime(directory);
 
@@ -64,6 +67,19 @@ export function createBoardStorage(directory: string) {
     function config(account: string): unknown {
         const file = path.join(directory, "config.json");
         return legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
+    }
+
+    function projectJournal(account: string, value?: unknown): ProjectJournal | null {
+        if (value === undefined) return projects.load(account);
+        if (
+            !isFields<ProjectJournal>(value) ||
+            !Number.isSafeInteger(value.revision) ||
+            !Array.isArray(value.bindings) ||
+            !Array.isArray(value.intents)
+        )
+            throw new Error("Invalid board project journal");
+        projects.save(account, value);
+        return null;
     }
 
     function titleEpoch(account: string): number {
@@ -109,7 +125,17 @@ export function createBoardStorage(directory: string) {
         return records.settleTitle(value, legacy.forAccount(value.account)?.board.cards);
     }
 
-    return { taskCache, todoCache, ledger, config, titleEpoch, phaseIntent, record, titleResult };
+    return {
+        taskCache,
+        todoCache,
+        ledger,
+        config,
+        projectJournal,
+        titleEpoch,
+        phaseIntent,
+        record,
+        titleResult,
+    };
 }
 
 export type BoardStorage = ReturnType<typeof createBoardStorage>;

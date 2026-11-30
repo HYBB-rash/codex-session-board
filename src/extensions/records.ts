@@ -6,6 +6,7 @@ import { type BoardLedger, emptyLedger } from "./archive.js";
 import type { ThreadRef } from "./desktop/connection.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
+import type { ProjectJournal } from "./project-management-types.js";
 
 export interface CardRecord {
     state?: BoardState | null;
@@ -91,6 +92,26 @@ export function createCardCache<Entry>(file: string) {
             const previous = readRecord<Entry[]>(file);
             if (isDeepStrictEqual(previous[account], cards)) return;
             atomicWrite(file, { ...previous, [account]: cards });
+        },
+    };
+}
+
+export function createProjectJournals(file: string) {
+    return {
+        load(account: string): ProjectJournal {
+            return (
+                readRecord<ProjectJournal>(file)[account] ?? {
+                    revision: 0,
+                    bindings: [],
+                    intents: [],
+                }
+            );
+        },
+        save(account: string, journal: ProjectJournal): void {
+            const previous = readRecord<ProjectJournal>(file);
+            if (journal.revision !== (previous[account]?.revision ?? 0) + 1)
+                throw new Error("项目操作已由另一窗口更新，请重新核对");
+            atomicWrite(file, { ...previous, [account]: journal });
         },
     };
 }
