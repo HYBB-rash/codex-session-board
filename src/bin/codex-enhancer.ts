@@ -163,21 +163,38 @@ async function runOfficial(args: readonly string[]): Promise<void> {
     );
 }
 
-if (
-    command === "in-place-check" ||
-    command === "purge-in-place-data" ||
-    (["install", "uninstall", "status", "update", "rollback"].includes(command ?? "") &&
-        process.argv[3] === "--in-place")
-) {
-    void runInPlace().catch(fail);
-} else if (command === "detect") {
-    try {
-        console.log(formatDetection(detect(findSystemApp().appDir)));
-    } catch (error) {
-        fail(error);
-    }
-} else if (command === "install") {
-    try {
+async function runMigration(command: "task-migration" | "archive-migration") {
+    const [action, confirm, extra] = process.argv.slice(3);
+    if (
+        extra ||
+        !(action === "preview"
+            ? !confirm
+            : (action === "apply" || (command === "archive-migration" && action === "rollback")) &&
+              /^[\da-f]{64}$/.test(confirm ?? ""))
+    )
+        throw new Error(
+            `用法：codex-enhancer ${command} preview 或 ${command} ${
+                command === "archive-migration" ? "apply|rollback" : "apply"
+            } <迁移确认值>`,
+        );
+    const { connectBoard } = await import("../compat/client.js");
+    const board = await connectBoard(stateDir);
+    const result = await board.request(
+        `/api/${command}/${action}`,
+        action === "preview" ? undefined : { confirm },
+    );
+    console.log(JSON.stringify(result, null, 2));
+}
+
+function switchCopyRelease(candidate?: string) {
+    const release = candidate ? activateRelease(candidate) : rollbackRelease();
+    console.log(`board release: ${release.version}`);
+    console.log("Restart the Enhancer copy to load this release.");
+}
+
+const commands: Record<string, () => void | Promise<void>> = {
+    detect: () => console.log(formatDetection(detect(findSystemApp().appDir))),
+    install() {
         const result = install();
         console.log(`action: ${result.action}`);
         console.log(`test copy: ${result.state.target.path}`);
@@ -186,72 +203,31 @@ if (
         console.log(`entry: ${result.state.app.entry}`);
         console.log(`original sha256: ${result.state.files.archive.originalSha256}`);
         console.log(`patched sha256: ${result.state.files.archive.patchedSha256}`);
-    } catch (error) {
-        fail(error);
-    }
-} else if (command === "uninstall") {
-    try {
+    },
+    uninstall() {
         const result = restore();
         console.log("action: removed");
         console.log(`archive sha256: ${result.archiveHash}`);
-    } catch (error) {
-        fail(error);
-    }
-} else if (command === "status") {
-    try {
+    },
+    status() {
         console.log(formatStatus(status()));
         const release = activeRelease();
         if (release) console.log(`board release: ${release.version}`);
-    } catch (error) {
-        fail(error);
-    }
-} else if (command === "launch") {
-    void launchAndConfirm(process.argv.slice(3)).then((pid) => console.log(`pid: ${pid}`), fail);
-} else if (command === "official") {
-    void runOfficial(process.argv.slice(3)).catch(fail);
-} else if (command === "task-migration" || command === "archive-migration") {
-    void (async () => {
-        const [action, confirm, extra] = process.argv.slice(3);
-        if (
-            extra ||
-            !(action === "preview"
-                ? !confirm
-                : (action === "apply" ||
-                      (command === "archive-migration" && action === "rollback")) &&
-                  /^[\da-f]{64}$/.test(confirm ?? ""))
-        )
-            throw new Error(
-                `用法：codex-enhancer ${command} preview 或 ${command} ${
-                    command === "archive-migration" ? "apply|rollback" : "apply"
-                } <迁移确认值>`,
-            );
-        const { connectBoard } = await import("../compat/client.js");
-        const board = await connectBoard(stateDir);
-        console.log(
-            JSON.stringify(
-                await board.request(
-                    `/api/${command}/${action}`,
-                    action === "preview" ? undefined : { confirm },
-                ),
-                null,
-                2,
-            ),
-        );
-    })().catch(fail);
-} else if (command === "update" || command === "rollback") {
-    try {
+    },
+    async launch() {
+        const pid = await launchAndConfirm(process.argv.slice(3));
+        console.log(`pid: ${pid}`);
+    },
+    official: () => runOfficial(process.argv.slice(3)),
+    "task-migration": () => runMigration("task-migration"),
+    "archive-migration": () => runMigration("archive-migration"),
+    update() {
         const candidate = process.argv[3];
-        if (command === "update" && !candidate)
-            throw new Error("provide an extracted board package directory");
-        const release =
-            candidate && command === "update" ? activateRelease(candidate) : rollbackRelease();
-        console.log(`board release: ${release.version}`);
-        console.log("Restart the Enhancer copy to load this release.");
-    } catch (error) {
-        fail(error);
-    }
-} else if (command === "package") {
-    try {
+        if (!candidate) throw new Error("provide an extracted board package directory");
+        switchCopyRelease(candidate);
+    },
+    rollback: () => switchCopyRelease(),
+    package() {
         const [version, directory, target] = process.argv.slice(3);
         if (!version || !directory) throw new Error("provide a version and output directory");
         const platform = target
@@ -259,10 +235,18 @@ if (
             : releasePlatform();
         if (!platform) throw new Error(`unsupported package target ${target}`);
         console.log(JSON.stringify(packageRelease(version, directory, platform)));
-    } catch (error) {
-        fail(error);
-    }
-} else {
+    },
+};
+
+async function main() {
+    if (
+        command === "in-place-check" ||
+        command === "purge-in-place-data" ||
+        (["install", "uninstall", "status", "update", "rollback"].includes(command ?? "") &&
+            process.argv[3] === "--in-place")
+    )
+        return runInPlace();
+    if (command && Object.hasOwn(commands, command)) return commands[command]?.();
     console.log(
         "Usage: codex-enhancer detect|install [--in-place]|uninstall [--in-place]|purge-in-place-data|status [--in-place]|launch|official <launch|start|serve|install-launcher|status|stop|check>|update [--in-place] <directory>|rollback [--in-place]|package <version> <output> [platform]",
     );
@@ -271,3 +255,5 @@ if (
     );
     process.exitCode = command ? 1 : 0;
 }
+
+void main().catch(fail);
