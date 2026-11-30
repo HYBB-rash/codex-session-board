@@ -62,9 +62,6 @@ export function mountBoardSessionReader(container: HTMLElement, ports: ReaderPor
     return {
         preview,
         openSession,
-        get opening() {
-            return opening;
-        },
         openReply: (session: PreviewSession, focus = false) =>
             preview.open(sessionById(session.id) ?? session, focus),
     };

@@ -59,7 +59,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import type { BoardService } from "../../../extensions/service";
-import { mountCardEditor } from "../../edit/mount";
+import { mountCardEditor, stateEdit } from "../../edit/mount";
 import type { BoardSession } from "../../session";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { sortColumn } from "../../sorting";
@@ -146,8 +146,7 @@ onMounted(() => {
     if (!editorHost.value) return;
     editor = mountCardEditor(editorHost.value, {
         async save(card, state, note, deferReason) {
-            const { id, version, inputVersion, sectionVersion } = card;
-            await board.request("/api/state", { id, state, note, deferReason, version, inputVersion, sectionVersion });
+            await board.request("/api/state", stateEdit(card, state, note, deferReason));
         },
         async refresh(card) {
             await board.refresh();
