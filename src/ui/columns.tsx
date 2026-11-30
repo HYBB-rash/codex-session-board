@@ -10,7 +10,6 @@ import { type SortMenuProps, type SortPreference, sortColumn } from "./sorting";
 import type { TodoColumnModel } from "./todos";
 
 export interface BoardModel {
-    states: Record<string, string>;
     columns: {
         state: string;
         label: string;
@@ -24,8 +23,7 @@ export interface BoardModel {
     saving: boolean;
     creating: boolean;
     selectedId: string | undefined;
-    moving?: { id: string; state: string | null; from: string | null } | null;
-    unconfirmed: string[];
+    savingSessionId: string | undefined;
     todo: TodoColumnModel | undefined;
 }
 

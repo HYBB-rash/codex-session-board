@@ -3,12 +3,10 @@ import type { BoardSnapshot } from "./controller";
 interface RefreshPorts {
     request(path: "/api/sessions" | "/api/refresh", body?: object): Promise<unknown>;
     locked(): boolean;
-    moving(): boolean;
     currentScope(): string | undefined;
     received(snapshot: BoardSnapshot, accountChanged: boolean): void;
     render(): void;
     renderHealth(): void;
-    announce(message: string): void;
 }
 
 export function mountBoardRefresh(
@@ -62,7 +60,6 @@ export function mountBoardRefresh(
     async function requestRefresh() {
         try {
             await ports.request("/api/refresh", {});
-            if (ports.moving()) ports.announce("已请求刷新；当前保存确认后会更新卡片位置。");
             invalidate();
             await load();
         } catch (cause) {

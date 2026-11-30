@@ -7,7 +7,6 @@ import { mountBoardNewTarget } from "./connection/new/target";
 import { mountProjectAssignment } from "./connection/project-assignment";
 import { mountBoardSshSetup } from "./connection/ssh-setup";
 import { mountBoardEdits } from "./edit/edits";
-import { mountMoveFeedback } from "./edit/move-feedback";
 import { mountBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { mountPluginUpdate } from "./plugin-update";
@@ -91,7 +90,7 @@ export function startBoardPage(
     const busy = () => saving || creating;
     const editorOpen = () => byId<HTMLDialogElement>("editor").open;
     const dragActive = (): boolean => Boolean(board.drag.source);
-    const movingId = () => movePanel.moving?.id;
+    const movingId = () => edits.savingId;
     const invalidateSnapshot = () => {
         refresh.invalidate();
     };
@@ -118,7 +117,7 @@ export function startBoardPage(
             request,
             announce,
             dragSuppressesClick: () => board.drag.suppressesClick,
-            savingWithoutMove: () => saving && !movePanel.moving,
+            savingWithoutMove: () => saving && !movingId(),
             creating: creatingNow,
             movingId,
         });
@@ -202,7 +201,6 @@ export function startBoardPage(
             snapshot,
             invalidateSnapshot,
             request,
-            movePanel: () => movePanel,
             setSaving,
             busy,
             canAdjust: (session) => archive.cardActions(session).canAdjust,
@@ -210,27 +208,6 @@ export function startBoardPage(
             render,
             load,
         });
-    }
-
-    function mountMovePanel() {
-        return mountMoveFeedback(
-            {
-                editor: byId("editor"),
-                form: byId("edit-form"),
-                slot: byId("move-slot"),
-                panel: byId("move-feedback"),
-                heading: byId("move-heading"),
-                detail: byId("move-detail"),
-                dismiss: byId("move-dismiss"),
-                image: byId("move-dragon"),
-            },
-            {
-                states: () => data.states,
-                announce,
-                render,
-                signal: lifetime.signal,
-            },
-        );
     }
 
     function mountNewSession() {
@@ -389,7 +366,7 @@ export function startBoardPage(
     const filtersLocked = (): boolean =>
         Boolean(
             dragActive() ||
-                (saving && !movePanel.moving) ||
+                (saving && !movingId()) ||
                 creating ||
                 editorOpen() ||
                 newTarget.openDialog ||
@@ -428,12 +405,7 @@ export function startBoardPage(
     }
 
     function boardModel(): BoardModel {
-        const moving = movePanel.moving;
-        const visible = browse
-            .visibleSessions()
-            .map((session) =>
-                moving?.id === session.id ? { ...session, state: moving.state } : session,
-            );
+        const visible = browse.visibleSessions();
         const unplaced = data.fourColumns
             ? board.sortColumn(
                   null,
@@ -442,7 +414,6 @@ export function startBoardPage(
             : [];
         const preview = reader.preview;
         return {
-            states: data.states,
             columns: columns(visible),
             unplaced,
             scope: browse.filters.view.scope,
@@ -452,8 +423,7 @@ export function startBoardPage(
             get selectedId() {
                 return preview.selectedId;
             },
-            moving: visible.some((session) => session.id === moving?.id) ? moving : null,
-            unconfirmed: [...edits.unconfirmed.keys()],
+            savingSessionId: movingId(),
             todo: todos.model(),
         };
     }
@@ -473,7 +443,6 @@ export function startBoardPage(
         archive.updateBoard(next);
         sshSetup.update();
         reader.preview.update(next.sessions, false);
-        edits.reconcile(next.sessions);
         newSession.update(next);
         todos.update();
         render();
@@ -485,8 +454,6 @@ export function startBoardPage(
             {
                 request,
                 locked: () => saving || filtersLocked(),
-                moving: () => Boolean(movePanel.moving),
-                announce,
                 render,
                 renderHealth: () => {
                     if (!lifetime.signal.aborted) health.render();
@@ -522,7 +489,6 @@ export function startBoardPage(
     const sshSetup = mountSshSetup();
     const archive = mountArchive();
     const edits = mountEdits();
-    const movePanel = mountMovePanel();
     const newSession = mountNewSession();
     const todos = createBoardTodos({
         request,
@@ -552,6 +518,15 @@ export function startBoardPage(
     const refresh = mountRefresh(replaceAccount, initial !== undefined);
     browse.filters.update(data);
     const poll = window.setInterval(load, 4000);
+    window.addEventListener(
+        "beforeunload",
+        (event) => {
+            if (!movingId()) return;
+            event.preventDefault();
+            event.returnValue = "";
+        },
+        { signal: lifetime.signal },
+    );
     window.addEventListener(
         "codex-enhancer:todo-changed",
         () => {

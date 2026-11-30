@@ -46,6 +46,7 @@ function boardHost(frame, result, scope) {
               ]
             : undefined;
     let session = { ...initialCard(), canDefer, canArchive: true };
+    let nextUpdate;
     const calls = [];
     const snapshot = () => ({
         states: {
@@ -97,9 +98,16 @@ function boardHost(frame, result, scope) {
             session = { ...session, archived: false };
             return { content: [], structuredContent: { restored: true } };
         },
-        board_update: ({ state, note = session.note, deferReason }) => {
+        async board_update({ state, note = session.note, deferReason }) {
+            const response = await nextUpdate;
+            nextUpdate = undefined;
+            if (response === "stale")
+                return { content: [], structuredContent: { ok: true, session } };
             session = { ...session, state, note, deferReason, version: session.version + 1 };
-            return { content: [], structuredContent: { ok: true, session } };
+            return {
+                content: [],
+                structuredContent: response === "lost" ? { ok: true } : { ok: true, session },
+            };
         },
     };
     window.addEventListener(
@@ -114,6 +122,11 @@ function boardHost(frame, result, scope) {
     return {
         calls,
         current: () => session,
+        holdUpdate() {
+            const { promise, resolve } = Promise.withResolvers();
+            nextUpdate = promise;
+            return resolve;
+        },
         sideChat(activity) {
             session = { ...session, sideChatActivity: activity };
         },
@@ -305,6 +318,62 @@ async function checkMissingDeferredSection({ find, drag, transfer }, { calls, cu
     );
 }
 
+function requireQuietPlacement(find) {
+    requireInBrowser(
+        !find(".move-label,.move-origin,.move-pending,#move-feedback:not([hidden])") &&
+            !/保存确认|临时落位|状态已保存|等待确认/u.test(find("#feedback").textContent),
+        "board showed internal placement feedback",
+    );
+}
+
+async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
+    find('article.card [data-action="adjust"]').click();
+    const dialog = await until(() => find("#editor[open]"), "editor did not open");
+    const note = dialog.querySelector("#note");
+    note.value = "尚待核对的备注草稿";
+    note.dispatchEvent(new child.Event("input", { bubbles: true }));
+    const release = holdUpdate();
+    dialog.querySelector("#save").click();
+    await until(() => calls.length === 3, "edit did not request a save");
+    release("stale");
+    await until(
+        () => dialog.querySelector("#notice").textContent.includes("草稿已保留"),
+        "draft lost",
+    );
+    requireInBrowser(note.value === "尚待核对的备注草稿", "editor replaced the draft");
+    requireInBrowser(
+        !/回执|保存确认/u.test(dialog.querySelector("#notice").textContent),
+        "editor showed internal receipt details",
+    );
+    requireQuietPlacement(find);
+}
+
+async function checkPlacement(controls, host) {
+    const { find, drag, title } = controls;
+    const { calls, holdUpdate } = host;
+    const column = () => find("article.card")?.closest(".column")?.dataset.state;
+    async function verifyMove(from, to, response, count) {
+        const release = holdUpdate();
+        drag(find(`#column-${to}`), "drop");
+        await until(() => calls.length === count, "move did not request a save");
+        requireInBrowser(column() === from, "card moved before a valid receipt or snapshot");
+        requireInBrowser(
+            find(`#column-${from} .column-count`).textContent.trim() === "1" &&
+                find(`#column-${to} .column-count`).textContent.trim() === "0",
+            "pending move changed column counts",
+        );
+        requireQuietPlacement(find);
+        release(response);
+        await until(() => column() === to, "confirmed card did not reach its new column");
+        requireQuietPlacement(find);
+    }
+    await verifyMove("review", "blocked", "saved", 1);
+    drag(title(), "dragstart");
+    await verifyMove("blocked", "review", "lost", 2);
+    requireInBrowser(calls.length === 2, "lost receipt triggered a second write");
+    await checkPlacementDraft(controls, host);
+}
+
 async function checkRemoteControl({ find }) {
     const notice = find("#health-summary")?.textContent;
     requireInBrowser(
@@ -454,6 +523,7 @@ async function fixture(scope) {
         const checks = {
             navigation: checkNavigation,
             deferral: checkDeferral,
+            placement: checkPlacement,
             "missing-deferred": checkMissingDeferredSection,
             "remote-control": checkRemoteControl,
         };
@@ -477,6 +547,9 @@ async function check(context, scope) {
         assertSavedCard,
         checkDeferral,
         checkMissingDeferredSection,
+        requireQuietPlacement,
+        checkPlacementDraft,
+        checkPlacement,
         checkRemoteControl,
         checkArchive,
         checkCardProperties,
@@ -516,6 +589,8 @@ test("dragging the card title suppresses preview and navigation without disablin
     check(context, "navigation"));
 test("deferral requires a reason while blocked drag saves directly", (context) =>
     check(context, "deferral"));
+test("session placement follows confirmed data and keeps save internals off the board", (context) =>
+    check(context, "placement"));
 test("dropping onto deferred reports a missing native section without changing the card", (context) =>
     check(context, "missing-deferred"));
 test("the board explains that Remote Control requires switching to SSH", (context) =>

@@ -219,8 +219,8 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         const focus = captureCardFocus(root);
         const expanded = captureExpanded(cards());
         const handoffs = captureTodoHandoffs(viewport, model.todo?.handoffs ?? {});
-        unplaced.hidden = !model.unplaced.length && model.moving?.from !== null;
-        unplacedSummary.textContent = `未归列会话 ${model.unplaced.length + Number(model.moving?.from === null)}`;
+        unplaced.hidden = !model.unplaced.length;
+        unplacedSummary.textContent = `未归列会话 ${model.unplaced.length}`;
         render();
         restoreScroll(unplacedCards, unplacedScroll);
         const nextColumns = columns();

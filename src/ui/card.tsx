@@ -8,8 +8,8 @@ type CardActions = ReturnType<BoardControls["actions"]>;
 
 function CardNotices({ session, actions }: { session: BoardSession; actions: CardActions }) {
     const titleSync = session.titleSyncError
-        ? `状态已保存，标题同步待重试：${session.titleSyncError}`
-        : "状态已保存，标题正在同步";
+        ? `标题同步待重试：${session.titleSyncError}`
+        : "标题正在同步";
     return (
         <>
             {session.followUp && <div class="follow">有新输入，待复核</div>}
@@ -23,17 +23,7 @@ function CardNotices({ session, actions }: { session: BoardSession; actions: Car
     );
 }
 
-function CardStatus({
-    session,
-    model,
-    actions,
-    pending,
-}: {
-    session: BoardSession;
-    model: BoardModel;
-    actions: CardActions;
-    pending: boolean;
-}) {
+function CardStatus({ session, actions }: { session: BoardSession; actions: CardActions }) {
     const cached = session.catalogCurrent
         ? "上次目录快照，当前状态待确认"
         : "历史缓存，当前目录未确认此会话";
@@ -44,10 +34,6 @@ function CardStatus({
             )}
             {session.remote && session.presence === "cachedUnknown" && (
                 <div class="follow">{cached}</div>
-            )}
-            {pending && <div class="move-label">等待保存确认 · 临时落位</div>}
-            {!pending && model.unconfirmed.includes(session.id) && (
-                <div class="move-label">上次保存未收到确认，请核对实际位置</div>
             )}
             {session.note && <CardNote note={session.note} />}
             {session.state === "deferred" &&
@@ -181,7 +167,7 @@ export default defineComponent({
         }
         function openFromBackground(event: MouseEvent) {
             const { session, model, dependencies } = props;
-            if (model.moving?.id === session.id || !(event.target instanceof Element)) return;
+            if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
             const control = event.target.closest(
                 "button,a,input,select,textarea,details,.side-chat-activity",
             );
@@ -192,8 +178,8 @@ export default defineComponent({
         onBeforeUnmount(() => article.value?.removeEventListener("click", openFromBackground));
         return () => {
             const { session, model, dependencies } = props;
-            const pending = model.moving?.id === session.id;
-            const locked = model.saving || model.creating || pending;
+            const pending = model.savingSessionId === session.id;
+            const locked = model.saving || model.creating;
             const actions = dependencies.actions(session);
             return (
                 <article
@@ -201,7 +187,6 @@ export default defineComponent({
                     class={[
                         "card",
                         {
-                            "move-pending": pending,
                             offline: session.canOpen === false,
                             "drag-source": dependencies.drag.source?.id === session.id,
                         },
@@ -209,7 +194,6 @@ export default defineComponent({
                     data-id={session.id}
                     data-side-chat-host=""
                     aria-label={session.title}
-                    aria-busy={pending ? "true" : undefined}
                     draggable={actions.canAdjust}
                     onDragstart={(event) => dependencies.drag.start(session, event)}
                     onDragend={dependencies.drag.cancel}>
@@ -229,12 +213,7 @@ export default defineComponent({
                             <span class="card-archive-label">已归档</span>
                         )}
                     </div>
-                    <CardStatus
-                        session={session}
-                        model={model}
-                        actions={actions}
-                        pending={pending}
-                    />
+                    <CardStatus session={session} actions={actions} />
                     <CardFooter
                         session={session}
                         dependencies={dependencies}

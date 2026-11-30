@@ -6,9 +6,6 @@
         :session="session"
         :model="model"
         :dependencies="dependencies"/>
-    <div v-if="model.moving?.from === null" class="move-origin">
-        移往{{ model.moving.state === null ? "" : model.states[model.moving.state] }} · 等待确认
-    </div>
 </template>
 <section
     v-else
@@ -78,14 +75,8 @@
             <h2>{{ column.label }}</h2>
             <span
                 class="column-count"
-                :aria-label="
-                    column.sessions.some((session) => session.id === model.moving?.id)
-                        ? `${column.sessions.length - 1} 条已确认，1 条待确认`
-                        : `${column.sessions.length} 条会话`
-                ">
-                {{ column.sessions.some((session) => session.id === model.moving?.id)
-                    ? `${column.sessions.length - 1} + 1`
-                    : String(column.sessions.length) }}
+                :aria-label="`${column.sessions.length} 条会话`">
+                {{ column.sessions.length }}
             </span>
             <ColumnSort
                 :state="column.state"
@@ -102,12 +93,8 @@
                 :session="session"
                 :model="model"
                 :dependencies="dependencies"/>
-            <div v-if="model.moving?.from === column.state" class="move-origin">
-                移往{{ model.moving.state === null ? "" : model.states[model.moving.state] }} ·
-                等待确认
-            </div>
             <div
-                v-if="!column.sessions.length && model.moving?.from !== column.state"
+                v-if="!column.sessions.length"
                 class="empty-column">
                 {{ column.unread
                     ? "尚未读取会话，可查看连接详情"
