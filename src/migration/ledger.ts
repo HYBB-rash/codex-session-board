@@ -1,4 +1,5 @@
 import type { ArchiveItem, ArchiveState, BoardLedger } from "../extensions/archive.js";
+import { isThreadId } from "../extensions/desktop/connection.js";
 import { projectPendingDrafts } from "./drafts.js";
 import type {
     LegacyAccountBinding,
@@ -15,18 +16,15 @@ const statuses: ArchiveState[] = [
     "newInput",
     "rejected",
 ];
-const threadIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-
 function identify(raw: string, database: LegacyImportDatabase, binding: LegacyAccountBinding) {
-    if (threadIdPattern.test(raw)) return { host: database.hostId, thread: raw };
+    if (isThreadId(raw)) return { host: database.hostId, thread: raw };
     if (!raw.startsWith("remote:")) return undefined;
     const key: unknown = JSON.parse(raw.slice("remote:".length));
     if (!Array.isArray(key) || key.length !== 3 || key[0] !== "codex") return undefined;
     const [, source, thread] = key;
     if (
         typeof source !== "string" ||
-        typeof thread !== "string" ||
-        !threadIdPattern.test(thread) ||
+        !isThreadId(thread) ||
         !Object.hasOwn(binding.hosts, source)
     ) {
         return undefined;
