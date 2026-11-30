@@ -255,12 +255,15 @@ export async function officialStatus(): Promise<OfficialStatus> {
 export async function stopOfficial(): Promise<boolean> {
     const launch = readLaunch();
     if (!launch) return false;
-    if (isRunning(launch.pid)) {
-        process.kill(launch.pid, "SIGTERM");
-        const deadline = Date.now() + 5000;
-        while (Date.now() < deadline && isRunning(launch.pid)) await delay(200);
-        if (isRunning(launch.pid)) process.kill(launch.pid, "SIGKILL");
-    }
+    await stopProcess(launch.pid);
     clearLaunch();
     return true;
+}
+
+export async function stopProcess(pid: number): Promise<void> {
+    if (!isRunning(pid)) return;
+    process.kill(pid, "SIGTERM");
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && isRunning(pid)) await delay(200);
+    if (isRunning(pid)) process.kill(pid, "SIGKILL");
 }
