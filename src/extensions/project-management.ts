@@ -9,6 +9,7 @@ import type {
     ProjectIntent,
     ProjectJournal,
     ProjectRemovalPreview,
+    ProjectSubmission,
     ProjectValue,
     ProjectWriteAction,
 } from "./project-management-types.js";
@@ -75,6 +76,15 @@ function sameRoots(left: string[], right: string[]) {
         left.length === right.length &&
         left.every((root, index) => normalizedPath(root) === normalizedPath(right[index] ?? ""))
     );
+}
+
+function matchesProject(actual: ProjectChange | null, expected: ProjectChange | null) {
+    if (!actual || !expected) return actual === expected;
+    return actual.name === expected.name && sameRoots(actual.roots, expected.roots);
+}
+
+function sameProject(actual: ProjectValue | null, expected: ProjectValue | null) {
+    return actual?.id === expected?.id && matchesProject(actual, expected);
 }
 
 function revisionOf(project: ProjectValue, native: NativeProjectValue | null) {
@@ -258,6 +268,48 @@ function unresolvedBindings(
     return unresolved;
 }
 
+function requireText(value: string | undefined, message: string) {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (!text || text.includes("\0")) throw projectError(message);
+    return text;
+}
+
+function changeFor(input: ProjectSubmission, before: ProjectValue | null): ProjectChange | null {
+    if (input.action === "remove") return null;
+    const name =
+        input.action === "rename" || !before
+            ? requireText(input.name, "请填写项目名称")
+            : before.name;
+    if (input.action !== "create" && input.action !== "changeDirectory" && before)
+        return { name, roots: before.roots };
+    const path = typeof input.path === "string" ? input.path : "";
+    if (!path || path.includes("\0")) throw projectError("请选择主机上已有的目录");
+    if (!path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path))
+        throw projectError("工作目录必须是目标主机上的绝对路径");
+    const roots = [normalizedPath(path), ...(before?.roots.slice(1) ?? [])];
+    if (new Set(roots.map(normalizedPath)).size !== roots.length)
+        throw projectError("该工作目录已登记在这个项目中");
+    return { name, roots };
+}
+
+function selectedNative(
+    host: ProjectHost,
+    project: ProjectValue,
+    candidates: NativeProjectValue[],
+    nativeId: string | undefined,
+) {
+    const matches = findCandidates(host, project, candidates).filter(
+        (entry) => entry.hostId === host.id || host.nativeHostAvailable?.(entry.hostId),
+    );
+    const selected = nativeId
+        ? matches.find(({ id }) => id === nativeId)
+        : matches.length === 1
+          ? matches[0]
+          : undefined;
+    if (!selected && (nativeId || matches.length)) throw projectError("请确认要关联的原生项目");
+    return selected ?? null;
+}
+
 export function desiredNativeProject(intent: ProjectIntent): ProjectChange | null {
     if (!intent.after || intent.hostId === "local" || intent.after.roots.length === 1)
         return intent.after;
@@ -347,5 +399,118 @@ export function createProjectManagement(ports: ProjectPorts) {
         return { ...counts, token };
     }
 
-    return { readCatalog, removalPreview };
+    async function requireConsent(
+        input: ProjectSubmission,
+        scope: string,
+        key: string,
+        hostId: string,
+        projectId: string,
+    ) {
+        const consent = consents.get(key);
+        if (
+            !consent ||
+            consent.scope !== scope ||
+            consent.projectId !== key ||
+            consent.revision !== input.revision ||
+            consent.token !== input.token
+        )
+            throw projectError("请重新确认移除项目");
+        consents.delete(key);
+        const current = await ports.usage(hostId, projectId);
+        if (current.active !== consent.active || current.archived !== consent.archived)
+            throw projectError("会话归属数量已变更，请重新确认移除");
+    }
+
+    async function prepareCreate(input: ProjectSubmission, catalog: NativeProjectCatalog) {
+        const host = ports.hosts().find(({ id }) => id === input.hostId);
+        if (!host?.writable || !host.complete || !host.connected)
+            throw projectError("目标主机尚未确认可以新建项目");
+        if (!catalog.capabilities.get(host.id)?.canCreate)
+            throw projectError("当前桌面版本未提供原生项目新建");
+        if (!host.local && !(await ports.target.supportsWrite(host.id, "create")))
+            throw projectError(unverifiedProjectWrite);
+        const native = catalog.entries;
+        const after = changeFor(input, null);
+        if (!after?.roots[0]) throw projectError("请选择主机上已有的目录");
+        await ports.target.validateDirectory(host.id, after.roots[0]);
+        const existing = await ports.target.list(host.id);
+        if (
+            [...existing, ...native.filter((value) => host.acceptsNativeHost(value.hostId))].some(
+                ({ roots }) => roots.some((root) => after.roots.includes(normalizedPath(root))),
+            )
+        )
+            throw projectError("该目录已有项目登记，请使用现有项目");
+        return {
+            id: input.operationId,
+            action: "create" as const,
+            hostId: host.id,
+            key: `pending:${input.operationId}`,
+            nativeBefore: null,
+            targetBefore: null,
+            after,
+        };
+    }
+
+    async function prepareExisting(
+        input: ProjectSubmission,
+        journal: ProjectJournal,
+        catalog: NativeProjectCatalog,
+        scope: string,
+    ): Promise<ProjectIntent> {
+        const { host, project } = sourceFor(input.projectId, input.hostId);
+        const item = itemFor(host, project, journal, catalog, await supportedWrites(host));
+        if (
+            input.action === "create" ||
+            input.action === "continue" ||
+            !item.actions.includes(input.action) ||
+            item.revision !== input.revision
+        )
+            throw projectError("项目或可用动作已变更，请刷新");
+        const target = await ports.target.read(host.id, project.id);
+        if (!sameProject(target, project)) throw projectError("目标项目已变更，请刷新");
+        const native = catalog.entries;
+        const bound = findBound(native, usableBinding(host, journal.bindings, item.id));
+        const after = changeFor(input, project);
+        if (input.action === "changeDirectory" && after)
+            await checkChangedDirectory(host, project, after, native);
+        if (input.action === "remove")
+            await requireConsent(input, scope, item.id, host.id, project.id);
+        return {
+            id: input.operationId,
+            action: input.action,
+            hostId: host.id,
+            key: item.id,
+            nativeBefore: bound ?? selectedNative(host, project, native, input.nativeId),
+            targetBefore: project,
+            after,
+        };
+    }
+
+    async function checkChangedDirectory(
+        host: ProjectHost,
+        project: ProjectValue,
+        after: ProjectChange,
+        native: NativeProjectValue[],
+    ) {
+        const path = normalizedPath(after.roots[0] ?? "");
+        if (normalizedPath(project.roots[0] ?? "") === path) return;
+        await ports.target.validateDirectory(host.id, path);
+        const targets = await ports.target.list(host.id);
+        const nativeMatches = findCandidates(host, project, native);
+        if (
+            targets.some(
+                ({ id, roots }) =>
+                    id !== project.id && roots.some((root) => normalizedPath(root) === path),
+            ) ||
+            native.some(
+                (entry) =>
+                    host.acceptsNativeHost(entry.hostId) &&
+                    !nativeMatches.some(({ id }) => id === entry.id) &&
+                    entry.roots.some((root) => normalizedPath(root) === path),
+            )
+        )
+            throw projectError("该目录已有项目登记，请选择其他目录");
+    }
+
+    return { readCatalog, removalPreview, prepareCreate, prepareExisting };
 }
