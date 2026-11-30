@@ -45,7 +45,10 @@
         ],
         "MANUAL-001": [
             ["manual-change-history", "legacy-change-history", "legacy-change-rollback"],
-            ["all_abstract_state_edges_match_the_typescript_service"],
+            [
+                "all_abstract_state_edges_match_the_typescript_service",
+                "runtime_evidence_table_with_native_identity"
+            ],
             ["disabled-titles-preserve-save", "manual-change-history", "automatic-change-history"]
         ],
         "MANUAL-002": [

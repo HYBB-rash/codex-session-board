@@ -23,7 +23,11 @@ REQUIRED_FILES = {
     "dist/compat/entrypoints.test.js", "dist/migration/legacy.test.js",
     "dist/migration/legacy.js",
 }
-EVIDENCE_DOCS = {"session-board-native-checkpoint.md", "session-board-typescript-acceptance.md"}
+DELIVERY_DOCS = {
+    "session-board-host-tasks.md", "session-board-native-checkpoint.md",
+    "session-board-typescript-acceptance.md",
+}
+SOURCE_IMAGES = {"src/ui/assets/move-dragon.webp"}
 LIVE_ACCEPTANCE_PATH = ("acceptance", "live")
 FORBIDDEN_PATHS = {
     "state", "logs", "screenshots", "node_modules", "cache", "caches", ".cache", "__pycache__",
@@ -40,7 +44,9 @@ def unexpected_entry(name):
     parts = PurePosixPath(name).parts
     if parts[:2] == LIVE_ACCEPTANCE_PATH:
         return True
-    if set(piece.lower() for piece in parts) & FORBIDDEN_PATHS or FORBIDDEN_FILE.search(parts[-1]):
+    if set(piece.lower() for piece in parts) & FORBIDDEN_PATHS:
+        return True
+    if FORBIDDEN_FILE.search(parts[-1]) and name not in SOURCE_IMAGES:
         return True
     if len(parts) == 1:
         return name not in {
@@ -51,7 +57,7 @@ def unexpected_entry(name):
     if parts[0] == ".codex-plugin":
         return name != ".codex-plugin/plugin.json"
     if parts[0] == "docs":
-        return len(parts) != 2 or parts[1] not in EVIDENCE_DOCS
+        return len(parts) != 2 or parts[1] not in DELIVERY_DOCS
     return parts[0] not in {"acceptance", "scripts", "src", "dist"} or any(
         part.startswith(".") for part in parts[1:]
     )

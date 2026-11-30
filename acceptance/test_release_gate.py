@@ -356,6 +356,17 @@ class DeliveryChecksTests(unittest.TestCase):
         result = delivery_checks(self.archive, self.checksum, self.inventory, self.inventory.keys(), True)
         self.assertIn("匹配", result[INTEGRITY])
 
+    def test_shipped_migration_guide_and_source_image_are_allowed_at_exact_paths(self):
+        added = {
+            "docs/session-board-host-tasks.md", "src/ui/assets/move-dragon.webp",
+            "src/ui/assets/preview.webp", "src/ui/move-dragon.webp",
+        }
+        result = delivery_checks(self.archive, self.checksum, self.inventory, self.inventory.keys() | added, True)
+        self.assertEqual(
+            result[EXCLUSIONS],
+            "归档含有意外或禁止的路径 src/ui/assets/preview.webp, src/ui/move-dragon.webp",
+        )
+
     def test_delivery_needs_both_candidate_archives_and_keeps_failed_clause(self):
         valid = {CONTENTS: "", EXCLUSIONS: "", INTEGRITY: ""}
         identity = {"archives": {"linux-x86_64": {"deliveryChecks": valid}}, "archiveErrors": {}}
