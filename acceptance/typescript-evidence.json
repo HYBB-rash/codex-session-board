@@ -6,6 +6,7 @@
             "checks": [
                 "frozen_requirements_and_model",
                 "state_names_and_display_order",
+                "legacy_archive_placement_is_shown_in_review",
                 "all_abstract_state_edges_match_the_typescript_service"
             ],
             "missing": "还需覆盖退役分区和远端缓存的不同模式投影，以及依赖变更的原生分区形式模型。"
@@ -193,7 +194,7 @@
                 "src/extensions/desktop/world.ts",
                 "src/compat/operations.ts"
             ],
-            "missing": "冻结契约写的是旧版独立只读连接。新目标明确允许原生分区及显式归档。须针对新版允许操作证明状态标记、预览和导航不会发送或执行任务，并留存所有入口的完整调用记录。"
+            "missing": "尚缺现行桌面连接下各入口的完整调用记录，用于核对状态标记、预览和导航不会发送消息、执行任务或归档。"
         },
         "SECURITY-001": {
             "sources": [

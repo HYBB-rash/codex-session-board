@@ -1,5 +1,4 @@
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -7,15 +6,11 @@ import sys
 import tempfile
 
 import model
+from release_identity import BASELINE, contract_at, fingerprint, source_files, tree_files
 
 
 ACCEPTANCE = Path(__file__).resolve().parent
 ROOT = ACCEPTANCE.parent
-BASELINE = "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc"
-FROZEN = {
-    "model.py": "afc587078c415ccb631fed4efdcef304269096fbfece812e680a6d4e195738d7",
-    "requirements.json": "5b20b6135b59c3daf4002bea17316c0fbaf80228cd822e24ffb9853a4d69c32b",
-}
 RUNTIME = [
     ["active", "inProgress", [], "in_progress"],
     ["systemError", "inProgress", [], "blocked"],
@@ -34,26 +29,13 @@ def read_json(name):
     return json.loads((ACCEPTANCE / name).read_bytes())
 
 
-def sha256(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
 def verify_lock():
-    lock = read_json("contract.lock.json")
-    require(lock["schema_version"] == 1 and lock["files"] == FROZEN, "冻结文件锁与上游不同")
-    for name, expected in FROZEN.items():
-        require(sha256(ACCEPTANCE / name) == expected, f"冻结文件 {name} 已改变")
-    contract = read_json("requirements.json")
-    require(
-        contract["contract_id"] == "codex-session-board/acceptance-v3",
-        "冻结契约标识不匹配",
-    )
-    require(len(contract["requirements"]) == 31, "冻结契约不是 31 项")
+    contract = contract_at(ROOT)
     require(contract["states"] == [list(state) for state in model.STATE_LABELS], "状态名称或顺序不符")
     return contract
 
@@ -107,24 +89,6 @@ def run_adapter(payload, node):
     return [{"id": "frozen_requirements_and_model", "status": "pass"}, *results]
 
 
-def fingerprint_of(paths):
-    digest = hashlib.sha256()
-    files = sorted({
-        path
-        for relative in paths
-        for root in [ROOT / relative]
-        for path in (root.rglob("*") if root.is_dir() else (root,))
-        if path.is_file()
-        and not {"node_modules", "__pycache__"}.intersection(path.relative_to(ROOT).parts)
-    })
-    require(files, f"缺少指纹输入 {paths}")
-    for path in files:
-        digest.update(str(path.relative_to(ROOT)).encode("utf-8"))
-        digest.update(b"\x00")
-        digest.update(bytes.fromhex(sha256(path)))
-    return digest.hexdigest()
-
-
 def validate_model_bindings(contract, results):
     evidence = read_json("typescript-evidence.json")
     require(evidence["baseline"] == BASELINE, "逐项映射的上游提交不符")
@@ -152,11 +116,8 @@ def main():
     try:
         contract = verify_lock()
         results = run_adapter(export_model(), args.node)
-        source_fingerprint = fingerprint_of((
-            "src", "scripts", "acceptance", ".codex-plugin", ".mcp.json",
-            "README.md", "package.json", "package-lock.json", "tsconfig.json",
-        ))
-        runtime_fingerprint = fingerprint_of(("dist/extensions",))
+        source_fingerprint = fingerprint(source_files(ROOT))
+        runtime_fingerprint = fingerprint(tree_files(ROOT, ["dist/extensions"], lambda _: True))
         validate_model_bindings(contract, results)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(json.dumps({"releaseReady": False, "error": str(error)}, ensure_ascii=False))

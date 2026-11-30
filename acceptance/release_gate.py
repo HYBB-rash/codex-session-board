@@ -369,7 +369,7 @@ def main(argv=None):
     parser.add_argument("--identify", action="store_true")
     args = parser.parse_args(argv)
     try:
-        requirements = contract_at(ROOT)
+        requirements = contract_at(ROOT)["requirements"]
         bindings, model_ids, node_tests = bindings_at(ROOT, requirements)
         archives = archive_arguments(args.archive)
         identity = identify(ROOT, archives)

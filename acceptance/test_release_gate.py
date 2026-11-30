@@ -10,8 +10,8 @@ import unittest
 from delivery_checks import CONTENTS, EXCLUSIONS, INTEGRITY, REQUIRED_FILES, delivery_checks
 from release_gate import INSTALLATION_ASSERTIONS, PLATFORMS, archive_arguments, delivery_results, evaluate, tap_results
 from release_identity import (
-    BASELINE, CONTRACT, FROZEN, PLUGIN_MANIFEST, archive_identity, plugin_identity, sha256,
-    stream_sha256,
+    BASELINE, CONTRACT, FROZEN, PLUGIN_MANIFEST, SOURCE_DIRECTORIES, SOURCE_FILES,
+    archive_identity, plugin_identity, sha256, source_files, stream_sha256,
 )
 
 
@@ -211,6 +211,39 @@ class ReleaseGateTests(unittest.TestCase):
     def test_archive_platform_options_cannot_repeat(self):
         with self.assertRaisesRegex(ValueError, "唯一"):
             archive_arguments(["macos-arm64=first", "macos-arm64=second"])
+
+
+class SourceFingerprintTests(unittest.TestCase):
+    def test_guidance_alias_is_skipped_and_other_source_symlinks_are_rejected(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in SOURCE_DIRECTORIES:
+                (root / name).mkdir()
+            for name in SOURCE_FILES:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('{"version":"0.0.0"}', encoding="utf-8")
+            guidance = root / "src/AGENTS.md"
+            guidance.write_text("source guidance", encoding="utf-8")
+            expected = source_files(root)
+            self.assertEqual(expected["src/AGENTS.md"], sha256(guidance))
+
+            alias = guidance.with_name("CLAUDE.md")
+            alias.symlink_to("AGENTS.md")
+            self.assertEqual(source_files(root), expected)
+            other = guidance.with_name("another.md")
+            other.symlink_to("AGENTS.md")
+            with self.assertRaisesRegex(ValueError, "src/another.md"):
+                source_files(root)
+            other.unlink()
+
+            alias.unlink()
+            alias.symlink_to("../README.md")
+            with self.assertRaisesRegex(ValueError, "src/CLAUDE.md"):
+                source_files(root)
+            alias.unlink()
+            alias.write_text("standalone guidance", encoding="utf-8")
+            self.assertEqual(source_files(root)["src/CLAUDE.md"], sha256(alias))
 
 
 class ArchiveVerificationTests(unittest.TestCase):

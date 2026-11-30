@@ -5,8 +5,8 @@ STATE_LABELS = (
     ("unknown", "待判断"),
     ("in_progress", "进行中"),
     ("review", "待审阅"),
+    ("deferred", "待处理"),
     ("blocked", "已阻塞"),
-    ("to_archive", "待归档"),
     ("completed", "已完成"),
 )
 PHASES = {

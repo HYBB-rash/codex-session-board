@@ -120,7 +120,7 @@ def merge(entries, incoming, conflicts):
 
 def collect(project, root, version, manifest, imports, gate):
     identity, archives = candidate_identity(root, version, manifest)
-    requirements = contract_at(project)
+    requirements = contract_at(project)["requirements"]
     counts = {item["id"]: len(item["then"]) for item in requirements if item["verification"] in {"live", "mixed"}}
     now = datetime.now(timezone.utc)
     entries, conflicts, rejected = {}, [], []

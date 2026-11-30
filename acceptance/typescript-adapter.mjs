@@ -25,7 +25,7 @@ async function check(id, test) {
 }
 
 await check("state_names_and_display_order", () => {
-    const states = input.states.toSpliced(3, 0, ["deferred", "待处理"]);
+    const { states } = input;
     assert.deepEqual(Object.entries(labels), states);
     assert.deepEqual(Object.entries(visibleStates("legacy")), states);
     assert.deepEqual(Object.entries(visibleStates("five")), states.slice(0, -1));
@@ -53,7 +53,7 @@ function evaluateRuntime(rows, dated) {
                 expected,
                 actual: result?.state ?? null,
             });
-        assert.ok(!["completed", "to_archive"].includes(result?.state));
+        assert.ok(!["completed", "deferred"].includes(result?.state));
     }
     assert.deepEqual(disagreements, []);
 }
@@ -167,6 +167,25 @@ async function replayModel() {
 }
 
 const replayFailures = await replayModel();
+await check("legacy_archive_placement_is_shown_in_review", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "typescript-board-legacy-archive-"));
+    const previousWindow = globalThis.window;
+    globalThis.window = { setTimeout, clearTimeout };
+    try {
+        const board = createBoardFixture(directory, [...input.states, ["to_archive", "待归档"]]);
+        await board.step("running", 1000);
+        await board.step("manual:completed", 1010);
+        const before = board.persisted();
+        await board.nativeMove("to_archive", Date.now() / 1000 + 1);
+        assert.equal(board.card().state, "review");
+        assert.equal(board.card().note, "人工备注");
+        assert.equal(board.persisted().writes, before.writes);
+    } finally {
+        globalThis.window = previousWindow;
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
 await check("all_abstract_state_edges_match_the_typescript_service", () => {
     const examples = [
         ...new Map(replayFailures.map((failure) => [failure.event, failure])).values(),

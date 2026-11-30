@@ -5,7 +5,7 @@
         "STATE-001": [
             ["state_names_and_display_order"],
             [
-                "state_names_and_display_order",
+                "legacy_archive_placement_is_shown_in_review",
                 "all_abstract_state_edges_match_the_typescript_service"
             ]
         ],

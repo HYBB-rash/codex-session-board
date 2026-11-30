@@ -153,15 +153,19 @@ export function createBoardFixture(directory, states, hooks = {}) {
             service.snapshot();
         } else if (event.startsWith("manual:")) {
             const { id, version, inputVersion, sectionVersion } = card();
+            const state = event.slice("manual:".length);
+            const deferReason = state === "deferred" ? "验收搁置原因" : undefined;
             const result = await service.update({
                 id,
                 version,
                 inputVersion,
                 sectionVersion,
-                state: event.slice("manual:".length),
+                state,
                 note: "人工备注",
+                deferReason,
             });
             assert.equal(result.ok, true);
+            assert.equal(result.session.deferReason, deferReason);
             assert.deepEqual(result.session, card());
         } else {
             const { status, turn: observedTurn } = observation(event, clock);

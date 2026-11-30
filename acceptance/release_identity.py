@@ -7,10 +7,10 @@ from delivery_checks import LIVE_ACCEPTANCE_PATH, delivery_checks
 
 
 BASELINE = "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc"
-CONTRACT = "codex-session-board/acceptance-v3"
+CONTRACT = "codex-session-board/acceptance-v4"
 FROZEN = {
-    "requirements.json": "5b20b6135b59c3daf4002bea17316c0fbaf80228cd822e24ffb9853a4d69c32b",
-    "model.py": "afc587078c415ccb631fed4efdcef304269096fbfece812e680a6d4e195738d7",
+    "requirements.json": "41dcbb67e8e4b75eb275e69a80a81abcf74e6cc7590905890b8489c7e993371b",
+    "model.py": "3d825f2ddb236591ce1568de5311b86ecc3b42f6fcfe03036c6609c2fc485822",
 }
 PLATFORMS = {"linux-x86_64": ("linux", "x86_64"), "macos-arm64": ("darwin", "arm64")}
 SOURCE_DIRECTORIES = {"acceptance", "scripts", "src"}
@@ -100,14 +100,14 @@ def evidence_file(root, name):
 def contract_at(root):
     acceptance = root / "acceptance"
     lock = json_file(acceptance / "contract.lock.json")
-    need(lock == {"schema_version": 1, "files": FROZEN}, "冻结契约锁与上游不一致")
+    need(lock == {"schema_version": 1, "files": FROZEN}, "冻结契约锁与发布契约不一致")
     for name, digest in FROZEN.items():
         need(sha256(acceptance / name) == digest, f"冻结文件已改变 {name}")
     contract = json_file(acceptance / "requirements.json")
     need(contract["schema_version"] == 1 and contract["contract_id"] == CONTRACT, "冻结契约版本错误")
     ids = [item["id"] for item in contract["requirements"]]
     need(len(ids) == 31 and len(set(ids)) == 31, "冻结契约应有 31 个唯一需求 ID")
-    return contract["requirements"]
+    return contract
 
 
 def source_path(name):
@@ -146,8 +146,18 @@ def tree_files(root, names, include):
     return files
 
 
+def source_files(root):
+    def include(name):
+        path = root / name
+        return source_path(name) and not (
+            path.name == "CLAUDE.md" and path.is_symlink() and path.readlink() == Path("AGENTS.md")
+        )
+
+    return tree_files(root, SOURCE_DIRECTORIES | SOURCE_FILES, include)
+
+
 def candidate_files(root):
-    source = tree_files(root, SOURCE_DIRECTORIES | SOURCE_FILES, source_path)
+    source = source_files(root)
     runtime = tree_files(root / "dist", [Path(".")], lambda _: True)
     need(RUNTIME_REQUIRED.issubset(runtime), "本地构建缺少运行入口，请先运行 npm run build")
     return source, runtime

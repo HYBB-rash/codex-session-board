@@ -2,6 +2,8 @@
 
 从候选源码构建后，向门槛提供同版本的 Linux x86_64 和 macOS arm64 发行归档。`--identify` 读取每个归档的 SHA-256、平台、版本和运行文件清单，并核对归档的源码与本地构建。它可用于准备实测记录。
 
+候选源码指纹跳过指向同目录 `AGENTS.md` 的 `CLAUDE.md` 软链接。`AGENTS.md` 仍参与指纹，其他指纹输入中的软链接会被拒绝。
+
 每份归档旁边保留同名 `.sha256` 文件。交付断言核对两份归档的离线资源、测试、迁移说明、数据与缓存排除、内部运行文件清单和外部 SHA-256。报告按平台在 `archives` 的 `deliveryChecks` 列出内容或校验缺口。
 
 ```bash
@@ -11,7 +13,7 @@ python3 -B acceptance/release_gate.py --identify \
   --archive macos-arm64=/path/to/macos.tar.gz
 ```
 
-实测人员在对应的宿主安装该归档，按 `requirements.json` 中各条 `then` 的顺序保存观察和原始附件。`releases.json` 的 `runs` 对每个 `mixed` 或 `live` 需求和平台各记一条，字段如下。
+实测人员在对应的宿主安装该归档，按 `requirements.json` 中各条 `then` 的顺序保存观察和原始附件。发布门槛使用当前冻结契约，现场凭证须匹配契约版本和候选指纹。`releases.json` 的 `runs` 对每个 `mixed` 或 `live` 需求和平台各记一条，字段如下。
 
 | 字段 | 内容 |
 | --- | --- |

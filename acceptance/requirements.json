@@ -1,18 +1,17 @@
 {
   "schema_version": 1,
-  "contract_id": "codex-session-board/acceptance-v3",
+  "contract_id": "codex-session-board/acceptance-v4",
   "baseline_plugin_version": "0.2.5",
   "states": [
     ["unknown", "待判断"],
     ["in_progress", "进行中"],
     ["review", "待审阅"],
+    ["deferred", "待处理"],
     ["blocked", "已阻塞"],
-    ["to_archive", "待归档"],
     ["completed", "已完成"]
   ],
   "excluded": [
-    "真正归档或取消归档 Codex 会话",
-    "自动认定整项任务已完成或自动进入待归档",
+    "自动认定整项任务已完成或自动归档 Codex 会话",
     "Notion 集成、远程主机和 ChatGPT 会话",
     "自然语言语义推断任务状态",
     "保证捕获两次轮询之间的每个短暂阶段",
@@ -21,11 +20,11 @@
   "requirements": [
     {
       "id": "STATE-001",
-      "title": "状态集合与收尾顺序",
+      "title": "状态集合、顺序及旧待归档会话的归列",
       "basis": "user",
       "given": "看板已经载入。",
       "when": "查看列、顶部状态导航或状态选择。",
-      "then": ["六状态名称、标识及显示顺序与 states 完全一致。", "待归档在已完成之前；显示顺序不限制用户跨列调整。"],
+      "then": ["六列模式的状态名称、标识及显示顺序与 states 完全一致，四列和五列模式按配置隐藏相应列。", "旧待归档分区的活动会话显示在待审阅。显示顺序不限制用户跨列调整。"],
       "verification": "mixed"
     },
     {
@@ -52,7 +51,7 @@
       "basis": "user",
       "given": "当前轮次正常结束。",
       "when": "完成阶段被观察到。",
-      "then": ["自动进入待审阅，包含讨论和澄清的正常答复。", "不会因此进入已完成或待归档。"],
+      "then": ["自动进入待审阅，包含讨论和澄清的正常答复。", "不会因此进入已完成或触发归档。"],
       "verification": "mixed"
     },
     {
@@ -88,7 +87,7 @@
       "basis": "user",
       "given": "会话已被发现。",
       "when": "用户选择六状态之一并保存备注，然后刷新或重启。",
-      "then": ["状态、备注和变更记录保存于独立数据目录。", "待归档和已完成只由人工选择。", "移到其他列不会丢掉原备注。"],
+      "then": ["状态、备注和变更记录保存于独立数据目录。", "待处理和已完成只由人工选择。", "移到其他列不会丢掉原备注。"],
       "verification": "automated"
     },
     {
@@ -258,8 +257,8 @@
       "title": "状态标记不执行任务或真实归档",
       "basis": "user",
       "given": "进行发现、读取、调整状态、标题同步或跳转。",
-      "when": "包括用户选择待归档和已完成在内的所有看板操作。",
-      "then": ["不发消息、不恢复执行、不启动模型、不移动侧边栏分组、不执行真实归档。", "只读连接只允许 initialize/thread/list/thread/turns/list；独立标题写入连接只允许 initialize/thread/read/thread/name/set。", "关闭标题同步后仍可保存状态且不产生重命名。"],
+      "when": "用户选择看板状态、查看或跳转会话。",
+      "then": ["不发消息、不恢复执行、不启动模型、不执行真实归档。", "只读连接只允许 initialize/thread/list/thread/turns/list；独立标题写入连接只允许 initialize/thread/read/thread/name/set。", "关闭标题同步后仍可保存状态且不产生重命名。"],
       "verification": "automated"
     },
     {
