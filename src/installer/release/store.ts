@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-    chmodSync,
-    chownSync,
     cpSync,
     existsSync,
     mkdirSync,
@@ -19,6 +17,7 @@ import { sha256File } from "../asar.js";
 import { inPlaceReleaseStore } from "../in-place/receipt.js";
 import { assertSystemPath } from "../in-place/target.js";
 import * as paths from "../paths.js";
+import { setSystemReleasePermissions } from "../system-files.js";
 import {
     type ReleaseManifest,
     readReleaseManifest,
@@ -105,18 +104,7 @@ function stageRelease(packageRoot: string, store: string, id: string): void {
             throw new Error("release manifest changed while staging");
         }
         verifyStoreRelease(store, temporary);
-        if (store === inPlaceReleaseStore()) {
-            for (const member of readdirSync(temporary, { recursive: true, withFileTypes: true })) {
-                const installed = path.join(member.parentPath, member.name);
-                chownSync(installed, 0, 0);
-                chmodSync(
-                    installed,
-                    member.isDirectory() || member.name === "codex-session-board.js"
-                        ? 0o755
-                        : 0o644,
-                );
-            }
-        }
+        if (store === inPlaceReleaseStore()) setSystemReleasePermissions(temporary);
         renameSync(temporary, path.join(store, id));
     } finally {
         rmSync(temporary, { recursive: true, force: true });

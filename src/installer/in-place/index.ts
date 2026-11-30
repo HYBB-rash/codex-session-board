@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ROOT, inPlaceLoader } from "../constants.js";
 import { verifyInPlaceRelease } from "../release/manifest.js";
 import { activateRelease, activeRelease, rollbackRelease } from "../release/store.js";
+import { syncPath } from "../system-files.js";
 import {
     type ArchiveTransaction,
     archivePosition,
@@ -13,7 +14,6 @@ import {
     discardArchiveBackup,
     prepareArchive,
     restoreArchive,
-    syncDirectory,
     upgradeNativeArchive,
     writeInstallationReceipt,
 } from "./archive.js";
@@ -117,10 +117,10 @@ function cleanInstallation(installation: InPlaceInstallation): void {
         if (receiptStage.test(name)) fs.unlinkSync(path.join(IN_PLACE_ROOT, name));
     }
     fs.unlinkSync(transaction.receipt);
-    syncDirectory(IN_PLACE_ROOT);
+    syncPath(IN_PLACE_ROOT);
     if (fs.readdirSync(IN_PLACE_ROOT).length === 0) {
         fs.rmdirSync(IN_PLACE_ROOT);
-        syncDirectory(path.dirname(IN_PLACE_ROOT));
+        syncPath(path.dirname(IN_PLACE_ROOT));
     }
 }
 
@@ -132,7 +132,7 @@ function resetPreparation(installation: InPlaceInstallation): void {
     if (backup) {
         assertSystemPath(transaction.backup, false);
         fs.unlinkSync(transaction.backup);
-        syncDirectory(path.dirname(transaction.backup));
+        syncPath(path.dirname(transaction.backup));
     }
 }
 
@@ -154,7 +154,7 @@ function prepareInstaller(): InPlaceInstallation {
     fs.mkdirSync(IN_PLACE_ROOT, { mode: 0o755, recursive: true });
     fs.chmodSync(IN_PLACE_ROOT, 0o755);
     for (const file of remnants) fs.unlinkSync(file);
-    syncDirectory(path.dirname(IN_PLACE_ROOT));
+    syncPath(path.dirname(IN_PLACE_ROOT));
     const installation = newInstallation({
         package: compatible.package,
         version: compatible.build.codexVersion,
@@ -243,7 +243,7 @@ function removeUnregisteredReceiptStages() {
     if (!fs.existsSync(IN_PLACE_ROOT)) return;
     for (const file of remnants) fs.unlinkSync(file);
     fs.rmdirSync(IN_PLACE_ROOT);
-    syncDirectory(path.dirname(IN_PLACE_ROOT));
+    syncPath(path.dirname(IN_PLACE_ROOT));
 }
 
 function removePreparedInstallation(installation: PreparedInstallation) {

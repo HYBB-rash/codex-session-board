@@ -17,19 +17,7 @@ import { checkInPlaceUpgrade } from "./watcher.js";
 
 function archiveDigest(file: string): string {
     const original = require("original-fs") as typeof fs;
-    const digest = createHash("sha256");
-    const handle = original.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    const buffer = Buffer.alloc(1024 * 1024);
-    try {
-        for (;;) {
-            const count = original.readSync(handle, buffer, 0, buffer.length, null);
-            if (!count) break;
-            digest.update(buffer.subarray(0, count));
-        }
-    } finally {
-        original.closeSync(handle);
-    }
-    return digest.digest("hex");
+    return sha256File(file, original, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
 }
 
 export function readRuntimeFile(): string {

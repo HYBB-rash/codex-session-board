@@ -7,6 +7,7 @@ import { IN_PLACE_APP, IN_PLACE_ARCHIVE, LINK_NAME, SENTINEL } from "./constants
 import { type Detection, findSystemApp } from "./detect.js";
 import { inPlaceTransaction, readInPlaceInstallation } from "./in-place/receipt.js";
 import { assertSystemPath } from "./in-place/target.js";
+import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
 
 export function copyFile(source: string, destination: string): void {
@@ -166,33 +167,6 @@ export function setIsolatedMacBundleIdentifier(bundle: string): void {
     ]);
 }
 
-function verifyBundle(copy: string): void {
-    execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", copy], {
-        stdio: "inherit",
-    });
-}
-
-function signBundle(copy: string): void {
-    const entitlements = path.join(paths.backupDir, "adhoc-entitlements.plist");
-    fs.mkdirSync(paths.backupDir, { recursive: true, mode: 0o700 });
-    const keys = [
-        "com.apple.security.cs.allow-jit",
-        "com.apple.security.cs.allow-unsigned-executable-memory",
-    ];
-    const values = keys.map((key) => `<key>${key}</key><true/>`).join("");
-    fs.writeFileSync(
-        entitlements,
-        `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>${values}</dict></plist>`,
-        { mode: 0o600 },
-    );
-    execFileSync(
-        "/usr/bin/codesign",
-        ["--force", "--sign", "-", "--entitlements", entitlements, copy],
-        { stdio: "inherit" },
-    );
-    verifyBundle(copy);
-}
-
 function updateIntegrity(plist: string, relativeArchive: string, digest: string): void {
     const archive = relativeArchive.replace(/^Contents\//, "");
     const key = archive.replaceAll(".", "\\.");
@@ -342,7 +316,9 @@ export function signPatchedCopy(copy: Detection): void {
         updateIntegrity(plist, copy.archive.relativeArchive, digest);
     }
     setIsolatedMacBundleIdentifier(copy.appDir);
-    signBundle(copy.appDir);
+    fs.mkdirSync(paths.backupDir, { recursive: true, mode: 0o700 });
+    signBundle(copy.appDir, path.join(paths.backupDir, "adhoc-entitlements.plist"));
+    verifyBundle(copy.appDir);
 }
 
 export function restoreMacMetadata(copy: string, backupArchive: string): void {
