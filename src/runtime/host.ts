@@ -354,7 +354,7 @@ function placeConversation(box: DOMRect, panel: HTMLElement, conversation: Conve
         ${ACTIVE_MAIN} ${MAIN_LAYOUT} > :is(:only-child, :has(${MAIN_PANE})) {
             width: 100% !important;
         }
-        ${centeredConversationRules(body, tabs?.splitWidth ?? null, summary)}
+        ${centeredConversationRules(body, tabs, summary)}
         [${CONVERSATION_TITLEBAR}] {
             inset: ${box.y + top}px auto auto ${body.left}px !important;
             height: ${titlebarHeight}px !important;
@@ -385,12 +385,13 @@ function placeConversation(box: DOMRect, panel: HTMLElement, conversation: Conve
 
 function centeredConversationRules(
     body: DOMRect,
-    nativeTabWidth: string | null,
+    tabs: ReturnType<typeof conversationTabs>,
     summary: SummaryPlacement | null,
 ) {
     const columnWidth = Math.min(SUMMARY_SPACE, body.width / 3);
     const reservedWidth = summary ? columnWidth : 0;
     const sideLimit = `${(body.width - reservedWidth) * 0.46}px`;
+    const nativeTabWidth = tabs?.splitWidth ?? null;
     const tabWidth = nativeTabWidth ? `min(${nativeTabWidth}, ${sideLimit})` : null;
     return `
         ${ACTIVE_MAIN} ${MAIN_LAYOUT} [data-app-action-timeline-scroll]:not(${RIGHT_PANE} *) {
@@ -398,19 +399,22 @@ function centeredConversationRules(
         }
         ${nativeTabWidth != null ? centeredSplitRules(tabWidth, sideLimit) : ""}
         ${summary === "popover" ? summaryPopupRules(body, columnWidth, tabWidth ?? "0px") : ""}
-        ${summary === "inline" ? inlineSummaryRules(columnWidth) : ""}
+        ${summary === "inline" ? inlineSummaryRules(columnWidth, tabs !== null) : ""}
         ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT}[data-state="closed"] ${SUMMARY_CONTENT}) {
             visibility: hidden !important;
         }
     `;
 }
 
-function inlineSummaryRules(columnWidth: number): string {
+function inlineSummaryRules(columnWidth: number, tabsOpen: boolean): string {
     const layout = `${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *)`;
+    const threadInset = tabsOpen
+        ? ""
+        : `${layout} [data-request-input-activity-root] {
+            margin-inline-end: ${columnWidth}px !important;
+        }`;
     return `
-        ${layout} [data-request-input-activity-root] {
-            width: calc(100% - ${columnWidth}px) !important;
-        }
+        ${threadInset}
         ${layout} :has(> ${INLINE_SUMMARY}) {
             max-width: ${columnWidth - SUMMARY_INSET}px !important;
         }

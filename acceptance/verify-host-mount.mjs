@@ -15,6 +15,8 @@ const fixture = `<!doctype html>
   .text-conversation-title { font-size: 13px; }
   [class~="font-[510]"] { font-weight: 510; }
   .leading-5 { line-height: 20px; }
+  [data-app-shell-main-content-layout]:has(> aside:not([hidden]) > [data-pip-obstacle="thread-summary-panel"]):has(+ aside:not([hidden]))
+    > [data-request-input-activity-root] { padding-inline-end: 316px; }
 </style>
 <div id="row"><button data-sidebar-destination>Conversations</button></div>
 <nav id="rail" data-app-navigation-rail>
@@ -44,8 +46,8 @@ const fixture = `<!doctype html>
   </div>
   <div data-app-shell-workspace style="position:relative;isolation:isolate;display:flex;height:600px;width:1464px;overflow:hidden">
     <main data-app-shell-main-surface tabindex="-1" style="flex:1;min-width:0">
-    <div style="display:flex">
-      <div data-app-shell-main-content-layout="thread-edge-scroll" style="display:flex;flex-direction:column;flex:1;min-width:0;overflow:hidden">
+    <div style="display:flex;height:100%">
+      <div data-app-shell-main-content-layout="thread-edge-scroll" style="position:relative;display:flex;flex-direction:column;flex:1;min-width:0;overflow:hidden">
         <div id="conversation" data-app-action-timeline-scroll style="align-self:end;min-width:100%">
           <input aria-label="Main chat message"><button>Send</button>
         </div>
@@ -145,7 +147,8 @@ const fixture = `<!doctype html>
       rightTabsInner.style.width = sideWidth + "px";
       rightHeader.style.width = sidePanel.hidden ? "auto" : sideWidth + "px";
       mainHeader.style.insetInlineEnd = sidePanel.hidden ? "0px" : sideWidth + "px";
-      content.style.width = sidePanel.hidden ? "100%" : (workspaceWidth - sideWidth) + "px";
+      const nativeThread = content.parentElement.hasAttribute("data-request-input-activity-root");
+      content.style.width = sidePanel.hidden || nativeThread ? "100%" : (workspaceWidth - sideWidth) + "px";
     }
     toggleSideChat.onclick = () => {
       sidePanel.hidden = !sidePanel.hidden;
@@ -393,28 +396,66 @@ const fixture = `<!doctype html>
       throw new Error("closing native tabs did not restore the single-pane width");
     const threadRoot = document.createElement("div");
     threadRoot.setAttribute("data-request-input-activity-root", "true");
+    threadRoot.style.boxSizing = "border-box";
     content.before(threadRoot);
     threadRoot.append(content);
+    const threadInput = content.querySelector("input");
+    threadInput.style.cssText = "width:100%;box-sizing:border-box";
     const inlineSummary = document.createElement("aside");
     inlineSummary.style.cssText = "position:absolute;top:60px;right:0;width:308px;padding-right:8px;box-sizing:border-box";
     inlineSummary.innerHTML = '<div data-pip-obstacle="thread-summary-panel" style="width:300px;max-width:100%">Inline summary</div>';
     threadRoot.after(inlineSummary);
     summary.removeAttribute("aria-expanded");
-    summary.setAttribute("aria-pressed", "true");
-    await settle();
-    const inlineCard = inlineSummary.firstElementChild;
-    const inlineBounds = inlineCard.getBoundingClientRect();
-    if (!near(conversation.getBoundingClientRect().width, centeredSurface.width + 316) ||
-        !near(inlineBounds.left, threadRoot.getBoundingClientRect().right + 8) ||
-        !near(inlineBounds.right, conversation.getBoundingClientRect().right - 8) ||
-        !isClickable(inlineCard))
-      throw new Error("the inline summary did not reserve space beside the chat");
     summary.setAttribute("aria-pressed", "false");
+    inlineSummary.hidden = true;
+    summary.onclick = () => {
+      const opening = inlineSummary.hidden;
+      inlineSummary.hidden = !opening;
+      summary.setAttribute("aria-pressed", String(opening));
+    };
+    function checkInlineSummary(label) {
+      const chat = content.getBoundingClientRect();
+      const composer = threadInput.getBoundingClientRect();
+      const inlineCard = inlineSummary.firstElementChild;
+      const shown = inlineCard.getBoundingClientRect();
+      const end = sidePanel.hidden
+        ? conversation.getBoundingClientRect().right
+        : sidePanel.getBoundingClientRect().left;
+      if (!near(chat.right + 8, shown.left) || !near(composer.right, chat.right) ||
+          !near(shown.right + 8, end) || !isClickable(inlineCard) || !isClickable(threadInput))
+        throw new Error(label + " misplaced the chat or summary " + JSON.stringify({chat, composer, shown, end}));
+      if (!sidePanel.hidden) checkNativeSplit(label, shown.width + 16);
+      return chat.width;
+    }
+    summary.click();
+    toggleSideChat.click();
+    await settle();
+    const inlineSplitWidth = checkInlineSummary("opening native tabs after the inline summary");
+    summary.click();
+    await settle();
+    checkNativeSplit("closing the inline summary with native tabs open");
+    toggleSideChat.click();
+    await settle();
+    toggleSideChat.click();
+    await settle();
+    summary.click();
+    await settle();
+    if (!near(checkInlineSummary("opening the inline summary after native tabs"), inlineSplitWidth))
+      throw new Error("opening the inline summary in reverse order changed the split");
+    toggleSideChat.click();
+    await settle();
+    if (!near(conversation.getBoundingClientRect().width, centeredSurface.width + 316) ||
+        !near(checkInlineSummary("closing native tabs with the inline summary open"), centeredSurface.width))
+      throw new Error("closing native tabs did not restore the inline summary layout");
+    summary.click();
+    await settle();
+    if (!near(conversation.getBoundingClientRect().width, centeredSurface.width) ||
+        !near(content.getBoundingClientRect().width, centeredSurface.width) ||
+        !near(threadInput.getBoundingClientRect().width, centeredSurface.width))
+      throw new Error("closing the inline summary did not restore the single-pane width");
+    threadInput.removeAttribute("style");
     inlineSummary.remove();
     threadRoot.replaceWith(content);
-    await settle();
-    if (!near(conversation.getBoundingClientRect().width, centeredSurface.width))
-      throw new Error("closing the inline summary did not restore the single-pane width");
     conversation.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
     if (openPage.querySelector(scrim)) throw new Error("Escape did not dismiss the conversation");
     if (document.activeElement !== card) throw new Error("closing did not focus the originating card");
