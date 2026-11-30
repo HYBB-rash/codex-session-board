@@ -27,8 +27,6 @@ export interface StartupArchive {
     archivePath: string;
     relativeArchive: string;
     main: string;
-    packageName: string | null;
-    packageVersion: string | null;
 }
 
 export interface SystemApp {
@@ -41,13 +39,10 @@ export interface SystemApp {
 export interface Detection {
     appDir: string;
     platform: "linux" | "darwin";
-    startScript: string;
     binary: string;
     codexVersion: string;
-    buildFlavor: string | null;
     chromiumVersion: string;
     runtimeType: string | null;
-    runtimeArchiveSha: string | null;
     rpm: string | null;
     fuses: FuseInfo | null;
     archive: StartupArchive;
@@ -59,22 +54,6 @@ function readText(filePath: string): string {
 
 function readJson(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
-}
-
-interface PackageMetadata {
-    version: unknown;
-    codexBuildFlavor?: unknown;
-}
-
-interface OwlApp {
-    runtimeName?: unknown;
-    runtimeArchiveSha?: unknown;
-}
-
-interface PackageManifest {
-    main?: unknown;
-    name?: unknown;
-    version?: unknown;
 }
 
 function isFields<T extends object>(value: unknown): value is T {
@@ -212,17 +191,13 @@ export function findStartupArchive(
         try {
             if (!lookup(archive.header, "package.json")) continue;
             const parsed: unknown = JSON.parse(readEntry(archive, "package.json").toString("utf8"));
-            const manifest = isFields<PackageManifest>(parsed) ? parsed : null;
+            const manifest = isFields<{ main?: unknown }>(parsed) ? parsed : null;
             const main = manifest?.main;
             if (typeof main !== "string" || !lookup(archive.header, main)) continue;
-            const packageName = manifest?.name;
-            const packageVersion = manifest?.version;
             matches.push({
                 archivePath,
                 relativeArchive: path.relative(appDir, archivePath),
                 main,
-                packageName: typeof packageName === "string" ? packageName : null,
-                packageVersion: typeof packageVersion === "string" ? packageVersion : null,
             });
         } finally {
             fs.closeSync(archive.fd);
@@ -245,20 +220,17 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
         throw new Error(`Codex metadata is incomplete in ${located.appDir}`);
     }
     const metadataJson = readJson(metadataPath);
-    const metadata = isFields<PackageMetadata>(metadataJson) ? metadataJson : null;
+    const metadata = isFields<{ version?: unknown }>(metadataJson) ? metadataJson : null;
     const owlJson = readJson(owlPath);
-    const owl = isFields<OwlApp>(owlJson) ? owlJson : null;
+    const owl = isFields<{ runtimeName?: unknown }>(owlJson) ? owlJson : null;
     const startup = findStartupArchive(located.appDir);
     return {
         appDir: located.appDir,
         platform: "linux",
-        startScript: located.startScript,
         binary: located.binary,
         codexVersion: requiredString(metadata?.version, "version", metadataPath),
-        buildFlavor: optionalString(metadata?.codexBuildFlavor),
         chromiumVersion: readText(versionPath),
         runtimeType: optionalString(owl?.runtimeName),
-        runtimeArchiveSha: optionalString(owl?.runtimeArchiveSha),
         rpm: commandOutput("rpm", ["-q", "codex-desktop"]),
         fuses: readFuses(located.binary),
         archive: startup,
@@ -268,20 +240,17 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
 function detectMac(located: SystemApp): Detection {
     const archive = findStartupArchive(located.appDir, located.resourcesDir);
     const owl = path.join(located.resourcesDir, "owl-electron-app.json");
-    const metadata = fs.existsSync(owl) ? (readJson(owl) as OwlApp) : null;
+    const metadata = fs.existsSync(owl) ? (readJson(owl) as { runtimeName?: unknown }) : null;
     return {
         appDir: located.appDir,
         platform: "darwin",
-        startScript: located.startScript,
         binary: located.binary,
         codexVersion: plistString(
             path.join(located.appDir, "Contents", "Info.plist"),
             "CFBundleShortVersionString",
         ),
-        buildFlavor: null,
         chromiumVersion: "unknown",
         runtimeType: optionalString(metadata?.runtimeName) ?? "electron",
-        runtimeArchiveSha: optionalString(metadata?.runtimeArchiveSha),
         rpm: null,
         fuses: readFuses(located.binary),
         archive,

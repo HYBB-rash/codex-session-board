@@ -94,68 +94,14 @@ export interface InstallResult {
     copy: Detection;
 }
 
-interface RawSource {
-    path: unknown;
-    codexVersion: unknown;
-    runtimeType: unknown;
-    chromiumVersion: unknown;
-    rpm: unknown;
-}
-
-interface RawTarget {
-    kind: unknown;
-    path: unknown;
-}
-
-interface RawApp {
-    codexVersion: unknown;
-    runtimeType: unknown;
-    chromiumVersion: unknown;
-    archive: unknown;
-    entry: unknown;
-}
-
-interface RawArchive {
-    path: unknown;
-    originalSha256: unknown;
-    patchedSha256: unknown;
-}
-
-interface RawFiles {
-    archive: unknown;
-}
-
-interface RawBackup {
-    archive: unknown;
-}
-
-interface RawLoader {
-    sentinel: unknown;
-    link: unknown;
-    runtime: unknown;
-}
-
-interface RawInstallState {
-    schema: unknown;
-    status: unknown;
-    removedAt?: unknown;
-    patchVersion: unknown;
-    installedAt: unknown;
-    source: unknown;
-    target: unknown;
-    app: unknown;
-    files: unknown;
-    backup: unknown;
-    mac?: unknown;
-    loader: unknown;
-}
+type RawFields<Fields> = { [Field in keyof Fields]: unknown };
 
 function isFields<T extends object>(value: unknown): value is T {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function expectFields<T extends object>(value: unknown, label: string): T {
-    if (!isFields<T>(value)) throw new Error(`install state ${label} is not an object`);
+function expectFields<T extends object>(value: unknown, label: string): RawFields<T> {
+    if (!isFields<RawFields<T>>(value)) throw new Error(`install state ${label} is not an object`);
     return value;
 }
 
@@ -165,13 +111,11 @@ function expectString(value: unknown, label: string): string {
 }
 
 function expectNullableString(value: unknown, label: string): string | null {
-    if (value === null) return null;
-    if (typeof value !== "string") throw new Error(`install state ${label} is not a string`);
-    return value;
+    return value === null ? null : expectString(value, label);
 }
 
 function readSource(value: unknown): InstallState["source"] {
-    const source = expectFields<RawSource>(value, "source");
+    const source = expectFields<InstallState["source"]>(value, "source");
     return {
         path: expectString(source.path, "source.path"),
         codexVersion: expectString(source.codexVersion, "source.codexVersion"),
@@ -182,7 +126,7 @@ function readSource(value: unknown): InstallState["source"] {
 }
 
 function readApp(value: unknown): InstallState["app"] {
-    const app = expectFields<RawApp>(value, "app");
+    const app = expectFields<InstallState["app"]>(value, "app");
     return {
         codexVersion: expectString(app.codexVersion, "app.codexVersion"),
         runtimeType: expectNullableString(app.runtimeType, "app.runtimeType"),
@@ -193,7 +137,7 @@ function readApp(value: unknown): InstallState["app"] {
 }
 
 function readArchive(value: unknown): InstallState["files"]["archive"] {
-    const archive = expectFields<RawArchive>(value, "files.archive");
+    const archive = expectFields<InstallState["files"]["archive"]>(value, "files.archive");
     return {
         path: expectString(archive.path, "files.archive.path"),
         originalSha256: expectString(archive.originalSha256, "files.archive.originalSha256"),
@@ -202,7 +146,8 @@ function readArchive(value: unknown): InstallState["files"]["archive"] {
 }
 
 function parseState(value: unknown): InstallState {
-    if (!isFields<RawInstallState>(value)) throw new Error("install state is not an object");
+    if (!isFields<RawFields<InstallState>>(value))
+        throw new Error("install state is not an object");
     if (value.schema !== 1) throw new Error("install state schema is not 1");
     if (value.status !== "installed" && value.status !== "removed") {
         throw new Error("install state status is not installed or removed");
@@ -210,11 +155,11 @@ function parseState(value: unknown): InstallState {
     if (value.removedAt !== undefined && typeof value.removedAt !== "string") {
         throw new Error("install state removedAt is not a string");
     }
-    const target = expectFields<RawTarget>(value.target, "target");
+    const target = expectFields<InstallState["target"]>(value.target, "target");
     if (target.kind !== "test-copy") throw new Error("install state target.kind is not test-copy");
-    const files = expectFields<RawFiles>(value.files, "files");
-    const backup = expectFields<RawBackup>(value.backup, "backup");
-    const loader = expectFields<RawLoader>(value.loader, "loader");
+    const files = expectFields<InstallState["files"]>(value.files, "files");
+    const backup = expectFields<InstallState["backup"]>(value.backup, "backup");
+    const loader = expectFields<InstallState["loader"]>(value.loader, "loader");
     const state: InstallState = {
         schema: 1,
         status: value.status,
@@ -402,12 +347,6 @@ function verifyPatch(
     }
 }
 
-interface PatchOutcome {
-    changed: boolean;
-    originalSha256: string;
-    backupPath: string;
-}
-
 function assertUnpatched(copy: Detection): void {
     if (entryIncludes(copy.archive.archivePath, copy.archive.main, Buffer.from(SENTINEL))) {
         throw new Error(
@@ -426,11 +365,7 @@ function backupCopy(copy: Detection, currentHash: string): string {
     return backupPath;
 }
 
-function patchStartupEntry(
-    copy: Detection,
-    backupPath: string,
-    originalSha256: string,
-): PatchOutcome {
+function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: string): boolean {
     const { archivePath, main: entry } = copy.archive;
     const stub = Buffer.from(loaderStub());
     const patched = patchEntry(archivePath, entry, (current) => {
@@ -444,7 +379,7 @@ function patchStartupEntry(
         patchTodoNative(archivePath, originalSha256);
         verifyPatch(backupPath, archivePath, entry, stub.length);
     }
-    return { changed: patched.changed, originalSha256, backupPath };
+    return patched.changed;
 }
 
 function stateSource(source: Detection): InstallState["source"] {
@@ -467,27 +402,11 @@ function stateApp(copy: Detection): InstallState["app"] {
     };
 }
 
-function stateArchive(
-    copy: Detection,
-    patched: PatchOutcome,
-    archivePath: string,
-): InstallState["files"]["archive"] {
-    return {
-        path: path.join(copy.archive.relativeArchive),
-        originalSha256: patched.originalSha256,
-        patchedSha256: sha256File(archivePath),
-    };
-}
-
-function stateLoader(): InstallState["loader"] {
-    return { sentinel: SENTINEL, link: LINK_NAME, runtime: paths.runtimeMain };
-}
-
 function buildState(
     source: Detection,
     copy: Detection,
-    patched: PatchOutcome,
-    archivePath: string,
+    originalSha256: string,
+    backupPath: string,
 ): InstallState {
     return {
         schema: 1,
@@ -497,9 +416,15 @@ function buildState(
         source: stateSource(source),
         target: { kind: "test-copy", path: paths.testApp },
         app: stateApp(copy),
-        files: { archive: stateArchive(copy, patched, archivePath) },
-        backup: { archive: patched.backupPath },
-        loader: stateLoader(),
+        files: {
+            archive: {
+                path: path.join(copy.archive.relativeArchive),
+                originalSha256,
+                patchedSha256: sha256File(copy.archive.archivePath),
+            },
+        },
+        backup: { archive: backupPath },
+        loader: { sentinel: SENTINEL, link: LINK_NAME, runtime: paths.runtimeMain },
     };
 }
 
@@ -542,9 +467,9 @@ function installLegacy(source: Detection): InstallResult {
         const patched = patchStartupEntry(copy, backupPath, originalSha256);
         writeLink(file);
         signPatchedCopy(copy);
-        const state = buildState(source, copy, patched, archivePath);
+        const state = buildState(source, copy, originalSha256, backupPath);
         writeState(state);
-        return { action: patched.changed ? "patched" : "already-patched", state, source, copy };
+        return { action: patched ? "patched" : "already-patched", state, source, copy };
     } catch (error) {
         recover(error, [
             () => copyFile(rollbackArchive, archivePath),
@@ -587,14 +512,15 @@ function stageEmbeddedPatch(source: Detection, framework: string): InstallState 
     const binary = embeddedFramework(copy.appDir);
     if (!binary) throw new Error("verified macOS stock backup lost its framework digest");
     const integrity = verifyEmbeddedIntegrity(copy, binary);
-    const patched = patchStartupEntry(copy, backupPath, sha256File(backupPath));
-    if (!patched.changed) throw new Error("the signed source already contains an Enhancer loader");
+    const originalSha256 = sha256File(backupPath);
+    if (!patchStartupEntry(copy, backupPath, originalSha256))
+        throw new Error("the signed source already contains an Enhancer loader");
     writeLink(linkFile(locateApp(copy.appDir).resourcesDir));
     updateEmbeddedIntegrity(copy, integrity);
     setIsolatedMacBundleIdentifier(copy.appDir);
     const patchedCodeHash = signEmbeddedCopy(copy.appDir, binary, macWorkspace);
     verifyEmbeddedIntegrity(copy, binary);
-    const state = buildState(source, copy, patched, copy.archive.archivePath);
+    const state = buildState(source, copy, originalSha256, backupPath);
     state.mac = { originalCodeHash: codeHash, patchedCodeHash };
     return state;
 }
