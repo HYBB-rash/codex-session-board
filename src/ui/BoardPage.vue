@@ -60,24 +60,6 @@
                 aria-label="横向滚动查看全部状态列"></section>
         </div>
         <div id="reply-preview"></div>
-        <div id="move-slot">
-            <aside id="move-feedback" class="move-feedback" aria-label="状态保存进度" hidden>
-                <div class="dragon-scene" aria-hidden="true">
-                    <img id="move-dragon" :src="moveDragon" width="768" height="512" alt="">
-                </div>
-                <div class="move-copy">
-                    <strong id="move-heading"></strong>
-                    <p id="move-detail"></p>
-                </div>
-                <button
-                    id="move-dismiss"
-                    type="button"
-                    class="quiet"
-                    aria-label="收起提示，保存会继续">
-                    收起
-                </button>
-            </aside>
-        </div>
         <details class="board-help">
             <summary>使用说明与连接帮助</summary>
             <p class="foot" id="foot">
@@ -208,7 +190,6 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
-import moveDragon from "./assets/move-dragon.webp?inline";
 import {
     type BoardConversation,
     type BoardRequest,
