@@ -6,6 +6,7 @@ import { type TestContext, test } from "node:test";
 import { type BoardLedger, emptyLedger } from "./archive.js";
 import {
     createDesktopConnection,
+    type HostProject,
     hostId,
     localHostId,
     type SidebarContext,
@@ -15,6 +16,7 @@ import {
     type Turn,
 } from "./desktop/connection.js";
 import type { DesktopCommand, DesktopRequest } from "./desktop/world.js";
+import type { ManagedProjects, ProjectJournal } from "./project-management-types.js";
 import type { CardRecord } from "./records.js";
 import { createBoardService } from "./service.js";
 import { defaults, readSettings } from "./settings.js";
@@ -76,6 +78,7 @@ interface NativeFixture {
     open?: (command: Extract<DesktopCommand, { kind: "open" }>) => void;
     closePage?: () => void;
     dataHome?: (host: string) => string;
+    projects?: (host: string) => HostProject[];
     files?: (method: string, params: object) => Promise<object>;
 }
 
@@ -99,7 +102,7 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
             native.unarchive(params.threadId, host);
             return {};
         case "project/list":
-            return { data: [], nextCursor: null };
+            return { data: native.projects?.(host) ?? [], nextCursor: null };
         default:
             if (native.files) return native.files(method, params);
             return assert.fail(method);
@@ -115,6 +118,8 @@ function discoverySidebar(native: NativeFixture, command: DesktopRequest) {
             ...(native.remoteHostNames ? { remoteHostNames: native.remoteHostNames } : {}),
         };
     if (command.kind === "data-home") return native.dataHome?.(command.hostId);
+    if (command.kind === "project-registry" && command.action === "list")
+        return { entries: [], canCreate: true, canEdit: true, canRemove: true };
     if (command.kind === "side-chat-links")
         return native.sideChatLinks?.(command.hostId) ?? { kind: "available", links: [] };
     if (command.kind === "move" && native.move) return native.move(command);
@@ -129,6 +134,7 @@ function fixture(testContext: TestContext, maxPages = 3) {
     testContext.after(() => Reflect.set(globalThis, "window", oldWindow));
     const records: Record<string, CardRecord> = {};
     const ledgers = new Map<string, BoardLedger>();
+    const journals = new Map<string, ProjectJournal>();
     const proofs: { stage: string; detail: Record<string, unknown> }[] = [];
     const settings: typeof defaults = { ...defaults, maxPages, pageSize: 2, historyPerPoll: 1 };
     const native: NativeFixture = {
@@ -180,6 +186,20 @@ function fixture(testContext: TestContext, maxPages = 3) {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");
             ledgers.set(account, ledger);
         },
+        async projectJournal(account, value) {
+            if (value) {
+                assert.equal(value.revision, (journals.get(account)?.revision ?? 0) + 1);
+                journals.set(account, structuredClone(value));
+                return null;
+            }
+            return structuredClone(
+                journals.get(account) ?? {
+                    revision: 0,
+                    bindings: [],
+                    intents: [],
+                },
+            );
+        },
         settings: async () => ({ ...settings }),
         titleEpoch: async () => assert.fail("Titles disabled"),
         closePage: () => (native.closePage ?? (() => assert.ok(native.open)))(),
@@ -189,6 +209,50 @@ function fixture(testContext: TestContext, maxPages = 3) {
     });
     return { native, service, desktop, records, ledgers, settings, proofs };
 }
+
+test("verified Remote Control and SSH routes expose one project and the same session when SSH disconnects", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const shared = { id: "shared", name: "Shared", roots: [{ path: "/work/project" }] };
+    const session = row(first, { projectId: shared.id });
+    let openedHost: string | undefined;
+    settings.projectManagement = true;
+    native.hosts.push(remoteName, controlHost);
+    native.dataHome = () => "/fixture/codex";
+    native.projects = (host) => (host === "local" ? [] : [shared]);
+    native.list = (host, { archived }) => ({
+        data: host === "local" || archived ? [] : [session],
+        nextCursor: null,
+    });
+    native.read = () => session;
+    native.open = (command) => {
+        openedHost = command.hostId;
+    };
+
+    await service.refresh();
+    const [project] = service.snapshot().projectCatalog.items;
+    const [card] = service.snapshot().sessions;
+    assert.ok(project && card);
+    assert.equal(service.snapshot().projectCatalog.items.length, 1);
+    assert.equal(service.snapshot().sessions.length, 1);
+    assert.equal(project.id, card.projectId);
+    assert.equal(card.hostId, remoteName);
+
+    native.hosts = [localHostId, controlHost];
+    await service.refresh();
+    const [fallback] = service.snapshot().sessions.filter(({ canOpen }) => canOpen);
+    assert.equal(fallback?.id, card.id);
+    assert.equal(fallback?.projectId, card.projectId);
+    assert.equal(fallback?.readOnly, true);
+    assert.equal(fallback?.canArchive, false);
+    assert.equal(
+        ((await service.request("/api/projects")) as ManagedProjects).hosts.find(
+            ({ id }) => id === controlHost,
+        )?.canCreate,
+        false,
+    );
+    await service.request("/api/open", { id: card.id });
+    assert.equal(openedHost, controlHost);
+});
 
 function deferred<Value>() {
     let resolve!: (value: Value) => void;

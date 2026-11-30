@@ -1,5 +1,10 @@
 /// <reference lib="dom" />
 
+import type {
+    NativeProjectRegistry,
+    NativeProjectRegistryRequest,
+    NativeProjectValue,
+} from "../project-management-types.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import type { SideChatLinks, ThreadId } from "./connection.js";
 
@@ -38,6 +43,7 @@ export type DesktopCommand =
                 }
               | { kind: "draft"; draftId: string }
               | { kind: "data-home"; hostId: string }
+              | NativeProjectRegistryRequest
               | { kind: "side-chat-links"; hostId: string }
               | { kind: "settings" }
           ));
@@ -105,6 +111,45 @@ interface WorkspaceModule {
     Gv?: DesktopAtom<LocalProjects>;
     Gt?: DesktopAtom<{ type: string; projectId: string } | null>;
     n8?: DesktopAtom<{ id: string; hostId: string; remotePath: string }[]>;
+}
+
+interface NativeLocalProject {
+    name: string;
+    rootPaths: string[];
+}
+
+interface NativeRemoteProject {
+    id: string;
+    hostId: string;
+    label: string;
+    remotePath: string;
+}
+
+interface NativeProjectServices {
+    projectCatalog?: {
+        readLocalProjects?(): Promise<Record<string, NativeLocalProject> | undefined>;
+        readRemoteProjects?(): Promise<NativeRemoteProject[] | undefined>;
+    };
+    projects?: {
+        createLocal?(input: {
+            name: string;
+            sources: string[];
+            appearance: null;
+            initializeDefaultWorkspaceGitRepository: false;
+            setActive: false;
+        }): Promise<{ projectId: string; rootPaths: string[] } | null>;
+        createRemote?(
+            input: Omit<NativeRemoteProject, "id"> & {
+                appearance: null;
+            },
+        ): Promise<NativeRemoteProject | null>;
+        renameLocal?(input: { projectId: string; name: string }): Promise<void>;
+        renameRemote?(input: { projectId: string; name: string }): Promise<void>;
+        editLocal?(input: { projectId: string; name: string; sources: string[] }): Promise<boolean>;
+        editRemote?(input: { project: NativeRemoteProject }): Promise<void>;
+        removeLocal?(id: string): Promise<unknown>;
+        removeRemote?(id: string): Promise<void>;
+    };
 }
 
 interface DraftModule {
@@ -235,6 +280,172 @@ function workspaceModule(modules: DesktopModules): WorkspaceModule {
         "REMOTE_PROJECTS",
         "n8:()=>",
     ]);
+}
+
+function nativeProjectServices(modules: DesktopModules): NativeProjectServices {
+    const services: { appServices?: NativeProjectServices } = exported(
+        modules,
+        ["appServices:()=>", "setAppServices:function", "setAppHost:function"],
+        false,
+    );
+    if (!services.appServices?.projectCatalog)
+        throw new Error("当前 Codex 版本的原生项目目录不可用");
+    return services.appServices;
+}
+
+async function readNativeProjectRegistry(
+    services: NativeProjectServices,
+    hostId: string,
+): Promise<NativeProjectRegistry> {
+    const { projectCatalog, projects } = services;
+    if (hostId === "local" && typeof projectCatalog?.readLocalProjects === "function") {
+        const entries = Object.entries((await projectCatalog.readLocalProjects()) ?? {})
+            .filter(([id]) => !id.startsWith("g-p-"))
+            .map(([id, project]) => ({ id, hostId, name: project.name, roots: project.rootPaths }));
+        return {
+            entries,
+            canCreate: typeof projects?.createLocal === "function",
+            canEdit:
+                typeof projects?.editLocal === "function" &&
+                typeof projects.renameLocal === "function",
+            canRemove: typeof projects?.removeLocal === "function",
+        };
+    }
+    if (hostId !== "local" && typeof projectCatalog?.readRemoteProjects === "function") {
+        const entries = ((await projectCatalog.readRemoteProjects()) ?? [])
+            .filter((project) => project.hostId === hostId)
+            .map(({ id, label, remotePath }) => ({ id, hostId, name: label, roots: [remotePath] }));
+        return {
+            entries,
+            canCreate: typeof projects?.createRemote === "function",
+            canEdit:
+                typeof projects?.editRemote === "function" &&
+                typeof projects.renameRemote === "function",
+            canRemove: typeof projects?.removeRemote === "function",
+        };
+    }
+    throw new Error("当前 Codex 版本无法读取此主机的原生项目目录");
+}
+
+function authenticateProjectRegistry(
+    command: DesktopAccount,
+    scope: DesktopScope,
+    modules: DesktopModules,
+) {
+    const current = appScope();
+    const account = desktopAccount(modules, current);
+    if (
+        current !== scope ||
+        account.accountId !== command.accountId ||
+        account.userId !== command.userId
+    )
+        throw new Error("Codex account retired");
+}
+
+function sameProjectRoots(left: readonly string[], right: readonly string[]) {
+    return left.length === right.length && left.every((root, index) => root === right[index]);
+}
+
+function remoteProjectTarget(project: NativeProjectValue): NativeRemoteProject {
+    const remotePath = project.roots[0];
+    if (!remotePath || project.roots.length !== 1)
+        throw new Error("Codex 原生远程目录只接受一个工作目录");
+    return { id: project.id, label: project.name, hostId: project.hostId, remotePath };
+}
+
+async function createRegistryProject(
+    command: Extract<NativeProjectRegistryRequest, { action: "create" }>,
+    projects: NonNullable<NativeProjectServices["projects"]>,
+): Promise<NativeProjectValue | null> {
+    const { hostId, name, roots } = command;
+    if (hostId === "local" && projects.createLocal) {
+        const result = await projects.createLocal({
+            name,
+            sources: roots,
+            appearance: null,
+            initializeDefaultWorkspaceGitRepository: false,
+            setActive: false,
+        });
+        return result ? { id: result.projectId, hostId, name, roots: result.rootPaths } : null;
+    }
+    if (hostId !== "local" && projects.createRemote) {
+        const { id: _id, ...target } = remoteProjectTarget({ id: "", hostId, name, roots });
+        const result = await projects.createRemote({ ...target, appearance: null });
+        return result
+            ? { id: result.id, hostId, name: result.label, roots: [result.remotePath] }
+            : null;
+    }
+    throw new Error("当前 Codex 版本无法新建此主机的原生项目");
+}
+
+async function updateRegistryProject(
+    current: NativeProjectValue,
+    desired: Pick<NativeProjectValue, "name" | "roots">,
+    projects: NonNullable<NativeProjectServices["projects"]>,
+) {
+    const { id, hostId } = current;
+    const { name, roots } = desired;
+    const rootsChanged = !sameProjectRoots(current.roots, roots);
+    if (hostId === "local" && projects.renameLocal && projects.editLocal) {
+        if (rootsChanged) return projects.editLocal({ projectId: id, name, sources: roots });
+        if (name !== current.name) await projects.renameLocal({ projectId: id, name });
+    } else if (hostId !== "local" && projects.renameRemote && projects.editRemote) {
+        if (rootsChanged)
+            await projects.editRemote({
+                project: remoteProjectTarget({ id, hostId, name, roots }),
+            });
+        else if (name !== current.name) await projects.renameRemote({ projectId: id, name });
+    } else {
+        throw new Error("当前 Codex 版本无法编辑此主机的原生项目");
+    }
+    return true;
+}
+
+async function removeRegistryProject(
+    { id, hostId }: NativeProjectValue,
+    projects: NonNullable<NativeProjectServices["projects"]>,
+) {
+    if (hostId === "local" && projects.removeLocal) await projects.removeLocal(id);
+    else if (hostId !== "local" && projects.removeRemote) await projects.removeRemote(id);
+    else throw new Error("当前 Codex 版本无法移除此主机的原生项目");
+    return null;
+}
+
+async function nativeProjectRegistry(
+    command: NativeProjectRegistryRequest & DesktopAccount,
+    modules: DesktopModules,
+    scope: DesktopScope,
+): Promise<NativeProjectRegistry | NativeProjectValue | null> {
+    const services = nativeProjectServices(modules);
+    const registry = await readNativeProjectRegistry(services, command.hostId);
+    authenticateProjectRegistry(command, scope, modules);
+    const projects = services.projects;
+    if (command.action === "list") return registry;
+    if (!projects) throw new Error("当前 Codex 版本的原生项目写入不可用");
+    if (command.action === "create") {
+        const created = await createRegistryProject(command, projects);
+        authenticateProjectRegistry(command, scope, modules);
+        return created;
+    }
+    const current = registry.entries.find(({ id }) => id === command.projectId);
+    if (
+        !current ||
+        current.name !== command.expected.name ||
+        !sameProjectRoots(current.roots, command.expected.roots)
+    )
+        throw new Error("Codex 原生项目已变更，请重新核对");
+    if (command.action === "remove") {
+        await removeRegistryProject(current, projects);
+        authenticateProjectRegistry(command, scope, modules);
+        return null;
+    }
+    if (!(await updateRegistryProject(current, command, projects))) return null;
+    const readback = await readNativeProjectRegistry(services, command.hostId);
+    authenticateProjectRegistry(command, scope, modules);
+    const updated = readback.entries.find(({ id }) => id === current.id);
+    return updated?.name === command.name && sameProjectRoots(updated.roots, command.roots)
+        ? updated
+        : null;
 }
 
 function composerProject(
@@ -661,6 +872,8 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     switch (command.kind) {
         case "draft":
             return boundDraft(scope, command.draftId);
+        case "project-registry":
+            return nativeProjectRegistry(command, modules, scope);
         case "side-chat-links":
             return sideChatLinks(modules, scope, command.hostId);
         case "data-home": {
@@ -688,6 +901,15 @@ export function desktopWorldSource(command: DesktopCommand): string {
         desktopRouter,
         resolveLocalProjectId,
         workspaceModule,
+        nativeProjectServices,
+        readNativeProjectRegistry,
+        authenticateProjectRegistry,
+        sameProjectRoots,
+        remoteProjectTarget,
+        createRegistryProject,
+        updateRegistryProject,
+        removeRegistryProject,
+        nativeProjectRegistry,
         composerProject,
         todoNative,
         todoWorktree,

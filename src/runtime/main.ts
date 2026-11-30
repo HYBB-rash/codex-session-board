@@ -334,6 +334,11 @@ function registerBoardStorage(ipcMain: IpcMain): void {
             throw new Error("enhancer IPC rejected");
         return storage.config(account);
     });
+    ipcMain.handle("codex-enhancer:board-project-journal", (event, account, value) => {
+        if (!boardFrame(event) || typeof account !== "string")
+            throw new Error("enhancer IPC rejected");
+        return storage.projectJournal(account, value);
+    });
     ipcMain.handle("codex-enhancer:board-title-epoch", (event, account) => {
         if (!boardFrame(event) || typeof account !== "string")
             throw new Error("enhancer IPC rejected");

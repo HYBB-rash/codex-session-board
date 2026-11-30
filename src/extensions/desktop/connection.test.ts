@@ -138,6 +138,52 @@ test("native discovery and title calls use the existing connection with specific
     assert.deepEqual(methods, ["thread/read", "thread/name/set"]);
 });
 
+test("SSH project write probes require the live connection to reject an absent required field", async (context) => {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    let catalog = [remoteName];
+    const methods: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => ({ catalogHostIds: catalog }),
+        async send(packet) {
+            const { hostId, request } = packet as {
+                hostId: string;
+                request: { id: string; method: string; params: object };
+            };
+            assert.deepEqual(request.params, {});
+            methods.push(request.method);
+            const message =
+                request.method === "project/delete"
+                    ? "Invalid request: unknown variant `project/delete`"
+                    : "Invalid request: missing field `projectId`";
+            desktop.receive({
+                type: "mcp-response",
+                hostId,
+                message: { id: request.id, error: { code: -32600, message } },
+            });
+        },
+        async sidebar() {},
+    });
+    desktop.knownHosts();
+    const remote = hostId(remoteName);
+    assert.ok(remote);
+    const connection = desktop.capture(remote);
+    assert.equal(await desktop.projectRegistry.supportsWrite(connection, "rename"), true);
+    assert.equal(await desktop.projectRegistry.supportsWrite(connection, "changeDirectory"), true);
+    assert.equal(await desktop.projectRegistry.supportsWrite(connection, "remove"), false);
+    assert.deepEqual(methods, ["project/update", "project/delete"]);
+    catalog = [];
+    desktop.knownHosts();
+    catalog = [remoteName];
+    desktop.knownHosts();
+    assert.equal(
+        await desktop.projectRegistry.supportsWrite(desktop.capture(remote), "rename"),
+        true,
+    );
+    assert.deepEqual(methods, ["project/update", "project/delete", "project/update"]);
+});
+
 test("loaded pagination sends its opaque cursor and requires UUID rows with an explicit next cursor", async (context) => {
     const original = Reflect.get(globalThis, "window");
     Reflect.set(globalThis, "window", globalThis);

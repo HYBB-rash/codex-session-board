@@ -101,6 +101,25 @@ const schemas: Record<string, Schema> = {
         "projectId",
         "confirmed",
     ]),
+    ProjectCatalog: fields(),
+    ProjectRemovePreview: fields({ projectId: text, revision: text }, ["projectId", "revision"]),
+    ProjectSubmit: fields(
+        {
+            action: {
+                ...text,
+                enum: ["create", "rename", "changeDirectory", "remove", "link", "continue"],
+            },
+            operationId: { ...text, maxLength: 128 },
+            hostId: text,
+            projectId: text,
+            revision: text,
+            name: text,
+            path: text,
+            nativeId: text,
+            token: text,
+        },
+        ["action", "operationId"],
+    ),
     Connect: fields({ hostId: text }, ["hostId"]),
     SshSetup: fields(
         {
