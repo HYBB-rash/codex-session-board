@@ -164,13 +164,17 @@ export function hostId(value: string): HostId | null {
         : null;
 }
 
-function isRemoteControlHost(host: HostId) {
+export function isRemoteControl(host: HostId): boolean {
     return /^remote-control[-:]/.test(host);
 }
 
+export function isSshHost(host: HostId): boolean {
+    return /^remote-ssh[-:]/.test(host);
+}
+
 export function hostManagementError(host: HostId): string | undefined {
-    if (host === localHostId || /^remote-ssh[-:]/.test(host)) return;
-    if (isRemoteControlHost(host))
+    if (host === localHostId || isSshHost(host)) return;
+    if (isRemoteControl(host))
         return "本版本暂不支持通过 Remote Control 管理远程任务，请使用 SSH 连接。";
     return "本版本仅支持通过 SSH 管理远程任务。";
 }
@@ -282,7 +286,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
     function projectDiscoveryHosts(): HostId[] {
         synchronizeCatalog();
         return [...hosts].flatMap(([key, state]) =>
-            isRemoteControlHost(key) && (state.catalog || state.connected) ? [key] : [],
+            isRemoteControl(key) && (state.catalog || state.connected) ? [key] : [],
         );
     }
 
@@ -305,7 +309,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
     }
 
     function captureProjectHost(key: HostId): HostConnection {
-        return isRemoteControlHost(key) ? hostConnection(key) : capture(key);
+        return isRemoteControl(key) ? hostConnection(key) : capture(key);
     }
 
     function assertCurrent(connection: HostConnection): void {
@@ -775,7 +779,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
     ): Promise<unknown> {
         if ("hostId" in command) {
             const target = hostId(command.hostId);
-            if (target && !(command.kind === "open" && isRemoteControlHost(target)))
+            if (target && !(command.kind === "open" && isRemoteControl(target)))
                 requireManagedHost(target);
         }
         return transport.sidebar(command);
