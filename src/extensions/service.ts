@@ -2600,7 +2600,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.ledger = next;
     }
 
-    function sortColumn(state: string, requested: SortPreference) {
+    function sortColumn(requested: SortPreference & { state: string }) {
+        const { state } = requested;
         if (
             !Object.hasOwn(visibleStates(runtime.settings.mode), state) ||
             requested.field !== "updated_at" ||
@@ -3251,22 +3252,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         ports.closePage();
     }
 
-    async function requestExistingSession(
-        path: "/api/open" | "/api/preview-reply" | "/api/project/assign",
-        input: (DraftInput & { id?: string }) | undefined,
-    ) {
-        if (path === "/api/project/assign") {
-            if (input?.confirmed && input.id && input.projectId)
-                return assign(input.id, input.projectId);
-        } else if (input?.id) {
-            if (path === "/api/preview-reply") return preview(input.id);
-            await open(input.id);
-            ports.closePage();
-            return { ok: true };
-        }
-        throw new Error(unsupportedOperation);
-    }
-
     function migrationFields(record: CardRecord) {
         return {
             state: record.state ?? null,
@@ -3413,7 +3398,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const migration = migrationRequest(path);
         if (migration) return requestMigration(migration, body);
         if (path.startsWith("/api/archive")) return requestArchive(path, body);
-        const input = body as (DraftInput & { id?: string }) | undefined;
         switch (path) {
             case "/api/projects":
             case "/api/projects/remove-preview":
@@ -3422,18 +3406,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             case "/api/sessions":
             case "/api/refresh":
                 return refreshSnapshot(account);
-            case "/api/state":
-            case "/api/column-sort":
-            case "/api/new/reset":
-                return requestChange(path, body);
-            case "/api/open":
-            case "/api/preview-reply":
-            case "/api/project/assign":
-                return requestExistingSession(path, input);
             case "/api/new":
-                return create(input ?? {});
+                return create((body as DraftInput | undefined) ?? {});
             case "/api/connect":
-                requireRequestedHost(input?.hostId);
+                requireRequestedHost((body as DraftInput | undefined)?.hostId);
                 await openConnectionSettings();
                 return { ok: true };
             case "/api/ssh-setup":
@@ -3441,6 +3417,33 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 return { ok: true, state: "applied", message: "已打开 Codex 远程连接设置" };
             case "/api/plugin-update":
                 return ports.updateStatus(body !== undefined);
+            default:
+                return requestSessionAction(path, body);
+        }
+    }
+
+    async function requestSessionAction(path: string, body?: object) {
+        if (!body) throw new Error(unsupportedOperation);
+        const input = body as DraftInput & { id?: string };
+        switch (path) {
+            case "/api/state":
+                return updateSession(body as Edit);
+            case "/api/column-sort":
+                return sortColumn(body as SortPreference & { state: string });
+            case "/api/new/reset":
+                return resetDraft(input);
+            case "/api/open":
+                if (!input.id) break;
+                await open(input.id);
+                ports.closePage();
+                return { ok: true };
+            case "/api/preview-reply":
+                if (input.id) return preview(input.id);
+                break;
+            case "/api/project/assign":
+                if (input.confirmed && input.id && input.projectId)
+                    return assign(input.id, input.projectId);
+                break;
         }
         throw new Error(unsupportedOperation);
     }
@@ -3511,17 +3514,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await refresh();
         if (account !== undefined) requireAccount(account);
         return snapshot();
-    }
-
-    function requestChange(
-        path: "/api/state" | "/api/column-sort" | "/api/new/reset",
-        body?: object,
-    ) {
-        if (!body) throw new Error(unsupportedOperation);
-        if (path === "/api/state") return updateSession(body as Edit);
-        if (path === "/api/new/reset") return resetDraft(body as DraftInput);
-        const sort = body as SortPreference & { state: string };
-        return sortColumn(sort.state, sort);
     }
 
     function queueArchiveRead() {

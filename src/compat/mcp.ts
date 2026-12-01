@@ -31,9 +31,8 @@ interface McpOptions {
     assetsDir?: string;
 }
 
-function toolDescriptions(operations: Operation[], icon: string, legacy: boolean) {
+function toolDescriptions(operations: Operation[], icon: string) {
     const icons = [{ src: `data:image/svg+xml;base64,${icon}`, mimeType: "image/svg+xml" }];
-    const entries = operations.filter(({ action }) => !legacy || !legacyHidden.has(action));
     return [
         {
             name: publisher,
@@ -44,7 +43,7 @@ function toolDescriptions(operations: Operation[], icon: string, legacy: boolean
             annotations: { readOnlyHint: true },
             _meta: { ui: { resourceUri, visibility: ["app", "model"] } },
         },
-        ...entries.map(({ action, tool, title, readOnly, schema }) => ({
+        ...operations.map(({ action, tool, title, readOnly, schema }) => ({
             name: tool,
             title,
             description: title,
@@ -81,8 +80,7 @@ async function callTool(
         const name = parameters.name;
         if (name === publisher) return toolResult({ ready: true });
         const operation = operations.find(({ tool }) => name === tool);
-        if (!operation || (options.legacy && legacyHidden.has(operation.action)))
-            throw new Error("未知看板工具");
+        if (!operation) throw new Error("未知看板工具");
         const payload = argumentsFor(operation, parameters.arguments ?? {});
         const result = await options.request(operation.path, payload);
         if (operation.action === "PreviewReply")
@@ -134,9 +132,11 @@ function protocol(version: unknown) {
 
 function operationsFor(options: McpOptions) {
     const assets = options.assetsDir ?? assetsDirectory;
-    const operations = loadOperations(assets);
+    const operations = loadOperations(assets).filter(
+        ({ action }) => !options.legacy || !legacyHidden.has(action),
+    );
     const icon = readFileSync(join(assets, "board.svg")).toString("base64");
-    const list = toolDescriptions(operations, icon, options.legacy ?? false);
+    const list = toolDescriptions(operations, icon);
     return (
         method: unknown,
         parameters: Partial<Record<"protocolVersion" | "uri" | "name" | "arguments", unknown>>,
