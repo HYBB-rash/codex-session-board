@@ -1,3 +1,4 @@
+import { serialQueue } from "../runtime/requests.js";
 import type { DraftRecord } from "./drafts.js";
 import type { BoardState } from "./placement.js";
 
@@ -116,16 +117,10 @@ export function archiveHistory(batches: ArchiveBatch[]) {
 
 export function createArchive(ports: ArchivePorts) {
     const submitted = new Set<string>();
-    let tail: Promise<unknown> = Promise.resolve();
+    const enqueue = serialQueue();
 
     function batches(): ArchiveBatch[] {
         return ports.ledger().batches;
-    }
-
-    function enqueue<T>(work: () => Promise<T>): Promise<T> {
-        const operation = tail.then(work);
-        tail = operation.catch(() => undefined);
-        return operation;
     }
 
     async function change<T>(

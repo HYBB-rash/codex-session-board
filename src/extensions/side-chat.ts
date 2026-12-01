@@ -1,4 +1,4 @@
-import { withTimeout } from "../runtime/requests.js";
+import { serialQueue, withTimeout } from "../runtime/requests.js";
 import type {
     DesktopConnection,
     HostConnection,
@@ -39,7 +39,7 @@ interface Collector {
     timer: Timer;
     expiry: Timer;
     loggedCoverageError: string | null | undefined;
-    tail: Promise<void>;
+    enqueue: ReturnType<typeof serialQueue>;
 }
 
 function newCollector(connection: HostConnection): Collector {
@@ -52,14 +52,8 @@ function newCollector(connection: HostConnection): Collector {
         timer: undefined,
         expiry: undefined,
         loggedCoverageError: null,
-        tail: Promise.resolve(),
+        enqueue: serialQueue(),
     };
-}
-
-function queueJob(entry: Collector, run: () => Promise<void>) {
-    const job = entry.tail.then(run);
-    entry.tail = job.catch(() => undefined);
-    return job;
 }
 
 function keepPending(entry: Collector, revision: number, result: Scan) {
@@ -217,12 +211,12 @@ export function createSideChatObserver(
 
     function refresh(connection: HostConnection) {
         const entry = current(connection);
-        return queueJob(entry, () => observe(entry, performance.now() + scanTime));
+        return entry.enqueue(() => observe(entry, performance.now() + scanTime));
     }
 
     function schedule(entry: Collector) {
         entry.timer ??= setTimeout(() => {
-            void queueJob(entry, async () => {
+            void entry.enqueue(async () => {
                 entry.timer = undefined;
                 const ids = entry.dirty;
                 entry.dirty = new Set();

@@ -21,6 +21,15 @@ export async function withTimeout<Value>(
     }
 }
 
+export function serialQueue() {
+    let tail: Promise<unknown> = Promise.resolve();
+    return <Value>(work: () => Promise<Value>) => {
+        const operation = tail.then(work);
+        tail = operation.catch(() => undefined);
+        return operation;
+    };
+}
+
 export function pendingRequests<Key, Value, Owner = undefined>(
     sendError: (error: unknown) => unknown = (error) => error,
 ) {

@@ -1,3 +1,4 @@
+import { serialQueue } from "../runtime/requests.js";
 import {
     type ManagedProject,
     type ManagedProjects,
@@ -376,15 +377,9 @@ export function desiredNativeProject(intent: ProjectIntent): ProjectChange | nul
 }
 
 export function createProjectManagement(ports: ProjectPorts) {
-    let tail: Promise<unknown> = Promise.resolve();
+    const serial = serialQueue();
     let observation: Promise<void> | undefined;
     const consents = new Map<string, RemovalConsent>();
-
-    function serial<Result>(work: () => Promise<Result>): Promise<Result> {
-        const run = tail.then(work, work);
-        tail = run.catch(() => undefined);
-        return run;
-    }
 
     async function save(scope: string, journal: ProjectJournal) {
         if (scope !== (await ports.scope())) throw projectError("Codex 账号已变更");
