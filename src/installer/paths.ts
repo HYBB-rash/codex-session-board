@@ -1,7 +1,19 @@
+import { homedir } from "node:os";
 import * as path from "node:path";
 import { IN_PLACE_ROOT } from "./constants.js";
 import { isSha256 } from "./file-hash.js";
-import { inPlaceUserDirectory } from "./in-place/receipt.js";
+
+export function inPlaceUserDirectory(): string {
+    const { XDG_STATE_HOME: xdg } = process.env;
+    return path.join(
+        xdg && path.isAbsolute(xdg) ? xdg : path.join(homedir(), ".local/state"),
+        "codex-enhancer/in-place",
+    );
+}
+
+export function inPlaceReleaseStore(): string {
+    return path.join(IN_PLACE_ROOT, "state/releases");
+}
 
 export const outputDir = path.resolve(__dirname, "..");
 const releaseRoot = path.resolve(outputDir, "..");

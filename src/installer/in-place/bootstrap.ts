@@ -4,9 +4,10 @@ import * as path from "node:path";
 import type { App } from "electron";
 import { sha256File } from "../asar.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE } from "../constants.js";
+import { inPlaceReleaseStore, inPlaceUserDirectory } from "../paths.js";
 import { releaseManifestName, verifyRelease } from "../release/manifest.js";
 import { releasePointer } from "../release/store.js";
-import { inPlaceReleaseStore, inPlaceUserDirectory, readInPlaceInstallation } from "./receipt.js";
+import { readInPlaceInstallation } from "./receipt.js";
 import {
     assertCompatibleExecutables,
     assertSystemPath,

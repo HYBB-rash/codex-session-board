@@ -15,9 +15,8 @@ import {
 } from "node:fs";
 import * as path from "node:path";
 import { isSha256, sha256File } from "../file-hash.js";
-import { inPlaceReleaseStore } from "../in-place/receipt.js";
 import { assertSystemPath } from "../in-place/target.js";
-import * as paths from "../paths.js";
+import { inPlaceReleaseStore, inPlaceRuntime, outputDir, stateDir } from "../paths.js";
 import { publishFile, setSystemReleasePermissions } from "../system-files.js";
 import {
     type ReleaseManifest,
@@ -42,7 +41,7 @@ export interface UpdateStatus {
 }
 
 export function releaseStore(): string {
-    return paths.inPlaceRuntime ? inPlaceReleaseStore() : path.join(paths.stateDir, "releases");
+    return inPlaceRuntime ? inPlaceReleaseStore() : path.join(stateDir, "releases");
 }
 
 export function releasePointer(store: string): ReleasePointer | null {
@@ -194,7 +193,7 @@ export function activeRelease(store = releaseStore()): ReleaseManifest | null {
     return pointer && storedRelease(store, pointer.current);
 }
 
-const runtimeManifest = releaseManifestPath(path.dirname(paths.outputDir));
+const runtimeManifest = releaseManifestPath(path.dirname(outputDir));
 
 export function runningVersion(manifest = runtimeManifest): string {
     return existsSync(manifest) ? readReleaseManifest(manifest).version : "dev";
@@ -203,7 +202,7 @@ export function runningVersion(manifest = runtimeManifest): string {
 function updateStatus(start: boolean): UpdateStatus {
     const running = runningVersion();
     const status = { available: false, runningVersion: running };
-    if (paths.inPlaceRuntime) {
+    if (inPlaceRuntime) {
         const installed = activeRelease();
         if (!installed || sha256File(runtimeManifest) === releasePointer(releaseStore())?.current)
             return status;
@@ -214,7 +213,7 @@ function updateStatus(start: boolean): UpdateStatus {
             version: installed.version,
         };
     }
-    const packageRoot = path.join(paths.stateDir, "update-candidate");
+    const packageRoot = path.join(stateDir, "update-candidate");
     const manifest = releaseManifestPath(packageRoot);
     if (!existsSync(manifest)) return status;
     const candidate = readReleaseManifest(manifest);

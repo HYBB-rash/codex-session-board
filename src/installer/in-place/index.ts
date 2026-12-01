@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ROOT, inPlaceLoader } from "../constants.js";
 import { sha256 } from "../file-hash.js";
+import { inPlaceReleaseStore, inPlaceUserDirectory } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
 import { activateRelease, activeRelease, rollbackRelease } from "../release/store.js";
 import { syncPath } from "../system-files.js";
@@ -20,9 +21,7 @@ import {
 import { notifyInPlace, readRuntimeFile } from "./bootstrap.js";
 import {
     type InPlaceInstallation,
-    inPlaceReleaseStore,
     inPlaceTransaction,
-    inPlaceUserDirectory,
     newInstallation,
     readInPlaceInstallation,
 } from "./receipt.js";

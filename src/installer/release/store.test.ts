@@ -135,9 +135,9 @@ test("in-place verification requires a supported Linux protocol", (context) => {
 test("in-place activation and rollback reject copy-only releases before switching", (context) => {
     const directory = scratch(context);
     const store = path.join(directory, "releases");
-    const receipt = load("../in-place/receipt.js") as typeof import("../in-place/receipt.js");
+    const paths = load("../paths.js") as typeof import("../paths.js");
     const target = load("../in-place/target.js") as typeof import("../in-place/target.js");
-    context.mock.method(receipt, "inPlaceReleaseStore", () => store);
+    context.mock.method(paths, "inPlaceReleaseStore", () => store);
     const stageCheck = context.mock.method(target, "assertSystemPath", () => {});
     const legacy = fixture(directory, "0.3.23", { platform: "linux-x86_64" });
     const inPlace = { platform: "linux-x86_64", inPlaceProtocol: inPlaceReleaseProtocol } as const;

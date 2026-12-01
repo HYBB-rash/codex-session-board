@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import { homedir } from "node:os";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_RECEIPT, IN_PLACE_ROOT } from "../constants.js";
 import { isSha256 } from "../file-hash.js";
@@ -85,16 +84,4 @@ export function inPlaceTransaction(installation: InPlaceInstallation): ArchiveTr
         backup: path.join(IN_PLACE_ROOT, "original.asar"),
         receipt: path.join(IN_PLACE_ROOT, IN_PLACE_RECEIPT),
     };
-}
-
-export function inPlaceUserDirectory(): string {
-    const { XDG_STATE_HOME: xdg } = process.env;
-    return path.join(
-        xdg && path.isAbsolute(xdg) ? xdg : path.join(homedir(), ".local/state"),
-        "codex-enhancer/in-place",
-    );
-}
-
-export function inPlaceReleaseStore(): string {
-    return path.join(IN_PLACE_ROOT, "state/releases");
 }

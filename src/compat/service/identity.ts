@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { isSha256, sha256 } from "../../installer/file-hash.js";
-import { inPlaceReleaseStore, inPlaceUserDirectory } from "../../installer/in-place/receipt.js";
+import { inPlaceReleaseStore, inPlaceUserDirectory } from "../../installer/paths.js";
 import {
     releaseFiles,
     releaseManifestName,
