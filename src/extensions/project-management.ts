@@ -125,6 +125,10 @@ function ownedEntry(journal: ProjectJournal, key: string, native: NativeProjectV
     );
 }
 
+function writableHost({ connected, complete, writable }: ProjectHost) {
+    return connected && complete && writable;
+}
+
 function itemActions(
     host: ProjectHost,
     ready: boolean,
@@ -395,7 +399,7 @@ export function createProjectManagement(ports: ProjectPorts) {
     }
 
     async function supportedWrites(host: ProjectHost): Promise<Set<ProjectWriteAction>> {
-        if (!host.connected || !host.complete || !host.writable) return new Set();
+        if (!writableHost(host)) return new Set();
         if (host.local) return new Set(projectWriteActions);
         const supported = await Promise.all(
             projectWriteActions.map(async (action) =>
@@ -410,36 +414,30 @@ export function createProjectManagement(ports: ProjectPorts) {
         const hosts = ports.hosts();
         if (!enabled) return { enabled, hosts: [], items: [] };
         const scope = await ports.scope();
-        const [journal, native, supported] = await Promise.all([
+        const [journal, native, rows] = await Promise.all([
             ports.load(scope),
             ports.native.catalog().catch(() => null),
-            Promise.all(
-                hosts.map(async (host) => [host.id, await supportedWrites(host)] as const),
-            ).then((entries) => new Map(entries)),
+            Promise.all(hosts.map(async (host) => ({ host, writes: await supportedWrites(host) }))),
         ]);
         if (scope !== (await ports.scope())) throw projectError("Codex 账号已变更");
-        const items = hosts.flatMap((host) =>
-            host.projects.map((project) =>
-                itemFor(host, project, journal, native, supported.get(host.id) ?? new Set()),
-            ),
+        const items = rows.flatMap(({ host, writes }) =>
+            host.projects.map((project) => itemFor(host, project, journal, native, writes)),
         );
         items.push(...pendingItems(journal, hosts, items));
         items.push(...unresolvedBindings(journal, hosts, items, native));
         return {
             enabled,
-            hosts: hosts.map(({ id, label, writable, local, connected, complete }) => ({
-                id,
-                label,
+            hosts: rows.map(({ host, writes }) => ({
+                id: host.id,
+                label: host.label,
                 canCreate:
-                    writable &&
-                    connected &&
-                    complete &&
-                    supported.get(id)?.has("create") === true &&
-                    native?.capabilities.get(id)?.canCreate === true,
-                ...(!writable && { reason: "项目写入需要连接到同一数据源的 SSH" }),
-                ...(!local &&
-                    writable &&
-                    supported.get(id)?.size !== projectWriteActions.length && {
+                    writableHost(host) &&
+                    writes.has("create") &&
+                    native?.capabilities.get(host.id)?.canCreate === true,
+                ...(!host.writable && { reason: "项目写入需要连接到同一数据源的 SSH" }),
+                ...(!host.local &&
+                    host.writable &&
+                    writes.size !== projectWriteActions.length && {
                         reason: unverifiedProjectWrite,
                     }),
                 ...(native === null && { reason: "当前窗口的原生项目目录不可用" }),
@@ -491,8 +489,7 @@ export function createProjectManagement(ports: ProjectPorts) {
 
     async function prepareCreate(input: ProjectSubmission, catalog: NativeProjectCatalog) {
         const host = ports.hosts().find(({ id }) => id === input.hostId);
-        if (!host?.writable || !host.complete || !host.connected)
-            throw projectError("目标主机尚未确认可以新建项目");
+        if (!host || !writableHost(host)) throw projectError("目标主机尚未确认可以新建项目");
         if (!catalog.capabilities.get(host.id)?.canCreate)
             throw projectError("当前桌面版本未提供原生项目新建");
         if (!host.local && !(await ports.target.supportsWrite(host.id, "create")))
