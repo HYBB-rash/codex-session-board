@@ -2,9 +2,9 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { IpcMainEvent } from "electron";
 import type { NativeProjectRegistryRequest, ProjectChange } from "../project-management-types.js";
-import { type TodoComposerBinding, type TodoSettings, todoIdPattern } from "../todo/types.js";
+import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import { hostId as parseHostId } from "./connection.js";
-import type { DesktopAccount } from "./identity.js";
+import { type DesktopAccount, isUuid, uuidPattern } from "./identity.js";
 import { desktopWorldSource } from "./world-source.js";
 
 function rootsMatch(roots: unknown, matches?: (path: string) => boolean): roots is string[] {
@@ -62,7 +62,7 @@ function parseTodoCommand(command: DesktopFields, owner: DesktopAccount & { host
         const target = parseNewTarget(projectId, roots, "Invalid TODO composer target");
         if (
             !binding ||
-            !todoIdPattern.test(binding.id) ||
+            !uuidPattern.test(binding.id) ||
             binding.hostId !== owner.hostId ||
             binding.projectId !== target.projectId
         )
@@ -135,8 +135,7 @@ function parseDesktopCommand(value: unknown) {
         case "todo-native-status":
             return { kind: "todo-native-status" as const };
         case "todo-native-close":
-            if (typeof id !== "string" || !todoIdPattern.test(id))
-                throw new Error("Invalid TODO ID");
+            if (!isUuid(id)) throw new Error("Invalid TODO ID");
             return { kind: "todo-native-close" as const, id };
         case "local-project-root":
             return parseLocalProjectRoot(cwd, roots);

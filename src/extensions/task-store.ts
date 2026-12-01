@@ -4,10 +4,10 @@ import type {
     HostId,
     SidebarContext,
 } from "./desktop/connection.js";
+import { isUuid, uuidPattern } from "./desktop/identity.js";
 import { labels, migrateArchiveRecord, migratedState } from "./placement.js";
 import type { CardRecord } from "./records.js";
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const revisionName = /^([0-9a-f-]{36})\.(\d+)\.json$/;
 const claimName = /^([0-9a-f-]{36})\.(\d+)\.archive$/;
 const settledClaimSuffix = ".settled";
@@ -54,7 +54,7 @@ export interface ArchiveClaim {
 }
 
 function validRevision(id: string, version: number) {
-    return uuid.test(id) && Number.isSafeInteger(version) && version >= 1;
+    return uuidPattern.test(id) && Number.isSafeInteger(version) && version >= 1;
 }
 
 export function journalFileName(key: string, version: number) {
@@ -110,8 +110,7 @@ function parseRevision(text: string, version: number) {
         record.inputVersion < 0 ||
         (state !== null && (typeof state !== "string" || !Object.hasOwn(labels, state))) ||
         (record.deferred && typeof record.deferred.reason !== "string") ||
-        typeof value?.operation !== "string" ||
-        !uuid.test(value.operation) ||
+        !isUuid(value?.operation) ||
         typeof value.confirmedAt !== "number" ||
         !Number.isFinite(value.confirmedAt)
     )
@@ -180,7 +179,7 @@ export function createHostStore(desktop: DesktopConnection, namespace: string) {
         const id = (await fileNames(target)).includes("identity")
             ? await read(target, "identity")
             : await publish(target, "identity", crypto.randomUUID());
-        if (!uuid.test(id)) throw new Error("目标主机的任务存储标识无效");
+        if (!uuidPattern.test(id)) throw new Error("目标主机的任务存储标识无效");
         return { ...target, id };
     }
 
@@ -240,7 +239,7 @@ export function createTaskStore(desktop: DesktopConnection) {
     }
 
     async function archiveClaim(current: Target, threadId: string) {
-        if (!uuid.test(threadId)) throw new Error("归档任务标识无效");
+        if (!uuidPattern.test(threadId)) throw new Error("归档任务标识无效");
         const previous = (await heads(current)).claims.get(threadId);
         if (previous && !previous.settled)
             throw new Error("其他设备已提交归档意图，请核对实际结果");

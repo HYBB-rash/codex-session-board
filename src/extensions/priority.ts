@@ -6,6 +6,7 @@ import {
     isCurrentConnection,
     type SidebarContext,
 } from "./desktop/connection.js";
+import { isUuid } from "./desktop/identity.js";
 import {
     isPriority,
     type Priority,
@@ -20,7 +21,7 @@ import {
     journalVersions,
 } from "./task-store.js";
 import type { TodoStoreTarget } from "./todo/store.js";
-import { type TodoRecord, todoEditable, todoIdPattern } from "./todo/types.js";
+import { type TodoRecord, todoEditable } from "./todo/types.js";
 
 type Kind = PriorityEdit["kind"];
 type Key = `${Kind}.${string}`;
@@ -38,12 +39,7 @@ const keyOf = (kind: Kind, id: string): Key => `${kind}.${id}`;
 
 function decode(text: string, version: number): StoredPriority {
     const row = JSON.parse(text) as Partial<StoredPriority> | null;
-    if (
-        row?.version !== version ||
-        !isPriority(row.value) ||
-        typeof row.operation !== "string" ||
-        !todoIdPattern.test(row.operation)
-    )
+    if (row?.version !== version || !isPriority(row.value) || !isUuid(row.operation))
         throw new Error("目标主机的优先级记录无效");
     return { version, value: row.value, operation: row.operation };
 }
@@ -78,9 +74,7 @@ function accepts(edit: Partial<PriorityEdit> | undefined): edit is PriorityEdit 
             Number.isSafeInteger(edit.version) &&
             (edit.version ?? -1) >= 0 &&
             (edit.version ?? Infinity) < Number.MAX_SAFE_INTEGER &&
-            [edit.id, edit.storeId, edit.operation].every(
-                (id) => typeof id === "string" && todoIdPattern.test(id),
-            ),
+            [edit.id, edit.storeId, edit.operation].every(isUuid),
     );
 }
 

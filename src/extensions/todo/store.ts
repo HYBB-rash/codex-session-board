@@ -1,4 +1,5 @@
 import type { DesktopConnection } from "../desktop/connection.js";
+import { uuidPattern } from "../desktop/identity.js";
 import {
     cacheHostTarget,
     createHostStore,
@@ -6,12 +7,7 @@ import {
     journalFileName,
     journalVersions,
 } from "../task-store.js";
-import {
-    type TodoAttachment,
-    type TodoAttachmentInput,
-    type TodoRecord,
-    todoIdPattern,
-} from "./types.js";
+import type { TodoAttachment, TodoAttachmentInput, TodoRecord } from "./types.js";
 
 const maxAttachmentBytes = 24 * 1024 * 1024;
 
@@ -24,7 +20,7 @@ function decode(text: string, target: TodoStoreTarget, id: string, sequence: num
         record?.id !== id ||
         record.sequence !== sequence ||
         !Number.isSafeInteger(record.revision) ||
-        !todoIdPattern.test(record.operation) ||
+        !uuidPattern.test(record.operation) ||
         record.target?.storeId !== target.id ||
         !record.phase?.kind ||
         !Array.isArray(record.input?.attachments)
@@ -67,7 +63,7 @@ export function createTodoStore(desktop: DesktopConnection) {
     }
 
     async function latest(current: TodoStoreTarget, id: string) {
-        if (!todoIdPattern.test(id)) throw new Error("TODO 标识无效");
+        if (!uuidPattern.test(id)) throw new Error("TODO 标识无效");
         const sequence = (await heads(current)).get(id);
         return sequence ? read(current, id, sequence) : undefined;
     }

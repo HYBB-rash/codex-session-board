@@ -10,6 +10,7 @@ import {
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
+import { isUuid, uuidPattern } from "../desktop/identity.js";
 import type { PriorityFields } from "../priority-types.js";
 import {
     prepareTodoExecution,
@@ -29,7 +30,6 @@ import {
     type TodoRecord,
     type TodoTarget,
     todoEditable,
-    todoIdPattern,
 } from "./types.js";
 
 export type TodoCard = NonNullable<ReturnType<typeof toCache>>["card"] &
@@ -241,10 +241,8 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     async function deletionTarget(request: TodoDeleteRequest) {
         if (!supported) throw new Error(unavailable);
         if (
-            typeof request.id !== "string" ||
-            !todoIdPattern.test(request.id) ||
-            typeof request.operation !== "string" ||
-            !todoIdPattern.test(request.operation) ||
+            !isUuid(request.id) ||
+            !isUuid(request.operation) ||
             !Number.isSafeInteger(request.revision) ||
             !Number.isSafeInteger(request.sequence)
         )
@@ -365,7 +363,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         operation: string,
     ) {
         const { owner, current, target, id, sequence } = draft;
-        if (!todoIdPattern.test(operation) || scope !== current.scope)
+        if (!uuidPattern.test(operation) || scope !== current.scope)
             throw new Error("TODO 保存绑定已失效");
         checkInput(input, target);
         const latest = await store.latest(current, id);

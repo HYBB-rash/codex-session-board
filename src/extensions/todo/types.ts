@@ -1,7 +1,5 @@
 import type { HostId, ThreadId } from "../desktop/connection.js";
 
-export const todoIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
-
 export interface TodoTarget {
     hostId: HostId;
     storeId: string;
