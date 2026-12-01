@@ -27,7 +27,7 @@
                     更新
                 </button>
                 <span id="archive-history" style="display: contents;"></span>
-                <button id="ssh-settings" class="quiet" type="button" hidden>连接设置</button>
+                <button id="ssh-settings" class="quiet" type="button" hidden>Codex 远程连接</button>
                 <button
                     v-if="install"
                     id="install-app"
@@ -112,43 +112,6 @@
             <p id="new-target-hint" class="reason">使用客户端中已登记的项目。不会发送输入。</p>
             <div class="dialog-actions">
                 <button type="button" id="new-target-cancel">取消</button><button id="new-target-open" type="submit" class="primary">打开新会话</button>
-            </div>
-        </form>
-    </dialog>
-    <dialog id="ssh-setup" aria-labelledby="ssh-setup-title">
-        <form id="ssh-setup-form">
-            <h2 id="ssh-setup-title">远程新建连接设置</h2>
-            <fieldset id="ssh-setup-fields">
-                <label>SSH 主机<input name="hostname" required maxlength="253"></label>
-                <label>SSH 用户<input name="user" required maxlength="128"></label>
-                <label>SSH 端口<input
-                    name="port"
-                    type="number"
-                    value="22"
-                    min="1"
-                    max="65535"
-                    required></label>
-                <label>远程项目绝对目录<input
-                    name="directory"
-                    required
-                    maxlength="4096"
-                    placeholder="/path/to/project"></label>
-            </fieldset>
-            <section id="ssh-setup-preview" aria-label="配置改动预览" hidden>
-                <p id="ssh-setup-target"></p>
-                <ul id="ssh-setup-changes"></ul>
-            </section>
-            <label id="ssh-setup-alias-choice" hidden>请选择要复用的 SSH 别名
-                <select id="ssh-setup-alias"></select>
-            </label>
-            <div id="ssh-setup-saved" hidden></div>
-            <p id="ssh-setup-notice" class="reason" role="status"></p>
-            <div class="dialog-actions">
-                <button id="ssh-setup-close" type="button">关闭</button>
-                <button id="ssh-setup-decline" type="button" hidden>拒绝</button>
-                <button id="ssh-setup-restore" type="button" hidden>重新启用</button>
-                <button id="ssh-setup-recheck" type="button" hidden>重新检查</button>
-                <button id="ssh-setup-next" class="primary" type="submit">检查并预览</button>
             </div>
         </form>
     </dialog>

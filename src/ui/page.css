@@ -1307,26 +1307,6 @@ dialog label {
     color: var(--muted);
     font-size: 12px;
 }
-#ssh-setup input {
-    width: 100%;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--subtle);
-    color: inherit;
-}
-#ssh-setup-fields {
-    border: 0;
-    padding: 0;
-    margin: 0;
-}
-#ssh-setup-preview pre {
-    margin: 6px 0 12px;
-    padding: 8px 10px;
-    background: var(--subtle);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
 .dialog-actions {
     display: flex;
     flex-wrap: wrap;

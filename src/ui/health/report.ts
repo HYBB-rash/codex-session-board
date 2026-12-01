@@ -26,7 +26,6 @@ interface HostHealth {
 }
 
 export interface BoardHealth extends HostHealth {
-    sshAliasSetup?: boolean;
     nativeConnections?: boolean;
     remoteError?: string | null;
     remoteCacheErrors?: unknown[];
