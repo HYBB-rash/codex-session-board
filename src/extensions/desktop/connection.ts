@@ -245,6 +245,19 @@ export function interactiveThread(thread: Thread): boolean {
 
 export type DesktopConnection = ReturnType<typeof createDesktopConnection>;
 
+export function isCurrentConnection(
+    desktop: Pick<DesktopConnection, "assertCurrent">,
+    connection?: HostConnection,
+): connection is HostConnection {
+    if (!connection) return false;
+    try {
+        desktop.assertCurrent(connection);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 export const nativeRequestTimeoutMs = 15000;
 export function isDefiniteNativeWriteFailure(error: unknown) {
     if (!(error instanceof Error)) return false;

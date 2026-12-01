@@ -1,9 +1,10 @@
 import { serialQueue } from "../runtime/requests.js";
-import type {
-    DesktopConnection,
-    HostConnection,
-    HostId,
-    SidebarContext,
+import {
+    type DesktopConnection,
+    type HostConnection,
+    type HostId,
+    isCurrentConnection,
+    type SidebarContext,
 } from "./desktop/connection.js";
 import {
     isPriority,
@@ -192,7 +193,7 @@ export function createPriorities(
             ...(row?.value && { priority: row.value }),
             ...(editable &&
                 online.has(host) &&
-                ready(observed.target.connection) && {
+                isCurrentConnection(desktop, observed.target.connection) && {
                     priorityRevision: {
                         storeId: observed.target.id,
                         recordKey: key,
@@ -202,18 +203,9 @@ export function createPriorities(
         };
     }
 
-    function ready(connection: HostConnection) {
-        try {
-            desktop.assertCurrent(connection);
-            return true;
-        } catch {
-            return false;
-        }
-    }
-
     function updateOwnership() {
         for (const [host, observed] of hosts)
-            if (online.has(host) && ready(observed.target.connection))
+            if (online.has(host) && isCurrentConnection(desktop, observed.target.connection))
                 Object.assign(observed, ownership(trackedTodos(host, observed.todoStoreId)));
     }
 

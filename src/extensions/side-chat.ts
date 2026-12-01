@@ -1,10 +1,11 @@
 import { serialQueue, withTimeout } from "../runtime/requests.js";
-import type {
-    DesktopConnection,
-    HostConnection,
-    HostId,
-    SidebarContext,
-    ThreadId,
+import {
+    type DesktopConnection,
+    type HostConnection,
+    type HostId,
+    isCurrentConnection,
+    type SidebarContext,
+    type ThreadId,
 } from "./desktop/connection.js";
 import {
     activity,
@@ -163,13 +164,7 @@ export function createSideChatObserver(
 
     function get(host: HostId): Collector | undefined {
         const entry = hosts.get(host);
-        if (!entry) return undefined;
-        try {
-            desktop.assertCurrent(entry.connection);
-            return entry;
-        } catch {
-            return undefined;
-        }
+        return isCurrentConnection(desktop, entry?.connection) ? entry : undefined;
     }
 
     function isCurrent(entry: Collector) {

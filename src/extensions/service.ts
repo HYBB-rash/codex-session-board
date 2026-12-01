@@ -34,6 +34,7 @@ import {
     type HostProject,
     hostManagementError,
     interactiveThread,
+    isCurrentConnection,
     isDefiniteNativeWriteFailure,
     isRemoteControl,
     isThreadId,
@@ -420,9 +421,9 @@ function failedHostScan(
     return {
         ...hostScanWithTaskCache(available),
         active: available.active,
-        ...(isLive(desktop, available) && available.connection
-            ? { connection: available.connection }
-            : {}),
+        ...(isCurrentConnection(desktop, available.connection) && {
+            connection: available.connection,
+        }),
         ...(available.lastRead === undefined ? {} : { lastRead: available.lastRead }),
         scanComplete: false,
         error: errorText(error),
@@ -445,16 +446,6 @@ function mergeArchives(host: HostSnapshot, archived: Map<ThreadId, Thread>): voi
     host.currentArchived = new Set(archived.keys());
     host.archived = archived;
     host.archiveRead = true;
-}
-
-function isLive(desktop: DesktopConnection, host: HostSnapshot): boolean {
-    if (!host.connection) return false;
-    try {
-        desktop.assertCurrent(host.connection);
-        return true;
-    } catch {
-        return false;
-    }
 }
 
 function sideChatRoots(host: HostSnapshot | undefined): Set<ThreadId> {
@@ -684,6 +675,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return runtime.projectAliases.find(({ control }) => control === host)?.ssh ?? host;
     }
 
+    function isLive(host?: HostSnapshot): boolean {
+        return isCurrentConnection(desktop, host?.connection);
+    }
+
     function captureProjectRoute(value: string) {
         const host = nativeHostId(value);
         if (!host) throw new Error("无效的项目主机");
@@ -712,9 +707,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function projectRouteRank(route: HostId, data: HostSnapshot) {
-        return (
-            (data.projectRead && isLive(desktop, data) ? 2 : 0) + (isRemoteControl(route) ? 0 : 1)
-        );
+        return (data.projectRead && isLive(data) ? 2 : 0) + (isRemoteControl(route) ? 0 : 1);
     }
 
     function projectHosts(): ProjectHost[] {
@@ -722,7 +715,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             id,
             label: hostLabel(canonical),
             local: canonical === localHostId,
-            connected: isLive(desktop, host),
+            connected: isLive(host),
             complete: host.projectRead === true,
             writable: !hostManagementError(id),
             acceptsNativeHost: (candidate) => {
@@ -731,8 +724,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             },
             nativeHostAvailable: (candidate) => {
                 const route = nativeHostId(candidate);
-                const data = route && runtime.hosts.get(route);
-                return Boolean(data && isLive(desktop, data));
+                return route !== null && isLive(runtime.hosts.get(route));
             },
             key: (projectId) => projectKey(canonical, projectId),
             projects: [...host.projects.values()].map(toProjectValue),
@@ -877,7 +869,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function rememberHostTasks(hostId: HostId, host: HostSnapshot, context: SidebarContext) {
-        if (!host.scanComplete || !isLive(desktop, host)) return;
+        if (!host.scanComplete || !isLive(host)) return;
         const activeReady = !hostTasks() || Boolean(host.taskStore && !host.taskError);
         invalidateHostCache(hostId, host, activeReady);
         for (const { priorityRevision: _revision, ...card } of hostCards(
@@ -1073,14 +1065,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function projectEvidence(context: SidebarContext): Promise<ProjectIdentityEvidence[]> {
         const routes = [...runtime.hosts].flatMap(([hostId, host]) => {
+            const { connection } = host;
             if (
-                !host.connection ||
                 hostId === localHostId ||
                 !host.projectRead ||
-                !isLive(desktop, host)
+                !isCurrentConnection(desktop, connection)
             )
                 return [];
-            return [{ hostId, host, connection: host.connection }];
+            return [{ hostId, host, connection }];
         });
         if (!routes.some(({ hostId }) => isRemoteControl(hostId))) return [];
         return Promise.all(
@@ -1604,7 +1596,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function health(hostId: HostId, host: HostSnapshot | undefined) {
-        const connected = host !== undefined && isLive(desktop, host);
+        const connected = isLive(host);
         const bindings =
             connected && runtime.context
                 ? sectionBindings(runtime.context, hostId, runtime.settings.mode)
@@ -1705,7 +1697,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 items: projectCatalog(),
                 remoteHosts,
                 error: local?.projectError,
-                cached: local?.projectRead !== true || !isLive(desktop, local),
+                cached: local?.projectRead !== true || !isLive(local),
             },
             fourColumns: runtime.settings.mode === "four",
             legacyMode: runtime.settings.mode === "legacy",
@@ -1758,7 +1750,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host: HostSnapshot,
         context: SidebarContext,
     ): Card[] {
-        const connected = isLive(desktop, host);
+        const connected = isLive(host);
         const projectCard = (thread: Thread, archived: boolean) => {
             const current = archived ? host.currentArchived : host.currentActive;
             const live = connected && current.has(thread.id);
@@ -1781,11 +1773,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 remote: hostId !== "local",
                 label: project.name,
                 paths: project.roots.map(({ path }) => path),
-                cached: host.projectRead !== true || !isLive(desktop, host),
-                canCreate:
-                    !hostManagementError(route) &&
-                    host.projectRead === true &&
-                    isLive(desktop, host),
+                cached: host.projectRead !== true || !isLive(host),
+                canCreate: !hostManagementError(route) && host.projectRead === true && isLive(host),
                 ...(hostId === "local" ? {} : { origin: "targetServer" }),
             })),
         );
@@ -1808,7 +1797,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         ];
         for (const route of routes) {
             const host = runtime.hosts.get(route);
-            if (!host || !isLive(desktop, host)) continue;
+            if (!host || !isLive(host)) continue;
             const current = card.archived ? host.currentArchived : host.currentActive;
             if (current.has(card.threadId)) return desktop.captureProjectHost(route);
         }
@@ -2268,8 +2257,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 (row) => projectKey(hostId, row.id) === id,
             );
             if (!project) continue;
-            if (!host.projectRead || !isLive(desktop, host))
-                throw new Error("项目当前仅有缓存，请重新发现");
+            if (!host.projectRead || !isLive(host)) throw new Error("项目当前仅有缓存，请重新发现");
             return { hostId, project };
         }
         throw new Error("项目已变更，请刷新后选择");
@@ -3255,7 +3243,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function nativeArchiveOutcome(id: string) {
         const { hostId, threadId } = cardThread(id);
         const host = runtime.hosts.get(hostId);
-        if (!host || !isLive(desktop, host) || host.archiveError) return "unknown";
+        if (!host || !isLive(host) || host.archiveError) return "unknown";
         if (host.currentArchived.has(threadId)) return "archived";
         return host.currentActive.has(threadId) ? "active" : "unknown";
     }
@@ -3275,7 +3263,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             hostId,
             store: host.taskStore?.id ?? null,
             available: Boolean(
-                isLive(desktop, host) && host.scanComplete && host.taskStore && !host.taskError,
+                isLive(host) && host.scanComplete && host.taskStore && !host.taskError,
             ),
             candidates: [...host.active.values()]
                 .filter((thread) => host.currentActive.has(thread.id))
@@ -3404,12 +3392,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (edit?.kind === "session") {
             const id = edit.id;
             const source = runtime.hosts.get(host);
-            if (
-                !isThreadId(id) ||
-                !source ||
-                !isLive(desktop, source) ||
-                !source.currentActive.has(id)
-            )
+            if (!isThreadId(id) || !source || !isLive(source) || !source.currentActive.has(id))
                 throw new Error("会话目前不可修改，请刷新看板");
         }
         const result = await priorities.edit(body, connection, owner, () =>
