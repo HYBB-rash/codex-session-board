@@ -59,7 +59,7 @@ export function createBoardNewTarget(
             .filter(canCreateProject)
             .map((item) => new Option(projectLabel(item), item.id));
         if (host.value === "local")
-            options.unshift(new Option(todoOrigin ? "默认工作区" : "本机新会话输入页", ""));
+            options.unshift(new Option(todoOrigin ? "默认工作区" : "本机默认工作区", ""));
         project.replaceChildren(...options);
         project.required = host.value !== "local";
         view.available = options.length > 0;

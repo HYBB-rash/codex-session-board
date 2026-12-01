@@ -997,6 +997,8 @@ test("column sorting keeps intra-menu focus and reorders before saving, then rol
 
 function isolatedWebHost() {
     const card = initialCard();
+    const sessions = [card];
+    const newSessions = [];
     const todo = {
         id: "todo-1",
         hostId: "local",
@@ -1022,12 +1024,16 @@ function isolatedWebHost() {
             if (snapshotFailure) throw new Error("snapshot unavailable");
             return {
                 states: { review: "待审阅" },
-                sessions: [card],
+                sessions,
                 health: { connected: true },
                 projectCatalog: { loaded: true, items: projects },
                 todoSupported: true,
                 todos,
             };
+        },
+        "/api/new": (body) => {
+            newSessions.push(body);
+            return { ok: true };
         },
         "/api/preview-reply": (body) => {
             requireInBrowser(body.id === card.id, "preview requested another card");
@@ -1055,6 +1061,8 @@ function isolatedWebHost() {
     };
     return {
         card,
+        sessions,
+        newSessions,
         todo,
         projects,
         todos,
@@ -1064,6 +1072,54 @@ function isolatedWebHost() {
             snapshotFailure = failing;
         },
     };
+}
+
+async function boardDefaults(host) {
+    const find = (query) => document.querySelector(query);
+    host.sessions.push({
+        ...host.card,
+        id: "remote-card",
+        hostId: "remote-ssh:fixture",
+        remote: true,
+        title: "远程会话",
+        projectId: "remote-project",
+    });
+    await until(
+        () => find("#column-review")?.textContent.includes(host.card.title),
+        "missing local",
+    );
+    find("#refresh").click();
+    await until(() => find("#column-review")?.textContent.includes("远程会话"), "missing remote");
+    requireInBrowser(
+        find("#host-filter").value === "all" &&
+            find("#project-filter").selectedOptions[0]?.text === "全部项目" &&
+            find("#column-review").textContent.includes(host.card.title),
+        "board did not open with both hosts",
+    );
+    find("#new-session").click();
+    await until(() => find("#new-target[open]"), "missing target picker");
+    requireInBrowser(
+        find("#new-host").value === "local" &&
+            find("#new-project").selectedOptions[0]?.text === "本机默认工作区",
+        "new session did not default to the local workspace",
+    );
+    find("#new-target-open").click();
+    await until(() => host.newSessions.length === 1, "missing new session request");
+    requireInBrowser(
+        Object.keys(host.newSessions[0]).length === 0 && find("#host-filter").value === "all",
+        "local composer inherited a project or changed the list",
+    );
+    const hostFilter = find("#host-filter");
+    await until(() => !hostFilter.disabled, "filters stayed locked after opening composer");
+    hostFilter.value = "local";
+    hostFilter.dispatchEvent(new Event("change", { bubbles: true }));
+    host.card.title = "刷新后的本机会话";
+    find("#refresh").click();
+    await until(() => find("#column-review").textContent.includes(host.card.title), "no refresh");
+    requireInBrowser(
+        hostFilter.value === "local" && !find("#column-review").textContent.includes("远程会话"),
+        "refresh discarded the selected host",
+    );
 }
 
 async function previewLifecycle(host) {
@@ -1298,3 +1354,5 @@ test("TODO launch remains locked through unrelated and failed snapshots until re
 
 test("remote TODO labels and project filters preserve raw and nullable project keys", (context) =>
     isolatedWebCheck(context, todoProjectMatches));
+test("the board opens across hosts and defaults new sessions to the local workspace", (context) =>
+    isolatedWebCheck(context, boardDefaults));

@@ -25,12 +25,6 @@ function projectCatalogUnavailable(
     return health.remoteError;
 }
 
-function projectScopeLabel(search: boolean, allHosts: boolean, project?: FilterOption) {
-    if (search) return "全部项目 · 搜索";
-    if (allHosts) return "全部会话";
-    return project?.label ?? "全部项目";
-}
-
 function FilterOptions({ items }: { items: FilterOption[] }) {
     return (
         <>{items.map((item) => (
@@ -47,7 +41,7 @@ function FilterOptions({ items }: { items: FilterOption[] }) {
 
 export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePorts, "snapshot">) {
     const state = shallowReactive({
-        host: "local",
+        host: "all",
         project: "all",
         history: "active",
         search: false,
@@ -56,7 +50,7 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
     const view = shallowReactive({
         hosts: [] as FilterOption[],
         projects: [] as FilterOption[],
-        hostLabel: "本机",
+        hostLabel: "全部主机",
         scope: "",
         visible: [] as BoardSession[],
         displayed: 0,
@@ -73,11 +67,8 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
         const items = catalog.hostProjects(host);
         const key = JSON.stringify([host, items]);
         if (key === catalogKey) return catalogOptions;
-        const all = host === "all";
-        const options: FilterOption[] = [
-            { value: "all", label: all ? "先选择一台主机" : "全部项目" },
-        ];
-        if (!all) options.push({ value: "default", label: "默认工作区" });
+        const options: FilterOption[] = [{ value: "all", label: "全部项目" }];
+        if (host !== "all") options.push({ value: "default", label: "默认工作区" });
         for (const item of items) {
             options.push({
                 value: `project:${item.id}`,
@@ -132,7 +123,7 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
         }
         view.projects = projects;
         const history = histories.find((option) => option.value === state.history)?.label ?? "活动";
-        const projectScope = projectScopeLabel(state.search, allHosts, project);
+        const projectScope = state.search ? "全部项目 · 搜索" : (project?.label ?? "全部项目");
         view.scope = `${view.hostLabel} · ${projectScope} · ${history}`;
     }
 
