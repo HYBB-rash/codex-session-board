@@ -1,23 +1,18 @@
 import { shallowReactive } from "vue";
 import type { CatalogProject } from "../browse/scope";
+import type { BoardDialogPorts, BoardWritePorts } from "../controller";
 import type { BoardSession } from "../session";
 
-interface AssignmentPorts {
+interface AssignmentPorts
+    extends BoardDialogPorts,
+        Pick<BoardWritePorts, "busy" | "invalidateSnapshot" | "load"> {
     projects(): CatalogProject[];
     projectLabel(project: CatalogProject): string;
-    locked(): boolean;
-    saving(): boolean;
-    busy(): boolean;
     setSaving(value?: true): void;
-    updateFilterLock(): void;
-    dialogClosed(): void;
-    invalidateSnapshot(): void;
     request(
         path: "/api/project/assign",
         body: { id: string; projectId: string; confirmed: true },
     ): Promise<unknown>;
-    announce(message: string): void;
-    load(): Promise<void>;
 }
 
 export function createProjectAssignment(

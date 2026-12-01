@@ -1,6 +1,6 @@
 import { shallowReactive } from "vue";
 import type { CatalogProject } from "../../browse/scope";
-import type { BoardSnapshot } from "../../controller";
+import type { BoardSnapshot, BoardWritePorts } from "../../controller";
 
 interface DraftRequest {
     projectId: string;
@@ -18,20 +18,14 @@ interface NewSessionResult {
     error?: string;
 }
 
-interface NewSessionPorts {
-    snapshot(): BoardSnapshot;
-    busy(): boolean;
+interface NewSessionPorts extends BoardWritePorts {
     setCreating(value: boolean): void;
     dragActive(): boolean;
     editorOpen(): boolean;
-    invalidateSnapshot(): void;
     request(
         path: "/api/new" | "/api/new/reset",
         body: DraftInput & { confirmed?: true },
     ): Promise<unknown>;
-    announce(message: string, error?: boolean): void;
-    render(): void;
-    load(): Promise<void>;
 }
 
 const unavailable = "当前项目暂不可新建，请刷新并核对目标主机。";

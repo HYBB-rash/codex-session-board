@@ -3,7 +3,7 @@ import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, sessionRevision } from "../session";
 import type { ProjectTag } from "../shared/card/details";
 
-interface ArchivePorts extends BoardWritePorts {
+interface ArchivePorts extends Omit<BoardWritePorts, "snapshot"> {
     request(path: string, body?: object): Promise<unknown>;
     project(session: BoardSession): ProjectTag;
     date(timestamp?: number): string;

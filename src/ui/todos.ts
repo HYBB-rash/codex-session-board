@@ -7,7 +7,7 @@ import {
     todoEditable,
 } from "../extensions/todo/types.js";
 import { type CatalogProject, type createBoardBrowse, hostValue } from "./browse/scope";
-import type { BoardRequest, BoardSnapshot } from "./controller";
+import type { BoardRequest, BoardWritePorts } from "./controller";
 import type { ProjectTag } from "./shared/card/details";
 import { groupByPriority } from "./sorting";
 
@@ -26,15 +26,10 @@ export interface TodoColumnModel {
     handoffs: Record<string, string>;
 }
 
-interface TodoPorts {
+interface TodoPorts extends Omit<BoardWritePorts, "busy"> {
     request: BoardRequest;
-    snapshot(): BoardSnapshot;
     browse: ReturnType<typeof createBoardBrowse>;
     locked(): boolean;
-    announce(message: string, error?: boolean): void;
-    render(): void;
-    invalidateSnapshot(): void;
-    load(): Promise<void>;
     deleted(card: TodoCard): void;
 }
 

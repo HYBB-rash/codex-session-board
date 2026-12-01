@@ -1,14 +1,13 @@
 import { Fragment, render as renderVue, shallowReactive } from "vue";
+import type { BoardWritePorts } from "../controller";
 import type { HealthReport } from "./report";
 
-interface HealthPorts {
+interface HealthPorts extends Pick<BoardWritePorts, "announce" | "load"> {
     reports(): HealthReport[];
     selectedHost(): string;
     readState(): { error: string | null; loaded: boolean };
     date(value: number): string;
     request(path: "/api/connect" | "/api/refresh", body: object): Promise<unknown>;
-    load(): Promise<void>;
-    announce(message: string, error?: boolean): void;
 }
 
 function hostReadInstructions(host: HealthReport) {

@@ -25,7 +25,6 @@ export function stateEdit(
 }
 
 interface EditsPorts extends BoardWritePorts {
-    snapshot(): BoardSnapshot;
     request(path: "/api/sessions" | "/api/state", body?: object): Promise<unknown>;
     setSaving(id?: string): void;
     canAdjust(session: BoardSession): boolean;

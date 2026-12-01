@@ -1,6 +1,6 @@
 import { defaultColumnSort, type SortPreference } from "../extensions/column-sort.js";
 import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
-import type { BoardSnapshot } from "./controller";
+import type { BoardSnapshot, BoardWritePorts } from "./controller";
 import type { BoardSession } from "./session";
 
 export type Direction = SortPreference["direction"];
@@ -67,15 +67,10 @@ export function groupSessionColumns(
     return { columns, unplaced };
 }
 
-interface SortPorts {
+interface SortPorts extends Omit<BoardWritePorts, "busy"> {
     canChange(): boolean;
-    snapshot(): BoardSnapshot;
-    invalidateSnapshot(): void;
     setSaving(value?: true): void;
     request(path: "/api/column-sort", body: SortPreference & { state: string }): Promise<unknown>;
-    announce(message: string, error?: boolean): void;
-    render(resetState: string | null): void;
-    load(): Promise<void>;
 }
 
 interface SortResult {

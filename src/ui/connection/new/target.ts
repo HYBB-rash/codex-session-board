@@ -1,13 +1,10 @@
 import { nextTick, shallowReactive } from "vue";
 import type { BoardCatalog, CatalogProject, HostOption } from "../../browse/scope";
-import type { BoardSnapshot } from "../../controller";
+import type { BoardDialogPorts, BoardWritePorts } from "../../controller";
 
-interface TargetPorts {
-    snapshot(): BoardSnapshot;
+interface TargetPorts extends BoardDialogPorts, Pick<BoardWritePorts, "snapshot"> {
     scope(): { host: string; project: string; search: boolean };
     catalog: BoardCatalog;
-    locked(): boolean;
-    saving(): boolean;
     canCreateProject(project?: CatalogProject): boolean;
     create(project: string | null): Promise<void>;
     todo: {
@@ -15,9 +12,6 @@ interface TargetPorts {
         canCreateProject(project: CatalogProject): boolean;
         hostConnected(host: string): boolean;
     };
-    updateFilterLock(): void;
-    dialogClosed(): void;
-    announce(message: string, error?: boolean): void;
 }
 
 const removedHost = "这台主机已移除，不能在这里新建会话。";

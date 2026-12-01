@@ -44,11 +44,19 @@ export interface BoardSnapshot {
 export type BoardRequest = (path: string, body?: object, origin?: HTMLElement) => Promise<unknown>;
 
 export interface BoardWritePorts {
+    snapshot(): BoardSnapshot;
     announce(message: string, error?: boolean): void;
     busy(): boolean;
-    render(): void;
+    render(resetState?: string | null): void;
     invalidateSnapshot(): void;
     load(): Promise<void>;
+}
+
+export interface BoardDialogPorts extends Pick<BoardWritePorts, "announce"> {
+    locked(): boolean;
+    saving(): boolean;
+    updateFilterLock(): void;
+    dialogClosed(): void;
 }
 
 export interface BoardConversation {
@@ -323,6 +331,7 @@ export function startBoardPage(
         load,
         updateFilterLock,
     };
+    const dialog = { ...page, dialogClosed, locked: filtersLocked, saving: savingNow };
 
     function applySnapshot(next: BoardSnapshot) {
         data = next;
@@ -441,12 +450,9 @@ export function startBoardPage(
         byId("new-host"),
         byId("new-project"),
         {
-            ...page,
-            dialogClosed,
+            ...dialog,
             scope: () => browse.filters.state,
             catalog: browse.catalog,
-            locked: filtersLocked,
-            saving: savingNow,
             canCreateProject: newSession.canCreateProject,
             create: newSession.create,
             todo: todos,
@@ -456,12 +462,9 @@ export function startBoardPage(
         byId("project-assignment"),
         byId("assignment-project"),
         {
-            ...page,
-            dialogClosed,
+            ...dialog,
             projects: () => data.projectCatalog.items,
             projectLabel: browse.catalog.projectLabel,
-            locked: filtersLocked,
-            saving: savingNow,
             setSaving,
         },
     );
