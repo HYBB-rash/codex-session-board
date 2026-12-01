@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { shallowRef } from "vue";
 
 interface InstallPromptEvent extends Event {
     prompt(): Promise<unknown>;
@@ -12,7 +12,7 @@ declare global {
 }
 
 export interface BoardInstall {
-    available: boolean;
+    readonly available: boolean;
     prompt(): Promise<void>;
     dispose(): void;
 }
@@ -40,13 +40,12 @@ export function setupPwa(): BoardInstall | undefined {
     const lifetime = new AbortController();
     const options = { signal: lifetime.signal };
     const installed = window.matchMedia("(display-mode: standalone)");
-    let installPrompt: InstallPromptEvent | null = null;
+    const installPrompt = shallowRef<InstallPromptEvent>();
     const hideInstall = () => {
-        installPrompt = null;
-        install.available = false;
+        installPrompt.value = undefined;
     };
     async function promptInstall() {
-        const prompt = installPrompt;
+        const prompt = installPrompt.value;
         if (!prompt) return;
         hideInstall();
         try {
@@ -56,18 +55,12 @@ export function setupPwa(): BoardInstall | undefined {
             reportInstallError(lifetime.signal, "未能打开安装窗口，请从浏览器菜单安装会话看板。");
         }
     }
-    const install = reactive<BoardInstall>({
-        available: false,
-        prompt: promptInstall,
-        dispose: () => lifetime.abort(),
-    });
     window.addEventListener(
         "beforeinstallprompt",
         (event) => {
             event.preventDefault();
             if (installed.matches) return;
-            installPrompt = event;
-            install.available = true;
+            installPrompt.value = event;
         },
         options,
     );
@@ -80,5 +73,11 @@ export function setupPwa(): BoardInstall | undefined {
         options,
     );
     registerWorker(lifetime.signal);
-    return install;
+    return {
+        get available() {
+            return installPrompt.value !== undefined;
+        },
+        prompt: promptInstall,
+        dispose: () => lifetime.abort(),
+    };
 }
