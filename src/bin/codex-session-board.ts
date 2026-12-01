@@ -9,6 +9,7 @@ import { serveMcp } from "../compat/mcp.js";
 import { assetsDirectory, object } from "../compat/operations.js";
 import { stateDir as defaultStateDir } from "../installer/paths.js";
 import { migrateLegacyBoard, rollbackLegacyMigration } from "../migration/legacy.js";
+import { reportCliFailure } from "./report-cli-failure.js";
 
 const commands = "serve|stop|mcp|scan|migrate|migrate-sections|check-sections";
 const options = {
@@ -151,7 +152,4 @@ async function main() {
     }
 }
 
-void main().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-});
+void main().catch(reportCliFailure);

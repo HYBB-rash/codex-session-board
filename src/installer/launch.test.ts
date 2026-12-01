@@ -54,10 +54,8 @@ function fixtureInstallation(root: string, source: string) {
     const app = path.join(stateDir, mac ? "Codex Enhancer.app" : "test-app");
     const resources = fixtureApp(app);
     const dist = path.join(root, "dist");
-    cpSync(path.join(outputDir, "installer"), path.join(dist, "installer"), { recursive: true });
+    cpSync(outputDir, dist, { recursive: true });
     const binary = path.join(dist, "bin", "codex-enhancer.js");
-    mkdirSync(path.dirname(binary));
-    cpSync(path.join(outputDir, "bin", "codex-enhancer.js"), binary);
     const entry = { codexVersion: "fixture", runtimeType: null, chromiumVersion: "fixture" };
     const archive = path.relative(app, path.join(resources, "app.asar"));
     const receipt: InstallState = {

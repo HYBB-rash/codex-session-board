@@ -16,13 +16,9 @@ import { packageRelease } from "../installer/release/package.js";
 import { activateRelease, activeRelease, rollbackRelease } from "../installer/release/store.js";
 import { restore } from "../installer/restore.js";
 import { formatStatus, status } from "../installer/status.js";
+import { reportCliFailure } from "./report-cli-failure.js";
 
 const command = process.argv[2];
-
-function fail(error: unknown): void {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-}
 
 async function runInPlace(): Promise<void> {
     const installer = await import("../installer/in-place/index.js");
@@ -252,4 +248,4 @@ async function main() {
     process.exitCode = command ? 1 : 0;
 }
 
-void main().catch(fail);
+void main().catch(reportCliFailure);

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
+import { errorText } from "../error-text.js";
 import { migrationRequest } from "../extensions/migration-requests.js";
 import { readCache, writeCache } from "./cache.js";
 import {
@@ -325,8 +326,7 @@ export async function startBoardServer(options: BoardServerOptions): Promise<Boa
             if (!runtime) return json(response, 503, { error: "看板服务正在准备" });
             void respond(runtime, request, response).catch((error: unknown) => {
                 const status = error instanceof RequestError ? error.status : 400;
-                const message = error instanceof Error ? error.message : String(error);
-                json(response, status, { error: message });
+                json(response, status, { error: errorText(error) });
             });
         },
     );

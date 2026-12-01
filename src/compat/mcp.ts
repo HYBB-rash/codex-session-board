@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { errorText } from "../error-text.js";
 import { privateResultField } from "./mcp-result.js";
 import {
     argumentsFor,
@@ -70,10 +71,6 @@ function toolResult(value: unknown) {
     return { content: text(JSON.stringify(value)), structuredContent: value };
 }
 
-function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
-
 async function callTool(operations: Operation[], options: McpOptions, parameters: McpParameters) {
     try {
         const name = parameters.name;
@@ -86,7 +83,7 @@ async function callTool(operations: Operation[], options: McpOptions, parameters
         if (field) return { content: [], _meta: { [field]: result } };
         return toolResult(result);
     } catch (error) {
-        return { isError: true, content: text(messageOf(error)) };
+        return { isError: true, content: text(errorText(error)) };
     }
 }
 
@@ -166,7 +163,7 @@ export function createMcpHandler(options: McpOptions) {
         try {
             value = JSON.parse(line);
         } catch (error) {
-            return rpcError(null, -32700, messageOf(error));
+            return rpcError(null, -32700, errorText(error));
         }
         const request = object<"id" | "jsonrpc" | "method" | "params">(value);
         const id = request?.id;
@@ -182,7 +179,7 @@ export function createMcpHandler(options: McpOptions) {
             const result = await dispatch(request.method, object(request.params) ?? {});
             return { jsonrpc: "2.0", id, result };
         } catch (error) {
-            return rpcError(id, error instanceof RpcError ? error.code : -32603, messageOf(error));
+            return rpcError(id, error instanceof RpcError ? error.code : -32603, errorText(error));
         }
     };
 }
