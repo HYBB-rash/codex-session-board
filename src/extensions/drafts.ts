@@ -11,10 +11,18 @@ export interface DraftRecord {
 export interface DraftInput {
     projectId?: string;
     hostId?: string;
-    requestId?: string;
+    requestId?: string | undefined;
     operationId?: string;
     confirmed?: true;
 }
+
+export type DraftResult = {
+    requestId?: string;
+    operationId?: string;
+} & (
+    | { ok: true; registration?: boolean; pending?: never; error?: never }
+    | { ok: false; registration?: never; pending: true; error: string }
+);
 
 export function unresolvedDrafts(ledger: BoardLedger): DraftRecord[] {
     return (ledger.pendingDrafts ?? []).filter(

@@ -50,7 +50,13 @@ import {
     type Turn,
     toProjectValue,
 } from "./desktop/connection.js";
-import { type DraftInput, type DraftRecord, stageDraft, unresolvedDrafts } from "./drafts.js";
+import {
+    type DraftInput,
+    type DraftRecord,
+    type DraftResult,
+    stageDraft,
+    unresolvedDrafts,
+} from "./drafts.js";
 import { type BoardLedger, createLedgerTransactions, emptyLedger } from "./ledger.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
@@ -493,10 +499,6 @@ function unavailableCard(id: string): string {
     }
 }
 
-type TrackedDraftResult =
-    | { ok: boolean; registration: boolean; operationId?: string }
-    | { ok: boolean; pending: boolean; operationId: string; error: string };
-
 export type BoardService = ReturnType<typeof createBoardService>;
 
 export function createBoardService(desktop: DesktopConnection, ports: BoardPorts) {
@@ -520,10 +522,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         titleInFlight: new Set<string>(),
         nextTitleAttempt: new Map<string, { version: number; at: number }>(),
         ledger: emptyLedger(),
-        openingDrafts: new Map<
-            string,
-            { projectId: string; result: Promise<TrackedDraftResult> }
-        >(),
+        openingDrafts: new Map<string, { projectId: string; result: Promise<DraftResult> }>(),
         restoring: new Set<string>(),
         projectAliases: [] as ProjectRouteAlias[],
     };
@@ -2305,7 +2304,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function resumeDraft(input: DraftInput, draft: DraftRecord, showDraft?: ShowDraft) {
         const owner = requiredContext();
         const requestId = draft.requestId;
-        const pending = { ok: false, pending: true, requestId };
+        const pending = { ok: false, pending: true, requestId } as const;
         if (input.requestId !== requestId || !draft.threadId) {
             return { ...pending, error: "请先在 Codex 核对这个旧新建请求的结果" };
         }
@@ -2319,7 +2318,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await freshContext(owner);
         await persistDraft({ ...draft, stage: "opened" });
         await showDraft?.();
-        return { ok: true, requestId };
+        return { ok: true as const, requestId };
     }
 
     async function launchDraft(
@@ -2348,7 +2347,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (showDraft && result !== "registration") await showDraft();
         else ports.closePage();
         return {
-            ok: true,
+            ok: true as const,
             registration: result === "registration",
             ...(input.operationId ? { operationId: input.operationId } : {}),
         };
@@ -2401,7 +2400,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         throw new Error("尚未读到新会话的首条消息");
     }
 
-    async function create(input: DraftInput, showDraft?: ShowDraft) {
+    async function create(input: DraftInput, showDraft?: ShowDraft): Promise<DraftResult> {
         const owner = requiredContext();
         requireRequestedHost(input.hostId);
         const { projectId, operationId } = input;
@@ -2434,7 +2433,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (boundProject !== undefined && boundProject !== projectId)
             throw new Error("新建操作已用于其他项目");
         if (opening) return opening.result;
-        if (existing?.stage === "opened") return { ok: true, operationId };
+        if (existing?.stage === "opened") return { ok: true as const, operationId };
         const result = persistDraft({
             project: projectId,
             requestId: operationId,
@@ -2443,8 +2442,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             source: "native",
         }).then((record) =>
             launchDraft(input, owner, showDraft, record).catch((error: unknown) => ({
-                ok: false,
-                pending: true,
+                ok: false as const,
+                pending: true as const,
                 operationId,
                 error: errorText(error),
             })),

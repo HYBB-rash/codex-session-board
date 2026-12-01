@@ -1,32 +1,16 @@
 import { shallowReactive } from "vue";
+import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
 import type { CatalogProject } from "../../browse/scope";
 import type { BoardSnapshot, BoardWritePorts } from "../../controller";
 import { tryBrowserStorage } from "../../shared/browser-storage";
 
-interface DraftRequest {
-    projectId: string;
-    requestId?: string | undefined;
-    operationId?: string;
-}
-
-type DraftInput = Partial<DraftRequest>;
-
-interface NewSessionResult {
-    ok?: boolean;
-    pending?: boolean;
-    registration?: boolean;
-    requestId?: string;
-    error?: string;
-}
+type DraftRequest = DraftInput & { projectId: string };
 
 interface NewSessionPorts extends BoardWritePorts {
     setCreating(value: boolean): void;
     dragActive(): boolean;
     editorOpen(): boolean;
-    request(
-        path: "/api/new" | "/api/new/reset",
-        body: DraftInput & { confirmed?: true },
-    ): Promise<unknown>;
+    request(path: "/api/new" | "/api/new/reset", body: DraftInput): Promise<unknown>;
 }
 
 const unavailable = "当前项目暂不可新建，请刷新并核对目标主机。";
@@ -103,7 +87,7 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
         ports.invalidateSnapshot();
         ports.render();
         try {
-            const result = (await ports.request("/api/new", body ?? {})) as NewSessionResult;
+            const result = (await ports.request("/api/new", body ?? {})) as DraftResult;
             receive(result, body, project?.remote);
         } catch (cause) {
             reportCreateFailure(cause, body);
@@ -114,7 +98,7 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
         }
     }
 
-    function recoverPending(result: NewSessionResult, draft: DraftRequest) {
+    function recoverPending(result: DraftResult, draft: DraftRequest) {
         const pending = draft.operationId
             ? draft
             : { ...draft, requestId: result.requestId || draft.requestId };
@@ -122,7 +106,7 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
         recover(pending, result.error ?? "");
     }
 
-    function receive(result: NewSessionResult, draft: DraftRequest | null, remote?: boolean) {
+    function receive(result: DraftResult, draft: DraftRequest | null, remote?: boolean) {
         if (draft && result.pending) {
             recoverPending(result, draft);
             return;

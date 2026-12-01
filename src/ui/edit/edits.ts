@@ -1,3 +1,4 @@
+import type { BoardService } from "../../extensions/service.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, sessionRevision } from "../session";
 import type SessionEditor from "./SessionEditor.vue";
@@ -30,10 +31,7 @@ interface EditsPorts extends BoardWritePorts {
     canAdjust(session: BoardSession): boolean;
 }
 
-interface StateResult {
-    ok?: boolean;
-    session?: BoardSession;
-}
+type StateResult = Partial<Awaited<ReturnType<BoardService["update"]>>>;
 
 function matchesCard(session: BoardSession) {
     return (row: BoardSession | undefined) =>

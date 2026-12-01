@@ -44,6 +44,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } from "vue";
+import type { previewReply } from "../../extensions/preview.js";
 import { type PreviewSession, sessionDate } from "../session";
 import type { PreviewDependencies } from "./reader";
 
@@ -91,15 +92,10 @@ function checkNewReply(current: Reading) {
         current.action = "查看新答复";
     }
 }
-function validReply(
-    value: unknown,
-): value is { turnId: string | null; html: string | null; inProgress: boolean } {
+type ReplyResult = Awaited<ReturnType<typeof previewReply>>;
+function validReply(value: unknown): value is ReplyResult {
     if (!value || typeof value !== "object") return false;
-    const { inProgress, turnId, html } = value as {
-        inProgress?: unknown;
-        turnId?: unknown;
-        html?: unknown;
-    };
+    const { inProgress, turnId, html } = value as Partial<Record<keyof ReplyResult, unknown>>;
     return (
         typeof inProgress === "boolean" &&
         ((turnId === null && html === null) ||

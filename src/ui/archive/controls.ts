@@ -1,4 +1,5 @@
 import { shallowRef } from "vue";
+import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, sessionRevision } from "../session";
 import type { ProjectTag } from "../shared/card/details";
@@ -11,9 +12,7 @@ interface ArchivePorts extends Omit<BoardWritePorts, "snapshot"> {
     editorOpen(): boolean;
 }
 
-interface ArchiveResult {
-    item?: { status: string; message?: string };
-}
+type ArchiveOutcome = Pick<ArchiveItem, "status" | "message">;
 
 function message(error: unknown) {
     return error instanceof Error ? error.message : String(error);
@@ -62,7 +61,7 @@ export function createBoardArchive(ports: ArchivePorts) {
         }
     }
 
-    function announceRejection(item: ArchiveResult["item"]) {
+    function announceRejection(item: ArchiveOutcome | undefined) {
         if (item?.status !== "newInput" && item?.status !== "rejected") return;
         ports.announce(item.message ?? "宿主拒绝归档", true);
     }
@@ -78,7 +77,7 @@ export function createBoardArchive(ports: ArchivePorts) {
                 updatedAt,
                 ...(archiveTurnId !== undefined && { turnId: archiveTurnId }),
                 ...(archiveInputKey !== undefined && { inputKey: archiveInputKey }),
-            })) as ArchiveResult;
+            })) as { item?: ArchiveOutcome };
             if (item?.status === "archived" || item?.status === "verified")
                 ports.announce("已归档会话");
             else announceRejection(item);
@@ -99,7 +98,7 @@ export function createBoardArchive(ports: ArchivePorts) {
         readingReceipts = true;
         try {
             const { batches } = (await ports.request("/api/archive-batches")) as {
-                batches: { id: string; items: NonNullable<ArchiveResult["item"]>[] }[];
+                batches: Pick<ArchiveBatch, "id" | "items">[];
             };
             const receipts = new Map(batches.map(({ id, items }) => [id, items[0]]));
             for (const [id, { attemptId }] of uncertain) {
