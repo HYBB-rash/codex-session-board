@@ -3482,14 +3482,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const result = await priorities.edit(body, connection, owner, () =>
             verifyConnection(connection, owner),
         );
-        await refreshAfterPriorityEdit();
+        await refreshAfterCurrent("board-priority-refresh-failed");
         return result;
     }
 
-    async function refreshAfterPriorityEdit() {
+    async function refreshAfterCurrent(proofStage: string) {
         await runtime.refreshing?.catch(() => undefined);
         await refresh().catch((error: unknown) =>
-            ports.proof("board-priority-refresh-failed", { error: errorText(error) }),
+            ports.proof(proofStage, { error: errorText(error) }),
         );
     }
 
@@ -3506,12 +3506,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return projectManagement.removalPreview(input.projectId, input.revision);
         if (path !== "/api/projects/submit") throw new Error(unsupportedOperation);
         const result = await projectManagement.submit(projectSubmission(input));
-        if (result.state === "applied") {
-            await runtime.refreshing?.catch(() => undefined);
-            await refresh().catch((error: unknown) =>
-                ports.proof("board-project-refresh", { error: errorText(error) }),
-            );
-        }
+        if (result.state === "applied") await refreshAfterCurrent("board-project-refresh");
         if (account !== undefined) requireAccount(account);
         return result;
     }
@@ -3545,12 +3540,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function queueArchiveRead() {
-        void Promise.resolve(runtime.refreshing)
-            .catch(() => undefined)
-            .then(refresh)
-            .catch((error: unknown) =>
-                ports.proof("board-archive-read-failed", { error: errorText(error) }),
-            );
+        void refreshAfterCurrent("board-archive-read-failed");
     }
 
     function sideChatConnectionChanged(hostId: HostId, connected: boolean) {
