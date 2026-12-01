@@ -8,17 +8,14 @@ export function inspect(path: string) {
     return stat;
 }
 
-export function directory(path: string): boolean {
+function existsAs(path: string, check: "isDirectory" | "isFile", label: string): boolean {
     const stat = inspect(path);
-    if (stat && !stat.isDirectory()) throw new Error(`迁移路径不是目录：${path}`);
+    if (stat && !stat[check]()) throw new Error(`迁移路径不是${label}：${path}`);
     return stat !== undefined;
 }
 
-export function regularFile(path: string): boolean {
-    const stat = inspect(path);
-    if (stat && !stat.isFile()) throw new Error(`迁移路径不是普通文件：${path}`);
-    return stat !== undefined;
-}
+export const directory = (path: string) => existsAs(path, "isDirectory", "目录");
+export const regularFile = (path: string) => existsAs(path, "isFile", "普通文件");
 
 export function canonicalLeaf(path: string): string {
     const absolute = resolve(path);
