@@ -62,6 +62,20 @@ node dist/bin/codex-enhancer.js official install-launcher
 
 `--profile 目录` 可把 Electron 用户目录指向别处，但不隔离 `~/.codex` 登录和连接，仅用于并行试用；`--app 路径` 用于指定另一份官方签名副本。
 
+### Windows 11 x64 官方窗口接入
+
+需要 Node.js 22.12 或更新版本，以及已安装的官方 Codex。请在 Windows 设置的「应用执行别名」中启用 `chatgpt-desktop.exe`。从源码目录创建快捷方式时，先执行 `npm ci` 和 `npm run build`。
+
+```powershell
+node dist/bin/codex-enhancer.js official install-launcher
+```
+
+完全退出 Codex 后，从桌面的「Codex 看板」快捷方式启动。启动器确认当前 Windows 会话只有一个 Codex 主进程，并核对调试端口的进程归属。首次运行时，可按 Codex 的提示完成沙盒设置或使用无需管理员权限的模式。
+
+看板复用官方窗口的本机和 SSH Linux 连接。远端 Codex 登录和连接由官方窗口管理。退出看板服务后，Codex 窗口可继续使用。
+
+[Windows 验收步骤](acceptance/README.md#windows-官方窗口)包含启动和连接检查。WSL 和 TODO 暂缓支持。
+
 ## 更新和回退
 
 先核对候选归档的 `.sha256`，将解压后的 `release.json` 和 `dist/` 放入安装目录的 `state/update-candidate/`。在已安装看板里点击「更新」，完全退出并重新启动 Enhancer 副本，再打开看板核对版本。也可以从安装目录执行这些命令。
