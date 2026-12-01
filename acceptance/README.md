@@ -2,7 +2,7 @@
 
 [12 月 2 日架构审查回执索引](architecture-receipt-20261202.zh.md)列出受验提交、原始回执路径、命令对应日志和干净打包补验。维护规则的独立查找场景见[走查记录](maintenance-review-20261202.zh.md)。
 
-[源码职责与概念审查](source-organization-20261202.zh.md)记录七个目录的依赖、试点选择和实际修改场景。
+[源码职责与概念审查](source-organization-20261202.zh.md)记录七个目录的依赖、试点选择和实际修改场景。[维护规则历史回执](maintenance-receipt-20261202.zh.md)核对了上一阶段七批文档的提交、原始日志和最终提交的干净构建补验。
 
 `candidate-map.json` 按固定上游提交绑定 31 条需求、21 个共享操作和 7 条 CLI 命令。`fixture` 表示已有覆盖该项的隔离夹具，`partial` 表示已有证据但仍有待核验断言，`pending` 表示尚无绑定的候选证据。共享操作执行 HTTP 与 MCP 的合成回执对照，各操作仍需核对表中记录的业务断言。
 
