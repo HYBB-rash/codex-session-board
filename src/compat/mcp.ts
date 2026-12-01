@@ -32,6 +32,8 @@ interface McpOptions {
     assetsDir?: string;
 }
 
+type McpParameters = Partial<Record<"protocolVersion" | "uri" | "name" | "arguments", unknown>>;
+
 function toolDescriptions(operations: Operation[], icon: string) {
     const icons = [{ src: `data:image/svg+xml;base64,${icon}`, mimeType: "image/svg+xml" }];
     return [
@@ -60,23 +62,19 @@ function toolDescriptions(operations: Operation[], icon: string) {
     ];
 }
 
-function text(value: unknown) {
-    return [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }];
+function text(value: string | undefined) {
+    return [{ type: "text", text: value }];
 }
 
 function toolResult(value: unknown) {
-    return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
+    return { content: text(JSON.stringify(value)), structuredContent: value };
 }
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-async function callTool(
-    operations: Operation[],
-    options: McpOptions,
-    parameters: Parameters<ReturnType<typeof operationsFor>>[1],
-) {
+async function callTool(operations: Operation[], options: McpOptions, parameters: McpParameters) {
     try {
         const name = parameters.name;
         if (name === publisher) return toolResult({ ready: true });
@@ -136,33 +134,24 @@ function operationsFor(options: McpOptions) {
     );
     const icon = readFileSync(join(assets, "board.svg")).toString("base64");
     const list = toolDescriptions(operations, icon);
-    return (
-        method: unknown,
-        parameters: Partial<Record<"protocolVersion" | "uri" | "name" | "arguments", unknown>>,
-    ): unknown => {
-        switch (method) {
-            case "initialize":
-                return {
-                    protocolVersion: protocol(parameters.protocolVersion),
-                    capabilities: { tools: {}, resources: {} },
-                    serverInfo: { name: "codex-session-board", version: options.version },
-                    instructions: description,
-                };
-            case "ping":
-                return {};
-            case "tools/list":
-                return { tools: list };
-            case "tools/call":
-                return callTool(operations, options, parameters);
-            case "resources/list":
-                return { resources: [{ uri: resourceUri, name: "会话看板", mimeType }] };
-            case "resources/templates/list":
-                return { resourceTemplates: [] };
-            case "resources/read":
-                return readResource(parameters.uri, assets);
-            default:
-                throw new RpcError(-32601, "未知 MCP 方法");
-        }
+    const handlers: Record<string, (parameters: McpParameters) => unknown> = {
+        initialize: ({ protocolVersion }) => ({
+            protocolVersion: protocol(protocolVersion),
+            capabilities: { tools: {}, resources: {} },
+            serverInfo: { name: "codex-session-board", version: options.version },
+            instructions: description,
+        }),
+        ping: () => ({}),
+        "tools/list": () => ({ tools: list }),
+        "tools/call": (parameters) => callTool(operations, options, parameters),
+        "resources/list": () => ({ resources: [{ uri: resourceUri, name: "会话看板", mimeType }] }),
+        "resources/templates/list": () => ({ resourceTemplates: [] }),
+        "resources/read": ({ uri }) => readResource(uri, assets),
+    };
+    return (method: string, parameters: McpParameters) => {
+        const run = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
+        if (!run) throw new RpcError(-32601, "未知 MCP 方法");
+        return run(parameters);
     };
 }
 
