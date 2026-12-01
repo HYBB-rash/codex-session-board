@@ -1,6 +1,6 @@
 import type { BoardSnapshot } from "../controller";
 import type { BoardSession } from "../session";
-import { type EditorPorts, mountCardEditor } from "./mount";
+import { type EditorPorts, mountCardEditor, stateEdit } from "./mount";
 
 interface EditsPorts {
     snapshot(): BoardSnapshot;
@@ -36,16 +36,11 @@ async function persist(
     deferReason?: string,
 ) {
     ports.invalidateSnapshot();
-    const { version, inputVersion, sectionVersion } = session;
-    const result = (await ports.request("/api/state", {
-        id: session.id,
-        state,
-        note,
-        deferReason,
-        version,
-        inputVersion,
-        sectionVersion,
-    })) as StateResult | null;
+    const { version, inputVersion } = session;
+    const result = (await ports.request(
+        "/api/state",
+        stateEdit(session, state, note, deferReason),
+    )) as StateResult | null;
     const confirmed = result?.session;
     const data = ports.snapshot();
     if (

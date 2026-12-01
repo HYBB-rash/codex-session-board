@@ -13,6 +13,15 @@ export interface EditorPorts {
     closed: (session: BoardSession) => void;
 }
 
+export function stateEdit(
+    { id, version, inputVersion, sectionVersion }: BoardSession,
+    state: string | null,
+    note?: string,
+    deferReason?: string,
+) {
+    return { id, state, note, deferReason, version, inputVersion, sectionVersion };
+}
+
 interface EditorHandle {
     open: (session: BoardSession, states: Record<string, string>, state?: string) => void;
     unmount(): void;
