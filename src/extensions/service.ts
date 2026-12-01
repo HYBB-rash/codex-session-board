@@ -2246,18 +2246,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             state,
             runtime.settings.mode,
         );
-        let failure: unknown;
-        try {
-            await desktop.move(
+        const failure = await desktop
+            .move(
                 connection,
                 { accountId: context.accountId, userId: context.userId },
                 before.id,
                 source.sectionId,
                 destination,
-            );
-        } catch (error) {
-            failure = error;
-        }
+            )
+            .catch((error: unknown) => error);
         const { after, fresh, confirmed } = await readMove(
             context,
             connection,
@@ -2621,18 +2618,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function confirmProject(connection: HostConnection, before: Thread, projectId: string) {
-        let failure: unknown;
-        if (before.projectId !== projectId) {
-            try {
-                await desktop.assignProject(connection, before.id, projectId);
-            } catch (error) {
-                failure = error;
-            }
-        }
-        const actual =
-            before.projectId === projectId
-                ? before
-                : await desktop.read(connection, before.id, false);
+        if (before.projectId === projectId) return before;
+        const failure = await desktop
+            .assignProject(connection, before.id, projectId)
+            .catch((error: unknown) => error);
+        const actual = await desktop.read(connection, before.id, false);
         if (actual.projectId !== projectId || actual.cwd !== before.cwd)
             throw new Error(unconfirmed(failure, "Codex 尚未确认项目归属"));
         return actual;
