@@ -6,6 +6,8 @@ English | [中文](desktop-requests.zh.md)
 
 Live operations from HTTP, CLI and MCP reach a desktop window through `createBoardBroker`. In the Electron relay only the receiving `WebContents` may settle a request. Another window presenting its ID must leave the original window able to reply. `pendingRequests.take` checks the window before removal. Destroying a window cancels only its requests. [Window relay](../../src/runtime/board/broker.ts) · [Pending requests and timeouts](../../src/runtime/requests.ts) · [Ownership and expiry tests](../../src/runtime/requests.test.ts)
 
+The return type of [main process IPC validation](../../src/extensions/desktop/main.ts) defines desktop commands. Callers can omit `besideBoard`, which defaults to `false` before the command is forwarded. The [native window](../../src/extensions/desktop/world.ts) uses the same command types.
+
 An App Server request targets a particular host. Two hosts can have the same thread ID. When `receiveReply` finds a mismatched host it fails the call. Foreign data cannot become a result. The two transports handle mismatches differently. Preserve each caller's behavior when changing the shared request table. [Desktop connection](../../src/extensions/desktop/connection.ts) · [Test](../../src/extensions/desktop/connection.test.ts) `identical thread IDs on different hosts require matching native response hosts`
 
 ## Reconnection and write outcomes

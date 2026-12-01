@@ -6,6 +6,8 @@
 
 HTTP、CLI 和 MCP 的实时操作最终经 `createBoardBroker` 交给一个桌面窗口。在 Electron 转发层，只有接到请求的 `WebContents` 可以结清该请求。即使另一窗口送来相同请求号，也须让原窗口仍能完成。`pendingRequests.take` 在移除记录前核对窗口；窗口销毁时只取消属于它的请求。[窗口转发](../../src/runtime/board/broker.ts) · [请求表与超时](../../src/runtime/requests.ts) · [归属与过期测试](../../src/runtime/requests.test.ts)
 
+[主进程 IPC 校验](../../src/extensions/desktop/main.ts)的返回类型定义桌面命令。调用方可以省略 `besideBoard`，转发前统一补为 `false`。[原生窗口](../../src/extensions/desktop/world.ts)使用同一套命令类型。
+
 App Server 层的请求发往具体宿主。相同会话 ID 可以存在于不同主机。`receiveReply` 若发现宿主不匹配，会以错误结束该调用；异宿主数据不能成为结果。两个传输层对错配回执的处置不同，维护共享请求表时须保留各自调用方的语义。[桌面连接](../../src/extensions/desktop/connection.ts) · [测试](../../src/extensions/desktop/connection.test.ts) `identical thread IDs on different hosts require matching native response hosts`
 
 ## 重连与写入结果
