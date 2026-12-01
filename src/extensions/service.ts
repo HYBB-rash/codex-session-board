@@ -3074,12 +3074,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             .batches()
             .flatMap(({ items }) => items)
             .filter(({ id }) => cardThread(id).hostId === hostId);
-        const pending = [
-            ...new Set(old.filter(({ status }) => status === "pending").map(({ id }) => id)),
+        const ids = (status: ArchiveItem["status"]) => [
+            ...new Set(old.filter((item) => item.status === status).map(({ id }) => id)),
         ];
-        const unsubmitted = [
-            ...new Set(old.filter(({ status }) => status === "awaiting").map(({ id }) => id)),
-        ];
+        const pending = ids("pending");
+        const unsubmitted = ids("awaiting");
         try {
             const connection = desktop.capture(hostId);
             const active = await listedThreads(connection, false);
@@ -3226,17 +3225,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
+    type MigrationFields = ReturnType<typeof migrationFields>;
+
     function migrationAction(
         id: string,
-        native: ReturnType<typeof migrationFields>,
-        review: boolean,
+        source: MigrationFields,
+        destination: MigrationFields | undefined,
+        needsReview: boolean,
     ) {
-        const current = runtime.records[id];
-        if (current)
-            return JSON.stringify(migrationFields(current)) === JSON.stringify(native)
-                ? "unchanged"
-                : "conflict";
-        return review || archive.pendingItem(id) ? "review" : "import";
+        if (!destination) return needsReview || archive.pendingItem(id) ? "review" : "import";
+        const same = JSON.stringify(destination) === JSON.stringify(source);
+        return same ? "unchanged" : "conflict";
     }
 
     function migrationCandidate(context: SidebarContext, hostId: HostId, thread: Thread) {
@@ -3262,7 +3261,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !canWrite(runtime.settings, thread.id);
         return {
             id,
-            action: migrationAction(id, source, needsReview),
+            action: migrationAction(id, source, destination, needsReview),
             source,
             destination,
             section: thread.section,
