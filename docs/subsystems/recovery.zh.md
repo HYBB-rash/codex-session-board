@@ -4,6 +4,10 @@
 
 ## 谁能确认写入
 
+<a id="ledger-writes"></a>
+
+草稿登记、列排序和归档共享每个看板服务的[账本写入队列](../../src/extensions/ledger.ts)。入队时固定账号，排到队首才读最新账本，写入前后都核对账号。提前读取会覆盖其他操作刚写的字段。[并发草稿与排序](../../src/extensions/project-assignment.test.ts) · [保留一条队列的理由](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.zh.md)
+
 [运行时存储适配器](../../src/runtime/board/storage.ts)按账号和用户隔离本地记录与账本。本地编辑核对预期版本，将更新后的记录与对应的变更条目一起发布。在主机任务模式下，[主机台账](../../src/extensions/task-store.ts)通过所属主机私有目录中的硬链接发布新版本。争用同一版本的写入方读回先提交者的操作 ID。两条写入路径都在落盘后、更新内存中的卡片记录前复核活动账号。离线卡片保留上次观测，当前会话究竟处于活动还是归档状态，以 Codex 原生目录读回为准。[本地记录](../../src/extensions/records.ts) · [旧数据导入与回退](../../src/migration/README.zh.md)
 
 ## 归档与核对

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-02-account-ledger-queue.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write .agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md
+/agent-note-one-queue-per-board-ledger-writer:
+  en: 3712a5e56b833b93
+  zh: 868e290e693112b1
+/agent-note-one-queue-per-board-ledger-writer/problem:
+  en: 1730a2d2e2d588e4
+  zh: 917b59c30f04b811
+/agent-note-one-queue-per-board-ledger-writer/decision:
+  en: 2abd329d7c202646
+  zh: 5c017e90280dc4e4
+/agent-note-one-queue-per-board-ledger-writer/alternatives-considered:
+  en: b930bf0352f6e328
+  zh: f376ed724281a483
+/agent-note-one-queue-per-board-ledger-writer/consequences:
+  en: cc404f04f77738d4
+  zh: 4de7170192e1ff86
