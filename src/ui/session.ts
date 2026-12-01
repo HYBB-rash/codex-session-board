@@ -29,3 +29,7 @@ export interface BoardSession
     archivedAt?: number;
     checkedAt?: number;
 }
+
+export function sessionRevision({ id, version, inputVersion, sectionVersion }: BoardSession) {
+    return { id, version, inputVersion, sectionVersion };
+}

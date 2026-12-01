@@ -1,17 +1,12 @@
-import type { BoardSnapshot } from "../controller";
+import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import type { BoardSession } from "../session";
 import { type EditorPorts, mountCardEditor, stateEdit } from "./mount";
 
-interface EditsPorts {
+interface EditsPorts extends BoardWritePorts {
     snapshot(): BoardSnapshot;
-    invalidateSnapshot(): void;
     request(path: "/api/sessions" | "/api/state", body?: object): Promise<unknown>;
     setSaving(value: boolean): void;
-    busy(): boolean;
     canAdjust(session: BoardSession): boolean;
-    announce(message: string, error?: boolean): void;
-    render(): void;
-    load(): Promise<void>;
 }
 
 interface StateResult {
@@ -19,13 +14,12 @@ interface StateResult {
     session?: BoardSession;
 }
 
-function sameCard(row: BoardSession | undefined, session: BoardSession) {
-    return (
+function matchesCard(session: BoardSession) {
+    return (row: BoardSession | undefined) =>
         row?.id === session.id &&
         row.accountScope === session.accountScope &&
         (row.hostId || "local") === (session.hostId || "local") &&
-        (row.threadId || row.id) === (session.threadId || session.id)
-    );
+        (row.threadId || row.id) === (session.threadId || session.id);
 }
 
 async function persist(
@@ -43,24 +37,25 @@ async function persist(
     )) as StateResult | null;
     const confirmed = result?.session;
     const data = ports.snapshot();
+    const matches = matchesCard(session);
     if (
         result?.ok !== true ||
         !confirmed ||
-        !sameCard(confirmed, session) ||
+        !matches(confirmed) ||
         typeof confirmed.note !== "string" ||
         !Number.isSafeInteger(confirmed.version) ||
         !Number.isSafeInteger(confirmed.inputVersion) ||
         !(confirmed.state === null || Object.hasOwn(data.states, confirmed.state))
     )
         throw new Error("保存回执缺少有效卡片，请刷新核对。");
-    const current = data.sessions.find((row) => sameCard(row, session));
+    const current = data.sessions.find(matches);
     if (
         confirmed.version <= version ||
         confirmed.version < (current?.version ?? 0) ||
         confirmed.inputVersion < Math.max(inputVersion, current?.inputVersion ?? 0)
     )
         throw new Error("收到旧保存回执，请重新核对当前卡片。");
-    data.sessions = data.sessions.map((row) => (sameCard(row, session) ? confirmed : row));
+    data.sessions = data.sessions.map((row) => (matches(row) ? confirmed : row));
 }
 
 function mountEditor(
@@ -80,7 +75,7 @@ function mountEditor(
         },
         async refresh(session) {
             const data = (await ports.request("/api/sessions")) as BoardSnapshot;
-            const latest = data.sessions.find((row) => sameCard(row, session));
+            const latest = data.sessions.find(matchesCard(session));
             if (!latest || !ports.canAdjust(latest))
                 throw new Error("当前会话无法编辑，请关闭并刷新。");
             return latest;
