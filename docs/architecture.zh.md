@@ -4,7 +4,7 @@
 
 ## 启动与请求流程
 
-1. [安装 CLI](../src/bin/codex-enhancer.ts)选择部署方式。副本模式准备隔离的应用和运行时。Fedora 原地模式在通过校验的 RPM 构建上登记 Loader。两种模式共用[启动归档补丁](../src/installer/todo-native.ts)，并各自执行安装和恢复检查。支持的部署和恢复操作以[项目 README](../README.md)为准。
+1. [安装 CLI](../src/bin/codex-enhancer.ts)选择部署方式。副本模式准备隔离的应用和运行时。Fedora 原地模式在通过校验的 RPM 构建上登记 Loader。两种模式共用[启动归档的 Loader 检查与补丁](../src/installer/todo-native.ts)，各自执行安装和恢复检查。支持的部署和恢复操作以[项目 README](../README.md)为准。
 2. [Electron 主进程运行时](../src/runtime/main.ts)启动扩展和本地页面服务。[预加载入口](../src/runtime/preload.ts)挂载原生侧栏和看板，并连接当前桌面窗口。构建将[原生桌面命令](../src/extensions/desktop/world.ts)打包，供原生窗口执行。
 3. [看板服务](../src/extensions/service.ts)通过桌面连接读写会话及侧栏分区。宿主身份、状态归属和公开操作见[看板契约](subsystems/session-board.zh.md)。
 4. 原生页面和独立网页共用看板操作。CLI 和 MCP 经本地兼容桥访问这些操作。[源码导航](../src/README.zh.md)列出了各入口的负责模块。
