@@ -5,7 +5,7 @@ import type { App, IpcMain, IpcMainEvent, Session, WebContents } from "electron"
 import { boardDesktopRequest } from "../extensions/desktop/main.js";
 import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js";
 import { runningVersion } from "../installer/release/store.js";
-import type { ExtensionApi, ExtensionModule, SidebarItemInput } from "./api.js";
+import type { ExtensionApi, ExtensionModule } from "./api.js";
 import { createBoardBroker } from "./board/broker.js";
 import { boardStorageChannels } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
@@ -80,7 +80,7 @@ function loadExtension(file: string): ExtensionModule {
     return extension;
 }
 
-function loadExtensions(registry: SidebarRegistry, publish: () => void): string[] {
+function loadExtensions(registry: SidebarRegistry): string[] {
     const directory = path.join(outputDir, "extensions");
     const ids: string[] = [];
     if (!fs.existsSync(directory)) return ids;
@@ -96,22 +96,10 @@ function loadExtensions(registry: SidebarRegistry, publish: () => void): string[
         if (!fs.existsSync(file)) continue;
         const extension = loadExtension(file);
         const extensionId = extension.id || path.basename(location);
-        if (typeof extension.setup === "function") {
-            const api: ExtensionApi = {
-                log,
-                ui: {
-                    registerSidebarItem(item: SidebarItemInput) {
-                        const remove = registry.register(extensionId, item);
-                        publish();
-                        return () => {
-                            remove();
-                            publish();
-                        };
-                    },
-                },
-            };
-            extension.setup(api);
-        }
+        extension.setup?.({
+            log,
+            ui: { registerSidebarItem: (item) => registry.register(extensionId, item) },
+        });
         ids.push(extensionId);
     }
     return ids;
@@ -258,10 +246,10 @@ function start(): void {
     log("loader-entered", { pid: process.pid, execPath: process.execPath });
     const { app, session, ipcMain, BrowserWindow } = loadElectron();
     const info = readAppInfo(app);
-    const registry = createSidebarRegistry();
     const appContents = new Set<WebContents>();
     const publish = (): void => broadcast(registry, appContents);
-    const extensions = loadExtensions(registry, publish);
+    const registry = createSidebarRegistry(publish);
+    const extensions = loadExtensions(registry);
     log("main-loaded", {
         ...info,
         boardVersion: runningVersion(),

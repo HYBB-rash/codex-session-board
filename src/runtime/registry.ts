@@ -63,7 +63,7 @@ export function parseUiPayload(value: unknown): UiState {
 
 export type SidebarRegistry = ReturnType<typeof createSidebarRegistry>;
 
-export function createSidebarRegistry() {
+export function createSidebarRegistry(publish?: () => void) {
     const items = new Map<string, OwnedSidebarItem>();
 
     function register(extensionId: string, value: unknown): () => void {
@@ -72,9 +72,11 @@ export function createSidebarRegistry() {
             throw new Error(`sidebar item id already registered: ${item.id}`);
         }
         items.set(item.id, { ...item, extensionId });
+        publish?.();
         return () => {
             const current = items.get(item.id);
             if (current?.extensionId === extensionId) items.delete(item.id);
+            publish?.();
         };
     }
 
