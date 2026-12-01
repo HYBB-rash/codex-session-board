@@ -1,5 +1,5 @@
 import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
-import operations from "../../shared/board/operations.json";
+import { operations } from "../../shared/board/operations";
 import { startBoard } from "./page";
 
 const app = new App(

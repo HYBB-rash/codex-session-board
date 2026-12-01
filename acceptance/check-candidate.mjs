@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const upstream = "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc";
+const registryPath = "dist/board-assets/board-operations.json";
 const upstreamCommands = [
     "serve",
     "stop",
@@ -85,10 +86,7 @@ function verifyFrozenContracts(candidate, requirements, registry) {
         assert.equal(sha256(`acceptance/${file}`), expected, file);
     assert.equal(candidate.schema_version, 1);
     assert.equal(candidate.upstream_commit, upstream);
-    assert.equal(
-        sha256("src/ui/shared/board/operations.json"),
-        candidate.operation_registry_sha256,
-    );
+    assert.equal(sha256(registryPath), candidate.operation_registry_sha256);
     assert.equal(requirements.size, 31, "baseline requirements");
     assert.equal(registry.length, 21, "shared operations");
     keysMatch(candidate.requirements, requirements.keys(), "requirements");
@@ -121,7 +119,7 @@ function main() {
     const candidate = json("acceptance/candidate-map.json");
     const baseline = json("acceptance/requirements.json").requirements;
     const requirements = new Map(baseline.map((entry) => [entry.id, entry]));
-    const registry = json("src/ui/shared/board/operations.json");
+    const registry = json(registryPath);
     verifyFrozenContracts(candidate, requirements, registry);
     verifyEvidence(candidate.evidence);
     verifyEntries(candidate.requirements, candidate.evidence, "requirements", requirements);
