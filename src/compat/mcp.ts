@@ -14,7 +14,15 @@ export const resourceUri = "ui://session-board/index.html";
 const mimeType = "text/html;profile=mcp-app";
 const publisher = "board_view";
 const description = "会话看板。通过当前 Codex 窗口的已连接主机读取和管理会话。";
-const legacyHidden = new Set(["NewReset", "Connect", "ProjectAssign", "SshSetup"]);
+const legacyHidden = new Set([
+    "NewReset",
+    "Connect",
+    "ProjectAssign",
+    "SshSetup",
+    "ProjectCatalog",
+    "ProjectRemovePreview",
+    "ProjectSubmit",
+]);
 
 interface McpOptions {
     request: BoardRequest;
@@ -44,7 +52,7 @@ function toolDescriptions(operations: Operation[], icon: string, legacy: boolean
             icons,
             annotations: {
                 readOnlyHint: readOnly,
-                destructiveHint: ["Archive", "PluginUpdateStart"].includes(action),
+                destructiveHint: ["Archive", "PluginUpdateStart", "ProjectSubmit"].includes(action),
                 openWorldHint: action === "PluginUpdateStart",
             },
             _meta: { ui: { visibility: ["app"] } },

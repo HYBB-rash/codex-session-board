@@ -11,6 +11,7 @@ import { mountBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { mountPluginUpdate } from "./plugin-update";
 import { mountBoardSessionReader } from "./preview/reader";
+import { mountProjectManager } from "./projects/mount";
 import { mountBoardRefresh } from "./refresh";
 import type { BoardSession } from "./session";
 import { createColumnSortSave, type SortPreference } from "./sorting";
@@ -306,6 +307,19 @@ export function startBoardPage(
         );
     }
 
+    function mountProjects() {
+        return mountProjectManager(byId("project-manager-slot"), {
+            button: byId("manage-projects"),
+            request,
+            selectedHost: () => browse.filters.state.host,
+            locked: filtersLocked,
+            refreshed() {
+                invalidateSnapshot();
+                return load();
+            },
+        });
+    }
+
     function mountColumns(): ReturnType<typeof mountBoard> {
         const saveSort = createColumnSortSave({
             canChange: canChangeColumnSort,
@@ -476,6 +490,7 @@ export function startBoardPage(
         board.drag.cancel();
         stopPluginUpdate();
         reader.preview.unmount();
+        projects.unmount();
         archive.unmount();
         edits.unmount();
         board.unmount();
@@ -510,6 +525,7 @@ export function startBoardPage(
     const newTarget = mountNewTarget();
     const assignment = mountAssignment();
     const board = mountColumns();
+    const projects = mountProjects();
     const stopPluginUpdate = mountPluginUpdate(
         byId("plugin-update"),
         byId("plugin-update-status"),

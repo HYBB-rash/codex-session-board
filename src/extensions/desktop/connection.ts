@@ -1,5 +1,10 @@
 /// <reference lib="dom" />
 
+import type {
+    NativeProjectRegistryRequest,
+    ProjectChange,
+    ProjectValue,
+} from "../project-management-types.js";
 import { type DesktopCommand, type DesktopRequest, isThreadId } from "./world.js";
 
 export { isThreadId } from "./world.js";
@@ -104,8 +109,19 @@ interface Page<T> {
 }
 
 type PageMethod = "thread/list" | "thread/loaded/list" | "thread/turns/list" | "project/list";
+const projectWriteProbes = {
+    create: { method: "project/create", field: "name" },
+    rename: { method: "project/update", field: "projectId" },
+    changeDirectory: { method: "project/update", field: "projectId" },
+    remove: { method: "project/delete", field: "projectId" },
+} as const;
+type ProjectWriteProbe = (typeof projectWriteProbes)[keyof typeof projectWriteProbes];
 type NativeMethod =
     | PageMethod
+    | "project/read"
+    | "project/create"
+    | "project/update"
+    | "project/delete"
     | "thread/read"
     | "thread/start"
     | "turn/start"
@@ -117,6 +133,7 @@ type NativeMethod =
     | "thread/archive"
     | "thread/unarchive"
     | "fs/readDirectory"
+    | "fs/getMetadata"
     | "fs/readFile"
     | "fs/writeFile"
     | "fs/remove"
@@ -158,6 +175,14 @@ export function requireManagedHost(host: HostId): void {
     const error = hostManagementError(host);
     if (error) throw new Error(error);
 }
+
+const projectDiscoveryMethods: ReadonlySet<NativeMethod> = new Set([
+    "project/list",
+    "project/read",
+    "thread/list",
+    "thread/read",
+    "thread/turns/list",
+]);
 
 export function cardId(ref: ThreadRef): string {
     return ref.hostId === "local" ? ref.threadId : JSON.stringify([ref.hostId, ref.threadId]);
@@ -222,6 +247,10 @@ function sideChatLinkReply(value: unknown): SideChatLinks {
 export function createDesktopConnection(transport: DesktopTransport) {
     const hosts = new Map<HostId, { epoch: number; connected: boolean; catalog: boolean }>();
     const requests = new Map<string, Pending>();
+    const projectWriteChecks = new Map<
+        HostId,
+        { epoch: number; checks: Map<string, Promise<boolean>> }
+    >();
 
     function knownHosts(): HostId[] {
         const bootstrap = transport.bootstrap() as { catalogHostIds?: string[] } | null;
@@ -231,6 +260,16 @@ export function createDesktopConnection(transport: DesktopTransport) {
             );
         }
         return [...hosts.keys()].filter((key) => !hostManagementError(key));
+    }
+
+    function projectDiscoveryHosts(): HostId[] {
+        knownHosts();
+        return [...hosts]
+            .filter(
+                ([key, state]) =>
+                    /^remote-control[-:]/.test(key) && (state.catalog || state.connected),
+            )
+            .map(([key]) => key);
     }
 
     function unsupportedHosts() {
@@ -254,13 +293,18 @@ export function createDesktopConnection(transport: DesktopTransport) {
 
     function capture(key: HostId): HostConnection {
         requireManagedHost(key);
+        return captureProjectHost(key);
+    }
+
+    function captureProjectHost(key: HostId): HostConnection {
+        if (!/^remote-control[-:]/.test(key)) requireManagedHost(key);
         const state = hosts.get(key);
         if (!state?.connected) throw new Error(`Codex 连接已断开 (${key})`);
         return { hostId: key, epoch: state.epoch };
     }
 
     function assertCurrent(connection: HostConnection): void {
-        if (capture(connection.hostId).epoch !== connection.epoch) {
+        if (captureProjectHost(connection.hostId).epoch !== connection.epoch) {
             throw new Error("Codex 连接已变更，请刷新后重试");
         }
     }
@@ -330,6 +374,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         timeoutMs = nativeRequestTimeoutMs,
     ): Promise<unknown> {
         try {
+            if (!projectDiscoveryMethods.has(method)) requireManagedHost(connection.hostId);
             assertCurrent(connection);
         } catch (error) {
             throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), {
@@ -418,6 +463,111 @@ export function createDesktopConnection(transport: DesktopTransport) {
     ): Promise<Page<HostProject>> {
         return page(connection, "project/list", { cursor, limit: 100 });
     }
+
+    function projectValue(reply: unknown): ProjectValue {
+        const value = (reply as { project?: HostProject } | null)?.project;
+        if (
+            typeof value?.id !== "string" ||
+            typeof value.name !== "string" ||
+            !Array.isArray(value.roots) ||
+            !value.roots.every((root) => typeof root?.path === "string")
+        )
+            throw new Error("Codex 项目回执无效");
+        return { id: value.id, name: value.name, roots: value.roots.map(({ path }) => path) };
+    }
+
+    async function probeProjectWrite(connection: HostConnection, probe: ProjectWriteProbe) {
+        try {
+            await request(connection, probe.method, {});
+            return false;
+        } catch (error) {
+            if (
+                error instanceof Error &&
+                "code" in error &&
+                error.code === -32600 &&
+                error.message === `Invalid request: missing field \`${probe.field}\``
+            )
+                return true;
+            if (isDefiniteNativeWriteFailure(error)) return false;
+            throw error;
+        }
+    }
+
+    function supportsProjectWrite(
+        connection: HostConnection,
+        action: keyof typeof projectWriteProbes,
+    ): Promise<boolean> {
+        assertCurrent(connection);
+        const { hostId, epoch } = connection;
+        const previous = projectWriteChecks.get(hostId);
+        const checks =
+            previous?.epoch === epoch ? previous.checks : new Map<string, Promise<boolean>>();
+        if (previous?.epoch !== epoch) projectWriteChecks.set(hostId, { epoch, checks });
+        const probe = projectWriteProbes[action];
+        const existing = checks.get(probe.method);
+        if (existing) return existing;
+        const result = probeProjectWrite(connection, probe).catch(() => {
+            checks.delete(probe.method);
+            return false;
+        });
+        checks.set(probe.method, result);
+        return result;
+    }
+
+    const projectRegistry = {
+        supportsWrite: supportsProjectWrite,
+        async validateDirectory(connection: HostConnection, path: string): Promise<void> {
+            const metadata = (await request(connection, "fs/getMetadata", { path })) as {
+                isDirectory?: unknown;
+            } | null;
+            if (metadata?.isDirectory !== true)
+                throw new Error("工作目录必须是目标主机上已存在的目录");
+        },
+        async read(connection: HostConnection, projectId: string): Promise<ProjectValue | null> {
+            try {
+                return projectValue(await request(connection, "project/read", { projectId }));
+            } catch (error) {
+                if (
+                    error instanceof Error &&
+                    "code" in error &&
+                    error.code === -32602 &&
+                    error.message === `project not found: ${projectId}`
+                )
+                    return null;
+                throw error;
+            }
+        },
+        async create(
+            connection: HostConnection,
+            project: ProjectChange,
+            idempotencyKey: string,
+        ): Promise<ProjectValue> {
+            return projectValue(
+                await request(connection, "project/create", {
+                    name: project.name,
+                    roots: project.roots.map((path) => ({ path })),
+                    idempotencyKey,
+                }),
+            );
+        },
+        async update(
+            connection: HostConnection,
+            projectId: string,
+            fields: Partial<ProjectChange>,
+        ) {
+            const { name, roots } = fields;
+            return projectValue(
+                await request(connection, "project/update", {
+                    projectId,
+                    ...(name !== undefined && { name }),
+                    ...(roots && { roots: roots.map((path) => ({ path })) }),
+                }),
+            );
+        },
+        async remove(connection: HostConnection, projectId: string): Promise<void> {
+            await request(connection, "project/delete", { projectId });
+        },
+    };
 
     function turns(
         connection: HostConnection,
@@ -628,7 +778,8 @@ export function createDesktopConnection(transport: DesktopTransport) {
     ): Promise<unknown> {
         if ("hostId" in command) {
             const target = hostId(command.hostId);
-            if (target) requireManagedHost(target);
+            if (target && !(command.kind === "open" && /^remote-control[-:]/.test(target)))
+                requireManagedHost(target);
         }
         return transport.sidebar(command);
     }
@@ -637,6 +788,13 @@ export function createDesktopConnection(transport: DesktopTransport) {
         if (roots.includes(cwd)) return true;
         if (!roots.length) return false;
         return (await transport.sidebar({ kind: "local-project-root", cwd, roots })) === true;
+    }
+
+    function nativeProjectRegistry(
+        command: NativeProjectRegistryRequest,
+        identity: Pick<SidebarContext, "accountId" | "userId">,
+    ) {
+        return transport.sidebar({ ...command, ...identity });
     }
 
     async function move(
@@ -660,13 +818,16 @@ export function createDesktopConnection(transport: DesktopTransport) {
 
     return {
         knownHosts,
+        projectDiscoveryHosts,
         unsupportedHosts,
         capture,
+        captureProjectHost,
         assertCurrent,
         receive,
         list,
         loaded,
         projects,
+        projectRegistry,
         turns,
         rename,
         assignProject,
@@ -679,6 +840,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         taskCommand,
         taskFiles,
         navigate,
+        nativeProjectRegistry,
         matchesLocalProjectRoot,
         move,
     };

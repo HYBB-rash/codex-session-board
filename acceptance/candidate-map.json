@@ -1,7 +1,7 @@
 {
     "schema_version": 1,
     "upstream_commit": "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc",
-    "operation_registry_sha256": "02373a736612033f127acce38cf36848fcd4486b37536e13d654a97b41194837",
+    "operation_registry_sha256": "930af7c6ce7efda9d1489c2fda735b05743eca0090e63c6e8110344943c31d27",
     "evidence": {
         "native-move": {
             "file": "docs/session-board-native-checkpoint.md",
@@ -250,7 +250,15 @@
         },
         "operation-routing": {
             "file": "src/compat/entrypoints.test.ts",
-            "test": "all 18 HTTP routes and MCP tools forward the same arguments and return the same result"
+            "test": "HTTP routes and MCP tools forward the same arguments and return the same result"
+        },
+        "project-management-retry": {
+            "file": "src/extensions/project-management.test.ts",
+            "test": "SSH creation resumes after a lost target receipt without another native registration"
+        },
+        "project-management-transport": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "verified Remote Control and SSH routes expose one project and the same session when SSH disconnects"
         },
         "mcp-stdio": {
             "file": "src/compat/entrypoints.test.ts",
@@ -627,6 +635,9 @@
         "New": "Fedora 0.3.7 已打开本机默认及远程指定项目的空白输入页，远程从首条输入和归属读回。夹具验证并发重试只打开一次，登记后仍可用同一操作 ID 打开输入页。补本机指定项目。",
         "NewReset": "核对丢失回执和用户确认后重置旧新建请求。",
         "ProjectAssign": "远程专用项目归属已实际写回，丢回执、主机错配和重复确认已用夹具验证。补桌面表单交互。",
+        "ProjectCatalog": "夹具验证同一数据源的 SSH 和 Remote Control 项目与会话去重。待在线配对窗口复验。",
+        "ProjectRemovePreview": "浏览器夹具验证移除确认展示会话数并支持取消。待隔离原生窗口复验。",
+        "ProjectSubmit": "夹具验证丢失回执后的恢复与原生移除延迟确认。待原生 SSH 双侧写入和 Remote Control 关联复验。",
         "Connect": "验证在 Codex 管理的连接界面完成重连，后续操作仍使用同一窗口的 authority。",
         "SshSetup": "验证兼容入口将设置交给 Codex，覆盖旧操作返回及前端提示。",
         "Refresh": "验证真实宿主中断后手动刷新、完整分页和旧数据保留。",
@@ -670,6 +681,15 @@
         }
     },
     "goal_checks": {
+        "project-management": {
+            "status": "partial",
+            "evidence": [
+                "project-management-retry",
+                "project-management-transport",
+                "operation-routing"
+            ],
+            "remaining": "在隔离桌面验收本机和 SSH 的完整操作、远控配对与原生关联，以及远端删除同步。验证完成前保持默认关闭。"
+        },
         "native-section-move": {
             "status": "partial",
             "evidence": ["native-move", "fedora-signed-package"],

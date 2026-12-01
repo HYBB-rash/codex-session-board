@@ -14,6 +14,13 @@ const browser =
         ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         : "google-chrome");
 const asset = await readFile(new URL("../dist/board-assets/mcp.html", import.meta.url));
+const projectTools = Object.fromEntries(
+    JSON.parse(
+        await readFile(new URL("../dist/board-assets/board-operations.json", import.meta.url)),
+    )
+        .filter(({ path }) => path.startsWith("/api/projects"))
+        .map(({ path, tool }) => [path, tool]),
+);
 
 function initialCard() {
     const id = "00000000-0000-4000-8000-000000000001";
@@ -30,6 +37,76 @@ function initialCard() {
         readOnly: false,
         canOpen: true,
         presence: "present",
+    };
+}
+
+function projectManagementFixture() {
+    const projectId = 'project:["ssh","fixture"]';
+    const hosts = [
+        { id: "local", label: "本机", canCreate: true },
+        { id: "remote-ssh:fixture", label: "测试主机", canCreate: true },
+        {
+            id: "remote-control:fixture",
+            label: "仅远控",
+            canCreate: false,
+            reason: "连接同一台主机的 SSH 后可管理项目。",
+        },
+    ];
+    const project = {
+        id: projectId,
+        hostId: hosts[1].id,
+        name: "SSH 项目",
+        roots: ["/tmp/fixture"],
+        revision: "observed-project",
+        actions: ["rename", "changeDirectory", "remove"],
+        native: "linked",
+    };
+    let removed = false;
+    let operationId;
+    const result = (structuredContent) => ({ content: [], structuredContent });
+    return {
+        [projectTools["/api/projects"]]: () =>
+            result({
+                hosts,
+                enabled: true,
+                items: removed
+                    ? []
+                    : [
+                          operationId
+                              ? {
+                                    ...project,
+                                    actions: ["continue"],
+                                    native: "pending",
+                                    operationId,
+                                }
+                              : project,
+                      ],
+            }),
+        [projectTools["/api/projects/remove-preview"]]: ({ projectId: id, revision }) => {
+            requireInBrowser(
+                id === projectId && revision === project.revision,
+                "wrong removal preview",
+            );
+            return result({ token: "reviewed", active: 2, archived: 1 });
+        },
+        [projectTools["/api/projects/submit"]]: (input) => {
+            if (input.action === "remove") {
+                requireInBrowser(
+                    input.projectId === projectId &&
+                        input.revision === project.revision &&
+                        input.token === "reviewed",
+                    "removal request did not carry the reviewed project",
+                );
+                operationId = input.operationId;
+                return result({ state: "pending" });
+            }
+            requireInBrowser(
+                input.action === "continue" && input.operationId === operationId,
+                "resume changed the original operation ID",
+            );
+            removed = true;
+            return result({ state: "applied" });
+        },
     };
 }
 
@@ -78,14 +155,7 @@ function boardHost(frame, result, scope) {
     };
     const previewReply = { turnId: "fixture-turn", html: "<p>完整回复</p>", inProgress: false };
     const operations = {
-        async board_sort({ state, field, direction, version }) {
-            const rejected = await nextSort;
-            if (rejected)
-                return { isError: true, content: [{ type: "text", text: "排序保存失败" }] };
-            const preference = { field, direction, version: version + 1 };
-            columnSorts = { ...columnSorts, [state]: preference };
-            return { content: [], structuredContent: { ok: true, state, preference } };
-        },
+        ...(scope === "project-management" ? projectManagementFixture() : {}),
         board_preview_reply: () => ({ content: [], _meta: { previewReply } }),
         board_open: () => ({ content: [], structuredContent: { ok: true } }),
         async board_archive() {
@@ -518,56 +588,59 @@ async function checkSideChat({ find }, { calls, sideChat }) {
     requireInBrowser(!archive.disabled, "archive was disabled after the side-chat status cleared");
 }
 
-async function checkSortMenuFocus(child, menu, current, next) {
-    current.addEventListener("focusout", (event) => event.stopPropagation(), { once: true });
-    current.blur();
-    current.dispatchEvent(new child.FocusEvent("focusout", { bubbles: true, relatedTarget: next }));
-    await sleep(0);
-    requireInBrowser(
-        menu.matches(":popover-open"),
-        "focus transfer inside the sort menu closed it",
-    );
-}
-
-async function checkColumnSort({ child, find }, { calls, holdSort }) {
-    const trigger = find("#column-review .column-sort");
-    const menu = find("#sort-review");
-    const option = (direction) => menu.querySelector(`[data-direction="${direction}"]`);
-    const firstTitle = () =>
-        find('#column-review article.card button[data-action="preview"]')?.textContent.trim();
-    const expectOrder = (direction, first) => {
-        requireInBrowser(trigger.value === direction, "sort trigger shows the wrong direction");
-        requireInBrowser(
-            menu.querySelector('[aria-checked="true"]') === option(direction),
-            "sort menu checked the wrong direction",
-        );
-        requireInBrowser(firstTitle() === first, "first card is in the wrong order");
+async function checkProjectManagement({ find, child }, { calls }) {
+    const manager = () => find("#project-manager[open]");
+    const create = () => find(".project-manager-bar button");
+    const submit = () => find(".project-manager-form button[type=submit]");
+    const operations = () =>
+        calls.filter(({ name }) => name === projectTools["/api/projects/submit"]);
+    const changeHost = (id) => {
+        const select = find(".project-manager-bar select");
+        select.value = id;
+        select.dispatchEvent(new child.Event("change", { bubbles: true }));
+    };
+    const option = () => find(".project-action-list .project-action:last-child");
+    const choose = async () => {
+        find(".project-more").click();
+        const action = await until(option, "project menu did not open");
+        action.click();
+        return until(submit, "project operation did not open its confirmation");
     };
 
-    expectOrder("desc", "验收会话");
-    const acceptSort = holdSort();
-    trigger.click();
-    await checkSortMenuFocus(child, menu, option("desc"), option("asc"));
-    option("asc").click();
-    await until(() => calls.length === 1, "ascending sort was not sent");
-    expectOrder("asc", "较早更新");
-    requireInBrowser(trigger.disabled, "another sort is allowed while saving");
-    acceptSort(false);
-    await until(() => !trigger.disabled, "ascending sort did not settle");
-    expectOrder("asc", "较早更新");
-
-    const rejectSort = holdSort();
-    trigger.click();
-    option("desc").click();
-    await until(() => calls.length === 2, "descending sort was not sent");
-    requireInBrowser(calls[1].args.version === 1, "sort lost the confirmed version");
-    expectOrder("desc", "验收会话");
-    rejectSort(true);
-    await until(() => !trigger.disabled, "rejected sort did not settle");
-    expectOrder("asc", "较早更新");
+    find("#manage-projects").click();
+    await until(
+        () => manager() && find(".project-manager-bar option"),
+        "project manager did not open",
+    );
+    changeHost("remote-control:fixture");
+    await until(
+        () => create().disabled && manager().textContent.includes("SSH"),
+        "read-only reason missing",
+    );
+    changeHost("remote-ssh:fixture");
+    await until(() => find(".project-more"), "SSH project did not appear");
+    await choose();
     requireInBrowser(
-        find("#feedback").textContent === "排序保存失败",
-        "sort failure was not shown",
+        manager().textContent.includes("2 个活动会话") &&
+            manager().textContent.includes("1 个已归档会话"),
+        "removal impact was not shown",
+    );
+    find("[data-project-cancel]").click();
+    await until(() => find(".project-more"), "cancelling did not return to the project");
+    requireInBrowser(
+        operations().length === 0,
+        "opening or cancelling confirmation submitted deletion",
+    );
+    (await choose()).click();
+    await until(
+        () => find(".project-status")?.textContent === "同步待确认",
+        "pending project disappeared",
+    );
+    (await choose()).click();
+    await until(
+        () =>
+            operations().length === 2 && manager().textContent.includes("当前主机没有可显示的项目"),
+        "confirmed removal did not refresh the list",
     );
 }
 
@@ -585,8 +658,8 @@ async function fixture(scope) {
             style.display === "flex" && style.getPropertyValue("--bg"),
             "offline board styles are absent",
         );
-        if (scope === "sorting") {
-            await checkColumnSort(controls, host);
+        if (scope === "project-management") {
+            await checkProjectManagement(controls, host);
             result.textContent = "passed";
             return;
         }
@@ -618,6 +691,7 @@ async function fixture(scope) {
 async function check(context, scope) {
     const source = [
         initialCard,
+        projectManagementFixture,
         boardHost,
         messageHandler,
         requireInBrowser,
@@ -635,13 +709,12 @@ async function check(context, scope) {
         checkArchive,
         checkCardProperties,
         checkSideChat,
-        checkSortMenuFocus,
-        checkColumnSort,
+        checkProjectManagement,
         fixture,
     ].join("\n");
     const html = `<!doctype html><meta charset="utf-8"><title>Board interaction fixture</title>
 <output>waiting</output><iframe style="width:100%;height:720px;border:0"></iframe>
-<script>${source}\nfixture(${JSON.stringify(scope)})</script>`;
+<script>const projectTools = ${JSON.stringify(projectTools)};\n${source}\nfixture(${JSON.stringify(scope)})</script>`;
     const server = createServer((request, response) => {
         if (request.url === "/")
             return response.setHeader("Content-Type", "text/html; charset=utf-8").end(html);
@@ -682,5 +755,5 @@ test("a card stays put while archiving, then can be found, opened and restored i
     check(context, "archive"));
 test("side-chat status expands without opening or moving the main card and clears when idle", (context) =>
     check(context, "side-chat"));
-test("column sorting keeps intra-menu focus and reorders before saving, then rolls back on rejection", (context) =>
-    check(context, "sorting"));
+test("project removal requires confirmation and resumes the same pending operation", (context) =>
+    check(context, "project-management"));

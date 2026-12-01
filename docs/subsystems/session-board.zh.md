@@ -14,6 +14,12 @@
 
 [共享会话卡片](../../src/ui/card.tsx)在标题下展示项目、侧边会话和适用的归档状态标签。拖拽或编辑提交后，卡片留在最后已知位置，直到[保存流程](../../src/ui/edit/edits.ts)收到有效回执或刷新读到已确认的位置。用户通过卡片所在列判断落位。
 
+## 项目管理
+
+[项目管理服务](../../src/extensions/project-management.ts)经当前窗口更新原生项目目录和目标 App Server，读回后才确认完成。看板按账号保留原生项目 ID、目标项目 ID 和待核对操作。SSH 和 Remote Control 交叉读回同一项目与成员会话后复用看板身份。仅有 Remote Control 时可以读取及关联原生入口，远端项目写入需要同源 SSH。远端删除只在原 ID 确认消失后同步移除仍匹配的原生入口。
+
+项目管理默认关闭。使用隔离配置验收时，在看板状态目录的 `session-board/config.json` 设置 `"projectManagement": true`。回退时将该值设为 `false`，保留 `session-board/project-journal.json` 供后续核对。正式发布须完成两种连接及原生入口的现场验收。
+
 ## TODO 启动校验
 
 创建会话前，[TODO 启动服务](../../src/extensions/todo/service.ts)核对执行主机、项目和工作目录，并准备已保存的附件及显式选择的技能。行内文件引用随正文保留原路径和行号，文件可读性及行号是否有效由执行中的会话判断。

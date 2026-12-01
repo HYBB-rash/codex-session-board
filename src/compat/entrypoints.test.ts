@@ -57,6 +57,15 @@ const argumentsByAction: Record<string, object> = {
     New: requestId,
     NewReset: { ...requestId, confirmed: true },
     ProjectAssign: { ...byId, projectId: "project", confirmed: true },
+    ProjectCatalog: {},
+    ProjectRemovePreview: { projectId: "project", revision: "reviewed" },
+    ProjectSubmit: {
+        action: "remove",
+        operationId: "operation",
+        projectId: "project",
+        revision: "reviewed",
+        token: "consent",
+    },
     Connect: { hostId: "remote-ssh-discovered:test" },
     SshSetup: { action: "status" },
     Refresh: {},
@@ -253,7 +262,7 @@ function expectedToolResult(action: string, response: object) {
     };
 }
 
-test("all 18 HTTP routes and MCP tools forward the same arguments and return the same result", async (test) => {
+test("HTTP routes and MCP tools forward the same arguments and return the same result", async (test) => {
     const received: unknown[][] = [];
     const { directory, url } = await fixture(test, async (path, body) => {
         received.push([path, body]);

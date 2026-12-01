@@ -3,6 +3,7 @@ import type { BoardMode } from "./placement.js";
 export interface BoardSettings {
     mode: BoardMode;
     taskState?: "host" | "migration";
+    projectManagement?: boolean;
     syncTitles: boolean;
     pageSize: number;
     maxPages: number;
@@ -22,13 +23,23 @@ export function readSettings(raw: unknown): BoardSettings {
     if (raw === undefined) return defaults;
     const settings = raw as Partial<BoardSettings> | null;
     if (!settings || typeof settings !== "object") throw new Error("看板配置应为 JSON 对象");
-    const { mode, taskState, syncTitles, pageSize, maxPages, historyPerPoll, writableThreadIds } = {
+    const {
+        mode,
+        taskState,
+        projectManagement,
+        syncTitles,
+        pageSize,
+        maxPages,
+        historyPerPoll,
+        writableThreadIds,
+    } = {
         ...defaults,
         ...settings,
     };
     if (
         !["four", "five", "legacy"].includes(mode) ||
         (taskState !== undefined && !["host", "migration"].includes(taskState)) ||
+        (projectManagement !== undefined && typeof projectManagement !== "boolean") ||
         typeof syncTitles !== "boolean" ||
         !positiveInteger(pageSize) ||
         pageSize > 0xffffffff ||
@@ -49,6 +60,7 @@ export function readSettings(raw: unknown): BoardSettings {
         maxPages,
         historyPerPoll,
         ...(taskState !== undefined && { taskState }),
+        ...(projectManagement !== undefined && { projectManagement }),
         ...(writableThreadIds !== undefined && { writableThreadIds }),
     };
 }

@@ -55,6 +55,15 @@ import {
     visibleStates,
 } from "./placement.js";
 import { previewReply } from "./preview.js";
+import {
+    isRemoteControl,
+    type ProjectIdentityEvidence,
+    type ProjectRouteAlias,
+    projectRouteAliases,
+} from "./project-identity.js";
+import { createProjectManagement, type ProjectHost } from "./project-management.js";
+import type { ProjectJournal, ProjectSubmission } from "./project-management-types.js";
+import { createProjectRegistries, toProjectValue } from "./project-registry.js";
 import type {
     CardRecord,
     LegacyCachedCard,
@@ -82,6 +91,7 @@ interface BoardPorts {
     settleTitle(resolution: TitleResolution): Promise<boolean>;
     loadLedger(account: string): Promise<BoardLedger>;
     writeLedger(account: string, ledger: BoardLedger): Promise<void>;
+    projectJournal?(account: string, value?: ProjectJournal): Promise<unknown>;
     settings(account: string): Promise<BoardSettings>;
     titleEpoch(account: string): Promise<number>;
     closePage(): void;
@@ -104,7 +114,7 @@ interface HostSnapshot {
     error?: string;
     lastRead?: number;
     scanComplete?: boolean;
-    projectRead?: boolean;
+    projectRead?: boolean | undefined;
     projectError?: string;
     archiveError?: string;
     archiveRead?: boolean;
@@ -123,6 +133,14 @@ interface HistoryRead {
     error?: string;
     turnId?: string | null;
     inputKey?: string | null;
+}
+
+function projectSubmission(body: object | undefined): ProjectSubmission {
+    const input = body as Partial<ProjectSubmission> | undefined;
+    const actions = ["create", "rename", "changeDirectory", "remove", "link", "continue"];
+    if (typeof input?.operationId !== "string" || !actions.includes(input.action ?? ""))
+        throw new Error("项目操作参数无效");
+    return input as ProjectSubmission;
 }
 
 interface Edit {
@@ -552,7 +570,25 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             { projectId: string; result: Promise<TrackedDraftResult> }
         >(),
         restoring: new Set<string>(),
+        projectAliases: [] as ProjectRouteAlias[],
     };
+    const projectRegistries = createProjectRegistries(
+        desktop,
+        freshContext,
+        captureProjectRoute,
+        readHostProjects,
+        nativeProjectHosts,
+    );
+    const projectManagement = createProjectManagement({
+        enabled: projectManagementEnabled,
+        scope: async () => accountKey(await freshContext()),
+        hosts: projectHosts,
+        load: readProjectJournal,
+        store: writeProjectJournal,
+        ...projectRegistries,
+        usage: projectUsage,
+        changed: publishSnapshot,
+    });
     const taskStore = createTaskStore(desktop);
     const todos = createTodoService(desktop, {
         scope: requiredScope,
@@ -642,6 +678,100 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return runtime.context?.remoteHostNames?.[host] ?? host.slice(host.lastIndexOf(":") + 1);
     }
 
+    function projectManagementEnabled() {
+        return runtime.settings.projectManagement === true && ports.projectJournal !== undefined;
+    }
+
+    function readProjectJournal(account: string): Promise<ProjectJournal> {
+        if (!ports.projectJournal) throw new Error("项目记录存储不可用");
+        return ports.projectJournal(account) as Promise<ProjectJournal>;
+    }
+
+    async function writeProjectJournal(account: string, journal: ProjectJournal) {
+        if (!ports.projectJournal) throw new Error("项目记录存储不可用");
+        requireAccount(account);
+        await ports.projectJournal(account, journal);
+        requireAccount(account);
+    }
+
+    function canonicalProjectHost(host: HostId): HostId {
+        return runtime.projectAliases.find(({ control }) => control === host)?.ssh ?? host;
+    }
+
+    function captureProjectRoute(value: string) {
+        const host = nativeHostId(value);
+        if (!host) throw new Error("无效的项目主机");
+        return desktop.captureProjectHost(host);
+    }
+
+    function nativeProjectHosts() {
+        return [
+            ...new Set([
+                localHostId,
+                ...runtime.hosts.keys(),
+                ...runtime.projectAliases.flatMap(({ control, ssh }) => [control, ssh]),
+            ]),
+        ];
+    }
+
+    function projectRoutes() {
+        const routes = new Map<HostId, [HostId, HostSnapshot]>();
+        for (const [route, host] of runtime.hosts) {
+            const canonical = canonicalProjectHost(route);
+            const previous = routes.get(canonical);
+            if (!previous || projectRouteRank(route, host) > projectRouteRank(...previous))
+                routes.set(canonical, [route, host]);
+        }
+        return routes;
+    }
+
+    function projectRouteRank(route: HostId, data: HostSnapshot) {
+        return (
+            (data.projectRead && isLive(desktop, data) ? 2 : 0) + (isRemoteControl(route) ? 0 : 1)
+        );
+    }
+
+    function projectHosts(): ProjectHost[] {
+        return [...projectRoutes()].map(([canonical, [id, host]]) => ({
+            id,
+            label: hostLabel(canonical),
+            local: canonical === localHostId,
+            connected: isLive(desktop, host),
+            complete: host.projectRead === true,
+            writable: !hostManagementError(id),
+            acceptsNativeHost: (candidate) => {
+                const route = nativeHostId(candidate);
+                return route !== null && canonicalProjectHost(route) === canonical;
+            },
+            nativeHostAvailable: (candidate) => {
+                const route = nativeHostId(candidate);
+                const data = route && runtime.hosts.get(route);
+                return Boolean(data && isLive(desktop, data));
+            },
+            key: (projectId) => projectKey(canonical, projectId),
+            projects: [...host.projects.values()].map(toProjectValue),
+        }));
+    }
+
+    async function projectUsage(hostId: string, projectId: string) {
+        const connection = captureProjectRoute(hostId);
+        const context = await freshContext();
+        async function count(archived: boolean) {
+            const threads = new Map<ThreadId, Thread>();
+            try {
+                await readPages(connection, archived, threads);
+                return [...threads.values()].filter((thread) => thread.projectId === projectId)
+                    .length;
+            } catch {
+                return null;
+            }
+        }
+        const [active, archived] = await Promise.all([count(false), count(true)]);
+        await freshContext(context);
+        desktop.assertCurrent(connection);
+        return { active, archived };
+    }
+
     function unsupportedRemoteHosts() {
         return desktop.unsupportedHosts().map((host) => ({
             ...host,
@@ -689,6 +819,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         ports.authority(account);
         const hosts = desktop.knownHosts();
         await Promise.all(hosts.map((host) => refreshHost(host, context)));
+        if (projectManagementEnabled()) await refreshProjectDiscovery(context, account);
+        else clearProjectDiscovery();
         await todos.refresh(context, hosts);
         requireAccount(account);
         await rememberTasks(context);
@@ -712,6 +844,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ]);
         if (account !== accountKey(await desktop.context())) throw new Error("Codex 账号已变更");
         runtime.hosts.clear();
+        runtime.projectAliases = [];
         sideChats.clear();
         runtime.changed.clear();
         runtime.runtimeDirty.clear();
@@ -743,7 +876,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!host.scanComplete || !isLive(desktop, host)) return;
         const activeReady = !hostTasks() || Boolean(host.taskStore && !host.taskError);
         invalidateHostCache(hostId, host, activeReady);
-        for (const card of hostCards(hostId, host, context)) {
+        for (const card of hostCards(hostId, hostId, host, context)) {
             if (card.presence === "present" && (card.archived ? host.archiveRead : activeReady))
                 runtime.taskCache.set(card.id, {
                     ...card,
@@ -767,7 +900,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function rememberTasks(context: SidebarContext) {
         const account = accountKey(context);
-        for (const [hostId, host] of runtime.hosts) rememberHostTasks(hostId, host, context);
+        for (const [hostId, host] of runtime.hosts)
+            if (!isRemoteControl(hostId)) rememberHostTasks(hostId, host, context);
         try {
             await ports.saveTaskCache?.(account, [...runtime.taskCache.values()]);
         } catch (error) {
@@ -861,7 +995,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             desktop.assertCurrent(connection);
             next.currentActive = new Set(next.active.keys());
             const archiveEpochMatches = last.connection?.epoch === connection.epoch;
-            if (archiveEpochMatches) next.currentArchived = new Set(last.currentArchived);
+            if (archiveEpochMatches) {
+                next.currentArchived = new Set(last.currentArchived);
+                next.projectRead = last.projectRead;
+            }
             retainMissing(last.active, next.active);
             mergeLateWrites(runtime.changed, hostId, last, next, scanVersion);
             next.connection = connection;
@@ -924,6 +1061,111 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
+    async function refreshControlHost(hostId: HostId, context: SidebarContext) {
+        const previous = runtime.hosts.get(hostId) ?? emptyHost();
+        const host = { ...emptyHost(), projects: previous.projects, archived: previous.archived };
+        try {
+            const connection = desktop.captureProjectHost(hostId);
+            const archives = new Map<ThreadId, Thread>();
+            host.connection = connection;
+            await Promise.all([
+                refreshProjects(connection, host),
+                readActive(connection, host).then(() => {
+                    host.currentActive = new Set(host.active.keys());
+                }),
+                readPages(connection, true, archives)
+                    .then(() => mergeArchives(host, archives))
+                    .catch((error: unknown) => {
+                        host.archiveError = errorText(error);
+                    }),
+            ]);
+            await freshContext(context);
+            desktop.assertCurrent(connection);
+            runtime.hosts.set(hostId, host);
+        } catch (error) {
+            await freshContext(context);
+            runtime.hosts.set(hostId, failedHostScan(desktop, previous, error));
+        }
+    }
+
+    async function projectEvidence(context: SidebarContext): Promise<ProjectIdentityEvidence[]> {
+        const routes = [...runtime.hosts].flatMap(([hostId, host]) => {
+            if (
+                !host.connection ||
+                hostId === localHostId ||
+                !host.projectRead ||
+                !isLive(desktop, host)
+            )
+                return [];
+            return [{ hostId, host, connection: host.connection }];
+        });
+        if (!routes.some(({ hostId }) => isRemoteControl(hostId))) return [];
+        return Promise.all(
+            routes.map(async ({ hostId, host, connection }) => {
+                const codexHome = await desktop
+                    .dataHome(connection, context)
+                    .catch(() => undefined);
+                return {
+                    hostId,
+                    projects: host.projects,
+                    ...(codexHome && { codexHome }),
+                    members: new Map(
+                        [...host.currentArchived, ...host.currentActive].map((id) => [
+                            id,
+                            (host.active.get(id) ?? host.archived.get(id))?.projectId ?? null,
+                        ]),
+                    ),
+                };
+            }),
+        );
+    }
+
+    async function refreshProjectDiscovery(context: SidebarContext, account: string) {
+        await Promise.all(
+            desktop.projectDiscoveryHosts().map((id) => refreshControlHost(id, context)),
+        );
+        await freshContext(context);
+        const journal = await readProjectJournal(account);
+        const aliases = projectRouteAliases(await projectEvidence(context), journal.aliases ?? []);
+        await freshContext(context);
+        runtime.projectAliases = aliases;
+        if (JSON.stringify(journal.aliases ?? []) !== JSON.stringify(aliases)) {
+            await writeProjectJournal(account, aliasedProjectJournal(journal, aliases)).catch(
+                (error: unknown) => ports.proof("board-project-alias", { error: errorText(error) }),
+            );
+        }
+        void projectManagement
+            .observe()
+            .catch((error: unknown) =>
+                ports.proof("board-project-sync", { error: errorText(error) }),
+            );
+    }
+
+    function aliasedProjectJournal(
+        journal: ProjectJournal,
+        aliases: ProjectRouteAlias[],
+    ): ProjectJournal {
+        function key(value: string, id: string | undefined) {
+            const owner = projectKeyHost(value);
+            return owner && id ? projectKey(canonicalProjectHost(owner), id) : value;
+        }
+        const bindings = journal.bindings.map((entry) => ({
+            ...entry,
+            key: key(entry.key, entry.target.id),
+        }));
+        const intents = journal.intents.map((entry) => ({
+            ...entry,
+            key: key(entry.key, entry.targetBefore?.id ?? entry.targetId),
+        }));
+        return { ...journal, revision: journal.revision + 1, aliases, bindings, intents };
+    }
+
+    function clearProjectDiscovery() {
+        runtime.projectAliases = [];
+        for (const host of runtime.hosts.keys())
+            if (isRemoteControl(host)) runtime.hosts.delete(host);
+    }
+
     async function readHostProjects(connection: HostConnection) {
         const projects = new Map<string, HostProject>();
         const cursors = new Set<string>();
@@ -945,6 +1187,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             host.projects = await readHostProjects(connection);
             host.projectRead = true;
         } catch (error) {
+            host.projectRead = false;
             host.projectError = errorText(error);
         }
     }
@@ -1224,6 +1467,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
         live: boolean,
         archived = false,
+        route = hostId,
     ): Card {
         const id = cardId({ hostId, threadId: thread.id });
         const record = runtime.records[id] ?? emptyRecord;
@@ -1231,13 +1475,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const state = taskState(context, hostId, thread);
         const scope = requiredScope();
         const host = runtime.hosts.get(hostId);
-        const taskReady = !hostTasks() || canEditHostTasks(host);
+        const taskReady = cardTaskReady(host, route);
         const canDefer = hostTasks() ? taskReady : sectionFor(context, "deferred", hostId) !== null;
         const editable = canEditCard(thread.id, live && taskReady && position.managed, archived);
         const confirmed = host?.taskConfirmedAt;
-        const sideChatActivity = live
-            ? sideChats.activity(hostId, thread.id)
-            : emptySideChatActivity;
+        const sideChatActivity = cardSideChatActivity(hostId, route, thread.id, live);
         return {
             id,
             accountScope: scope,
@@ -1270,6 +1512,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...archiveCardFields(id, host, thread, { live, archived, taskReady }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
+    }
+
+    function cardTaskReady(host: HostSnapshot | undefined, route: HostId) {
+        return !isRemoteControl(route) && (!hostTasks() || canEditHostTasks(host));
+    }
+
+    function cardSideChatActivity(
+        hostId: HostId,
+        route: HostId,
+        threadId: ThreadId,
+        live: boolean,
+    ) {
+        return live && !isRemoteControl(route)
+            ? sideChats.activity(hostId, threadId)
+            : emptySideChatActivity;
     }
 
     function archiveCardFields(
@@ -1460,7 +1717,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...boardSessions.map(({ hostId }) => hostId),
         ]);
         const remoteHosts = [...remoteIds]
-            .filter((key) => key !== localHostId && !hostManagementError(key))
+            .filter(
+                (key) =>
+                    key !== localHostId &&
+                    canonicalProjectHost(key) === key &&
+                    (!hostManagementError(key) ||
+                        (projectManagementEnabled() && isRemoteControl(key))),
+            )
             .map((key) => ({ hostId: key, hostLabel: hostLabel(key) }));
         return {
             accountScope: requiredScope(),
@@ -1513,9 +1776,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function sessions(context: SidebarContext, states: Record<string, string>): Card[] {
-        const native = [...runtime.hosts].flatMap(([hostId, host]) =>
-            hostCards(hostId, host, context),
-        );
+        const native = discoveredCards(context);
         const discovered = new Set(native.map(({ id }) => id));
         const confirmed = [...runtime.taskCache.values()]
             .filter((card) => !discovered.has(card.id) && !hostManagementError(card.hostId))
@@ -1546,11 +1807,38 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return [...native, ...cached];
     }
 
-    function hostCards(hostId: HostId, host: HostSnapshot, context: SidebarContext): Card[] {
+    function discoveredCards(context: SidebarContext): Card[] {
+        const cards = new Map<string, Card>();
+        const sorted = [...runtime.hosts].sort(
+            ([left], [right]) => Number(isRemoteControl(left)) - Number(isRemoteControl(right)),
+        );
+        for (const [route, host] of sorted) {
+            const id = canonicalProjectHost(route);
+            for (const card of hostCards(id, route, host, context)) {
+                if (!cards.has(card.id) || (!cards.get(card.id)?.canOpen && card.canOpen))
+                    cards.set(card.id, card);
+            }
+        }
+        return [...cards.values()];
+    }
+
+    function hostCards(
+        hostId: HostId,
+        route: HostId,
+        host: HostSnapshot,
+        context: SidebarContext,
+    ): Card[] {
         const connected = isLive(desktop, host);
         return [
             ...[...host.active.values()].map((thread) =>
-                buildCard(hostId, thread, context, connected && host.currentActive.has(thread.id)),
+                buildCard(
+                    hostId,
+                    thread,
+                    context,
+                    connected && host.currentActive.has(thread.id),
+                    false,
+                    route,
+                ),
             ),
             ...[...host.archived.values()]
                 .filter((thread) => !host.active.has(thread.id))
@@ -1561,13 +1849,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                         context,
                         connected && host.currentArchived.has(thread.id),
                         true,
+                        route,
                     ),
                 ),
         ];
     }
 
     function projectCatalog() {
-        return [...runtime.hosts].flatMap(([hostId, host]) =>
+        return [...projectRoutes()].flatMap(([hostId, [route, host]]) =>
             [...host.projects.values()].map((project) => ({
                 id: projectKey(hostId, project.id),
                 hostId,
@@ -1576,7 +1865,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 label: project.name,
                 paths: project.roots.map(({ path }) => path),
                 cached: host.projectRead !== true || !isLive(desktop, host),
-                canCreate: host.projectRead === true && isLive(desktop, host),
+                canCreate:
+                    !hostManagementError(route) &&
+                    host.projectRead === true &&
+                    isLive(desktop, host),
                 ...(hostId === "local" ? {} : { origin: "targetServer" }),
             })),
         );
@@ -1586,7 +1878,24 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const card = snapshot().sessions.find((row) => row.id === id);
         if (!card) throw new Error(unavailableCard(id));
         if (!card.canOpen) throw new Error("会话目前只显示缓存，请重新发现");
-        return { card, connection: desktop.capture(card.hostId) };
+        return { card, connection: captureCardRoute(card) };
+    }
+
+    function captureCardRoute(card: Card): HostConnection {
+        if (!projectManagementEnabled()) return desktop.capture(card.hostId);
+        const routes = [
+            card.hostId,
+            ...runtime.projectAliases
+                .filter(({ ssh }) => ssh === card.hostId)
+                .map(({ control }) => control),
+        ];
+        for (const route of routes) {
+            const host = runtime.hosts.get(route);
+            if (!host || !isLive(desktop, host)) continue;
+            const current = card.archived ? host.currentArchived : host.currentActive;
+            if (current.has(card.threadId)) return desktop.captureProjectHost(route);
+        }
+        throw new Error("会话目前只显示缓存，请重新发现");
     }
 
     function requireAccount(account: string): void {
@@ -2021,7 +2330,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             kind: "open",
             accountId: context.accountId,
             userId: context.userId,
-            hostId: card.hostId,
+            hostId: connection.hostId,
             threadId: card.threadId,
             ...(besideBoard ? { besideBoard: true } : {}),
         });
@@ -3201,6 +3510,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (path.startsWith("/api/archive")) return requestArchive(path, body);
         const input = body as (DraftInput & { id?: string }) | undefined;
         switch (path) {
+            case "/api/projects":
+            case "/api/projects/remove-preview":
+            case "/api/projects/submit":
+                return requestProjects(path, body, account);
             case "/api/task-migration/preview":
                 return taskMigration();
             case "/api/task-migration/apply": {
@@ -3232,6 +3545,29 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 return ports.updateStatus(body !== undefined);
         }
         throw new Error(unsupportedOperation);
+    }
+
+    async function requestProjects(path: string, body?: object, account?: string) {
+        if (!runtime.context) await refresh();
+        if (account !== undefined) requireAccount(account);
+        if (path === "/api/projects") return projectManagement.readCatalog();
+        const input = body as Partial<ProjectSubmission> | undefined;
+        if (
+            path === "/api/projects/remove-preview" &&
+            typeof input?.projectId === "string" &&
+            typeof input.revision === "string"
+        )
+            return projectManagement.removalPreview(input.projectId, input.revision);
+        if (path !== "/api/projects/submit") throw new Error(unsupportedOperation);
+        const result = await projectManagement.submit(projectSubmission(input));
+        if (result.state === "applied") {
+            await runtime.refreshing?.catch(() => undefined);
+            await refresh().catch((error: unknown) =>
+                ports.proof("board-project-refresh", { error: errorText(error) }),
+            );
+        }
+        if (account !== undefined) requireAccount(account);
+        return result;
     }
 
     function requestTodo(path: string, body?: object) {
@@ -3276,13 +3612,24 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             sideChats.disconnect(hostId);
             return;
         }
-        if (!runtime.context || hostManagementError(hostId)) return;
+        if (
+            !runtime.context ||
+            (hostManagementError(hostId) &&
+                !(projectManagementEnabled() && isRemoteControl(hostId)))
+        )
+            return;
         queueArchiveRead();
+    }
+
+    function projectChanged(host: HostId) {
+        if (projectManagementEnabled() && (isRemoteControl(host) || !hostManagementError(host)))
+            queueArchiveRead();
     }
 
     return {
         refresh,
         sideChatConnectionChanged,
+        projectChanged,
         notice,
         taskChanged,
         subscribe(listener: (value: ReturnType<typeof snapshot>) => void) {

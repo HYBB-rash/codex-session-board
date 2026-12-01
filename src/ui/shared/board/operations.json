@@ -104,6 +104,30 @@
         "readOnly": false
     },
     {
+        "action": "ProjectCatalog",
+        "method": "GET",
+        "path": "/api/projects",
+        "tool": "board_project_catalog",
+        "title": "读取项目管理列表",
+        "readOnly": true
+    },
+    {
+        "action": "ProjectRemovePreview",
+        "method": "POST",
+        "path": "/api/projects/remove-preview",
+        "tool": "board_project_remove_preview",
+        "title": "核对移除项目的影响",
+        "readOnly": true
+    },
+    {
+        "action": "ProjectSubmit",
+        "method": "POST",
+        "path": "/api/projects/submit",
+        "tool": "board_project_submit",
+        "title": "执行已确认的项目操作",
+        "readOnly": false
+    },
+    {
         "action": "Connect",
         "method": "POST",
         "path": "/api/connect",
