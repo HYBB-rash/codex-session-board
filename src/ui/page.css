@@ -535,6 +535,14 @@ dialog h2 {
     margin-left: 4px;
     color: var(--muted);
 }
+.sort-menu,
+dialog {
+    overflow: auto;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+}
 .sort-menu {
     position: fixed;
     inset: auto;
@@ -542,13 +550,8 @@ dialog h2 {
     max-width: calc(100dvw - 16px);
     max-height: calc(100dvh - 16px);
     margin: 0;
-    overflow: auto;
     padding: 6px;
-    border: 1px solid var(--line);
     border-radius: 10px;
-    background: var(--bg);
-    color: var(--ink);
-    box-shadow: var(--shadow);
 }
 .sort-menu-title {
     padding: 5px 9px;
@@ -752,12 +755,15 @@ dialog h2 {
     min-width: 0;
     font-size: 12px;
 }
-.project-tag summary {
-    max-width: 100%;
+.project-tag summary,
+#reply-meta {
     overflow: hidden;
     color: var(--muted);
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+.project-tag summary {
+    max-width: 100%;
     cursor: pointer;
 }
 .project-tag summary::marker {
@@ -962,10 +968,6 @@ button.quiet:hover,
 }
 #reply-meta {
     margin: 0;
-    color: var(--muted);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
 }
 #reply-state {
     display: flex;
@@ -1123,13 +1125,8 @@ button.quiet:hover,
 dialog {
     width: min(520px, calc(100vw - 32px));
     max-height: 80dvh;
-    overflow: auto;
     padding: 20px;
-    border: 1px solid var(--line);
     border-radius: 12px;
-    background: var(--bg);
-    color: var(--ink);
-    box-shadow: var(--shadow);
 }
 dialog::backdrop {
     background: #2020204d;
