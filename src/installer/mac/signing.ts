@@ -7,6 +7,10 @@ const codesign = "/usr/bin/codesign";
 const officialRequirement =
     'anchor apple generic and identifier "com.openai.codex" and certificate leaf[subject.OU] = "2DC432GLL2"';
 
+export function verifyBundle(bundle: string): void {
+    execFileSync(codesign, ["--verify", "--deep", "--strict", bundle], { stdio: "inherit" });
+}
+
 export function verifyMacSignature(bundle: string, official = false): string {
     const requirement = official ? [`-R=${officialRequirement}`] : [];
     execFileSync(codesign, ["--verify", "--deep", "--strict", ...requirement, bundle]);
@@ -49,6 +53,20 @@ function sign(target: string, entitlements?: string): void {
     });
 }
 
+export function signBundle(bundle: string, entitlements: string): void {
+    const keys = [
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory",
+    ];
+    const values = keys.map((key) => `<key>${key}</key><true/>`).join("");
+    fs.writeFileSync(
+        entitlements,
+        `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>${values}</dict></plist>`,
+        { mode: 0o600 },
+    );
+    sign(bundle, entitlements);
+}
+
 function signHelpers(directory: string, entitlementsFile: string): void {
     for (const helper of fs.readdirSync(directory, { withFileTypes: true })) {
         if (!helper.isDirectory() || !helper.name.endsWith(".app")) continue;
@@ -82,16 +100,6 @@ export function signEmbeddedCopy(bundle: string, binary: string, workspace: stri
     signLibraries(path.join(version, "Libraries"));
     signHelpers(path.join(version, "Helpers"), entitlements);
     sign(framework);
-    const keys = [
-        "com.apple.security.cs.allow-jit",
-        "com.apple.security.cs.allow-unsigned-executable-memory",
-    ];
-    const values = keys.map((key) => `<key>${key}</key><true/>`).join("");
-    fs.writeFileSync(
-        entitlements,
-        `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>${values}</dict></plist>`,
-        { mode: 0o600 },
-    );
-    sign(bundle, entitlements);
+    signBundle(bundle, entitlements);
     return verifyMacSignature(bundle);
 }

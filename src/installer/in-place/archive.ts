@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { entryIncludes, patchEntry, sha256File } from "../asar.js";
 import { SENTINEL } from "../constants.js";
+import { syncPath } from "../system-files.js";
 import { patchTodoNative, supportsTodoNative } from "../todo-native.js";
 import { type FileProof, fileProof, sameFileProof } from "./target.js";
 
@@ -21,19 +22,6 @@ export interface ArchiveProof {
 }
 
 export type ArchivePosition = "original" | "patched" | "unknown";
-
-function sync(item: string): void {
-    const file = fs.openSync(item, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    try {
-        fs.fsyncSync(file);
-    } finally {
-        fs.closeSync(file);
-    }
-}
-
-export function syncDirectory(directory: string): void {
-    sync(directory);
-}
 
 export function presentFile(item: string): boolean {
     const file = fs.lstatSync(item, { throwIfNoEntry: false });
@@ -55,13 +43,13 @@ function copyAttributes(source: string, destination: string, attributesOnly = fa
         ],
         { env: { PATH: "/usr/bin:/bin", LC_ALL: "C" }, stdio: ["ignore", "pipe", "pipe"] },
     );
-    sync(destination);
+    syncPath(destination);
 }
 
 function discard(file: string): void {
     if (!presentFile(file)) return;
     fs.unlinkSync(file);
-    syncDirectory(path.dirname(file));
+    syncPath(path.dirname(file));
 }
 
 export function writeInstallationReceipt(receipt: string, value: object): void {
@@ -74,7 +62,7 @@ export function writeInstallationReceipt(receipt: string, value: object): void {
             flush: true,
         });
         fs.renameSync(next, receipt);
-        syncDirectory(directory);
+        syncPath(directory);
     } finally {
         discard(next);
     }
@@ -94,7 +82,7 @@ export function prepareArchive(
     if (entryIncludes(archive, entry, Buffer.from(SENTINEL)))
         throw new Error("Codex 启动归档已有看板 Loader");
     copyAttributes(archive, backup);
-    syncDirectory(path.dirname(backup));
+    syncPath(path.dirname(backup));
     return { original, patched: stageArchive(transaction, entry, original, loader) };
 }
 
@@ -104,18 +92,22 @@ function stageArchive(
     original: FileProof,
     loader: string,
 ): FileProof {
-    if (!presentFile(backup) || !sameFileProof(fileProof(backup), original))
-        throw new Error("原始归档的备份无法核对");
+    assertBackup(backup, original);
     copyAttributes(backup, staged);
     const prefix = Buffer.from(loader);
     patchEntry(staged, entry, (current) => Buffer.concat([prefix, current]));
     patchTodoNative(staged, original.sha256);
     copyAttributes(backup, staged, true);
-    syncDirectory(path.dirname(staged));
+    syncPath(path.dirname(staged));
     const patched = fileProof(staged);
     if (!sameFileProof({ ...patched, sha256: original.sha256 }, original))
         throw new Error("补丁归档的文件元数据与原件不同");
     return patched;
+}
+
+function assertBackup(backup: string, original: FileProof): void {
+    if (!presentFile(backup) || !sameFileProof(fileProof(backup), original))
+        throw new Error("原始归档的备份无法核对");
 }
 
 function matchingPatchedProof(actual: FileProof, proofs: ArchiveProof): FileProof | undefined {
@@ -149,7 +141,7 @@ function replaceArchive(
         throw new Error("Codex 启动归档已变化，已保留恢复材料");
     assertStopped();
     fs.renameSync(staged, archive);
-    syncDirectory(path.dirname(archive));
+    syncPath(path.dirname(archive));
 }
 
 export function commitArchive(
@@ -209,11 +201,7 @@ export function restoreArchive(
     const position = archivePosition(transaction, proofs);
     if (position === "original") return;
     if (position !== "patched") throw new Error("Codex 启动归档已变化，已保留恢复材料");
-    if (
-        !presentFile(transaction.backup) ||
-        !sameFileProof(fileProof(transaction.backup), proofs.original)
-    )
-        throw new Error("原始归档的备份无法核对");
+    assertBackup(transaction.backup, proofs.original);
     discard(transaction.staged);
     copyAttributes(transaction.backup, transaction.staged);
     replaceArchive(transaction, proofs, "patched", proofs.original, assertStopped);

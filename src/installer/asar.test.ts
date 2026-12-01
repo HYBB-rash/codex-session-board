@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -12,6 +13,7 @@ import {
     patchEntries,
     patchEntry,
     readEntry,
+    sha256ArchiveHeader,
 } from "./asar.js";
 import { loaderStub } from "./constants.js";
 
@@ -36,6 +38,12 @@ test("archive round trip and patch keep the untouched file", () => {
         { path: "package.json", data: manifest },
         { path: "main.js", data: entry },
     ]);
+    const bytes = fs.readFileSync(archivePath);
+    const headerSize = bytes.readUInt32LE(12);
+    const expected = createHash("sha256")
+        .update(bytes.subarray(16, 16 + headerSize))
+        .digest("hex");
+    assert.equal(sha256ArchiveHeader(archivePath), expected);
 
     const before = openArchive(archivePath);
     try {

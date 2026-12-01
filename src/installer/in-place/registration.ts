@@ -3,7 +3,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_ROOT } from "../constants.js";
 import { releaseManifestName, verifyInPlaceRelease } from "../release/manifest.js";
-import { presentFile, syncDirectory } from "./archive.js";
+import { setSystemReleasePermissions, syncPath } from "../system-files.js";
+import { presentFile } from "./archive.js";
 import { assertSystemPath } from "./target.js";
 import { systemWatcherFiles, systemWatcherLinks } from "./watcher.js";
 
@@ -39,29 +40,9 @@ export function installControl(packageRoot: string): void {
         path.join(stagedControl, releaseManifestName),
     );
     verifyInPlaceRelease(stagedControl);
-    for (const item of fs.readdirSync(stagedControl, { recursive: true, withFileTypes: true })) {
-        const file = path.join(item.parentPath, item.name);
-        fs.chownSync(file, 0, 0);
-        if (item.isDirectory()) {
-            fs.chmodSync(file, 0o755);
-        } else {
-            fs.chmodSync(file, file.endsWith("/codex-session-board.js") ? 0o755 : 0o644);
-            const fd = fs.openSync(file, "r");
-            try {
-                fs.fsyncSync(fd);
-            } finally {
-                fs.closeSync(fd);
-            }
-        }
-    }
-    for (const item of fs
-        .readdirSync(stagedControl, { recursive: true, withFileTypes: true })
-        .reverse()) {
-        if (item.isDirectory()) syncDirectory(path.join(item.parentPath, item.name));
-    }
-    syncDirectory(stagedControl);
+    setSystemReleasePermissions(stagedControl, true);
     fs.renameSync(stagedControl, control);
-    syncDirectory(IN_PLACE_ROOT);
+    syncPath(IN_PLACE_ROOT);
 }
 
 function hasOwnedUnit(file: string, contents: string, link: boolean): boolean {
@@ -100,7 +81,7 @@ export function configureWatcher(enabled: boolean): void {
         } else if (!link && presentFile(`${file}.codex-enhancer-stage`)) {
             fs.unlinkSync(`${file}.codex-enhancer-stage`);
         }
-        if (fs.existsSync(path.dirname(file))) syncDirectory(path.dirname(file));
+        if (fs.existsSync(path.dirname(file))) syncPath(path.dirname(file));
     }
 }
 

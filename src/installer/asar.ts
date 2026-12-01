@@ -79,7 +79,7 @@ export function encodeHeader(headerObject: AsarDirectoryNode): Buffer {
     return header;
 }
 
-function readHeaderFromFd(fd: number): { header: AsarDirectoryNode; dataStart: number } {
+function readHeaderFromFd(fd: number) {
     const prefix = Buffer.alloc(16);
     if (fs.readSync(fd, prefix, 0, 16, 0) !== 16) {
         throw new Error("asar header is shorter than 16 bytes");
@@ -105,15 +105,16 @@ function readHeaderFromFd(fd: number): { header: AsarDirectoryNode; dataStart: n
     return {
         header: parsed,
         dataStart: 8 + headerPickleLength,
+        jsonBuffer,
     };
 }
 
 export function openArchive(archivePath: string): Archive {
     const fd = fs.openSync(archivePath, "r");
     try {
-        const parsed = readHeaderFromFd(fd);
+        const { header, dataStart } = readHeaderFromFd(fd);
         const size = fs.fstatSync(fd).size;
-        return { fd, size, ...parsed };
+        return { fd, size, header, dataStart };
     } catch (error) {
         fs.closeSync(fd);
         throw error;
@@ -150,20 +151,24 @@ export function readEntry(archive: Archive, entryPath: string): Buffer {
     return data;
 }
 
-export function sha256File(filePath: string): string {
+export function sha256File(
+    filePath: string,
+    fileSystem: Pick<typeof fs, "openSync" | "readSync" | "closeSync"> = fs,
+    flags: string | number = "r",
+): string {
     const hash = crypto.createHash("sha256");
-    const fd = fs.openSync(filePath, "r");
+    const fd = fileSystem.openSync(filePath, flags);
     try {
         const buffer = Buffer.alloc(1024 * 1024);
         let position = 0;
         while (true) {
-            const read = fs.readSync(fd, buffer, 0, buffer.length, position);
+            const read = fileSystem.readSync(fd, buffer, 0, buffer.length, position);
             if (read === 0) break;
             hash.update(buffer.subarray(0, read));
             position += read;
         }
     } finally {
-        fs.closeSync(fd);
+        fileSystem.closeSync(fd);
     }
     return hash.digest("hex");
 }
@@ -171,17 +176,8 @@ export function sha256File(filePath: string): string {
 export function sha256ArchiveHeader(filePath: string): string {
     const file = fs.openSync(filePath, "r");
     try {
-        const { dataStart } = readHeaderFromFd(file);
-        const prefix = Buffer.alloc(16);
-        fs.readSync(file, prefix, 0, prefix.length, 0);
-        const json = Buffer.alloc(prefix.readUInt32LE(12));
-        if (
-            16 + json.length > dataStart ||
-            fs.readSync(file, json, 0, json.length, 16) !== json.length
-        ) {
-            throw new Error("asar header string was truncated");
-        }
-        return crypto.createHash("sha256").update(json).digest("hex");
+        const { jsonBuffer } = readHeaderFromFd(file);
+        return crypto.createHash("sha256").update(jsonBuffer).digest("hex");
     } finally {
         fs.closeSync(file);
     }
