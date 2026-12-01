@@ -1,12 +1,11 @@
-interface UpdateStatus {
-    available: boolean;
+import { shallowReactive } from "vue";
+import type { UpdateStatus } from "../installer/release/store";
+
+type UpdateReply = Omit<UpdateStatus, "phase" | "failedStage"> & {
     busy?: boolean;
     phase?: string;
-    version?: string;
-    runningVersion?: string;
-    error?: string;
     failedStage?: string;
-}
+};
 
 const pendingStages: Record<string, string> = {
     fetching: "正在获取候选包",
@@ -15,7 +14,7 @@ const pendingStages: Record<string, string> = {
     reloading: "正在重载并读回看板",
 };
 
-function describeUpdate(result: UpdateStatus): string {
+function describeUpdate(result: UpdateReply): string {
     const version = result.version ? ` ${result.version}` : "";
     const detail = result.error ? ` 原因：${result.error}` : "";
     const running = ` 当前运行版本 ${result.runningVersion}。`;
@@ -37,46 +36,42 @@ function describeUpdate(result: UpdateStatus): string {
     return stage ?? (result.busy ? "已有安装任务正在运行…" : "");
 }
 
-export function mountPluginUpdate(
-    button: HTMLButtonElement,
-    status: HTMLElement,
+export function createPluginUpdate(
     request: (path: "/api/plugin-update", body?: object) => Promise<unknown>,
 ) {
     let reading = false;
     let starting = false;
     let generation = 0;
-    let available: boolean | undefined;
-
-    function show(message: string) {
-        status.textContent = message;
-        status.hidden = !message;
-    }
+    const view = shallowReactive({
+        available: undefined as boolean | undefined,
+        busy: false,
+        message: "",
+    });
 
     function showReadError(error: unknown, requested: number, start: boolean) {
-        if (requested !== generation || !(available || start)) return;
+        if (requested !== generation || !(view.available || start)) return;
         const detail = error instanceof Error ? error.message : String(error);
-        show(`暂时无法确认更新状态。请重新打开看板后核对结果。 ${detail}`);
-        button.disabled = false;
+        view.message = `暂时无法确认更新状态。请重新打开看板后核对结果。 ${detail}`;
+        view.busy = false;
     }
 
     async function read(start = false) {
-        if (starting || available === false || (!start && reading)) return;
+        if (starting || view.available === false || (!start && reading)) return;
         if (start) {
             starting = true;
             generation++;
-            button.disabled = true;
+            view.busy = true;
         } else reading = true;
         const requested = generation;
         try {
             const result = (await request(
                 "/api/plugin-update",
                 start ? {} : undefined,
-            )) as UpdateStatus;
+            )) as UpdateReply;
             if (requested !== generation) return;
-            available = result.available;
-            button.hidden = !available;
-            button.disabled = result.busy === true;
-            show(describeUpdate(result));
+            view.available = result.available;
+            view.busy = result.busy === true;
+            view.message = describeUpdate(result);
         } catch (error) {
             showReadError(error, requested, start);
         } finally {
@@ -85,11 +80,14 @@ export function mountPluginUpdate(
         }
     }
 
-    button.onclick = () => read(true);
     void read();
     const timer = window.setInterval(read, 2000);
-    return () => {
-        window.clearInterval(timer);
-        generation++;
+    return {
+        view,
+        start: () => read(true),
+        dispose() {
+            window.clearInterval(timer);
+            generation++;
+        },
     };
 }

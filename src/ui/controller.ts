@@ -8,11 +8,10 @@ import { type BoardModel, mountBoard } from "./columns";
 import { createBoardNewSession } from "./connection/new/session";
 import { createBoardNewTarget } from "./connection/new/target";
 import { createProjectAssignment } from "./connection/project-assignment";
-import { mountConnectionSettings } from "./connection/settings";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
 import { createBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
-import { mountPluginUpdate } from "./plugin-update";
+import { createPluginUpdate } from "./plugin-update";
 import { createBoardSessionReader, type PreviewHandle } from "./preview/reader";
 import { type BoardSession, sessionDate as date } from "./session";
 import { createColumnSortSave, groupSessionColumns } from "./sorting";
@@ -328,7 +327,7 @@ export function startBoardPage(
     function applySnapshot(next: BoardSnapshot) {
         data = next;
         archive.updateBoard(next);
-        updateConnectionSettings();
+        nativeConnections.value = next.health.nativeConnections === true;
         preview()?.update(next.sessions);
         newSession.update(next);
         todos.update();
@@ -340,7 +339,7 @@ export function startBoardPage(
         invalidateSnapshot();
         window.clearInterval(poll);
         board.drag.cancel();
-        stopPluginUpdate();
+        pluginUpdate.dispose();
         board.unmount();
     };
 
@@ -387,11 +386,24 @@ export function startBoardPage(
         readState: () => ({ error: readError, loaded }),
         date,
     });
-    const updateConnectionSettings = mountConnectionSettings(byId("ssh-settings"), {
-        ...page,
-        locked: filtersLocked,
-        available: () => data.health.nativeConnections === true,
-    });
+    const nativeConnections = ref(false);
+    let openingConnectionSettings = false;
+    async function openConnectionSettings() {
+        if (openingConnectionSettings || filtersLocked() || !nativeConnections.value) return;
+        openingConnectionSettings = true;
+        try {
+            const result = (await request("/api/ssh-setup", { action: "status" })) as {
+                state: string;
+                message?: string;
+            };
+            if (result.state === "applied") announce(result.message || "");
+        } catch {
+            return;
+        } finally {
+            openingConnectionSettings = false;
+            void load();
+        }
+    }
     const archive = createBoardArchive({
         ...page,
         project: browse.projectPresentation,
@@ -454,11 +466,7 @@ export function startBoardPage(
         },
     );
     const board = mountColumns();
-    const stopPluginUpdate = mountPluginUpdate(
-        byId("plugin-update"),
-        byId("plugin-update-status"),
-        request,
-    );
+    const pluginUpdate = createPluginUpdate(request);
     browse.filters.update(data);
     const poll = window.setInterval(load, 4000);
     window.addEventListener(
@@ -486,6 +494,8 @@ export function startBoardPage(
         filters: browse.filters,
         prioritySort,
         inProgressHidden,
+        pluginUpdate,
+        sshSettings: { available: () => nativeConnections.value, open: openConnectionSettings },
         archiveHistory: archive.history,
         preview: {
             dependencies: reader.dependencies,

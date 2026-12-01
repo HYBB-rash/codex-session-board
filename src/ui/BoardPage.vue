@@ -25,14 +25,23 @@
                     id="plugin-update"
                     class="quiet"
                     type="button"
-                    hidden
-                    aria-controls="plugin-update-status">
+                    :hidden="!board?.pluginUpdate.view.available"
+                    :disabled="board?.pluginUpdate.view.busy"
+                    aria-controls="plugin-update-status"
+                    @click="board?.pluginUpdate.start()">
                     更新
                 </button>
                 <span id="archive-history" style="display: contents;">
                     <ArchiveHistory v-if="board" v-bind="board.archiveHistory" />
                 </span>
-                <button id="ssh-settings" class="quiet" type="button" hidden>Codex 远程连接</button>
+                <button
+                    id="ssh-settings"
+                    class="quiet"
+                    type="button"
+                    :hidden="!board?.sshSettings.available()"
+                    @click="board?.sshSettings.open()">
+                    Codex 远程连接
+                </button>
                 <button
                     v-if="install"
                     id="install-app"
@@ -47,7 +56,9 @@
                     :disabled="board?.busy()" @click="board?.newTarget.open()">＋ 新建会话</button>
             </div>
         </header>
-        <div id="plugin-update-status" class="health" role="status" hidden></div>
+        <div id="plugin-update-status" class="health" role="status" :hidden="!board?.pluginUpdate.view.message">
+            {{ board?.pluginUpdate.view.message }}
+        </div>
         <div class="toolbar">
             <div class="filters" id="board-filters">
                 <component v-if="board" :is="board.filters.component" />
