@@ -994,3 +994,256 @@ test("project removal requires confirmation and resumes the same pending operati
     check(context, "project-management"));
 test("column sorting keeps intra-menu focus and reorders before saving, then rolls back on rejection", (context) =>
     check(context, "sorting"));
+
+function isolatedWebHost() {
+    const card = initialCard();
+    const todo = {
+        id: "todo-1",
+        hostId: "local",
+        projectId: null,
+        cwd: "/tmp/fixture",
+        preview: "运行测试",
+        revision: 3,
+        sequence: 4,
+        attachmentCount: 0,
+        status: "draft",
+        updatedAt: 10,
+    };
+    const previewReads = [];
+    const runs = [];
+    let snapshotFailure = false;
+    const routes = {
+        "/api/info": () => ({ requestToken: "fixture" }),
+        "/api/plugin-update": () => ({ available: false }),
+        "/api/refresh": () => ({}),
+        "/api/sessions": () => {
+            if (snapshotFailure) throw new Error("snapshot unavailable");
+            return {
+                states: { review: "待审阅" },
+                sessions: [card],
+                health: { connected: true },
+                projectCatalog: { loaded: true, items: [] },
+                todoSupported: true,
+                todos: [todo],
+            };
+        },
+        "/api/preview-reply": (body) => {
+            requireInBrowser(body.id === card.id, "preview requested another card");
+            const request = Promise.withResolvers();
+            previewReads.push(request);
+            return request.promise;
+        },
+        "/api/todo/run": (body) => {
+            requireInBrowser(
+                body.id === todo.id &&
+                    body.revision === todo.revision &&
+                    body.hostId === todo.hostId,
+                "incorrect TODO run target",
+            );
+            const request = Promise.withResolvers();
+            runs.push(request);
+            return request.promise;
+        },
+    };
+    const original = window.fetch;
+    window.fetch = async (path, options) => {
+        if (!Object.hasOwn(routes, path)) return original(path, options);
+        const body = options?.body && JSON.parse(options.body);
+        return Response.json(await routes[path](body));
+    };
+    return {
+        card,
+        todo,
+        previewReads,
+        runs,
+        failSnapshots(failing) {
+            snapshotFailure = failing;
+        },
+    };
+}
+
+async function previewLifecycle(host) {
+    const find = (query) => document.querySelector(query);
+    const title = () => find('button[data-action="preview"]');
+    const status = () => find("#reply-status").textContent.trim();
+    const busy = () => find("#reply-body").getAttribute("aria-busy") === "true";
+    const action = () => find("#reply-refresh");
+    const old = { turnId: "old", html: "<p>过期回执</p>", inProgress: false };
+    const empty = { turnId: null, html: null, inProgress: false };
+    (await until(title, "missing session")).click();
+    const first = await until(() => host.previewReads[0], "missing preview request");
+    requireInBrowser(busy() && action().hidden, "pending preview offered an action");
+    first.resolve(empty);
+    await until(() => !busy() && status() === "还没有完整回复", "empty result did not settle");
+    host.card.previewTurnId = "next";
+    find("#refresh").click();
+    await until(
+        () => status() === "新答复已完成" && !action().hidden,
+        "new turn after empty reply lost",
+    );
+    action().click();
+    const retry = await until(() => host.previewReads[1], "missing preview refresh");
+    host.card.previewTurnId = "later";
+    host.card.title = "更新后的标题";
+    find("#refresh").click();
+    await until(
+        () => find("#reply-title").textContent === host.card.title,
+        "snapshot did not arrive",
+    );
+    requireInBrowser(
+        busy() && action().hidden && status() === "正在读取回复…",
+        "snapshot overrode pending preview",
+    );
+    retry.reject(new Error("connection interrupted"));
+    await until(
+        () => !busy() && action().textContent.trim() === "重试读取",
+        "failed preview not retryable",
+    );
+    requireInBrowser(
+        find("#reply-status").classList.contains("error"),
+        "failed preview has no error status",
+    );
+    action().click();
+    const stale = await until(() => host.previewReads[2], "retry was not sent");
+    find("#reply-close").click();
+    await until(() => find("#reply-reader").hidden, "preview did not close");
+    title().click();
+    const current = await until(
+        () => host.previewReads[3],
+        "reopened preview did not request a new result",
+    );
+    current.resolve({ turnId: "later", html: "<p>当前回执</p>", inProgress: false });
+    await until(
+        () => !busy() && find("#reply-text").textContent === "当前回执",
+        "current preview did not settle",
+    );
+    stale.resolve(old);
+    await sleep(40);
+    requireInBrowser(
+        !busy() && find("#reply-text").textContent === "当前回执" && action().hidden,
+        "closed preview overwrote current result",
+    );
+}
+
+async function installLifecycle() {
+    const install = await until(
+        () => document.querySelector("#install-app"),
+        "missing top-level install control",
+    );
+    const pending = Promise.withResolvers();
+    let calls = 0;
+    function offer() {
+        const event = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), {
+            prompt: async () => {
+                calls++;
+            },
+            userChoice: pending.promise,
+        });
+        window.dispatchEvent(event);
+        requireInBrowser(event.defaultPrevented, "install prompt was not claimed");
+    }
+    requireInBrowser(install.hidden, "installation offered without a browser event");
+    offer();
+    await until(() => !install.hidden, "browser install offer was not displayed");
+    install.click();
+    install.click();
+    await until(
+        () => install.hidden,
+        "install event remained available while user choice was pending",
+    );
+    requireInBrowser(calls === 1, "install event was consumed more than once");
+    pending.resolve({ outcome: "dismissed" });
+    await sleep(40);
+    requireInBrowser(install.hidden, "dismissal reused an already consumed install event");
+    offer();
+    await until(() => !install.hidden, "second independent offer was not displayed");
+    window.dispatchEvent(new Event("appinstalled"));
+    await until(() => install.hidden, "installation notification did not clear the offer");
+    install.click();
+    requireInBrowser(calls === 1, "installed client reused an invalid offer");
+}
+
+async function todoRunLifecycle(host) {
+    const row = () => document.querySelector('[data-todo-id="todo-1"]');
+    const button = () => row()?.querySelector('[data-action="todo-run"]');
+    const starting = () => row()?.dataset.todoStatus === "starting" && button()?.disabled;
+    (await until(button, "missing draft TODO")).click();
+    const run = await until(() => host.runs[0], "missing run request");
+    requireInBrowser(starting(), "starting TODO remained actionable");
+    host.card.title = "无关刷新";
+    document.querySelector("#refresh").click();
+    await until(
+        () =>
+            document.querySelector('button[data-action="preview"]').textContent.trim() ===
+            host.card.title,
+        "unrelated snapshot missing",
+    );
+    requireInBrowser(
+        starting(),
+        "an unrelated snapshot cleared the run before its acknowledgement",
+    );
+    button().click();
+    host.failSnapshots(true);
+    run.reject(new Error("run receipt lost"));
+    await until(
+        () => document.querySelector("#health-summary").textContent.includes("显示上次结果"),
+        "failed readback was not observed",
+    );
+    requireInBrowser(
+        starting() && host.runs.length === 1,
+        "failed readback permitted duplicate run",
+    );
+    host.failSnapshots(false);
+    host.todo.status = "retry";
+    document.querySelector("#refresh").click();
+    await until(
+        () => row()?.dataset.todoStatus === "retry" && !button().disabled,
+        "confirmed retry snapshot did not restore the action",
+    );
+    button().click();
+    const next = await until(() => host.runs[1], "second run was not sent after recovery");
+    host.todo.status = "checking";
+    next.resolve({});
+    await until(
+        () => row()?.dataset.todoStatus === "checking" && !button(),
+        "readback did not replace the local starting state",
+    );
+}
+
+async function isolatedWebCheck(context, scenario) {
+    const assets = new URL("../dist/board-assets/", import.meta.url);
+    const [board, script, worker] = await Promise.all([
+        readFile(new URL("index.html", assets), "utf8"),
+        readFile(new URL("board.js", assets)),
+        readFile(new URL("sw.js", assets)),
+    ]);
+    const setup = `
+        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, scenario].join("\n")}
+        const host = isolatedWebHost();
+        addEventListener("DOMContentLoaded", () => ${scenario.name}(host).then(
+            () => document.querySelector("output").textContent = "passed",
+            (cause) => document.querySelector("output").textContent = cause.message,
+        ));
+    `;
+    const fixture = board.replace(
+        "<body>",
+        `<body><output>waiting</output><script>${setup}</script>`,
+    );
+    const server = createServer((request, response) => {
+        if (request.url === "/")
+            return response.setHeader("Content-Type", "text/html; charset=utf-8").end(fixture);
+        if (request.url === "/board.js")
+            return response.setHeader("Content-Type", "text/javascript").end(script);
+        if (request.url === "/sw.js")
+            return response.setHeader("Content-Type", "text/javascript").end(worker);
+        return response.writeHead(404).end();
+    });
+    await runBrowserFixture(context, server, 12000);
+}
+
+test("preview accepts an empty reply, retries failures and ignores closed requests", (context) =>
+    isolatedWebCheck(context, previewLifecycle));
+test("PWA installation consumes each browser install event once", (context) =>
+    isolatedWebCheck(context, installLifecycle));
+test("TODO launch remains locked through unrelated and failed snapshots until readback", (context) =>
+    isolatedWebCheck(context, todoRunLifecycle));
