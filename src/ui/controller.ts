@@ -1,7 +1,7 @@
 import type { SortPreference } from "../extensions/archive.js";
 import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/types.js";
-import { mountBoardArchive } from "./archive/controls";
+import { createBoardArchive } from "./archive/controls";
 import { type CatalogProject, type HostIdentity, mountBoardBrowse } from "./browse/scope";
 import { type BoardModel, mountBoard } from "./columns";
 import { mountBoardNewSession } from "./connection/new/session";
@@ -12,8 +12,7 @@ import { createBoardEdits, type OpenEditor } from "./edit/edits";
 import { mountBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { mountPluginUpdate } from "./plugin-update";
-import { mountBoardSessionReader } from "./preview/reader";
-import { mountProjectManager } from "./projects/mount";
+import { createBoardSessionReader, type PreviewHandle } from "./preview/reader";
 import { mountBoardRefresh } from "./refresh";
 import { type BoardSession, sessionDate as date } from "./session";
 import { createColumnSortSave, groupSessionColumns } from "./sorting";
@@ -61,6 +60,7 @@ export interface BoardConversation {
 export function startBoardPage(
     root: HTMLElement,
     openEditor: OpenEditor,
+    preview: () => PreviewHandle | null,
     transport: BoardRequest,
     replaceAccount: (snapshot: BoardSnapshot) => void,
     initial?: BoardSnapshot,
@@ -104,17 +104,6 @@ export function startBoardPage(
         return result;
     };
 
-    function mountReader() {
-        return mountBoardSessionReader(byId("reply-preview"), {
-            ...page,
-            sessions: () => data.sessions,
-            dragSuppressesClick: () => board.drag.suppressesClick,
-            savingWithoutMove: () => saving && !movingId(),
-            creating: creatingNow,
-            movingId,
-        });
-    }
-
     function mountHealth() {
         return mountBoardHealth(
             {
@@ -137,16 +126,6 @@ export function startBoardPage(
                 date,
             },
         );
-    }
-
-    function mountArchive(): ReturnType<typeof mountBoardArchive> {
-        return mountBoardArchive(byId("archive-history"), {
-            ...page,
-            project: browse.projectPresentation,
-            date,
-            dragActive,
-            editorOpen,
-        });
     }
 
     function mountNewSession() {
@@ -215,16 +194,6 @@ export function startBoardPage(
                 setSaving,
             },
         );
-    }
-
-    function mountProjects() {
-        return mountProjectManager(byId("project-manager-slot"), {
-            ...page,
-            button: byId("manage-projects"),
-            selectedHost: () => browse.filters.state.host,
-            locked: filtersLocked,
-            refreshed: reload,
-        });
     }
 
     function mountBooleanPreference(
@@ -362,7 +331,6 @@ export function startBoardPage(
             sorted,
         );
         const hidden = hiddenColumn();
-        const preview = reader.preview;
         return {
             columns: columns.filter(({ state }) => state !== hidden),
             unread: unread(),
@@ -370,7 +338,7 @@ export function startBoardPage(
             legacyMode: data.legacyMode === true,
             busy: busy(),
             get selectedId() {
-                return preview.selectedId;
+                return preview()?.selectedId;
             },
             savingSessionId: movingId(),
             todo: todos.model(sorted),
@@ -405,7 +373,7 @@ export function startBoardPage(
         data = next;
         archive.updateBoard(next);
         updateConnectionSettings();
-        reader.preview.update(next.sessions);
+        preview()?.update(next.sessions);
         newSession.update(next);
         todos.update();
         render();
@@ -437,9 +405,6 @@ export function startBoardPage(
         window.clearInterval(poll);
         board.drag.cancel();
         stopPluginUpdate();
-        reader.preview.unmount();
-        projects.unmount();
-        archive.unmount();
         board.unmount();
         browse.filters.unmount();
     };
@@ -464,7 +429,14 @@ export function startBoardPage(
         locked: filtersLocked,
         changed: render,
     });
-    const reader = mountReader();
+    const reader = createBoardSessionReader(preview, {
+        ...page,
+        sessions: () => data.sessions,
+        dragSuppressesClick: () => board.drag.suppressesClick,
+        savingWithoutMove: () => saving && !movingId(),
+        creating: creatingNow,
+        movingId,
+    });
     const reports = createBoardHealthReports({
         snapshot,
         selectedHost: () => browse.filters.state.host,
@@ -479,7 +451,13 @@ export function startBoardPage(
         locked: filtersLocked,
         available: () => data.health.nativeConnections === true,
     });
-    const archive = mountArchive();
+    const archive = createBoardArchive({
+        ...page,
+        project: browse.projectPresentation,
+        date,
+        dragActive,
+        editorOpen,
+    });
     const edits = createBoardEdits(root, () => byId("host-filter"), openEditor, {
         ...page,
         setSaving,
@@ -501,7 +479,6 @@ export function startBoardPage(
     const newTarget = mountNewTarget();
     const assignment = mountAssignment();
     const board = mountColumns();
-    const projects = mountProjects();
     const stopPluginUpdate = mountPluginUpdate(
         byId("plugin-update"),
         byId("plugin-update-status"),
@@ -523,5 +500,18 @@ export function startBoardPage(
     if (initial) applySnapshot(initial);
     else void load();
 
-    return { unmount };
+    return {
+        unmount,
+        archiveHistory: archive.history,
+        preview: {
+            dependencies: reader.dependencies,
+            root: root.getRootNode() as ShadowRoot | Document,
+        },
+        projects: {
+            request,
+            selectedHost: () => browse.filters.state.host,
+            locked: filtersLocked,
+            refreshed: reload,
+        },
+    };
 }

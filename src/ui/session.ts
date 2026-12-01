@@ -1,5 +1,4 @@
 import type { Card } from "../extensions/service.js";
-import type { PreviewSession } from "./preview/mount";
 
 export function sessionDate(value?: number | null) {
     return value
@@ -14,6 +13,8 @@ export function sessionDate(value?: number | null) {
 
 type CardRevision = Pick<Card, "version" | "inputVersion" | "sectionVersion" | "note">;
 type OlderCardFields = "hostId" | "threadId" | "state" | "presence" | "source";
+export type PreviewSession = Pick<Card, "id" | "title" | "updatedAt"> &
+    Partial<Pick<Card, "hostLabel" | "canOpen" | "previewTurnId">>;
 
 export interface BoardSession
     extends PreviewSession,

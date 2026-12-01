@@ -1,7 +1,7 @@
 import { render } from "vue";
 import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/types.js";
-import type { mountBoardArchive } from "./archive/controls";
+import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
 import { type BoardElements, createBoardLayout } from "./layout";
 import BoardColumns from "./SessionColumns.vue";
@@ -27,7 +27,7 @@ export interface BoardDependencies {
     savePriority: (edit: Omit<PriorityEdit, "accountScope">) => Promise<boolean>;
     date: (value: number) => string;
     project: (session: BoardSession) => ProjectTag;
-    actions: ReturnType<typeof mountBoardArchive>["cardActions"];
+    actions: ReturnType<typeof createBoardArchive>["cardActions"];
     canAssign: (session: BoardSession) => boolean;
     nativeConversation: boolean;
     openCard: (session: BoardSession, focus?: boolean, origin?: HTMLElement) => void;

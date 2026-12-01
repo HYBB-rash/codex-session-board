@@ -1,8 +1,7 @@
-import { createApp, shallowRef } from "vue";
+import { shallowRef } from "vue";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, sessionRevision } from "../session";
 import type { ProjectTag } from "../shared/card/details";
-import ArchiveHistory from "./ArchiveHistory.vue";
 
 interface ArchivePorts extends BoardWritePorts {
     request(path: string, body?: object): Promise<unknown>;
@@ -20,19 +19,18 @@ function message(error: unknown) {
     return error instanceof Error ? error.message : String(error);
 }
 
-export function mountBoardArchive(host: HTMLElement, ports: ArchivePorts) {
+export function createBoardArchive(ports: ArchivePorts) {
     const rows = shallowRef<BoardSession[]>([]);
     const submitting = new Set<string>();
     const uncertain = new Map<string, { attemptId: string; message: string }>();
     let readingReceipts = false;
-    const app = createApp(ArchiveHistory, {
+    const history = {
         sessions: () => rows.value,
         project: (session: BoardSession) => ports.project(session).label,
         date: ports.date,
         read: (id: string) => ports.request("/api/archive-read", { id }),
         restore: restorePlacement,
-    });
-    app.mount(host);
+    };
 
     function cardActions(session: BoardSession) {
         const readOnly = session.readOnly !== false;
@@ -142,5 +140,5 @@ export function mountBoardArchive(host: HTMLElement, ports: ArchivePorts) {
         void reconcileLostReceipts();
     }
 
-    return { cardActions, submitCard, restorePlacement, updateBoard, unmount: () => app.unmount() };
+    return { cardActions, submitCard, restorePlacement, updateBoard, history };
 }

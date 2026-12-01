@@ -26,7 +26,9 @@
                     aria-controls="plugin-update-status">
                     更新
                 </button>
-                <span id="archive-history" style="display: contents;"></span>
+                <span id="archive-history" style="display: contents;">
+                    <ArchiveHistory v-if="board" v-bind="board.archiveHistory" />
+                </span>
                 <button id="ssh-settings" class="quiet" type="button" hidden>Codex 远程连接</button>
                 <button
                     v-if="install"
@@ -48,7 +50,8 @@
                 class="quiet"
                 type="button"
                 aria-haspopup="dialog"
-                aria-controls="project-manager">
+                aria-controls="project-manager"
+                @click="projectManager?.open()">
                 管理项目
             </button>
         </div>
@@ -78,7 +81,9 @@
                 id="board-viewport"
                 aria-label="横向滚动查看状态列"></section>
         </div>
-        <div id="reply-preview"></div>
+        <div id="reply-preview">
+            <ReplyPreview v-if="board" ref="preview" v-bind="board.preview" />
+        </div>
         <details class="board-help">
             <summary>使用说明与连接帮助</summary>
             <p class="foot" id="foot">
@@ -87,7 +92,9 @@
             <button id="connection-help" class="quiet" type="button">连接帮助</button>
         </details>
     </main>
-    <div id="project-manager-slot"></div>
+    <div id="project-manager-slot">
+        <ProjectManager v-if="board" ref="projectManager" :ports="board.projects" />
+    </div>
     <dialog id="health-details" aria-labelledby="health-details-title">
         <h2 id="health-details-title">连接与会话读取</h2>
         <p class="reason">
@@ -161,7 +168,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
+import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import {
     type BoardConversation,
     type BoardRequest,
@@ -170,6 +178,8 @@ import {
 } from "./controller";
 import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardInstall } from "./install";
+import ReplyPreview from "./preview/ReplyPreview.vue";
+import ProjectManager from "./projects/ProjectManager.vue";
 
 const props = defineProps<{
     request: BoardRequest;
@@ -183,7 +193,9 @@ const props = defineProps<{
 }>();
 const page = useTemplateRef("page");
 const editor = useTemplateRef("editor");
-let unmount: (() => void) | undefined;
+const preview = useTemplateRef("preview");
+const projectManager = useTemplateRef("projectManager");
+const board = shallowRef<ReturnType<typeof startBoardPage>>();
 
 function closeDialog(event: MouseEvent) {
     (event.currentTarget as HTMLButtonElement).closest("dialog")?.close();
@@ -191,18 +203,19 @@ function closeDialog(event: MouseEvent) {
 
 onMounted(() => {
     if (!page.value || !editor.value) throw new Error("缺少看板页面或编辑器");
-    unmount = startBoardPage(
+    board.value = startBoardPage(
         page.value,
         editor.value.open,
+        () => preview.value,
         props.request,
         props.replaceAccount,
         props.snapshot,
         props.conversation?.open,
         props.entry,
-    ).unmount;
+    );
 });
 onBeforeUnmount(() => {
     props.conversation?.close();
-    unmount?.();
+    board.value?.unmount();
 });
 </script>

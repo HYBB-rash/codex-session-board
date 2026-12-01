@@ -43,8 +43,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } from "vue";
-import { sessionDate } from "../session";
-import type { PreviewDependencies, PreviewSession } from "./mount";
+import { type PreviewSession, sessionDate } from "../session";
+import type { PreviewDependencies } from "./reader";
 
 const props = defineProps<{ dependencies: PreviewDependencies; root: ShadowRoot | Document }>();
 interface Reading {

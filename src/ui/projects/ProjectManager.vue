@@ -131,7 +131,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef } from "vue";
 import type {
     ManagedProject,
     ManagedProjects,
@@ -139,6 +139,7 @@ import type {
     ProjectRemovalPreview,
     ProjectSubmission,
 } from "../../extensions/project-management-types";
+import type { BoardRequest } from "../controller";
 import { actionLabels, ProjectActions } from "./actions";
 import {
     type ExistingProjectAction,
@@ -147,9 +148,15 @@ import {
     type ProjectEditor,
     projectStatus,
 } from "./model";
-import type { ProjectManagerPorts } from "./mount";
 
-const { ports } = defineProps<{ ports: ProjectManagerPorts }>();
+const { ports } = defineProps<{
+    ports: {
+        request: BoardRequest;
+        selectedHost(): string;
+        locked(): boolean;
+        refreshed(): Promise<void>;
+    };
+}>();
 const dialog = useTemplateRef<HTMLDialogElement>("dialog");
 const form = useTemplateRef<HTMLFormElement>("form");
 const empty: ManagedProjects = { enabled: false, hosts: [], items: [] };
@@ -379,10 +386,9 @@ async function submit(event: SubmitEvent) {
     }
 }
 
-onMounted(() => ports.button.addEventListener("click", open));
 onBeforeUnmount(() => {
     disposed = true;
     clear();
-    ports.button.removeEventListener("click", open);
 });
+defineExpose({ open });
 </script>

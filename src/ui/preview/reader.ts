@@ -1,4 +1,15 @@
-import { mountReplyPreview, type PreviewSession } from "./mount";
+import type { PreviewSession } from "../session";
+import type ReplyPreview from "./ReplyPreview.vue";
+
+export interface PreviewDependencies {
+    read: (id: string) => Promise<unknown>;
+    openSession: (id: string) => Promise<boolean | undefined>;
+    openLink: (url: string) => void;
+    canDismiss: () => boolean;
+    canRead: (id: string) => boolean;
+}
+
+export type PreviewHandle = InstanceType<typeof ReplyPreview>;
 
 interface ReaderPorts {
     sessions(): PreviewSession[];
@@ -16,7 +27,7 @@ declare global {
     }
 }
 
-export function mountBoardSessionReader(container: HTMLElement, ports: ReaderPorts) {
+export function createBoardSessionReader(preview: () => PreviewHandle | null, ports: ReaderPorts) {
     let opening = false;
     const sessionById = (id: string) => ports.sessions().find((row) => row.id === id);
     const blocked = (id: string) =>
@@ -46,7 +57,7 @@ export function mountBoardSessionReader(container: HTMLElement, ports: ReaderPor
         }
     }
 
-    const preview = mountReplyPreview(container, {
+    const dependencies: PreviewDependencies = {
         read: (id) => ports.request("/api/preview-reply", { id }),
         openSession,
         canDismiss: () => !ports.dragSuppressesClick(),
@@ -58,11 +69,11 @@ export function mountBoardSessionReader(container: HTMLElement, ports: ReaderPor
                     .catch(() => ports.announce("无法打开回复中的链接。", true));
             else window.open(url, "_blank", "noopener,noreferrer");
         },
-    });
+    };
     return {
-        preview,
+        dependencies,
         openSession,
         openReply: (session: PreviewSession, focus = false) =>
-            preview.open(sessionById(session.id) ?? session, focus),
+            preview()?.open(sessionById(session.id) ?? session, focus),
     };
 }
