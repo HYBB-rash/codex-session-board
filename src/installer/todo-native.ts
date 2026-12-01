@@ -1,40 +1,9 @@
-import { type EntryTransform, patchEntries } from "./asar.js";
+import { type EntryTransform, patchEntries, readEntry, withArchive } from "./asar.js";
 import { RPM_50957_ASAR_SHA256, SENTINEL } from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
 import { patchTodoPermissions } from "./todo-native-permissions.js";
 
-const composerEntry = "993845.5743eb1d3a.js";
-const environmentEntry = "49792.2797e14fe9.js";
 const bootEntry = "webview/assets/348410.74c471ad5c.js";
-const modelEntries = [
-    "164925.2d4f802116.js",
-    "27917.a4f79f283a.js",
-    "323817.f45fc96b8f.js",
-    "415411.bda2cbb186.js",
-    "463588.e829239993.js",
-    "615696.830ee74f68.js",
-    "619115.480029849c.js",
-];
-const modeEntries = [
-    "122975.3dc2da5ba4.js",
-    "268134.9d35b4d545.js",
-    "29761.7576f54133.js",
-    "404622.36b46eef77.js",
-    "615696.830ee74f68.js",
-    "691806.73cf1c59ae.js",
-];
-const permissionEntries = [
-    "209295.0d5d4181ef.js",
-    "209592.2f558565f3.js",
-    "268134.9d35b4d545.js",
-    "29761.7576f54133.js",
-    "415411.bda2cbb186.js",
-    "510437.774f99d12d.js",
-    "634554.f9bae82dc1.js",
-    "662827.f0e915b961.js",
-    "887074.1b23f2c72c.js",
-    "904989.f9f45e137d.js",
-];
 const bridge = "globalThis.__codexEnhancerTodoNative";
 
 function replaceOnce(source: string, anchor: string, replace: string): string {
@@ -228,22 +197,46 @@ export function supportsTodoNative(originalHash: string): boolean {
     return originalHash === RPM_50957_ASAR_SHA256;
 }
 
+export function hasStartupLoader(file: string, entry: string): boolean {
+    return withArchive(file, (archive) => readEntry(archive, entry).includes(SENTINEL));
+}
+
+const asyncAssets = [
+    ["993845.5743eb1d3a.js", patchComposer],
+    ["49792.2797e14fe9.js", patchEnvironment],
+    ["164925.2d4f802116.js", patchModel],
+    ["27917.a4f79f283a.js", patchModel],
+    ["323817.f45fc96b8f.js", patchModel],
+    ["415411.bda2cbb186.js", patchModel, patchTodoPermissions],
+    ["463588.e829239993.js", patchModel],
+    ["615696.830ee74f68.js", patchModel, patchMode],
+    ["619115.480029849c.js", patchModel],
+    ["122975.3dc2da5ba4.js", patchMode],
+    ["268134.9d35b4d545.js", patchMode, patchTodoPermissions],
+    ["29761.7576f54133.js", patchMode, patchTodoPermissions],
+    ["404622.36b46eef77.js", patchMode],
+    ["691806.73cf1c59ae.js", patchMode],
+    ["209295.0d5d4181ef.js", patchTodoPermissions],
+    ["209592.2f558565f3.js", patchTodoPermissions],
+    ["510437.774f99d12d.js", patchTodoPermissions],
+    ["634554.f9bae82dc1.js", patchTodoPermissions],
+    ["662827.f0e915b961.js", patchTodoPermissions],
+    ["887074.1b23f2c72c.js", patchTodoPermissions],
+    ["904989.f9f45e137d.js", patchTodoPermissions],
+] as const;
+
 function todoNativeEntries(): EntryTransform[] {
     const boot = Buffer.from(todoNativeBootSource());
-    const asset = (entry: string, transform: (source: string) => string) =>
-        [
-            `webview/assets/async/${entry}`,
-            (input: Buffer) => Buffer.from(transform(input.toString("utf8"))),
-        ] as const;
     return [
-        asset(composerEntry, patchComposer),
-        asset(environmentEntry, patchEnvironment),
-        ...[...new Set([...modelEntries, ...modeEntries, ...permissionEntries])].map((entry) =>
-            asset(entry, (source) => {
-                const model = modelEntries.includes(entry) ? patchModel(source) : source;
-                const mode = modeEntries.includes(entry) ? patchMode(model) : model;
-                return permissionEntries.includes(entry) ? patchTodoPermissions(mode) : mode;
-            }),
+        ...asyncAssets.map(
+            ([entry, ...patches]): EntryTransform => [
+                `webview/assets/async/${entry}`,
+                (input) => {
+                    let source = input.toString("utf8");
+                    for (const patch of patches) source = patch(source);
+                    return Buffer.from(source);
+                },
+            ],
         ),
         [bootEntry, (input) => Buffer.concat([boot, input])],
     ];
@@ -261,10 +254,9 @@ export function patchStartupArchive(
         yield [
             entry,
             (current) => {
-                const marker = Buffer.from(SENTINEL);
-                needsLoader ||= !current.includes(marker);
+                needsLoader ||= !current.includes(SENTINEL);
                 const bytes = needsLoader ? Buffer.concat([loader, current]) : current;
-                if (mode === "copy" && !bytes.includes(marker))
+                if (mode === "copy" && !bytes.includes(SENTINEL))
                     throw new Error("loader sentinel was not written into the startup entry");
                 return bytes;
             },

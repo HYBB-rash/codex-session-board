@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { entryIncludes } from "../asar.js";
-import { IN_PLACE_APP, IN_PLACE_ARCHIVE, RPM_50957_ASAR_SHA256, SENTINEL } from "../constants.js";
+import { IN_PLACE_APP, IN_PLACE_ARCHIVE, RPM_50957_ASAR_SHA256 } from "../constants.js";
 import { type Detection, detect, findStartupArchive } from "../detect.js";
 import { isSha256, sha256File } from "../file-hash.js";
+import { hasStartupLoader } from "../todo-native.js";
 
 const compatibleBuilds = [
     {
@@ -176,7 +176,7 @@ export function inspectStockArchive(app = IN_PLACE_APP): InstalledArchive {
         const rpm = rpmFile(archive.archivePath);
         const sha256 = sha256File(archive.archivePath);
         assertRpmFile(archive.archivePath, rpm, sha256);
-        if (entryIncludes(archive.archivePath, archive.main, Buffer.from(SENTINEL)))
+        if (hasStartupLoader(archive.archivePath, archive.main))
             throw new Error("RPM 启动入口仍包含看板 Loader");
         const build = detect(app);
         return {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { entryIncludes, readEntry, sha256File, withArchive } from "./asar.js";
+import { readEntry, sha256File, withArchive } from "./asar.js";
 import { LINK_NAME, loaderStub, PATCH_VERSION, SENTINEL } from "./constants.js";
 import {
     assertIsolatedPath,
@@ -38,7 +38,7 @@ import { signEmbeddedCopy, verifyOfficialCopy } from "./mac/signing.js";
 import * as paths from "./paths.js";
 import { activateRelease } from "./release/store.js";
 import { publishFile } from "./system-files.js";
-import { patchStartupArchive } from "./todo-native.js";
+import { hasStartupLoader, patchStartupArchive } from "./todo-native.js";
 
 export { assertTestCopyStopped } from "./copy.js";
 
@@ -295,7 +295,7 @@ function verifyPatch(
 }
 
 function assertUnpatched(copy: Detection): void {
-    if (entryIncludes(copy.archive.archivePath, copy.archive.main, Buffer.from(SENTINEL))) {
+    if (hasStartupLoader(copy.archive.archivePath, copy.archive.main)) {
         throw new Error(
             "startup entry already contains the loader but the archive is not the recorded patch; uninstall first",
         );

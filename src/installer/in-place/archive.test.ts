@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
-import { entryIncludes, sha256File } from "../asar.js";
+import { readEntry, sha256File, withArchive } from "../asar.js";
 import { SENTINEL } from "../constants.js";
 import { createArchive } from "../test-support/archive.js";
 import {
@@ -51,7 +51,12 @@ test(
 
         commitArchive(transaction, proofs, stopped);
         assert.equal(archivePosition(transaction, proofs), "patched");
-        assert.equal(entryIncludes(transaction.archive, entry, Buffer.from(SENTINEL)), true);
+        assert.equal(
+            withArchive(transaction.archive, (archive) =>
+                readEntry(archive, entry).includes(SENTINEL),
+            ),
+            true,
+        );
         commitArchive(transaction, proofs, stopped);
         assert.equal(stopped.mock.callCount(), 1);
 

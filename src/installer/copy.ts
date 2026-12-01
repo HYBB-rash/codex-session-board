@@ -1,15 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { entryIncludes, sha256ArchiveHeader, sha256File } from "./asar.js";
-import { IN_PLACE_APP, IN_PLACE_ARCHIVE, LINK_NAME, SENTINEL } from "./constants.js";
+import { sha256ArchiveHeader, sha256File } from "./asar.js";
+import { IN_PLACE_APP, IN_PLACE_ARCHIVE, LINK_NAME } from "./constants.js";
 import { type Detection, findSystemApp } from "./detect.js";
+import { sha256 } from "./file-hash.js";
 import { inPlaceTransaction, readInPlaceInstallation } from "./in-place/receipt.js";
 import { assertSystemPath } from "./in-place/target.js";
 import { extractPlist } from "./mac/plist.js";
 import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
+import { hasStartupLoader } from "./todo-native.js";
 
 export function copyFile(source: string, destination: string): void {
     if (process.platform === "darwin") {
@@ -54,7 +56,7 @@ export function assertSeparateFromSource(item: string, source: string): void {
 
 function useStockArchive(source: Detection, candidate: string): void {
     const archive = path.join(candidate, source.archive.relativeArchive);
-    if (!entryIncludes(archive, source.archive.main, Buffer.from(SENTINEL))) return;
+    if (!hasStartupLoader(archive, source.archive.main)) return;
     if (
         source.platform !== "linux" ||
         source.appDir !== IN_PLACE_APP ||
@@ -144,8 +146,7 @@ function bundlePlist(copy: string): string {
 }
 
 function copyBundleIdentifier(): string {
-    const deployment = createHash("sha256").update(resolvedExisting(paths.testApp)).digest("hex");
-    return `com.codex-enhancer.copy.${deployment.slice(0, 24)}`;
+    return `com.codex-enhancer.copy.${sha256(resolvedExisting(paths.testApp)).slice(0, 24)}`;
 }
 
 export function hasIsolatedMacBundleIdentifier(bundle: string): boolean {

@@ -198,10 +198,6 @@ export function patchEntries(archivePath: string, transforms: Iterable<EntryTran
     });
 }
 
-export function entryIncludes(archivePath: string, entryPath: string, needle: Buffer): boolean {
-    return withArchive(archivePath, (archive) => readEntry(archive, entryPath).includes(needle));
-}
-
 export function listAsarFiles(resourcesDir: string): string[] {
     return fs
         .readdirSync(resourcesDir, { withFileTypes: true })

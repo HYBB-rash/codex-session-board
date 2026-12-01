@@ -2,10 +2,9 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { entryIncludes, sha256File } from "../asar.js";
-import { SENTINEL } from "../constants.js";
+import { sha256File } from "../asar.js";
 import { publishFile, syncPath } from "../system-files.js";
-import { patchStartupArchive, supportsTodoNative } from "../todo-native.js";
+import { hasStartupLoader, patchStartupArchive, supportsTodoNative } from "../todo-native.js";
 import { type FileProof, fileProof, sameFileProof } from "./target.js";
 
 export interface ArchiveTransaction {
@@ -74,8 +73,7 @@ export function prepareArchive(
         throw new Error("有未清理的归档事务，请先检查安装状态");
     if (!sameFileProof(fileProof(archive), original))
         throw new Error("Codex 启动归档在预检后发生变化");
-    if (entryIncludes(archive, entry, Buffer.from(SENTINEL)))
-        throw new Error("Codex 启动归档已有看板 Loader");
+    if (hasStartupLoader(archive, entry)) throw new Error("Codex 启动归档已有看板 Loader");
     copyAttributes(archive, backup);
     syncPath(path.dirname(backup));
     return { original, patched: stageArchive(transaction, entry, original, loader) };

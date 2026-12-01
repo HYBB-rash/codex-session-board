@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { entryIncludes, sha256File } from "./asar.js";
-import { SENTINEL } from "./constants.js";
+import { sha256File } from "./asar.js";
 import { type Detection, detect, findSystemApp } from "./detect.js";
 import { type InstallState, readState } from "./install.js";
 import { verifyBundleState } from "./mac/copy.js";
+import { hasStartupLoader } from "./todo-native.js";
 
 export interface Assessment {
     result: "not-installed" | "patch-stale" | "removed" | "installed";
@@ -29,7 +29,7 @@ export function assess(state: InstallState | null, current: Detection): Assessme
         return { result: "patch-stale", reasons: ["archive-missing"] };
     }
     const hash = sha256File(archivePath);
-    const sentinel = entryIncludes(archivePath, state.app.entry, Buffer.from(SENTINEL));
+    const sentinel = hasStartupLoader(archivePath, state.app.entry);
     const status = state.status === "removed" ? "removed" : "installed";
     const checks: [boolean, string][] =
         status === "removed"
