@@ -1,4 +1,5 @@
 import { labels } from "../extensions/placement.js";
+import { projectActions } from "../extensions/project-management-types.js";
 
 export type Schema = {
     type: string | readonly string[];
@@ -88,7 +89,7 @@ const assignProject = confirmedText("id", "projectId");
 const previewRemoval = requiredText("projectId", "revision");
 const changeProject = fields(
     {
-        action: oneOf("create", "rename", "changeDirectory", "remove", "link", "continue"),
+        action: { ...text, enum: projectActions },
         operationId: { ...text, maxLength: 128 },
         ...textFields("hostId", "projectId", "revision", "name", "path", "nativeId", "token"),
     },

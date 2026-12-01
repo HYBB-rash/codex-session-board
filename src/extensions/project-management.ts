@@ -1,17 +1,18 @@
-import type {
-    ManagedProject,
-    ManagedProjects,
-    NativeProjectCapabilities,
-    NativeProjectCatalog,
-    NativeProjectValue,
-    ProjectBinding,
-    ProjectChange,
-    ProjectIntent,
-    ProjectJournal,
-    ProjectRemovalPreview,
-    ProjectSubmission,
-    ProjectValue,
-    ProjectWriteAction,
+import {
+    type ManagedProject,
+    type ManagedProjects,
+    type NativeProjectCapabilities,
+    type NativeProjectCatalog,
+    type NativeProjectValue,
+    type ProjectBinding,
+    type ProjectChange,
+    type ProjectIntent,
+    type ProjectJournal,
+    type ProjectRemovalPreview,
+    type ProjectSubmission,
+    type ProjectValue,
+    type ProjectWriteAction,
+    projectWriteActions,
 } from "./project-management-types.js";
 
 export interface ProjectHost {
@@ -53,13 +54,6 @@ interface RemovalConsent extends ProjectRemovalPreview {
     projectId: string;
     revision: string;
 }
-
-const writeActions: readonly ProjectWriteAction[] = [
-    "create",
-    "rename",
-    "changeDirectory",
-    "remove",
-];
 
 const unverifiedProjectWrite = "当前 SSH 连接尚未确认支持项目写入";
 
@@ -118,10 +112,8 @@ function findCandidates(host: ProjectHost, project: ProjectValue, native: Native
     );
 }
 
-function findBound(native: NativeProjectValue[], binding: ProjectBinding | undefined) {
-    return native.find(
-        (entry) => entry.id === binding?.native.id && entry.hostId === binding.native.hostId,
-    );
+function findNative(native: NativeProjectValue[], identity: NativeProjectValue | undefined | null) {
+    return native.find((entry) => entry.id === identity?.id && entry.hostId === identity.hostId);
 }
 
 function usableBinding(host: ProjectHost, bindings: ProjectBinding[], key: string) {
@@ -157,7 +149,7 @@ function itemActions(
     if (!entry)
         return !host.local && project.roots.length && capabilities?.canCreate ? ["link"] : [];
     if (!host.writable) return [];
-    return writeActions.filter((action): action is Exclude<ProjectWriteAction, "create"> => {
+    return projectWriteActions.filter((action): action is Exclude<ProjectWriteAction, "create"> => {
         if (action === "create" || !supported.has(action)) return false;
         if (action === "remove") return capabilities?.canRemove === true;
         return (
@@ -195,7 +187,7 @@ function itemFor(
     const native = catalog?.entries ?? [];
     const candidates = findCandidates(host, project, native);
     const entry =
-        findBound(native, binding) ??
+        findNative(native, binding?.native) ??
         (host.local && candidates.length === 1 ? candidates[0] : null);
     const occupied = candidates.some((candidate) => ownedEntry(journal, id, candidate));
     const ready = host.connected && host.complete && catalog !== null && !occupied;
@@ -266,7 +258,7 @@ function unresolvedBindings(
     const entries = catalog?.entries ?? [];
     const unresolved: ManagedProject[] = [];
     for (const binding of journal.bindings) {
-        if (represented.has(binding.key) || !findBound(entries, binding)) continue;
+        if (represented.has(binding.key) || !findNative(entries, binding.native)) continue;
         const host = hosts.find((candidate) => candidate.key(binding.target.id) === binding.key);
         if (!host) continue;
         unresolved.push({
@@ -417,9 +409,9 @@ export function createProjectManagement(ports: ProjectPorts) {
 
     async function supportedWrites(host: ProjectHost): Promise<Set<ProjectWriteAction>> {
         if (!host.connected || !host.complete || !host.writable) return new Set();
-        if (host.local) return new Set(writeActions);
+        if (host.local) return new Set(projectWriteActions);
         const checks = await Promise.all(
-            writeActions.map(async (action) =>
+            projectWriteActions.map(async (action) =>
                 (await ports.target.supportsWrite(host.id, action).catch(() => false))
                     ? [action]
                     : [],
@@ -462,7 +454,7 @@ export function createProjectManagement(ports: ProjectPorts) {
                 ...(!writable && { reason: "项目写入需要连接到同一数据源的 SSH" }),
                 ...(!local &&
                     writable &&
-                    supported.get(id)?.size !== writeActions.length && {
+                    supported.get(id)?.size !== projectWriteActions.length && {
                         reason: unverifiedProjectWrite,
                     }),
                 ...(native === null && { reason: "当前窗口的原生项目目录不可用" }),
@@ -521,17 +513,9 @@ export function createProjectManagement(ports: ProjectPorts) {
             throw projectError("当前桌面版本未提供原生项目新建");
         if (!host.local && !(await ports.target.supportsWrite(host.id, "create")))
             throw projectError(unverifiedProjectWrite);
-        const native = catalog.entries;
         const after = changeFor(input, null);
         if (!after?.roots[0]) throw projectError("请选择主机上已有的目录");
-        await ports.target.validateDirectory(host.id, after.roots[0]);
-        const existing = await ports.target.list(host.id);
-        if (
-            [...existing, ...native.filter((value) => host.acceptsNativeHost(value.hostId))].some(
-                ({ roots }) => roots.some((root) => after.roots.includes(normalizedPath(root))),
-            )
-        )
-            throw projectError("该目录已有项目登记，请使用现有项目");
+        await validateProjectDirectory(host, after, catalog.entries);
         return {
             id: input.operationId,
             action: "create" as const,
@@ -561,10 +545,10 @@ export function createProjectManagement(ports: ProjectPorts) {
         const target = await ports.target.read(host.id, project.id);
         if (!sameProject(target, project)) throw projectError("目标项目已变更，请刷新");
         const native = catalog.entries;
-        const bound = findBound(native, usableBinding(host, journal.bindings, item.id));
+        const bound = findNative(native, usableBinding(host, journal.bindings, item.id)?.native);
         const after = changeFor(input, project);
         if (input.action === "changeDirectory" && after)
-            await checkChangedDirectory(host, project, after, native);
+            await validateProjectDirectory(host, after, native, project);
         if (input.action === "remove")
             await requireConsent(input, scope, item.id, host.id, project.id);
         return {
@@ -578,39 +562,38 @@ export function createProjectManagement(ports: ProjectPorts) {
         };
     }
 
-    async function checkChangedDirectory(
+    async function validateProjectDirectory(
         host: ProjectHost,
-        project: ProjectValue,
         after: ProjectChange,
         native: NativeProjectValue[],
+        previous?: ProjectValue,
     ) {
         const path = normalizedPath(after.roots[0] ?? "");
-        if (normalizedPath(project.roots[0] ?? "") === path) return;
+        if (previous && normalizedPath(previous.roots[0] ?? "") === path) return;
         await ports.target.validateDirectory(host.id, path);
         const targets = await ports.target.list(host.id);
-        const nativeMatches = findCandidates(host, project, native);
+        const linked = previous ? findCandidates(host, previous, native) : [];
+        const usesPath = ({ roots }: ProjectValue) =>
+            roots.some((root) => normalizedPath(root) === path);
         if (
-            targets.some(
-                ({ id, roots }) =>
-                    id !== project.id && roots.some((root) => normalizedPath(root) === path),
-            ) ||
+            targets.some((entry) => entry.id !== previous?.id && usesPath(entry)) ||
             native.some(
                 (entry) =>
                     host.acceptsNativeHost(entry.hostId) &&
-                    !nativeMatches.some(({ id }) => id === entry.id) &&
-                    entry.roots.some((root) => normalizedPath(root) === path),
+                    !linked.some(({ id }) => id === entry.id) &&
+                    usesPath(entry),
             )
         )
-            throw projectError("该目录已有项目登记，请选择其他目录");
+            throw projectError(
+                previous
+                    ? "该目录已有项目登记，请选择其他目录"
+                    : "该目录已有项目登记，请使用现有项目",
+            );
     }
 
     function nativeMatch(intent: ProjectIntent, native: NativeProjectValue[]) {
         const previous = intent.nativeAfter ?? intent.nativeBefore;
-        if (previous)
-            return (
-                native.find(({ hostId, id }) => hostId === previous.hostId && id === previous.id) ??
-                null
-            );
+        if (previous) return findNative(native, previous) ?? null;
         const desired = desiredNativeProject(intent);
         const candidates = native.filter(
             ({ hostId, roots }) =>
@@ -792,7 +775,7 @@ export function createProjectManagement(ports: ProjectPorts) {
         if (current && sameProject(current, binding.target)) return;
         const actual = await ports.target.read(host.id, binding.target.id);
         if (!sameProject(actual, current ?? null)) return;
-        const native = findBound((await ports.native.catalog()).entries, binding) ?? null;
+        const native = findNative((await ports.native.catalog()).entries, binding.native) ?? null;
         if (!sameNative(native, binding.native)) return;
         const intent: ProjectIntent = {
             id: crypto.randomUUID(),
