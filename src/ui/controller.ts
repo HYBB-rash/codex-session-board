@@ -6,7 +6,7 @@ import { mountBoardNewSession } from "./connection/new/session";
 import { mountBoardNewTarget } from "./connection/new/target";
 import { mountProjectAssignment } from "./connection/project-assignment";
 import { mountConnectionSettings } from "./connection/settings";
-import { mountBoardEdits } from "./edit/edits";
+import { createBoardEdits, type OpenEditor } from "./edit/edits";
 import { mountBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { mountPluginUpdate } from "./plugin-update";
@@ -58,6 +58,7 @@ export interface BoardConversation {
 
 export function startBoardPage(
     root: HTMLElement,
+    openEditor: OpenEditor,
     transport: BoardRequest,
     replaceAccount: (snapshot: BoardSnapshot) => void,
     initial?: BoardSnapshot,
@@ -142,14 +143,6 @@ export function startBoardPage(
             date,
             dragActive,
             editorOpen,
-        });
-    }
-
-    function mountEdits() {
-        return mountBoardEdits(byId("card-editor"), () => byId("host-filter"), {
-            ...page,
-            setSaving,
-            canAdjust: (session) => archive.cardActions(session).canAdjust,
         });
     }
 
@@ -426,7 +419,6 @@ export function startBoardPage(
         reader.preview.unmount();
         projects.unmount();
         archive.unmount();
-        edits.unmount();
         board.unmount();
         browse.filters.unmount();
     };
@@ -453,7 +445,11 @@ export function startBoardPage(
         available: () => data.health.nativeConnections === true,
     });
     const archive = mountArchive();
-    const edits = mountEdits();
+    const edits = createBoardEdits(root, () => byId("host-filter"), openEditor, {
+        ...page,
+        setSaving,
+        canAdjust: (session) => archive.cardActions(session).canAdjust,
+    });
     const newSession = mountNewSession();
     const todos = createBoardTodos({
         ...page,

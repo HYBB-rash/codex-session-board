@@ -1,6 +1,28 @@
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
-import type { BoardSession } from "../session";
-import { type EditorPorts, mountCardEditor, stateEdit } from "./mount";
+import { type BoardSession, sessionRevision } from "../session";
+import type SessionEditor from "./SessionEditor.vue";
+
+export interface EditorPorts {
+    save(
+        session: BoardSession,
+        state: string | null,
+        note: string,
+        deferReason?: string,
+    ): Promise<void>;
+    refresh(session: BoardSession): Promise<BoardSession>;
+    closed(session: BoardSession): void;
+}
+
+export type OpenEditor = InstanceType<typeof SessionEditor>["open"];
+
+export function stateEdit(
+    session: BoardSession,
+    state: string | null,
+    note?: string,
+    deferReason?: string,
+) {
+    return { ...sessionRevision(session), state, note, deferReason };
+}
 
 interface EditsPorts extends BoardWritePorts {
     snapshot(): BoardSnapshot;
@@ -58,13 +80,13 @@ async function persist(
     data.sessions = data.sessions.map((row) => (matches(row) ? confirmed : row));
 }
 
-function mountEditor(
-    host: HTMLElement,
+function boardEditorPorts(
+    root: HTMLElement,
     fallback: () => HTMLElement,
     ports: EditsPorts,
     save: EditorPorts["save"],
-) {
-    return mountCardEditor(host, {
+): EditorPorts {
+    return {
         async save(session, state, note, deferReason) {
             if (ports.busy()) throw new Error("已有操作正在执行，请稍后保存。");
             try {
@@ -83,8 +105,8 @@ function mountEditor(
         closed(session) {
             ports.render();
             void ports.load();
-            const root = host.getRootNode() as ShadowRoot | Document;
-            const row = Array.from(root.querySelectorAll<HTMLElement>(".card")).find(
+            const surface = root.getRootNode() as ShadowRoot | Document;
+            const row = Array.from(surface.querySelectorAll<HTMLElement>(".card")).find(
                 (node) => node.getAttribute("data-id") === session.id,
             );
             const button = row?.querySelector<HTMLButtonElement>(
@@ -92,10 +114,15 @@ function mountEditor(
             );
             (button || fallback()).focus({ preventScroll: true });
         },
-    });
+    };
 }
 
-export function mountBoardEdits(host: HTMLElement, fallback: () => HTMLElement, ports: EditsPorts) {
+export function createBoardEdits(
+    root: HTMLElement,
+    fallback: () => HTMLElement,
+    openEditor: OpenEditor,
+    ports: EditsPorts,
+) {
     let savingId: string | undefined;
     async function save(
         session: BoardSession,
@@ -115,7 +142,7 @@ export function mountBoardEdits(host: HTMLElement, fallback: () => HTMLElement, 
             ports.render();
         }
     }
-    const editor = mountEditor(host, fallback, ports, save);
+    const editor = boardEditorPorts(root, fallback, ports, save);
     return {
         get savingId() {
             return savingId;
@@ -129,7 +156,7 @@ export function mountBoardEdits(host: HTMLElement, fallback: () => HTMLElement, 
                 ports.announce("当前会话仅供查看，不能修改状态或备注。", true);
                 return;
             }
-            editor.open(session, states, state);
+            void openEditor(session, states, editor, state);
         },
         async move(session: BoardSession, state: string) {
             if (!ports.canAdjust(session)) return;
@@ -141,6 +168,5 @@ export function mountBoardEdits(host: HTMLElement, fallback: () => HTMLElement, 
                 await ports.load();
             }
         },
-        unmount: editor.unmount,
     };
 }

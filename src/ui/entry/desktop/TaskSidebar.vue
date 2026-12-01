@@ -1,7 +1,7 @@
 <template>
 <label v-if="model?.hostTaskState" class="task-view">
     <span>任务分区</span>
-    <select v-model="view">
+    <select ref="viewSelector" v-model="view">
         <option value="enhancer">全部任务</option>
         <option value="native">原生分区</option>
     </select>
@@ -53,13 +53,14 @@
     </details>
     <p v-if="message" class="task-hint" role="alert">{{ message }}</p>
 </div>
-<div ref="editorHost" class="task-editor"></div>
+<div class="task-editor"><SessionEditor ref="editor" /></div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { BoardService } from "../../../extensions/service";
-import { mountCardEditor, stateEdit } from "../../edit/mount";
+import { type EditorPorts, stateEdit } from "../../edit/edits";
+import SessionEditor from "../../edit/SessionEditor.vue";
 import type { BoardSession } from "../../session";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { groupSessionColumns } from "../../sorting";
@@ -73,8 +74,8 @@ const viewKey = "codex-enhancer:task-sidebar-view";
 const view = ref(readView());
 const showEnhancer = computed(() => model.value?.hostTaskState === true && view.value === "enhancer");
 const message = ref("");
-const editorHost = ref<HTMLElement>();
-let editor: ReturnType<typeof mountCardEditor> | undefined;
+const editor = useTemplateRef("editor");
+const viewSelector = useTemplateRef("viewSelector");
 let trigger: HTMLElement | undefined;
 let stop: (() => void) | undefined;
 
@@ -118,7 +119,7 @@ function edit(card: BoardSession, event: MouseEvent) {
     const snapshot = model.value;
     if (!snapshot) return;
     trigger = event.currentTarget as HTMLElement;
-    editor?.open(card, snapshot.states);
+    void editor.value?.open(card, snapshot.states, editorPorts);
 }
 
 function cachedLabel(card: BoardSession) {
@@ -127,35 +128,27 @@ function cachedLabel(card: BoardSession) {
         : "离线，尚未确认";
 }
 
-function restoreFocus() {
-    if (!trigger) return;
-    if (trigger.isConnected) {
-        trigger.focus();
-        return;
-    }
-    const root = editorHost.value?.getRootNode() as ShadowRoot | undefined;
-    root?.querySelector<HTMLSelectElement>(".task-view select")?.focus();
-}
+const editorPorts: EditorPorts = {
+    async save(card, state, note, deferReason) {
+        await board.request("/api/state", stateEdit(card, state, note, deferReason));
+    },
+    async refresh(card) {
+        await board.refresh();
+        const next = board.snapshot().sessions.find(({ id, accountScope }) =>
+            id === card.id && accountScope === card.accountScope,
+        );
+        if (!next || next.readOnly) throw new Error("这条会话暂不可修改，请检查主机连接");
+        return next;
+    },
+    closed() {
+        if (trigger) (trigger.isConnected ? trigger : viewSelector.value)?.focus();
+    },
+};
 
 onMounted(() => {
-    if (!editorHost.value) return;
-    editor = mountCardEditor(editorHost.value, {
-        async save(card, state, note, deferReason) {
-            await board.request("/api/state", stateEdit(card, state, note, deferReason));
-        },
-        async refresh(card) {
-            await board.refresh();
-            const next = board.snapshot().sessions.find(({ id, accountScope }) =>
-                id === card.id && accountScope === card.accountScope,
-            );
-            if (!next || next.readOnly) throw new Error("这条会话暂不可修改，请检查主机连接");
-            return next;
-        },
-        closed: restoreFocus,
-    });
     stop = board.subscribe((snapshot) => {
         if (model.value?.accountScope && model.value.accountScope !== snapshot.accountScope) {
-            editorHost.value?.querySelector("dialog")?.close();
+            editor.value?.close();
             message.value = "";
         }
         model.value = snapshot;
@@ -163,6 +156,5 @@ onMounted(() => {
 });
 onUnmounted(() => {
     stop?.();
-    editor?.unmount();
 });
 </script>

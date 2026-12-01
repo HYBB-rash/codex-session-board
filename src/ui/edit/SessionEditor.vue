@@ -66,15 +66,15 @@
 </dialog>
 </template>
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from "vue";
 import type { BoardSession } from "../session";
 import { readDraft, writeDraft } from "./drafts";
-import type { EditorPorts } from "./mount";
+import type { EditorPorts } from "./edits";
 
-const { ports } = defineProps<{ ports: EditorPorts }>();
 const dialog = ref<HTMLDialogElement>();
 const form = ref<HTMLFormElement>();
-const session = shallowRef<BoardSession>();
+const active = shallowRef<{ card: BoardSession; ports: EditorPorts }>();
+const session = computed(() => active.value?.card);
 const states = shallowRef<Record<string, string>>({});
 const state = ref("");
 const note = ref("");
@@ -86,9 +86,14 @@ let retained: string | null = null;
 let noteEdited = false;
 let deferReasonEdited = false;
 
-async function open(card: BoardSession, options: Record<string, string>, target?: string) {
-    if (session.value || !dialog.value) return;
-    session.value = card;
+async function open(
+    card: BoardSession,
+    options: Record<string, string>,
+    ports: EditorPorts,
+    target?: string,
+) {
+    if (active.value || !dialog.value) return;
+    active.value = { card, ports };
     states.value = options;
     retained = readDraft(card);
     noteEdited = retained !== null;
@@ -133,9 +138,9 @@ function closed() {
         dialog.value?.showModal();
         return;
     }
-    const card = session.value;
-    session.value = undefined;
-    if (card) ports.closed(card);
+    const edit = active.value;
+    active.value = undefined;
+    if (edit) edit.ports.closed(edit.card);
 }
 
 function reasonForSave() {
@@ -157,9 +162,9 @@ function retainFailedNote(card: BoardSession) {
 }
 
 async function save() {
-    const card = session.value;
+    const edit = active.value;
     if (
-        !card ||
+        !edit ||
         busy.value ||
         (!Object.hasOwn(states.value, state.value) && state.value !== "auto")
     )
@@ -168,13 +173,14 @@ async function save() {
     if (reason === "") return;
     busy.value = true;
     notice.value = "";
+    const { card, ports } = edit;
     try {
         await ports.save(card, state.value === "auto" ? null : state.value, note.value, reason);
-        if (session.value !== card) return;
+        if (active.value !== edit) return;
         writeDraft(card, null);
         dismiss();
     } catch (error) {
-        if (session.value !== card) return;
+        if (active.value !== edit) return;
         failed.value = true;
         notice.value = (error as Error).message + retainFailedNote(card);
     } finally {
@@ -183,13 +189,13 @@ async function save() {
 }
 
 async function refresh() {
-    const card = session.value;
-    if (!card || busy.value) return;
+    const edit = active.value;
+    if (!edit || busy.value) return;
     busy.value = true;
     try {
-        const latest = await ports.refresh(card);
-        if (session.value !== card) return;
-        session.value = latest;
+        const latest = await edit.ports.refresh(edit.card);
+        if (active.value !== edit) return;
+        active.value = { ...edit, card: latest };
         state.value = latest.state || "";
         if (!noteEdited) note.value = latest.note;
         if (!deferReasonEdited) deferReason.value = latest.deferReason ?? "";
@@ -204,8 +210,8 @@ async function refresh() {
     }
 }
 
-defineExpose({ open });
+defineExpose({ open, close: () => dialog.value?.close() });
 onBeforeUnmount(() => {
-    session.value = undefined;
+    active.value = undefined;
 });
 </script>

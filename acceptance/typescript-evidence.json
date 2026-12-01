@@ -138,7 +138,6 @@
         },
         "UI-002": {
             "sources": [
-                "src/ui/edit/mount.ts",
                 "src/ui/edit/SessionEditor.vue",
                 "src/ui/edit/edits.ts",
                 "src/extensions/service.ts"
