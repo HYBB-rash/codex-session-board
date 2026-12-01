@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for recovery.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/recovery.md
+/board-records-and-recovery:
+  en: bf8f584707d05993
+  zh: e130bd6a7ea45145
+/board-records-and-recovery/who-can-confirm-a-write:
+  en: 441e7e8082121ee4
+  zh: 96e4c918dc9f1669
+/board-records-and-recovery/archive-and-reconcile:
+  en: cdbdb07ed0d8d673
+  zh: 8369c3d1db40513b
+/board-records-and-recovery/restore-and-verify:
+  en: 79e1cab5f286686f
+  zh: 10ce0938439f62df

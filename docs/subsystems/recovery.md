@@ -1,0 +1,19 @@
+# Board records and recovery
+
+English | [中文](recovery.zh.md)
+
+## Who can confirm a write
+
+The [runtime storage adapter](../../src/runtime/board/storage.ts) partitions local records and ledgers by account and user. A local card edit checks its expected revision and publishes the replacement record and its change entry together. In host task mode, the [host journal](../../src/extensions/task-store.ts) publishes a new revision through a hard link in the owning host's private directory. Contenders for the same revision read back the winner's operation ID. Offline cards retain the last observation. Codex's native directories establish whether a conversation is active or archived. [Local records](../../src/extensions/records.ts) · [Legacy import and rollback](../../src/migration/README.md)
+
+## Archive and reconcile
+
+An archive click binds an attempt ID to a specific card revision and input. The [archive ledger](../../src/extensions/archive.ts) records `pending` before dispatch. In host task mode, a separate claim serializes archive attempts for that thread across devices. Each claim has its own sequence. A native reply can be lost after the host acts. An acknowledged write followed immediately by a positive archived-directory read becomes `archived`. A positive read after a lost acknowledgment, or during later reconciliation of a pending item, yields `verified`.
+
+After a timeout, disconnect or restart, pending work is checked against the owning host. Replaying the same attempt does not dispatch again. A proven rejection allows a new attempt. After restoration and settlement of the previous claim, the user can archive the same thread again at the same input version. The [service](../../src/extensions/service.ts) checks account, connection, card, position and current input before the native write.
+
+## Restore and verify
+
+Restoration records the desired state and a `sent` marker before the native unarchive request. A definitive failure can clear the marker for retry. After an ambiguous reply, another request reads the active directory. While the marker is present and the thread still cannot be confirmed active, the operation stays unresolved. A confirmed active thread can resume placement. [Restore implementation](../../src/extensions/service.ts)
+
+The [archive regressions](../../src/extensions/archive.test.ts) cover reopening a pending batch, an unavailable host, stale account authority and replay. The [service regressions](../../src/extensions/discovery.test.ts) exercise late native confirmation and archive after restoration with the original input version. A service-level restart after losing a successful **unarchive** reply still lacks a dedicated regression. The [frozen model](../../acceptance/typescript-model.md) documents its coverage limits.
