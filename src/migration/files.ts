@@ -1,15 +1,6 @@
-import { createHash } from "node:crypto";
-import {
-    closeSync,
-    constants,
-    lstatSync,
-    openSync,
-    readFileSync,
-    readSync,
-    realpathSync,
-    writeFileSync,
-} from "node:fs";
+import { constants, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { sha256File } from "../installer/file-hash.js";
 
 export function inspect(path: string) {
     try {
@@ -73,19 +64,5 @@ export function writePrivate(path: string, contents: Buffer | string): void {
 
 export function digest(path: string): string {
     if (!regularFile(path)) throw new Error(`迁移文件不存在：${path}`);
-    const descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-        const hash = createHash("sha256");
-        const buffer = Buffer.alloc(256 * 1024);
-        for (
-            let count = readSync(descriptor, buffer);
-            count;
-            count = readSync(descriptor, buffer)
-        ) {
-            hash.update(buffer.subarray(0, count));
-        }
-        return hash.digest("hex");
-    } finally {
-        closeSync(descriptor);
-    }
+    return sha256File(path, undefined, constants.O_RDONLY | constants.O_NOFOLLOW);
 }

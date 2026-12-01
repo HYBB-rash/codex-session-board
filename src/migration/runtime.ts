@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { BoardLedger } from "../extensions/archive.js";
-import { hostId, localHostId, type ThreadId } from "../extensions/desktop/connection.js";
+import { hostId, isThreadId, localHostId } from "../extensions/desktop/connection.js";
 import { migratedState } from "../extensions/placement.js";
 import type { BoardRecords, LegacyCachedCard, LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardSettings, readSettings } from "../extensions/settings.js";
@@ -10,7 +10,6 @@ import { projectLedger } from "./ledger.js";
 import type { LegacyAccountBinding, MigratedBoard } from "./projection.js";
 
 const requireHere = createRequire(__filename);
-const threadUuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 interface Import {
     board: MigratedBoard;
@@ -47,12 +46,12 @@ function bindingOf(contents: string): LegacyAccountBinding {
 function projectCachedCards(board: MigratedBoard): LegacyCachedCard[] {
     return Object.values(board.cards).flatMap((record) => {
         const host = hostId(record.hostId);
-        if (!host || host === localHostId || !threadUuid.test(record.threadId)) return [];
+        if (!host || host === localHostId || !isThreadId(record.threadId)) return [];
         const previousState = record.nativeState ?? record.selectedState ?? record.automaticState;
         return [
             {
                 hostId: host,
-                threadId: record.threadId as ThreadId,
+                threadId: record.threadId,
                 title: record.displayTitle,
                 cwd: record.cwd,
                 updatedAt: record.updatedAt,
