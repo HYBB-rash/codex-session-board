@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_ROOT } from "../constants.js";
-import { releaseManifestName, verifyInPlaceRelease } from "../release/manifest.js";
-import { publishFile, setSystemReleasePermissions, syncPath } from "../system-files.js";
+import { verifyInPlaceRelease } from "../release/manifest.js";
+import { publishRelease } from "../release/store.js";
+import { publishFile, syncPath } from "../system-files.js";
 import { presentFile } from "./archive.js";
 import { assertSystemPath } from "./target.js";
 import { systemWatcherFiles, systemWatcherLinks } from "./watcher.js";
@@ -31,17 +32,7 @@ export function installControl(packageRoot: string): void {
         return;
     }
     fs.rmSync(stagedControl, { recursive: true, force: true });
-    fs.mkdirSync(stagedControl, { mode: 0o755 });
-    fs.cpSync(path.join(packageRoot, "dist"), path.join(stagedControl, "dist"), {
-        recursive: true,
-    });
-    fs.copyFileSync(
-        path.join(packageRoot, releaseManifestName),
-        path.join(stagedControl, releaseManifestName),
-    );
-    verifyInPlaceRelease(stagedControl);
-    setSystemReleasePermissions(stagedControl, true);
-    fs.renameSync(stagedControl, control);
+    publishRelease(packageRoot, stagedControl, control, "control");
     syncPath(IN_PLACE_ROOT);
 }
 
