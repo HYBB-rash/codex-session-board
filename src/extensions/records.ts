@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { publishFile } from "../installer/system-files.js";
 import { settleCardTitle } from "./activity.js";
 import { type BoardLedger, emptyLedger } from "./archive.js";
 import type { ThreadRef } from "./desktop/connection.js";
@@ -291,10 +292,13 @@ export function startTitleEpoch(file: string, account: string, imported?: number
 
 export function atomicWrite(target: string, value: unknown): void {
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+    replacePrivateJson(target, value);
+}
+
+export function replacePrivateJson(target: string, value: unknown): void {
     const file = `${target}.${randomUUID()}.tmp`;
     try {
-        writeFileSync(file, JSON.stringify(value), { flag: "wx", mode: 0o600, flush: true });
-        renameSync(file, target);
+        publishFile(file, target, JSON.stringify(value), 0o600);
     } catch (error) {
         try {
             unlinkSync(file);
