@@ -338,12 +338,15 @@ export async function stopOfficial(): Promise<boolean> {
     const launch = readLaunch();
     if (!launch) return false;
     if (process.platform === "win32") return false;
-    if (isRunning(launch.pid)) {
-        process.kill(launch.pid, "SIGTERM");
-        const deadline = Date.now() + 5000;
-        while (Date.now() < deadline && isRunning(launch.pid)) await delay(200);
-        if (isRunning(launch.pid)) process.kill(launch.pid, "SIGKILL");
-    }
+    await stopProcess(launch.pid);
     clearLaunch();
     return true;
+}
+
+export async function stopProcess(pid: number, ownsProcess = () => isRunning(pid)): Promise<void> {
+    if (!ownsProcess()) return;
+    process.kill(pid, "SIGTERM");
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && isRunning(pid)) await delay(200);
+    if (ownsProcess()) process.kill(pid, "SIGKILL");
 }

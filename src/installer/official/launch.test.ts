@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codexPage, parseLaunch, parsePort } from "./launch.js";
+import { codexPage, parseLaunch, parsePort, stopProcess } from "./launch.js";
 
 test("the debugging port must be a loopback-safe TCP port", () => {
     assert.equal(parsePort("59578\n/devtools/browser/abc"), 59578);
@@ -41,4 +41,23 @@ test("the launch receipt requires every recorded identity", () => {
     assert.equal(parseLaunch(JSON.stringify({ ...launch, pid: "42" })), null);
     assert.equal(parseLaunch(JSON.stringify({ ...launch, pid: 0 })), null);
     assert.equal(parseLaunch(""), null);
+});
+
+test("a changed process identity prevents forced shutdown", async (context) => {
+    const kill = context.mock.method(process, "kill", () => true);
+    let now = 0;
+    context.mock.method(Date, "now", () => {
+        const current = now;
+        now += 5000;
+        return current;
+    });
+    await stopProcess(123, () => false);
+    assert.equal(kill.mock.callCount(), 0);
+    const original = context.mock.fn(() => kill.mock.callCount() === 0);
+    await stopProcess(123, original);
+    assert.equal(original.mock.callCount(), 2);
+    assert.deepEqual(
+        kill.mock.calls.map(({ arguments: args }) => args),
+        [[123, "SIGTERM"]],
+    );
 });

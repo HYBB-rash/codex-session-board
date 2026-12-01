@@ -8,7 +8,7 @@ import { createBoardStorage } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { attachOfficial, type CdpConnection, evaluate } from "./attach.js";
-import { isRunning, readLaunch } from "./launch.js";
+import { isRunning, readLaunch, stopProcess } from "./launch.js";
 import { windowsProcessCreated } from "./windows.js";
 
 export interface BoardService {
@@ -374,12 +374,7 @@ export async function boardStatus(): Promise<BoardStatus> {
 export async function stopOfficialBoard(): Promise<boolean> {
     const service = readBoard();
     if (!service) return false;
-    if (boardRunning(service)) {
-        process.kill(service.pid, "SIGTERM");
-        const deadline = Date.now() + 5000;
-        while (Date.now() < deadline && isRunning(service.pid)) await delay(200);
-        if (boardRunning(service)) process.kill(service.pid, "SIGKILL");
-    }
+    await stopProcess(service.pid, () => boardRunning(service));
     clearBoard();
     return true;
 }
