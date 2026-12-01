@@ -669,8 +669,8 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                 ...card,
                 offline: !online.has(card.hostId),
             })),
-        hidesThread: (id: string) =>
-            [...cached.values()].some(({ pendingThread }) => pendingThread === id),
+        hiddenThreads: () =>
+            new Set([...cached.values()].map(({ pendingThread }) => pendingThread)),
         handoffs: () =>
             Object.fromEntries(
                 [...records].flatMap(([key, { phase, target }]) =>

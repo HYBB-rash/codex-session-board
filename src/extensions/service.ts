@@ -1468,7 +1468,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             catalogCurrent: live,
             ...confirmedTaskTime(confirmed),
             followUp: needsInputConfirmation(record),
-            ...archiveCardFields(id, host, thread, { live, archived, taskReady }),
+            ...archiveCardFields(id, hostId, thread, { live, archived, taskReady }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
     }
@@ -1513,7 +1513,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function archiveCardFields(
         id: string,
-        host: HostSnapshot | undefined,
+        hostId: HostId,
         thread: Thread,
         { live, archived, taskReady }: { live: boolean; archived: boolean; taskReady: boolean },
     ) {
@@ -1528,7 +1528,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             legacyArchivePlacement: thread.section?.name === oldArchiveSection,
             canRestore: archived && live && writable,
             archiveRestorePending: !archived && runtime.ledger.archiveRestores?.[id]?.sent === true,
-            ...archiveProgress(id, host, thread.id, archived),
+            ...archiveProgress(id, { hostId, threadId: thread.id, archived }),
         };
     }
 
@@ -1540,12 +1540,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function archiveProgress(
         id: string,
-        host: HostSnapshot | undefined,
-        thread: ThreadId,
-        archived: boolean,
+        { hostId, threadId, archived }: Pick<Card, "hostId" | "threadId" | "archived">,
     ) {
+        const host = runtime.hosts.get(hostId);
         const pending = archive.pendingItem(id);
-        const claim = archived ? undefined : host?.archiveClaims?.get(thread);
+        const claim = archived ? undefined : host?.archiveClaims?.get(threadId);
         const submitting = archive.submitting(id);
         const archivePending = submitting || Boolean(pending) || Boolean(claim && !claim.settled);
         if (!archivePending) return { archivePending };
@@ -1607,7 +1606,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...cachedCardAccess,
             archived,
             followUp,
-            ...archiveProgress(id, runtime.hosts.get(hostId), threadId, archived),
+            ...archiveProgress(id, cached),
             ...cardObservation(runtime.historyReads, id, record),
         };
     }
@@ -1672,10 +1671,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function snapshot() {
-        const context = requiredContext();
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
-        const boardSessions = sessions(context, states).filter(({ id }) => !todos.hidesThread(id));
+        const boardSessions = visibleSessions(states);
         const history = archiveHistory(runtime.ledger.batches);
         const remoteIds = new Set([
             ...runtime.hosts.keys(),
@@ -1741,34 +1739,28 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function sessions(context: SidebarContext, states: Record<string, string>): Card[] {
-        const native = discoveredCards(context);
-        const discovered = new Set(native.map(({ id }) => id));
-        const confirmed = [...runtime.taskCache.values()]
-            .filter((card) => !discovered.has(card.id) && !hostManagementError(card.hostId))
-            .map(
-                (card): Card => ({
-                    ...card,
-                    state: migratedState(card.state),
-                    canRestore: false,
-                    ...cachedCardAccess,
-                    ...archiveProgress(
-                        card.id,
-                        runtime.hosts.get(card.hostId),
-                        card.threadId,
-                        card.archived,
-                    ),
-                }),
-            );
-        for (const card of confirmed) discovered.add(card.id);
-        native.push(...confirmed);
+    function visibleSessions(states = visibleStates(runtime.settings.mode)): Card[] {
+        const context = requiredContext();
+        requiredScope();
+        const discovered = discoveredCards(context);
+        for (const card of runtime.taskCache.values()) {
+            if (discovered.has(card.id) || hostManagementError(card.hostId)) continue;
+            discovered.set(card.id, {
+                ...card,
+                state: migratedState(card.state),
+                canRestore: false,
+                ...cachedCardAccess,
+                ...archiveProgress(card.id, card),
+            });
+        }
         const cached = runtime.legacyCachedCards
             .filter((card) => !discovered.has(cardId(card)) && !hostManagementError(card.hostId))
             .map((card) => cachedLegacyCard(card, states));
-        return [...native, ...cached];
+        const hidden = todos.hiddenThreads();
+        return [...discovered.values(), ...cached].filter(({ id }) => !hidden.has(id));
     }
 
-    function discoveredCards(context: SidebarContext): Card[] {
+    function discoveredCards(context: SidebarContext) {
         const cards = new Map<string, Card>();
         const sorted = [...runtime.hosts].sort(
             ([left], [right]) => Number(isRemoteControl(left)) - Number(isRemoteControl(right)),
@@ -1780,7 +1772,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     cards.set(card.id, card);
             }
         }
-        return [...cards.values()];
+        return cards;
     }
 
     function hostCards(
@@ -1823,7 +1815,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function target(id: string) {
-        const card = snapshot().sessions.find((row) => row.id === id);
+        const card = visibleSessions().find((row) => row.id === id);
         if (!card) throw new Error(unavailableCard(id));
         if (!card.canOpen) throw new Error("会话目前只显示缓存，请重新发现");
         return { card, connection: captureCardRoute(card) };
@@ -2399,7 +2391,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
         const { hostId } = findProject(draft.project);
         if (input.hostId && input.hostId !== hostId) throw new Error("选定的 Codex 连接不可用");
-        const card = snapshot().sessions.find(
+        const card = visibleSessions().find(
             (row) => row.hostId === hostId && row.threadId === draft.threadId,
         );
         if (!card) return { ...pending, error: "原会话尚未读回，请核对连接后刷新" };
