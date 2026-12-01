@@ -413,12 +413,18 @@ export function createDesktopConnection(transport: DesktopTransport) {
         method: PageMethod,
         params: object,
         timeoutMs?: number,
+        loadedRow?: (value: unknown) => value is T,
     ): Promise<Page<T>> {
         const reply = (await request(connection, method, params, timeoutMs)) as Partial<
             Page<T>
         > | null;
+        if (loadedRow) assertCurrent(connection);
         if (
             !Array.isArray(reply?.data) ||
+            (loadedRow &&
+                (!reply.data.every(loadedRow) ||
+                    reply.nextCursor === undefined ||
+                    reply.nextCursor === "")) ||
             (reply.nextCursor != null && typeof reply.nextCursor !== "string")
         ) {
             throw new Error(`Codex ${method} 分页回执无效`);
@@ -444,27 +450,13 @@ export function createDesktopConnection(transport: DesktopTransport) {
         });
     }
 
-    async function loaded(
+    function loaded(
         connection: HostConnection,
         cursor: string | null,
         limit: number,
         timeoutMs?: number,
     ): Promise<Page<ThreadId>> {
-        const reply = (await request(
-            connection,
-            "thread/loaded/list",
-            { cursor, limit },
-            timeoutMs,
-        )) as Partial<Page<unknown>> | null;
-        assertCurrent(connection);
-        if (
-            !Array.isArray(reply?.data) ||
-            !reply.data.every(isThreadId) ||
-            (reply.nextCursor !== null &&
-                (typeof reply.nextCursor !== "string" || reply.nextCursor === ""))
-        )
-            throw new Error("Codex thread/loaded/list 分页回执无效");
-        return { data: reply.data, nextCursor: reply.nextCursor };
+        return page(connection, "thread/loaded/list", { cursor, limit }, timeoutMs, isThreadId);
     }
 
     function projects(
