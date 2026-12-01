@@ -296,6 +296,29 @@ const installedOffline = "remote-ssh-discovered:offline";
 const offlineId = JSON.stringify([installedOffline, threadId]);
 const archiveColumn = "to_archive";
 
+test("projection keeps old non-UUID session keys and their history on each bound host", async (context) => {
+    const fixture = scopeFixture();
+    context.after(() => fixture.close());
+    const id = 'old/"slug"';
+    for (const database of fixture.databases) {
+        database.prepare("UPDATE sessions SET id = ? WHERE id = ?").run(id, threadId);
+        database.prepare("UPDATE changes SET thread_id = ? WHERE thread_id = ?").run(id, threadId);
+    }
+    await migrateLegacyBoard(fixture);
+    const board = readMigratedBoard(fixture.destination, {
+        accountId,
+        userId,
+        hosts: { local: "local", [sourceRemote]: installedRemote },
+    });
+    for (const [key, host] of [
+        [id, "local"],
+        [JSON.stringify([installedRemote, id]), sourceRemote],
+    ] as const) {
+        assert.equal(board.cards[key]?.note, `${host} WAL note`);
+        assert.equal(board.changes[key]?.[0]?.note, `${host} history`);
+    }
+});
+
 test("legacy change histories keep their source sequence and separate same-ID hosts", async () => {
     const fixture = scopeFixture();
     try {

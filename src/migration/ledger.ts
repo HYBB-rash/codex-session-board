@@ -1,5 +1,5 @@
 import type { ArchiveItem, ArchiveState, BoardLedger } from "../extensions/archive.js";
-import { isThreadId } from "../extensions/desktop/connection.js";
+import { encodeCardId, isThreadId } from "../extensions/desktop/connection.js";
 import { projectPendingDrafts } from "./drafts.js";
 import type {
     LegacyAccountBinding,
@@ -58,7 +58,7 @@ function itemFrom(
         return undefined;
     }
     return {
-        id: id.host === "local" ? id.thread : JSON.stringify([id.host, id.thread]),
+        id: encodeCardId(id.host, id.thread),
         title: target.title,
         version: target.version,
         inputVersion: target.inputVersion,

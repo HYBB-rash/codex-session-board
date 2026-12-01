@@ -208,8 +208,12 @@ export function accountKey({ accountId, userId }: Pick<SidebarContext, "accountI
     return JSON.stringify([accountId, userId]);
 }
 
+export function encodeCardId(host: string, thread: string): string {
+    return host === "local" ? thread : JSON.stringify([host, thread]);
+}
+
 export function cardId(ref: ThreadRef): string {
-    return ref.hostId === "local" ? ref.threadId : JSON.stringify([ref.hostId, ref.threadId]);
+    return encodeCardId(ref.hostId, ref.threadId);
 }
 
 export function cardThread(id: string): ThreadRef {

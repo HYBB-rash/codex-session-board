@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { SortPreference } from "../extensions/archive.js";
-import { accountKey, hostId } from "../extensions/desktop/connection.js";
+import { accountKey, encodeCardId, hostId } from "../extensions/desktop/connection.js";
 import type { CardRecord } from "../extensions/records.js";
 import { databaseName } from "./database.js";
 import { readRegular } from "./files.js";
@@ -319,18 +319,12 @@ function remoteSidecar(migration: LegacyMigration, directory: string): string | 
     return undefined;
 }
 
-function oldCardId(record: LegacyCardRecord): string {
-    return record.hostId === "local"
-        ? record.threadId
-        : JSON.stringify([record.hostId, record.threadId]);
-}
-
 function addCard(
     board: MigratedBoard,
     record: LegacyCardRecord,
     history: LegacyCardChange[] | undefined,
 ): void {
-    const id = oldCardId(record);
+    const id = encodeCardId(record.hostId, record.threadId);
     board.cards[id] = record;
     if (!history?.length) return;
     const existing = board.changes[id];
