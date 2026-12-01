@@ -14,6 +14,7 @@ import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { createPluginUpdate } from "./plugin-update";
 import { createBoardSessionReader, type PreviewHandle } from "./preview/reader";
 import { type BoardSession, sessionDate as date } from "./session";
+import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns } from "./sorting";
 import { createBoardTodos } from "./todos";
 
@@ -121,19 +122,15 @@ export function startBoardPage(
     ) {
         const button = root.querySelector<HTMLButtonElement>(`#${id}`);
         const key = `codex-enhancer:${name}`;
-        let enabled = false;
-        try {
-            enabled = Boolean(button) && localStorage.getItem(key) === "true";
-        } catch {}
+        let enabled =
+            Boolean(button) && tryBrowserStorage(() => localStorage.getItem(key)) === "true";
         if (button) display(button, enabled);
         function toggle() {
             if (!button || filtersLocked()) return;
             enabled = !enabled;
             display(button, enabled);
             render();
-            try {
-                localStorage.setItem(key, String(enabled));
-            } catch {}
+            tryBrowserStorage(() => localStorage.setItem(key, String(enabled)));
         }
         return { enabled: () => enabled, toggle };
     }

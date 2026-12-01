@@ -62,6 +62,7 @@ import type { BoardService } from "../../../extensions/service";
 import { type EditorPorts, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
 import type { BoardSession } from "../../session";
+import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { groupSessionColumns } from "../../sorting";
 
@@ -71,7 +72,8 @@ const { board, setEnhancerVisible } = defineProps<{
 }>();
 const model = shallowRef<ReturnType<BoardService["snapshot"]>>();
 const viewKey = "codex-enhancer:task-sidebar-view";
-const view = ref(readView());
+const savedView = tryBrowserStorage(() => localStorage.getItem(viewKey));
+const view = ref<"enhancer" | "native">(savedView === "native" ? "native" : "enhancer");
 const showEnhancer = computed(() => model.value?.hostTaskState === true && view.value === "enhancer");
 const message = ref("");
 const editor = useTemplateRef("editor");
@@ -79,21 +81,7 @@ const viewSelector = useTemplateRef("viewSelector");
 let trigger: HTMLElement | undefined;
 let stop: (() => void) | undefined;
 
-function readView(): "enhancer" | "native" {
-    try {
-        return localStorage.getItem(viewKey) === "native" ? "native" : "enhancer";
-    } catch {
-        return "enhancer";
-    }
-}
-
-watch(view, (mode) => {
-    try {
-        localStorage.setItem(viewKey, mode);
-    } catch {
-        return;
-    }
-});
+watch(view, (mode) => tryBrowserStorage(() => localStorage.setItem(viewKey, mode)));
 watch(showEnhancer, setEnhancerVisible, { flush: "post" });
 
 const groups = computed(() => {

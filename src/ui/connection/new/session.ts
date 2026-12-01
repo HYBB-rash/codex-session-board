@@ -1,6 +1,7 @@
 import { shallowReactive } from "vue";
 import type { CatalogProject } from "../../browse/scope";
 import type { BoardSnapshot, BoardWritePorts } from "../../controller";
+import { tryBrowserStorage } from "../../shared/browser-storage";
 
 interface DraftRequest {
     projectId: string;
@@ -50,23 +51,18 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
 
     function nativeOperation(projectId: string) {
         const key = `native-draft-operation:${projectId}`;
-        let operation = nativeOperations.get(projectId);
-        try {
-            operation ||= sessionStorage.getItem(key) ?? undefined;
-        } catch {}
-        operation ||= crypto.randomUUID();
+        const operation =
+            nativeOperations.get(projectId) ||
+            tryBrowserStorage(() => sessionStorage.getItem(key)) ||
+            crypto.randomUUID();
         nativeOperations.set(projectId, operation);
-        try {
-            sessionStorage.setItem(key, operation);
-        } catch {}
+        tryBrowserStorage(() => sessionStorage.setItem(key, operation));
         return operation;
     }
 
     function clearNativeOperation(projectId: string) {
         nativeOperations.delete(projectId);
-        try {
-            sessionStorage.removeItem(`native-draft-operation:${projectId}`);
-        } catch {}
+        tryBrowserStorage(() => sessionStorage.removeItem(`native-draft-operation:${projectId}`));
     }
 
     function recover(draft: DraftRequest, reason: string) {
