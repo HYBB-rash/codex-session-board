@@ -71,25 +71,23 @@ function writePointer(store: string, pointer: ReleasePointer): void {
     }
 }
 
-function verifyStoreRelease(store: string, packageRoot: string): ReleaseManifest {
-    return store === inPlaceReleaseStore()
-        ? verifyInPlaceRelease(packageRoot)
-        : verifyRelease(packageRoot);
-}
-
-function loadRelease(store: string, id: string): ReleaseManifest {
-    const release = path.join(store, id);
-    if (sha256File(path.join(release, releaseManifestName)) !== id) {
-        throw new Error("active release manifest does not match its identity");
-    }
-    return verifyStoreRelease(store, release);
+export function verifyStoreRelease(
+    store: string,
+    release: string,
+    id?: string,
+    mismatch = "active release manifest does not match its identity",
+): ReleaseManifest {
+    if (id !== undefined && sha256File(path.join(release, releaseManifestName)) !== id)
+        throw new Error(mismatch);
+    return store === inPlaceReleaseStore() ? verifyInPlaceRelease(release) : verifyRelease(release);
 }
 
 function stageRelease(packageRoot: string, store: string, id: string): void {
-    if (existsSync(path.join(store, id))) {
+    const destination = path.join(store, id);
+    if (existsSync(destination)) {
         if (store === inPlaceReleaseStore())
-            assertSystemPath(path.join(store, id, releaseManifestName), false);
-        loadRelease(store, id);
+            assertSystemPath(path.join(destination, releaseManifestName), false);
+        verifyStoreRelease(store, destination, id);
         return;
     }
     const temporary = path.join(store, `stage-${randomUUID()}`);
@@ -100,12 +98,9 @@ function stageRelease(packageRoot: string, store: string, id: string): void {
             path.join(packageRoot, releaseManifestName),
             path.join(temporary, releaseManifestName),
         );
-        if (sha256File(path.join(temporary, releaseManifestName)) !== id) {
-            throw new Error("release manifest changed while staging");
-        }
-        verifyStoreRelease(store, temporary);
+        verifyStoreRelease(store, temporary, id, "release manifest changed while staging");
         if (store === inPlaceReleaseStore()) setSystemReleasePermissions(temporary);
-        renameSync(temporary, path.join(store, id));
+        renameSync(temporary, destination);
     } finally {
         rmSync(temporary, { recursive: true, force: true });
     }
@@ -200,7 +195,11 @@ export function rollbackRelease(store = releaseStore()): ReleaseManifest {
     return changeRelease(store, () => {
         const pointer = releasePointer(store);
         if (!pointer?.previous) throw new Error("no earlier board release is installed");
-        const manifest = loadRelease(store, pointer.previous);
+        const manifest = verifyStoreRelease(
+            store,
+            path.join(store, pointer.previous),
+            pointer.previous,
+        );
         writePointer(store, { current: pointer.previous, previous: pointer.current });
         return manifest;
     });
@@ -208,7 +207,7 @@ export function rollbackRelease(store = releaseStore()): ReleaseManifest {
 
 export function activeRelease(store = releaseStore()): ReleaseManifest | null {
     const pointer = releasePointer(store);
-    return pointer && loadRelease(store, pointer.current);
+    return pointer && verifyStoreRelease(store, path.join(store, pointer.current), pointer.current);
 }
 
 export function runningVersion(): string {

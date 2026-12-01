@@ -1,19 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { App } from "electron";
 import { sha256File } from "../asar.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE } from "../constants.js";
-import { verifyInPlaceRelease } from "../release/manifest.js";
-import { releasePointer } from "../release/store.js";
+import { releaseManifestName } from "../release/manifest.js";
+import { releasePointer, verifyStoreRelease } from "../release/store.js";
 import { inPlaceReleaseStore, inPlaceUserDirectory, readInPlaceInstallation } from "./receipt.js";
 import {
     assertCompatibleExecutables,
     assertSystemPath,
     readInPlaceBuildVersion,
 } from "./target.js";
-import { checkInPlaceUpgrade } from "./watcher.js";
+import { checkInPlaceUpgrade, incompatibleBuild } from "./watcher.js";
 
 function archiveDigest(file: string): string {
     const original = require("original-fs") as typeof fs;
@@ -26,10 +25,8 @@ export function readRuntimeFile(): string {
     const pointer = releasePointer(store);
     if (!pointer) throw new Error("缺少系统看板版本指针");
     const release = path.join(store, pointer.current);
-    const manifest = path.join(release, "release.json");
-    assertSystemPath(manifest, false);
-    if (sha256File(manifest) !== pointer.current) throw new Error("系统看板版本指纹已变化");
-    verifyInPlaceRelease(release);
+    assertSystemPath(path.join(release, releaseManifestName), false);
+    verifyStoreRelease(store, release, pointer.current, "系统看板版本指纹已变化");
     const runtime = path.join(release, "dist/runtime/main.js");
     assertSystemPath(runtime, false);
     return runtime;
@@ -45,16 +42,15 @@ export function notifyInPlace(message: string): void {
 function showDisabled(version: string, error: unknown): void {
     const reason = error instanceof Error ? error.message : String(error);
     console.error("Codex Enhancer disabled", version, reason);
-    const fingerprint = createHash("sha256").update(`${version}\n${reason}`).digest("hex");
-    const message = `Codex ${version} 的会话看板已停用。${reason}。请安装兼容版看板或卸载原地安装。`;
+    const notice = incompatibleBuild(version, reason);
     const electron = require("electron") as { app: App };
     void electron.app
         .whenReady()
         .then(() =>
             checkInPlaceUpgrade(
                 inPlaceUserDirectory(),
-                () => ({ kind: "incompatible", fingerprint, message }),
-                () => notifyInPlace(message),
+                () => notice,
+                ({ message }) => notifyInPlace(message),
             ),
         )
         .catch((failure: unknown) => console.error("Codex Enhancer notification failed", failure));

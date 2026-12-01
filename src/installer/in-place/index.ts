@@ -40,7 +40,7 @@ import {
     readInPlaceBuildVersion,
     requireCompatibleRpm,
 } from "./target.js";
-import { checkInPlaceUpgrade, type InPlaceWatchStatus } from "./watcher.js";
+import { checkInPlaceUpgrade, type InPlaceWatchStatus, incompatibleBuild } from "./watcher.js";
 
 const rpmLock = "/usr/lib/sysimage/rpm/.rpm.lock";
 const receiptStage = /^\.receipt-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -319,12 +319,7 @@ function patchedStatus(installation: InPlaceInstallation): InPlaceWatchStatus {
         readRuntimeFile();
         return { kind: "ready" };
     } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        return {
-            kind: "incompatible",
-            fingerprint: createHash("sha256").update(`${version}\n${detail}`).digest("hex"),
-            message: `Codex ${version} 的会话看板已停用。${detail}。请安装兼容版看板或卸载原地安装。`,
-        };
+        return incompatibleBuild(version, error instanceof Error ? error.message : String(error));
     }
 }
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { atomicWrite } from "../../extensions/records.js";
@@ -81,6 +82,14 @@ export type InPlaceWatchStatus =
     | { kind: "ready" }
     | { kind: "not-installed" }
     | InPlaceUpgradeNotice;
+
+export function incompatibleBuild(version: string, reason: string): InPlaceUpgradeNotice {
+    return {
+        kind: "incompatible",
+        fingerprint: createHash("sha256").update(`${version}\n${reason}`).digest("hex"),
+        message: `Codex ${version} 的会话看板已停用。${reason}。请安装兼容版看板或卸载原地安装。`,
+    };
+}
 
 function lastNotice(file: string): Pick<InPlaceUpgradeNotice, "kind" | "fingerprint"> | undefined {
     try {
