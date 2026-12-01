@@ -314,48 +314,32 @@ function registerIpc(
 
 function registerBoardStorage(ipcMain: IpcMain): void {
     const storage = createBoardStorage(path.join(stateDir, "session-board"));
-    ipcMain.handle("codex-enhancer:task-cache", (event, account: unknown, cards?: unknown) => {
-        if (!boardFrame(event) || typeof account !== "string")
-            throw new Error("enhancer IPC rejected");
-        return storage.taskCache(account, cards);
-    });
-    ipcMain.handle("codex-enhancer:todo-cache", (event, account: unknown, cards?: unknown) => {
-        if (!boardFrame(event) || typeof account !== "string")
-            throw new Error("enhancer IPC rejected");
-        return storage.todoCache(account, cards);
-    });
-    ipcMain.handle("codex-enhancer:board-ledger", (event, account, value) => {
-        if (!boardFrame(event) || typeof account !== "string")
-            throw new Error("enhancer IPC rejected");
-        return storage.ledger(account, value);
-    });
-    ipcMain.handle("codex-enhancer:board-config", (event, account) => {
-        if (!boardFrame(event) || typeof account !== "string")
-            throw new Error("enhancer IPC rejected");
-        return storage.config(account);
-    });
-    ipcMain.handle("codex-enhancer:board-project-journal", (event, account, value) => {
-        if (!boardFrame(event) || typeof account !== "string")
-            throw new Error("enhancer IPC rejected");
-        return storage.projectJournal(account, value);
-    });
-    ipcMain.handle("codex-enhancer:board-title-epoch", (event, account) => {
-        if (!boardFrame(event) || typeof account !== "string")
-            throw new Error("enhancer IPC rejected");
-        return storage.titleEpoch(account);
-    });
-    ipcMain.handle("codex-enhancer:board-phase-intent", (event, value) => {
-        if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
-        return storage.phaseIntent(value);
-    });
-    ipcMain.handle("codex-enhancer:board-records", (event, value) => {
-        if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
-        return storage.record(value);
-    });
-    ipcMain.handle("codex-enhancer:board-title-result", (event, value) => {
-        if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
-        return storage.titleResult(value);
-    });
+    const byAccount = {
+        "task-cache": storage.taskCache,
+        "todo-cache": storage.todoCache,
+        "board-ledger": storage.ledger,
+        "board-config": storage.config,
+        "board-project-journal": storage.projectJournal,
+        "board-title-epoch": storage.titleEpoch,
+    };
+    for (const [channel, handle] of Object.entries(byAccount)) {
+        ipcMain.handle(`codex-enhancer:${channel}`, (event, account: unknown, value?: unknown) => {
+            if (!boardFrame(event) || typeof account !== "string")
+                throw new Error("enhancer IPC rejected");
+            return handle(account, value);
+        });
+    }
+    const byRecord = {
+        "board-phase-intent": storage.phaseIntent,
+        "board-records": storage.record,
+        "board-title-result": storage.titleResult,
+    };
+    for (const [channel, handle] of Object.entries(byRecord)) {
+        ipcMain.handle(`codex-enhancer:${channel}`, (event, value: unknown) => {
+            if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
+            return handle(value);
+        });
+    }
 }
 
 function start(): void {

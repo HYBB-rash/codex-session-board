@@ -12,8 +12,6 @@ import {
     startTitleEpoch,
     type TitleResolution,
 } from "../../extensions/records.js";
-import type { Card } from "../../extensions/service.js";
-import type { CachedTodo } from "../../extensions/todo/service.js";
 import { createLegacyBoardRuntime } from "../../migration/runtime.js";
 
 function isFields<T extends object>(value: unknown): value is T {
@@ -24,32 +22,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return isFields<Record<string, unknown>>(value);
 }
 
+function isRevision<T extends Pick<RecordWrite, "account" | "id" | "expected">>(
+    value: unknown,
+): value is T {
+    return (
+        isFields<T>(value) &&
+        typeof value.account === "string" &&
+        typeof value.id === "string" &&
+        Number.isSafeInteger(value.expected)
+    );
+}
+
 function readJson(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
+}
+
+function cardCache(file: string, error: string) {
+    const cache = createCardCache<unknown>(file);
+    return (account: string, cards?: unknown): unknown => {
+        if (cards === undefined) return cache.read(account);
+        if (!Array.isArray(cards)) throw new Error(error);
+        cache.save(account, cards);
+        return undefined;
+    };
 }
 
 export function createBoardStorage(directory: string) {
     const records = createBoardRecords(path.join(directory, "records.json"));
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
-    const tasks = createCardCache<Card>(path.join(directory, "task-cache.json"));
-    const todos = createCardCache<CachedTodo>(path.join(directory, "todo-cache.json"));
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
     const titleEpochFile = path.join(directory, "title-activation.json");
     const legacy = createLegacyBoardRuntime(directory);
-
-    function taskCache(account: string, cards?: unknown): unknown {
-        if (cards === undefined) return tasks.read(account);
-        if (!Array.isArray(cards)) throw new Error("Invalid task cache");
-        tasks.save(account, cards as Card[]);
-        return undefined;
-    }
-
-    function todoCache(account: string, cards?: unknown): unknown {
-        if (cards === undefined) return todos.read(account);
-        if (!Array.isArray(cards)) throw new Error("Invalid TODO cache");
-        todos.save(account, cards as CachedTodo[]);
-        return undefined;
-    }
 
     function ledger(account: string, value?: unknown): unknown {
         const imported = legacy.forAccount(account)?.ledger;
@@ -87,13 +90,7 @@ export function createBoardStorage(directory: string) {
     }
 
     function phaseIntent(value: unknown): unknown {
-        if (
-            !isFields<PhaseIntent>(value) ||
-            typeof value.account !== "string" ||
-            typeof value.id !== "string" ||
-            !Number.isSafeInteger(value.expected) ||
-            typeof value.phaseKey !== "string"
-        )
+        if (!isRevision<PhaseIntent>(value) || typeof value.phaseKey !== "string")
             throw new Error("Invalid board phase intent");
         return records.preparePhase(value, legacy.forAccount(value.account)?.board.cards);
     }
@@ -101,11 +98,8 @@ export function createBoardStorage(directory: string) {
     function record(value: unknown): unknown {
         if (typeof value === "string") return legacy.loadRecords(value, records);
         if (
-            !isFields<RecordWrite>(value) ||
+            !isRevision<RecordWrite>(value) ||
             typeof value.record?.note !== "string" ||
-            typeof value.account !== "string" ||
-            typeof value.id !== "string" ||
-            !Number.isSafeInteger(value.expected) ||
             value.record.version !== value.expected + 1
         )
             throw new Error("Invalid board record");
@@ -115,10 +109,7 @@ export function createBoardStorage(directory: string) {
 
     function titleResult(value: unknown): unknown {
         if (
-            !isFields<TitleResolution>(value) ||
-            typeof value.account !== "string" ||
-            typeof value.id !== "string" ||
-            !Number.isSafeInteger(value.expected) ||
+            !isRevision<TitleResolution>(value) ||
             (value.failure !== undefined && typeof value.failure !== "string")
         )
             throw new Error("Invalid board title result");
@@ -126,8 +117,8 @@ export function createBoardStorage(directory: string) {
     }
 
     return {
-        taskCache,
-        todoCache,
+        taskCache: cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
+        todoCache: cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
         ledger,
         config,
         projectJournal,

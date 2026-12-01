@@ -9,7 +9,6 @@ import {
     hostId,
     isThreadId,
 } from "../extensions/desktop/connection.js";
-import type { ProjectJournal } from "../extensions/project-management-types.js";
 import type { LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
@@ -88,65 +87,35 @@ function observeDesktop(desktop: DesktopConnection, board: BoardService): void {
     );
 }
 
+function boardCall<Value = unknown>(operation: string, ...args: unknown[]): Promise<Value> {
+    return ipcRenderer.invoke(`codex-enhancer:${operation}`, ...args) as Promise<Value>;
+}
+
+async function boardWrite(operation: string, ...args: unknown[]): Promise<void> {
+    await boardCall(operation, ...args);
+}
+
 function connectBoard(desktop: DesktopConnection, closePage: () => void): BoardService {
     return createBoardService(desktop, {
-        async load(account) {
-            return (await ipcRenderer.invoke(
-                "codex-enhancer:board-records",
-                account,
-            )) as LoadedBoardRecords;
-        },
-        async loadTaskCache(account) {
-            return (await ipcRenderer.invoke("codex-enhancer:task-cache", account)) as Card[];
-        },
-        async saveTaskCache(account, cards) {
-            await ipcRenderer.invoke("codex-enhancer:task-cache", account, cards);
-        },
-        async loadTodoCache(account) {
-            return (await ipcRenderer.invoke("codex-enhancer:todo-cache", account)) as CachedTodo[];
-        },
-        async saveTodoCache(account, cards) {
-            await ipcRenderer.invoke("codex-enhancer:todo-cache", account, cards);
-        },
-        async save(update) {
-            await ipcRenderer.invoke("codex-enhancer:board-records", update);
-        },
-        async preparePhase(update) {
-            return (await ipcRenderer.invoke("codex-enhancer:board-phase-intent", update)) === true;
-        },
-        async settleTitle(resolution) {
-            return (
-                (await ipcRenderer.invoke("codex-enhancer:board-title-result", resolution)) === true
-            );
-        },
-        async loadLedger(account) {
-            return (await ipcRenderer.invoke(
-                "codex-enhancer:board-ledger",
-                account,
-            )) as BoardLedger;
-        },
-        async writeLedger(account, ledger) {
-            await ipcRenderer.invoke("codex-enhancer:board-ledger", account, ledger);
-        },
-        async projectJournal(account, value?: ProjectJournal) {
-            return ipcRenderer.invoke("codex-enhancer:board-project-journal", account, value);
-        },
-        async settings(account) {
-            return readSettings(await ipcRenderer.invoke("codex-enhancer:board-config", account));
-        },
-        async titleEpoch(account) {
-            return (await ipcRenderer.invoke(
-                "codex-enhancer:board-title-epoch",
-                account,
-            )) as number;
-        },
+        load: (account) => boardCall<LoadedBoardRecords>("board-records", account),
+        loadTaskCache: (account) => boardCall<Card[]>("task-cache", account),
+        saveTaskCache: (account, cards) => boardWrite("task-cache", account, cards),
+        loadTodoCache: (account) => boardCall<CachedTodo[]>("todo-cache", account),
+        saveTodoCache: (account, cards) => boardWrite("todo-cache", account, cards),
+        save: (update) => boardWrite("board-records", update),
+        preparePhase: async (update) => (await boardCall("board-phase-intent", update)) === true,
+        settleTitle: async (resolution) =>
+            (await boardCall("board-title-result", resolution)) === true,
+        loadLedger: (account) => boardCall<BoardLedger>("board-ledger", account),
+        writeLedger: (account, ledger) => boardWrite("board-ledger", account, ledger),
+        projectJournal: (account, value) => boardCall("board-project-journal", account, value),
+        settings: async (account) => readSettings(await boardCall("board-config", account)),
+        titleEpoch: (account) => boardCall<number>("board-title-epoch", account),
         closePage,
         authority(account) {
             ipcRenderer.send("codex-enhancer:board-authority", account);
         },
-        updateStatus(start) {
-            return ipcRenderer.invoke("codex-enhancer:board-update", start);
-        },
+        updateStatus: (start) => boardCall("board-update", start),
         proof,
     });
 }
