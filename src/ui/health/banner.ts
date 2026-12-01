@@ -6,12 +6,10 @@ interface HealthElements {
     more: HTMLButtonElement;
     detail: HTMLDialogElement;
     list: HTMLElement;
-    close: HTMLButtonElement;
     recheck: HTMLButtonElement;
     detailHelp: HTMLButtonElement;
     connectionHelp: HTMLButtonElement;
     recovery: HTMLDialogElement;
-    recoveryClose: HTMLButtonElement;
     recoveryRecheck: HTMLButtonElement;
 }
 
@@ -213,8 +211,6 @@ export function mountBoardHealth(ui: HealthElements, ports: HealthPorts) {
             detail.showModal();
         };
         ui.connectionHelp.onclick = ui.detailHelp.onclick = () => recovery.showModal();
-        ui.close.onclick = () => detail.close();
-        ui.recoveryClose.onclick = () => recovery.close();
         bindRecheck(ui.recheck);
         bindRecheck(ui.recoveryRecheck, () => {
             recovery.close();

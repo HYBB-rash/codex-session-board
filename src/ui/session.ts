@@ -1,4 +1,4 @@
-import type { SideChatActivity } from "../extensions/side-chat.js";
+import type { Card } from "../extensions/service.js";
 import type { PreviewSession } from "./preview/mount";
 
 export function sessionDate(value?: number | null) {
@@ -12,46 +12,20 @@ export function sessionDate(value?: number | null) {
         : "尚未读取";
 }
 
-export interface BoardSession extends PreviewSession {
-    accountScope?: string;
+type CardRevision = Pick<Card, "version" | "inputVersion" | "sectionVersion" | "note">;
+type OlderCardFields = "hostId" | "threadId" | "state" | "presence" | "source";
+
+export interface BoardSession
+    extends PreviewSession,
+        CardRevision,
+        Partial<Omit<Card, keyof PreviewSession | keyof CardRevision | OlderCardFields>> {
     state: string | null;
-    note: string;
-    deferReason?: string | null;
-    canDefer?: boolean;
+    hostId?: string;
     threadId?: string;
-    version: number;
-    inputVersion: number;
-    sectionVersion: string | null;
-    readOnly?: boolean;
-    manual?: boolean;
-    reason?: string;
+    presence?: string;
+    source?: string;
     placementReason?: string;
-    remote?: boolean;
-    archived?: boolean;
-    canArchive?: boolean;
-    archivePending?: boolean;
-    archiveChecking?: boolean;
-    archiveReason?: string;
-    archiveMessage?: string;
-    sideChatActivity?: SideChatActivity;
-    archiveTurnId?: string | null;
-    archiveInputKey?: string | null;
-    archiveRestorePending?: boolean;
-    canRestore?: boolean;
+    projectIssue?: string | null;
     archivedAt?: number;
     checkedAt?: number;
-    taskStateConfirmedAt?: number;
-    presence?: string;
-    catalogCurrent?: boolean;
-    ordinary?: boolean;
-    hostId?: string;
-    projectId?: string | null;
-    projectIssue?: string | null;
-    cwd?: string;
-    source?: string;
-    followUp?: boolean;
-    observationError?: string;
-    observationWarning?: string;
-    titleSyncPending?: boolean;
-    titleSyncError?: string;
 }

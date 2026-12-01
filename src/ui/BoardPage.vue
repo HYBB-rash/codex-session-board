@@ -84,7 +84,7 @@
         </p>
         <div id="health-detail-list"></div>
         <div class="dialog-actions">
-            <button id="health-close" type="button">关闭</button><button id="health-help" type="button">连接帮助</button><button id="health-recheck" type="button">重新检查</button>
+            <button id="health-close" type="button" @click="closeDialog">关闭</button><button id="health-help" type="button">连接帮助</button><button id="health-recheck" type="button">重新检查</button>
         </div>
     </dialog>
     <div id="card-editor"></div>
@@ -98,7 +98,7 @@
             </p>
             <div id="assignment-error" class="notice" role="alert"></div>
             <div class="dialog-actions">
-                <button type="button" id="assignment-cancel">取消</button><button type="submit" id="assignment-save" class="primary">
+                <button type="button" id="assignment-cancel" @click="closeDialog">取消</button><button type="submit" id="assignment-save" class="primary">
                     确认归入项目
                 </button>
             </div>
@@ -111,7 +111,7 @@
             <label id="new-project-label" for="new-project">在这个项目中打开新会话</label><select id="new-project" required></select>
             <p id="new-target-hint" class="reason">使用客户端中已登记的项目。不会发送输入。</p>
             <div class="dialog-actions">
-                <button type="button" id="new-target-cancel">取消</button><button id="new-target-open" type="submit" class="primary">打开新会话</button>
+                <button type="button" id="new-target-cancel" @click="closeDialog">取消</button><button id="new-target-open" type="submit" class="primary">打开新会话</button>
             </div>
         </form>
     </dialog>
@@ -122,7 +122,7 @@
             请先在客户端检查是否已经出现新会话。重试会继续处理同一次新建；重新新建会保留此前可能已经创建的会话。
         </p>
         <div class="dialog-actions">
-            <button type="button" id="draft-later">稍后处理</button><button type="button" id="draft-retry">重试打开</button><button type="button" id="draft-restart">已核对，重新新建</button>
+            <button type="button" id="draft-later" @click="closeDialog">稍后处理</button><button type="button" id="draft-retry">重试打开</button><button type="button" id="draft-restart">已核对，重新新建</button>
         </div>
     </dialog>
     <dialog id="connection-recovery" aria-labelledby="connection-recovery-title">
@@ -143,7 +143,7 @@
             远程主机连接异常时，请检查对应主机和连接；重启本机 Codex 不保证能恢复远程连接。
         </p>
         <div class="dialog-actions">
-            <button id="connection-close" type="button">关闭</button><button id="connection-recheck" class="primary" type="button">重新检查连接</button>
+            <button id="connection-close" type="button" @click="closeDialog">关闭</button><button id="connection-recheck" class="primary" type="button">重新检查连接</button>
         </div>
     </dialog>
 </div>
@@ -169,6 +169,10 @@ const props = defineProps<{
 }>();
 const page = useTemplateRef("page");
 let unmount: (() => void) | undefined;
+
+function closeDialog(event: MouseEvent) {
+    (event.currentTarget as HTMLButtonElement).closest("dialog")?.close();
+}
 
 onMounted(() => {
     if (!page.value) throw new Error("缺少看板页面");

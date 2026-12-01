@@ -134,12 +134,10 @@ export function startBoardPage(
                 more: byId("health-more"),
                 detail: byId("health-details"),
                 list: byId("health-detail-list"),
-                close: byId("health-close"),
                 recheck: byId("health-recheck"),
                 detailHelp: byId("health-help"),
                 connectionHelp: byId("connection-help"),
                 recovery: byId("connection-recovery"),
-                recoveryClose: byId("connection-close"),
                 recoveryRecheck: byId("connection-recheck"),
             },
             {
@@ -178,7 +176,6 @@ export function startBoardPage(
                 button: byId("new-session"),
                 recoveryDialog: byId("draft-recovery"),
                 recoveryMessage: byId("draft-message"),
-                recoveryLater: byId("draft-later"),
                 recoveryRetry: byId("draft-retry"),
                 recoveryRestart: byId("draft-restart"),
             },
@@ -208,7 +205,6 @@ export function startBoardPage(
                 project: byId("new-project"),
                 submit: byId("new-target-open"),
                 hint: byId("new-target-hint"),
-                cancel: byId("new-target-cancel"),
             },
             {
                 ...page,
@@ -321,9 +317,9 @@ export function startBoardPage(
                 (saving && !movingId()) ||
                 creating ||
                 editorOpen() ||
-                newTarget.openDialog ||
-                newSession.openDialog ||
-                assignment.openDialog,
+                root.querySelector(
+                    "#new-target[open], #draft-recovery[open], #project-assignment[open]",
+                ),
         );
     const updateFilterLock = () => {
         if (!lifetime.signal.aborted) browse.filters.updateLock();

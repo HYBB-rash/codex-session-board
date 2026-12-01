@@ -103,8 +103,7 @@ export function mountProjectAssignment(elements: AssignmentElements, ports: Assi
         }
     }
 
-    const { cancel, dialog, form } = elements;
-    cancel.onclick = () => dialog.close();
+    const { dialog, form } = elements;
     dialog.addEventListener("cancel", (event) => {
         if (ports.saving()) event.preventDefault();
     });
@@ -123,11 +122,5 @@ export function mountProjectAssignment(elements: AssignmentElements, ports: Assi
     });
     form.onsubmit = (event) => submit(event);
 
-    return {
-        canAssign,
-        open,
-        get openDialog() {
-            return elements.dialog.open;
-        },
-    };
+    return { canAssign, open };
 }
