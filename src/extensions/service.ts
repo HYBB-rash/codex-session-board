@@ -437,12 +437,11 @@ function mergeActive(previous: HostSnapshot, next: HostSnapshot, writes: Set<Thr
 }
 
 function mergeArchives(host: HostSnapshot, archived: Map<ThreadId, Thread>): void {
-    host.currentArchived = new Set(archived.keys());
-    for (const id of host.currentActive) {
-        archived.delete(id);
-        host.currentArchived.delete(id);
+    for (const id of archived.keys()) {
+        if (host.currentActive.has(id)) archived.delete(id);
+        else host.active.delete(id);
     }
-    for (const id of host.currentArchived) host.active.delete(id);
+    host.currentArchived = new Set(archived.keys());
     host.archived = archived;
     host.archiveRead = true;
 }
