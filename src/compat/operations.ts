@@ -1,19 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-    type OperationMetadata,
-    operationMetadata,
-    operationSchema,
-    type Schema,
-} from "./operation-registry.js";
+import { isDeepStrictEqual } from "node:util";
+import { operationMetadata, operationRegistry, type Schema } from "./operation-registry.js";
 
 export type BoardRequest = (path: string, body?: object) => Promise<unknown>;
 export const assetsDirectory = join(__dirname, "..", "board-assets");
 
 type Value<Key extends string = never> = Record<string, unknown> & Partial<Record<Key, unknown>>;
-export interface Operation extends OperationMetadata {
-    schema: Schema;
-}
+export type Operation = (typeof operationRegistry)[number];
 
 export function object<Key extends string = never>(value: unknown): Value<Key> | null {
     return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -21,44 +15,14 @@ export function object<Key extends string = never>(value: unknown): Value<Key> |
         : null;
 }
 
-function readOperation(raw: unknown): Operation {
-    const value = object(raw);
-    if (!value) throw new Error("看板操作登记格式无效");
-    const { action, method, path, tool, title, readOnly } = value;
-    if (
-        typeof action !== "string" ||
-        (method !== "GET" && method !== "POST") ||
-        typeof path !== "string" ||
-        !path.startsWith("/api/") ||
-        typeof tool !== "string" ||
-        !tool.startsWith("board_") ||
-        typeof title !== "string" ||
-        typeof readOnly !== "boolean"
-    ) {
-        throw new Error("看板操作登记值无效");
-    }
-    const schema = operationSchema(action);
-    if (!schema) throw new Error(`看板操作缺少输入定义 ${action}`);
-    return { action, method, path, tool, title, readOnly, schema };
-}
-
 export function loadOperations(assets = assetsDirectory): Operation[] {
     const registry: unknown = JSON.parse(
         readFileSync(join(assets, "board-operations.json"), "utf8"),
     );
     if (!Array.isArray(registry)) throw new Error("看板操作登记格式无效");
-    const operations = registry.map(readOperation);
-    const identifiers = (key: "action" | "tool") =>
-        new Set(operations.map((operation) => operation[key])).size;
-    const routes = new Set(operations.map(({ method, path }) => `${method} ${path}`));
-    if (
-        [identifiers("action"), identifiers("tool"), routes.size, operations.length].some(
-            (count) => count !== operationMetadata.length,
-        )
-    ) {
-        throw new Error("看板操作登记必须覆盖全部共享操作");
-    }
-    return operations;
+    if (!isDeepStrictEqual(registry, operationMetadata))
+        throw new Error("看板操作登记与运行时定义不一致");
+    return operationRegistry.map((operation) => ({ ...operation }));
 }
 
 function matchType(value: unknown, type: string): boolean {

@@ -297,6 +297,26 @@ function expectedToolResult(action: string, response: object) {
     };
 }
 
+test("HTTP and MCP reject a packaged operation list that disagrees with the definition", async (context) => {
+    const directory = mkdtempSync(join(tmpdir(), "enhancer-operation-registry-"));
+    context.after(() => rmSync(directory, { recursive: true, force: true }));
+    const file = join(directory, "board-operations.json");
+    const registry = JSON.parse(
+        readFileSync(join(assetsDirectory, "board-operations.json"), "utf8"),
+    );
+    writeFileSync(file, JSON.stringify(registry));
+    assert.deepEqual(loadOperations(directory), loadOperations());
+    registry[0].path = "/api/changed-sessions";
+    writeFileSync(file, JSON.stringify(registry));
+    const request: BoardRequest = async () => assert.fail("operation must not reach the board");
+    const error = /看板操作登记与运行时定义不一致/;
+    await assert.rejects(
+        startBoardServer({ request, stateDir: directory, assetsDir: directory }),
+        error,
+    );
+    assert.throws(() => createMcpHandler({ request, version, assetsDir: directory }), error);
+});
+
 test("HTTP routes and MCP tools forward the same arguments and return the same result", async (test) => {
     const received: unknown[][] = [];
     const { directory, url } = await fixture(test, async (path, body) => {

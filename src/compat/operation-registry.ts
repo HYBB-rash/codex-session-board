@@ -134,20 +134,19 @@ const definitions: Record<string, Definition> = {
     PluginUpdateStart: ["POST", "/api/plugin-update", "检查并安装本机插件候选版"],
 };
 
-export const operationMetadata = Object.entries(definitions).map(
-    ([action, [method, path, title, , readOnly = method === "GET"]]) => ({
+export const operationRegistry = Object.entries(definitions).map(
+    ([action, [method, path, title, schema = noArguments, readOnly = method === "GET"]]) => ({
         action,
         method,
         path,
         tool: `board${action.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`,
         title,
         readOnly,
+        schema,
     }),
 );
 
+export const operationMetadata = operationRegistry.map(
+    ({ schema: _schema, ...metadata }) => metadata,
+);
 export type OperationMetadata = (typeof operationMetadata)[number];
-
-export function operationSchema(action: string): Schema | undefined {
-    if (Object.hasOwn(definitions, action)) return definitions[action]?.[3] ?? noArguments;
-    return undefined;
-}
