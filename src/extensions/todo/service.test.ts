@@ -88,6 +88,7 @@ const attachedDraft: TodoInput = {
 interface FixtureOptions {
     host?: HostId;
     acknowledge?: boolean;
+    incompleteReceipt?: boolean;
     rejectFirstSend?: boolean;
     failFirstPlacement?: boolean;
     skillEnabled?: boolean;
@@ -203,6 +204,7 @@ function fixture(options?: FixtureOptions) {
                 });
             }
             attempts.push(params.clientUserMessageId);
+            if (options?.incompleteReceipt) return { turn: {} };
             if (options?.rejectFirstSend || options?.acknowledge)
                 return { turn: { id: "first-accepted-turn" } };
             throw new Error("receipt lost");
@@ -621,6 +623,23 @@ test("an unsent request can retry and a placement failure only retries placement
     assert.equal(restarted.cards().length, 0);
     assert.equal(state.placements(), 2);
     assert.equal(state.attempts.length, 2);
+});
+
+test("a receipt without a turn identity waits for readback without resending", async () => {
+    const state = fixture({ incompleteReceipt: true });
+    const { service, request } = await saveDraft(state);
+    await service.run(request);
+    await until(() => service.cards().find(({ status }) => status === "checking"));
+    assert.equal(state.attempts.length, 1);
+    assert.equal(state.placements(), 0);
+
+    const restarted = state.window();
+    await restarted.refresh(owner, [hostId]);
+    state.accept();
+    await restarted.check(request);
+    await assertHandoff(restarted, request);
+    assert.equal(state.placements(), 1);
+    assert.equal(state.attempts.length, 1);
 });
 
 test("retry retains the verified native worktree across a service restart", async () => {

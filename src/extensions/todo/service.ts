@@ -520,31 +520,27 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         params: object,
     ) {
         let sent = false;
-        let reply: { turn?: { id: string } } | null;
+        let reply: unknown;
         try {
             await ports.fresh(owner);
             sent = true;
-            reply = (await desktop.request(current.connection, "turn/start", {
+            reply = await desktop.request(current.connection, "turn/start", {
                 ...params,
                 threadId: phase.threadId,
                 clientUserMessageId: phase.messageId,
-            })) as typeof reply;
+            });
         } catch (error) {
             if (scope !== current.scope) return;
-            const next: TodoPhase =
-                !sent || isDefiniteNativeWriteFailure(error)
-                    ? retryPhase(phase, errorText(error))
-                    : { ...phase, kind: "checking" };
-            await changedPhase(current, sending, next);
-            return;
+            if (!sent || isDefiniteNativeWriteFailure(error)) {
+                await changedPhase(current, sending, retryPhase(phase, errorText(error)));
+                return;
+            }
         }
         if (scope !== current.scope) return;
-        const turnId = reply?.turn?.id;
-        if (typeof turnId !== "string") {
-            await changedPhase(current, sending, { ...phase, kind: "checking" });
-            return;
-        }
-        await placeAcceptedTurn(owner, current, sending, phase, turnId);
+        const turnId = (reply as { turn?: { id: unknown } } | null)?.turn?.id;
+        if (typeof turnId === "string")
+            await placeAcceptedTurn(owner, current, sending, phase, turnId);
+        else await changedPhase(current, sending, { ...phase, kind: "checking" });
     }
 
     async function placeAcceptedTurn(
