@@ -3,13 +3,16 @@
     <main class="shell">
         <header class="page-header">
             <h1>会话</h1>
-            <div id="health" class="health">
-                <span id="health-summary" role="status">正在读取会话…</span>
+            <div id="health" class="health" :class="board?.health.view.tone">
+                <span id="health-summary" role="status">
+                    {{ board?.health.view.message || "正在读取会话…" }}
+                </span>
                 <button
                     id="health-more"
                     type="button"
                     class="row-action"
-                    aria-label="查看连接详情">
+                    aria-label="查看连接详情"
+                    @click="board?.health.openDetails()">
                     详情
                 </button>
             </div>
@@ -89,7 +92,9 @@
             <p class="foot" id="foot">
                 拖动卡片修改状态。点卡片标题右侧的对钩归档会话。新建会话只打开输入页，不发送输入。
             </p>
-            <button id="connection-help" class="quiet" type="button">连接帮助</button>
+            <button id="connection-help" class="quiet" type="button" @click="recovery?.showModal()">
+                连接帮助
+            </button>
         </details>
     </main>
     <div id="project-manager-slot">
@@ -102,7 +107,9 @@
         </p>
         <div id="health-detail-list"></div>
         <div class="dialog-actions">
-            <button id="health-close" type="button" @click="closeDialog">关闭</button><button id="health-help" type="button">连接帮助</button><button id="health-recheck" type="button">重新检查</button>
+            <button id="health-close" type="button" @click="closeDialog">关闭</button>
+            <button id="health-help" type="button" @click="recovery?.showModal()">连接帮助</button>
+            <button id="health-recheck" type="button" @click="board?.health.recheck($event)">重新检查</button>
         </div>
     </dialog>
     <SessionEditor ref="editor" />
@@ -143,7 +150,7 @@
             <button type="button" id="draft-later" @click="closeDialog">稍后处理</button><button type="button" id="draft-retry">重试打开</button><button type="button" id="draft-restart">已核对，重新新建</button>
         </div>
     </dialog>
-    <dialog id="connection-recovery" aria-labelledby="connection-recovery-title">
+    <dialog id="connection-recovery" ref="recovery" aria-labelledby="connection-recovery-title">
         <h2 id="connection-recovery-title">恢复 Codex 连接</h2>
         <p>连接不可用时，执行状态或侧栏位置可能暂时无法更新。请先保留未保存的输入和备注。</p>
         <ol>
@@ -161,7 +168,14 @@
             远程主机连接异常时，请检查对应主机和连接；重启本机 Codex 不保证能恢复远程连接。
         </p>
         <div class="dialog-actions">
-            <button id="connection-close" type="button" @click="closeDialog">关闭</button><button id="connection-recheck" class="primary" type="button">重新检查连接</button>
+            <button id="connection-close" type="button" @click="closeDialog">关闭</button>
+            <button
+                id="connection-recheck"
+                class="primary"
+                type="button"
+                @click="board?.health.recheck($event, recovery)">
+                重新检查连接
+            </button>
         </div>
     </dialog>
 </div>
@@ -195,6 +209,7 @@ const page = useTemplateRef("page");
 const editor = useTemplateRef("editor");
 const preview = useTemplateRef("preview");
 const projectManager = useTemplateRef("projectManager");
+const recovery = useTemplateRef<HTMLDialogElement>("recovery");
 const board = shallowRef<ReturnType<typeof startBoardPage>>();
 
 function closeDialog(event: MouseEvent) {

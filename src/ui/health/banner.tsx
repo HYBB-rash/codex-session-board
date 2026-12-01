@@ -1,18 +1,5 @@
-import { Fragment, render as renderVue } from "vue";
+import { Fragment, render as renderVue, shallowReactive } from "vue";
 import type { HealthReport } from "./report";
-
-interface HealthElements {
-    banner: HTMLElement;
-    summary: HTMLElement;
-    more: HTMLButtonElement;
-    detail: HTMLDialogElement;
-    list: HTMLElement;
-    recheck: HTMLButtonElement;
-    detailHelp: HTMLButtonElement;
-    connectionHelp: HTMLButtonElement;
-    recovery: HTMLDialogElement;
-    recoveryRecheck: HTMLButtonElement;
-}
 
 interface HealthPorts {
     reports(): HealthReport[];
@@ -44,8 +31,12 @@ function healthSummary(
     return "请选择主机查看读取与连接情况";
 }
 
-export function mountBoardHealth(ui: HealthElements, ports: HealthPorts) {
-    const { detail, list, recovery } = ui;
+export function createBoardHealth(
+    detail: HTMLDialogElement,
+    list: HTMLElement,
+    ports: HealthPorts,
+) {
+    const view = shallowReactive({ message: "", tone: "" });
     const connecting = new Set<string>();
 
     function reportError(error: unknown) {
@@ -172,41 +163,37 @@ export function mountBoardHealth(ui: HealthElements, ports: HealthPorts) {
             ? " · 另有资料读取问题"
             : "";
         const managementNotices = unsupportedNotices(reports);
-        const message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
-        if (ui.summary.textContent !== message) ui.summary.textContent = message;
-        ui.banner.className = `health${attention ? " error" : ready ? " ready" : ""}`;
+        view.message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
+        view.tone = attention ? "error" : ready ? "ready" : "";
         if (detail.open) renderDetails(reports);
     }
 
-    function bindRecheck(button: HTMLButtonElement, after?: () => void) {
-        button.onclick = async () => {
-            button.disabled = true;
-            try {
-                await ports.request("/api/refresh", {});
-                await ports.load();
-                after?.();
-            } catch (error) {
-                reportError(error);
-            } finally {
-                button.disabled = false;
+    async function recheck(event: MouseEvent, recovery?: HTMLDialogElement | null) {
+        const button = event.currentTarget as HTMLButtonElement;
+        button.disabled = true;
+        try {
+            await ports.request("/api/refresh", {});
+            await ports.load();
+            if (recovery) {
+                recovery.close();
+                ports.announce("已请求重新检查连接，请查看上方连接状态。");
             }
-        };
+        } catch (error) {
+            reportError(error);
+        } finally {
+            button.disabled = false;
+        }
     }
 
-    ui.more.onclick = () => {
+    function openDetails() {
         const selectedHost = ports.selectedHost();
         if (list.getAttribute("data-scope") !== selectedHost) renderVue(null, list);
         list.setAttribute("data-scope", selectedHost);
         renderDetails();
         detail.showModal();
-    };
-    ui.connectionHelp.onclick = ui.detailHelp.onclick = () => recovery.showModal();
-    bindRecheck(ui.recheck);
-    bindRecheck(ui.recoveryRecheck, () => {
-        recovery.close();
-        ports.announce("已请求重新检查连接，请查看上方连接状态。");
-    });
-    return { render };
+    }
+
+    return { render, view, openDetails, recheck };
 }
 
 function unsupportedNotices(reports: HealthReport[]) {

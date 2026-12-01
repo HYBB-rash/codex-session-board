@@ -9,7 +9,7 @@ import { mountBoardNewTarget } from "./connection/new/target";
 import { mountProjectAssignment } from "./connection/project-assignment";
 import { mountConnectionSettings } from "./connection/settings";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
-import { mountBoardHealth } from "./health/banner";
+import { createBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { mountPluginUpdate } from "./plugin-update";
 import { createBoardSessionReader, type PreviewHandle } from "./preview/reader";
@@ -103,30 +103,6 @@ export function startBoardPage(
         lifetime.signal.throwIfAborted();
         return result;
     };
-
-    function mountHealth() {
-        return mountBoardHealth(
-            {
-                banner: byId("health"),
-                summary: byId("health-summary"),
-                more: byId("health-more"),
-                detail: byId("health-details"),
-                list: byId("health-detail-list"),
-                recheck: byId("health-recheck"),
-                detailHelp: byId("health-help"),
-                connectionHelp: byId("connection-help"),
-                recovery: byId("connection-recovery"),
-                recoveryRecheck: byId("connection-recheck"),
-            },
-            {
-                ...page,
-                reports,
-                selectedHost: () => browse.filters.state.host,
-                readState: () => refresh,
-                date,
-            },
-        );
-    }
 
     function mountNewSession() {
         return mountBoardNewSession(
@@ -445,7 +421,13 @@ export function startBoardPage(
         date,
         readError: () => refresh.error,
     });
-    const health = mountHealth();
+    const health = createBoardHealth(byId("health-details"), byId("health-detail-list"), {
+        ...page,
+        reports,
+        selectedHost: () => browse.filters.state.host,
+        readState: () => refresh,
+        date,
+    });
     const updateConnectionSettings = mountConnectionSettings(byId("ssh-settings"), {
         ...page,
         locked: filtersLocked,
@@ -502,6 +484,7 @@ export function startBoardPage(
 
     return {
         unmount,
+        health,
         archiveHistory: archive.history,
         preview: {
             dependencies: reader.dependencies,
