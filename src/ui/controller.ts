@@ -13,8 +13,8 @@ import { mountPluginUpdate } from "./plugin-update";
 import { mountBoardSessionReader } from "./preview/reader";
 import { mountProjectManager } from "./projects/mount";
 import { mountBoardRefresh } from "./refresh";
-import type { BoardSession } from "./session";
-import { createColumnSortSave, type SortPreference, sortColumn } from "./sorting";
+import { type BoardSession, sessionDate as date } from "./session";
+import { createColumnSortSave, type SortPreference, sortColumn, sortStateColumns } from "./sorting";
 import { createBoardTodos } from "./todos";
 
 export interface BoardSnapshot {
@@ -46,17 +46,6 @@ export type BoardRequest = (path: string, body?: object, origin?: HTMLElement) =
 export interface BoardConversation {
     open(id: string, origin?: HTMLElement): Promise<boolean>;
     close(): void;
-}
-
-function date(value?: number) {
-    return value
-        ? new Date(value * 1000).toLocaleString("zh-CN", {
-              month: "numeric",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-          })
-        : "尚未读取";
 }
 
 export function startBoardPage(
@@ -105,18 +94,16 @@ export function startBoardPage(
 
     function mountBrowse() {
         return mountBoardBrowse(byId("board-filters"), byId("filter-scope"), {
-            snapshot,
+            ...page,
             locked: filtersLocked,
             changed: render,
-            announce,
         });
     }
 
     function mountReader() {
         return mountBoardSessionReader(byId("reply-preview"), {
+            ...page,
             sessions: () => data.sessions,
-            request,
-            announce,
             dragSuppressesClick: () => board.drag.suppressesClick,
             savingWithoutMove: () => saving && !movingId(),
             creating: creatingNow,
@@ -127,7 +114,7 @@ export function startBoardPage(
     function createReports() {
         const { filters, hostOptions, hostSessions, hostProjects, hostName } = browse;
         return createBoardHealthReports({
-            snapshot,
+            ...page,
             selectedHost: () => filters.state.host,
             selectedHostLabel: () => filters.view.hostLabel,
             hostOptions,
@@ -156,45 +143,32 @@ export function startBoardPage(
                 recoveryRecheck: byId("connection-recheck"),
             },
             {
-                reports: reports.healthReports,
+                ...page,
+                reports,
                 selectedHost: () => browse.filters.state.host,
                 readState: () => refresh,
                 date,
-                request,
-                load,
-                announce,
             },
         );
     }
 
     function mountArchive(): ReturnType<typeof mountBoardArchive> {
         return mountBoardArchive(byId("archive-history"), {
-            snapshot,
-            request,
+            ...page,
             project: browse.projectPresentation,
             date,
-            announce,
-            render,
-            load,
             busy,
-            movingId,
             dragActive,
             editorOpen,
-            invalidateSnapshot,
         });
     }
 
     function mountEdits() {
         return mountBoardEdits(byId("card-editor"), () => byId("host-filter"), {
-            snapshot,
-            invalidateSnapshot,
-            request,
+            ...page,
             setSaving,
             busy,
             canAdjust: (session) => archive.cardActions(session).canAdjust,
-            announce,
-            render,
-            load,
         });
     }
 
@@ -209,13 +183,7 @@ export function startBoardPage(
                 recoveryRestart: byId("draft-restart"),
             },
             {
-                snapshot,
-                request,
-                announce,
-                render,
-                load,
-                updateFilterLock,
-                invalidateSnapshot,
+                ...page,
                 saving: savingNow,
                 creating: creatingNow,
                 setCreating: (value) => {
@@ -243,7 +211,7 @@ export function startBoardPage(
                 cancel: byId("new-target-cancel"),
             },
             {
-                snapshot,
+                ...page,
                 scope: () => filters.state,
                 hostOptions,
                 hostProjects,
@@ -255,9 +223,6 @@ export function startBoardPage(
                 canCreateProject: newSession.canCreateProject,
                 create: newSession.create,
                 todo: todos,
-                updateFilterLock,
-                announce,
-                load,
             },
         );
     }
@@ -274,25 +239,21 @@ export function startBoardPage(
                 save: byId("assignment-save"),
             },
             {
+                ...page,
                 projects: () => data.projectCatalog.items,
                 projectLabel: browse.projectLabel,
                 locked: filtersLocked,
                 saving: savingNow,
                 creating: creatingNow,
                 setSaving,
-                updateFilterLock,
-                invalidateSnapshot,
-                request,
-                announce,
-                load,
             },
         );
     }
 
     function mountProjects() {
         return mountProjectManager(byId("project-manager-slot"), {
+            ...page,
             button: byId("manage-projects"),
-            request,
             selectedHost: () => browse.filters.state.host,
             locked: filtersLocked,
             refreshed() {
@@ -304,14 +265,9 @@ export function startBoardPage(
 
     function mountColumns(): ReturnType<typeof mountBoard> {
         const saveSort = createColumnSortSave({
+            ...page,
             canChange: canChangeColumnSort,
-            snapshot,
-            invalidateSnapshot,
             setSaving,
-            request,
-            announce,
-            render,
-            load,
         });
         return mountBoard(
             {
@@ -373,30 +329,14 @@ export function startBoardPage(
         if (!lifetime.signal.aborted) browse.filters.updateLock();
     };
 
-    function columns(visible: BoardSession[]): BoardModel["columns"] {
+    function unread() {
         const selectedHost = browse.filters.state.host;
-        const unread =
+        return (
             !browse.hostSessions().length &&
-            reports
-                .healthReports()
-                .some(
-                    (host) =>
-                        (selectedHost === "all" || host.key === selectedHost) && !host.lastRead,
-                );
-        return Object.entries(data.states).map(([state, label]) => {
-            const { sessions, preference } = sortColumn(
-                state,
-                visible.filter((session) => session.state === state),
-                data.columnSorts,
-            );
-            return {
-                state,
-                label,
-                unread,
-                sessions,
-                preference,
-            };
-        });
+            reports().some(
+                (host) => (selectedHost === "all" || host.key === selectedHost) && !host.lastRead,
+            )
+        );
     }
 
     function boardModel(): BoardModel {
@@ -409,9 +349,9 @@ export function startBoardPage(
             : [];
         const preview = reader.preview;
         return {
-            columns: columns(visible),
+            columns: sortStateColumns(data.states, visible, data.columnSorts),
+            unread: unread(),
             unplaced,
-            scope: browse.filters.view.scope,
             legacyMode: data.legacyMode === true,
             saving,
             creating,
@@ -432,12 +372,21 @@ export function startBoardPage(
     };
     const load = (): Promise<void> =>
         lifetime.signal.aborted ? Promise.resolve() : refresh.load();
+    const page = {
+        snapshot,
+        request,
+        announce,
+        invalidateSnapshot,
+        render,
+        load,
+        updateFilterLock,
+    };
 
     function applySnapshot(next: BoardSnapshot) {
         data = next;
         archive.updateBoard(next);
         updateConnectionSettings();
-        reader.preview.update(next.sessions, false);
+        reader.preview.update(next.sessions);
         newSession.update(next);
         todos.update();
         render();
@@ -447,9 +396,8 @@ export function startBoardPage(
         return mountBoardRefresh(
             byId("refresh"),
             {
-                request,
+                ...page,
                 locked: () => saving || filtersLocked(),
-                render,
                 renderHealth: () => {
                     if (!lifetime.signal.aborted) health.render();
                 },
@@ -483,24 +431,17 @@ export function startBoardPage(
     const reports = createReports();
     const health = mountHealth();
     const updateConnectionSettings = mountConnectionSettings(byId("ssh-settings"), {
-        request,
+        ...page,
         locked: filtersLocked,
         available: () => data.health.nativeConnections === true,
-        announce,
-        load,
     });
     const archive = mountArchive();
     const edits = mountEdits();
     const newSession = mountNewSession();
     const todos = createBoardTodos({
-        request,
-        snapshot,
+        ...page,
         browse,
         locked: filtersLocked,
-        announce,
-        render,
-        invalidateSnapshot,
-        load,
         deleted({ id, hostId }) {
             if (data.todos)
                 data = {

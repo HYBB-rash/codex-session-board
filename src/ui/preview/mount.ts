@@ -21,7 +21,7 @@ export interface PreviewDependencies {
 export interface PreviewHandle {
     selectedId: string | undefined;
     open: (session: PreviewSession, focus?: boolean) => Promise<void>;
-    update: (sessions: PreviewSession[], failed: boolean) => void;
+    update: (sessions: PreviewSession[]) => void;
     unmount(): void;
 }
 

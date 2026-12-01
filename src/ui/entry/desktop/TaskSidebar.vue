@@ -16,9 +16,9 @@
     </p>
     <details v-for="group in groups" :key="group.state" class="task-group" :open="group.state !== ''">
         <summary class="task-disclosure">{{ group.label }}</summary>
-        <p v-if="!group.rows.length" class="task-hint">暂无任务</p>
+        <p v-if="!group.sessions.length" class="task-hint">暂无任务</p>
         <ul v-else class="task-list">
-            <li v-for="card in group.rows" :key="card.id" data-side-chat-host>
+            <li v-for="card in group.sessions" :key="card.id" data-side-chat-host>
                 <div class="task-row">
                     <button
                         class="task-title"
@@ -62,7 +62,7 @@ import type { BoardService } from "../../../extensions/service";
 import { mountCardEditor, stateEdit } from "../../edit/mount";
 import type { BoardSession } from "../../session";
 import SideChatActivity from "../../shared/card/SideChatActivity";
-import { sortColumn } from "../../sorting";
+import { sortColumn, sortStateColumns } from "../../sorting";
 
 const { board, setEnhancerVisible } = defineProps<{
     board: BoardService;
@@ -99,14 +99,10 @@ const groups = computed(() => {
     const snapshot = model.value;
     if (!snapshot) return [];
     const sessions = snapshot.sessions.filter((session) => !session.archived);
-    const named = Object.entries(snapshot.states).map(([state, label]) => ({
-        state,
-        label,
-        rows: sortColumn(state, sessions.filter((session) => session.state === state), snapshot.columnSorts).sessions,
-    }));
+    const named = sortStateColumns(snapshot.states, sessions, snapshot.columnSorts);
     const unplaced = sessions.filter((session) => session.state === null);
     return unplaced.length
-        ? [...named, { state: "", label: "未归列会话", rows: sortColumn(null, unplaced).sessions }]
+        ? [...named, { state: "", label: "未归列会话", sessions: sortColumn(null, unplaced).sessions }]
         : named;
 });
 

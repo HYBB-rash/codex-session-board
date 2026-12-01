@@ -6,18 +6,12 @@ import { type BoardElements, createBoardLayout } from "./layout";
 import BoardColumns from "./SessionColumns.vue";
 import type { BoardSession } from "./session";
 import type { ProjectTag } from "./shared/card/details";
-import type { SortMenuProps, SortPreference } from "./sorting";
+import type { SortMenuProps, sortStateColumns } from "./sorting";
 import type { TodoColumnModel } from "./todos";
 
 export interface BoardModel {
-    columns: {
-        state: string;
-        label: string;
-        sessions: BoardSession[];
-        preference: SortPreference;
-        unread: boolean;
-    }[];
-    scope: string;
+    columns: ReturnType<typeof sortStateColumns>;
+    unread: boolean;
     unplaced: BoardSession[];
     legacyMode: boolean;
     saving: boolean;

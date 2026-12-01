@@ -46,6 +46,22 @@ export function sortColumn(
     return { sessions, preference };
 }
 
+export function sortStateColumns(
+    states: BoardSnapshot["states"],
+    sessions: BoardSession[],
+    saved: BoardSnapshot["columnSorts"],
+) {
+    return Object.entries(states).map(([state, label]) => ({
+        state,
+        label,
+        ...sortColumn(
+            state,
+            sessions.filter((session) => session.state === state),
+            saved,
+        ),
+    }));
+}
+
 interface SortPorts {
     canChange(): boolean;
     snapshot(): BoardSnapshot;

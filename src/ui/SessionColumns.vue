@@ -96,7 +96,7 @@
             <div
                 v-if="!column.sessions.length"
                 class="empty-column">
-                {{ column.unread
+                {{ model.unread
                     ? "尚未读取会话，可查看连接详情"
                     : "暂无匹配的会话" }}
             </div>

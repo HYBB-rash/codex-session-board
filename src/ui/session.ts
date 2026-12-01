@@ -1,6 +1,17 @@
 import type { SideChatActivity } from "../extensions/side-chat.js";
 import type { PreviewSession } from "./preview/mount";
 
+export function sessionDate(value?: number | null) {
+    return value
+        ? new Date(value * 1000).toLocaleString("zh-CN", {
+              month: "numeric",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+          })
+        : "尚未读取";
+}
+
 export interface BoardSession extends PreviewSession {
     accountScope?: string;
     state: string | null;

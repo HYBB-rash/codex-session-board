@@ -32,6 +32,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } from "vue";
+import { sessionDate } from "../session";
 import { ReplyOpen, ReplyRefresh } from "../shared/reply/actions";
 import type { PreviewDependencies, PreviewSession } from "./mount";
 
@@ -54,34 +55,27 @@ const top = shallowRef("0px");
 const selectedId = computed(() => reading.value?.session.id);
 const metadata = computed(() => {
     const session = reading.value?.session;
-    if (!session) return "";
-    const date = session.updatedAt
-        ? new Date(session.updatedAt * 1000).toLocaleString("zh-CN", {
-              month: "numeric",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-          })
-        : "尚未读取";
-    return `${session.hostLabel || "本机"} · ${date}`;
+    return session ? `${session.hostLabel || "本机"} · ${sessionDate(session.updatedAt)}` : "";
 });
 
 function align() {
     const workspace = props.root.getElementById("board-workspace");
     if (workspace) top.value = `${workspace.getBoundingClientRect().top + 4}px`;
 }
-function update(sessions: PreviewSession[], failed: boolean) {
+function update(sessions: PreviewSession[]) {
     const current = reading.value;
     if (!current) return;
     current.session =
         sessions.find((session) => session.id === current.session.id) || current.session;
+    checkNewReply(current);
+}
+function checkNewReply(current: Reading) {
     const latest = current.session.previewTurnId;
     if (
         current.ready &&
         latest &&
         latest !== current.turnId &&
-        latest !== current.observedTurnId &&
-        !failed
+        latest !== current.observedTurnId
     ) {
         current.status = current.turnId ? "新答复已完成 · 当前仍在阅读上一条" : "新答复已完成";
         current.action = "查看新答复";
@@ -133,7 +127,7 @@ async function open(session: PreviewSession, focus = false) {
             : result.inProgress
               ? "上一条完整回复 · 当前轮次进行中"
               : "最近一条完整回复";
-        update([current.session], false);
+        checkNewReply(current);
     } catch {
         if (reading.value !== current) return;
         current.status = "读取回复失败。请重试或进入原会话核对。";
