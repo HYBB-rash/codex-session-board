@@ -198,17 +198,15 @@ dialog textarea {
     width: 14px;
     border: 2px solid var(--line);
     border-top-color: currentColor;
+}
+.archive-check.spinning span,
+.todo-spinner {
     border-radius: 50%;
     animation: archive-spin 0.65s linear infinite;
 }
 @keyframes archive-spin {
     to {
         transform: rotate(1turn);
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    .archive-check.spinning span {
-        animation: none;
     }
 }
 .side-chat-activity {
@@ -294,7 +292,7 @@ dialog textarea {
 }
 [data-tone="running"] > .side-chat-activity-icon {
     border-inline-end-color: transparent;
-    animation: side-chat-spin 850ms linear infinite;
+    animation: archive-spin 850ms linear infinite;
 }
 :is([data-tone="waitingApproval"], [data-tone="waitingInput"]) > .side-chat-activity-icon {
     border-width: 2px;
@@ -342,23 +340,9 @@ dialog textarea {
         transform: translateY(2px);
     }
 }
-@keyframes side-chat-spin {
-    to {
-        transform: rotate(1turn);
-    }
-}
 @media (pointer: coarse) {
     .side-chat-activity .side-chat-activity-toggle {
         min-height: 44px;
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    .side-chat-activity
-        :is(.side-chat-activity-reveal, .side-chat-activity-toggle, .side-chat-activity-chevron) {
-        transition: none;
-    }
-    .side-chat-activity :is(.side-chat-activity-icon, .side-chat-activity-value) {
-        animation: none;
     }
 }
 .health.error {
@@ -729,8 +713,6 @@ dialog h2 {
     height: 12px;
     border: 1.5px solid var(--line);
     border-top-color: var(--blue);
-    border-radius: 50%;
-    animation: archive-spin 0.65s linear infinite;
 }
 .todo-card-enter-active,
 .todo-card-move {
@@ -749,12 +731,16 @@ dialog h2 {
     pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-    .todo-spinner {
-        animation: none;
-    }
     .todo-card-enter-active,
-    .todo-card-move {
+    .todo-card-move,
+    .side-chat-activity
+        :is(.side-chat-activity-reveal, .side-chat-activity-toggle, .side-chat-activity-chevron) {
         transition: none;
+    }
+    .archive-check.spinning span,
+    .todo-spinner,
+    .side-chat-activity :is(.side-chat-activity-icon, .side-chat-activity-value) {
+        animation: none;
     }
 }
 .card.drag-source {
@@ -968,11 +954,6 @@ dialog h2 {
     border-radius: 10px;
     background: var(--bg);
     box-shadow: 0 8px 30px light-dark(#252b3a29, #0007);
-}
-@media (max-width: 800px) {
-    #reply-reader {
-        --reply-right: calc(16px + var(--host-inset-right, 0px));
-    }
 }
 .reply-heading,
 .reply-actions {
@@ -1330,6 +1311,9 @@ dialog label {
     font-size: 12px;
 }
 @media (max-width: 800px) {
+    #reply-reader {
+        --reply-right: calc(16px + var(--host-inset-right, 0px));
+    }
     .shell {
         padding: calc(14px + var(--host-inset-top, 0px)) calc(12px + var(--host-inset-right, 0px))
             calc(10px + var(--host-inset-bottom, 0px)) calc(12px + var(--host-inset-left, 0px));
