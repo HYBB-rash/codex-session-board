@@ -42,7 +42,9 @@
                     @click="install.prompt">
                     安装应用
                 </button>
-                <button id="new-session" class="primary" type="button">＋ 新建会话</button>
+                <button
+                    id="new-session" class="primary" type="button" title="打开新建会话页，不发送输入"
+                    :disabled="board?.busy()" @click="board?.newTarget.open()">＋ 新建会话</button>
             </div>
         </header>
         <div id="plugin-update-status" class="health" role="status" hidden></div>
@@ -129,25 +131,29 @@
             </div>
         </form>
     </dialog>
-    <dialog id="new-target" aria-labelledby="new-target-title">
-        <form id="new-target-form">
-            <h2 id="new-target-title">选择新会话的位置</h2>
-            <label for="new-host">主机</label><select id="new-host" required></select>
-            <label id="new-project-label" for="new-project">在这个项目中打开新会话</label><select id="new-project" required></select>
-            <p id="new-target-hint" class="reason">使用客户端中已登记的项目。不会发送输入。</p>
+    <dialog id="new-target" aria-labelledby="new-target-title" @close="board?.newTarget.closed()">
+        <form id="new-target-form" @submit.prevent="board?.newTarget.submit()">
+            <h2 id="new-target-title">{{ board?.newTarget.view.todo ? "选择 TODO 的执行位置" : "选择新会话的位置" }}</h2>
+            <label for="new-host">主机</label><select id="new-host" required @change="board?.newTarget.optionsForHost()"></select>
+            <label id="new-project-label" for="new-project">{{ board?.newTarget.view.todo ? "项目" : "在这个项目中打开新会话" }}</label><select id="new-project" required></select>
+            <p id="new-target-hint" class="reason">{{ board?.newTarget.view.hint }}</p>
             <div class="dialog-actions">
-                <button type="button" id="new-target-cancel" @click="closeDialog">取消</button><button id="new-target-open" type="submit" class="primary">打开新会话</button>
+                <button type="button" id="new-target-cancel" @click="closeDialog">取消</button><button
+                    id="new-target-open" type="submit" class="primary" :disabled="!board?.newTarget.view.available">{{ board?.newTarget.view.todo ? "打开 TODO" : "打开新会话" }}</button>
             </div>
         </form>
     </dialog>
-    <dialog id="draft-recovery" aria-labelledby="draft-recovery-title">
+    <dialog id="draft-recovery" aria-labelledby="draft-recovery-title" @close="board?.dialogClosed()">
         <h2 id="draft-recovery-title">核对新建结果</h2>
-        <p id="draft-message" class="reason"></p>
+        <p id="draft-message" class="reason">{{ board?.newSession.recovery.message }}</p>
         <p class="reason">
             请先在客户端检查是否已经出现新会话。重试会继续处理同一次新建；重新新建会保留此前可能已经创建的会话。
         </p>
         <div class="dialog-actions">
-            <button type="button" id="draft-later" @click="closeDialog">稍后处理</button><button type="button" id="draft-retry">重试打开</button><button type="button" id="draft-restart">已核对，重新新建</button>
+            <button type="button" id="draft-later" @click="closeDialog">稍后处理</button><button
+                type="button" id="draft-retry" @click="board?.newSession.retry()">重试打开</button><button
+                type="button" id="draft-restart" :disabled="board?.newSession.recovery.restarting"
+                @click="board?.newSession.restart()">已核对，重新新建</button>
         </div>
     </dialog>
     <dialog id="connection-recovery" ref="recovery" aria-labelledby="connection-recovery-title">

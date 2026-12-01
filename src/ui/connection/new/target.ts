@@ -1,17 +1,6 @@
+import { nextTick, shallowReactive } from "vue";
 import type { BoardCatalog, CatalogProject, HostOption } from "../../browse/scope";
 import type { BoardSnapshot } from "../../controller";
-
-interface TargetElements {
-    button: HTMLButtonElement;
-    dialog: HTMLDialogElement;
-    form: HTMLFormElement;
-    title: HTMLElement;
-    projectLabel: HTMLElement;
-    host: HTMLSelectElement;
-    project: HTMLSelectElement;
-    submit: HTMLButtonElement;
-    hint: HTMLElement;
-}
 
 interface TargetPorts {
     snapshot(): BoardSnapshot;
@@ -19,7 +8,6 @@ interface TargetPorts {
     catalog: BoardCatalog;
     locked(): boolean;
     saving(): boolean;
-    busy(): boolean;
     canCreateProject(project?: CatalogProject): boolean;
     create(project: string | null): Promise<void>;
     todo: {
@@ -28,8 +16,8 @@ interface TargetPorts {
         hostConnected(host: string): boolean;
     };
     updateFilterLock(): void;
+    dialogClosed(): void;
     announce(message: string, error?: boolean): void;
-    load(): Promise<void>;
 }
 
 const removedHost = "这台主机已移除，不能在这里新建会话。";
@@ -46,16 +34,26 @@ function pickerHint(projects: CatalogProject[], available: boolean, todo: boolea
     return reason || "此主机没有支持新建会话的项目。已有项目与会话仍可查看。";
 }
 
-export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts) {
+export function createBoardNewTarget(
+    dialog: HTMLDialogElement,
+    host: HTMLSelectElement,
+    project: HTMLSelectElement,
+    ports: TargetPorts,
+) {
     const { hostOptions, hostProjects, hostName, projectLabel } = ports.catalog;
+    const view = shallowReactive({
+        todo: false,
+        available: false,
+        hint: "使用客户端中已登记的项目。不会发送输入。",
+    });
     let todoOrigin: HTMLElement | undefined;
+    let opening = false;
 
     function canCreateProject(project: CatalogProject) {
         return todoOrigin ? ports.todo.canCreateProject(project) : ports.canCreateProject(project);
     }
 
     function optionsForHost() {
-        const { host, project, submit, hint } = elements;
         const projects = hostProjects(host.value);
         const options = projects
             .filter(canCreateProject)
@@ -64,8 +62,8 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
             options.unshift(new Option(todoOrigin ? "默认工作区" : "本机新会话输入页", ""));
         project.replaceChildren(...options);
         project.required = host.value !== "local";
-        submit.disabled = !options.length;
-        hint.textContent = pickerHint(projects, options.length > 0, Boolean(todoOrigin));
+        view.available = options.length > 0;
+        view.hint = pickerHint(projects, view.available, view.todo);
     }
 
     function openSelectedProject(value: string, origin?: HTMLElement) {
@@ -80,27 +78,27 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
         } else void ports.create(project.id);
     }
 
-    function showPicker(hosts: HostOption[], origin?: HTMLElement) {
-        const { dialog, host, title, projectLabel: projectCaption, submit } = elements;
-        const scope = ports.scope();
-        host.replaceChildren(...hosts.map((item) => new Option(hostName(item), item.value)));
-        host.disabled = scope.host !== "all";
-        if (!host.options.length) {
+    async function showPicker(hosts: HostOption[], origin?: HTMLElement) {
+        if (!hosts.length) {
             ports.announce(origin ? "没有可用的 TODO 执行主机。" : removedHost, true);
             return;
         }
+        host.replaceChildren(...hosts.map((item) => new Option(hostName(item), item.value)));
+        host.disabled = ports.scope().host !== "all";
         todoOrigin = origin;
-        title.textContent = origin ? "选择 TODO 的执行位置" : "选择新会话的位置";
-        projectCaption.textContent = origin ? "项目" : "在这个项目中打开新会话";
-        submit.textContent = origin ? "打开 TODO" : "打开新会话";
+        view.todo = Boolean(origin);
         optionsForHost();
+        opening = true;
+        await nextTick();
+        opening = false;
+        if (!dialog.isConnected || ports.locked()) return;
         dialog.showModal();
         ports.updateFilterLock();
     }
 
     function open(origin?: HTMLElement) {
         const { announce, create } = ports;
-        if (ports.saving() || ports.locked()) return;
+        if (opening || ports.saving() || ports.locked()) return;
         const scope = ports.scope();
         if (scope.host.startsWith("host:") && !registered(scope.host)) {
             announce(removedHost, true);
@@ -115,7 +113,7 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
             else void create(null);
             return;
         }
-        showPicker(availableHosts(scope.host, Boolean(origin)), origin);
+        void showPicker(availableHosts(scope.host, Boolean(origin)), origin);
     }
 
     function registered(value: string) {
@@ -132,11 +130,9 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
         );
     }
 
-    function submit(event: SubmitEvent) {
-        const { dialog, project, submit, host } = elements;
+    function submit() {
         const { announce, create } = ports;
-        event.preventDefault();
-        if (!dialog.open || submit.disabled || !project.reportValidity()) return;
+        if (!dialog.open || !view.available || !project.reportValidity()) return;
         const selected = project.value;
         if (!selected && host.value !== "local") return;
         if (
@@ -155,24 +151,10 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
         else void create(selected || null);
     }
 
-    function update() {
-        const { button } = elements;
-        button.disabled = ports.busy();
-        button.title = "打开新建会话页，不发送输入";
+    function closed() {
+        if (!dialog.open) todoOrigin = undefined;
+        ports.dialogClosed();
     }
 
-    const { button, dialog, form, host } = elements;
-    button.onclick = () => open();
-    host.onchange = optionsForHost;
-    dialog.addEventListener("close", () => {
-        if (!dialog.open) todoOrigin = undefined;
-        ports.updateFilterLock();
-        void ports.load();
-    });
-    form.onsubmit = submit;
-
-    return {
-        openTodo: (origin: HTMLElement) => open(origin),
-        update,
-    };
+    return { view, open, optionsForHost, submit, closed };
 }

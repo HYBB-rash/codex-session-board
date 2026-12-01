@@ -1,13 +1,6 @@
+import { shallowReactive } from "vue";
 import type { CatalogProject } from "../../browse/scope";
 import type { BoardSnapshot } from "../../controller";
-
-interface NewSessionElements {
-    button: HTMLButtonElement;
-    recoveryDialog: HTMLDialogElement;
-    recoveryMessage: HTMLElement;
-    recoveryRetry: HTMLButtonElement;
-    recoveryRestart: HTMLButtonElement;
-}
 
 interface DraftRequest {
     projectId: string;
@@ -31,7 +24,6 @@ interface NewSessionPorts {
     setCreating(value: boolean): void;
     dragActive(): boolean;
     editorOpen(): boolean;
-    updateFilterLock(): void;
     invalidateSnapshot(): void;
     request(
         path: "/api/new" | "/api/new/reset",
@@ -46,9 +38,10 @@ const unavailable = "当前项目暂不可新建，请刷新并核对目标主�
 const targetProject = (project?: CatalogProject) =>
     project?.origin === "targetServer" || project?.origin === "targetLegacy";
 
-export function mountBoardNewSession(elements: NewSessionElements, ports: NewSessionPorts) {
+export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: NewSessionPorts) {
     const draftRequests = new Map<string, string>();
     const nativeOperations = new Map<string, string>();
+    const recovery = shallowReactive({ message: "", restarting: false });
     let recoveryDraft: DraftRequest | undefined;
 
     function canCreateProject(project?: CatalogProject) {
@@ -83,9 +76,8 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
     }
 
     function recover(draft: DraftRequest, reason: string) {
-        const { recoveryMessage, recoveryDialog } = elements;
         recoveryDraft = draft;
-        recoveryMessage.textContent = reason;
+        recovery.message = reason;
         recoveryDialog.showModal();
     }
 
@@ -113,7 +105,6 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
     }
 
     async function create(projectId: string | null, operationId?: string, requestId?: string) {
-        const { button } = elements;
         if (ports.busy() || ports.dragActive() || ports.editorOpen()) return;
         const project = ports.snapshot().projectCatalog.items.find((item) => item.id === projectId);
         if (project && !canCreateProject(project)) {
@@ -122,7 +113,6 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
         }
         const body = draftInput(projectId, project, operationId, requestId);
         ports.setCreating(true);
-        button.disabled = true;
         ports.invalidateSnapshot();
         ports.render();
         try {
@@ -132,7 +122,6 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
             reportCreateFailure(cause, projectId, body);
         } finally {
             ports.setCreating(false);
-            button.disabled = false;
             ports.render();
             await ports.load();
         }
@@ -177,27 +166,18 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
         );
     }
 
-    function bindRecovery() {
-        const { recoveryDialog, recoveryRetry, recoveryRestart } = elements;
-        recoveryDialog.addEventListener("close", () => {
-            ports.updateFilterLock();
-            void ports.load();
-        });
-        recoveryRetry.onclick = () => {
-            if (!recoveryDraft || !recoveryDialog.open) return;
-            recoveryDialog.close();
-            const { projectId, operationId, requestId } = recoveryDraft;
-            void create(projectId, operationId, requestId);
-        };
-        recoveryRestart.onclick = () => restart();
+    function retry() {
+        if (!recoveryDraft || !recoveryDialog.open) return;
+        recoveryDialog.close();
+        const { projectId, operationId, requestId } = recoveryDraft;
+        void create(projectId, operationId, requestId);
     }
 
     async function restart() {
         const recovering = recoveryDraft;
-        const { recoveryDialog, recoveryRestart, recoveryMessage } = elements;
         if (ports.busy() || !recovering || !recoveryDialog.open) return;
         const { projectId, operationId, requestId } = recovering;
-        recoveryRestart.disabled = true;
+        recovery.restarting = true;
         ports.setCreating(true);
         ports.invalidateSnapshot();
         try {
@@ -210,10 +190,10 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
             ports.setCreating(false);
             await create(projectId);
         } catch (cause) {
-            recoveryMessage.textContent = cause instanceof Error ? cause.message : String(cause);
+            recovery.message = cause instanceof Error ? cause.message : String(cause);
         } finally {
             ports.setCreating(false);
-            recoveryRestart.disabled = false;
+            recovery.restarting = false;
         }
     }
 
@@ -222,11 +202,5 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
             draftRequests.set(draft.project, draft.requestId);
     }
 
-    bindRecovery();
-
-    return {
-        canCreateProject,
-        create,
-        update,
-    };
+    return { canCreateProject, create, update, recovery, retry, restart };
 }

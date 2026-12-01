@@ -1,11 +1,12 @@
+import { ref } from "vue";
 import type { SortPreference } from "../extensions/archive.js";
 import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/types.js";
 import { createBoardArchive } from "./archive/controls";
 import { type CatalogProject, type HostIdentity, mountBoardBrowse } from "./browse/scope";
 import { type BoardModel, mountBoard } from "./columns";
-import { mountBoardNewSession } from "./connection/new/session";
-import { mountBoardNewTarget } from "./connection/new/target";
+import { createBoardNewSession } from "./connection/new/session";
+import { createBoardNewTarget } from "./connection/new/target";
 import { mountProjectAssignment } from "./connection/project-assignment";
 import { mountConnectionSettings } from "./connection/settings";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
@@ -74,8 +75,8 @@ export function startBoardPage(
         health: {},
         projectCatalog: { loaded: false, items: [] },
     };
-    let saving = false;
-    let creating = false;
+    const saving = ref(false);
+    const creating = ref(false);
 
     function byId<Element extends HTMLElement>(id: string): Element {
         const element = root.querySelector(`#${id}`);
@@ -84,12 +85,12 @@ export function startBoardPage(
     }
 
     const snapshot = () => data;
-    const savingNow = () => saving;
-    const creatingNow = () => creating;
+    const savingNow = () => saving.value;
+    const creatingNow = () => creating.value;
     const setSaving = (value: boolean) => {
-        saving = value;
+        saving.value = value;
     };
-    const busy = () => saving || creating;
+    const busy = () => saving.value || creating.value;
     const editorOpen = () => byId<HTMLDialogElement>("editor").open;
     const dragActive = (): boolean => Boolean(board.drag.source);
     const movingId = () => edits.savingId;
@@ -103,52 +104,6 @@ export function startBoardPage(
         lifetime.signal.throwIfAborted();
         return result;
     };
-
-    function mountNewSession() {
-        return mountBoardNewSession(
-            {
-                button: byId("new-session"),
-                recoveryDialog: byId("draft-recovery"),
-                recoveryMessage: byId("draft-message"),
-                recoveryRetry: byId("draft-retry"),
-                recoveryRestart: byId("draft-restart"),
-            },
-            {
-                ...page,
-                setCreating: (value) => {
-                    creating = value;
-                },
-                dragActive,
-                editorOpen,
-            },
-        );
-    }
-
-    function mountNewTarget() {
-        return mountBoardNewTarget(
-            {
-                button: byId("new-session"),
-                dialog: byId("new-target"),
-                form: byId("new-target-form"),
-                title: byId("new-target-title"),
-                projectLabel: byId("new-project-label"),
-                host: byId("new-host"),
-                project: byId("new-project"),
-                submit: byId("new-target-open"),
-                hint: byId("new-target-hint"),
-            },
-            {
-                ...page,
-                scope: () => browse.filters.state,
-                catalog: browse.catalog,
-                locked: filtersLocked,
-                saving: savingNow,
-                canCreateProject: newSession.canCreateProject,
-                create: newSession.create,
-                todo: todos,
-            },
-        );
-    }
 
     function mountAssignment() {
         return mountProjectAssignment(
@@ -243,7 +198,7 @@ export function startBoardPage(
                 nativeConversation: openConversation !== undefined,
                 openCard: openConversation
                     ? (session, _focus, origin) => {
-                          if (!creating)
+                          if (!creating.value)
                               void reader.openSession(session.id, (id) =>
                                   openConversation(id, origin),
                               );
@@ -257,7 +212,7 @@ export function startBoardPage(
                 announce,
                 move: edits.move,
                 refresh: render,
-                createTodo: newTarget.openTodo,
+                createTodo: newTarget.open,
                 editTodo: todos.edit,
                 runTodo: todos.run,
                 deleteTodo: todos.remove,
@@ -276,8 +231,8 @@ export function startBoardPage(
     const filtersLocked = (): boolean =>
         Boolean(
             dragActive() ||
-                (saving && !movingId()) ||
-                creating ||
+                (saving.value && !movingId()) ||
+                creating.value ||
                 editorOpen() ||
                 root.querySelector(
                     "#new-target[open], #draft-recovery[open], #project-assignment[open]",
@@ -324,7 +279,6 @@ export function startBoardPage(
     const render = (resetState: string | null = null) => {
         if (lifetime.signal.aborted || dragActive() || editorOpen()) return;
         browse.filters.update(data, hiddenColumn());
-        newTarget.update();
         board.update(boardModel(), resetState);
         health.render();
     };
@@ -333,6 +287,10 @@ export function startBoardPage(
     const reload = () => {
         invalidateSnapshot();
         return load();
+    };
+    const dialogClosed = () => {
+        updateFilterLock();
+        void load();
     };
     const page = {
         snapshot,
@@ -360,7 +318,7 @@ export function startBoardPage(
             byId("refresh"),
             {
                 ...page,
-                locked: () => saving || filtersLocked(),
+                locked: () => saving.value || filtersLocked(),
                 renderHealth: () => {
                     if (!lifetime.signal.aborted) health.render();
                 },
@@ -409,7 +367,7 @@ export function startBoardPage(
         ...page,
         sessions: () => data.sessions,
         dragSuppressesClick: () => board.drag.suppressesClick,
-        savingWithoutMove: () => saving && !movingId(),
+        savingWithoutMove: () => saving.value && !movingId(),
         creating: creatingNow,
         movingId,
     });
@@ -445,7 +403,14 @@ export function startBoardPage(
         setSaving,
         canAdjust: (session) => archive.cardActions(session).canAdjust,
     });
-    const newSession = mountNewSession();
+    const newSession = createBoardNewSession(byId("draft-recovery"), {
+        ...page,
+        setCreating: (value) => {
+            creating.value = value;
+        },
+        dragActive,
+        editorOpen,
+    });
     const todos = createBoardTodos({
         ...page,
         browse,
@@ -458,7 +423,22 @@ export function startBoardPage(
                 };
         },
     });
-    const newTarget = mountNewTarget();
+    const newTarget = createBoardNewTarget(
+        byId("new-target"),
+        byId("new-host"),
+        byId("new-project"),
+        {
+            ...page,
+            dialogClosed,
+            scope: () => browse.filters.state,
+            catalog: browse.catalog,
+            locked: filtersLocked,
+            saving: savingNow,
+            canCreateProject: newSession.canCreateProject,
+            create: newSession.create,
+            todo: todos,
+        },
+    );
     const assignment = mountAssignment();
     const board = mountColumns();
     const stopPluginUpdate = mountPluginUpdate(
@@ -484,6 +464,10 @@ export function startBoardPage(
 
     return {
         unmount,
+        busy,
+        newSession,
+        dialogClosed,
+        newTarget,
         health,
         archiveHistory: archive.history,
         preview: {
