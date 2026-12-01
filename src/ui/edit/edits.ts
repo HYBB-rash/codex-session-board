@@ -27,7 +27,7 @@ export function stateEdit(
 interface EditsPorts extends BoardWritePorts {
     snapshot(): BoardSnapshot;
     request(path: "/api/sessions" | "/api/state", body?: object): Promise<unknown>;
-    setSaving(value: boolean): void;
+    setSaving(id?: string): void;
     canAdjust(session: BoardSession): boolean;
 }
 
@@ -47,16 +47,11 @@ function matchesCard(session: BoardSession) {
 async function persist(
     ports: EditsPorts,
     session: BoardSession,
-    state: string | null,
-    note?: string,
-    deferReason?: string,
+    edit: ReturnType<typeof stateEdit>,
 ) {
     ports.invalidateSnapshot();
     const { version, inputVersion } = session;
-    const result = (await ports.request(
-        "/api/state",
-        stateEdit(session, state, note, deferReason),
-    )) as StateResult | null;
+    const result = (await ports.request("/api/state", edit)) as StateResult | null;
     const confirmed = result?.session;
     const data = ports.snapshot();
     const matches = matchesCard(session);
@@ -80,13 +75,29 @@ async function persist(
     data.sessions = data.sessions.map((row) => (matches(row) ? confirmed : row));
 }
 
-function boardEditorPorts(
+export function createBoardEdits(
     root: HTMLElement,
     fallback: () => HTMLElement,
+    openEditor: OpenEditor,
     ports: EditsPorts,
-    save: EditorPorts["save"],
-): EditorPorts {
-    return {
+) {
+    async function save(
+        session: BoardSession,
+        state: string | null,
+        note?: string,
+        deferReason?: string,
+    ) {
+        ports.setSaving(session.id);
+        try {
+            ports.announce("");
+            ports.render();
+            await persist(ports, session, stateEdit(session, state, note, deferReason));
+        } finally {
+            ports.setSaving();
+            ports.render();
+        }
+    }
+    const editor: EditorPorts = {
         async save(session, state, note, deferReason) {
             if (ports.busy()) throw new Error("已有操作正在执行，请稍后保存。");
             try {
@@ -115,38 +126,7 @@ function boardEditorPorts(
             (button || fallback()).focus({ preventScroll: true });
         },
     };
-}
-
-export function createBoardEdits(
-    root: HTMLElement,
-    fallback: () => HTMLElement,
-    openEditor: OpenEditor,
-    ports: EditsPorts,
-) {
-    let savingId: string | undefined;
-    async function save(
-        session: BoardSession,
-        state: string | null,
-        note?: string,
-        deferReason?: string,
-    ) {
-        savingId = session.id;
-        ports.setSaving(true);
-        try {
-            ports.announce("");
-            ports.render();
-            await persist(ports, session, state, note, deferReason);
-        } finally {
-            savingId = undefined;
-            ports.setSaving(false);
-            ports.render();
-        }
-    }
-    const editor = boardEditorPorts(root, fallback, ports, save);
     return {
-        get savingId() {
-            return savingId;
-        },
         open(id: string, state?: string, current?: BoardSession) {
             if (ports.busy()) return;
             const { sessions, states } = ports.snapshot();

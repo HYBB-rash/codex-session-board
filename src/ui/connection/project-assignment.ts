@@ -8,7 +8,7 @@ interface AssignmentPorts {
     locked(): boolean;
     saving(): boolean;
     busy(): boolean;
-    setSaving(value: boolean): void;
+    setSaving(value?: true): void;
     updateFilterLock(): void;
     dialogClosed(): void;
     invalidateSnapshot(): void;
@@ -88,7 +88,7 @@ export function createProjectAssignment(
         } catch (cause) {
             view.error = cause instanceof Error ? cause.message : String(cause);
         } finally {
-            ports.setSaving(false);
+            ports.setSaving();
             dialog.removeAttribute("closedby");
             ports.updateFilterLock();
             await ports.load();

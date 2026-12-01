@@ -75,7 +75,7 @@ interface SortPorts {
     canChange(): boolean;
     snapshot(): BoardSnapshot;
     invalidateSnapshot(): void;
-    setSaving(value: boolean): void;
+    setSaving(value?: true): void;
     request(path: "/api/column-sort", body: SortPreference & { state: string }): Promise<unknown>;
     announce(message: string, error?: boolean): void;
     render(resetState: string | null): void;
@@ -121,7 +121,7 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
             ports.announce(error instanceof Error ? error.message : String(error), true);
         } finally {
             ports.invalidateSnapshot();
-            ports.setSaving(false);
+            ports.setSaving();
             ports.render(null);
             void ports.load();
         }

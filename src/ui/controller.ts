@@ -76,7 +76,7 @@ export function startBoardPage(
         health: {},
         projectCatalog: { loaded: false, items: [] },
     };
-    const saving = ref(false);
+    const saving = ref<true | string>();
     const creating = ref(false);
 
     function byId<Element extends HTMLElement>(id: string): Element {
@@ -86,15 +86,16 @@ export function startBoardPage(
     }
 
     const snapshot = () => data;
-    const savingNow = () => saving.value;
+    const savingNow = () => saving.value !== undefined;
     const creatingNow = () => creating.value;
-    const setSaving = (value: boolean) => {
+    const setSaving = (value?: true | string) => {
         saving.value = value;
     };
-    const busy = () => saving.value || creating.value;
+    const busy = () => savingNow() || creatingNow();
     const editorOpen = () => byId<HTMLDialogElement>("editor").open;
     const dragActive = (): boolean => Boolean(board.drag.source);
-    const movingId = () => edits.savingId;
+    const movingId = () => (typeof saving.value === "string" ? saving.value : undefined);
+    const savingWithoutMove = () => savingNow() && !movingId();
     const invalidateSnapshot = () => {
         refresh.invalidate();
     };
@@ -201,7 +202,7 @@ export function startBoardPage(
     const filtersLocked = (): boolean =>
         Boolean(
             dragActive() ||
-                (saving.value && !movingId()) ||
+                savingWithoutMove() ||
                 creating.value ||
                 editorOpen() ||
                 root.querySelector(
@@ -288,7 +289,7 @@ export function startBoardPage(
             byId("refresh"),
             {
                 ...page,
-                locked: () => saving.value || filtersLocked(),
+                locked: () => savingNow() || filtersLocked(),
                 renderHealth: () => {
                     if (!lifetime.signal.aborted) health.render();
                 },
@@ -336,7 +337,7 @@ export function startBoardPage(
         ...page,
         sessions: () => data.sessions,
         dragSuppressesClick: () => board.drag.suppressesClick,
-        savingWithoutMove: () => saving.value && !movingId(),
+        savingWithoutMove,
         creating: creatingNow,
         movingId,
     });
