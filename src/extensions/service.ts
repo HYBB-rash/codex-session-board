@@ -2460,9 +2460,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await freshContext(owner);
         const latest = await desktop.read(connection, threadId, false);
         if (latest.projectId !== null || latest.cwd !== before.cwd) return;
-        const after = await confirmProject(connection, latest, project.id);
-        await verifyConnection(connection, owner);
-        publishThread(hostId, after);
+        await confirmProject(owner, connection, hostId, latest, project.id);
     }
 
     async function waitForUnassignedThread(
@@ -2514,16 +2512,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (draft) return resumeDraft(input, draft, showDraft);
         if (input.requestId) throw new Error("旧新建请求已结束，请重新选择目标");
         if (!operationId) return launchDraft(input, owner, showDraft);
-        return openTrackedDraft(input, owner, projectId, operationId, showDraft);
-    }
-
-    async function openTrackedDraft(
-        input: DraftInput,
-        owner: SidebarContext,
-        projectId: string | undefined,
-        operationId: string,
-        showDraft?: ShowDraft,
-    ) {
         if (!projectId || !/^[0-9a-f-]{36}$/i.test(operationId))
             throw new Error("新建操作 ID 无效");
         if (input.hostId && projectKeyHost(projectId) !== input.hostId)
@@ -2540,15 +2528,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const key = JSON.stringify([accountKey(owner), operationId]);
         const opening = runtime.openingDrafts.get(key);
-        if (opening) {
-            if (opening.projectId !== projectId) throw new Error("新建操作已用于其他项目");
-            return opening.result;
-        }
-        const existing = runtime.ledger.pendingDrafts?.find(
-            ({ requestId }) => requestId === operationId,
-        );
-        if (existing?.project !== undefined && existing.project !== projectId)
+        const existing = opening
+            ? undefined
+            : runtime.ledger.pendingDrafts?.find(({ requestId }) => requestId === operationId);
+        const boundProject = opening?.projectId ?? existing?.project;
+        if (boundProject !== undefined && boundProject !== projectId)
             throw new Error("新建操作已用于其他项目");
+        if (opening) return opening.result;
         if (existing?.stage === "opened") return { ok: true, operationId };
         const result = createTrackedDraft(
             input,
@@ -2582,21 +2568,28 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         )
             throw new Error("项目归属已变更，请刷新后重试");
         await freshContext(context);
-        const actual = await confirmProject(connection, before, project.id);
-        await verifyConnection(connection, context);
-        publishThread(hostId, actual);
+        await confirmProject(context, connection, hostId, before, project.id);
         return { ok: true };
     }
 
-    async function confirmProject(connection: HostConnection, before: Thread, projectId: string) {
-        if (before.projectId === projectId) return before;
-        const failure = await desktop
-            .assignProject(connection, before.id, projectId)
-            .catch((error: unknown) => error);
-        const actual = await desktop.read(connection, before.id, false);
-        if (actual.projectId !== projectId || actual.cwd !== before.cwd)
-            throw new Error(unconfirmed(failure, "Codex 尚未确认项目归属"));
-        return actual;
+    async function confirmProject(
+        owner: SidebarContext,
+        connection: HostConnection,
+        hostId: HostId,
+        before: Thread,
+        projectId: string,
+    ) {
+        let actual = before;
+        if (before.projectId !== projectId) {
+            const failure = await desktop
+                .assignProject(connection, before.id, projectId)
+                .catch((error: unknown) => error);
+            actual = await desktop.read(connection, before.id, false);
+            if (actual.projectId !== projectId || actual.cwd !== before.cwd)
+                throw new Error(unconfirmed(failure, "Codex 尚未确认项目归属"));
+        }
+        await verifyConnection(connection, owner);
+        publishThread(hostId, actual);
     }
 
     async function writeLedger(next: BoardLedger): Promise<void> {
