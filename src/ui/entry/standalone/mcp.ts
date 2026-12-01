@@ -1,5 +1,5 @@
 import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
-import { operations } from "../../shared/board/operations";
+import type { OperationMetadata } from "../../../compat/operation-registry.js";
 import { startBoard } from "./page";
 
 const app = new App(
@@ -31,7 +31,7 @@ window.boardOpenLink = async (url) => {
 
 startBoard(async (path, body) => {
     await connection;
-    const operation = operations.find(
+    const operation = __BOARD_OPERATIONS__.find(
         (item) => item.path === path && item.method === (body === undefined ? "GET" : "POST"),
     );
     if (!operation) throw new Error("未知看板操作");
@@ -47,3 +47,4 @@ startBoard(async (path, body) => {
 });
 
 declare const __VERSION__: string;
+declare const __BOARD_OPERATIONS__: OperationMetadata[];
