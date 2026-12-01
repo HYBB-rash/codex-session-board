@@ -7,7 +7,7 @@ export const mountEnhancerBoard: MountBoard = (panel, request, close, conversati
     container.style.setProperty("--board-height", "100%");
     const root = container.attachShadow({ mode: "open" });
     panel.append(container);
-    const unmount = mountBoardPage(root, request, { close, conversation, canHideInProgress: true });
+    const unmount = mountBoardPage(root, request, { close, conversation });
     return () => {
         unmount();
         container.remove();

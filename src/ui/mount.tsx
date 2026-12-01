@@ -8,7 +8,6 @@ export interface BoardPageOptions {
     close?: () => void;
     conversation?: BoardConversation;
     install?: BoardInstall | undefined;
-    canHideInProgress?: boolean;
     entry?: "mcp";
 }
 
@@ -37,9 +36,12 @@ export function mountBoardPage(
     }
 
     mount();
-    return () => {
+    const unmount = () => {
         render(null, container);
         container.remove();
         stylesElement.remove();
+        options.install?.dispose();
     };
+    if (root === document.body) window.addEventListener("pagehide", unmount, { once: true });
+    return unmount;
 }

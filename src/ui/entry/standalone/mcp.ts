@@ -1,7 +1,7 @@
 import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { privateResultField } from "../../../compat/mcp-result.js";
 import type { OperationMetadata } from "../../../compat/operation-registry.js";
-import { startBoard } from "./page";
+import { mountBoardPage } from "../../mount";
 
 const app = new App(
     { name: "Codex session board", version: __VERSION__ },
@@ -30,7 +30,8 @@ window.boardOpenLink = async (url) => {
     if (isError) throw new Error("无法打开链接");
 };
 
-startBoard(
+mountBoardPage(
+    document.body,
     async (path, body) => {
         await connection;
         const operation = __BOARD_OPERATIONS__.find(

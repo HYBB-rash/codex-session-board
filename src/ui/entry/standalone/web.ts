@@ -1,6 +1,6 @@
 import type { BoardRequest } from "../../controller";
 import { setupPwa } from "../../install";
-import { startBoard } from "./page";
+import { mountBoardPage } from "../../mount";
 
 async function requestToken(): Promise<string> {
     const response = await fetch("/api/info", { cache: "no-store", redirect: "error" });
@@ -31,4 +31,4 @@ const transport: BoardRequest = async (path, body) => {
     return value;
 };
 
-startBoard(transport, { install: setupPwa(), canHideInProgress: true });
+mountBoardPage(document.body, transport, { install: setupPwa() });

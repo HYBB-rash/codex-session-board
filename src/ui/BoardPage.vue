@@ -81,7 +81,7 @@
                 按优先级排序
             </button>
             <button
-                v-if="canHideInProgress"
+                v-if="entry !== 'mcp'"
                 id="in-progress-visibility"
                 class="quiet"
                 type="button"
@@ -214,27 +214,19 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
-import {
-    type BoardConversation,
-    type BoardRequest,
-    type BoardSnapshot,
-    startBoardPage,
-} from "./controller";
+import { type BoardRequest, type BoardSnapshot, startBoardPage } from "./controller";
 import SessionEditor from "./edit/SessionEditor.vue";
-import type { BoardInstall } from "./install";
+import type { BoardPageOptions } from "./mount";
 import ReplyPreview from "./preview/ReplyPreview.vue";
 import ProjectManager from "./projects/ProjectManager.vue";
 
-const props = defineProps<{
+interface BoardPageProps extends BoardPageOptions {
     request: BoardRequest;
     replaceAccount(snapshot: BoardSnapshot): void;
     snapshot?: BoardSnapshot;
-    close?: () => void;
-    conversation?: BoardConversation;
-    install?: BoardInstall | undefined;
-    canHideInProgress?: boolean;
-    entry?: "mcp";
-}>();
+}
+
+const props = defineProps<BoardPageProps>();
 const page = useTemplateRef("page");
 const editor = useTemplateRef("editor");
 const preview = useTemplateRef("preview");
