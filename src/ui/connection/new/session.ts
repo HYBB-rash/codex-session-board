@@ -82,44 +82,41 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
     }
 
     function draftInput(
-        projectId: string | null,
-        project: CatalogProject | undefined,
-        operationId?: string,
-        requestId?: string,
-    ): DraftInput {
-        if (projectId === null) return {};
+        { projectId, operationId, requestId }: DraftRequest,
+        project?: CatalogProject,
+    ): DraftRequest {
         if (projectId.startsWith("target:") || targetProject(project) || operationId)
             return { projectId, operationId: operationId || nativeOperation(projectId) };
         const legacyRequest = requestId || draftRequests.get(projectId);
         return legacyRequest ? { projectId, requestId: legacyRequest } : { projectId };
     }
 
-    function reportCreateFailure(cause: unknown, projectId: string | null, body: DraftInput) {
+    function reportCreateFailure(cause: unknown, draft: DraftRequest | null) {
         const message = cause instanceof Error ? cause.message : String(cause);
-        if (projectId !== null && body.operationId)
-            recover(
-                { projectId, operationId: body.operationId },
-                `新建尚未完成，请核对客户端和目标后重试。${message}`,
-            );
+        if (draft?.operationId)
+            recover(draft, `新建尚未完成，请核对客户端和目标后重试。${message}`);
         ports.announce(message, true);
     }
 
-    async function create(projectId: string | null, operationId?: string, requestId?: string) {
+    async function create(request: string | DraftRequest | null) {
         if (ports.busy() || ports.dragActive() || ports.editorOpen()) return;
-        const project = ports.snapshot().projectCatalog.items.find((item) => item.id === projectId);
+        const draft = typeof request === "string" ? { projectId: request } : request;
+        const project = ports
+            .snapshot()
+            .projectCatalog.items.find((item) => item.id === draft?.projectId);
         if (project && !canCreateProject(project)) {
             ports.announce(project.createError || unavailable, true);
             return;
         }
-        const body = draftInput(projectId, project, operationId, requestId);
+        const body = draft && draftInput(draft, project);
         ports.setCreating(true);
         ports.invalidateSnapshot();
         ports.render();
         try {
-            const result = (await ports.request("/api/new", body)) as NewSessionResult;
-            receive(result, projectId, body, project);
+            const result = (await ports.request("/api/new", body ?? {})) as NewSessionResult;
+            receive(result, body, project?.remote);
         } catch (cause) {
-            reportCreateFailure(cause, projectId, body);
+            reportCreateFailure(cause, body);
         } finally {
             ports.setCreating(false);
             ports.render();
@@ -127,28 +124,17 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
         }
     }
 
-    function recoverPending(projectId: string, result: NewSessionResult, body: DraftInput) {
-        const draft = body.operationId
-            ? { projectId, operationId: body.operationId }
-            : { projectId, requestId: result.requestId || body.requestId };
-        if (draft.requestId) draftRequests.set(projectId, draft.requestId);
-        recover(draft, result.error ?? "");
+    function recoverPending(result: NewSessionResult, draft: DraftRequest) {
+        const pending = draft.operationId
+            ? draft
+            : { ...draft, requestId: result.requestId || draft.requestId };
+        if (pending.requestId) draftRequests.set(pending.projectId, pending.requestId);
+        recover(pending, result.error ?? "");
     }
 
-    function clearDraft(projectId: string | null, body: DraftInput) {
-        if (projectId === null) return;
-        if (body.operationId) clearNativeOperation(projectId);
-        draftRequests.delete(projectId);
-    }
-
-    function receive(
-        result: NewSessionResult,
-        projectId: string | null,
-        body: DraftInput,
-        project?: CatalogProject,
-    ) {
-        if (projectId !== null && result.pending) {
-            recoverPending(projectId, result, body);
+    function receive(result: NewSessionResult, draft: DraftRequest | null, remote?: boolean) {
+        if (draft && result.pending) {
+            recoverPending(result, draft);
             return;
         }
         if (result.registration) {
@@ -157,10 +143,12 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
             );
             return;
         }
-        clearDraft(projectId, body);
-        const remote = body.operationId || body.requestId || project?.remote;
+        if (draft) {
+            if (draft.operationId) clearNativeOperation(draft.projectId);
+            draftRequests.delete(draft.projectId);
+        }
         ports.announce(
-            remote
+            draft?.operationId || draft?.requestId || remote
                 ? "已请求打开远程原生输入页。请核对主机和目录，发送第一句话后才会创建会话；回到看板刷新可确认项目归属。"
                 : "已发送新建会话页面打开请求。",
         );
@@ -169,8 +157,7 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
     function retry() {
         if (!recoveryDraft || !recoveryDialog.open) return;
         recoveryDialog.close();
-        const { projectId, operationId, requestId } = recoveryDraft;
-        void create(projectId, operationId, requestId);
+        void create(recoveryDraft);
     }
 
     async function restart() {
