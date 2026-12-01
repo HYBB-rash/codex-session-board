@@ -31,15 +31,10 @@ export type NativeProjectRegistryRequest = { kind: "project-registry"; hostId: s
     | { action: "remove"; projectId: string; expected: ProjectChange }
 );
 
-export type ProjectAction =
-    | "create"
-    | "rename"
-    | "changeDirectory"
-    | "remove"
-    | "link"
-    | "continue";
-
-export type ProjectWriteAction = Exclude<ProjectAction, "link" | "continue">;
+export const projectWriteActions = ["create", "rename", "changeDirectory", "remove"] as const;
+export const projectActions = [...projectWriteActions, "link", "continue"] as const;
+export type ProjectWriteAction = (typeof projectWriteActions)[number];
+export type ProjectAction = (typeof projectActions)[number];
 
 export interface ProjectSubmission {
     action: ProjectAction;

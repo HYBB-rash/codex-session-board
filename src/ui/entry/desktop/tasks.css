@@ -13,10 +13,14 @@
     color: var(--color-token-text-primary, inherit);
 }
 
-.task-view {
+.task-view,
+.task-disclosure {
     display: flex;
     align-items: center;
     justify-content: space-between;
+}
+
+.task-view {
     margin: 4px 10px 0;
     padding-inline: var(--task-inset);
     color: var(--task-muted);
@@ -32,10 +36,6 @@
     cursor: pointer;
 }
 
-.task-view select:hover {
-    background: var(--task-hover);
-}
-
 .tasks {
     margin: 4px 10px 8px;
     font-size: var(--text-sm, 0.875rem);
@@ -43,9 +43,6 @@
 }
 
 .task-disclosure {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     min-height: 30px;
     padding: 4px var(--task-inset);
     border-radius: var(--task-radius);
@@ -98,6 +95,7 @@ details[open] > .task-disclosure::after {
     margin-inline: var(--task-inset);
 }
 
+.task-view select:hover,
 .tasks .task-disclosure:hover,
 .tasks .task-row:focus-within,
 .tasks .task-row:hover {

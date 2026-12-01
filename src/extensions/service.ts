@@ -63,7 +63,11 @@ import {
     projectRouteAliases,
 } from "./project-identity.js";
 import { createProjectManagement, type ProjectHost } from "./project-management.js";
-import type { ProjectJournal, ProjectSubmission } from "./project-management-types.js";
+import {
+    type ProjectJournal,
+    type ProjectSubmission,
+    projectActions,
+} from "./project-management-types.js";
 import { createProjectRegistries, toProjectValue } from "./project-registry.js";
 import type {
     CardRecord,
@@ -138,8 +142,10 @@ interface HistoryRead {
 
 function projectSubmission(body: object | undefined): ProjectSubmission {
     const input = body as Partial<ProjectSubmission> | undefined;
-    const actions = ["create", "rename", "changeDirectory", "remove", "link", "continue"];
-    if (typeof input?.operationId !== "string" || !actions.includes(input.action ?? ""))
+    if (
+        typeof input?.operationId !== "string" ||
+        !projectActions.some((action) => action === input.action)
+    )
         throw new Error("项目操作参数无效");
     return input as ProjectSubmission;
 }
