@@ -6,20 +6,36 @@ import type {
     ProjectChange,
     ProjectValue,
 } from "../project-management-types.js";
-import { type DesktopNavigation, type DesktopRequest, isThreadId } from "./world.js";
+import {
+    type DesktopAccount,
+    encodeCardId,
+    type HostId,
+    hostId,
+    isRemoteControl,
+    isSshHost,
+    isThreadId,
+    localHostId,
+    type ThreadId,
+} from "./identity.js";
+import type { DesktopNavigation, DesktopRequest } from "./world.js";
 
-export { isThreadId } from "./world.js";
+export {
+    accountKey,
+    encodeCardId,
+    type HostId,
+    hostId,
+    isRemoteControl,
+    isSshHost,
+    isThreadId,
+    localHostId,
+    type ThreadId,
+} from "./identity.js";
 
-declare const hostBrand: unique symbol;
-declare const threadBrand: unique symbol;
 declare const logicalBrand: unique symbol;
 declare const replicaBrand: unique symbol;
 
-export type HostId = string & { readonly [hostBrand]: true };
-export type ThreadId = string & { readonly [threadBrand]: true };
 export type LogicalSectionId = string & { readonly [logicalBrand]: true };
 export type HostSectionId = string & { readonly [replicaBrand]: true };
-export const localHostId = "local" as HostId;
 const interactiveSources = ["cli", "vscode", "appServer"];
 
 export interface ThreadRef {
@@ -76,9 +92,7 @@ export interface HostConnection {
     epoch: number;
 }
 
-export interface SidebarContext {
-    accountId: string;
-    userId: string;
+export interface SidebarContext extends DesktopAccount {
     remoteHostNames?: Readonly<Record<string, string>>;
     sections: {
         id: LogicalSectionId;
@@ -174,20 +188,6 @@ export interface DesktopTransport {
     sidebar(command: DesktopRequest): Promise<unknown>;
 }
 
-export function hostId(value: string): HostId | null {
-    return value === "local" || /^remote-(ssh|wsl|control)[-:]/.test(value)
-        ? (value as HostId)
-        : null;
-}
-
-export function isRemoteControl(host: HostId): boolean {
-    return /^remote-control[-:]/.test(host);
-}
-
-export function isSshHost(host: HostId): boolean {
-    return /^remote-ssh[-:]/.test(host);
-}
-
 export function hostManagementError(host: HostId): string | undefined {
     if (host === localHostId || isSshHost(host)) return;
     if (isRemoteControl(host))
@@ -207,14 +207,6 @@ const projectDiscoveryMethods: ReadonlySet<NativeMethod> = new Set([
     "thread/read",
     "thread/turns/list",
 ]);
-
-export function accountKey({ accountId, userId }: Pick<SidebarContext, "accountId" | "userId">) {
-    return JSON.stringify([accountId, userId]);
-}
-
-export function encodeCardId(host: string, thread: string): string {
-    return host === "local" ? thread : JSON.stringify([host, thread]);
-}
 
 export function cardId(ref: ThreadRef): string {
     return encodeCardId(ref.hostId, ref.threadId);

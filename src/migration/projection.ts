@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { encodeTurnInput } from "../extensions/activity.js";
 import { type SortPreference, supportsColumnSort } from "../extensions/column-sort.js";
-import { accountKey, encodeCardId, hostId } from "../extensions/desktop/connection.js";
+import { accountKey, encodeCardId, hostId } from "../extensions/desktop/identity.js";
 import type { BoardMode } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/records.js";
 import { sha256 } from "../installer/file-hash.js";

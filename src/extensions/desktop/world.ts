@@ -6,12 +6,15 @@ import type {
     NativeProjectValue,
 } from "../project-management-types.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
-import type { SideChatLinks, ThreadId } from "./connection.js";
+import type { SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
     type ConversationTarget,
     watchConversationRoute,
 } from "./conversation-route.js";
+import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
+
+export { isThreadId } from "./identity.js";
 
 export interface SectionMove extends DesktopAccount {
     kind: "move";
@@ -61,11 +64,6 @@ export type DesktopCommand =
 export type DesktopRequest =
     | DesktopCommand
     | { kind: "local-project-root"; cwd: string; roots: string[] };
-
-interface DesktopAccount {
-    accountId: string;
-    userId: string;
-}
 
 function todoNative() {
     const hook = Reflect.get(window, "__codexEnhancerTodoNative") as
@@ -739,13 +737,6 @@ function sidebarContext(modules: DesktopModules, scope: DesktopScope) {
     );
     const current = sidebar.QV && scope.get(sidebar.QV);
     return { sections: Array.isArray(current) ? current : [], move: sidebar.f2 };
-}
-
-export function isThreadId(value: unknown): value is ThreadId {
-    return (
-        typeof value === "string" &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
-    );
 }
 
 export function sideChatLinks(

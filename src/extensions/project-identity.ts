@@ -1,7 +1,30 @@
-import { type HostId, isRemoteControl, isSshHost, type ThreadId } from "./desktop/connection.js";
+import {
+    type HostId,
+    hostId,
+    isRemoteControl,
+    isSshHost,
+    localHostId,
+    type ThreadId,
+} from "./desktop/identity.js";
 
 export function projectKey<Id extends string | null>(host: string, id: Id): Id | string {
     return host === "local" ? id : `target:${JSON.stringify([host, "targetServer", id])}`;
+}
+
+export function projectKeyHost(project: string): HostId | null {
+    const prefix = "target:";
+    if (!project.startsWith(prefix)) return localHostId;
+    let fields: unknown;
+    try {
+        fields = JSON.parse(project.slice(prefix.length));
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        return null;
+    }
+    if (!Array.isArray(fields) || typeof fields[0] !== "string" || typeof fields[2] !== "string")
+        return null;
+    const owner = hostId(fields[0]);
+    return owner && projectKey(owner, fields[2]) === project ? owner : null;
 }
 
 export interface ProjectIdentityEvidence {

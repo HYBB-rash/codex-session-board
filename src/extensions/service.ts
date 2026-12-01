@@ -74,6 +74,7 @@ import {
     type ProjectIdentityEvidence,
     type ProjectRouteAlias,
     projectKey,
+    projectKeyHost,
     projectRouteAliases,
 } from "./project-identity.js";
 import { createProjectManagement, type ProjectHost } from "./project-management.js";
@@ -267,22 +268,6 @@ function sectionScopeSuffix(scope: string): string {
 
 function scopedSectionVersion(position: Placement, scope: string): string {
     return position.version.slice(0, -1) + sectionScopeSuffix(scope);
-}
-
-function projectKeyHost(project: string): HostId | null {
-    const prefix = "target:";
-    if (!project.startsWith(prefix)) return localHostId;
-    let fields: unknown;
-    try {
-        fields = JSON.parse(project.slice(prefix.length));
-    } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-        return null;
-    }
-    if (!Array.isArray(fields) || typeof fields[0] !== "string" || typeof fields[2] !== "string")
-        return null;
-    const owner = nativeHostId(fields[0]);
-    return owner && projectKey(owner, fields[2]) === project ? owner : null;
 }
 
 function newInputRevision(current: CardRecord, turn: Turn | undefined) {

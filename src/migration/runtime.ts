@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { BoardLedger } from "../extensions/archive.js";
-import { accountKey, hostId, isThreadId, localHostId } from "../extensions/desktop/connection.js";
+import { accountKey, hostId, isThreadId, localHostId } from "../extensions/desktop/identity.js";
 import { migratedState } from "../extensions/placement.js";
 import type { BoardRecords, LegacyCachedCard, LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardSettings, readSettings } from "../extensions/settings.js";

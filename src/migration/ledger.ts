@@ -1,5 +1,5 @@
 import { type ArchiveItem, archiveStates, type BoardLedger } from "../extensions/archive.js";
-import { encodeCardId, isThreadId } from "../extensions/desktop/connection.js";
+import { encodeCardId, isThreadId } from "../extensions/desktop/identity.js";
 import { projectPendingDrafts } from "./drafts.js";
 import type {
     LegacyAccountBinding,
