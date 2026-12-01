@@ -14,6 +14,12 @@ The board stores its own annotations and column sorting preferences through the 
 
 Task and TODO journals share [host directory access and file publication](../../src/extensions/task-store.ts). Each journal checks its own revisions before applying a write.
 
+## Priority
+
+The [priority journal](../../src/extensions/priority.ts) lives in the account's private directory on the owning host. Clearing a priority writes a new revision, and cards with no record are unset. Writes check the priority revision and use the operation ID to verify retries. Task contents, notes, state, and update times stay intact. A session resolves its priority through the durable TODO handoff on the same host. Confirmed handoffs share the TODO record, while independent sessions have their own records.
+
+On desktop, the bottom-right [priority menu](../../src/ui/priority.tsx) is available on manageable sessions and draft or retryable TODOs. TODOs awaiting launch confirmation or placement and cards with offline or unconfirmed ownership display the available label. The standalone web and MCP boards can display and sort priorities. Each entry point defaults to priority sorting off and remembers the choice across ordinary refreshes. With sorting on, each column and the visible unplaced group preserve their time order within high, medium, low, and unset groups. [Column sorting](../../src/ui/sorting.ts)
+
 ## Session cards and placement
 
 The [shared session card](../../src/ui/card.tsx) shows tags for project, side-chat activity, and archive status when applicable. After a drag or edit, the card stays at its last known placement until the [save flow](../../src/ui/edit/edits.ts) receives a valid receipt or a refresh reads the confirmed placement. The card's column communicates its placement.
