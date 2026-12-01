@@ -11,6 +11,8 @@ import {
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
+import { createPriorities } from "../priority.js";
+import type { Priority, PriorityEdit } from "../priority-types.js";
 import { createTodoService } from "./service.js";
 import type { TodoInput, TodoRecord } from "./types.js";
 
@@ -241,6 +243,7 @@ function fixture(options?: FixtureOptions) {
     }
 
     return {
+        desktop,
         window,
         attempts,
         binaryReads,
@@ -288,6 +291,70 @@ async function assertHandoff(
         false,
     );
 }
+
+async function priorityWindow(
+    { desktop, target }: ReturnType<typeof fixture>,
+    service: ReturnType<typeof createTodoService>,
+) {
+    const priorities = createPriorities(
+        desktop,
+        service.readRecords,
+        service.trackedRecords,
+        () => {},
+    );
+    const connection = desktop.capture(target.hostId);
+    priorities.activate(scope);
+    await priorities.refresh(scope, owner, await service.refresh(owner, [target.hostId]));
+    return {
+        fields: (kind: PriorityEdit["kind"], id: string) =>
+            priorities.fields(target.hostId, kind, id, true),
+        edit: (body: PriorityEdit) => priorities.edit(body, connection, owner, async () => {}),
+    };
+}
+
+test("priority follows a durable TODO handoff and clearing keeps its revision", async () => {
+    const state = fixture({ acknowledge: true });
+    const { service, request } = await saveDraft(state, input);
+    const first = await priorityWindow(state, service);
+    const priorityEdit = (
+        kind: PriorityEdit["kind"],
+        id: string,
+        value: Priority,
+        window: typeof first,
+    ) => {
+        const rev = window.fields(kind, id)?.priorityRevision;
+        assert.ok(rev);
+        return {
+            ...rev,
+            kind,
+            id,
+            value,
+            operation: crypto.randomUUID(),
+            accountScope: scope,
+            hostId,
+        };
+    };
+    const high = priorityEdit("todo", request.id, "high", first);
+    const competing = { ...high, value: "low", operation: crypto.randomUUID() } as const;
+    await first.edit(high);
+    await assert.rejects(first.edit(competing), /另一端/);
+    await first.edit(high);
+    assert.equal(service.cards()[0]?.revision, request.revision);
+    await service.run(request);
+    await assertHandoff(service, request);
+
+    const afterLaunch = await priorityWindow(state, state.window());
+    assert.equal(afterLaunch.fields("session", thread.id)?.priority, "high");
+    const clear = priorityEdit("session", thread.id, null, afterLaunch);
+    assert.equal(clear.recordKey, high.recordKey);
+    await afterLaunch.edit(clear);
+
+    const cold = await priorityWindow(state, state.window());
+    const sessionPriority = cold.fields("session", thread.id);
+    assert.equal(sessionPriority?.priority, undefined);
+    assert.equal(sessionPriority?.priorityRevision?.version, 2);
+    assert.deepEqual(sessionPriority, cold.fields("todo", request.id));
+});
 
 function firstSentInput(state: ReturnType<typeof fixture>) {
     const starts = state.requests.filter(({ method }) => method === "thread/start");

@@ -36,6 +36,7 @@ import {
     interactiveThread,
     isDefiniteNativeWriteFailure,
     isRemoteControl,
+    isThreadId,
     type LogicalSectionId,
     localHostId,
     hostId as nativeHostId,
@@ -63,6 +64,8 @@ import {
     visibleStates,
 } from "./placement.js";
 import { previewReply } from "./preview.js";
+import { createPriorities } from "./priority.js";
+import type { PriorityEdit, PriorityFields } from "./priority-types.js";
 import {
     type ProjectIdentityEvidence,
     type ProjectRouteAlias,
@@ -93,7 +96,14 @@ import {
 import { type ArchiveClaim, createTaskStore, isTaskConflict } from "./task-store.js";
 import { type CachedTodo, createTodoService } from "./todo/service.js";
 import type { TodoStoreTarget } from "./todo/store.js";
-import type { TodoDeleteRequest, TodoOpenRequest, TodoRecord, TodoTarget } from "./todo/types.js";
+import {
+    type TodoCard,
+    type TodoDeleteRequest,
+    type TodoOpenRequest,
+    type TodoRecord,
+    type TodoTarget,
+    todoEditable,
+} from "./todo/types.js";
 
 interface BoardPorts {
     load(account: string): Promise<LoadedBoardRecords>;
@@ -163,7 +173,7 @@ interface Edit extends CardRevision {
     deferReason?: string;
 }
 
-export interface Card extends CardRevision {
+export interface Card extends CardRevision, PriorityFields {
     id: string;
     accountScope: string;
     hostId: HostId;
@@ -586,11 +596,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         place: placeTodoThread,
         published: publishRestoredThread,
         changed() {
+            priorities.updateOwnership();
             publishSnapshot();
             void rememberTodos();
         },
         proof: ports.proof,
     });
+    const priorities = createPriorities(
+        desktop,
+        todos.readRecords,
+        todos.trackedRecords,
+        ports.proof,
+    );
     const sideChats = createSideChatObserver(
         desktop,
         (host) =>
@@ -803,7 +820,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await Promise.all(hosts.map((host) => refreshHost(host, context)));
         if (projectManagementEnabled()) await refreshProjectDiscovery(context, account);
         else clearProjectDiscovery();
-        await todos.refresh(context, hosts);
+        const readTodos = await todos.refresh(context, hosts, true);
+        await priorities.refresh(requiredScope(), context, readTodos);
         requireAccount(account);
         await rememberTasks(context);
         await rememberTodos();
@@ -843,12 +861,32 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.ledger = ledger;
         runtime.accountScope = accountScope;
         todos.activate(accountScope, todoCache ?? []);
+        priorities.activate(accountScope);
+    }
+
+    function todoPriority(
+        { priority, priorityRevision: _revision, ...card }: TodoCard,
+        editable: boolean,
+    ) {
+        return {
+            ...card,
+            ...(priorities.fields(
+                card.hostId,
+                "todo",
+                card.id,
+                editable && !card.offline && todoEditable(card.status),
+            ) ??
+                (priority && { priority })),
+        };
     }
 
     async function rememberTodos() {
         if (!runtime.context) return;
         try {
-            await ports.saveTodoCache?.(accountKey(runtime.context), todos.cache());
+            await ports.saveTodoCache?.(
+                accountKey(runtime.context),
+                todos.cache().map((item) => ({ ...item, card: todoPriority(item.card, false) })),
+            );
         } catch (error) {
             ports.proof("todo-cache-failed", { error: errorText(error) });
         }
@@ -858,7 +896,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!host.scanComplete || !isLive(desktop, host)) return;
         const activeReady = !hostTasks() || Boolean(host.taskStore && !host.taskError);
         invalidateHostCache(hostId, host, activeReady);
-        for (const card of hostCards(hostId, hostId, host, context)) {
+        for (const { priorityRevision: _revision, ...card } of hostCards(
+            hostId,
+            hostId,
+            host,
+            context,
+        )) {
             if (card.presence === "present" && (card.archived ? host.archiveRead : activeReady))
                 runtime.taskCache.set(card.id, {
                     ...card,
@@ -1402,8 +1445,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const editable = canEditCard(thread.id, live && taskReady && position.managed, archived);
         const confirmed = host?.taskConfirmedAt;
         const sideChatActivity = cardSideChatActivity(hostId, route, thread.id, live);
+        const cachedPriority = runtime.taskCache.get(id)?.priority;
         return {
             ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
+            ...(priorities.fields(
+                hostId,
+                "session",
+                thread.id,
+                live && !archived && route === hostId && !isRemoteControl(route),
+            ) ??
+                (cachedPriority && { priority: cachedPriority })),
             cwd: thread.cwd,
             projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
             updatedAt: thread.updatedAt,
@@ -1649,7 +1700,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             states,
             sessions: boardSessions,
             todoSupported: todos.available(),
-            todos: todos.cards(),
+            todos: todos.cards().map((card) => todoPriority(card, true)),
             todoHandoffs: todos.handoffs(),
             archivedSessions: boardSessions.flatMap((card) => {
                 if (!card.archived) return [];
@@ -3375,6 +3426,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function request(path: string, body?: object, account?: string): Promise<unknown> {
         if (account !== undefined) requireAccount(account);
+        if (path === "/api/priority" && account === undefined) return editPriority(body);
         if (path.startsWith("/api/todo/")) return requestTodo(path, body);
         const migration = migrationRequest(path);
         if (migration) return requestMigration(migration, body);
@@ -3409,6 +3461,39 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 return ports.updateStatus(body !== undefined);
         }
         throw new Error(unsupportedOperation);
+    }
+
+    async function editPriority(body?: object) {
+        const edit = body as Partial<PriorityEdit> | undefined;
+        const host = typeof edit?.hostId === "string" && nativeHostId(edit.hostId);
+        if (!host || edit?.accountScope !== requiredScope())
+            throw new Error("看板账号或主机已变更");
+        const owner = await freshContext();
+        const connection = desktop.capture(host);
+        if (edit?.kind === "todo" && !todos.available()) throw new Error("TODO 目前不可修改");
+        if (edit?.kind === "session") {
+            const id = edit.id;
+            const source = runtime.hosts.get(host);
+            if (
+                !isThreadId(id) ||
+                !source ||
+                !isLive(desktop, source) ||
+                !source.currentActive.has(id)
+            )
+                throw new Error("会话目前不可修改，请刷新看板");
+        }
+        const result = await priorities.edit(body, connection, owner, () =>
+            verifyConnection(connection, owner),
+        );
+        await refreshAfterPriorityEdit();
+        return result;
+    }
+
+    async function refreshAfterPriorityEdit() {
+        await runtime.refreshing?.catch(() => undefined);
+        await refresh().catch((error: unknown) =>
+            ports.proof("board-priority-refresh-failed", { error: errorText(error) }),
+        );
     }
 
     async function requestProjects(path: string, body?: object, account?: string) {
