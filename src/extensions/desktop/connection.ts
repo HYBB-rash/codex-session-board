@@ -164,6 +164,10 @@ export interface HostProject {
     roots: { path: string }[];
 }
 
+export function toProjectValue({ id, name, roots }: HostProject): ProjectValue {
+    return { id, name, roots: roots.map(({ path }) => path) };
+}
+
 export interface DesktopTransport {
     bootstrap(): unknown;
     send(value: object): Promise<unknown>;
@@ -416,7 +420,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
             !value.roots.every((root) => typeof root?.path === "string")
         )
             throw new Error("Codex 项目回执无效");
-        return { id: value.id, name: value.name, roots: value.roots.map(({ path }) => path) };
+        return toProjectValue(value);
     }
 
     async function probeProjectWrite(connection: HostConnection, probe: ProjectWriteProbe) {

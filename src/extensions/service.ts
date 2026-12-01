@@ -46,6 +46,7 @@ import {
     type Thread,
     type ThreadId,
     type Turn,
+    toProjectValue,
 } from "./desktop/connection.js";
 import { type DraftInput, type DraftRecord, stageDraft, unresolvedDrafts } from "./drafts.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
@@ -78,7 +79,7 @@ import {
     type ProjectSubmission,
     projectActions,
 } from "./project-management-types.js";
-import { createProjectRegistries, toProjectValue } from "./project-registry.js";
+import { createProjectRegistries } from "./project-registry.js";
 import type {
     CardRecord,
     LegacyCachedCard,

@@ -1,8 +1,9 @@
-import type {
-    DesktopConnection,
-    HostConnection,
-    HostProject,
-    SidebarContext,
+import {
+    type DesktopConnection,
+    type HostConnection,
+    type HostProject,
+    type SidebarContext,
+    toProjectValue,
 } from "./desktop/connection.js";
 import { desiredNativeProject } from "./project-management.js";
 import type {
@@ -11,13 +12,8 @@ import type {
     NativeProjectRegistryRequest,
     NativeProjectValue,
     ProjectIntent,
-    ProjectValue,
     ProjectWriteAction,
 } from "./project-management-types.js";
-
-export function toProjectValue(project: HostProject): ProjectValue {
-    return { id: project.id, name: project.name, roots: project.roots.map(({ path }) => path) };
-}
 
 function nativeRequest(
     intent: ProjectIntent,

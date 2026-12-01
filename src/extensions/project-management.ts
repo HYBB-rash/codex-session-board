@@ -15,6 +15,7 @@ import {
     type ProjectWriteAction,
     projectWriteActions,
 } from "./project-management-types.js";
+import type { createProjectRegistries } from "./project-registry.js";
 
 export interface ProjectHost {
     id: string;
@@ -29,23 +30,12 @@ export interface ProjectHost {
     projects: ProjectValue[];
 }
 
-interface ProjectPorts {
+interface ProjectPorts extends ReturnType<typeof createProjectRegistries> {
     enabled(): boolean;
     scope(): Promise<string>;
     hosts(): ProjectHost[];
     load(scope: string): Promise<ProjectJournal>;
     store(scope: string, journal: ProjectJournal): Promise<void>;
-    target: {
-        supportsWrite(hostId: string, action: ProjectWriteAction): Promise<boolean>;
-        validateDirectory(hostId: string, path: string): Promise<void>;
-        list(hostId: string): Promise<ProjectValue[]>;
-        read(hostId: string, id: string): Promise<ProjectValue | null>;
-        write(hostId: string, intent: ProjectIntent): Promise<ProjectValue | null>;
-    };
-    native: {
-        catalog(): Promise<NativeProjectCatalog>;
-        write(intent: ProjectIntent): Promise<NativeProjectValue | null>;
-    };
     usage(hostId: string, id: string): Promise<Pick<ProjectRemovalPreview, "active" | "archived">>;
     changed(): void;
 }
