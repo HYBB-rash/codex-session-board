@@ -1,5 +1,10 @@
-import type { DesktopConnection, HostConnection } from "../desktop/connection.js";
-import { cacheHostTarget, createHostStore, journalVersions } from "../task-store.js";
+import type { DesktopConnection } from "../desktop/connection.js";
+import {
+    cacheHostTarget,
+    createHostStore,
+    type HostStoreTarget,
+    journalVersions,
+} from "../task-store.js";
 import {
     type TodoAttachment,
     type TodoAttachmentInput,
@@ -10,12 +15,7 @@ import {
 const maxAttachmentBytes = 24 * 1024 * 1024;
 
 export type TodoStore = ReturnType<typeof createTodoStore>;
-export interface TodoStoreTarget {
-    connection: HostConnection;
-    directory: string;
-    id: string;
-    scope: string;
-}
+export type TodoStoreTarget = HostStoreTarget;
 
 function decode(text: string, target: TodoStoreTarget, id: string, sequence: number) {
     const record = JSON.parse(text) as TodoRecord | null;
@@ -54,25 +54,15 @@ function attachmentPath(target: TodoStoreTarget, attachment: TodoAttachment) {
 }
 
 export function createTodoStore(desktop: DesktopConnection) {
-    const { open, publish } = createHostStore(desktop, "enhancer-todos-v1");
+    const { open, publish, fileNames } = createHostStore(desktop, "enhancer-todos-v1");
     const files = desktop.taskFiles;
-    const target = cacheHostTarget((connection, scope, owner) =>
-        open(connection, scope, owner).then((result) => ({ ...result, scope })),
-    );
-
-    async function heads({ connection, directory }: TodoStoreTarget) {
-        const entries = await files.list(connection, directory);
-        return journalVersions(
-            entries.filter(({ isFile }) => isFile).map(({ fileName }) => fileName),
-        );
-    }
+    const target = cacheHostTarget(open);
+    const heads = async (current: TodoStoreTarget) => journalVersions(await fileNames(current));
 
     async function read(current: TodoStoreTarget, id: string, sequence: number) {
-        const text = await files.read(
-            current.connection,
-            `${current.directory}/${id}.${sequence}.json`,
-        );
-        return decode(text, current, id, sequence);
+        const { connection, directory } = current;
+        const value = await files.read(connection, `${directory}/${id}.${sequence}.json`);
+        return decode(value, current, id, sequence);
     }
 
     async function latest(current: TodoStoreTarget, id: string) {
@@ -88,14 +78,9 @@ export function createTodoStore(desktop: DesktopConnection) {
     }
 
     async function commit(current: TodoStoreTarget, next: TodoRecord) {
-        const name = `${next.id}.${next.sequence}.json`;
-        const value = await publish(
-            current.connection,
-            current.directory,
-            name,
-            JSON.stringify(next),
-        );
-        return decode(value, current, next.id, next.sequence);
+        const { id, sequence } = next;
+        const value = await publish(current, `${id}.${sequence}.json`, JSON.stringify(next));
+        return decode(value, current, id, sequence);
     }
 
     async function saveAttachment(current: TodoStoreTarget, input: TodoAttachmentInput) {
@@ -114,7 +99,7 @@ export function createTodoStore(desktop: DesktopConnection) {
         };
         const path = attachmentPath(current, attachment);
         const name = path.slice(current.directory.length + 1);
-        const actual = await publish(current.connection, current.directory, name, data, true);
+        const actual = await publish(current, name, data, true);
         if ((await checksum(actual)).digest !== attachment.digest)
             throw new Error("附件校验失败，请重新附加");
         return attachment;
