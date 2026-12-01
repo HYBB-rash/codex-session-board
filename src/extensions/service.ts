@@ -187,7 +187,7 @@ interface Edit extends CardRevision {
 
 type CardDraft = Omit<CardRecord, "version">;
 
-export interface Card extends CardRevision, PriorityFields {
+export interface Card extends CardRevision, PriorityFields, ReturnType<typeof cardObservation> {
     id: string;
     accountScope: string;
     hostId: HostId;
@@ -221,12 +221,6 @@ export interface Card extends CardRevision, PriorityFields {
     canRestore?: boolean;
     legacyArchivePlacement?: boolean;
     hostLabel: string;
-    previewTurnId?: string;
-    reason?: string;
-    titleSyncPending?: boolean;
-    titleSyncError?: string;
-    observationError?: string;
-    observationWarning?: string;
     archivePending: boolean;
     taskStateConfirmedAt?: number;
 }
