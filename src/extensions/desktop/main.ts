@@ -6,12 +6,15 @@ import { type TodoComposerBinding, type TodoSettings, todoIdPattern } from "../t
 import { hostId as parseHostId } from "./connection.js";
 import { type DesktopCommand, type DesktopRequest, desktopWorldSource } from "./world.js";
 
+function rootsMatch(roots: unknown, matches?: (path: string) => boolean): roots is string[] {
+    return (
+        Array.isArray(roots) &&
+        roots.every((root) => typeof root === "string" && (matches?.(root) ?? true))
+    );
+}
+
 function parseNewTarget(projectId: unknown, roots: unknown, error: string) {
-    if (
-        (projectId !== null && typeof projectId !== "string") ||
-        !Array.isArray(roots) ||
-        !roots.every((root): root is string => typeof root === "string")
-    )
+    if ((projectId !== null && typeof projectId !== "string") || !rootsMatch(roots))
         throw new Error(error);
     return { projectId, roots };
 }
@@ -20,19 +23,12 @@ function validThreadId(value: unknown): value is string {
     return typeof value === "string" && /^[\da-f-]{36}$/i.test(value);
 }
 
-function parseDraftCommand(draftId: unknown, account: { accountId: string; userId: string }) {
-    if (typeof draftId !== "string" || !/^client-new-thread:[\da-f-]{36}$/i.test(draftId))
-        throw new Error("Invalid board draft ID");
-    return { kind: "draft" as const, ...account, draftId };
+function absolutePath(value: unknown): value is string {
+    return typeof value === "string" && isAbsolute(value);
 }
 
 function parseLocalProjectRoot(cwd: unknown, roots: unknown): DesktopRequest {
-    if (
-        typeof cwd !== "string" ||
-        !isAbsolute(cwd) ||
-        !Array.isArray(roots) ||
-        !roots.every((root): root is string => typeof root === "string" && isAbsolute(root))
-    )
+    if (!absolutePath(cwd) || !rootsMatch(roots, isAbsolute))
         throw new Error("Invalid local project directory");
     return { kind: "local-project-root", cwd, roots };
 }
@@ -81,10 +77,8 @@ function parseTodoCommand(
     }
     const { cwd, worktreesRoot, options } = command;
     if (
-        typeof cwd !== "string" ||
-        !isAbsolute(cwd) ||
-        typeof worktreesRoot !== "string" ||
-        !isAbsolute(worktreesRoot) ||
+        !absolutePath(cwd) ||
+        !absolutePath(worktreesRoot) ||
         !options ||
         !["branch", "working-tree"].includes(options.startingState?.type)
     )
@@ -107,12 +101,8 @@ function parseProjectChange(name: unknown, roots: unknown): ProjectChange {
     if (
         typeof name !== "string" ||
         !name.trim() ||
-        !Array.isArray(roots) ||
+        !rootsMatch(roots, (path) => path.length > 0 && !path.includes("\0")) ||
         !roots.length ||
-        !roots.every(
-            (path): path is string =>
-                typeof path === "string" && path.length > 0 && !path.includes("\0"),
-        ) ||
         new Set(roots).size !== roots.length
     )
         throw new Error("Invalid native project details");
@@ -157,9 +147,8 @@ function parseDesktopCommand(value: unknown): DesktopRequest {
     const command = value as DesktopFields;
     switch (command.kind) {
         case "context":
-            return { kind: "context" };
         case "todo-native-status":
-            return { kind: "todo-native-status" };
+            return { kind: command.kind };
         case "todo-native-close":
             if (typeof command.id !== "string" || !todoIdPattern.test(command.id))
                 throw new Error("Invalid TODO ID");
@@ -179,8 +168,12 @@ function parseAuthenticatedCommand(command: DesktopFields): DesktopRequest {
     switch (command.kind) {
         case "settings":
             return { kind: "settings", ...account };
-        case "draft":
-            return parseDraftCommand(command.draftId, account);
+        case "draft": {
+            const { draftId } = command;
+            if (typeof draftId !== "string" || !/^client-new-thread:[\da-f-]{36}$/i.test(draftId))
+                throw new Error("Invalid board draft ID");
+            return { kind: "draft", ...account, draftId };
+        }
     }
     if (typeof hostId !== "string" || !parseHostId(hostId)) throw new Error("Invalid board host");
     const owner = { ...account, hostId };
