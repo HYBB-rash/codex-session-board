@@ -803,12 +803,11 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
             sections: sidebarContext(modules, scope).sections,
             remoteHostNames: remoteHostNames(modules, scope),
         };
-    if (command.kind === "watch-conversation") {
-        assertDesktopAccount(command.target, account, () => scope === appScope());
-        return watchConversationRoute(desktopRouter(), command.target, command.id);
-    }
-    assertDesktopAccount(command, account, () => scope === appScope());
+    const owner = command.kind === "watch-conversation" ? command.target : command;
+    assertDesktopAccount(owner, account, () => scope === appScope());
     switch (command.kind) {
+        case "watch-conversation":
+            return watchConversationRoute(desktopRouter(), command.target, command.id);
         case "draft":
             return boundDraft(scope, command.draftId);
         case "project-registry":
