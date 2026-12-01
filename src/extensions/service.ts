@@ -1,3 +1,4 @@
+import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
 import { withInFlight, withTimeout } from "../runtime/requests.js";
 import {
     emptyRecord,
@@ -85,8 +86,6 @@ import {
 import { createProjectRegistries } from "./project-registry.js";
 import type {
     CardRecord,
-    LegacyCachedCard,
-    LoadedBoardRecords,
     PhaseIntent,
     RecordChange,
     RecordWrite,

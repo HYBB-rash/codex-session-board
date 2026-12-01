@@ -3,13 +3,18 @@ import { join } from "node:path";
 import { accountKey, hostId, isThreadId, localHostId } from "../extensions/desktop/identity.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { migratedState } from "../extensions/placement.js";
-import type { BoardRecords, LegacyCachedCard, LoadedBoardRecords } from "../extensions/records.js";
+import type { BoardRecords } from "../extensions/records.js";
 import { type BoardSettings, readSettings } from "../extensions/settings.js";
 import { readRegular, regularFile } from "./files.js";
 import { projectLedger } from "./ledger.js";
 import type { LegacyAccountBinding, MigratedBoard } from "./projection.js";
 
 const requireHere = createRequire(__filename);
+
+export type LegacyCachedCard = ReturnType<typeof projectCachedCards>[number];
+export type LoadedBoardRecords = ReturnType<
+    ReturnType<typeof createLegacyBoardRuntime>["loadRecords"]
+>;
 
 interface Import {
     board: MigratedBoard;
@@ -43,7 +48,7 @@ function bindingOf(contents: string): LegacyAccountBinding {
     };
 }
 
-function projectCachedCards(board: MigratedBoard): LegacyCachedCard[] {
+function projectCachedCards(board: MigratedBoard) {
     return Object.values(board.cards).flatMap((record) => {
         const host = hostId(record.hostId);
         if (!host || host === localHostId || !isThreadId(record.threadId)) return [];
@@ -91,7 +96,7 @@ export function createLegacyBoardRuntime(directory: string) {
         return cached;
     }
 
-    function loadRecords(account: string, records: BoardRecords): LoadedBoardRecords {
+    function loadRecords(account: string, records: BoardRecords) {
         const imported = forAccount(account);
         return {
             records: records.account(account, imported?.board.cards),

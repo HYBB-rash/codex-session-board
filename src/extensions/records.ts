@@ -4,7 +4,6 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { publishFile } from "../installer/system-files.js";
 import { pendingPhaseRecord, settleCardTitle } from "./activity.js";
-import type { ThreadRef } from "./desktop/connection.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger } from "./ledger.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
@@ -26,21 +25,6 @@ export interface CardRecord {
     reason?: string;
     deferred?: { sectionVersion: string; reason: string };
     title?: { state: BoardState | null; error?: string };
-}
-
-export interface LegacyCachedCard extends ThreadRef {
-    title: string;
-    cwd: string;
-    updatedAt: number;
-    state: BoardState | null;
-    legacyArchivePlacement?: boolean;
-    archived: boolean;
-    followUp: boolean;
-}
-
-export interface LoadedBoardRecords {
-    records: Record<string, CardRecord>;
-    legacyCachedCards: LegacyCachedCard[];
 }
 
 interface RecordRevision {

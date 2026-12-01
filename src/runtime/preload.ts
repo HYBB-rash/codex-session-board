@@ -8,10 +8,10 @@ import {
 } from "../extensions/desktop/connection.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
-import type { LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
 import type { CachedTodo } from "../extensions/todo/service.js";
+import type { LoadedBoardRecords } from "../migration/runtime.js";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
 import type { BoardRelayRequest } from "./board/broker.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
