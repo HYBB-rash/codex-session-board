@@ -1,5 +1,13 @@
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+
+export function processLog(file: string) {
+    return (event: string, detail: object = {}): void => {
+        fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+        const line = `${JSON.stringify({ at: new Date().toISOString(), event, ...detail })}\n`;
+        fs.appendFileSync(file, line, { mode: 0o600 });
+    };
+}
 
 export function withFileDescriptor<Result>(
     path: string,

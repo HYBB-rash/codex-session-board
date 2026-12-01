@@ -5,6 +5,7 @@ import type { App, IpcMain, IpcMainEvent, Session, WebContents } from "electron"
 import { boardDesktopRequest } from "../extensions/desktop/main.js";
 import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js";
 import { runningVersion } from "../installer/release/store.js";
+import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
 import { createBoardBroker } from "./board/broker.js";
 import { boardStorageChannels } from "./board/storage.js";
@@ -19,7 +20,7 @@ import {
 const requireFromHere = createRequire(__filename);
 const runtimeDirectory = __dirname;
 const preloadPath = path.join(runtimeDirectory, "preload.js");
-const logPath = path.join(logs, "runtime.jsonl");
+const log = processLog(path.join(logs, "runtime.jsonl"));
 const shotDirectory = path.join(logs, "screenshots");
 
 const electronExports = ["app", "BrowserWindow", "ipcMain", "session"] as const;
@@ -31,15 +32,6 @@ const screenshotNames: ReadonlyMap<unknown, string> = new Map([
     ["shell-observed", "shell-observed.png"],
     ["page-closed", "page-closed.png"],
 ]);
-
-function log(event: string, detail: object = {}): void {
-    fs.mkdirSync(path.dirname(logPath), { recursive: true, mode: 0o700 });
-    fs.appendFileSync(
-        logPath,
-        `${JSON.stringify({ at: new Date().toISOString(), event, ...detail })}\n`,
-        { mode: 0o600 },
-    );
-}
 
 function readJson(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DesktopCommand } from "../../extensions/desktop/world.js";
@@ -9,6 +9,7 @@ import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
+import { processLog } from "../system-files.js";
 import { attachOfficial, type CdpConnection, evaluate, withOfficialAttachment } from "./attach.js";
 import { isRunning, officialReceipt, pollOfficial, readLaunch, stopProcess } from "./launch.js";
 import { windowsProcessCreated } from "./windows.js";
@@ -44,6 +45,7 @@ type OfficialStorage = ReturnType<typeof officialStorage>;
 const item = boardSidebarItem();
 
 const logPath = path.join(logs, "official-board.log");
+export const logBoard = processLog(logPath);
 
 const {
     read: readBoard,
@@ -69,15 +71,6 @@ function boardRunning(service: BoardService): boolean {
     return (
         typeof service.created === "string" &&
         windowsProcessCreated(service.pid) === service.created
-    );
-}
-
-export function logBoard(event: string, detail: Record<string, unknown> = {}): void {
-    mkdirSync(path.dirname(logPath), { recursive: true, mode: 0o700 });
-    writeFileSync(
-        logPath,
-        `${JSON.stringify({ at: new Date().toISOString(), event, ...detail })}\n`,
-        { mode: 0o600, flag: "a" },
     );
 }
 
