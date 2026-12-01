@@ -31,7 +31,7 @@ function compareUpdatedAt(first: BoardSession, second: BoardSession, direction: 
     return first.id < second.id ? -1 : first.id > second.id ? 1 : 0;
 }
 
-export function sortColumn(
+function sortColumn(
     state: string | null,
     sessions: BoardSession[],
     saved?: Record<string, SortPreference>,
@@ -46,20 +46,20 @@ export function sortColumn(
     return { sessions, preference };
 }
 
-export function sortStateColumns(
-    states: BoardSnapshot["states"],
+export function groupSessionColumns(
+    { states, columnSorts }: Pick<BoardSnapshot, "states" | "columnSorts">,
     sessions: BoardSession[],
-    saved: BoardSnapshot["columnSorts"],
+    includeUnplaced: boolean,
 ) {
-    return Object.entries(states).map(([state, label]) => ({
+    const sessionsIn = (state: string | null) =>
+        sessions.filter((session) => session.state === state);
+    const columns = Object.entries(states).map(([state, label]) => ({
         state,
         label,
-        ...sortColumn(
-            state,
-            sessions.filter((session) => session.state === state),
-            saved,
-        ),
+        ...sortColumn(state, sessionsIn(state), columnSorts),
     }));
+    const unplaced = includeUnplaced ? sortColumn(null, sessionsIn(null)).sessions : [];
+    return { columns, unplaced };
 }
 
 interface SortPorts {

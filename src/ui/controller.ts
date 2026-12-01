@@ -14,7 +14,7 @@ import { mountBoardSessionReader } from "./preview/reader";
 import { mountProjectManager } from "./projects/mount";
 import { mountBoardRefresh } from "./refresh";
 import { type BoardSession, sessionDate as date } from "./session";
-import { createColumnSortSave, type SortPreference, sortColumn, sortStateColumns } from "./sorting";
+import { createColumnSortSave, groupSessionColumns, type SortPreference } from "./sorting";
 import { createBoardTodos } from "./todos";
 
 export interface BoardSnapshot {
@@ -345,14 +345,8 @@ export function startBoardPage(
 
     function boardModel(): BoardModel {
         const { visible } = browse.filters.view;
-        const columns = sortStateColumns(data.states, visible, data.columnSorts);
+        const { columns, unplaced } = groupSessionColumns(data, visible, data.fourColumns === true);
         const hidden = hiddenColumn();
-        const unplaced = data.fourColumns
-            ? sortColumn(
-                  null,
-                  visible.filter((session) => session.state === null),
-              ).sessions
-            : [];
         const preview = reader.preview;
         return {
             columns: columns.filter(({ state }) => state !== hidden),

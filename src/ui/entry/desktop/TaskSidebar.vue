@@ -62,7 +62,7 @@ import type { BoardService } from "../../../extensions/service";
 import { mountCardEditor, stateEdit } from "../../edit/mount";
 import type { BoardSession } from "../../session";
 import SideChatActivity from "../../shared/card/SideChatActivity";
-import { sortColumn, sortStateColumns } from "../../sorting";
+import { groupSessionColumns } from "../../sorting";
 
 const { board, setEnhancerVisible } = defineProps<{
     board: BoardService;
@@ -99,11 +99,10 @@ const groups = computed(() => {
     const snapshot = model.value;
     if (!snapshot) return [];
     const sessions = snapshot.sessions.filter((session) => !session.archived);
-    const named = sortStateColumns(snapshot.states, sessions, snapshot.columnSorts);
-    const unplaced = sessions.filter((session) => session.state === null);
+    const { columns, unplaced } = groupSessionColumns(snapshot, sessions, true);
     return unplaced.length
-        ? [...named, { state: "", label: "未归列会话", sessions: sortColumn(null, unplaced).sessions }]
-        : named;
+        ? [...columns, { state: "", label: "未归列会话", sessions: unplaced }]
+        : columns;
 });
 
 async function open(id: string) {
