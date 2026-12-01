@@ -108,6 +108,24 @@ interface Page<T> {
     nextCursor: string | null;
 }
 
+export async function* cursorPages<Row>(
+    read: (cursor: string | null) => Promise<Page<Row>>,
+    repeated: string,
+    limit?: { pages: () => number; exhausted: () => string },
+) {
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    for (let index = 0; index < (limit?.pages() ?? Infinity); index++) {
+        const page = await read(cursor);
+        yield page;
+        cursor = page.nextCursor;
+        if (!cursor) return;
+        if (seen.has(cursor)) throw new Error(repeated);
+        seen.add(cursor);
+    }
+    throw new Error(limit?.exhausted());
+}
+
 type PageMethod = "thread/list" | "thread/loaded/list" | "thread/turns/list" | "project/list";
 const projectWriteProbes = {
     create: { method: "project/create", field: "name" },

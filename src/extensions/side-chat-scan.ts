@@ -1,4 +1,5 @@
 import {
+    cursorPages,
     type DesktopConnection,
     type HostConnection,
     isThreadId,
@@ -74,19 +75,15 @@ async function readDirectory(
     settings: ScanContext,
     deadline: number,
 ) {
-    const cursors = new Set<string>();
     const ids = new Set<ThreadId>();
-    let cursor: string | null = null;
     try {
-        for (let page = 0; page < settings.maxPages; page++) {
-            const result = await desktop.loaded(connection, cursor, 100, requestBudget(deadline));
-            for (const id of result.data) ids.add(id);
-            cursor = result.nextCursor;
-            if (cursor === null) return { ids };
-            if (cursors.has(cursor)) throw new Error("已加载会话目录返回了重复的分页游标");
-            cursors.add(cursor);
-        }
-        throw new Error("已加载会话目录达到分页上限");
+        const pages = cursorPages(
+            (cursor) => desktop.loaded(connection, cursor, 100, requestBudget(deadline)),
+            "已加载会话目录返回了重复的分页游标",
+            { pages: () => settings.maxPages, exhausted: () => "已加载会话目录达到分页上限" },
+        );
+        for await (const { data } of pages) for (const id of data) ids.add(id);
+        return { ids };
     } catch (error) {
         return { ids, error: errorText(error) };
     }
