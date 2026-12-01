@@ -1,5 +1,5 @@
-import type { DesktopConnection, HostConnection, SidebarContext } from "../desktop/connection.js";
-import { createHostStore } from "../task-store.js";
+import type { DesktopConnection, HostConnection } from "../desktop/connection.js";
+import { cacheHostTarget, createHostStore, journalVersions } from "../task-store.js";
 import {
     type TodoAttachment,
     type TodoAttachmentInput,
@@ -7,7 +7,6 @@ import {
     todoIdPattern,
 } from "./types.js";
 
-const journalName = /^([0-9a-f-]{36})\.(\d+)\.json$/;
 const maxAttachmentBytes = 24 * 1024 * 1024;
 
 export type TodoStore = ReturnType<typeof createTodoStore>;
@@ -57,38 +56,15 @@ function attachmentPath(target: TodoStoreTarget, attachment: TodoAttachment) {
 export function createTodoStore(desktop: DesktopConnection) {
     const { open, publish } = createHostStore(desktop, "enhancer-todos-v1");
     const files = desktop.taskFiles;
-    const targets = new Map<
-        string,
-        { epoch: number; scope: string; ready: Promise<TodoStoreTarget> }
-    >();
+    const target = cacheHostTarget((connection, scope, owner) =>
+        open(connection, scope, owner).then((result) => ({ ...result, scope })),
+    );
 
-    function target(connection: HostConnection, scope: string, owner: SidebarContext) {
-        const key = connection.hostId;
-        const previous = targets.get(key);
-        if (previous?.scope === scope && previous.epoch === connection.epoch) return previous.ready;
-        const ready = open(connection, scope, owner)
-            .then((result) => ({ ...result, scope }))
-            .catch((error: unknown) => {
-                if (targets.get(key)?.ready === ready) targets.delete(key);
-                throw error;
-            });
-        targets.set(key, { epoch: connection.epoch, scope, ready });
-        return ready;
-    }
-
-    async function heads(current: TodoStoreTarget) {
-        const versions = new Map<string, number>();
-        for (const { fileName, isFile } of await files.list(
-            current.connection,
-            current.directory,
-        )) {
-            const match = isFile ? journalName.exec(fileName) : null;
-            const id = match?.[1];
-            const sequence = Number(match?.[2]);
-            if (id && todoIdPattern.test(id) && Number.isSafeInteger(sequence) && sequence > 0)
-                versions.set(id, Math.max(versions.get(id) ?? 0, sequence));
-        }
-        return versions;
+    async function heads({ connection, directory }: TodoStoreTarget) {
+        const entries = await files.list(connection, directory);
+        return journalVersions(
+            entries.filter(({ isFile }) => isFile).map(({ fileName }) => fileName),
+        );
     }
 
     async function read(current: TodoStoreTarget, id: string, sequence: number) {
