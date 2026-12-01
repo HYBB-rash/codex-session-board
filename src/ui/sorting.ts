@@ -1,12 +1,8 @@
+import type { SortPreference } from "../extensions/archive.js";
 import type { BoardSnapshot } from "./controller";
 import type { BoardSession } from "./session";
 
-export type Direction = "asc" | "desc";
-export interface SortPreference {
-    field: "updated_at";
-    direction: Direction;
-    version: number;
-}
+export type Direction = SortPreference["direction"];
 export interface SortMenuProps {
     state: string;
     label: string;

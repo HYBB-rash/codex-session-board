@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
+import type { SortPreference } from "../extensions/archive.js";
 import { accountKey, hostId } from "../extensions/desktop/connection.js";
 import type { CardRecord } from "../extensions/records.js";
 import { databaseName } from "./database.js";
@@ -43,12 +44,6 @@ interface LegacyTurn {
     hasFinal?: unknown;
 }
 
-interface ColumnSort {
-    field: "updated_at";
-    direction: "asc" | "desc";
-    version: number;
-}
-
 export interface LegacyPreferences {
     mode: "four" | "five" | "legacy";
     syncTitles: boolean;
@@ -83,7 +78,7 @@ export interface MigratedBoard {
     preferences: LegacyPreferences;
     cards: Record<string, LegacyCardRecord>;
     changes: Record<string, LegacyCardChange[]>;
-    columnSorts: Partial<Record<LegacyColumn, ColumnSort>>;
+    columnSorts: Partial<Record<LegacyColumn, SortPreference>>;
     databases: LegacyImportDatabase[];
     unboundHostDirectories: string[];
 }
@@ -363,7 +358,7 @@ function readSettings(database: OldDatabase): Record<string, string> {
 
 function readSorts(settings: Record<string, string>): MigratedBoard["columnSorts"] {
     const entries = states.flatMap((label) => {
-        const value = json(settings[`column_sort:${label}`]) as Partial<ColumnSort> | null;
+        const value = json(settings[`column_sort:${label}`]) as Partial<SortPreference> | null;
         return value?.field === "updated_at" &&
             (value.direction === "asc" || value.direction === "desc") &&
             validInteger(value.version)

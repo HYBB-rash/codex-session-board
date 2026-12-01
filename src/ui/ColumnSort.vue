@@ -44,7 +44,8 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onUpdated, ref, useTemplateRef } from "vue";
-import type { Direction, SortMenuProps, SortPreference } from "./sorting";
+import type { SortPreference } from "../extensions/archive.js";
+import type { Direction, SortMenuProps } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
 const trigger = useTemplateRef<HTMLButtonElement>("trigger");

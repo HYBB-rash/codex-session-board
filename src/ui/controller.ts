@@ -1,3 +1,4 @@
+import type { SortPreference } from "../extensions/archive.js";
 import type { TodoCard } from "../extensions/todo/types.js";
 import { mountBoardArchive } from "./archive/controls";
 import { type CatalogProject, type HostIdentity, mountBoardBrowse } from "./browse/scope";
@@ -14,7 +15,7 @@ import { mountBoardSessionReader } from "./preview/reader";
 import { mountProjectManager } from "./projects/mount";
 import { mountBoardRefresh } from "./refresh";
 import { type BoardSession, sessionDate as date } from "./session";
-import { createColumnSortSave, groupSessionColumns, type SortPreference } from "./sorting";
+import { createColumnSortSave, groupSessionColumns } from "./sorting";
 import { createBoardTodos } from "./todos";
 
 export interface BoardSnapshot {
