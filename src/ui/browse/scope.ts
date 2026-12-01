@@ -47,7 +47,7 @@ const projectOrigins = {
     targetLegacy: "主机旧项目",
     clientRemote: "本机登记",
 };
-const hostValue = (hostId?: string) => `host:${hostId}`;
+export const hostValue = (hostId?: string, local = false) => (local ? "local" : `host:${hostId}`);
 const hostLabel = (host: HostIdentity) => host.hostLabel || host.hostId;
 
 function optionsForHosts({ health, sessions, projectCatalog }: BoardSnapshot) {
@@ -69,9 +69,7 @@ function optionsForHosts({ health, sessions, projectCatalog }: BoardSnapshot) {
 }
 
 function projectsOnHost({ projectCatalog }: BoardSnapshot, host: string) {
-    return projectCatalog.items.filter((item) =>
-        host === "local" ? !item.remote : item.remote && hostValue(item.hostId) === host,
-    );
+    return projectCatalog.items.filter(({ hostId, remote }) => hostValue(hostId, !remote) === host);
 }
 
 function nameForHost(host: HostOption, hosts: HostOption[]) {
@@ -82,11 +80,7 @@ function nameForHost(host: HostOption, hosts: HostOption[]) {
 
 function sessionsOnHost({ sessions }: BoardSnapshot, host: string) {
     return sessions.filter(
-        (session) =>
-            host === "all" ||
-            (host === "local"
-                ? !session.remote
-                : session.remote && hostValue(session.hostId) === host),
+        ({ hostId, remote }) => host === "all" || hostValue(hostId, !remote) === host,
     );
 }
 
@@ -98,10 +92,9 @@ function labelForProject(item: CatalogProject, snapshot: BoardSnapshot) {
             : entry.label;
     };
     const itemName = name(item);
-    const duplicates = projectsOnHost(
-        snapshot,
-        item.remote ? hostValue(item.hostId) : "local",
-    ).filter((candidate) => name(candidate) === itemName);
+    const duplicates = projectsOnHost(snapshot, hostValue(item.hostId, !item.remote)).filter(
+        (candidate) => name(candidate) === itemName,
+    );
     const origin = item.origin && projectOrigins[item.origin];
     const label = itemName + (origin ? ` · ${origin}` : "");
     if (duplicates.length < 2) return label;

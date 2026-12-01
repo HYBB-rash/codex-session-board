@@ -6,7 +6,7 @@ import {
     type TodoOpenRequest,
     todoEditable,
 } from "../extensions/todo/types.js";
-import type { CatalogProject, createBoardBrowse } from "./browse/scope";
+import { type CatalogProject, type createBoardBrowse, hostValue } from "./browse/scope";
 import type { BoardRequest, BoardSnapshot } from "./controller";
 import type { ProjectTag } from "./shared/card/details";
 import { groupByPriority } from "./sorting";
@@ -117,10 +117,7 @@ export function createBoardTodos(ports: TodoPorts) {
     }
 
     function matches(card: TodoCard, project: ProjectTag) {
-        if (
-            state.host !== "all" &&
-            state.host !== (card.hostId === "local" ? "local" : `host:${card.hostId}`)
-        )
+        if (state.host !== "all" && state.host !== hostValue(card.hostId, card.hostId === "local"))
             return false;
         if (state.search)
             return `${card.preview} ${project.summary} ${card.cwd}`
