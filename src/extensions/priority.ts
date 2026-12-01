@@ -15,6 +15,7 @@ import {
     cacheHostTarget,
     createHostStore,
     type HostStoreTarget,
+    journalFileName,
     journalVersions,
 } from "./task-store.js";
 import type { TodoStoreTarget } from "./todo/store.js";
@@ -101,8 +102,8 @@ export function createPriorities(
     trackedTodos: (host: HostId, storeId: string) => TodoRecord[],
     proof: (stage: string, detail: Record<string, unknown>) => void,
 ) {
-    const { open, fileNames, publish } = createHostStore(desktop, "enhancer-priorities-v1");
-    const targetFor = cacheHostTarget(open);
+    const journal = createHostStore(desktop, "enhancer-priorities-v1");
+    const targetFor = cacheHostTarget(journal.open);
     const hosts = new Map<HostId, HostPriorities>();
     const online = new Set<HostId>();
     const enqueue = serialQueue();
@@ -115,21 +116,14 @@ export function createPriorities(
         online.clear();
     }
 
-    function versions(names: string[], kind: Kind) {
-        const prefix = `${kind}.`;
-        return journalVersions(
-            names
-                .filter((name) => name.startsWith(prefix))
-                .map((name) => name.slice(prefix.length)),
-        );
-    }
-
     async function load(target: HostStoreTarget, { current, records }: TodoRead) {
-        const names = await fileNames(target);
+        const names = await journal.fileNames(target);
         const previous = hosts.get(target.connection.hostId);
         const cached = previous?.target.id === target.id ? previous.values : undefined;
         const entries = kinds.flatMap((kind) =>
-            [...versions(names, kind)].map(([id, version]) => [keyOf(kind, id), version] as const),
+            [...journalVersions(names, `${kind}.`)].map(
+                ([id, version]) => [keyOf(kind, id), version] as const,
+            ),
         );
         const values = new Map(
             await Promise.all(
@@ -153,8 +147,7 @@ export function createPriorities(
     }
 
     async function read(target: HostStoreTarget, key: Key, version: number) {
-        const path = `${target.directory}/${key}.${version}.json`;
-        return decode(await desktop.taskFiles.read(target.connection, path), version);
+        return decode(await journal.read(target, journalFileName(key, version)), version);
     }
 
     function refresh(account: string, owner: SidebarContext, reads: Map<HostId, TodoRead>) {
@@ -227,16 +220,16 @@ export function createPriorities(
     async function save(target: HostStoreTarget, key: Key, edit: PriorityEdit) {
         const { version, operation, value } = edit;
         const next = version + 1;
-        const names = await fileNames(target);
-        const name = `${key}.${next}.json`;
+        const names = await journal.fileNames(target);
+        const name = journalFileName(key, next);
         const alreadyPublished = names.includes(name);
         const kind = key.startsWith("todo.") ? "todo" : "session";
-        const latest = versions(names, kind).get(key.slice(kind.length + 1)) ?? 0;
+        const latest = journalVersions(names, `${kind}.`).get(key.slice(kind.length + 1)) ?? 0;
         if (!alreadyPublished && latest !== version) throw new Error(conflict);
         const record = { version: next, operation, value };
         const actual = alreadyPublished
             ? await read(target, key, next)
-            : decode(await publish(target, name, JSON.stringify(record)), next);
+            : decode(await journal.publish(target, name, JSON.stringify(record)), next);
         if (actual.operation !== operation || actual.value !== value) throw new Error(conflict);
     }
 

@@ -941,7 +941,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const id = cardId({ hostId: store.connection.hostId, threadId: thread.id });
             const version = versions.get(thread.id);
             if (version === undefined || version <= (runtime.records[id]?.version ?? 0)) continue;
-            const { record } = await taskStore.read(store, thread.id, version);
+            const record = await taskStore.read(store, thread.id, version);
             requireAccount(account);
             if (version > (runtime.records[id]?.version ?? 0)) runtime.records[id] = record;
         }

@@ -53,13 +53,22 @@ export interface ArchiveClaim {
     settled: boolean;
 }
 
-export function journalVersions(fileNames: Iterable<string>) {
+function validRevision(id: string, version: number) {
+    return uuid.test(id) && Number.isSafeInteger(version) && version >= 1;
+}
+
+export function journalFileName(key: string, version: number) {
+    return `${key}.${version}.json`;
+}
+
+export function journalVersions(fileNames: Iterable<string>, prefix = "") {
     const versions = new Map<string, number>();
     for (const fileName of fileNames) {
-        const match = revisionName.exec(fileName);
+        if (!fileName.startsWith(prefix)) continue;
+        const match = revisionName.exec(fileName.slice(prefix.length));
         const id = match?.[1];
         const version = Number(match?.[2]);
-        if (id && uuid.test(id) && Number.isSafeInteger(version) && version >= 1)
+        if (id && validRevision(id, version))
             versions.set(id, Math.max(versions.get(id) ?? 0, version));
     }
     return versions;
@@ -89,7 +98,7 @@ export function cacheHostTarget<Current>(
     };
 }
 
-function parseRevision(text: string, version: number): Revision {
+function parseRevision(text: string, version: number) {
     const value = JSON.parse(text) as Partial<Revision> | null;
     const record = value?.record;
     const state = migratedState(record?.state);
@@ -107,11 +116,7 @@ function parseRevision(text: string, version: number): Revision {
         !Number.isFinite(value.confirmedAt)
     )
         throw new Error("目标主机的任务记录无效");
-    return {
-        record: migrateArchiveRecord(record),
-        operation: value.operation,
-        confirmedAt: value.confirmedAt,
-    };
+    return { record: migrateArchiveRecord(record), operation: value.operation };
 }
 
 export function createHostStore(desktop: DesktopConnection, namespace: string) {
@@ -123,18 +128,17 @@ export function createHostStore(desktop: DesktopConnection, namespace: string) {
         );
     }
 
-    async function publish(
-        { connection, directory }: HostStoreDirectory,
-        name: string,
-        data: string,
-        binary = false,
-    ) {
+    function read({ connection, directory }: HostStoreDirectory, name: string, binary = false) {
+        return (binary ? files.readBase64 : files.read)(connection, `${directory}/${name}`);
+    }
+
+    async function publish(target: HostStoreDirectory, name: string, data: string, binary = false) {
+        const { connection, directory } = target;
         const destination = `${directory}/${name}`;
         const temporary = `${directory}/.draft-${crypto.randomUUID()}`;
-        const read = binary ? files.readBase64 : files.read;
         try {
             await (binary ? files.writeBase64 : files.write)(connection, temporary, data);
-            const confirm = () => read(connection, destination);
+            const confirm = () => read(target, name, binary);
             try {
                 const { exitCode, stderr } = await desktop.taskCommand(connection, directory, [
                     "/bin/ln",
@@ -174,21 +178,21 @@ export function createHostStore(desktop: DesktopConnection, namespace: string) {
         if (result.exitCode !== 0) throw new Error("目标主机无法准备私有任务目录");
         const target = { connection, directory, scope };
         const id = (await fileNames(target)).includes("identity")
-            ? await files.read(connection, `${directory}/identity`)
+            ? await read(target, "identity")
             : await publish(target, "identity", crypto.randomUUID());
         if (!uuid.test(id)) throw new Error("目标主机的任务存储标识无效");
         return { ...target, id };
     }
 
-    return { open, publish, fileNames };
+    return { open, publish, fileNames, read };
 }
 
 export function createTaskStore(desktop: DesktopConnection) {
     const files = desktop.taskFiles;
-    const { open, publish, fileNames } = createHostStore(desktop, "enhancer-tasks-v1");
+    const journal = createHostStore(desktop, "enhancer-tasks-v1");
 
     async function watch(connection: HostConnection, scope: string, identity: SidebarContext) {
-        const target = await open(connection, scope, identity);
+        const target = await journal.open(connection, scope, identity);
         const watchId = crypto.randomUUID();
         void files.watch(connection, target.directory, watchId).catch(() => undefined);
         return { ...target, watchId };
@@ -200,7 +204,7 @@ export function createTaskStore(desktop: DesktopConnection) {
 
     async function heads(current: Target) {
         const claims = new Map<string, ArchiveClaim>();
-        const names = new Set(await fileNames(current));
+        const names = new Set(await journal.fileNames(current));
         for (const fileName of names) {
             const match = claimName.exec(fileName);
             const sequence = Number(match?.[2]);
@@ -220,23 +224,19 @@ export function createTaskStore(desktop: DesktopConnection) {
         return { versions: journalVersions(names), claims };
     }
 
-    async function read({ connection, directory }: Target, thread: string, version: number) {
-        if (!uuid.test(thread) || !Number.isSafeInteger(version) || version < 1)
-            throw new Error("目标任务版本无效");
-        const data = await files.read(connection, `${directory}/${thread}.${version}.json`);
-        return parseRevision(data, version);
+    async function read(current: Target, thread: string, version: number) {
+        if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
+        const data = await journal.read(current, journalFileName(thread, version));
+        return parseRevision(data, version).record;
     }
 
     async function write(current: Target, thread: string, record: CardRecord) {
-        if (!uuid.test(thread) || !Number.isSafeInteger(record.version) || record.version < 1)
-            throw new Error("目标任务版本无效");
-        const operation = crypto.randomUUID();
         const { version } = record;
+        if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
+        const operation = crypto.randomUUID();
         const data = JSON.stringify({ record, operation, confirmedAt: Date.now() / 1000 });
-        const observed = await publish(current, `${thread}.${version}.json`, data);
-        const committed = parseRevision(observed, version);
-        if (committed.operation !== operation) throw taskConflict();
-        return committed;
+        const observed = await journal.publish(current, journalFileName(thread, version), data);
+        if (parseRevision(observed, version).operation !== operation) throw taskConflict();
     }
 
     async function archiveClaim(current: Target, threadId: string) {
@@ -247,14 +247,14 @@ export function createTaskStore(desktop: DesktopConnection) {
         const operation = crypto.randomUUID();
         const sequence = (previous?.sequence ?? -1) + 1;
         const name = `${threadId}.${sequence}.archive`;
-        if ((await publish(current, name, operation)) !== operation)
+        if ((await journal.publish(current, name, operation)) !== operation)
             throw new Error("其他设备已提交归档意图，请核对实际结果");
         return { sequence, name, settled: false };
     }
 
     async function settleArchiveClaim(current: Target, claim: ArchiveClaim) {
         if (claim.settled) return;
-        await publish(current, `${claim.name}${settledClaimSuffix}`, "settled");
+        await journal.publish(current, `${claim.name}${settledClaimSuffix}`, "settled");
         claim.settled = true;
     }
 
