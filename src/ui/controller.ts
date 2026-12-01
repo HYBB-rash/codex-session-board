@@ -7,7 +7,7 @@ import { type CatalogProject, type HostIdentity, mountBoardBrowse } from "./brow
 import { type BoardModel, mountBoard } from "./columns";
 import { createBoardNewSession } from "./connection/new/session";
 import { createBoardNewTarget } from "./connection/new/target";
-import { mountProjectAssignment } from "./connection/project-assignment";
+import { createProjectAssignment } from "./connection/project-assignment";
 import { mountConnectionSettings } from "./connection/settings";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
 import { createBoardHealth } from "./health/banner";
@@ -104,28 +104,6 @@ export function startBoardPage(
         lifetime.signal.throwIfAborted();
         return result;
     };
-
-    function mountAssignment() {
-        return mountProjectAssignment(
-            {
-                dialog: byId("project-assignment"),
-                form: byId("assignment-form"),
-                thread: byId("assignment-thread"),
-                project: byId("assignment-project"),
-                error: byId("assignment-error"),
-                cancel: byId("assignment-cancel"),
-                save: byId("assignment-save"),
-            },
-            {
-                ...page,
-                projects: () => data.projectCatalog.items,
-                projectLabel: browse.catalog.projectLabel,
-                locked: filtersLocked,
-                saving: savingNow,
-                setSaving,
-            },
-        );
-    }
 
     function mountBooleanPreference(
         id: string,
@@ -439,7 +417,19 @@ export function startBoardPage(
             todo: todos,
         },
     );
-    const assignment = mountAssignment();
+    const assignment = createProjectAssignment(
+        byId("project-assignment"),
+        byId("assignment-project"),
+        {
+            ...page,
+            dialogClosed,
+            projects: () => data.projectCatalog.items,
+            projectLabel: browse.catalog.projectLabel,
+            locked: filtersLocked,
+            saving: savingNow,
+            setSaving,
+        },
+    );
     const board = mountColumns();
     const stopPluginUpdate = mountPluginUpdate(
         byId("plugin-update"),
@@ -468,6 +458,7 @@ export function startBoardPage(
         newSession,
         dialogClosed,
         newTarget,
+        assignment,
         health,
         archiveHistory: archive.history,
         preview: {

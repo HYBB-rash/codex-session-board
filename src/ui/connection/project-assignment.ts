@@ -1,15 +1,6 @@
+import { shallowReactive } from "vue";
 import type { CatalogProject } from "../browse/scope";
 import type { BoardSession } from "../session";
-
-interface AssignmentElements {
-    dialog: HTMLDialogElement;
-    form: HTMLFormElement;
-    thread: HTMLElement;
-    project: HTMLSelectElement;
-    error: HTMLElement;
-    cancel: HTMLButtonElement;
-    save: HTMLButtonElement;
-}
 
 interface AssignmentPorts {
     projects(): CatalogProject[];
@@ -19,6 +10,7 @@ interface AssignmentPorts {
     busy(): boolean;
     setSaving(value: boolean): void;
     updateFilterLock(): void;
+    dialogClosed(): void;
     invalidateSnapshot(): void;
     request(
         path: "/api/project/assign",
@@ -28,7 +20,12 @@ interface AssignmentPorts {
     load(): Promise<void>;
 }
 
-export function mountProjectAssignment(elements: AssignmentElements, ports: AssignmentPorts) {
+export function createProjectAssignment(
+    dialog: HTMLDialogElement,
+    project: HTMLSelectElement,
+    ports: AssignmentPorts,
+) {
+    const view = shallowReactive({ thread: "", error: "" });
     let selectedSession: BoardSession | undefined;
 
     function projectsFor(session: BoardSession) {
@@ -58,32 +55,28 @@ export function mountProjectAssignment(elements: AssignmentElements, ports: Assi
     }
 
     function open(session: BoardSession) {
-        const { dialog, thread, project, error } = elements;
         if (ports.locked() || !canAssign(session)) return;
         selectedSession = session;
-        thread.textContent = `${session.title}\n${session.threadId}\n${session.cwd}`;
+        view.thread = `${session.title}\n${session.threadId}\n${session.cwd}`;
         project.replaceChildren(
             ...projectsFor(session).map((item) => new Option(ports.projectLabel(item), item.id)),
         );
-        error.textContent = "";
+        view.error = "";
         dialog.showModal();
         ports.updateFilterLock();
     }
 
-    async function submit(event: SubmitEvent) {
+    async function submit() {
         const selected = selectedSession;
-        const { dialog, project, error, cancel, save } = elements;
-        event.preventDefault();
         if (!selected || !dialog.open || ports.busy()) return;
         if (!projectsFor(selected).some((item) => item.id === project.value)) {
-            error.textContent = "项目暂不可用，请刷新后重新选择。";
+            view.error = "项目暂不可用，请刷新后重新选择。";
             return;
         }
         dialog.setAttribute("closedby", "none");
         ports.setSaving(true);
         ports.updateFilterLock();
         ports.invalidateSnapshot();
-        for (const control of [save, cancel, project]) control.disabled = true;
         try {
             await ports.request("/api/project/assign", {
                 id: selected.id,
@@ -93,34 +86,24 @@ export function mountProjectAssignment(elements: AssignmentElements, ports: Assi
             dialog.close();
             ports.announce("已读回项目归属。可刷新目录查看归类结果。");
         } catch (cause) {
-            error.textContent = cause instanceof Error ? cause.message : String(cause);
+            view.error = cause instanceof Error ? cause.message : String(cause);
         } finally {
             ports.setSaving(false);
             dialog.removeAttribute("closedby");
-            for (const control of [save, cancel, project]) control.disabled = false;
             ports.updateFilterLock();
             await ports.load();
         }
     }
 
-    const { dialog, form } = elements;
-    dialog.addEventListener("cancel", (event) => {
+    function guardCancel(event: Event) {
         if (ports.saving()) event.preventDefault();
-    });
-    dialog.addEventListener(
-        "keydown",
-        (event) => {
-            if (ports.saving() && event.key === "Escape") event.preventDefault();
-        },
-        true,
-    );
-    dialog.addEventListener("close", () => {
+    }
+
+    function closed() {
         if (dialog.open) return;
         selectedSession = undefined;
-        ports.updateFilterLock();
-        void ports.load();
-    });
-    form.onsubmit = (event) => submit(event);
+        ports.dialogClosed();
+    }
 
-    return { canAssign, open };
+    return { canAssign, open, submit, closed, guardCancel, view, saving: ports.saving };
 }
