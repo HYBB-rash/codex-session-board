@@ -318,8 +318,8 @@ function sameIntent(subject: ProjectIntent, other: ProjectIntent) {
     return subject.hostId === other.hostId && sameRoots(subject.after.roots, other.after.roots);
 }
 
-function intendedKey(host: ProjectHost, intent: ProjectIntent) {
-    return intent.targetAfter ? host.key(intent.targetAfter.id) : intent.key;
+function intendedTargetId({ targetAfter, targetBefore, targetId }: ProjectIntent) {
+    return targetAfter?.id ?? targetBefore?.id ?? targetId;
 }
 
 function tracksBinding(host: ProjectHost, binding: ProjectBinding) {
@@ -375,20 +375,6 @@ export function desiredNativeProject(intent: ProjectIntent): ProjectChange | nul
     return root ? { name: intent.after.name, roots: [root] } : null;
 }
 
-function settle(journal: ProjectJournal, intent: ProjectIntent, host: ProjectHost): ProjectJournal {
-    const target = intent.targetAfter;
-    const native = intent.nativeAfter;
-    const key = intendedKey(host, intent);
-    const nativeHost = native?.hostId ?? intent.nativeBefore?.hostId;
-    const bindings = journal.bindings.filter(
-        (entry) =>
-            entry.native.hostId !== nativeHost || (entry.key !== key && entry.key !== intent.key),
-    );
-    if (!host.local && target && native) bindings.push({ key, target, native });
-    const done = { state: "applied", projectId: key } as const;
-    return persistIntent({ ...journal, bindings }, { ...intent, done });
-}
-
 export function createProjectManagement(ports: ProjectPorts) {
     let tail: Promise<unknown> = Promise.resolve();
     let observation: Promise<void> | undefined;
@@ -407,17 +393,35 @@ export function createProjectManagement(ports: ProjectPorts) {
         return next;
     }
 
+    async function settle(
+        scope: string,
+        journal: ProjectJournal,
+        intent: ProjectIntent,
+        host: ProjectHost,
+    ) {
+        const { targetAfter: target, nativeAfter: native } = intent;
+        const key = target ? host.key(target.id) : intent.key;
+        const nativeHost = native?.hostId ?? intent.nativeBefore?.hostId;
+        const bindings = journal.bindings.filter(
+            (entry) =>
+                entry.native.hostId !== nativeHost ||
+                (entry.key !== key && entry.key !== intent.key),
+        );
+        if (!host.local && target && native) bindings.push({ key, target, native });
+        const done = { state: "applied", projectId: key } as const;
+        await save(scope, persistIntent({ ...journal, bindings }, { ...intent, done }));
+        return done;
+    }
+
     async function supportedWrites(host: ProjectHost): Promise<Set<ProjectWriteAction>> {
         if (!host.connected || !host.complete || !host.writable) return new Set();
         if (host.local) return new Set(projectWriteActions);
-        const checks = await Promise.all(
+        const supported = await Promise.all(
             projectWriteActions.map(async (action) =>
-                (await ports.target.supportsWrite(host.id, action).catch(() => false))
-                    ? [action]
-                    : [],
+                ports.target.supportsWrite(host.id, action).catch(() => false),
             ),
         );
-        return new Set(checks.flat());
+        return new Set(projectWriteActions.filter((_, index) => supported[index]));
     }
 
     async function readCatalog(): Promise<ManagedProjects> {
@@ -591,10 +595,10 @@ export function createProjectManagement(ports: ProjectPorts) {
             );
     }
 
-    function nativeMatch(intent: ProjectIntent, native: NativeProjectValue[]) {
+    async function observeNative(intent: ProjectIntent, desired = desiredNativeProject(intent)) {
+        const native = (await ports.native.catalog()).entries;
         const previous = intent.nativeAfter ?? intent.nativeBefore;
         if (previous) return findNative(native, previous) ?? null;
-        const desired = desiredNativeProject(intent);
         const candidates = native.filter(
             ({ hostId, roots }) =>
                 hostId === intent.hostId && desired && sameRoots(roots, desired.roots),
@@ -605,16 +609,13 @@ export function createProjectManagement(ports: ProjectPorts) {
 
     async function confirmNative(intent: ProjectIntent) {
         const desired = desiredNativeProject(intent);
-        const current = nativeMatch(intent, (await ports.native.catalog()).entries);
+        const current = await observeNative(intent, desired);
         if (matchesProject(current, desired) && (intent.nativeBefore || intent.nativeAttempted))
             return current;
         if (!sameNative(current, intent.nativeBefore))
             throw projectError("原生项目目录已变更，请核对两侧记录");
         const receipt = await ports.native.write(intent);
-        const observed = nativeMatch(
-            { ...intent, nativeAfter: receipt },
-            (await ports.native.catalog()).entries,
-        );
+        const observed = await observeNative({ ...intent, nativeAfter: receipt }, desired);
         if (desired && !receipt && sameNative(observed, intent.nativeBefore))
             throw projectError("目录授权未完成，项目没有保存", "ProjectConsentCancelled");
         if (!matchesProject(observed, desired)) throw new Error("尚未确认原生目录变更");
@@ -622,7 +623,7 @@ export function createProjectManagement(ports: ProjectPorts) {
     }
 
     async function observeTarget(host: ProjectHost, intent: ProjectIntent) {
-        const id = intent.targetAfter?.id ?? intent.targetBefore?.id ?? intent.targetId;
+        const id = intendedTargetId(intent);
         if (id) return ports.target.read(host.id, id);
         if (!host.local || !intent.after) return null;
         const listed = await ports.target.list(host.id);
@@ -645,7 +646,7 @@ export function createProjectManagement(ports: ProjectPorts) {
     }
 
     function intentHost(intent: ProjectIntent, allowReadOnly = false) {
-        const id = intent.targetAfter?.id ?? intent.targetBefore?.id ?? intent.targetId;
+        const id = intendedTargetId(intent);
         const nativeOnly = allowReadOnly || intent.action === "link" || intent.action === "mirror";
         return ports
             .hosts()
@@ -692,11 +693,7 @@ export function createProjectManagement(ports: ProjectPorts) {
             intent = { ...intent, nativeAttempted: true, nativeAfter };
             journal = await save(scope, persistIntent(journal, intent));
             const targetAfter = await confirmTarget(host, intent);
-            await save(scope, settle(journal, { ...intent, targetAfter }, host));
-            return {
-                state: "applied",
-                projectId: intendedKey(host, { ...intent, targetAfter }),
-            } as const;
+            return await settle(scope, journal, { ...intent, targetAfter }, host);
         } catch (error) {
             const conflict = isProjectConflict(error, intent);
             const result = {
@@ -720,15 +717,15 @@ export function createProjectManagement(ports: ProjectPorts) {
         const host = intentHost(intent, true);
         if (!host) return;
         if (!host.local && intent.action === "create" && !intent.targetAfter) return;
-        const native = nativeMatch(intent, (await ports.native.catalog()).entries);
+        const desired = desiredNativeProject(intent);
+        const native = await observeNative(intent, desired);
         const actual = await observeTarget(host, intent);
-        if (
-            matchesProject(native, desiredNativeProject(intent)) &&
-            matchesProject(actual, intent.after)
-        ) {
-            await save(
+        if (matchesProject(native, desired) && matchesProject(actual, intent.after)) {
+            await settle(
                 scope,
-                settle(journal, { ...intent, nativeAfter: native, targetAfter: actual }, host),
+                journal,
+                { ...intent, nativeAfter: native, targetAfter: actual },
+                host,
             );
             ports.changed();
         } else if (

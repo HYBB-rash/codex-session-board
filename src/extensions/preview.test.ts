@@ -97,6 +97,24 @@ test("preview discards an obsolete response and retries after the current turn c
     assert.equal(starts, 2);
 });
 
+test("preview accepts the last answer on a repeated cursor and otherwise reports the loop", async (context) => {
+    const current = turn("current", "inProgress");
+    let previous = turn("previous", "completed", "可用答复");
+    const cursors: (string | null | undefined)[] = [];
+    const read = fixture(context, ({ method, params }) => {
+        if (method === "thread/read") return rawThread("active");
+        if (params.itemsView === "notLoaded") return page(current);
+        cursors.push(params.cursor);
+        return page(params.cursor ? previous : current, "previous");
+    });
+    assert.equal((await read()).turnId, "previous");
+    assert.deepEqual(cursors.splice(0), [null, "previous"]);
+
+    previous = turn("previous", "completed", "只有过程输出", "commentary");
+    await assert.rejects(read(), /历史轮次游标重复/);
+    assert.deepEqual(cursors, [null, "previous"]);
+});
+
 test("preview distinguishes an empty history from malformed pages and runtime read failures", async (context) => {
     let status = "idle";
     let response = page();

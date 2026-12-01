@@ -1,6 +1,12 @@
 import MarkdownIt from "markdown-it";
 import { finalAnswer } from "./activity.js";
-import type { DesktopConnection, HostConnection, ThreadId, Turn } from "./desktop/connection.js";
+import {
+    cursorPages,
+    type DesktopConnection,
+    type HostConnection,
+    type ThreadId,
+    type Turn,
+} from "./desktop/connection.js";
 
 const markdown = new MarkdownIt({ html: false }).disable("image");
 markdown.validateLink = (input) => {
@@ -43,28 +49,6 @@ async function threadRunning(
     throw new Error("无法核对当前轮次状态");
 }
 
-async function latestAnswer(
-    desktop: DesktopConnection,
-    connection: HostConnection,
-    id: ThreadId,
-    initial: Awaited<ReturnType<DesktopConnection["turns"]>>,
-    latest: Turn | undefined,
-) {
-    let page = initial;
-    let turn = latest;
-    const cursors = new Set<string>();
-    while (turn) {
-        const text = finalAnswer(turn);
-        if (text) return { turnId: turn.id, html: markdown.render(text) };
-        if (!page.nextCursor) break;
-        if (cursors.has(page.nextCursor)) throw new Error("历史轮次游标重复");
-        cursors.add(page.nextCursor);
-        page = await desktop.turns(connection, id, "summary", page.nextCursor);
-        turn = verifiedTurn(page);
-    }
-    return null;
-}
-
 export async function previewReply(
     desktop: DesktopConnection,
     connection: HostConnection,
@@ -72,9 +56,20 @@ export async function previewReply(
 ) {
     for (let attempt = 0; attempt < 2; attempt++) {
         const running = await threadRunning(desktop, connection, id);
-        const page = await desktop.turns(connection, id, "summary");
-        const latest = verifiedTurn(page);
-        const answer = await latestAnswer(desktop, connection, id, page, latest);
+        const pages = cursorPages(
+            (cursor) => desktop.turns(connection, id, "summary", cursor),
+            "历史轮次游标重复",
+        );
+        let latest: Turn | undefined;
+        let answer: { turnId: string; html: string } | undefined;
+        for await (const page of pages) {
+            const turn = verifiedTurn(page);
+            latest ??= turn;
+            const text = finalAnswer(turn);
+            if (!turn || !text) continue;
+            answer = { turnId: turn.id, html: markdown.render(text) };
+            break;
+        }
         const check = verifiedTurn(await desktop.turns(connection, id, "notLoaded"));
         const after = await threadRunning(desktop, connection, id);
         if (signature(latest) === signature(check) && running === after) {

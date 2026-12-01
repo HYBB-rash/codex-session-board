@@ -25,6 +25,7 @@ import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migr
 import {
     cardId,
     cardThread,
+    cursorPages,
     type DesktopConnection,
     type HostConnection,
     type HostId,
@@ -317,12 +318,6 @@ function isNewPhase(phase: Phase, current: CardRecord, since: number): boolean {
 
 function phaseForObservation(thread: Thread, latest: Turn | undefined, historyTimeout?: number) {
     return historyTimeout === undefined ? runtimePhase(thread.status, latest) : null;
-}
-
-function addUnseenThreads(rows: Map<ThreadId, Thread>, threads: readonly Thread[]): void {
-    for (const thread of threads) {
-        if (interactiveThread(thread) && !rows.has(thread.id)) rows.set(thread.id, thread);
-    }
 }
 
 function moveDestination(
@@ -930,27 +925,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function readPages(
+    async function listedThreads(
         connection: HostConnection,
         archived: boolean,
-        rows: Map<ThreadId, Thread>,
-    ): Promise<void> {
-        const cursors = new Set<string>();
-        let cursor: string | null = null;
-        for (let index = 0; index < runtime.settings.maxPages; index++) {
-            const page = await desktop.list(
-                connection,
-                archived,
-                cursor,
-                runtime.settings.pageSize,
-            );
-            addUnseenThreads(rows, page.data);
-            cursor = page.nextCursor;
-            if (!cursor) return;
-            if (cursors.has(cursor)) throw new Error("Codex 返回了重复的分页游标");
-            cursors.add(cursor);
-        }
-        throw new Error(`会话列表达到分页上限（${runtime.settings.maxPages} 页）`);
+        rows = new Map<ThreadId, Thread>(),
+    ) {
+        const pages = cursorPages(
+            (cursor) => desktop.list(connection, archived, cursor, runtime.settings.pageSize),
+            "Codex 返回了重复的分页游标",
+            {
+                pages: () => runtime.settings.maxPages,
+                exhausted: () => `会话列表达到分页上限（${runtime.settings.maxPages} 页）`,
+            },
+        );
+        for await (const { data } of pages)
+            for (const thread of data)
+                if (interactiveThread(thread) && !rows.has(thread.id)) rows.set(thread.id, thread);
+        return rows;
     }
 
     async function refreshHost(hostId: HostId, context: SidebarContext): Promise<void> {
@@ -1015,7 +1006,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function readActive(connection: HostConnection, host: HostSnapshot): Promise<void> {
         try {
-            await readPages(connection, false, host.active);
+            await listedThreads(connection, false, host.active);
             host.scanComplete = true;
         } catch (error) {
             if (!host.active.size) throw error;
@@ -1137,15 +1128,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function readHostProjects(connection: HostConnection) {
         const projects = new Map<string, HostProject>();
-        const cursors = new Set<string>();
-        let cursor: string | null = null;
-        do {
-            const page = await desktop.projects(connection, cursor);
-            for (const project of page.data) projects.set(project.id, project);
-            cursor = page.nextCursor;
-            if (cursor && cursors.has(cursor)) throw new Error("项目分页游标重复");
-            if (cursor) cursors.add(cursor);
-        } while (cursor);
+        const pages = cursorPages(
+            (cursor) => desktop.projects(connection, cursor),
+            "项目分页游标重复",
+        );
+        for await (const { data } of pages)
+            for (const project of data) projects.set(project.id, project);
         await verifyConnection(connection);
         return projects;
     }
@@ -1868,12 +1856,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function verifyConnection(connection: HostConnection, owner?: SidebarContext) {
         await freshContext(owner);
         desktop.assertCurrent(connection);
-    }
-
-    async function listedThreads(connection: HostConnection, archived: boolean) {
-        const threads = new Map<ThreadId, Thread>();
-        await readPages(connection, archived, threads);
-        return threads;
     }
 
     async function inspectThread(connection: HostConnection, id: ThreadId) {
