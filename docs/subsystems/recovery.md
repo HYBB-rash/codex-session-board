@@ -4,7 +4,7 @@ English | [中文](recovery.zh.md)
 
 ## Who can confirm a write
 
-The [runtime storage adapter](../../src/runtime/board/storage.ts) partitions local records and ledgers by account and user. A local card edit checks its expected revision and publishes the replacement record and its change entry together. In host task mode, the [host journal](../../src/extensions/task-store.ts) publishes a new revision through a hard link in the owning host's private directory. Contenders for the same revision read back the winner's operation ID. Offline cards retain the last observation. Codex's native directories establish whether a conversation is active or archived. [Local records](../../src/extensions/records.ts) · [Legacy import and rollback](../../src/migration/README.md)
+The [runtime storage adapter](../../src/runtime/board/storage.ts) partitions local records and ledgers by account and user. A local card edit checks its expected revision and publishes the replacement record and its change entry together. In host task mode, the [host journal](../../src/extensions/task-store.ts) publishes a new revision through a hard link in the owning host's private directory. Contenders for the same revision read back the winner's operation ID. Both write paths recheck the active account after the write before updating in-memory card records. Offline cards retain the last observation. Codex's native directories establish whether a conversation is active or archived. [Local records](../../src/extensions/records.ts) · [Legacy import and rollback](../../src/migration/README.md)
 
 ## Archive and reconcile
 
