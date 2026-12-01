@@ -163,6 +163,18 @@
             "file": "src/extensions/title-sync.test.ts",
             "test": "manual placement survives same-turn output and restart until the stage changes"
         },
+        "host-manual-live-phase": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "host manual placement survives replay and yields to confirmed live changes on the same turn"
+        },
+        "host-manual-completion": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "reopening a manual host task distinguishes older completions from a new completion"
+        },
+        "host-manual-late-phase": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "a late host phase cannot undo a manual deferral made on that turn"
+        },
         "runtime-confirmed-errors": {
             "file": "src/extensions/title-sync.test.ts",
             "test": "only confirmed failures and interruptions move a running turn to blocked"
@@ -362,7 +374,14 @@
         "AUTO-005": {
             "status": "fixture",
             "implementation": ["src/extensions/activity.ts", "src/extensions/service.ts"],
-            "evidence": ["runtime-manual-selection", "runtime-real-stages", "runtime-pending-move"]
+            "evidence": [
+                "runtime-manual-selection",
+                "runtime-real-stages",
+                "runtime-pending-move",
+                "host-manual-live-phase",
+                "host-manual-completion",
+                "host-manual-late-phase"
+            ]
         },
         "AUTO-006": {
             "status": "fixture",

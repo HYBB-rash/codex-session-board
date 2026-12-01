@@ -34,9 +34,19 @@
             [
                 "all_abstract_state_edges_match_the_typescript_service",
                 "model_view_and_restart_do_not_write",
-                "runtime-manual-selection"
+                "runtime-manual-selection",
+                "host-manual-live-phase",
+                "host-manual-completion",
+                "host-manual-late-phase"
             ],
-            ["runtime-manual-selection", "runtime-real-stages", "runtime-pending-move"]
+            [
+                "runtime-manual-selection",
+                "runtime-real-stages",
+                "runtime-pending-move",
+                "host-manual-live-phase",
+                "host-manual-completion",
+                "host-manual-late-phase"
+            ]
         ],
         "AUTO-006": [
             ["history-rotation", "discovery-reconnect"],

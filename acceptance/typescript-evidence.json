@@ -46,9 +46,16 @@
             "missing": "查看和重启已纳入重放，尚缺队列输入、只变 ID 和纯自然语言结论的服务层操作夹具。"
         },
         "AUTO-005": {
-            "sources": ["src/extensions/service.ts", "src/extensions/records.ts"],
-            "checks": ["all_abstract_state_edges_match_the_typescript_service"],
-            "missing": "隔离重放仍复现同轮人工调整后的新批准、输入等待和系统异常被旧轮次开始时间挡住。还需对比重复批准、延迟回执、重新连接与人工选择的先后顺序。"
+            "sources": [
+                "src/extensions/activity.ts",
+                "src/extensions/service.ts",
+                "src/extensions/records.ts"
+            ],
+            "checks": [
+                "all_abstract_state_edges_match_the_typescript_service",
+                "model_view_and_restart_do_not_write"
+            ],
+            "missing": "模型覆盖阶段转换及重开。候选夹具另验原生分区和宿主任务的重复观察、同轮等待与恢复、重开及迟到回执。当前候选仍缺真实双端断线重连、时钟偏差与人工保存交错的现场凭证。"
         },
         "AUTO-006": {
             "sources": ["src/extensions/activity.ts", "src/extensions/service.ts"],
