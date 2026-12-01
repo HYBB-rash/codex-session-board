@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for board-edits.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/board-edits.md
+/input-manual-placement-and-titles:
+  en: 8796e4393271c5dc
+  zh: b4ee2d6c5871d7de
+/input-manual-placement-and-titles/observing-and-confirming-input:
+  en: 5ee1f312efcd7508
+  zh: c877d254a6577891
+/input-manual-placement-and-titles/when-a-phase-supersedes-a-selection:
+  en: 4cf9a380075d7986
+  zh: f24e5af077d8e5b1
+/input-manual-placement-and-titles/a-saved-state-can-still-have-a-pending-title:
+  en: fa36e0891ef3af5c
+  zh: b66a46fc086aacc3
