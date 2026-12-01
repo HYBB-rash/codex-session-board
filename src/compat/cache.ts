@@ -1,18 +1,10 @@
 import { randomUUID } from "node:crypto";
-import {
-    closeSync,
-    constants,
-    fstatSync,
-    openSync,
-    readFileSync,
-    renameSync,
-    unlinkSync,
-    writeFileSync,
-} from "node:fs";
+import { closeSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { migratedState } from "../extensions/placement.js";
 import { emptySideChatActivity } from "../extensions/side-chat.js";
 import { object } from "./operations.js";
+import { readPrivateJson } from "./service/private-file.js";
 
 export function snapshot(value: unknown) {
     const input = object<"todoSupported">(value);
@@ -123,33 +115,13 @@ export function writeCache(directory: string, accountKey: string, value: unknown
 
 export function readCache(directory: string, accountKey: string | undefined): unknown {
     if (!accountKey) return null;
-    let fd: number;
-    try {
-        fd = openSync(
-            join(directory, "board-offline.json"),
-            constants.O_RDONLY | constants.O_NOFOLLOW,
-        );
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw error;
-    }
-    try {
-        const stat = fstatSync(fd);
-        if (
-            !stat.isFile() ||
-            stat.uid !== process.getuid?.() ||
-            stat.mode & 0o077 ||
-            stat.size > 64 * 1024 * 1024
-        ) {
-            throw new Error("看板离线快照权限或大小无效");
-        }
-        const saved = object<"accountKey" | "cachedAt" | "data">(
-            JSON.parse(readFileSync(fd, "utf8")),
-        );
-        return saved?.accountKey === accountKey && typeof saved.cachedAt === "number"
-            ? readOnlySnapshot(saved.data, saved.cachedAt)
-            : null;
-    } finally {
-        closeSync(fd);
-    }
+    const file = readPrivateJson(
+        join(directory, "board-offline.json"),
+        64 * 1024 * 1024,
+        "看板离线快照权限或大小无效",
+    );
+    const saved = object<"accountKey" | "cachedAt" | "data">(file?.value);
+    return saved?.accountKey === accountKey && typeof saved.cachedAt === "number"
+        ? readOnlySnapshot(saved.data, saved.cachedAt)
+        : null;
 }

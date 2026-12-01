@@ -1,17 +1,8 @@
 import { randomUUID } from "node:crypto";
-import {
-    closeSync,
-    constants,
-    fstatSync,
-    linkSync,
-    mkdirSync,
-    openSync,
-    readFileSync,
-    unlinkSync,
-    writeFileSync,
-} from "node:fs";
+import { linkSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readServiceIdentity, type ServiceIdentity } from "./identity.js";
+import { readPrivateJson } from "./private-file.js";
 import { processStartIdentity, processStartTime } from "./process.js";
 
 export interface Receipt {
@@ -30,6 +21,7 @@ interface ReceiptFile {
 }
 
 const pathFor = (stateDir: string) => join(stateDir, "board-service.json");
+const processStartFormat = /^(?:darwin:\d+|linux:[\da-f-]{36}:pid:\[\d+\]:\d+)$/;
 
 function validLoopbackUrl(url: string): boolean {
     const match = /^http:\/\/127\.0\.0\.1(?::([1-9]\d{0,4}))?\/$/.exec(url);
@@ -37,47 +29,27 @@ function validLoopbackUrl(url: string): boolean {
 }
 
 function readReceiptFile(stateDir: string): ReceiptFile | null {
-    let descriptor: number;
-    try {
-        descriptor = openSync(pathFor(stateDir), constants.O_RDONLY | constants.O_NOFOLLOW);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw error;
+    const file = readPrivateJson(pathFor(stateDir), 4096, "看板服务凭据的所有者或权限不符合要求");
+    if (!file) return null;
+    const receipt = file.value as Partial<Receipt> | null;
+    if (
+        receipt?.app !== "codex-session-board" ||
+        typeof receipt.url !== "string" ||
+        !validLoopbackUrl(receipt.url) ||
+        typeof receipt.clientToken !== "string" ||
+        !/^[\da-f]{64}$/.test(receipt.clientToken) ||
+        typeof receipt.instance !== "string" ||
+        typeof receipt.pid !== "number" ||
+        !Number.isSafeInteger(receipt.pid) ||
+        receipt.pid <= 0 ||
+        (receipt.processStart !== undefined &&
+            (typeof receipt.processStart !== "string" ||
+                !processStartFormat.test(receipt.processStart))) ||
+        (receipt.service !== undefined && !readServiceIdentity(receipt.service))
+    ) {
+        throw new Error("看板服务凭据格式无效");
     }
-    try {
-        const stat = fstatSync(descriptor);
-        if (
-            !stat.isFile() ||
-            stat.uid !== process.getuid?.() ||
-            stat.mode & 0o077 ||
-            stat.size > 4096
-        ) {
-            throw new Error("看板服务凭据的所有者或权限不符合要求");
-        }
-        const receipt = JSON.parse(readFileSync(descriptor, "utf8")) as Partial<Receipt> | null;
-        if (
-            receipt?.app !== "codex-session-board" ||
-            typeof receipt.url !== "string" ||
-            !validLoopbackUrl(receipt.url) ||
-            typeof receipt.clientToken !== "string" ||
-            !/^[\da-f]{64}$/.test(receipt.clientToken) ||
-            typeof receipt.instance !== "string" ||
-            typeof receipt.pid !== "number" ||
-            !Number.isSafeInteger(receipt.pid) ||
-            receipt.pid <= 0 ||
-            (receipt.processStart !== undefined &&
-                (typeof receipt.processStart !== "string" ||
-                    !/^(?:darwin:\d+|linux:[\da-f-]{36}:pid:\[\d+\]:\d+)$/.test(
-                        receipt.processStart,
-                    ))) ||
-            (receipt.service !== undefined && !readServiceIdentity(receipt.service))
-        ) {
-            throw new Error("看板服务凭据格式无效");
-        }
-        return { receipt: receipt as Receipt, modifiedAt: stat.mtimeMs };
-    } finally {
-        closeSync(descriptor);
-    }
+    return { receipt: receipt as Receipt, modifiedAt: file.modifiedAt };
 }
 
 export function readReceipt(stateDir: string): Receipt | null {
