@@ -1,6 +1,6 @@
 import { projectKey } from "../extensions/project-identity.js";
+import type { TodoCard } from "../extensions/todo/service.js";
 import {
-    type TodoCard,
     type TodoDeleteRequest,
     type TodoDeleteResult,
     type TodoOpenRequest,

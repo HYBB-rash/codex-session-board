@@ -9,6 +9,7 @@ import {
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
+import type { PriorityFields } from "../priority-types.js";
 import {
     prepareTodoExecution,
     projectDirectory,
@@ -18,7 +19,6 @@ import {
 } from "./execution.js";
 import { createTodoStore, type TodoStoreTarget } from "./store.js";
 import {
-    type TodoCard,
     type TodoComposerBinding,
     type TodoDeleteRequest,
     type TodoDeleteResult,
@@ -30,6 +30,9 @@ import {
     todoEditable,
     todoIdPattern,
 } from "./types.js";
+
+export type TodoCard = NonNullable<ReturnType<typeof toCache>>["card"] &
+    PriorityFields & { offline?: boolean };
 
 export interface CachedTodo {
     card: TodoCard;
@@ -57,14 +60,14 @@ const editable = (record: TodoRecord) => todoEditable(record.phase.kind);
 const hostKey = (host: string, id: string) => JSON.stringify([host, id]);
 const claimLifetimeMs = 5 * 60 * 1000;
 
-function toCache(record: TodoRecord, running: boolean): CachedTodo | null {
+function toCache(record: TodoRecord, running: boolean) {
     const { phase, input, target } = record;
     if (phase.kind === "complete") return null;
     const status =
         phase.kind === "preparing" || (phase.kind === "sending" && running)
-            ? "starting"
+            ? ("starting" as const)
             : phase.kind === "sending"
-              ? "checking"
+              ? ("checking" as const)
               : phase.kind;
     return {
         card: {

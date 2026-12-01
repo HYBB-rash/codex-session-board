@@ -1,6 +1,6 @@
 import { render } from "vue";
 import type { PriorityEdit } from "../extensions/priority-types.js";
-import type { TodoCard } from "../extensions/todo/types.js";
+import type { TodoCard } from "../extensions/todo/service.js";
 import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
 import { type BoardElements, createBoardLayout } from "./layout";

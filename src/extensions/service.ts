@@ -98,10 +98,9 @@ import {
     type SideChatActivity,
 } from "./side-chat.js";
 import { type ArchiveClaim, createTaskStore, isTaskConflict } from "./task-store.js";
-import { type CachedTodo, createTodoService } from "./todo/service.js";
+import { type CachedTodo, createTodoService, type TodoCard } from "./todo/service.js";
 import type { TodoStoreTarget } from "./todo/store.js";
 import {
-    type TodoCard,
     type TodoDeleteRequest,
     type TodoOpenRequest,
     type TodoRecord,

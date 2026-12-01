@@ -1,5 +1,4 @@
 import type { HostId, ThreadId } from "../desktop/connection.js";
-import type { PriorityFields } from "../priority-types.js";
 
 export const todoIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 
@@ -8,21 +7,6 @@ export interface TodoTarget {
     storeId: string;
     projectId: string | null;
     cwd: string;
-}
-
-export interface TodoCard extends PriorityFields {
-    id: string;
-    hostId: HostId;
-    projectId: string | null;
-    cwd: string;
-    revision: number;
-    sequence: number;
-    preview: string;
-    attachmentCount: number;
-    updatedAt: number;
-    status: "draft" | "starting" | "checking" | "placing" | "retry";
-    message?: string;
-    offline?: boolean;
 }
 
 export interface ComposerDocument {
@@ -46,10 +30,7 @@ export interface TodoAttachmentInput {
     path?: string;
 }
 
-export interface TodoAttachment {
-    id?: string;
-    name: string;
-    kind: "image" | "file";
+export interface TodoAttachment extends Pick<TodoAttachmentInput, "id" | "name" | "kind"> {
     mime: string;
     digest: string;
     byteLength: number;
@@ -113,7 +94,7 @@ export type TodoPhase =
     | (Dispatch & { kind: "placing" | "complete"; turnId: string; deleted?: never })
     | { kind: "complete"; deleted: true; threadId: "" };
 
-export const todoEditable = (status: TodoCard["status"] | TodoPhase["kind"]) =>
+export const todoEditable = (status: TodoPhase["kind"] | "starting") =>
     status === "draft" || status === "retry";
 
 export interface TodoRecord {
@@ -134,9 +115,10 @@ export interface TodoOpenRequest {
     revision?: number;
 }
 
-export type TodoDeleteRequest = Pick<TodoCard, "id" | "hostId" | "revision" | "sequence"> & {
+export interface TodoDeleteRequest extends Pick<TodoRecord, "id" | "revision" | "sequence"> {
+    hostId: HostId;
     operation: string;
-};
+}
 
 export type TodoDeleteResult =
     | { status: "deleted" }

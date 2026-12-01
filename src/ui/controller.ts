@@ -1,7 +1,7 @@
 import { ref } from "vue";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { PriorityEdit } from "../extensions/priority-types.js";
-import type { TodoCard } from "../extensions/todo/types.js";
+import type { TodoCard } from "../extensions/todo/service.js";
 import { createBoardArchive } from "./archive/controls";
 import { type CatalogProject, createBoardBrowse, type HostIdentity } from "./browse/scope";
 import { type BoardModel, mountBoard } from "./columns";
