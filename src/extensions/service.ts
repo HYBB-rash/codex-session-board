@@ -2198,19 +2198,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             state,
             runtime.settings.mode,
         );
-        const failure = await desktop
-            .move(
-                connection,
-                { accountId: context.accountId, userId: context.userId },
-                before.id,
-                source.sectionId,
-                destination,
-            )
-            .catch((error: unknown) => error);
-        const { after, fresh, confirmed } = await readMove(
+        const { after, fresh, confirmed, failure } = await moveAndRead(
             context,
             connection,
             before,
+            source.sectionId,
             destination,
         );
         if (!confirmed) throw new Error(unconfirmed(failure, "Codex 尚未确认原生位置"));
@@ -2218,13 +2210,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return after;
     }
 
-    async function readMove(
+    async function moveAndRead(
         context: SidebarContext,
         connection: HostConnection,
         before: Thread,
+        from: LogicalSectionId | null,
         destination: LogicalSectionId,
         stage: "board-native-move" | "board-archive-section-move" = "board-native-move",
     ) {
+        const regularMove = stage === "board-native-move";
+        const { accountId, userId } = context;
+        const identity = regularMove ? { accountId, userId } : context;
+        const submitted = desktop.move(connection, identity, before.id, from, destination);
+        const failure = await (regularMove
+            ? submitted.catch((error: unknown) => error)
+            : submitted);
         const { hostId } = connection;
         const after = await desktop.read(connection, before.id, false);
         const fresh = await freshContext(context);
@@ -2240,7 +2240,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             readBack: after.section?.id ?? null,
             confirmed,
         });
-        return { after, fresh, confirmed };
+        return { after, fresh, confirmed, failure };
     }
 
     async function open(id: string, besideBoard = false): Promise<{ ok: true }> {
@@ -2997,11 +2997,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         from: LogicalSectionId,
         to: LogicalSectionId,
     ) {
-        await desktop.move(connection, context, thread.id, from, to);
-        const { after, fresh, confirmed } = await readMove(
+        const { after, fresh, confirmed } = await moveAndRead(
             context,
             connection,
             thread,
+            from,
             to,
             "board-archive-section-move",
         );
