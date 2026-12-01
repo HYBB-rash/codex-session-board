@@ -128,24 +128,14 @@ async function execute(args: BoardArgs) {
 }
 
 async function dispatchService(command: string, stateDir: string, config: string | undefined) {
-    if (!["serve", "stop", "scan", "check-sections"].includes(command))
+    if (command === "stop") return reply(await stopBoard(stateDir));
+    if (!["serve", "scan", "check-sections"].includes(command))
         throw new Error(`未知看板命令 ${command}`);
-    if (command === "stop") {
-        reply(await stopBoard(stateDir));
-        return;
-    }
     const service = await connectBoard(stateDir);
-    switch (command) {
-        case "serve":
-            reply({ url: service.url, running: true, started: false, config: config ?? null });
-            break;
-        case "scan":
-            reply(await service.request("/api/sessions"));
-            break;
-        case "check-sections":
-            reply(checkSections(await service.request("/api/sessions")));
-            break;
-    }
+    if (command === "serve")
+        return reply({ url: service.url, running: true, started: false, config: config ?? null });
+    const snapshot = await service.request("/api/sessions");
+    reply(command === "scan" ? snapshot : checkSections(snapshot));
 }
 
 async function main() {
