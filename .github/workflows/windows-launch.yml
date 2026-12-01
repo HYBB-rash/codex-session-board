@@ -1,0 +1,27 @@
+name: Windows launcher checks
+
+on: [push, pull_request]
+
+permissions:
+    contents: read
+
+jobs:
+    windows-launch:
+        runs-on: windows-2025
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            - run: npm run build
+            - run: node --test dist/installer/official/launch.test.js dist/installer/official/windows.test.js
+            - name: Create a Windows shortcut
+              shell: pwsh
+              run: |
+                  $shortcut = Join-Path $env:RUNNER_TEMP "Codex Enhancer.lnk"
+                  node dist/bin/codex-enhancer.js official install-launcher --destination $shortcut
+                  if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $shortcut)) {
+                      throw "Windows launcher shortcut was not created"
+                  }
