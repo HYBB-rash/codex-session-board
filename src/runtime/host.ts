@@ -43,13 +43,14 @@ const INLINE_SUMMARY = '[data-pip-obstacle="thread-summary-panel"]';
 type SummaryPlacement = "popover" | "inline";
 const SUMMARY_INSET = 8;
 const SUMMARY_SPACE = 300 + SUMMARY_INSET * 2;
+const TAB_SPACE = 420;
 const FULL_WIDTH_PANE = '[data-app-shell-right-panel-full-width="true"]';
-const CONVERSATION_CONTENT =
-    ':is([data-thread-find-target="conversation"], [data-thread-find-composer]):not([data-app-shell-focus-area="right-panel"] *)';
+const CONVERSATION_CONTENT = `:is([data-thread-find-target="conversation"], [data-thread-find-composer]):not(${RIGHT_PANE} *)`;
 const DRAFT_COMPOSER = `.ProseMirror[contenteditable="true"]:not(${RIGHT_PANE} *)`;
 const TITLEBAR = '[data-app-shell-titlebar]:not([data-app-shell-active-page="false"] *)';
 const TITLEBAR_START = '[data-app-shell-header-slot="start"]';
 const CONVERSATION_TITLEBAR = "data-codex-enhancer-conversation-titlebar";
+const FLOATING_TITLEBAR = `[${CONVERSATION_TITLEBAR}]`;
 const PAGE_SIDEBAR = "[data-app-shell-page-sidebar]";
 const SIDEBAR_SCROLL = "[data-app-action-sidebar-scroll]";
 const ITEM = "data-codex-enhancer-item";
@@ -261,24 +262,19 @@ function contentBox(): DOMRect | null {
     return new DOMRect(left, bounds.top, width, bounds.height);
 }
 
-function nativeTitlebar(): HTMLElement | null {
-    const surface = document.querySelector(ACTIVE_MAIN);
+function bindTitlebar(conversation: ConversationOverlay, surface: Element | null) {
     const frame = surface?.closest("[data-app-shell-frame]") ?? document;
     const header = firstVisible(TITLEBAR, frame);
-    return surface && isHtmlElement(header) && !surface.contains(header) ? header : null;
-}
-
-function conversationTitlebar(conversation: ConversationOverlay): number {
-    const titlebar = nativeTitlebar();
+    const titlebar = surface && isHtmlElement(header) && !surface.contains(header) ? header : null;
     if (conversation.titlebar !== titlebar) {
         conversation.titlebar?.removeAttribute(CONVERSATION_TITLEBAR);
         titlebar?.setAttribute(CONVERSATION_TITLEBAR, "");
         conversation.titlebar = titlebar;
     }
-    return titlebar?.getBoundingClientRect().height ?? 0;
+    return titlebar;
 }
 
-function conversationBounds(box: DOMRect, extraWidth: number): DOMRect {
+function centerInBoard(box: DOMRect, extraWidth: number) {
     const inset = Math.min(16, Math.floor(box.width / 12));
     const availableWidth = box.width - inset * 2;
     const width = Math.min(availableWidth, Math.min(box.width * 0.88, 960) + extraWidth);
@@ -288,18 +284,6 @@ function conversationBounds(box: DOMRect, extraWidth: number): DOMRect {
 
 function rectangleStyle({ left, top, width, height }: DOMRect): Record<string, string> {
     return { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` };
-}
-
-function conversationTabs() {
-    const surface = document.querySelector(ACTIVE_MAIN);
-    const pane = surface && firstVisible(RIGHT_PANE, surface);
-    if (isHtmlElement(pane)) {
-        return {
-            extraWidth: 420,
-            splitWidth: surface?.querySelector(FULL_WIDTH_PANE) ? null : pane.style.width,
-        };
-    }
-    return null;
 }
 
 function conversationSummary(titlebar: HTMLElement | null): SummaryPlacement | null {
@@ -312,57 +296,65 @@ function conversationSummary(titlebar: HTMLElement | null): SummaryPlacement | n
 }
 
 function placeConversation(box: DOMRect, panel: HTMLElement, conversation: ConversationOverlay) {
-    if (conversation.loading) {
-        const bounds = conversationBounds(box, 0);
-        const viewportBounds = new DOMRect(
-            box.x + bounds.x,
-            box.y + bounds.y,
-            bounds.width,
-            bounds.height,
-        );
-        Object.assign(conversation.loading.style, rectangleStyle(viewportBounds));
+    const { loading } = conversation;
+    const surface = loading ? null : document.querySelector(ACTIVE_MAIN);
+    const titlebar = loading ? null : bindTitlebar(conversation, surface);
+    const headerHeight = titlebar?.getBoundingClientRect().height ?? 0;
+    const pane = surface && firstVisible(RIGHT_PANE, surface);
+    const hasTabs = isHtmlElement(pane);
+    const summary = loading ? null : conversationSummary(titlebar);
+    const opening = centerInBoard(box, (hasTabs ? TAB_SPACE : 0) + (summary ? SUMMARY_SPACE : 0));
+    const { x, y, width, height } = opening;
+    const viewport = new DOMRect(box.x + x, box.y + y, width, height);
+    if (loading) {
+        Object.assign(loading.style, rectangleStyle(viewport));
         return;
     }
-    const headerHeight = conversationTitlebar(conversation);
-    const tabs = conversationTabs();
-    const summary = conversationSummary(conversation.titlebar);
-    const extraWidth = (tabs?.extraWidth ?? 0) + (summary ? SUMMARY_SPACE : 0);
-    const bounds = conversationBounds(box, extraWidth);
-    const { left, top, bottom, right, width } = bounds;
-    const radius = Math.min(16, bounds.height / 2, width / 2);
-    const titlebarHeight = Math.min(headerHeight, Math.max(0, bounds.height - 1));
-    const body = new DOMRect(
-        box.x + left,
-        box.y + top + titlebarHeight,
-        width,
-        bounds.height - titlebarHeight,
-    );
-    const rules = `
-        ${ACTIVE_MAIN}, [${CONVERSATION_TITLEBAR}] {
+    const splitWidth =
+        hasTabs && !surface?.querySelector(FULL_WIDTH_PANE) ? pane.style.width : null;
+    const radius = Math.min(16, viewport.height / 2, viewport.width / 2);
+    const titlebarHeight = Math.min(headerHeight, Math.max(0, viewport.height - 1));
+    const rules =
+        floatingConversationRules(viewport, opening, box, titlebarHeight, radius) +
+        centeredConversationRules(viewport, titlebarHeight, hasTabs, splitWidth, summary);
+    if (conversation.style.textContent !== rules) conversation.style.textContent = rules;
+    panel.style.clipPath = conversationClip(box, opening, radius);
+}
+
+function floatingConversationRules(
+    viewport: DOMRect,
+    opening: DOMRect,
+    box: DOMRect,
+    titlebarHeight: number,
+    radius: number,
+) {
+    const { left, top, bottom, right } = opening;
+    const panelCorner = titlebarHeight ? 0 : radius;
+    return `
+        ${ACTIVE_MAIN}, ${FLOATING_TITLEBAR} {
             position: fixed !important;
             margin: 0 !important;
-            width: ${width}px !important;
+            width: ${viewport.width}px !important;
             box-sizing: border-box;
             background: var(--color-surface, Canvas) !important;
         }
         ${ACTIVE_MAIN} {
-            inset: ${body.top}px auto auto ${body.left}px !important;
-            height: ${body.height}px !important;
-            border-radius: ${titlebarHeight ? 0 : radius}px ${titlebarHeight ? 0 : radius}px ${radius}px ${radius}px;
+            inset: ${viewport.top + titlebarHeight}px auto auto ${viewport.left}px !important;
+            height: ${viewport.height - titlebarHeight}px !important;
+            border-radius: ${panelCorner}px ${panelCorner}px ${radius}px ${radius}px;
             overflow: hidden;
         }
         ${ACTIVE_MAIN} ${MAIN_LAYOUT} > :is(:only-child, :has(${MAIN_PANE})) {
             width: 100% !important;
         }
-        ${centeredConversationRules(body, tabs, summary)}
-        [${CONVERSATION_TITLEBAR}] {
-            inset: ${box.y + top}px auto auto ${body.left}px !important;
+        ${FLOATING_TITLEBAR} {
+            inset: ${viewport.top}px auto auto ${viewport.left}px !important;
             height: ${titlebarHeight}px !important;
             z-index: 31;
             border-radius: ${radius}px ${radius}px 0 0;
             -webkit-app-region: no-drag;
         }
-        [${CONVERSATION_TITLEBAR}] ${TITLEBAR_START} {
+        ${FLOATING_TITLEBAR} ${TITLEBAR_START} {
             width: max-content !important;
         }
         [${SCRIM}]::before {
@@ -373,65 +365,61 @@ function placeConversation(box: DOMRect, panel: HTMLElement, conversation: Conve
             box-shadow: 0 8px 30px light-dark(#252b3a48, #0009);
         }
     `;
-    if (conversation.style.textContent !== rules) conversation.style.textContent = rules;
+}
+
+function conversationClip(box: DOMRect, { left, top, right, bottom }: DOMRect, radius: number) {
     const outline = `M0 0H${box.width}V${box.height}H0Z`;
     const opening =
         `M${left + radius} ${top}H${right - radius}q${radius} 0 ${radius} ${radius}` +
         `V${bottom - radius}q0 ${radius} -${radius} ${radius}` +
         `H${left + radius}q-${radius} 0 -${radius} -${radius}` +
         `V${top + radius}q0 -${radius} ${radius} -${radius}Z`;
-    panel.style.clipPath = `path(evenodd, "${outline} ${opening}")`;
+    return `path(evenodd, "${outline} ${opening}")`;
 }
 
 function centeredConversationRules(
-    body: DOMRect,
-    tabs: ReturnType<typeof conversationTabs>,
+    viewport: DOMRect,
+    titlebarHeight: number,
+    hasTabs: boolean,
+    splitWidth: string | null,
     summary: SummaryPlacement | null,
 ) {
-    const columnWidth = Math.min(SUMMARY_SPACE, body.width / 3);
+    const columnWidth = Math.min(SUMMARY_SPACE, viewport.width / 3);
     const reservedWidth = summary ? columnWidth : 0;
-    const sideLimit = `${(body.width - reservedWidth) * 0.46}px`;
-    const nativeTabWidth = tabs?.splitWidth ?? null;
-    const tabWidth = nativeTabWidth ? `min(${nativeTabWidth}, ${sideLimit})` : null;
+    const sideLimit = `${(viewport.width - reservedWidth) * 0.46}px`;
+    const tabWidth = splitWidth ? `min(${splitWidth}, ${sideLimit})` : null;
+    const layout = `${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *)`;
+    const insetSelector =
+        summary === "popover" ? layout : `${layout} [data-request-input-activity-root]`;
+    const margin = summary && (!hasTabs || summary === "popover") ? insetSelector : "";
+    const inlineSummary = `${layout} :has(> ${INLINE_SUMMARY})`;
     return `
         ${ACTIVE_MAIN} ${MAIN_LAYOUT} [data-app-action-timeline-scroll]:not(${RIGHT_PANE} *) {
             scrollbar-width: none !important;
         }
-        ${nativeTabWidth != null ? centeredSplitRules(tabWidth, sideLimit) : ""}
-        ${summary === "popover" ? summaryPopupRules(body, columnWidth, tabWidth ?? "0px") : ""}
-        ${summary === "inline" ? inlineSummaryRules(columnWidth, tabs !== null) : ""}
+        ${splitWidth != null ? centeredSplitRules(tabWidth, sideLimit) : ""}
+        ${margin ? `${margin} { margin-inline-end: ${columnWidth}px !important; }` : ""}
+        ${summary === "popover" ? summaryPopupRules(viewport, titlebarHeight, columnWidth, tabWidth ?? "0px") : ""}
+        ${summary === "inline" ? `${inlineSummary} { max-width: ${columnWidth - SUMMARY_INSET}px !important; }` : ""}
         ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT}[data-state="closed"] ${SUMMARY_CONTENT}) {
             visibility: hidden !important;
         }
     `;
 }
 
-function inlineSummaryRules(columnWidth: number, tabsOpen: boolean): string {
-    const layout = `${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *)`;
-    const threadInset = tabsOpen
-        ? ""
-        : `${layout} [data-request-input-activity-root] {
-            margin-inline-end: ${columnWidth}px !important;
-        }`;
-    return `
-        ${threadInset}
-        ${layout} :has(> ${INLINE_SUMMARY}) {
-            max-width: ${columnWidth - SUMMARY_INSET}px !important;
-        }
-    `;
-}
-
-function summaryPopupRules(body: DOMRect, columnWidth: number, tabWidth: string): string {
+function summaryPopupRules(
+    viewport: DOMRect,
+    titlebarHeight: number,
+    columnWidth: number,
+    tabWidth: string,
+): string {
     const width = columnWidth - SUMMARY_INSET * 2;
     return `
-        ${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *) {
-            margin-inline-end: ${columnWidth}px !important;
-        }
         ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT} ${SUMMARY_CONTENT}) {
-            left: calc(${body.right - columnWidth + SUMMARY_INSET}px - ${tabWidth}) !important;
-            top: ${body.top + SUMMARY_INSET}px !important;
+            left: calc(${viewport.right - columnWidth + SUMMARY_INSET}px - ${tabWidth}) !important;
+            top: ${viewport.top + titlebarHeight + SUMMARY_INSET}px !important;
             transform: none !important;
-            --radix-popper-available-height: ${body.height - SUMMARY_INSET * 2}px !important;
+            --radix-popper-available-height: ${viewport.height - titlebarHeight - SUMMARY_INSET * 2}px !important;
         }
         ${SUMMARY_POPUP} {
             clip-path: none !important;
@@ -444,14 +432,13 @@ function summaryPopupRules(body: DOMRect, columnWidth: number, tabWidth: string)
 }
 
 function centeredSplitRules(tabWidth: string | null, sideLimit: string): string {
-    const titlebar = `[${CONVERSATION_TITLEBAR}]`;
     const outerPane = `${RIGHT_PANE}:not(${RIGHT_PANE} *)`;
-    const headerPane = `${titlebar} ${outerPane}`;
+    const headerPane = `${FLOATING_TITLEBAR} ${outerPane}`;
     const bodyPane = `${ACTIVE_MAIN} ${outerPane}`;
     return `
         ${bodyPane},
         ${headerPane},
-        ${titlebar} [data-app-shell-header-slot="end"] {
+        ${FLOATING_TITLEBAR} [data-app-shell-header-slot="end"] {
             min-width: 0 !important;
             max-width: ${sideLimit} !important;
         }
@@ -459,7 +446,7 @@ function centeredSplitRules(tabWidth: string | null, sideLimit: string): string 
         ${bodyPane} > div > div > div:has([data-app-shell-tab-panel-controller="right"]) {
             width: 100% !important;
         }
-        ${tabWidth ? `${titlebar} [data-app-shell-main-titlebar] { inset-inline-end: ${tabWidth} !important; }` : ""}
+        ${tabWidth ? `${FLOATING_TITLEBAR} [data-app-shell-main-titlebar] { inset-inline-end: ${tabWidth} !important; }` : ""}
     `;
 }
 

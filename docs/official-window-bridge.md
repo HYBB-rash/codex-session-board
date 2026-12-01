@@ -8,6 +8,8 @@
 
 注入层只提供 `electron.ipcRenderer` 垫片，侧栏入口、看板页面、会话读取和拖拽逻辑继续复用现有运行时。看板服务负责文件持久化，并通过 `desktopWorldSource` 调用官方窗口的原生侧栏接口。
 
+官方桥接从[运行时存储适配器](../src/runtime/board/storage.ts)取得获准的存储通道，与原生预加载共用账号校验和存储实现。
+
 启动器 `~/Applications/Codex 看板.app` 只是执行 `official start`，再聚焦官方应用。它不复用、不覆盖官方应用包。
 
 ## 实测结果
