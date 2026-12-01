@@ -19,25 +19,7 @@ export interface LegacyAccountBinding {
     hosts: Readonly<Record<string, string>>;
 }
 
-export interface LegacyCardRecord extends CardRecord {
-    sourceHostId: string;
-    hostId: string;
-    threadId: string;
-    displayTitle: string;
-    cwd: string;
-    updatedAt: number;
-    followUp: boolean;
-    archived: boolean;
-    selectedState: LegacyColumn | null;
-    selectionTurn: string | null;
-    selectionUsers: string[];
-    runtimeKey: string | null;
-    runtimePendingKey: string | null;
-    automaticState: LegacyColumn | null;
-    nativeState: LegacyColumn | null;
-    nativeSection: string | null;
-    oldProjectId: string | null;
-}
+export type LegacyCardRecord = CardRecord & ReturnType<typeof representCard>;
 
 interface LegacyTurn {
     id?: unknown;
@@ -110,13 +92,6 @@ function json(value: unknown): unknown {
     return typeof value === "string" ? JSON.parse(value) : null;
 }
 
-function userItems(value: unknown): string[] {
-    const items = json(value);
-    return Array.isArray(items)
-        ? items.filter((item): item is string => typeof item === "string")
-        : [];
-}
-
 function turnKey(id: unknown, items: unknown): string | undefined {
     return typeof id === "string" &&
         id &&
@@ -126,14 +101,11 @@ function turnKey(id: unknown, items: unknown): string | undefined {
         : undefined;
 }
 
-function cardEvidence(
-    row: OldRow,
-): Pick<CardRecord, "inputKey" | "confirmedInputKey" | "previewTurnId" | "selectedAt"> {
-    const { turn_json, selected_at, selection_turn, selection_users } = row;
-    const turn = json(turn_json) as LegacyTurn | null;
+function cardEvidence(row: OldRow, turn: LegacyTurn | null, selectionUsers: unknown) {
+    const { selected_at, selection_turn } = row;
     const inputKey = turnKey(turn?.id, turn?.userItems);
     const selectedAt = finite(selected_at);
-    const confirmedInputKey = turnKey(selection_turn, json(selection_users));
+    const confirmedInputKey = turnKey(selection_turn, selectionUsers);
     return {
         ...(inputKey ? { inputKey } : {}),
         ...(confirmedInputKey ? { confirmedInputKey } : {}),
@@ -219,12 +191,16 @@ function readLegacyTables(database: DatabaseSync, relative: string) {
     return { rows, changeHistory };
 }
 
-function savedPlacement(row: OldRow, remoteCache: boolean, version: number) {
+function savedPlacement(
+    row: OldRow,
+    remoteCache: boolean,
+    version: number,
+    selectionUsers: unknown,
+) {
     const {
         state: cacheState,
         selected_state,
         selection_turn,
-        selection_users,
         automatic_state,
         native_state,
         native_section,
@@ -236,19 +212,16 @@ function savedPlacement(row: OldRow, remoteCache: boolean, version: number) {
         manual,
         selectedState: manual ? selection : null,
         selectionTurn: text(selection_turn),
-        selectionUsers: userItems(selection_users),
+        selectionUsers: Array.isArray(selectionUsers)
+            ? selectionUsers.filter((item): item is string => typeof item === "string")
+            : [],
         automaticState: state(automatic_state),
         nativeState: state(native_state),
         nativeSection: text(native_section ?? native_revision),
     };
 }
 
-function representCard(
-    scope: Scope,
-    row: OldRow,
-    threadId: string,
-    remoteCache: boolean,
-): LegacyCardRecord {
+function representCard(scope: Scope, row: OldRow, threadId: string, remoteCache: boolean) {
     const {
         version: rawVersion,
         automatic_reason,
@@ -263,14 +236,18 @@ function representCard(
         needs_review,
         archived,
         project_id,
+        turn_json,
+        selection_users,
     } = row;
     const version = count(rawVersion);
     const reason = text(automatic_reason);
     const phaseKey = text(runtime_key);
     const pendingPhaseKey = text(runtime_pending_key);
+    const turn = json(turn_json) as LegacyTurn | null;
+    const selectionUsers = json(selection_users);
     return {
         ...scope,
-        ...cardEvidence(row),
+        ...cardEvidence(row, turn, selectionUsers),
         ...(reason ? { reason } : {}),
         ...(phaseKey ? { phaseKey } : {}),
         ...(pendingPhaseKey ? { pendingPhaseKey } : {}),
@@ -281,7 +258,7 @@ function representCard(
         note: text(note) ?? "",
         version,
         inputVersion: count(remoteCache ? input_version : input_revision),
-        ...savedPlacement(row, remoteCache, version),
+        ...savedPlacement(row, remoteCache, version, selectionUsers),
         runtimeKey: phaseKey,
         runtimePendingKey: pendingPhaseKey,
         followUp: needs_review === 1,
@@ -400,7 +377,7 @@ function readBoundDatabase(
         const { id: rawId } = row;
         const id = text(rawId);
         if (!id) throw new Error("旧会话没有会话 ID");
-        const record = representCard(scope, row, id, false);
+        const record: LegacyCardRecord = representCard(scope, row, id, false);
         const { state: rawState, version, error: rawError }: OldRow = titleJobs.get(id) ?? {};
         const jobState = state(rawState);
         if (jobState && version === record.version) {
