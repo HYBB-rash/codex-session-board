@@ -62,22 +62,23 @@ function officialFlags(rest: readonly string[]): Map<string, string> {
 
 function officialLaunchOptions(rest: readonly string[]) {
     const values = officialFlags(rest);
-    const profile = values.get("--profile");
-    const appValue = values.get("--app");
-    const app = appValue ? resolve(appValue) : undefined;
-    const dataValue = values.get("--data-dir");
-    const dataDir =
-        (dataValue ? resolve(dataValue) : undefined) ?? (profile ? resolve(profile) : undefined);
+    const absolute = (key: string) => {
+        const value = values.get(key);
+        return value ? resolve(value) : undefined;
+    };
+    const profile = absolute("--profile");
+    const app = absolute("--app");
+    const dataDir = absolute("--data-dir") ?? profile;
     return {
         launch: {
             ...(app ? { appDir: app } : {}),
             ...(dataDir ? { dataDir } : {}),
-            ...(profile ? { extraArgs: [`--user-data-dir=${resolve(profile)}`] } : {}),
+            ...(profile ? { extraArgs: [`--user-data-dir=${profile}`] } : {}),
         },
         argv: [
             ...(app ? ["--app", app] : []),
             ...(dataDir ? ["--data-dir", dataDir] : []),
-            ...(profile ? ["--profile", resolve(profile)] : []),
+            ...(profile ? ["--profile", profile] : []),
         ],
     };
 }
@@ -117,58 +118,47 @@ function launcherOptions(rest: readonly string[]) {
     return { destination, startArgs: options.argv };
 }
 
-async function runOfficial(args: readonly string[]): Promise<void> {
-    if (process.platform !== "darwin" && process.platform !== "win32")
-        throw new Error("官方 Codex 启动器仅支持 macOS 和 Windows");
-    const [action = "status", ...rest] = args;
+async function officialResult(action: string, rest: readonly string[]) {
     switch (action) {
         case "launch":
-            console.log(
-                JSON.stringify(await launchOfficial(officialLaunchOptions(rest).launch), null, 2),
-            );
-            return;
+            return launchOfficial(officialLaunchOptions(rest).launch);
         case "start": {
             const launch = await launchOfficial(officialLaunchOptions(rest).launch);
             const { startOfficialBoard } = await import("../installer/official/board.js");
-            const service = await startOfficialBoard(launch.pid);
-            console.log(JSON.stringify({ launch, service }, null, 2));
-            return;
+            return { launch, service: await startOfficialBoard(launch.pid) };
         }
         case "serve": {
             const { serveOfficialBoard } = await import("../installer/official/board.js");
-            await serveOfficialBoard();
-            return;
+            return serveOfficialBoard();
         }
         case "install-launcher": {
             const { installLauncher } = await import("../installer/official/launcher.js");
-            console.log(JSON.stringify(installLauncher(launcherOptions(rest)), null, 2));
-            return;
+            return installLauncher(launcherOptions(rest));
         }
         case "stop": {
             const { stopOfficialBoard } = await import("../installer/official/board.js");
             const board = await stopOfficialBoard();
-            const app = await stopOfficial();
-            console.log(JSON.stringify({ stopped: { board, app } }));
-            return;
+            return { stopped: { board, app: await stopOfficial() } };
         }
         case "status": {
             const { boardStatus } = await import("../installer/official/board.js");
-            console.log(
-                JSON.stringify(
-                    { app: await officialStatus(), board: await boardStatus() },
-                    null,
-                    2,
-                ),
-            );
-            return;
+            return { app: await officialStatus(), board: await boardStatus() };
         }
         case "check":
-            console.log(JSON.stringify(await officialCheck(), null, 2));
-            return;
+            return officialCheck();
     }
     throw new Error(
         "用法：codex-enhancer official launch|start|serve|install-launcher|status|stop|check",
     );
+}
+
+async function runOfficial(args: readonly string[]): Promise<void> {
+    if (process.platform !== "darwin" && process.platform !== "win32")
+        throw new Error("官方 Codex 启动器仅支持 macOS 和 Windows");
+    const [action = "status", ...rest] = args;
+    const result = await officialResult(action, rest);
+    if (result !== undefined)
+        console.log(JSON.stringify(result, null, action === "stop" ? undefined : 2));
 }
 
 async function runMigration(command: "task-migration" | "archive-migration") {
