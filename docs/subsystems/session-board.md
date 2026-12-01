@@ -12,6 +12,8 @@ The board's **Codex remote connections** button opens the current window's nativ
 
 The board stores its own annotations and column sorting preferences through the [runtime storage adapter](../../src/runtime/board/storage.ts). The [archive ledger](../../src/extensions/archive.ts) tracks individual archive and restore operations and continues checking previously submitted sessions in older batches on their respective hosts. Thread mutations go through the desktop connection. HTTP and MCP share operation definitions and parameter validation. The CLI reaches the runtime through the same local HTTP service, which serves cached reads when needed. [Operation definitions](../../src/compat/operation-registry.ts) · [Parameter validation](../../src/compat/operations.ts) · [Local service](../../src/compat/server.ts)
 
+HTTP and MCP check the package's operation list at startup and accept requests once it matches the runtime definitions.
+
 Task, TODO, and priority journals share [host file naming, readback, and publication](../../src/extensions/task-store.ts). Each journal validates revisions and write receipts according to its own rules.
 
 ## Priority

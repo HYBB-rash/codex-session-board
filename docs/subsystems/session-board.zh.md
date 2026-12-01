@@ -12,6 +12,8 @@
 
 看板通过[运行时存储适配器](../../src/runtime/board/storage.ts)保存自己的备注和栏目排序偏好。[归档台账](../../src/extensions/archive.ts)追踪单条会话的归档与恢复，并按宿主继续核对旧批次中已提交的会话。会话写入经由桌面连接执行。HTTP 和 MCP 共享操作定义及参数校验，CLI 通过同一个本地 HTTP 服务调用运行时。服务在需要时提供缓存读取。[操作定义](../../src/compat/operation-registry.ts) · [参数校验](../../src/compat/operations.ts) · [本地服务](../../src/compat/server.ts)
 
+HTTP 和 MCP 在启动时核对发布包的操作清单，清单与运行时定义一致后才接收请求。
+
 任务、TODO 和优先级台账共用[宿主文件命名、读回和发布](../../src/extensions/task-store.ts)。各台账继续按自己的规则核对版本和写入回执。
 
 ## 优先级
