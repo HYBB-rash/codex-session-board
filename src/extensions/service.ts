@@ -185,6 +185,8 @@ interface Edit extends CardRevision {
     deferReason?: string;
 }
 
+type CardDraft = Omit<CardRecord, "version">;
+
 export interface Card extends CardRevision, PriorityFields {
     id: string;
     accountScope: string;
@@ -294,10 +296,9 @@ function observedRecord(
         (!answer || answer === current.previewTurnId)
     )
         return;
-    const next: CardRecord = {
+    const next: CardDraft = {
         ...current,
         ...input,
-        version: current.version + 1,
         ...(phase ? { phaseKey: phase.key } : {}),
         ...(answer ? { previewTurnId: answer } : {}),
     };
@@ -1261,12 +1262,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             );
             if (!observation) return;
             const { next, phaseChanged } = observation;
+            const expected = current.version;
             const change =
                 phase && isNewPhase(phase, current, runtime.observationSince, hostTasks())
-                    ? await applyPhase(connection, thread, context, phase, next)
+                    ? await applyPhase(connection, thread, context, phase, next, expected)
                     : undefined;
             if (phaseChanged) delete next.pendingPhaseKey;
-            await commitRecord(context, id, current.version, next, change);
+            await commitRecord(context, id, expected, next, change);
             return next.title !== undefined && next.title !== current.title;
         });
         if (queuedTitle) void retryTitle(connection, thread.id);
@@ -1299,7 +1301,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         thread: Thread,
         context: SidebarContext,
         phase: Phase,
-        next: CardRecord,
+        next: CardDraft,
+        expected: number,
     ): Promise<RecordChange | undefined> {
         const shared = hostTasks();
         if (shared) {
@@ -1308,7 +1311,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 throw new Error("会话执行状态已变更，等待重新观察");
             next.state = phase.state;
             delete next.manualTurnId;
-        } else if (!(await moveForPhase(connection, thread, context, phase, next.version - 1))) {
+        } else if (!(await moveForPhase(connection, thread, context, phase, expected))) {
             return;
         }
         next.manual = false;
@@ -1842,11 +1845,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const current = runtime.records[edit.id] ?? emptyRecord;
         const input = newInputRevision(current, latest);
         if (input) {
-            await commitRecord(context, card.id, current.version, {
-                ...current,
-                ...input,
-                version: current.version + 1,
-            });
+            await commitRecord(context, card.id, current.version, { ...current, ...input });
             publishThread(card.hostId, before);
             throw new Error("卡片位置或输入已更新，请刷新后重试");
         }
@@ -1909,7 +1908,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         { current, before, latest }: Awaited<ReturnType<typeof resolveEdit>>,
         position: Placement,
         deferReason: string | undefined,
-    ): CardRecord {
+    ): CardDraft {
         const shared = hostTasks();
         const { inputKey = null } = current;
         const manualTurnId = shared ? latest?.id : undefined;
@@ -1918,7 +1917,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return {
             note: edit.note?.trim() ?? current.note,
             ...(shared && { state: edit.state }),
-            version: current.version + 1,
             inputVersion: current.inputVersion,
             ...(inputKey === null ? {} : { inputKey, confirmedInputKey: inputKey }),
             ...(phaseKey && { phaseKey }),
@@ -1967,11 +1965,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
         id: string,
         expected: number,
-        record: CardRecord,
+        draft: CardDraft,
         change?: RecordChange,
     ): Promise<void> {
         await freshContext(context);
         const account = accountKey(context);
+        const record = { ...draft, version: expected + 1 };
         if (hostTasks()) return commitHostRecord(id, expected, record, account);
         await ports.save({ account, id, expected, record, ...(change ? { change } : {}) });
         rememberRecord(account, id, record);
@@ -2098,7 +2097,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         shared: boolean,
     ) {
         if (shared) {
-            next.version++;
             await commitRecord(requiredContext(), id, record.version, next);
             return true;
         }
@@ -2283,7 +2281,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const id = cardId({ hostId: connection.hostId, threadId });
         const target = currentTaskTarget(connection);
         if (!(await taskStore.heads(target)).versions.has(threadId))
-            await commitRecord(owner, id, 0, { ...emptyRecord, version: 1, state: "in_progress" });
+            await commitRecord(owner, id, 0, { ...emptyRecord, state: "in_progress" });
     }
 
     function persistDraft(record: DraftRecord): Promise<DraftRecord> {
@@ -2754,11 +2752,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (record.state && record.state !== "review") return thread;
         if (state === "review" && (!thread.section || thread.section.name === oldArchiveSection))
             thread = await moveCard(state, connection, context, thread);
-        await commitRecord(context, id, record.version, {
-            ...record,
-            state,
-            version: record.version + 1,
-        });
+        await commitRecord(context, id, record.version, { ...record, state });
         return thread;
     }
 
@@ -2926,7 +2920,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await commitRecord(context, id, current?.version ?? 0, {
             ...previous,
             state: "review",
-            version: (current?.version ?? 0) + 1,
         });
     }
 
