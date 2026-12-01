@@ -3,6 +3,7 @@ import {
     cacheHostTarget,
     createHostStore,
     type HostStoreTarget,
+    journalFileName,
     journalVersions,
 } from "../task-store.js";
 import {
@@ -47,21 +48,21 @@ async function checksum(dataBase64: string) {
     };
 }
 
-function attachmentPath(target: TodoStoreTarget, attachment: TodoAttachment) {
+function attachmentName(attachment: TodoAttachment) {
     const name = attachment.name.replace(/[^.\p{L}\p{N} _-]/gu, "_").slice(0, 48) || "附件";
     if (!/^[\da-f]{64}$/.test(attachment.digest)) throw new Error("附件摘要无效");
-    return `${target.directory}/blob-${attachment.digest}-${name}`;
+    return `blob-${attachment.digest}-${name}`;
 }
 
 export function createTodoStore(desktop: DesktopConnection) {
-    const { open, publish, fileNames } = createHostStore(desktop, "enhancer-todos-v1");
+    const journal = createHostStore(desktop, "enhancer-todos-v1");
     const files = desktop.taskFiles;
-    const target = cacheHostTarget(open);
-    const heads = async (current: TodoStoreTarget) => journalVersions(await fileNames(current));
+    const target = cacheHostTarget(journal.open);
+    const heads = async (current: TodoStoreTarget) =>
+        journalVersions(await journal.fileNames(current));
 
     async function read(current: TodoStoreTarget, id: string, sequence: number) {
-        const { connection, directory } = current;
-        const value = await files.read(connection, `${directory}/${id}.${sequence}.json`);
+        const value = await journal.read(current, journalFileName(id, sequence));
         return decode(value, current, id, sequence);
     }
 
@@ -79,7 +80,8 @@ export function createTodoStore(desktop: DesktopConnection) {
 
     async function commit(current: TodoStoreTarget, next: TodoRecord) {
         const { id, sequence } = next;
-        const value = await publish(current, `${id}.${sequence}.json`, JSON.stringify(next));
+        const name = journalFileName(id, sequence);
+        const value = await journal.publish(current, name, JSON.stringify(next));
         return decode(value, current, id, sequence);
     }
 
@@ -97,9 +99,7 @@ export function createTodoStore(desktop: DesktopConnection) {
             mime: input.mime || "application/octet-stream",
             ...(await checksum(data)),
         };
-        const path = attachmentPath(current, attachment);
-        const name = path.slice(current.directory.length + 1);
-        const actual = await publish(current, name, data, true);
+        const actual = await journal.publish(current, attachmentName(attachment), data, true);
         if ((await checksum(actual)).digest !== attachment.digest)
             throw new Error("附件校验失败，请重新附加");
         return attachment;
@@ -108,11 +108,11 @@ export function createTodoStore(desktop: DesktopConnection) {
     function readAttachments(current: TodoStoreTarget, attachments: readonly TodoAttachment[]) {
         return Promise.all(
             attachments.map(async (attachment) => {
-                const path = attachmentPath(current, attachment);
-                const dataBase64 = await files.readBase64(current.connection, path);
+                const name = attachmentName(attachment);
+                const dataBase64 = await journal.read(current, name, true);
                 if ((await checksum(dataBase64)).digest !== attachment.digest)
                     throw new Error(`附件不可读取：${attachment.name}`);
-                return { ...attachment, path, dataBase64 };
+                return { ...attachment, path: `${current.directory}/${name}`, dataBase64 };
             }),
         );
     }
