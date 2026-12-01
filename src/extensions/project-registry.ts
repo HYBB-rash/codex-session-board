@@ -19,7 +19,9 @@ export function toProjectValue(project: HostProject): ProjectValue {
     return { id: project.id, name: project.name, roots: project.roots.map(({ path }) => path) };
 }
 
-function nativeRequest(intent: ProjectIntent): NativeProjectRegistryRequest {
+function nativeRequest(
+    intent: ProjectIntent,
+): Exclude<NativeProjectRegistryRequest, { action: "list" }> {
     const before = intent.nativeBefore;
     const hostId = before?.hostId ?? intent.hostId;
     const desired = desiredNativeProject(intent);
@@ -52,17 +54,19 @@ export function createProjectRegistries(
     listTarget: (connection: HostConnection) => Promise<Map<string, HostProject>>,
     nativeHosts: () => string[],
 ) {
-    async function readNativeHost(hostId: string): Promise<NativeProjectRegistry> {
+    async function nativeCall(command: NativeProjectRegistryRequest) {
         const identity = await context();
-        const result = (await desktop.nativeProjectRegistry(
-            {
-                kind: "project-registry",
-                action: "list",
-                hostId,
-            },
-            identity,
-        )) as Partial<NativeProjectRegistry> | null;
+        const result = await desktop.nativeProjectRegistry(command, identity);
         await context();
+        return result;
+    }
+
+    async function readNativeHost(hostId: string): Promise<NativeProjectRegistry> {
+        const result = (await nativeCall({
+            kind: "project-registry",
+            action: "list",
+            hostId,
+        })) as Partial<NativeProjectRegistry> | null;
         if (
             !Array.isArray(result?.entries) ||
             !result.entries.every((entry) => isNativeProject(entry) && entry.hostId === hostId)
@@ -78,32 +82,22 @@ export function createProjectRegistries(
 
     const native = {
         async catalog(): Promise<NativeProjectCatalog> {
-            const hosts = nativeHosts();
-            const rows = await Promise.all(hosts.map(readNativeHost));
-            const capabilities = new Map(
-                hosts.map((id, index) => {
-                    const {
-                        canCreate = false,
-                        canEdit = false,
-                        canRemove = false,
-                    } = rows[index] ?? {};
-                    return [id, { canCreate, canEdit, canRemove }] as const;
-                }),
+            const rows = await Promise.all(
+                nativeHosts().map(async (id) => [id, await readNativeHost(id)] as const),
             );
-            return { entries: rows.flatMap(({ entries }) => entries), capabilities };
+            return {
+                entries: rows.flatMap(([, { entries }]) => entries),
+                capabilities: new Map(
+                    rows.map(([id, { entries: _entries, ...capabilities }]) => [id, capabilities]),
+                ),
+            };
         },
         async write(intent: ProjectIntent): Promise<NativeProjectValue | null> {
             const command = nativeRequest(intent);
-            const registry = await readNativeHost(command.hostId);
-            if (
-                (command.action === "create" && !registry.canCreate) ||
-                (command.action === "update" && !registry.canEdit) ||
-                (command.action === "remove" && !registry.canRemove)
-            )
-                throw new Error("当前桌面版本未提供此原生项目操作");
-            const identity = await context();
-            const result = await desktop.nativeProjectRegistry(command, identity);
-            await context();
+            const { canCreate, canEdit, canRemove } = await readNativeHost(command.hostId);
+            const allowed = { create: canCreate, update: canEdit, remove: canRemove };
+            if (!allowed[command.action]) throw new Error("当前桌面版本未提供此原生项目操作");
+            const result = await nativeCall(command);
             if (result !== null && !isNativeProject(result))
                 throw new Error("原生项目操作回执无效");
             return result;

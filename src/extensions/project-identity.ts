@@ -28,25 +28,27 @@ function dataHome(evidence: ProjectIdentityEvidence | undefined): string | undef
     return path?.startsWith("/") ? path.replace(/\/+$/, "") || "/" : undefined;
 }
 
-function sameSource(
-    control: ProjectIdentityEvidence,
-    ssh: ProjectIdentityEvidence,
-): ProjectRouteAlias | undefined {
+function sharedHome(control: ProjectIdentityEvidence, ssh: ProjectIdentityEvidence) {
     const controlHome = dataHome(control);
     const sshHome = dataHome(ssh);
-    if (controlHome && sshHome && controlHome !== sshHome) return;
-    const home = controlHome ?? sshHome;
-    let witnessed: ProjectRouteAlias | undefined;
+    if (controlHome && sshHome && controlHome !== sshHome) return false;
     for (const [threadId, projectId] of control.members) {
-        if (!ssh.members.has(threadId)) continue;
-        if (ssh.members.get(threadId) !== projectId) return;
+        if (ssh.members.has(threadId) && ssh.members.get(threadId) !== projectId) return false;
+    }
+    return controlHome ?? sshHome;
+}
+
+function sameSource(control: ProjectIdentityEvidence, ssh: ProjectIdentityEvidence) {
+    const home = sharedHome(control, ssh);
+    if (home === false) return;
+    for (const [threadId, projectId] of control.members) {
         if (
-            !witnessed &&
             projectId &&
+            ssh.members.get(threadId) === projectId &&
             control.projects.has(projectId) &&
             ssh.projects.has(projectId)
         )
-            witnessed = {
+            return {
                 control: control.hostId,
                 ssh: ssh.hostId,
                 projectId,
@@ -54,7 +56,7 @@ function sameSource(
                 ...(home === undefined ? {} : { codexHome: home }),
             };
     }
-    return witnessed;
+    return undefined;
 }
 
 function previousRoute(
@@ -68,13 +70,7 @@ function previousRoute(
         const home = dataHome(endpoint);
         if (home && previous.codexHome && home !== previous.codexHome) return;
     }
-    if (!control || !ssh) return previous;
-    const controlHome = dataHome(control);
-    const sshHome = dataHome(ssh);
-    if (controlHome && sshHome && controlHome !== sshHome) return;
-    for (const [threadId, projectId] of control.members) {
-        if (ssh.members.has(threadId) && ssh.members.get(threadId) !== projectId) return;
-    }
+    if (control && ssh && sharedHome(control, ssh) === false) return;
     return previous;
 }
 
