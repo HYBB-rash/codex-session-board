@@ -1,4 +1,5 @@
 import type { HostId, ThreadId } from "../desktop/connection.js";
+import type { PriorityFields } from "../priority-types.js";
 
 export const todoIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 
@@ -9,7 +10,7 @@ export interface TodoTarget {
     cwd: string;
 }
 
-export interface TodoCard {
+export interface TodoCard extends PriorityFields {
     id: string;
     hostId: HostId;
     projectId: string | null;

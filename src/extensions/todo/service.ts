@@ -156,39 +156,44 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         return `${account}:${record.target.storeId}:${record.id}`;
     }
 
-    async function readHost(account: string, owner: SidebarContext, host: HostId) {
-        const connection = desktop.capture(host);
+    async function readRecords(connection: HostConnection, account: string, owner: SidebarContext) {
         const current = await store.target(connection, account, owner);
-        const found = await store.list(current);
+        const records = await store.list(current);
         desktop.assertCurrent(connection);
-        if (scope !== account) return;
-        online.add(host);
-        for (const record of found) {
-            track(account, record);
-            queueRecovery(owner, current, record);
-        }
+        return { current, records };
     }
 
-    async function refresh(owner: SidebarContext, hosts: HostId[]) {
-        const account = ports.scope();
-        const connected = await desktop.navigate({ kind: "todo-native-status" }).catch(() => false);
-        if (scope !== account) return;
-        supported = connected === true;
-        if (!supported) {
-            online.clear();
-            return;
+    async function readHost(account: string, owner: SidebarContext, host: HostId) {
+        const found = await readRecords(desktop.capture(host), account, owner);
+        if (scope !== account) throw new Error("Codex 账号已变更");
+        if (supported) online.add(host);
+        for (const record of found.records) {
+            track(account, record);
+            if (supported) queueRecovery(owner, found.current, record);
         }
+        return found;
+    }
+
+    async function refresh(owner: SidebarContext, hosts: HostId[], readForPriority = false) {
+        const account = ports.scope();
+        const reads = new Map<HostId, Awaited<ReturnType<typeof readRecords>>>();
+        const connected = await desktop.navigate({ kind: "todo-native-status" }).catch(() => false);
+        if (scope !== account) return reads;
+        supported = connected === true;
+        if (!supported) online.clear();
+        if (!(supported || readForPriority)) return reads;
         for (const host of online) if (!hosts.includes(host)) online.delete(host);
         await Promise.all(
             hosts.map(async (host) => {
                 try {
-                    await readHost(account, owner, host);
+                    reads.set(host, await readHost(account, owner, host));
                 } catch (error) {
                     if (scope === account && online.delete(host))
                         ports.proof("todo-host-read-failed", { host, error: errorText(error) });
                 }
             }),
         );
+        return reads;
     }
 
     async function checkedTarget(request: TodoOpenRequest) {
@@ -647,6 +652,11 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     return {
         activate,
         refresh,
+        readRecords,
+        trackedRecords: (host: HostId, storeId: string) =>
+            [...records.values()].filter(
+                ({ target }) => target.hostId === host && target.storeId === storeId,
+            ),
         open,
         run,
         remove,
