@@ -20,12 +20,6 @@ declare global {
         __officialBootstrap?: unknown;
         __officialRequire?: (name: string) => unknown;
         __officialBridgeReply?: (id: number, ok: boolean, value: unknown) => void;
-        __officialBridgeEvent?: (channel: string, payload: unknown) => void;
-        __officialBridgeRequest?: (
-            method: BridgeRequest["method"],
-            channel: string,
-            args: unknown[],
-        ) => Promise<unknown>;
     }
 }
 
@@ -42,12 +36,6 @@ scope.process ??= {
     platform: "darwin",
     versions: {},
 };
-let pagehideRegistered = false;
-
-function emit(channel: string, payload: unknown): void {
-    for (const listener of listeners.get(channel) ?? []) listener({}, payload);
-}
-
 function request(
     method: BridgeRequest["method"],
     channel: string,
@@ -66,18 +54,15 @@ function request(
     });
 }
 
-function ipcRenderer() {
+function ipcRenderer(): import("electron").IpcRenderer {
     return {
         send(channel: string, ...args: unknown[]): void {
             void request("send", channel, args).catch(() => undefined);
         },
-        sendSync(channel: string, ...args: unknown[]): unknown {
-            if (channel === "codex_desktop:get-initial-sidebar-bootstrap") {
-                if (args.length > 0) return window.__officialBootstrap;
-                return window.__officialBootstrap;
-            }
-            return undefined;
-        },
+        sendSync: (channel) =>
+            channel === "codex_desktop:get-initial-sidebar-bootstrap"
+                ? window.__officialBootstrap
+                : undefined,
         invoke(channel: string, ...args: unknown[]): Promise<unknown> {
             return request("invoke", channel, args);
         },
@@ -86,20 +71,8 @@ function ipcRenderer() {
             group.add(listener);
             listeners.set(channel, group);
         },
-        once(channel: string, listener: Listener): void {
-            const once: Listener = (...args) => {
-                listeners.get(channel)?.delete(once);
-                listener(...args);
-            };
-            const group = listeners.get(channel) ?? new Set<Listener>();
-            group.add(once);
-            listeners.set(channel, group);
-        },
         removeListener(channel: string, listener: Listener): void {
             listeners.get(channel)?.delete(listener);
-        },
-        removeAllListeners(channel: string): void {
-            listeners.delete(channel);
         },
     };
 }
@@ -114,14 +87,10 @@ function install(): void {
         if (ok) job.resolve(value);
         else job.reject(new Error(typeof value === "string" ? value : "看板请求失败"));
     };
-    window.__officialBridgeEvent = emit;
-    window.__officialBridgeRequest = request;
     window.__officialRequire = (name) => {
         if (name === "electron") return { ipcRenderer: ipcRenderer() };
         throw new Error(`官方窗口不支持模块 ${name}`);
     };
-    if (pagehideRegistered) return;
-    pagehideRegistered = true;
     window.addEventListener(
         "pagehide",
         () => {

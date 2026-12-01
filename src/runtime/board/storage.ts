@@ -37,17 +37,24 @@ function readJson(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
 }
 
+function byAccount(handle: (account: string, value?: unknown) => unknown) {
+    return (account: unknown, value?: unknown) => {
+        if (typeof account !== "string") throw new Error("enhancer IPC rejected");
+        return handle(account, value);
+    };
+}
+
 function cardCache(file: string, error: string) {
     const cache = createCardCache<unknown>(file);
-    return (account: string, cards?: unknown): unknown => {
+    return byAccount((account, cards): unknown => {
         if (cards === undefined) return cache.read(account);
         if (!Array.isArray(cards)) throw new Error(error);
         cache.save(account, cards);
         return undefined;
-    };
+    });
 }
 
-export function createBoardStorage(directory: string) {
+export function boardStorageChannels(directory: string) {
     const records = createBoardRecords(path.join(directory, "records.json"));
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
@@ -117,17 +124,21 @@ export function createBoardStorage(directory: string) {
         return records.settleTitle(value, importedCards(value.account));
     }
 
+    const shared = {
+        "task-cache": cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
+        "board-ledger": byAccount(ledger),
+        "board-config": byAccount(config),
+        "board-title-epoch": byAccount(titleEpoch),
+        "board-phase-intent": phaseIntent,
+        "board-records": record,
+        "board-title-result": titleResult,
+    };
     return {
-        taskCache: cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
-        todoCache: cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
-        ledger,
-        config,
-        projectJournal,
-        titleEpoch,
-        phaseIntent,
-        record,
-        titleResult,
+        official: shared,
+        desktop: {
+            ...shared,
+            "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
+            "board-project-journal": byAccount(projectJournal),
+        },
     };
 }
-
-export type BoardStorage = ReturnType<typeof createBoardStorage>;

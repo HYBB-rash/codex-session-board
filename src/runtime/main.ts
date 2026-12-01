@@ -7,7 +7,7 @@ import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js
 import { runningVersion } from "../installer/release/store.js";
 import type { ExtensionApi, ExtensionModule, SidebarItemInput } from "./api.js";
 import { createBoardBroker } from "./board/broker.js";
-import { createBoardStorage } from "./board/storage.js";
+import { boardStorageChannels } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
 import {
     createSidebarRegistry,
@@ -280,36 +280,12 @@ function registerIpc(
         return uiPayload(registry);
     });
     handleBoard(ipcMain, "board-desktop", boardDesktopRequest);
-    registerBoardStorage(ipcMain);
+    const { desktop: storage } = boardStorageChannels(path.join(stateDir, "session-board"));
+    for (const [channel, handle] of Object.entries(storage))
+        handleBoard(ipcMain, channel, (_event, first, second) => handle(first, second));
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
         captureProof(event, payload, BrowserWindow);
     });
-}
-
-function registerBoardStorage(ipcMain: IpcMain): void {
-    const storage = createBoardStorage(path.join(stateDir, "session-board"));
-    const byAccount = {
-        "task-cache": storage.taskCache,
-        "todo-cache": storage.todoCache,
-        "board-ledger": storage.ledger,
-        "board-config": storage.config,
-        "board-project-journal": storage.projectJournal,
-        "board-title-epoch": storage.titleEpoch,
-    };
-    for (const [channel, handle] of Object.entries(byAccount)) {
-        handleBoard(ipcMain, channel, (_event, account, value) => {
-            if (typeof account !== "string") throw new Error("enhancer IPC rejected");
-            return handle(account, value);
-        });
-    }
-    const byRecord = {
-        "board-phase-intent": storage.phaseIntent,
-        "board-records": storage.record,
-        "board-title-result": storage.titleResult,
-    };
-    for (const [channel, handle] of Object.entries(byRecord)) {
-        handleBoard(ipcMain, channel, (_event, value) => handle(value));
-    }
 }
 
 function start(): void {
