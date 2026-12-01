@@ -1403,6 +1403,48 @@ test("archive migration is read-only in preview and continues once for a reconne
     assert.equal(sessions.get(remote)?.sectionEnteredAt, 50);
 });
 
+test("archive migration reconciles a lost move reply without treating the observed move as reversible", async (context) => {
+    const { native, service, ledgers } = fixture(context);
+    const local = localHostId;
+    const sections = [
+        { id: "archive-replica" as NonNullable<Thread["section"]>["id"], name: "待归档" },
+        { id: "review-replica" as NonNullable<Thread["section"]>["id"], name: "待审阅" },
+    ] as const;
+    native.sections = sections.map(({ id, name }, index) => ({
+        id: `section-${index}` as SidebarContext["sections"][number]["id"],
+        name,
+        itemKeys: [],
+        hostSectionIds: { [local]: id },
+    }));
+    let thread = row(first, { section: sections[0], sectionEnteredAt: 10 });
+    let sent = 0;
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    native.move = () => {
+        sent++;
+        thread = row(first, { section: sections[1], sectionEnteredAt: 11 });
+        throw new Error("迁移回执丢失");
+    };
+    await service.refresh();
+    const preview = (await service.request("/api/archive-migration/preview")) as { token: string };
+    await service.request("/api/archive-migration/apply", { confirm: preview.token });
+    await service.refresh();
+    const move = () => ledgers.get('["account","user"]')?.archiveMoves?.[first];
+    assert.equal(sent, 1);
+    assert.ok(move()?.before);
+    assert.equal(move()?.observed, undefined);
+    await service.refresh();
+    assert.ok(move()?.observed);
+    assert.equal(move()?.after, undefined);
+    const rollback = (await service.request("/api/archive-migration/preview")) as { token: string };
+    assert.deepEqual(
+        await service.request("/api/archive-migration/rollback", { confirm: rollback.token }),
+        { results: [] },
+    );
+    assert.equal(sent, 1);
+    assert.equal(thread.section?.name, "待审阅");
+});
+
 test("a previously registered unscoped archive batch keeps its pending and unsent semantics", async (testContext) => {
     const { native, service, ledgers } = fixture(testContext);
     const { archivedThreads, writes, sectionVersion } = archiveFixture(native);

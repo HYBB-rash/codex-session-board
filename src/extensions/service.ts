@@ -2894,8 +2894,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
         connection: HostConnection,
         thread: Thread,
-        from: LogicalSectionId,
-        to: LogicalSectionId,
+        { from, to }: { from: LogicalSectionId; to: LogicalSectionId },
     ) {
         const { after, fresh, confirmed } = await moveAndRead(
             context,
@@ -2921,28 +2920,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const decision = archiveMoveDecision(fresh, hostId, before);
         if (decision.action === "unchanged") return;
         if (decision.action === "conflict") throw new Error(decision.reason);
-        if (decision.action === "observed") {
-            await saveMigratedArchiveState(fresh, id);
-            await archiveMoveIntent(id, {
-                ...decision.attempt,
-                observed: placement(fresh, hostId, before).version,
-            });
-            return;
-        }
-        if (placement(fresh, hostId, thread).version !== decision.attempt.before)
-            throw new Error("卡片在重新核对时已移动");
-        await archiveMoveIntent(id, decision.attempt);
         const { attempt } = decision;
-        const { after, version } = await confirmArchiveMove(
-            fresh,
-            connection,
-            before,
-            attempt.from,
-            attempt.to,
-        );
-        publishThread(hostId, after);
+        let movedVersion: string | undefined;
+        if (decision.action === "move") {
+            if (placement(fresh, hostId, thread).version !== attempt.before)
+                throw new Error("卡片在重新核对时已移动");
+            await archiveMoveIntent(id, attempt);
+            const { after, version } = await confirmArchiveMove(fresh, connection, before, attempt);
+            publishThread(hostId, after);
+            movedVersion = version;
+        }
         await saveMigratedArchiveState(fresh, id);
-        await archiveMoveIntent(id, { ...attempt, after: version });
+        const receipt =
+            movedVersion === undefined
+                ? { observed: placement(fresh, hostId, before).version }
+                : { after: movedVersion };
+        await archiveMoveIntent(id, { ...attempt, ...receipt });
     }
 
     async function saveMigratedArchiveState(context: SidebarContext, id: string) {
@@ -3088,13 +3081,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 const fresh = await freshContext(context);
                 if (!before || !canRollbackArchiveMove(fresh, hostId, before, move))
                     throw new Error("原生分区或会话位置已变更");
-                const { after } = await confirmArchiveMove(
-                    fresh,
-                    connection,
-                    before,
-                    move.to as LogicalSectionId,
-                    move.from as LogicalSectionId,
-                );
+                const { after } = await confirmArchiveMove(fresh, connection, before, {
+                    from: move.to as LogicalSectionId,
+                    to: move.from as LogicalSectionId,
+                });
                 await archiveMoveIntent(id, { ...move, rolledBack: true });
                 publishThread(hostId, after);
                 results.push({ id, rolledBack: true });
