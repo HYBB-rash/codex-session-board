@@ -926,6 +926,50 @@ test("a notified side chat cannot publish the older in-flight read", {
     assert.equal(count, 2);
 });
 
+test("only side chats notified during a scan wait for a later read", {
+    timeout: 5000,
+}, async (testContext) => {
+    const { native, service } = fixture(testContext);
+    archiveFixture(native);
+    await service.refresh();
+    const started = deferred<void>();
+    const earlier = deferred<Thread>();
+    const later = deferred<Thread>();
+    const received = deferred<void>();
+    const active = (id: ThreadId) =>
+        row(id, { attachedToThreadId: second, status: { type: "active", activeFlags: [] } });
+    native.loaded = () => ({ data: [sideRunning, sideInput], nextCursor: null });
+    let reads = 0;
+    native.read = (_host, id) => {
+        if (id !== sideInput) return active(id);
+        if (reads++ > 0) return later.promise;
+        started.resolve();
+        return earlier.promise;
+    };
+    const items = () =>
+        service.snapshot().sessions.find(({ id }) => id === second)?.sideChatActivity.items;
+    testContext.after(
+        service.subscribe(() => {
+            if (items()?.some((item) => item.threadId === sideInput)) received.resolve();
+        }),
+    );
+    service.notice(localHostId, sideRunning, true);
+    service.notice(localHostId, sideInput, true);
+    const refresh = service.refresh();
+    await started.promise;
+    service.notice(localHostId, sideInput, true);
+    service.notice(localHostId, sideInput, true);
+    earlier.resolve(active(sideInput));
+    await refresh;
+    assert.deepEqual(
+        items()?.map((item) => item.threadId),
+        [sideRunning],
+    );
+    later.resolve(active(sideInput));
+    await received.promise;
+    assert.equal(reads, 2);
+});
+
 test("unavailable native registration preserves persistent activity and clears on reconnection and account change", async (testContext) => {
     const { desktop, native, service } = fixture(testContext);
     native.hosts = [remoteName];

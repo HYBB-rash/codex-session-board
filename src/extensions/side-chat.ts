@@ -33,8 +33,7 @@ type Timer = ReturnType<typeof setTimeout> | undefined;
 interface Collector {
     connection: HostConnection;
     scan: Scan;
-    revision: number;
-    versions: Map<ThreadId, number>;
+    notifiedDuringScan: Set<ThreadId>;
     dirty: Set<ThreadId>;
     timer: Timer;
     expiry: Timer;
@@ -46,8 +45,7 @@ function newCollector(connection: HostConnection): Collector {
     return {
         connection,
         scan: { facts: new Map(), parents: new Map(), completeAt: null },
-        revision: 0,
-        versions: new Map(),
+        notifiedDuringScan: new Set(),
         dirty: new Set(),
         timer: undefined,
         expiry: undefined,
@@ -56,9 +54,8 @@ function newCollector(connection: HostConnection): Collector {
     };
 }
 
-function keepPending(entry: Collector, revision: number, result: Scan) {
-    for (const [id, version] of entry.versions) {
-        if (version <= revision) continue;
+function keepPending(entry: Collector, result: Scan) {
+    for (const id of entry.notifiedDuringScan) {
         const previous = entry.scan.facts.get(id);
         if (previous?.error !== supersededReason) continue;
         result.facts.set(id, previous);
@@ -180,7 +177,8 @@ export function createSideChatObserver(
     }
 
     async function observe(entry: Collector, deadline: number, ids?: ReadonlySet<ThreadId>) {
-        const { connection, scan, revision } = entry;
+        const { connection, scan } = entry;
+        entry.notifiedDuringScan.clear();
         const settings = context(connection.hostId);
         if (!settings || !isCurrent(entry) || performance.now() >= deadline) return;
         const result = await collect(
@@ -203,7 +201,7 @@ export function createSideChatObserver(
             }
             return;
         }
-        keepPending(entry, revision, result);
+        keepPending(entry, result);
         entry.scan = result;
         scheduleExpiry(entry, () => publishScan(entry));
         publishScan(entry);
@@ -229,7 +227,7 @@ export function createSideChatObserver(
         const settings = context(connection.hostId);
         if (!settings || settings.roots.has(id)) return;
         const entry = current(connection);
-        entry.versions.set(id, ++entry.revision);
+        entry.notifiedDuringScan.add(id);
         entry.scan.facts.set(id, {
             root: entry.scan.facts.get(id)?.root,
             at: performance.now(),
