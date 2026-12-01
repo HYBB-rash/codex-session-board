@@ -83,8 +83,14 @@ function sameProject(actual: ProjectValue | null, expected: ProjectValue | null)
     return actual?.id === expected?.id && matchesProject(actual, expected);
 }
 
+function sameNativeIdentity(actual: NativeProjectValue, expected: NativeProjectValue) {
+    return actual.id === expected.id && actual.hostId === expected.hostId;
+}
+
 function sameNative(actual: NativeProjectValue | null, expected: NativeProjectValue | null) {
-    return actual?.hostId === expected?.hostId && sameProject(actual, expected);
+    return actual && expected
+        ? sameNativeIdentity(actual, expected) && matchesProject(actual, expected)
+        : actual === expected;
 }
 
 function revisionOf(project: ProjectValue, native: NativeProjectValue | null) {
@@ -103,7 +109,7 @@ function findCandidates(host: ProjectHost, project: ProjectValue, native: Native
 }
 
 function findNative(native: NativeProjectValue[], identity: NativeProjectValue | undefined | null) {
-    return native.find((entry) => entry.id === identity?.id && entry.hostId === identity.hostId);
+    return identity ? native.find((entry) => sameNativeIdentity(entry, identity)) : undefined;
 }
 
 function usableBinding(host: ProjectHost, bindings: ProjectBinding[], key: string) {
@@ -118,10 +124,7 @@ function usableBinding(host: ProjectHost, bindings: ProjectBinding[], key: strin
 
 function ownedEntry(journal: ProjectJournal, key: string, native: NativeProjectValue) {
     return journal.bindings.some(
-        (binding) =>
-            binding.key !== key &&
-            binding.native.id === native.id &&
-            binding.native.hostId === native.hostId,
+        (binding) => binding.key !== key && sameNativeIdentity(binding.native, native),
     );
 }
 
@@ -163,6 +166,10 @@ function nativeStatus(
     return candidates > 1 ? "ambiguous" : "unlinked";
 }
 
+function catalogFields(id: string, hostId: string, { name, roots }: ProjectChange) {
+    return { id, hostId, name, roots };
+}
+
 function itemFor(
     host: ProjectHost,
     project: ProjectValue,
@@ -196,10 +203,7 @@ function itemFor(
         supported,
     );
     return {
-        id,
-        hostId: host.id,
-        name: project.name,
-        roots: project.roots,
+        ...catalogFields(id, host.id, project),
         revision: revisionOf(project, entry || null),
         actions,
         native: nativeStatus(Boolean(intent), entry, candidates.length),
@@ -228,10 +232,7 @@ function pendingItems(journal: ProjectJournal, hosts: ProjectHost[], items: Mana
         if (!project) return [];
         return [
             {
-                id: intent.key,
-                hostId: host.id,
-                name: project.name,
-                roots: project.roots,
+                ...catalogFields(intent.key, host.id, project),
                 revision: "",
                 actions: host.connected ? ["continue"] : [],
                 native: "pending",
@@ -256,10 +257,7 @@ function unresolvedBindings(
         const host = hosts.find((candidate) => candidate.key(binding.target.id) === binding.key);
         if (!host) continue;
         unresolved.push({
-            id: binding.key,
-            hostId: host.id,
-            name: binding.target.name,
-            roots: binding.target.roots,
+            ...catalogFields(binding.key, host.id, binding.target),
             revision: "",
             actions: [],
             native: "pending",
