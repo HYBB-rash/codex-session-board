@@ -156,6 +156,14 @@ function boardHost(frame, result, scope) {
     const previewReply = { turnId: "fixture-turn", html: "<p>完整回复</p>", inProgress: false };
     const operations = {
         ...(scope === "project-management" ? projectManagementFixture() : {}),
+        async board_sort({ state, field, direction, version }) {
+            const rejected = await nextSort;
+            if (rejected)
+                return { isError: true, content: [{ type: "text", text: "排序保存失败" }] };
+            const preference = { field, direction, version: version + 1 };
+            columnSorts = { ...columnSorts, [state]: preference };
+            return { content: [], structuredContent: { ok: true, state, preference } };
+        },
         board_preview_reply: () => ({ content: [], _meta: { previewReply } }),
         board_open: () => ({ content: [], structuredContent: { ok: true } }),
         async board_archive() {
@@ -644,6 +652,59 @@ async function checkProjectManagement({ find, child }, { calls }) {
     );
 }
 
+async function checkSortMenuFocus(child, menu, current, next) {
+    current.addEventListener("focusout", (event) => event.stopPropagation(), { once: true });
+    current.blur();
+    current.dispatchEvent(new child.FocusEvent("focusout", { bubbles: true, relatedTarget: next }));
+    await sleep(0);
+    requireInBrowser(
+        menu.matches(":popover-open"),
+        "focus transfer inside the sort menu closed it",
+    );
+}
+
+async function checkColumnSort({ child, find }, { calls, holdSort }) {
+    const trigger = find("#column-review .column-sort");
+    const menu = find("#sort-review");
+    const option = (direction) => menu.querySelector(`[data-direction="${direction}"]`);
+    const firstTitle = () =>
+        find('#column-review article.card button[data-action="preview"]')?.textContent.trim();
+    const expectOrder = (direction, first) => {
+        requireInBrowser(trigger.value === direction, "sort trigger shows the wrong direction");
+        requireInBrowser(
+            menu.querySelector('[aria-checked="true"]') === option(direction),
+            "sort menu checked the wrong direction",
+        );
+        requireInBrowser(firstTitle() === first, "first card is in the wrong order");
+    };
+
+    expectOrder("desc", "验收会话");
+    const acceptSort = holdSort();
+    trigger.click();
+    await checkSortMenuFocus(child, menu, option("desc"), option("asc"));
+    option("asc").click();
+    await until(() => calls.length === 1, "ascending sort was not sent");
+    expectOrder("asc", "较早更新");
+    requireInBrowser(trigger.disabled, "another sort is allowed while saving");
+    acceptSort(false);
+    await until(() => !trigger.disabled, "ascending sort did not settle");
+    expectOrder("asc", "较早更新");
+
+    const rejectSort = holdSort();
+    trigger.click();
+    option("desc").click();
+    await until(() => calls.length === 2, "descending sort was not sent");
+    requireInBrowser(calls[1].args.version === 1, "sort lost the confirmed version");
+    expectOrder("desc", "验收会话");
+    rejectSort(true);
+    await until(() => !trigger.disabled, "rejected sort did not settle");
+    expectOrder("asc", "较早更新");
+    requireInBrowser(
+        find("#feedback").textContent === "排序保存失败",
+        "sort failure was not shown",
+    );
+}
+
 async function fixture(scope) {
     const result = document.querySelector("output");
     const frame = document.querySelector("iframe");
@@ -660,6 +721,11 @@ async function fixture(scope) {
         );
         if (scope === "project-management") {
             await checkProjectManagement(controls, host);
+            result.textContent = "passed";
+            return;
+        }
+        if (scope === "sorting") {
+            await checkColumnSort(controls, host);
             result.textContent = "passed";
             return;
         }
@@ -710,6 +776,8 @@ async function check(context, scope) {
         checkCardProperties,
         checkSideChat,
         checkProjectManagement,
+        checkSortMenuFocus,
+        checkColumnSort,
         fixture,
     ].join("\n");
     const html = `<!doctype html><meta charset="utf-8"><title>Board interaction fixture</title>
@@ -757,3 +825,5 @@ test("side-chat status expands without opening or moving the main card and clear
     check(context, "side-chat"));
 test("project removal requires confirmation and resumes the same pending operation", (context) =>
     check(context, "project-management"));
+test("column sorting keeps intra-menu focus and reorders before saving, then rolls back on rejection", (context) =>
+    check(context, "sorting"));
