@@ -145,12 +145,7 @@ async function firstInput(
     cwd: string,
 ) {
     const text = await projectText(desktop, current.connection, record, cwd);
-    const attachments = await Promise.all(
-        record.input.attachments.map(async (item) => ({
-            ...item,
-            ...(await store.readAttachment(current, item)),
-        })),
-    );
+    const attachments = await store.readAttachments(current, record.input.attachments);
     const files = attachments.filter(({ kind }) => kind === "file");
     const prompt = files.length
         ? [

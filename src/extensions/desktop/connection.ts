@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { pendingRequests } from "../../runtime/requests.js";
+import { pendingRequests, withTimeout } from "../../runtime/requests.js";
 import type {
     NativeProjectRegistryRequest,
     ProjectChange,
@@ -645,27 +645,18 @@ export function createDesktopConnection(transport: DesktopTransport) {
         timeoutMs = nativeRequestTimeoutMs,
     ): Promise<SideChatLinks> {
         assertCurrent(connection);
-        let timeout: number | undefined;
-        try {
-            const result = await Promise.race([
-                transport.sidebar({
-                    kind: "side-chat-links",
-                    hostId: connection.hostId,
-                    accountId,
-                    userId,
-                }),
-                new Promise<never>((_resolve, reject) => {
-                    timeout = window.setTimeout(
-                        () => reject(new Error("Codex 侧边会话关系读取超时")),
-                        timeoutMs,
-                    );
-                }),
-            ]);
-            assertCurrent(connection);
-            return sideChatLinkReply(result);
-        } finally {
-            window.clearTimeout(timeout);
-        }
+        const result = await withTimeout(
+            transport.sidebar({
+                kind: "side-chat-links",
+                hostId: connection.hostId,
+                accountId,
+                userId,
+            }),
+            timeoutMs,
+            "Codex 侧边会话关系读取超时",
+        );
+        assertCurrent(connection);
+        return sideChatLinkReply(result);
     }
 
     async function dataHome(

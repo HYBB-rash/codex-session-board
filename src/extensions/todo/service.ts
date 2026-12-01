@@ -292,12 +292,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     async function restore(current: TodoStoreTarget, record: TodoRecord): Promise<TodoInput> {
         return {
             ...record.input,
-            attachments: await Promise.all(
-                record.input.attachments.map(async (attachment) => ({
-                    ...attachment,
-                    ...(await store.readAttachment(current, attachment)),
-                })),
-            ),
+            attachments: await store.readAttachments(current, record.input.attachments),
         };
     }
 

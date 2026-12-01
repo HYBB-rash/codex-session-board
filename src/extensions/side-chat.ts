@@ -1,3 +1,4 @@
+import { withTimeout } from "../runtime/requests.js";
 import type {
     DesktopConnection,
     HostConnection,
@@ -104,9 +105,8 @@ async function verifyIdentity(
     expected: SidebarContext,
     deadline: number,
 ) {
-    let timer: Timer;
     try {
-        return await Promise.race([
+        return await withTimeout(
             desktop
                 .context()
                 .then(({ accountId, userId }) =>
@@ -114,17 +114,11 @@ async function verifyIdentity(
                         ? ("confirmed" as const)
                         : ("changed" as const),
                 ),
-            new Promise<"unavailable">((resolve) => {
-                timer = setTimeout(
-                    () => resolve("unavailable"),
-                    Math.max(0, deadline - performance.now()),
-                );
-            }),
-        ]);
+            Math.max(0, deadline - performance.now()),
+            "Codex 侧边会话账号核对超时",
+        );
     } catch {
         return "unavailable" as const;
-    } finally {
-        clearTimeout(timer);
     }
 }
 

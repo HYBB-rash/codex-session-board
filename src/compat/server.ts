@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
+import { migrationRequest } from "../extensions/migration-requests.js";
 import { readCache, writeCache } from "./cache.js";
 import {
     argumentsFor,
@@ -215,22 +216,13 @@ async function respondMigration(
     request: IncomingMessage,
     response: ServerResponse,
 ) {
-    if (
-        ["/api/task-migration/preview", "/api/archive-migration/preview"].includes(path) &&
-        request.method === "GET"
-    ) {
+    const migration = migrationRequest(path);
+    if (!migration || request.method !== (migration.action === "preview" ? "GET" : "POST"))
+        return false;
+    if (migration.action === "preview") {
         json(response, 200, await runtime.options.request(path));
         return true;
     }
-    if (
-        ![
-            "/api/task-migration/apply",
-            "/api/archive-migration/apply",
-            "/api/archive-migration/rollback",
-        ].includes(path) ||
-        request.method !== "POST"
-    )
-        return false;
     const input = (await body(request, 1024)) as { confirm?: unknown } | null;
     if (typeof input?.confirm !== "string") throw new RequestError(400, "缺少已核对的迁移确认值");
     json(response, 200, await runtime.options.request(path, { confirm: input.confirm }));

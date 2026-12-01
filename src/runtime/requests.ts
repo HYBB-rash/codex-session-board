@@ -5,6 +5,22 @@ interface PendingResult<Value, Owner> {
     reject(error: unknown): void;
 }
 
+export async function withTimeout<Value>(
+    work: Promise<Value>,
+    milliseconds: number,
+    message: string,
+) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(message)), milliseconds);
+        });
+        return await Promise.race([work, timeout]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 export function pendingRequests<Key, Value, Owner = undefined>(
     sendError: (error: unknown) => unknown = (error) => error,
 ) {
