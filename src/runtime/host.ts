@@ -6,7 +6,7 @@ import {
     routeStatus,
     stopRouteWatch,
 } from "../extensions/desktop/conversation-route.js";
-import { conversationActions } from "./conversation-actions.js";
+import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
 
 export interface UiHost {
@@ -184,27 +184,22 @@ function chooseMount(): Mount | null {
 }
 
 function dashboardIcon(): SVGElement {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("width", "16");
-    svg.setAttribute("height", "16");
-    svg.setAttribute("aria-hidden", "true");
-    for (const box of [
-        { x: "1", y: "1", width: "6", height: "6" },
-        { x: "9", y: "1", width: "6", height: "14" },
-        { x: "1", y: "9", width: "6", height: "6" },
-    ]) {
-        const shape = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-        shape.setAttribute("x", box.x);
-        shape.setAttribute("y", box.y);
-        shape.setAttribute("width", box.width);
-        shape.setAttribute("height", box.height);
+    const svg = createShellIcon();
+    function appendBox(left: string, top: string, height: string) {
+        const shape = document.createElementNS(svg.namespaceURI, "rect");
+        shape.setAttribute("x", left);
+        shape.setAttribute("y", top);
+        shape.setAttribute("width", "6");
+        shape.setAttribute("height", height);
         shape.setAttribute("rx", "1");
         shape.setAttribute("fill", "none");
         shape.setAttribute("stroke", "currentColor");
         shape.setAttribute("stroke-width", "1.4");
         svg.append(shape);
     }
+    appendBox("1", "1", "6");
+    appendBox("9", "1", "14");
+    appendBox("1", "9", "6");
     return svg;
 }
 
@@ -217,8 +212,7 @@ function itemButton(
     button.type = "button";
     button.className = mount.sample?.className ?? "";
     button.setAttribute(ITEM, item.id);
-    button.setAttribute("aria-label", item.title);
-    button.title = item.title;
+    labelShellButton(button, item.title);
     const glyph = document.createElement("span");
     glyph.setAttribute("aria-hidden", "true");
     glyph.style.display = "inline-flex";

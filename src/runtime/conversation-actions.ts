@@ -6,16 +6,21 @@ const icons = {
     close: "M 4 4 L 12 12 M 12 4 L 4 12",
 };
 
-function action(name: "toggle" | "close", run: () => void) {
-    const button = document.createElement("button");
+export function createShellIcon(): SVGSVGElement {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    const path = document.createElementNS(svg.namespaceURI, "path");
-    button.type = "button";
-    button.setAttribute(`data-codex-enhancer-conversation-${name}`, "");
     svg.setAttribute("viewBox", "0 0 16 16");
     svg.setAttribute("width", "16");
     svg.setAttribute("height", "16");
     svg.setAttribute("aria-hidden", "true");
+    return svg;
+}
+
+function action(name: "toggle" | "close", run: () => void) {
+    const button = document.createElement("button");
+    const svg = createShellIcon();
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    button.type = "button";
+    button.setAttribute(`data-codex-enhancer-conversation-${name}`, "");
     path.setAttribute("fill", "none");
     path.setAttribute("stroke", "currentColor");
     path.setAttribute("stroke-width", "1.45");
@@ -27,7 +32,7 @@ function action(name: "toggle" | "close", run: () => void) {
     return { button, icon: path };
 }
 
-function label(button: HTMLButtonElement, text: string) {
+export function labelShellButton(button: HTMLButtonElement, text: string) {
     button.setAttribute("aria-label", text);
     button.title = text;
 }
@@ -38,7 +43,7 @@ export function conversationActions(toggleLayout: () => void, closeOverlay: () =
     const toggle = action("toggle", toggleLayout);
     const close = action("close", closeOverlay);
     group.setAttribute(actionsMarker, "");
-    label(close.button, "关闭会话");
+    labelShellButton(close.button, "关闭会话");
     close.icon.setAttribute("d", icons.close);
     style.textContent = `
         [${actionsMarker}] { display: inline-flex; align-items: center; gap: 2px; flex: none; }
@@ -54,7 +59,7 @@ export function conversationActions(toggleLayout: () => void, closeOverlay: () =
     group.append(style, toggle.button, close.button);
     function setExpanded(expanded: boolean) {
         toggle.icon.setAttribute("d", expanded ? icons.restore : icons.expand);
-        label(toggle.button, expanded ? "还原会话" : "展开会话");
+        labelShellButton(toggle.button, expanded ? "还原会话" : "展开会话");
         close.button.hidden = expanded;
     }
     setExpanded(false);
