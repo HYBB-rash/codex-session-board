@@ -12,6 +12,8 @@
 
 看板通过[运行时存储适配器](../../src/runtime/board/storage.ts)保存自己的备注和偏好。[归档台账](../../src/extensions/archive.ts)追踪单条会话的归档与恢复，并按宿主继续核对旧批次中已提交的会话。会话写入经由桌面连接执行。HTTP 和 MCP 共享操作定义及参数校验，CLI 通过同一个本地 HTTP 服务调用运行时。服务在需要时提供缓存读取。[操作定义](../../src/compat/operation-registry.ts) · [参数校验](../../src/compat/operations.ts) · [本地服务](../../src/compat/server.ts)
 
+任务与 TODO 台账共用[宿主目录访问和文件发布](../../src/extensions/task-store.ts)。每个台账在写入前各自核对版本。
+
 ## 会话卡片和落位
 
 [共享会话卡片](../../src/ui/card.tsx)在标题下展示项目、侧边会话和适用的归档状态标签。拖拽或编辑提交后，卡片留在最后已知位置，直到[保存流程](../../src/ui/edit/edits.ts)收到有效回执或刷新读到已确认的位置。用户通过卡片所在列判断落位。

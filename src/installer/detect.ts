@@ -48,21 +48,15 @@ export interface Detection {
     archive: StartupArchive;
 }
 
-function readText(filePath: string): string {
-    return fs.readFileSync(filePath, "utf8").trim();
+function jsonFields<Fields extends object>(json: string): Fields | null {
+    const value: unknown = JSON.parse(json);
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+        ? (value as Fields)
+        : null;
 }
 
-function readJson(filePath: string): unknown {
-    return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
-}
-
-function isFields<T extends object>(value: unknown): value is T {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function requiredString(value: unknown, name: string, filePath: string): string {
-    if (typeof value !== "string") throw new Error(`${name} is missing in ${filePath}`);
-    return value;
+function readJson<Fields extends object>(filePath: string): Fields | null {
+    return jsonFields<Fields>(fs.readFileSync(filePath, "utf8"));
 }
 
 function optionalString(value: unknown): string | null {
@@ -95,11 +89,9 @@ export function findSystemApp(): SystemApp {
     if (selected) return locateApp(fs.realpathSync(selected));
     if (process.platform === "darwin") return findMacApp();
     if (process.platform !== "linux") throw new Error("unsupported Codex Desktop platform");
-    const candidates: string[] = [];
-    if (fs.existsSync("/usr/bin/codex-desktop")) candidates.push("/usr/bin/codex-desktop");
-    if (fs.existsSync("/opt/codex-desktop/start.sh"))
-        candidates.push("/opt/codex-desktop/start.sh");
-    const launcher = candidates[0];
+    const launcher = ["/usr/bin/codex-desktop", "/opt/codex-desktop/start.sh"].find((file) =>
+        fs.existsSync(file),
+    );
     if (launcher === undefined) throw new Error("Codex Desktop launcher was not found");
     const startScript = resolveLauncher(launcher);
     return locateApp(fs.realpathSync(path.dirname(startScript)));
@@ -189,8 +181,9 @@ export function findStartupArchive(
         const archivePath = path.join(resourcesDir, name);
         const main = withArchive(archivePath, (archive) => {
             if (!lookup(archive.header, "package.json")) return;
-            const parsed: unknown = JSON.parse(readEntry(archive, "package.json").toString("utf8"));
-            const manifest = isFields<{ main?: unknown }>(parsed) ? parsed : null;
+            const manifest = jsonFields<{ main?: unknown }>(
+                readEntry(archive, "package.json").toString("utf8"),
+            );
             const main = manifest?.main;
             return typeof main === "string" && lookup(archive.header, main) ? main : undefined;
         });
@@ -217,17 +210,17 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
     if (!fs.existsSync(metadataPath) || !fs.existsSync(owlPath) || !fs.existsSync(versionPath)) {
         throw new Error(`Codex metadata is incomplete in ${located.appDir}`);
     }
-    const metadataJson = readJson(metadataPath);
-    const metadata = isFields<{ version?: unknown }>(metadataJson) ? metadataJson : null;
-    const owlJson = readJson(owlPath);
-    const owl = isFields<{ runtimeName?: unknown }>(owlJson) ? owlJson : null;
-    const startup = findStartupArchive(located.appDir);
+    const metadata = readJson<{ version?: unknown }>(metadataPath);
+    const owl = readJson<{ runtimeName?: unknown }>(owlPath);
+    const startup = findStartupArchive(located.appDir, located.resourcesDir);
+    const codexVersion = metadata?.version;
+    if (typeof codexVersion !== "string") throw new Error(`version is missing in ${metadataPath}`);
     return {
         appDir: located.appDir,
         platform: "linux",
         binary: located.binary,
-        codexVersion: requiredString(metadata?.version, "version", metadataPath),
-        chromiumVersion: readText(versionPath),
+        codexVersion,
+        chromiumVersion: fs.readFileSync(versionPath, "utf8").trim(),
         runtimeType: optionalString(owl?.runtimeName),
         rpm: commandOutput("rpm", ["-q", "codex-desktop"]),
         fuses: readFuses(located.binary),
@@ -238,7 +231,7 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
 function detectMac(located: SystemApp): Detection {
     const archive = findStartupArchive(located.appDir, located.resourcesDir);
     const owl = path.join(located.resourcesDir, "owl-electron-app.json");
-    const metadata = fs.existsSync(owl) ? (readJson(owl) as { runtimeName?: unknown }) : null;
+    const metadata = fs.existsSync(owl) ? readJson<{ runtimeName?: unknown }>(owl) : null;
     return {
         appDir: located.appDir,
         platform: "darwin",

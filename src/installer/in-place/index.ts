@@ -70,27 +70,36 @@ function assertStopped(): void {
     if (running.length) throw new Error(`请先退出原 Codex 客户端，仍有进程 ${running.join(", ")}`);
 }
 
-function withRpmLock<T>(change: () => T, { requiresStopped = true } = {}): T {
+function assertRpmWriteAccess(): void {
     if (process.platform !== "linux" || process.arch !== "x64")
         throw new Error("当前原地安装仅支持已核对的 Fedora x86_64 RPM");
     if (process.getuid?.() !== 0) throw new Error("原地安装修改系统文件，需要管理员权限");
+}
+
+function withRpmLock<Result>(
+    change: () => Result,
+    options: { shared: true } | { shared?: false; requiresStopped?: boolean } = {},
+): Result {
+    if (!options.shared) assertRpmWriteAccess();
     assertSystemPath(rpmLock, false);
-    const fd = fs.openSync(rpmLock, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW);
-    const previousMask = process.umask(0o022);
+    const access = options.shared ? fs.constants.O_RDONLY : fs.constants.O_RDWR;
+    const fd = fs.openSync(rpmLock, access | fs.constants.O_NOFOLLOW);
+    const previousMask = options.shared ? null : process.umask(0o022);
     try {
+        const lock = options.shared ? ["-s", "-w", "25"] : ["-x", "-n", "-E", "75"];
         try {
-            execFileSync("/usr/bin/flock", ["--fcntl", "-x", "-n", "-E", "75", "3"], {
+            execFileSync("/usr/bin/flock", ["--fcntl", ...lock, "3"], {
                 stdio: ["ignore", "ignore", "pipe", fd],
             });
         } catch (error) {
-            if ((error as { status?: number }).status === 75)
+            if (!options.shared && (error as { status?: number }).status === 75)
                 throw new Error("RPM 更新或原地安装事务正在进行，请稍后重试");
             throw error;
         }
-        if (requiresStopped) assertStopped();
+        if (!options.shared && options.requiresStopped !== false) assertStopped();
         return change();
     } finally {
-        process.umask(previousMask);
+        if (previousMask !== null) process.umask(previousMask);
         fs.closeSync(fd);
     }
 }
@@ -368,21 +377,10 @@ export function purgeInPlaceData(): boolean {
     return true;
 }
 
-function statusAfterRpm(): InPlaceWatchStatus {
-    assertSystemPath(rpmLock, false);
-    const fd = fs.openSync(rpmLock, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    try {
-        execFileSync("/usr/bin/flock", ["--fcntl", "-s", "-w", "25", "3"], {
-            stdio: ["ignore", "ignore", "pipe", fd],
-        });
-        return inPlaceStatus();
-    } finally {
-        fs.closeSync(fd);
-    }
-}
-
 export function runInPlaceCheck() {
-    return checkInPlaceUpgrade(inPlaceUserDirectory(), statusAfterRpm, ({ message }) =>
-        notifyInPlace(message),
+    return checkInPlaceUpgrade(
+        inPlaceUserDirectory(),
+        () => withRpmLock(inPlaceStatus, { shared: true }),
+        ({ message }) => notifyInPlace(message),
     );
 }

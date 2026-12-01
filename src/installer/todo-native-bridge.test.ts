@@ -77,6 +77,12 @@ function rendererFixture() {
         disarm(id: string): boolean;
         mode(thread: string | null): "default" | "plan" | undefined;
         setMode(thread: string | null, value: "default" | "plan"): boolean;
+        permission(thread: string | null, hostId?: string): { mode?: string } | undefined;
+        setPermission(
+            thread: string | null,
+            hostId: string | undefined,
+            value: { mode?: string; profileId?: string | null },
+        ): boolean;
         environment(hostId: string, cwd: string): string | null | undefined;
         setEnvironment(hostId: string, cwd: string, value: string): boolean;
     };
@@ -162,11 +168,22 @@ test("native TODO bridge resets a reused controller on open and close", async ()
     assert.equal(bridge.setMode("some-existing-thread", "plan"), false);
     assert.equal(bridge.setMode(reused.draftId, "plan"), true);
     assert.equal(bridge.mode(null), "plan");
+    assert.equal(bridge.setPermission(null, undefined, { mode: "manual" }), false);
+    assert.equal(bridge.setPermission(null, "other-host", { mode: "manual" }), false);
+    assert.equal(
+        bridge.setPermission("some-existing-thread", binding.hostId, { mode: "manual" }),
+        false,
+    );
+    assert.equal(bridge.setPermission(reused.draftId, binding.hostId, { mode: "manual" }), true);
+    assert.equal(bridge.setPermission(null, binding.hostId, { profileId: null }), true);
+    assert.equal(bridge.permission(null), undefined);
+    assert.equal(bridge.permission(null, binding.hostId)?.mode, "manual");
     assert.equal(bridge.setEnvironment(binding.hostId, "/wrong", "/config.toml"), false);
     assert.equal(bridge.setEnvironment(binding.hostId, binding.cwd, "/config.toml"), true);
     assert.equal(bridge.environment(binding.hostId, binding.cwd), "/config.toml");
     assert.equal(bridge.disarm(binding.id), true);
     assert.equal(bridge.mode(null), undefined);
+    assert.equal(bridge.permission(null, binding.hostId), undefined);
     bridge.arm({ ...binding, id: "fixture-b" });
     bridge.bind("fixture-b", { ...reused, draftId: "client-new-thread:second-draft" });
     await new Promise<void>(queueMicrotask);
