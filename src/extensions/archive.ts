@@ -1,3 +1,4 @@
+import { withInFlight } from "../runtime/requests.js";
 import type { BoardLedger, createLedgerTransactions } from "./ledger.js";
 import { type BoardState, type CardRevision, sameCardRevision } from "./placement.js";
 
@@ -248,12 +249,7 @@ export function createArchive(ports: ArchivePorts) {
         if (batch.finishedAt !== null || submitted.has(item.id) || pendingItem(item.id)) {
             throw new Error("这条会话已有归档记录，请先核对");
         }
-        submitted.add(item.id);
-        try {
-            return await submitItem(batchId, item);
-        } finally {
-            submitted.delete(item.id);
-        }
+        return withInFlight(submitted, item.id, () => submitItem(batchId, item));
     }
 
     async function submitItem(batch: string, item: ArchiveItem): Promise<ArchiveItem> {

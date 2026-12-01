@@ -30,6 +30,15 @@ export function serialQueue() {
     };
 }
 
+export async function withInFlight<Key, Value>(active: Set<Key>, key: Key, work: () => Value) {
+    active.add(key);
+    try {
+        return await work();
+    } finally {
+        active.delete(key);
+    }
+}
+
 export function pendingRequests<Key, Value, Owner = undefined>(
     sendError: (error: unknown) => unknown = (error) => error,
 ) {

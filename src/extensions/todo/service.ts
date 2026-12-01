@@ -1,3 +1,4 @@
+import { withInFlight } from "../../runtime/requests.js";
 import {
     cardId,
     type DesktopConnection,
@@ -616,12 +617,11 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         )
             return;
         if (record.phase.kind === "preparing" && record.phase.expiresAt >= Date.now()) return;
-        recovering.add(key);
-        void reconcile(owner, current, record)
-            .catch((error: unknown) =>
+        void withInFlight(recovering, key, () =>
+            reconcile(owner, current, record).catch((error: unknown) =>
                 ports.proof("todo-reconcile-pending", { id: record.id, error: errorText(error) }),
-            )
-            .finally(() => recovering.delete(key));
+            ),
+        );
     }
 
     async function check(request: TodoOpenRequest) {

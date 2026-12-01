@@ -1,4 +1,4 @@
-import { withTimeout } from "../runtime/requests.js";
+import { withInFlight, withTimeout } from "../runtime/requests.js";
 import {
     emptyRecord,
     finalAnswer,
@@ -244,15 +244,6 @@ const newHostSnapshot = (previous?: HostSnapshot): HostSnapshot => ({
 });
 const errorText = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
-
-async function withLock<Result>(locks: Set<string>, key: string, work: () => Promise<Result>) {
-    locks.add(key);
-    try {
-        return await work();
-    } finally {
-        locks.delete(key);
-    }
-}
 
 async function scopeDigest(account: string): Promise<string> {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(account));
@@ -1268,7 +1259,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (historyTimeout === undefined) notice(connection.hostId, thread.id);
             return;
         }
-        const queuedTitle = await withLock(runtime.editing, id, async () => {
+        const queuedTitle = await withInFlight(runtime.editing, id, async () => {
             const latest = await readObservedTurn(connection, thread.id, id, historyTimeout);
             const current = runtime.records[id] ?? emptyRecord;
             const phase = phaseForObservation(thread, latest, historyTimeout);
@@ -1827,7 +1818,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function updateSession(edit: Edit) {
         if (runtime.editing.has(edit.id)) throw new Error("该卡片正在保存");
-        const saved = await withLock(runtime.editing, edit.id, () => updateCard(edit));
+        const saved = await withInFlight(runtime.editing, edit.id, () => updateCard(edit));
         const { connection, account, settled, titleEnabled } = saved;
         if (
             settled.titleSyncPending &&
@@ -2060,7 +2051,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const job =
             typeof candidate === "string" ? pendingTitle(connection.hostId, candidate) : candidate;
         if (!job) return;
-        await withLock(runtime.titleInFlight, job.key, () =>
+        await withInFlight(runtime.titleInFlight, job.key, () =>
             resolveTitle(connection, job).catch((error: unknown) =>
                 ports.proof("board-title-settlement-failed", {
                     hostId: connection.hostId,
@@ -2785,7 +2776,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function restoreArchived(id: string) {
         if (runtime.restoring.has(id)) throw new Error("会话正在恢复");
         try {
-            return await withLock(runtime.restoring, id, () => restoreArchivedOnce(id));
+            return await withInFlight(runtime.restoring, id, () => restoreArchivedOnce(id));
         } finally {
             publishSnapshot();
         }
@@ -2980,7 +2971,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             archiveMoveDecision(context, hostId, thread).action === "unchanged"
         )
             return undefined;
-        return withLock(runtime.editing, id, () =>
+        return withInFlight(runtime.editing, id, () =>
             migrateArchiveCard(connection, thread, context).catch(
                 (error: unknown) => `${thread.name ?? thread.id}：${errorText(error)}`,
             ),

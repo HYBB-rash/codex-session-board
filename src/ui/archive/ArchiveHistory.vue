@@ -53,6 +53,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, shallowRef } from "vue";
+import { withInFlight } from "../../runtime/requests.js";
 import type { BoardSession } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
 
@@ -109,11 +110,8 @@ async function open(session: BoardSession) {
 
 async function restoreArchive(id: string) {
     if (restoring.has(id)) return;
-    restoring.add(id);
-    try {
+    await withInFlight(restoring, id, async () => {
         message.value = (await props.restore(id)) ?? "会话已恢复";
-    } finally {
-        restoring.delete(id);
-    }
+    });
 }
 </script>
