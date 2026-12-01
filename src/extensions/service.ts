@@ -223,12 +223,12 @@ const titleRpcBudgetMs = 3000;
 const titleRetryDelayMs = 30000;
 const historyPollBudgetMs = 3000;
 const unsupportedOperation = "当前看板尚未接入这项操作";
-const emptyHost = (): HostSnapshot => ({
+const newHostSnapshot = (previous?: HostSnapshot): HostSnapshot => ({
     active: new Map(),
-    archived: new Map(),
+    archived: previous?.archived ?? new Map(),
     currentActive: new Set(),
     currentArchived: new Set(),
-    projects: new Map(),
+    projects: previous?.projects ?? new Map(),
 });
 const errorText = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
@@ -398,20 +398,24 @@ function validateProjectAssignment(card: Card, hostId: HostId, project: HostProj
     }
 }
 
+function hostScanWithTaskCache(previous: HostSnapshot): HostSnapshot {
+    const { taskConfirmedAt, taskStore, archiveClaims } = previous;
+    return {
+        ...newHostSnapshot(previous),
+        ...(taskConfirmedAt !== undefined && { taskConfirmedAt }),
+        ...(taskStore && { taskStore }),
+        ...(archiveClaims && { archiveClaims }),
+    };
+}
+
 function failedHostScan(
     desktop: DesktopConnection,
     available: HostSnapshot,
     error: unknown,
 ): HostSnapshot {
-    const { taskConfirmedAt, taskStore, archiveClaims } = available;
     return {
-        ...emptyHost(),
+        ...hostScanWithTaskCache(available),
         active: available.active,
-        archived: available.archived,
-        projects: available.projects,
-        ...(taskConfirmedAt !== undefined && { taskConfirmedAt }),
-        ...(taskStore && { taskStore }),
-        ...(archiveClaims && { archiveClaims }),
         ...(isLive(desktop, available) && available.connection
             ? { connection: available.connection }
             : {}),
@@ -956,16 +960,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function refreshHost(hostId: HostId, context: SidebarContext): Promise<void> {
-        const last = runtime.hosts.get(hostId) ?? emptyHost();
-        const { taskConfirmedAt, taskStore, archiveClaims, archived, projects } = last;
-        const next: HostSnapshot = {
-            ...emptyHost(),
-            archived,
-            projects,
-            ...(taskConfirmedAt !== undefined && { taskConfirmedAt }),
-            ...(taskStore && { taskStore }),
-            ...(archiveClaims && { archiveClaims }),
-        };
+        const last = runtime.hosts.get(hostId) ?? newHostSnapshot();
+        const next = hostScanWithTaskCache(last);
         const scanVersion = runtime.changes;
         try {
             const connection = desktop.capture(hostId);
@@ -1001,18 +997,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await Promise.all([
             refreshArchives(connection, host).then(() => sideChats.refresh(connection)),
             refreshProjects(connection, host),
-            observeConnectedHost(connection, host, context),
+            !host.taskError && runtime.settings.taskState !== "migration"
+                ? observeHost(connection, host, context)
+                : undefined,
         ]);
-    }
-
-    function observeConnectedHost(
-        connection: HostConnection,
-        host: HostSnapshot,
-        context: SidebarContext,
-    ) {
-        if (!host.taskError && runtime.settings.taskState !== "migration")
-            return observeHost(connection, host, context);
-        return undefined;
     }
 
     async function readActive(connection: HostConnection, host: HostSnapshot): Promise<void> {
@@ -1039,8 +1027,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function refreshControlHost(hostId: HostId, context: SidebarContext) {
-        const previous = runtime.hosts.get(hostId) ?? emptyHost();
-        const host = { ...emptyHost(), projects: previous.projects, archived: previous.archived };
+        const previous = runtime.hosts.get(hostId) ?? newHostSnapshot();
+        const host = newHostSnapshot(previous);
         try {
             const connection = desktop.captureProjectHost(hostId);
             host.connection = connection;
