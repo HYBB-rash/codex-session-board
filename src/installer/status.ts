@@ -22,36 +22,30 @@ export interface StatusReport {
 }
 
 export function assess(state: InstallState | null, current: Detection): Assessment {
-    const reasons: string[] = [];
-    if (!state) return { result: "not-installed", reasons };
-    const archivePath = path.join(state.target.path, state.files.archive.path);
+    if (!state) return { result: "not-installed", reasons: [] };
+    const archive = state.files.archive;
+    const archivePath = path.join(state.target.path, archive.path);
     if (!fs.existsSync(archivePath)) {
         return { result: "patch-stale", reasons: ["archive-missing"] };
     }
     const hash = sha256File(archivePath);
     const sentinel = entryIncludes(archivePath, state.app.entry, Buffer.from(SENTINEL));
-    if (state.status === "removed") {
-        if (hash !== state.files.archive.originalSha256)
-            reasons.push("archive-hash-differs-from-original");
-        if (sentinel) reasons.push("loader-still-present");
-        return {
-            result: reasons.length === 0 ? "removed" : "patch-stale",
-            reasons,
-            hash,
-            sentinel,
-        };
-    }
-    if (hash !== state.files.archive.patchedSha256) reasons.push("archive-hash-changed");
-    if (!sentinel) reasons.push("loader-missing");
-    if (current.codexVersion !== state.app.codexVersion) reasons.push("copy-version-changed");
-    if (current.runtimeType !== state.app.runtimeType) reasons.push("runtime-type-changed");
-    if (current.archive.main !== state.app.entry) reasons.push("startup-entry-changed");
-    return {
-        result: reasons.length === 0 ? "installed" : "patch-stale",
-        reasons,
-        hash,
-        sentinel,
-    };
+    const status = state.status === "removed" ? "removed" : "installed";
+    const checks: [boolean, string][] =
+        status === "removed"
+            ? [
+                  [hash !== archive.originalSha256, "archive-hash-differs-from-original"],
+                  [sentinel, "loader-still-present"],
+              ]
+            : [
+                  [hash !== archive.patchedSha256, "archive-hash-changed"],
+                  [!sentinel, "loader-missing"],
+                  [current.codexVersion !== state.app.codexVersion, "copy-version-changed"],
+                  [current.runtimeType !== state.app.runtimeType, "runtime-type-changed"],
+                  [current.archive.main !== state.app.entry, "startup-entry-changed"],
+              ];
+    const reasons = checks.flatMap(([failed, reason]) => (failed ? [reason] : []));
+    return { result: reasons.length === 0 ? status : "patch-stale", reasons, hash, sentinel };
 }
 
 export function status(): StatusReport {
