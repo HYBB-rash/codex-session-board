@@ -11,7 +11,6 @@ interface TargetElements {
     project: HTMLSelectElement;
     submit: HTMLButtonElement;
     hint: HTMLElement;
-    cancel: HTMLButtonElement;
 }
 
 interface TargetPorts {
@@ -167,7 +166,7 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
         button.title = "打开新建会话页，不发送输入";
     }
 
-    const { button, dialog, form, host, cancel } = elements;
+    const { button, dialog, form, host } = elements;
     button.onclick = () => open();
     host.onchange = optionsForHost;
     dialog.addEventListener("close", () => {
@@ -175,13 +174,9 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
         ports.updateFilterLock();
         void ports.load();
     });
-    cancel.onclick = () => dialog.close();
     form.onsubmit = submit;
 
     return {
-        get openDialog() {
-            return elements.dialog.open;
-        },
         openTodo: (origin: HTMLElement) => open(origin),
         update,
     };

@@ -5,7 +5,6 @@ interface NewSessionElements {
     button: HTMLButtonElement;
     recoveryDialog: HTMLDialogElement;
     recoveryMessage: HTMLElement;
-    recoveryLater: HTMLButtonElement;
     recoveryRetry: HTMLButtonElement;
     recoveryRestart: HTMLButtonElement;
 }
@@ -180,8 +179,7 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
     }
 
     function bindRecovery() {
-        const { recoveryLater, recoveryDialog, recoveryRetry, recoveryRestart } = elements;
-        recoveryLater.onclick = () => recoveryDialog.close();
+        const { recoveryDialog, recoveryRetry, recoveryRestart } = elements;
         recoveryDialog.addEventListener("close", () => {
             ports.updateFilterLock();
             void ports.load();
@@ -231,8 +229,5 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
         canCreateProject,
         create,
         update,
-        get openDialog() {
-            return elements.recoveryDialog.open;
-        },
     };
 }
