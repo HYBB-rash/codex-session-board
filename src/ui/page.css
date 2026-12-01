@@ -1,6 +1,3 @@
-.board-page {
-    color-scheme: light dark;
-}
 .board-page,
 .task-editor {
     --bg: light-dark(#fff, #1c1d20);
@@ -26,6 +23,7 @@ body {
     margin: 0;
 }
 .board-page {
+    color-scheme: light dark;
     display: flow-root;
     height: var(--board-height, 100dvh);
     background: var(--bg);
@@ -63,14 +61,17 @@ button:disabled {
     opacity: 0.5;
     cursor: default;
 }
-button.quiet {
-    border-color: transparent;
+button.quiet,
+.jump button,
+.column-sort,
+.row-action {
     background: transparent;
     color: var(--muted);
 }
-button.quiet:hover {
-    background: var(--subtle);
-    color: var(--ink);
+button.quiet,
+.column-sort,
+.row-action {
+    border-color: transparent;
 }
 button.primary {
     background: var(--ink);
@@ -90,11 +91,20 @@ button.primary:hover {
     padding: calc(20px + var(--host-inset-top, 0px)) calc(20px + var(--host-inset-right, 0px))
         calc(12px + var(--host-inset-bottom, 0px)) calc(20px + var(--host-inset-left, 0px));
 }
-.page-header {
+.page-header,
+.header-actions,
+.toolbar,
+.filters,
+.scope-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+}
+.page-header,
+.toolbar {
     gap: 12px;
+}
+.page-header {
     margin: 0 0 16px;
 }
 h1 {
@@ -103,15 +113,9 @@ h1 {
     margin: 0;
 }
 .header-actions {
-    display: flex;
-    flex-wrap: wrap;
     justify-content: flex-end;
-    align-items: center;
     gap: 8px;
     min-width: 0;
-}
-#new-session {
-    white-space: nowrap;
 }
 .health {
     margin: 0 0 8px;
@@ -161,9 +165,13 @@ dialog textarea {
     width: 100%;
 }
 .archive-entries {
+    margin: 12px 0 0;
+}
+.archive-entries,
+.project-manager-list,
+.project-paths {
     list-style: none;
     padding: 0;
-    margin: 12px 0 0;
 }
 .archive-entries > li {
     display: flex;
@@ -345,11 +353,6 @@ dialog textarea {
         min-height: 44px;
     }
 }
-.health.error {
-    background: transparent;
-    border: 0;
-    color: var(--danger);
-}
 .health.ready #health-summary::before {
     content: "";
     display: inline-block;
@@ -380,17 +383,10 @@ dialog textarea {
     user-select: text;
 }
 .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
     margin: 0 0 8px;
 }
 .filters {
-    display: flex;
     flex: 1;
-    flex-wrap: wrap;
-    align-items: center;
     gap: 8px;
     min-width: 0;
 }
@@ -409,9 +405,6 @@ dialog textarea {
     width: 100%;
 }
 .scope-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
     gap: 4px 12px;
     margin-bottom: 8px;
 }
@@ -441,15 +434,8 @@ input[type="search"] {
 }
 .jump button {
     border: 0;
-    background: transparent;
-    color: var(--muted);
-    white-space: nowrap;
     font-size: 12px;
     padding: 5px 8px;
-}
-.jump button:hover {
-    background: var(--subtle);
-    color: var(--ink);
 }
 .feedback {
     min-height: 0;
@@ -459,9 +445,6 @@ input[type="search"] {
 }
 .feedback:empty {
     display: none;
-}
-.feedback.error {
-    color: var(--danger);
 }
 .board-viewport {
     flex: 1 0 auto;
@@ -550,15 +533,7 @@ dialog h2 {
 }
 .column-sort {
     padding: 3px 6px;
-    border-color: transparent;
-    background: transparent;
-    color: var(--muted);
-    white-space: nowrap;
     font-size: 11px;
-}
-.column-sort[aria-expanded="true"] {
-    background: var(--subtle);
-    color: var(--ink);
 }
 .sort-caret {
     margin-left: 4px;
@@ -659,33 +634,50 @@ dialog h2 {
     background: color-mix(in srgb, var(--purple) 12%, transparent);
     font-size: 16px;
 }
-.todo-preview {
+.todo-preview,
+.note-preview,
+.title,
+.reply-heading h2 {
     display: -webkit-box;
-    margin: 6px 0 0;
     overflow: hidden;
     -webkit-box-orient: vertical;
+}
+.todo-preview,
+.note-preview {
     -webkit-line-clamp: 3;
+}
+.title,
+.reply-heading h2 {
+    -webkit-line-clamp: 2;
+}
+.todo-preview {
+    margin: 6px 0 0;
+}
+.todo-create-hint {
+    margin: 0 4px;
+    color: var(--muted);
 }
 .todo-create-hint,
 .todo-message {
-    margin: 0 4px;
-    color: var(--muted);
     font-size: 12px;
     overflow-wrap: anywhere;
 }
 .todo-message {
     margin: 6px 0 0;
-    color: var(--warning);
-}
-.todo-attachments,
-.todo-status {
-    color: var(--muted);
-    font-size: 12px;
 }
 .todo-run,
 .todo-status {
     margin-inline-start: auto;
 }
+.todo-attachments,
+.todo-status {
+    font-size: 12px;
+}
+.todo-attachments,
+.todo-delete {
+    color: var(--muted);
+}
+.todo-message,
 .todo-status {
     color: var(--warning);
 }
@@ -694,16 +686,10 @@ dialog h2 {
     min-height: 29px;
     padding: 3px 8px;
 }
-.todo-delete {
-    color: var(--muted);
-}
 .todo-run:disabled,
 .todo-delete:disabled {
     opacity: 1;
     color: var(--muted);
-}
-.todo-delete:hover:not(:disabled) {
-    color: var(--danger);
 }
 .todo-play {
     font-size: 10px;
@@ -747,10 +733,6 @@ dialog h2 {
     opacity: 0.35;
 }
 .title {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
     font-size: 14px;
     font-weight: 600;
     line-height: 1.5;
@@ -854,12 +836,6 @@ dialog h2 {
 .note-details summary::-webkit-details-marker {
     display: none;
 }
-.note-preview {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    overflow: hidden;
-}
 .note-toggle {
     display: none;
     margin-top: 4px;
@@ -905,16 +881,17 @@ dialog h2 {
 .row-action {
     min-height: 28px;
     padding: 0 7px;
-    border-color: transparent;
-    background: transparent;
-    color: var(--muted);
     font-size: 12px;
-    white-space: nowrap;
+}
+button.quiet:hover,
+.jump button:hover,
+.column-sort[aria-expanded="true"],
+.row-action:hover {
+    background: var(--subtle);
+    color: var(--ink);
 }
 .row-action:hover {
     border-color: transparent;
-    background: var(--subtle);
-    color: var(--ink);
 }
 #board-workspace {
     flex: 1 0 auto;
@@ -969,10 +946,6 @@ dialog h2 {
     color: var(--muted);
 }
 .reply-heading h2 {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
     margin: 4px 0;
     overflow-wrap: anywhere;
 }
@@ -994,9 +967,6 @@ dialog h2 {
 }
 #reply-status {
     margin: 0;
-}
-#reply-status.error {
-    color: var(--danger);
 }
 #reply-body {
     margin: 0;
@@ -1101,7 +1071,8 @@ dialog h2 {
     color: var(--muted);
     font-size: 12px;
 }
-.board-help > summary {
+.board-help > summary,
+.unplaced > summary {
     width: fit-content;
     cursor: pointer;
 }
@@ -1113,10 +1084,6 @@ dialog h2 {
     flex: none;
     margin: 6px 0;
     color: var(--muted);
-}
-.unplaced > summary {
-    width: fit-content;
-    cursor: pointer;
 }
 .project-tag.pending summary {
     color: var(--warning);
@@ -1130,9 +1097,6 @@ dialog h2 {
 }
 .placement-reason {
     margin-top: 8px;
-    color: var(--muted);
-    font-size: 12px;
-    overflow-wrap: anywhere;
 }
 .card.offline {
     background: var(--subtle);
@@ -1209,8 +1173,6 @@ dialog label {
     text-overflow: ellipsis;
 }
 .project-manager-list {
-    list-style: none;
-    padding: 0;
     margin: 0;
 }
 .project-manager-row {
@@ -1226,9 +1188,7 @@ dialog label {
 }
 .project-paths {
     display: grid;
-    list-style: none;
     margin: 2px 0 0;
-    padding: 0;
     color: var(--muted);
     overflow-wrap: anywhere;
     font-family: ui-monospace, monospace;
@@ -1258,6 +1218,10 @@ dialog label {
 .project-action-list .project-action {
     justify-content: start;
 }
+.health.error,
+.feedback.error,
+.todo-delete:hover:not(:disabled),
+#reply-status.error,
 .project-action-list .project-danger {
     color: var(--danger);
 }
@@ -1283,10 +1247,11 @@ dialog label {
 .project-manager-content > :is(.reason, .notice) {
     margin: 0;
 }
-.dialog-title {
-    overflow-wrap: anywhere;
+.dialog-title,
+.placement-reason {
     color: var(--muted);
     font-size: 12px;
+    overflow-wrap: anywhere;
 }
 .dialog-actions {
     display: flex;
@@ -1317,10 +1282,6 @@ dialog label {
     .shell {
         padding: calc(14px + var(--host-inset-top, 0px)) calc(12px + var(--host-inset-right, 0px))
             calc(10px + var(--host-inset-bottom, 0px)) calc(12px + var(--host-inset-left, 0px));
-    }
-    .page-header,
-    .toolbar {
-        flex-wrap: wrap;
     }
     .toolbar {
         align-items: stretch;
