@@ -140,7 +140,7 @@ function cardTrigger(panel: HTMLElement, id: string): HTMLElement | null {
     );
 }
 
-function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
+function desktopBoard(mountBoard: MountBoard, mountTasks: MountTasks) {
     const desktop = createDesktopConnection({
         bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
         send: (packet) => ipcRenderer.invoke("codex_desktop:message-from-view", packet),
@@ -158,9 +158,7 @@ function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
         proof,
         watchConversation: (target, id) =>
             desktop.navigate({ kind: "watch-conversation", target, id }),
-        ...(mountTasks
-            ? { mountTasks: (container: HTMLElement) => mountTasks(container, board) }
-            : {}),
+        mountTasks: (container) => mountTasks(container, board),
         mountPage(id, panel, close, closeConversation, openConversation) {
             if (id !== "session-board") return;
             closePage = close;
@@ -206,7 +204,7 @@ function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
     });
 }
 
-export function start(mountBoard: MountBoard, mountTasks?: MountTasks): void {
+export function start(mountBoard: MountBoard, mountTasks: MountTasks): void {
     proof("preload-entered", { protocol: location.protocol, top: window.top === window });
     if (
         location.origin !== "app://-" ||

@@ -204,10 +204,7 @@ async function inject(connection: CdpConnection, storage: OfficialStorage): Prom
 
 function waitForDisconnect(connection: CdpConnection, appPid: number): Promise<void> {
     return new Promise((resolve) => {
-        let done = false;
         const finish = (): void => {
-            if (done) return;
-            done = true;
             clearInterval(timer);
             offClose();
             offEvent();
