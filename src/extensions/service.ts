@@ -2686,7 +2686,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archiveRestoreIntent(id: string, intent: ArchiveRestore | undefined) {
-        return updateArchiveLedger((old) => {
+        return ledger.replace((old) => {
             const next = { ...old.archiveRestores };
             if (intent) next[id] = intent;
             else delete next[id];
@@ -2838,12 +2838,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    function updateArchiveLedger(update: (ledger: BoardLedger) => BoardLedger) {
-        return ledger.change((old) => ({ next: update(old), result: undefined }));
-    }
-
     function archiveMoveIntent(id: string, move: ArchiveMove) {
-        return updateArchiveLedger((old) => ({
+        return ledger.replace((old) => ({
             ...old,
             archiveMoves: { ...old.archiveMoves, [id]: move },
         }));
@@ -3038,10 +3034,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { ...report, token: await scopeDigest(JSON.stringify(consent)) };
     }
 
-    function archiveMigrationEnabled(enabled: boolean) {
-        return updateArchiveLedger((old) => ({ ...old, archiveMigrationEnabled: enabled }));
-    }
-
     async function rollbackArchiveMoves(context: SidebarContext) {
         const results = [];
         for (const [id, move] of Object.entries(runtime.ledger.archiveMoves ?? {})) {
@@ -3083,7 +3075,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const preview = await archiveMigrationPreview();
         if (preview.token !== input?.confirm) throw new Error("迁移清单已变更，请重新预览");
         const enabled = action === "apply";
-        await archiveMigrationEnabled(enabled);
+        await ledger.replace((old) => ({ ...old, archiveMigrationEnabled: enabled }));
         if (!enabled) {
             await runtime.refreshing;
             return rollbackArchiveMoves(requiredContext());

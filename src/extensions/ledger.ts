@@ -43,5 +43,9 @@ export function createLedgerTransactions(
         });
     }
 
-    return { captureScope, read, change };
+    function replace(update: (old: BoardLedger) => BoardLedger) {
+        return change((old) => ({ next: update(old), result: undefined }));
+    }
+
+    return { captureScope, read, change, replace };
 }

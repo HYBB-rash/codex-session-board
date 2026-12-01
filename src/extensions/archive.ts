@@ -95,7 +95,7 @@ export function archiveHistory(batches: ArchiveBatch[]) {
 
 export function createArchive(ports: ArchivePorts) {
     const submitted = new Set<string>();
-    const { change, captureScope } = ports.ledger;
+    const { change, replace, captureScope } = ports.ledger;
 
     function batches(): ArchiveBatch[] {
         return ports.ledger.read().batches;
@@ -138,10 +138,10 @@ export function createArchive(ports: ArchivePorts) {
     }
 
     function finish(id: string) {
-        return change((old) => {
+        return replace((old) => {
             const batch = requireBatch(id);
             const next = { ...batch, finishedAt: batch.finishedAt ?? Date.now() / 1000 };
-            return { next: replaceBatch(old, next), result: undefined };
+            return replaceBatch(old, next);
         });
     }
 
@@ -184,19 +184,14 @@ export function createArchive(ports: ArchivePorts) {
         const applies = (item: ArchiveItem) =>
             item.status === "pending" && ids.has(item.id) && !submitted.has(item.id);
         if (!batches().some(({ items }) => items.some(applies))) return Promise.resolve();
-        return change((old) => ({
-            next: {
-                ...old,
-                batches: old.batches.map((batch) => ({
-                    ...batch,
-                    items: batch.items.map((item) =>
-                        applies(item)
-                            ? archiveItemStatus(item, "verified", Date.now() / 1000)
-                            : item,
-                    ),
-                })),
-            },
-            result: undefined,
+        return replace((old) => ({
+            ...old,
+            batches: old.batches.map((batch) => ({
+                ...batch,
+                items: batch.items.map((item) =>
+                    applies(item) ? archiveItemStatus(item, "verified", Date.now() / 1000) : item,
+                ),
+            })),
         }));
     }
 
