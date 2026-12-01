@@ -8,6 +8,7 @@ import {
 import type { CatalogProject, mountBoardBrowse } from "./browse/scope";
 import type { BoardRequest, BoardSnapshot } from "./controller";
 import type { ProjectTag } from "./shared/card/details";
+import { groupByPriority } from "./sorting";
 
 export interface TodoPresentation extends TodoCard {
     key: string;
@@ -145,7 +146,7 @@ export function createBoardTodos(ports: TodoPorts) {
         return "";
     }
 
-    function model(): TodoColumnModel | undefined {
+    function model(prioritySort = false): TodoColumnModel | undefined {
         const { todos, todoSupported, todoHandoffs } = snapshot();
         if (todoSupported === undefined && !todos?.length) return;
         const visible = new Map((todos ?? []).map((card) => [cardKey(card), card]));
@@ -154,7 +155,7 @@ export function createBoardTodos(ports: TodoPorts) {
         return {
             unavailable: availability(),
             handoffs: todoHandoffs ?? {},
-            cards: cards.flatMap((card) => {
+            cards: groupByPriority(cards, prioritySort).flatMap((card) => {
                 const project = projectFor(card);
                 if (!matches(card, project)) return [];
                 const key = cardKey(card);

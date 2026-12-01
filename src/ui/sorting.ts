@@ -1,4 +1,5 @@
 import type { SortPreference } from "../extensions/archive.js";
+import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
 import type { BoardSnapshot } from "./controller";
 import type { BoardSession } from "./session";
 
@@ -27,6 +28,15 @@ function compareUpdatedAt(first: BoardSession, second: BoardSession, direction: 
     return first.id < second.id ? -1 : first.id > second.id ? 1 : 0;
 }
 
+const priorityRank = ({ priority }: PriorityFields) =>
+    priority ? priorityLevels.indexOf(priority) : priorityLevels.length;
+
+export function groupByPriority<Card extends PriorityFields>(cards: Card[], enabled: boolean) {
+    return enabled
+        ? cards.sort((first, second) => priorityRank(first) - priorityRank(second))
+        : cards;
+}
+
 function sortColumn(
     state: string | null,
     sessions: BoardSession[],
@@ -46,6 +56,7 @@ export function groupSessionColumns(
     { states, columnSorts }: Pick<BoardSnapshot, "states" | "columnSorts">,
     sessions: BoardSession[],
     includeUnplaced: boolean,
+    prioritySort = false,
 ) {
     const sessionsIn = (state: string | null) =>
         sessions.filter((session) => session.state === state);
@@ -55,6 +66,8 @@ export function groupSessionColumns(
         ...sortColumn(state, sessionsIn(state), columnSorts),
     }));
     const unplaced = includeUnplaced ? sortColumn(null, sessionsIn(null)).sessions : [];
+    for (const column of columns) groupByPriority(column.sessions, prioritySort);
+    groupByPriority(unplaced, prioritySort);
     return { columns, unplaced };
 }
 
