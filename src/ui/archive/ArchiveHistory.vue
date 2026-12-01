@@ -4,17 +4,17 @@
 </button>
 <dialog ref="dialog" class="archive-history" aria-labelledby="archive-history-title" @close="back">
     <header class="archive-heading">
-        <h2 id="archive-history-title">{{ selected?.title ?? "已归档会话" }}</h2>
+        <h2 id="archive-history-title">{{ reading?.session.title ?? "已归档会话" }}</h2>
         <button type="button" class="quiet" data-side-chat-fallback @click="dialog?.close()">关闭</button>
     </header>
     <p v-if="message" class="feedback" role="status">{{ message }}</p>
-    <template v-if="selected">
+    <template v-if="reading">
         <button type="button" class="quiet" data-side-chat-fallback @click="back">返回已归档会话</button>
         <SideChatActivity v-if="selectedActivity" :activity="selectedActivity" />
-        <p v-if="loading" role="status">正在读取会话…</p>
-        <p v-else-if="turns && !turns.some((turn) => turn.messages.length)">此会话没有文本记录。</p>
+        <p v-if="reading.loading" role="status">正在读取会话…</p>
+        <p v-else-if="reading.turns && !reading.turns.some((turn) => turn.messages.length)">此会话没有文本记录。</p>
         <div v-else class="archive-transcript">
-            <div v-for="turn in turns" :key="turn.id">
+            <div v-for="turn in reading.turns" :key="turn.id">
                 <section v-for="item in turn.messages" :key="item.id">
                     <strong>{{ item.role === "userMessage" ? "你" : "Codex" }}</strong>
                     <div>{{ item.text }}</div>
@@ -52,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, shallowRef } from "vue";
 import type { BoardSession } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
 
@@ -68,17 +68,15 @@ const props = defineProps<{
     read(id: string): Promise<unknown>;
     restore(id: string): Promise<string | undefined>;
 }>();
+type Reading = { session: BoardSession; turns?: HistoryTurn[]; loading: boolean };
 const dialog = ref<HTMLDialogElement>();
 const query = ref("");
-const selected = ref<BoardSession>();
-const turns = ref<HistoryTurn[]>();
+const reading = shallowRef<Reading>();
 const message = ref("");
-const loading = ref(false);
 const restoring = reactive(new Set<string>());
-let readSequence = 0;
 
 const selectedActivity = computed(() => props.sessions().find((session) =>
-    session.id === selected.value?.id && session.accountScope === selected.value?.accountScope,
+    session.id === reading.value?.session.id && session.accountScope === reading.value?.session.accountScope,
 )?.sideChatActivity);
 
 const matches = computed(() => {
@@ -90,25 +88,22 @@ const matches = computed(() => {
 });
 
 function back() {
-    readSequence++;
-    selected.value = undefined;
-    turns.value = undefined;
+    reading.value = undefined;
     message.value = "";
 }
 
 async function open(session: BoardSession) {
-    const sequence = ++readSequence;
-    selected.value = session;
+    const current = reactive<Reading>({ session, loading: true });
+    reading.value = current;
     message.value = "";
-    loading.value = true;
     try {
         const result = await props.read(session.id) as { turns: HistoryTurn[] };
-        if (sequence === readSequence) turns.value = result.turns;
+        current.turns = result.turns;
     } catch (error) {
-        if (sequence === readSequence)
+        if (reading.value === current)
             message.value = error instanceof Error ? error.message : String(error);
     } finally {
-        if (sequence === readSequence) loading.value = false;
+        current.loading = false;
     }
 }
 
