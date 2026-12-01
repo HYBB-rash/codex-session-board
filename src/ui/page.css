@@ -42,14 +42,20 @@ textarea {
     font: inherit;
     color: inherit;
 }
+:is(button, select),
+input[type="search"],
+dialog :is(select, textarea),
+.project-manager-form input,
+:is(.health-host, .project-action-list) {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
 button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 8px;
     padding: 6px 11px;
     cursor: pointer;
     white-space: nowrap;
@@ -83,17 +89,31 @@ button.primary:hover {
     background: var(--ink);
     opacity: 0.86;
 }
-.shell {
-    height: var(--board-height, 100dvh);
+:is(.shell, .column, .cards) {
     display: flex;
     flex-direction: column;
+}
+:is(.wrap-row, .side-chat-activity-copy, .card-properties, .card-actions, .dialog-actions),
+.side-chat-activity-items > li {
+    display: flex;
+    flex-wrap: wrap;
+}
+:is(.column-heading, .sort-option, .reply-label),
+.column h2,
+.project-manager-bar label {
+    display: flex;
+    align-items: center;
+}
+:is(.header-actions, .card-actions, .reply-actions, .dialog-actions) {
+    justify-content: flex-end;
+}
+.shell {
+    height: var(--board-height, 100dvh);
     min-height: 0;
     padding: calc(20px + var(--host-inset-top, 0px)) calc(20px + var(--host-inset-right, 0px))
         calc(12px + var(--host-inset-bottom, 0px)) calc(20px + var(--host-inset-left, 0px));
 }
 .wrap-row {
-    display: flex;
-    flex-wrap: wrap;
     align-items: center;
 }
 .page-header,
@@ -109,16 +129,25 @@ h1 {
     margin: 0;
 }
 .header-actions {
-    justify-content: flex-end;
     gap: 8px;
     min-width: 0;
 }
 .health {
     margin: 0 0 8px;
 }
-.muted-caption {
+:is(.muted-caption, .filter-field, .count, .column-count, .empty-column, .board-help, .reason),
+dialog label {
     color: var(--muted);
     font-size: 12px;
+}
+:is(.sort-menu-title, .foot),
+#filter-scope,
+.health-host .diagnostics,
+.card-footer time {
+    color: var(--muted);
+    font-size: 11px;
+}
+.muted-caption {
     overflow-wrap: anywhere;
 }
 .page-header .health {
@@ -132,8 +161,6 @@ textarea {
 select,
 input[type="search"] {
     height: 34px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
     background: var(--bg);
     padding: 0 10px;
 }
@@ -142,8 +169,6 @@ dialog textarea,
 .project-manager-form input {
     width: 100%;
     padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
     background: var(--subtle);
 }
 .archive-history {
@@ -272,8 +297,6 @@ dialog textarea,
     outline-offset: -2px;
 }
 .side-chat-activity-copy {
-    display: flex;
-    flex-wrap: wrap;
     min-width: 0;
     gap: 0 5px;
 }
@@ -316,8 +339,6 @@ dialog textarea,
     border-top: 1px solid var(--side-chat-line);
 }
 .side-chat-activity-items > li {
-    display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
     gap: 0 4px;
@@ -358,8 +379,6 @@ dialog textarea,
 .health-host {
     margin: 12px 0;
     padding: 10px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
     overflow-wrap: anywhere;
 }
 .health-host summary {
@@ -371,8 +390,6 @@ dialog textarea,
     white-space: pre-wrap;
 }
 .health-host .diagnostics {
-    color: var(--muted);
-    font-size: 11px;
     user-select: text;
 }
 .toolbar {
@@ -390,8 +407,6 @@ dialog textarea,
     gap: 8px;
     min-width: 0;
     max-width: 100%;
-    color: var(--muted);
-    font-size: 12px;
 }
 .filter-field select {
     min-width: 0;
@@ -402,8 +417,6 @@ dialog textarea,
     margin-bottom: 8px;
 }
 #filter-scope {
-    color: var(--muted);
-    font-size: 11px;
     overflow-wrap: anywhere;
 }
 .filter-field:has(select[hidden]) {
@@ -414,8 +427,6 @@ input[type="search"] {
 }
 .count {
     margin-left: auto;
-    font-size: 12px;
-    color: var(--muted);
     white-space: nowrap;
 }
 .jump {
@@ -457,8 +468,6 @@ input[type="search"] {
     --accent: var(--muted);
     flex: 1 0 240px;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
     height: 100%;
     border: 1px solid transparent;
     border-radius: 10px;
@@ -484,8 +493,6 @@ input[type="search"] {
     border-color: var(--hover);
 }
 .column-heading {
-    display: flex;
-    align-items: center;
     gap: 6px;
     padding: 10px 8px 12px;
 }
@@ -495,8 +502,6 @@ dialog h2 {
     font-weight: 600;
 }
 .column h2 {
-    display: flex;
-    align-items: center;
     gap: 7px;
     margin: 0;
     font-size: 12px;
@@ -518,8 +523,6 @@ dialog h2 {
     margin-left: auto;
     min-width: 20px;
     padding: 1px 6px;
-    color: var(--muted);
-    font-size: 12px;
     text-align: center;
     font-variant-numeric: tabular-nums;
 }
@@ -554,12 +557,8 @@ dialog {
 }
 .sort-menu-title {
     padding: 5px 9px;
-    font-size: 11px;
-    color: var(--muted);
 }
 .sort-option {
-    display: flex;
-    align-items: center;
     gap: 8px;
     width: 100%;
     padding: 7px 9px;
@@ -583,8 +582,6 @@ dialog {
 .cards {
     flex: 1;
     min-height: 0;
-    display: flex;
-    flex-direction: column;
     gap: 10px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -773,8 +770,6 @@ dialog {
     user-select: text;
 }
 .card-properties {
-    display: flex;
-    flex-wrap: wrap;
     align-items: start;
     gap: 6px;
     margin-top: 6px;
@@ -864,14 +859,9 @@ dialog {
     margin-top: 12px;
 }
 .card-footer time {
-    color: var(--muted);
-    font-size: 11px;
     white-space: nowrap;
 }
 .card-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 2px;
     margin-left: auto;
 }
@@ -933,8 +923,6 @@ button.quiet:hover,
     border-bottom: 1px solid var(--line);
 }
 .reply-label {
-    display: flex;
-    align-items: center;
     justify-content: space-between;
     color: var(--muted);
 }
@@ -991,7 +979,6 @@ button.quiet:hover,
 }
 .reply-actions {
     display: flex;
-    justify-content: flex-end;
     border-top: 1px solid var(--line);
 }
 @media (max-height: 430px) {
@@ -1042,8 +1029,6 @@ button.quiet:hover,
     padding: 16px 12px;
     border: 1px dashed transparent;
     border-radius: 10px;
-    color: var(--muted);
-    font-size: 12px;
     text-align: center;
 }
 .drag-active .empty-column {
@@ -1051,8 +1036,6 @@ button.quiet:hover,
 }
 .board-help {
     margin-top: 8px;
-    color: var(--muted);
-    font-size: 12px;
 }
 .board-help > summary,
 .unplaced > summary {
@@ -1090,8 +1073,6 @@ button.quiet:hover,
 }
 .foot {
     margin: 8px 0 0;
-    color: var(--muted);
-    font-size: 11px;
 }
 dialog {
     width: min(520px, calc(100vw - 32px));
@@ -1105,8 +1086,6 @@ dialog::backdrop {
 dialog label {
     display: block;
     margin: 16px 0 6px;
-    color: var(--muted);
-    font-size: 12px;
 }
 #project-manager {
     inset: 0 0 0 auto;
@@ -1136,8 +1115,6 @@ dialog label {
     padding-bottom: 12px;
 }
 .project-manager-bar label {
-    display: flex;
-    align-items: center;
     gap: 8px;
     margin: 0;
     min-width: 0;
@@ -1183,8 +1160,6 @@ dialog label {
 .project-action-list {
     display: grid;
     align-items: stretch;
-    border: 1px solid var(--line);
-    border-radius: 8px;
     padding: 4px;
 }
 .project-action-list .project-action {
@@ -1216,9 +1191,6 @@ dialog label {
     margin: 0;
 }
 .dialog-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 8px;
     margin-top: 16px;
 }
@@ -1228,8 +1200,6 @@ dialog label {
 }
 .reason {
     margin-top: 12px;
-    color: var(--muted);
-    font-size: 12px;
 }
 .notice {
     min-height: 18px;
