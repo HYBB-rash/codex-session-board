@@ -320,38 +320,26 @@ function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: 
     return changed;
 }
 
-function stateVersion({ codexVersion, runtimeType, chromiumVersion }: Detection) {
-    return { codexVersion, runtimeType, chromiumVersion };
-}
-
-function stateSource(source: Detection): InstallState["source"] {
-    return { path: source.appDir, ...stateVersion(source), rpm: source.rpm };
-}
-
-function stateApp(copy: Detection): InstallState["app"] {
-    const { relativeArchive: archive, main: entry } = copy.archive;
-    return { ...stateVersion(copy), archive, entry };
-}
-
 function buildState(
     source: Detection,
     copy: Detection,
     originalSha256: string,
     backupPath: string,
 ): InstallState {
+    const { relativeArchive, main, archivePath } = copy.archive;
     return {
         schema: 1,
         status: "installed",
         patchVersion: PATCH_VERSION,
         installedAt: new Date().toISOString(),
-        source: stateSource(source),
+        source: readSource({ ...source, path: source.appDir }),
         target: { kind: "test-copy", path: paths.testApp },
-        app: stateApp(copy),
+        app: readApp({ ...copy, archive: relativeArchive, entry: main }),
         files: {
             archive: {
-                path: path.join(copy.archive.relativeArchive),
+                path: path.join(relativeArchive),
                 originalSha256,
-                patchedSha256: sha256File(copy.archive.archivePath),
+                patchedSha256: sha256File(archivePath),
             },
         },
         backup: { archive: backupPath },
