@@ -128,6 +128,7 @@ interface BoardPorts {
 
 interface HostSnapshot {
     active: Map<ThreadId, Thread>;
+    scanWrites?: Set<ThreadId>;
     archived: Map<ThreadId, Thread>;
     currentActive: Set<ThreadId>;
     currentArchived: Set<ThreadId>;
@@ -427,23 +428,11 @@ function failedHostScan(
     };
 }
 
-function retainMissing(previous: Map<ThreadId, Thread>, result: Map<ThreadId, Thread>): void {
-    for (const [id, thread] of previous) if (!result.has(id)) result.set(id, thread);
-}
-
-function mergeLateWrites(
-    changed: ReadonlyMap<string, number>,
-    hostId: HostId,
-    old: HostSnapshot,
-    next: HostSnapshot,
-    version: number,
-): void {
-    for (const thread of old.active.values()) {
-        const id = cardId({ hostId, threadId: thread.id });
-        if ((changed.get(id) ?? 0) > version) {
-            next.active.set(thread.id, thread);
-            next.currentActive.add(thread.id);
-        }
+function mergeActive(previous: HostSnapshot, next: HostSnapshot, writes: Set<ThreadId>): void {
+    for (const [id, thread] of previous.active) {
+        const confirmed = writes.has(id);
+        if (confirmed) next.currentActive.add(id);
+        if (confirmed || !next.active.has(id)) next.active.set(id, thread);
     }
 }
 
@@ -557,8 +546,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         historySequence: 0,
         titleInFlight: new Set<string>(),
         nextTitleAttempt: new Map<string, { version: number; at: number }>(),
-        changed: new Map<string, number>(),
-        changes: 0,
         ledger: emptyLedger(),
         openingDrafts: new Map<
             string,
@@ -843,7 +830,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.hosts.clear();
         runtime.projectAliases = [];
         sideChats.clear();
-        runtime.changed.clear();
         runtime.runtimeDirty.clear();
         runtime.historyReads.clear();
         runtime.nextTitleAttempt.clear();
@@ -997,7 +983,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function refreshHost(hostId: HostId, context: SidebarContext): Promise<void> {
         const last = runtime.hosts.get(hostId) ?? newHostSnapshot();
         const next = hostScanWithTaskCache(last);
-        const scanVersion = runtime.changes;
+        const writes = new Set<ThreadId>();
+        last.scanWrites = writes;
         try {
             const connection = desktop.capture(hostId);
             await readActive(connection, next);
@@ -1008,8 +995,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 next.currentArchived = new Set(last.currentArchived);
                 next.projectRead = last.projectRead;
             }
-            retainMissing(last.active, next.active);
-            mergeLateWrites(runtime.changed, hostId, last, next, scanVersion);
+            mergeActive(last, next, writes);
             next.connection = connection;
             const lastRead = next.scanComplete ? Date.now() / 1000 : last.lastRead;
             if (lastRead !== undefined) next.lastRead = lastRead;
@@ -1018,6 +1004,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } catch (error) {
             const available = runtime.hosts.get(hostId) ?? last;
             runtime.hosts.set(hostId, failedHostScan(desktop, available, error));
+        } finally {
+            delete last.scanWrites;
         }
     }
 
@@ -2047,8 +2035,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function publishThread(hostId: HostId, thread: Thread): void {
-        runtime.changed.set(cardId({ hostId, threadId: thread.id }), ++runtime.changes);
-        runtime.hosts.get(hostId)?.active.set(thread.id, thread);
+        const host = runtime.hosts.get(hostId);
+        host?.scanWrites?.add(thread.id);
+        host?.active.set(thread.id, thread);
     }
 
     function publishRestoredThread(hostId: HostId, thread: Thread): void {

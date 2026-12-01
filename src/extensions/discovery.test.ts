@@ -62,6 +62,8 @@ interface ListArgs {
     threadId: ThreadId;
 }
 
+type ThreadList = { data: Thread[]; nextCursor: string | null };
+
 interface NativeFixture {
     hosts: string[];
     accountId?: string;
@@ -70,7 +72,7 @@ interface NativeFixture {
     archive?: (id: ThreadId, host: string) => void | Promise<void>;
     unarchive?: (id: ThreadId, host: string) => void;
     move?: (command: Extract<DesktopCommand, { kind: "move" }>) => void;
-    list(host: string, args: ListArgs): { data: Thread[]; nextCursor: string | null };
+    list(host: string, args: ListArgs): ThreadList | Promise<ThreadList>;
     loaded?: (host: string, args: ListArgs) => { data: ThreadId[]; nextCursor: string | null };
     sideChatLinks?: (host: string) => SideChatLinks;
     history?: (id: ThreadId) => Turn[];
@@ -1561,6 +1563,51 @@ test("an old final reply suggests review without issuing a move or changing the 
     assert.equal(records[first]?.phaseKey, undefined);
     await service.refresh();
     assert.equal(service.snapshot().sessions[0]?.version, card?.version);
+});
+
+test("a paginated scan retains concurrent confirmed writes and leaves other missing cards read-only", async (testContext) => {
+    const { native, service } = fixture(testContext);
+    const before = row(first);
+    native.history = () => [];
+    native.read = () => row(first, { name: "confirmed readback", updatedAt: 2 });
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : [before, row(second)],
+        nextCursor: null,
+    });
+    await service.refresh();
+    const find = (id: ThreadId) => service.snapshot().sessions.find((card) => card.id === id);
+    const card = find(first);
+    assert.ok(card);
+    const requested = deferred<void>();
+    const release = deferred<void>();
+    native.list = async (_host, { archived, cursor }) => {
+        if (archived) return { data: [], nextCursor: null };
+        if (cursor === null) return { data: [before], nextCursor: "next" };
+        requested.resolve();
+        await release.promise;
+        return { data: [], nextCursor: null };
+    };
+    const refreshing = service.refresh();
+    try {
+        await requested.promise;
+        const { id, version, inputVersion, sectionVersion } = card;
+        await service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            state: null,
+            note: "saved",
+        });
+    } finally {
+        release.resolve();
+        await refreshing;
+    }
+    assert.equal(find(first)?.title, "confirmed readback");
+    assert.equal(find(first)?.note, "saved");
+    assert.equal(find(first)?.presence, "present");
+    assert.equal(find(second)?.presence, "cachedUnknown");
+    assert.equal(find(second)?.readOnly, true);
 });
 
 test("an incomplete discovery retains partial discoveries and leaves missing cards read-only", async (testContext) => {
