@@ -359,8 +359,5 @@ function healthReports(sources: HealthSources) {
 }
 
 export function createBoardHealthReports(sources: HealthSources) {
-    return {
-        hostHealth: (host: HostOption) => hostHealth(host, sources),
-        healthReports: () => healthReports(sources),
-    };
+    return () => healthReports(sources);
 }
