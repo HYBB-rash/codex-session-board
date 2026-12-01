@@ -25,67 +25,51 @@ function captureScroll(cards: HTMLElement) {
                   (card) => card.getBoundingClientRect().bottom > bounds.top,
               )
             : undefined;
-    return {
-        top,
-        id: anchor?.getAttribute("data-id"),
-        offset: anchor ? anchor.getBoundingClientRect().top - bounds.top : 0,
+    const id = anchor?.getAttribute("data-id");
+    const offset = anchor ? anchor.getBoundingClientRect().top - bounds.top : 0;
+    return (next: HTMLElement) => {
+        next.scrollTop = top;
+        if (!id) return;
+        const anchor = [...next.querySelectorAll<HTMLElement>(".card")].find(
+            (card) => card.getAttribute("data-id") === id,
+        );
+        if (anchor)
+            next.scrollTop +=
+                anchor.getBoundingClientRect().top - next.getBoundingClientRect().top - offset;
     };
-}
-
-function restoreScroll(cards: HTMLElement, position?: ReturnType<typeof captureScroll>) {
-    cards.scrollTop = position?.top ?? 0;
-    if (!position?.id) return;
-    const anchor = [...cards.querySelectorAll<HTMLElement>(".card")].find(
-        (card) => card.getAttribute("data-id") === position.id,
-    );
-    if (anchor)
-        cards.scrollTop +=
-            anchor.getBoundingClientRect().top -
-            cards.getBoundingClientRect().top -
-            position.offset;
 }
 
 function isDisabled(element: HTMLElement | undefined) {
     return element instanceof HTMLButtonElement && element.disabled;
 }
 
-function captureCardFocus(root: ShadowRoot | Document) {
+function captureCardFocus(root: ShadowRoot | Document, fallback: () => HTMLElement) {
     const active = root.activeElement;
     if (!(active instanceof HTMLElement)) return;
     const card = active.closest(".card");
     if (!card) return;
-    return {
-        active,
-        id: card.getAttribute("data-id"),
-        state: card.closest(".column")?.getAttribute("data-state"),
-        action:
-            active.getAttribute("data-action") ||
-            (active.closest(".project-tag") ? "project" : "preview"),
+    const id = card.getAttribute("data-id");
+    const state = card.closest(".column")?.getAttribute("data-state");
+    const action =
+        active.getAttribute("data-action") ||
+        (active.closest(".project-tag") ? "project" : "preview");
+    return (cards: HTMLElement[], columns: HTMLElement[]) => {
+        if (active === root.activeElement && !isDisabled(active)) return;
+        const card = cards.find((item) => item.getAttribute("data-id") === id);
+        const selector =
+            action === "project" ? ".project-tag summary" : `[data-action="${action}"]`;
+        const target = card?.querySelector<HTMLElement>(selector);
+        const previousColumn = columns.find(
+            (column) => column.getAttribute("data-state") === state,
+        );
+        const control = previousColumn?.querySelector<HTMLElement>(".column-sort,.todo-create");
+        const next = target && !isDisabled(target) ? target : control;
+        (next && !isDisabled(next) ? next : fallback()).focus({ preventScroll: true });
     };
 }
 
-function restoreCardFocus(
-    focus: ReturnType<typeof captureCardFocus>,
-    root: ShadowRoot | Document,
-    cards: HTMLElement[],
-    columns: HTMLElement[],
-    fallback: () => HTMLElement,
-) {
-    if (!focus || (focus.active === root.activeElement && !isDisabled(focus.active))) return;
-    const card = cards.find((item) => item.getAttribute("data-id") === focus.id);
-    const selector =
-        focus.action === "project" ? ".project-tag summary" : `[data-action="${focus.action}"]`;
-    const target = card?.querySelector<HTMLElement>(selector);
-    const previousColumn = columns.find(
-        (column) => column.getAttribute("data-state") === focus.state,
-    );
-    const control = previousColumn?.querySelector<HTMLElement>(".column-sort,.todo-create");
-    const next = target && !isDisabled(target) ? target : control;
-    (next && !isDisabled(next) ? next : fallback()).focus({ preventScroll: true });
-}
-
 function captureExpanded(cards: HTMLElement[]) {
-    return new Map(
+    const expanded = new Map(
         cards.map((card) => [
             card.getAttribute("data-id"),
             {
@@ -94,19 +78,18 @@ function captureExpanded(cards: HTMLElement[]) {
             },
         ]),
     );
-}
-
-function restoreExpanded(cards: HTMLElement[], expanded: ReturnType<typeof captureExpanded>) {
-    for (const card of cards) {
-        const previous = expanded.get(card.getAttribute("data-id"));
-        if (!previous) continue;
-        requiredElement<HTMLDetailsElement>(card, ".project-tag").open = previous.project;
-        const note = card.querySelector<HTMLDetailsElement>(".note-details");
-        if (note) {
-            note.open = previous.note;
-            if (note.open) note.classList.add("expandable");
+    return (cards: HTMLElement[]) => {
+        for (const card of cards) {
+            const previous = expanded.get(card.getAttribute("data-id"));
+            if (!previous) continue;
+            requiredElement<HTMLDetailsElement>(card, ".project-tag").open = previous.project;
+            const note = card.querySelector<HTMLDetailsElement>(".note-details");
+            if (note) {
+                note.open = previous.note;
+                if (note.open) note.classList.add("expandable");
+            }
         }
-    }
+    };
 }
 
 function captureTodoHandoffs(viewport: HTMLElement, handoffs: Record<string, string>) {
@@ -197,20 +180,27 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
                 ];
             }),
         );
-        const unplacedScroll = captureScroll(unplacedCards);
-        const focus = captureCardFocus(root);
-        const expanded = captureExpanded(cards());
+        const restoreUnplacedScroll = captureScroll(unplacedCards);
+        const restoreFocus = captureCardFocus(root, fallback);
+        const restoreExpanded = captureExpanded(cards());
         const handoffs = captureTodoHandoffs(viewport, model.todo?.handoffs ?? {});
         unplaced.hidden = !model.unplaced.length;
         unplacedSummary.textContent = `未归列会话 ${model.unplaced.length}`;
+        const focusedSort = viewport.querySelector<HTMLButtonElement>(".column-sort:focus");
         render();
-        restoreScroll(unplacedCards, unplacedScroll);
+        if (focusedSort?.isConnected && document.activeElement === document.body)
+            focusedSort.focus({ preventScroll: true });
+        restoreUnplacedScroll(unplacedCards);
         const nextColumns = columns();
         const nextCards = cards();
-        restoreExpanded(nextCards, expanded);
-        restoreCardFocus(focus, root, nextCards, nextColumns, fallback);
-        for (const column of nextColumns)
-            restoreScroll(columnCards(column), scroll.get(column.getAttribute("data-state")));
+        restoreExpanded(nextCards);
+        restoreFocus?.(nextCards, nextColumns);
+        for (const column of nextColumns) {
+            const restore = scroll.get(column.getAttribute("data-state"));
+            const section = columnCards(column);
+            if (restore) restore(section);
+            else section.scrollTop = 0;
+        }
         for (const handoff of handoffs) showTodoHandoff(viewport, handoff);
     }
     return { update, unplacedCards, jump, jumpTo };
