@@ -16,6 +16,10 @@ The RPM and the installer can both replace the startup archive. `withRpmLock` co
 
 The SHA-256 digest of `release.json` identifies a release in the store. The verifier checks the `dist/` files against that manifest, including on reuse. Fedora in-place releases must also support the loader protocol. Activation and rollback verify their target under the same lock, then publish `current` and `previous` in `active.json`. Those fields select the runtime for the next start. `runningVersion` reports the version already loaded in the desktop. The regression `release identity is rechecked before reusing an already staged release` covers a changed manifest at an existing destination. [Release selection](release/store.ts) · [Verifier](release/manifest.ts) · [Store tests](release/store.test.ts)
 
+<a id="package-origin"></a>
+
+`verifyRelease` checks the shipped manifest. [Packaging](release/package.ts) an existing `dist` can include stale files in both archive and manifest. For source attribution compare paths and contents against the same commit built into an empty output directory. `emit-node.mjs` skips `ui` during cleanup. One historical package contained five extra files. [Cleanup](../../scripts/emit-node.mjs) · [File comparison](../../acceptance/architecture-receipt-20261202.zh.md#干净构建补验)
+
 ## Attaching to the official window
 
 `official start` launches or reuses the registered process and attaches the board to the Codex app page. The CDP handshake owns its loopback WebSocket until it delivers a connection. An error or timeout closes the undelivered socket. Every outcome releases the handshake listeners. After success the connection owns the socket and cancels pending calls on close. The regression `handshake cleanup releases listeners and closes only undelivered sockets` checks this handoff. Windows attachment also verifies process identity and exclusive ownership of the IPv4 loopback listener. [Launch and target selection](official/launch.ts) · [Handshake](official/attach.ts) · [Handshake tests](official/launch.test.ts) · [Windows ownership tests](official/windows.test.ts)

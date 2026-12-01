@@ -6,6 +6,8 @@
 
 ## 命令与原始结果
 
+本机可直接打开[最终回执](/home/herman/Documents/Codex/2026-12-02/architecture-concept-review/efa31fed/verification.json)和[原始日志包](/home/herman/Documents/Codex/2026-12-02/architecture-concept-review/efa31fed/evidence.zip)。插件只需读取本页即可取得提交和日志对应关系。
+
 ZIP 根目录的 `verify.sh` 给出共用检查，`continuation/final.sh` 给出最终隔离套件与顺序，`continuation/gate.sh` 给出打包及门槛命令。下列 `final-*` 日志均在 ZIP 的 `continuation/` 下。逐批局部验证使用 `batches.tsv` 中对应前缀。
 
 | 实际命令或入口 | 最终结果与对应日志 |
@@ -17,6 +19,8 @@ ZIP 根目录的 `verify.sh` 给出共用检查，`continuation/final.sh` 给出
 | `python3 -B acceptance/release_gate.py`，传入 Linux 与 macOS 两份归档 | 退出 `2`，`releaseReady=false`。31 项需求中 17 项通过、14 项待验，4 种安装组合待现场凭证。`final-packages.log`、`final-identify.json`、`final-gate.json`、`final-gate.exit` |
 
 ## 干净构建补验
+
+本机核对入口为[逐文件对照](/home/herman/Documents/Codex/2026-12-02/architecture-concept-review/efa31fed-clean-build/comparison.json)和[补验门槛报告](/home/herman/Documents/Codex/2026-12-02/architecture-concept-review/efa31fed-clean-build/release-gate.json)。
 
 同一文档重载 preload 的独立复现另见原回执目录的 `preload-reentry.json`。官方窗口传输重连前后，轮询和窗口消息监听均从 1 份增至 2 份。该复现绑定当时的 preload 指纹，两个平台包的校验结果不证明这一生命周期缺陷已修复。
 

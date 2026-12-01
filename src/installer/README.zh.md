@@ -16,6 +16,10 @@ RPM 和安装器都能替换启动归档，`withRpmLock` 用锁协调两者。�
 
 发行库存放的每个版本由 `release.json` 的 SHA-256 摘要标识。校验器按清单核对 `dist/` 文件，复用已暂存版本时也要核对。Fedora 原地安装还要求发行版支持加载器协议。激活和回退在同一把锁内核验目标，再发布 `active.json` 里的 `current` 和 `previous`。这两个字段选择下一次启动的运行时，`runningVersion` 则报告桌面已加载的版本。回归 `release identity is rechecked before reusing an already staged release` 覆盖已有目标目录中的清单被更改。[版本选择](release/store.ts) · [发行版校验](release/manifest.ts) · [发行库测试](release/store.test.ts)
 
+<a id="package-origin"></a>
+
+`verifyRelease` 证明归档内容与随包清单一致。若[打包](release/package.ts)从已有 `dist` 读取，残留文件也能进入清单并通过校验。要证明文件来自指定提交，应与该提交在空产物目录生成的文件集合和内容比对。`emit-node.mjs` 的陈旧 JS 清理跳过 `ui`，历史包中确实出现过五个多余文件。[构建清理](../../scripts/emit-node.mjs) · [逐文件补验](../../acceptance/architecture-receipt-20261202.zh.md#干净构建补验)
+
 ## 连接官方窗口
 
 `official start` 启动或复用已登记的进程，将看板连接到 Codex 应用页面。CDP 握手在交付连接前负责回环 WebSocket。出错或超时时，握手关闭未交付的套接字。无论成功与否，握手都会释放自己的监听器。成功后由连接接管套接字，在关闭时取消待完成的调用。回归 `handshake cleanup releases listeners and closes only undelivered sockets` 验证这次交接。Windows 接入还核对进程身份和 IPv4 回环监听端口的独占归属。[启动与页面选择](official/launch.ts) · [握手实现](official/attach.ts) · [握手回归](official/launch.test.ts) · [Windows 归属测试](official/windows.test.ts)
