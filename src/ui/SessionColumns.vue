@@ -1,14 +1,23 @@
 <template>
-<template v-if="unplaced">
+<Teleport :to="layout.unplacedCards">
     <SessionCard
         v-for="session in model.unplaced"
         :key="session.id"
         :session="session"
         :model="model"
         :dependencies="dependencies"/>
-</template>
+</Teleport>
+<Teleport :to="layout.jump">
+    <button v-if="model.todo" type="button" data-state="todo" @click="layout.jumpTo('todo')">
+        TODO {{ model.todo.cards.length }}
+    </button>
+    <button
+        v-for="column in model.columns" :key="column.state" type="button"
+        :data-state="column.state" @click="layout.jumpTo(column.state)">
+        {{ column.label }} {{ column.sessions.length }}
+    </button>
+</Teleport>
 <section
-    v-else
     id="board"
     class="board"
     aria-label="会话状态看板"
@@ -110,9 +119,14 @@
 import ColumnSort from "./ColumnSort.vue";
 import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";
+import type { createBoardLayout } from "./layout";
 import TodoCard from "./todo-card";
 
-const props = defineProps<{ model: BoardModel; dependencies: BoardControls; unplaced?: boolean }>();
+const props = defineProps<{
+    model: BoardModel;
+    dependencies: BoardControls;
+    layout: ReturnType<typeof createBoardLayout>;
+}>();
 
 function createTodo(event: MouseEvent) {
     props.dependencies.createTodo(event.currentTarget as HTMLButtonElement);

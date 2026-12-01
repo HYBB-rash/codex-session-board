@@ -56,7 +56,6 @@ export function mountBoard(elements: BoardElements, dependencies: BoardDependenc
         drag,
         unmount() {
             render(null, viewport);
-            render(null, layout.unplacedCards);
         },
         update: (model: BoardModel, resetState?: string | null) =>
             layout.update(
@@ -64,10 +63,9 @@ export function mountBoard(elements: BoardElements, dependencies: BoardDependenc
                 () => {
                     const focusedSort =
                         viewport.querySelector<HTMLButtonElement>(".column-sort:focus");
-                    render(<BoardColumns model={model} dependencies={controls} />, viewport);
                     render(
-                        <BoardColumns model={model} dependencies={controls} unplaced />,
-                        layout.unplacedCards,
+                        <BoardColumns model={model} dependencies={controls} layout={layout} />,
+                        viewport,
                     );
                     if (focusedSort?.isConnected && document.activeElement === document.body)
                         focusedSort.focus({ preventScroll: true });

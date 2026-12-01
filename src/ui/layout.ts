@@ -49,30 +49,6 @@ function isDisabled(element: HTMLElement | undefined) {
     return element instanceof HTMLButtonElement && element.disabled;
 }
 
-function updateJumps(jump: HTMLElement, viewport: HTMLElement, columns: HTMLElement[]) {
-    const buttons = [...jump.querySelectorAll<HTMLButtonElement>("button")];
-    const next = columns.map((column) => {
-        const state = column.getAttribute("data-state");
-        const button =
-            buttons.find((item) => item.getAttribute("data-state") === state) ??
-            document.createElement("button");
-        if (state !== null) button.setAttribute("data-state", state);
-        else button.removeAttribute("data-state");
-        const label = `${column.getAttribute("aria-label")} ${requiredElement(column, ".column-count").textContent}`;
-        if (button.textContent !== label) button.textContent = label;
-        button.onclick = () => {
-            const board = requiredElement(viewport, ".board");
-            viewport.scrollTo({
-                left: column.offsetLeft - board.offsetLeft,
-                behavior: "smooth",
-            });
-        };
-        return button;
-    });
-    if (next.length !== buttons.length || next.some((button, index) => buttons[index] !== button))
-        jump.replaceChildren(...next);
-}
-
 function captureCardFocus(root: ShadowRoot | Document) {
     const active = root.activeElement;
     if (!(active instanceof HTMLElement)) return;
@@ -203,6 +179,12 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
     const fallback = () =>
         unplaced.hidden ? requiredElement(filters, "#host-filter") : unplacedSummary;
 
+    function jumpTo(state: string) {
+        const column = requiredElement(viewport, `#column-${CSS.escape(state)}`);
+        const board = requiredElement(viewport, ".board");
+        viewport.scrollTo({ left: column.offsetLeft - board.offsetLeft, behavior: "smooth" });
+    }
+
     function update(model: BoardModel, render: () => void, resetState?: string | null) {
         const scroll = new Map(
             columns().map((column) => {
@@ -225,12 +207,11 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         restoreScroll(unplacedCards, unplacedScroll);
         const nextColumns = columns();
         const nextCards = cards();
-        updateJumps(jump, viewport, nextColumns);
         restoreExpanded(nextCards, expanded);
         restoreCardFocus(focus, root, nextCards, nextColumns, fallback);
         for (const column of nextColumns)
             restoreScroll(columnCards(column), scroll.get(column.getAttribute("data-state")));
         for (const handoff of handoffs) showTodoHandoff(viewport, handoff);
     }
-    return { update, unplacedCards };
+    return { update, unplacedCards, jump, jumpTo };
 }
