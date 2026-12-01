@@ -19,22 +19,42 @@ export function usePositionedMenu(trigger: MenuElement, menu: MenuElement) {
             window.addEventListener("scroll", place, true);
         } else stopPositioning();
     }
-    function show() {
+    function show(selected = '[aria-checked="true"]') {
         menu.value?.showPopover();
         place();
+        menu.value?.querySelector<HTMLElement>(selected)?.focus({ preventScroll: true });
     }
     function close() {
         menu.value?.hidePopover();
         trigger.value?.focus({ preventScroll: true });
     }
+    function navigate(event: KeyboardEvent, current = event.target, key = event.key) {
+        if (!menu.value || dismissMenu(event, close)) return;
+        focusMenuOption(menu.value, event, current, key);
+    }
     onBeforeUnmount(stopPositioning);
     onUpdated(() => {
         if (expanded.value) place();
     });
-    return { expanded, toggle, show, close };
+    return { expanded, toggle, show, close, navigate };
 }
 
-export function dismissMenu(event: KeyboardEvent, close: () => void) {
+function focusMenuOption(
+    menu: HTMLElement,
+    event: KeyboardEvent,
+    current: EventTarget | null,
+    key: string,
+) {
+    const options = [...menu.querySelectorAll("button")];
+    const currentIndex = options.findIndex((option) => option === current);
+    const index = menuOptionIndex(key, currentIndex, options.length);
+    const next = index === undefined ? undefined : options[index];
+    if (!next) return;
+    event.preventDefault();
+    next.focus({ preventScroll: true });
+}
+
+function dismissMenu(event: KeyboardEvent, close: () => void) {
     if (event.key !== "Escape" && event.key !== "Tab") return false;
     if (event.key === "Escape") {
         event.preventDefault();
@@ -44,7 +64,7 @@ export function dismissMenu(event: KeyboardEvent, close: () => void) {
     return true;
 }
 
-export function menuOptionIndex(key: string, index: number, length: number) {
+function menuOptionIndex(key: string, index: number, length: number) {
     switch (key) {
         case "Home":
             return 0;

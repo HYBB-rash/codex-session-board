@@ -23,13 +23,12 @@
     class="sort-menu"
     :aria-label="`${label}排序`"
     @beforetoggle="toggle"
-    @keydown="navigate"
+    @keydown="navigate($event, active() ?? null, $event.key === 'ArrowUp' ? 'ArrowDown' : $event.key)"
     @focusout="focusOut">
     <div class="sort-menu-title">按更新时间</div>
     <button
         v-for="direction in directions"
         :key="direction"
-        ref="options"
         type="button"
         class="sort-option"
         tabindex="-1"
@@ -45,32 +44,24 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from "vue";
 import type { SortPreference } from "../extensions/archive.js";
-import { dismissMenu, menuOptionIndex, usePositionedMenu } from "./shared/menu-position";
+import { usePositionedMenu } from "./shared/menu-position";
 import type { Direction, SortMenuProps } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
 const trigger = useTemplateRef<HTMLButtonElement>("trigger");
 const menu = useTemplateRef<HTMLDivElement>("menu");
-const options = useTemplateRef<HTMLButtonElement[]>("options");
 const directions: Direction[] = ["desc", "asc"];
 const labels = { desc: "新的在前", asc: "旧的在前" };
-const { expanded, toggle, show, close } = usePositionedMenu(trigger, menu);
+const { expanded, toggle, show, close, navigate } = usePositionedMenu(trigger, menu);
 const submitting = ref(false);
 let openedPreference: SortPreference | undefined;
 const active = () =>
     (trigger.value?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement;
 
-function focusOption(direction: Direction) {
-    options.value
-        ?.find((option) => option.getAttribute("data-direction") === direction)
-        ?.focus({ preventScroll: true });
-}
-
 function open() {
     if (expanded.value || props.disabled || !props.canChange() || !menu.value) return;
     openedPreference = { ...props.preference };
-    show();
-    focusOption(openedPreference.direction);
+    show(`[data-direction="${CSS.escape(openedPreference.direction)}"]`);
 }
 
 function focusOut(event: FocusEvent) {
@@ -81,18 +72,6 @@ function focusOut(event: FocusEvent) {
         if (expanded.value && !menu.value?.contains(current ?? null) && current !== trigger.value)
             menu.value?.hidePopover();
     });
-}
-
-function navigate(event: KeyboardEvent) {
-    if (dismissMenu(event, close)) return;
-    const current = active()?.getAttribute("data-direction");
-    const index = directions.findIndex((direction) => direction === current);
-    const key = event.key === "ArrowUp" ? "ArrowDown" : event.key;
-    const next = menuOptionIndex(key, index, directions.length);
-    if (next === undefined) return;
-    event.preventDefault();
-    const direction = directions[next];
-    if (direction) focusOption(direction);
 }
 
 async function choose(direction: Direction) {

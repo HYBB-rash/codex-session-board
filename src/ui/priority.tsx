@@ -6,7 +6,7 @@ import {
 } from "../extensions/priority-types.js";
 import type { BoardControls } from "./columns";
 import type { BoardSession } from "./session";
-import { dismissMenu, menuOptionIndex, usePositionedMenu } from "./shared/menu-position";
+import { usePositionedMenu } from "./shared/menu-position";
 
 const labels = { high: "高", medium: "中", low: "低" };
 const levels = [...priorityLevels, null];
@@ -31,7 +31,7 @@ export const PriorityMenu = defineComponent({
     setup(props) {
         const trigger = ref<HTMLButtonElement>();
         const menu = ref<HTMLDivElement>();
-        const { expanded, toggle, show, close } = usePositionedMenu(trigger, menu);
+        const { expanded, toggle, show, close, navigate } = usePositionedMenu(trigger, menu);
         const saving = ref(false);
         const targetId = () => (props.kind === "todo" ? props.card.id : props.card.threadId);
         const menuId = `priority-${props.kind}-${encodeURIComponent(props.card.hostId ?? "")}-${targetId()}`;
@@ -45,19 +45,6 @@ export const PriorityMenu = defineComponent({
             if (expanded.value || saving.value || !props.card.priorityRevision || !menu.value)
                 return;
             show();
-            menu.value
-                .querySelector<HTMLButtonElement>('[aria-checked="true"]')
-                ?.focus({ preventScroll: true });
-        }
-        function navigate(event: KeyboardEvent) {
-            if (!menu.value || dismissMenu(event, close)) return;
-            const choices = [...menu.value.querySelectorAll("button")];
-            const current = choices.indexOf(event.target as HTMLButtonElement);
-            const next = menuOptionIndex(event.key, current, choices.length);
-            const option = next === undefined ? undefined : choices[next];
-            if (!option) return;
-            event.preventDefault();
-            option.focus({ preventScroll: true });
         }
         async function choose(value: Priority) {
             close();
