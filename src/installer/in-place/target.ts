@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { entryIncludes, sha256File } from "../asar.js";
+import { entryIncludes } from "../asar.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, RPM_50957_ASAR_SHA256, SENTINEL } from "../constants.js";
 import { type Detection, detect, findStartupArchive } from "../detect.js";
+import { isSha256, sha256File } from "../file-hash.js";
 
 const compatibleBuilds = [
     {
@@ -82,8 +83,7 @@ function rpmFile(file: string): RpmFile {
         !name?.startsWith("codex-desktop-") ||
         !name.endsWith(".x86_64") ||
         digestAlgorithm !== "8" ||
-        !digest ||
-        !/^[a-f0-9]{64}$/.test(digest) ||
+        !isSha256(digest) ||
         user !== "root" ||
         group !== "root" ||
         !mode ||

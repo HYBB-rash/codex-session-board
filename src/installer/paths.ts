@@ -1,12 +1,13 @@
 import * as path from "node:path";
 import { IN_PLACE_ROOT } from "./constants.js";
+import { isSha256 } from "./file-hash.js";
 import { inPlaceUserDirectory } from "./in-place/receipt.js";
 
 export const outputDir = path.resolve(__dirname, "..");
 const releaseRoot = path.resolve(outputDir, "..");
 const parent = path.dirname(releaseRoot);
 const runningInstalledRelease =
-    /^[a-f0-9]{64}$/.test(path.basename(releaseRoot)) &&
+    isSha256(path.basename(releaseRoot)) &&
     path.basename(parent) === "releases" &&
     path.basename(path.dirname(parent)) === "state";
 export const root = runningInstalledRelease ? path.resolve(parent, "../..") : releaseRoot;

@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
-import { sha256, sha256File } from "../file-hash.js";
+import { isSha256, sha256, sha256File } from "../file-hash.js";
 
 export const releaseManifestName = "release.json";
 export const releasePlatforms = ["linux-x86_64", "macos-arm64"] as const;
@@ -9,10 +9,6 @@ export const inPlaceReleaseProtocol = 1;
 
 export function releaseManifestPath(directory: string): string {
     return path.join(directory, releaseManifestName);
-}
-
-export function isReleaseId(id: unknown): id is string {
-    return typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
 }
 
 interface ReleaseFile {
@@ -90,7 +86,7 @@ export function readReleaseManifest(
             (!Number.isSafeInteger(manifest.inPlaceProtocol) || manifest.inPlaceProtocol < 1)) ||
         !Array.isArray(manifest.files) ||
         !manifest.files.every(
-            (entry) => entry && typeof entry.path === "string" && isReleaseId(entry.sha256),
+            (entry) => entry && typeof entry.path === "string" && isSha256(entry.sha256),
         )
     ) {
         throw new Error("invalid release manifest");

@@ -14,13 +14,12 @@ import {
     writeFileSync,
 } from "node:fs";
 import * as path from "node:path";
-import { sha256File } from "../asar.js";
+import { isSha256, sha256File } from "../file-hash.js";
 import { inPlaceReleaseStore } from "../in-place/receipt.js";
 import { assertSystemPath } from "../in-place/target.js";
 import * as paths from "../paths.js";
 import { publishFile, setSystemReleasePermissions } from "../system-files.js";
 import {
-    isReleaseId,
     type ReleaseManifest,
     readReleaseManifest,
     releaseManifestPath,
@@ -52,7 +51,7 @@ export function releasePointer(store: string): ReleasePointer | null {
     const value: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (typeof value !== "object" || value === null) throw new Error("invalid release activation");
     const entry = value as Partial<ReleasePointer>;
-    if (!isReleaseId(entry.current) || (entry.previous !== null && !isReleaseId(entry.previous))) {
+    if (!isSha256(entry.current) || (entry.previous !== null && !isSha256(entry.previous))) {
         throw new Error("invalid release activation");
     }
     return entry as ReleasePointer;

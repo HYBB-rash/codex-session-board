@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_RECEIPT, IN_PLACE_ROOT } from "../constants.js";
+import { isSha256 } from "../file-hash.js";
 import type { ArchiveProof, ArchiveTransaction } from "./archive.js";
 import { assertSystemPath, type FileProof } from "./target.js";
 
@@ -28,8 +29,7 @@ function isMetadata(value: unknown): value is FileProof {
     if (!value || typeof value !== "object") return false;
     const proof = value as Partial<FileProof>;
     return (
-        typeof proof.sha256 === "string" &&
-        /^[a-f0-9]{64}$/.test(proof.sha256) &&
+        isSha256(proof.sha256) &&
         Number.isInteger(proof.mode) &&
         proof.uid === 0 &&
         proof.gid === 0 &&

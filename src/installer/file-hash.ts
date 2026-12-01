@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 
+export function isSha256(value: unknown): value is string {
+    return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
 export function sha256(contents: string | Buffer): string {
     return createHash("sha256").update(contents).digest("hex");
 }

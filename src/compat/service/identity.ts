@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import { isSha256, sha256 } from "../../installer/file-hash.js";
 import { inPlaceReleaseStore, inPlaceUserDirectory } from "../../installer/in-place/receipt.js";
 import {
     releaseFiles,
@@ -19,10 +19,6 @@ export interface ServiceIdentity {
     readonly build: string;
     readonly config: string;
     readonly port: number;
-}
-
-function fingerprint(text: string): string {
-    return createHash("sha256").update(text).digest("hex");
 }
 
 function orderedObject(_key: string, value: unknown): unknown {
@@ -58,7 +54,7 @@ export function serviceConfiguration(directory: string): { port: number; digest:
     }
     return {
         port,
-        digest: fingerprint(JSON.stringify({ ...config, port }, orderedObject)),
+        digest: sha256(JSON.stringify({ ...config, port }, orderedObject)),
     };
 }
 
@@ -67,26 +63,23 @@ export function serviceBuild(): string {
     const build = existsSync(join(packageRoot, releaseManifestName))
         ? verifyRelease(packageRoot)
         : releaseFiles(output);
-    return fingerprint(JSON.stringify(build));
+    return sha256(JSON.stringify(build));
 }
 
 export function expectedServiceBuild(stateRoot: string): string {
     const store =
         stateRoot === inPlaceUserDirectory() ? inPlaceReleaseStore() : join(stateRoot, "releases");
     const active = activeRelease(store);
-    return active ? fingerprint(JSON.stringify(active)) : serviceBuild();
+    return active ? sha256(JSON.stringify(active)) : serviceBuild();
 }
 
 export function readServiceIdentity(value: unknown): ServiceIdentity | null {
     const identity = object<"directory" | "build" | "config" | "port">(value);
-    const sha256 = /^[a-f0-9]{64}$/;
     if (
         typeof identity?.directory !== "string" ||
         !isAbsolute(identity.directory) ||
-        typeof identity.build !== "string" ||
-        !sha256.test(identity.build) ||
-        typeof identity.config !== "string" ||
-        !sha256.test(identity.config) ||
+        !isSha256(identity.build) ||
+        !isSha256(identity.config) ||
         typeof identity.port !== "number" ||
         !Number.isInteger(identity.port) ||
         identity.port < 0 ||
