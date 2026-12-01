@@ -16,6 +16,7 @@ REQUIRED_FILES = {
     "acceptance/release_identity.py", "acceptance/delivery_checks.py",
     "scripts/package-install.md", "dist/bin/codex-enhancer.js",
     "dist/bin/codex-session-board.js", "dist/runtime/main.js", "dist/runtime/preload.js",
+    "dist/extensions/desktop/world.browser.js",
     "dist/board-assets/board-operations.json", "dist/board-assets/board.js",
     "dist/board-assets/board.svg", "dist/board-assets/index.html",
     "dist/board-assets/manifest.webmanifest", "dist/board-assets/mcp.html",

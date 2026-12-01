@@ -1,5 +1,5 @@
 import type { SidebarContext } from "../../extensions/desktop/connection.js";
-import { desktopWorldSource } from "../../extensions/desktop/world.js";
+import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { findCodexPage, isRunning, officialPort, readLaunch } from "./launch.js";
 
 interface Pending {

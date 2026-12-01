@@ -18,6 +18,16 @@ await build({
     outfile: "dist/extensions/preview.js",
 });
 await build({
+    entryPoints: ["src/extensions/desktop/world.ts"],
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    target: "es2022",
+    globalName: "enhancerDesktopWorld",
+    logLevel: "warning",
+    outfile: "dist/extensions/desktop/world.browser.js",
+});
+await build({
     entryPoints: ["src/ui/entry/official/inject.ts"],
     bundle: true,
     platform: "browser",

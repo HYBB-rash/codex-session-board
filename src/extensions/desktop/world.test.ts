@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { resolveLocalProjectId, sideChatLinks } from "./world.js";
+import { desktopWorldSource } from "./world-source.js";
+
+test("the packaged desktop command runs only in the native top-level page", async () => {
+    const location = { origin: "app://-", pathname: "/index.html" };
+    const window = { top: {} };
+    const source = desktopWorldSource({ kind: "todo-native-status" });
+    await assert.rejects(
+        runInNewContext(source, { window, location }),
+        /Codex desktop window is unavailable/,
+    );
+    window.top = window;
+    assert.equal(await runInNewContext(source, { window, location }), false);
+});
 
 const roots = ["/workspace/main", "/workspace/shared"];
 const projects = {
