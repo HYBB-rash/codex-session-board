@@ -147,6 +147,8 @@ function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
             ipcRenderer.on("codex-enhancer:ui-items", (_event, payload) => listener(payload));
         },
         proof,
+        watchConversation: (target, id) =>
+            desktop.navigate({ kind: "watch-conversation", target, id }),
         ...(mountTasks
             ? { mountTasks: (container: HTMLElement) => mountTasks(container, board) }
             : {}),
@@ -175,7 +177,8 @@ function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
                 },
                 close,
                 {
-                    open: (id, origin) => openConversation(() => board.openBesideBoard(id), origin),
+                    open: (id, origin) =>
+                        openConversation({ openCard: () => board.openBesideBoard(id) }, origin),
                     close: closeConversation,
                 },
             );

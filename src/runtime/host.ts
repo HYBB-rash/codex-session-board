@@ -1,5 +1,12 @@
 /// <reference lib="dom" />
 
+import {
+    type ConversationTarget,
+    routeAnchor,
+    routeStatus,
+    stopRouteWatch,
+} from "../extensions/desktop/conversation-route.js";
+import { conversationActions } from "./conversation-actions.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
 
 export interface UiHost {
@@ -7,7 +14,7 @@ export interface UiHost {
 }
 
 export type OpenConversation = (
-    navigate: () => Promise<unknown>,
+    navigate: (() => Promise<unknown>) | { openCard(): Promise<ConversationTarget> },
     origin?: HTMLElement,
     options?: { draft?: boolean; closed?(): void },
 ) => Promise<boolean>;
@@ -16,6 +23,7 @@ export interface UiHostOptions {
     fetchState(): Promise<unknown>;
     subscribe(listener: (payload: unknown) => void): void;
     proof(stage: string, extra?: Record<string, unknown>): void;
+    watchConversation?(target: ConversationTarget, id: string): Promise<unknown>;
     mountTasks?(container: HTMLElement): (() => void) | undefined;
     mountPage?(
         id: string,
@@ -58,6 +66,13 @@ const PAGE = "data-codex-enhancer-page";
 const SCRIM = "data-codex-enhancer-conversation-scrim";
 const LOADING = "data-codex-enhancer-conversation-loading";
 const NAVIGATION = `${RAIL}, ${DESTINATION}`;
+const CONVERSATION_MARKERS = [
+    "data-app-shell-workspace",
+    "data-app-shell-active-page",
+    "data-app-shell-main-surface",
+    "data-app-shell-titlebar",
+    "data-app-shell-header-slot",
+];
 
 interface Mount {
     parent: HTMLElement;
@@ -72,6 +87,9 @@ interface ConversationOverlay {
     background: HTMLElement | null;
     previousFocus: HTMLElement | null;
     loading: HTMLElement | null;
+    expanded: boolean;
+    actions: ReturnType<typeof conversationActions> | null;
+    stopWatching?: () => void;
     closed?: () => void;
 }
 
@@ -298,7 +316,7 @@ function conversationSummary(titlebar: HTMLElement | null): SummaryPlacement | n
 function placeConversation(box: DOMRect, panel: HTMLElement, conversation: ConversationOverlay) {
     const { loading } = conversation;
     const surface = loading ? null : document.querySelector(ACTIVE_MAIN);
-    const titlebar = loading ? null : bindTitlebar(conversation, surface);
+    const titlebar = conversation.titlebar;
     const headerHeight = titlebar?.getBoundingClientRect().height ?? 0;
     const pane = surface && firstVisible(RIGHT_PANE, surface);
     const hasTabs = isHtmlElement(pane);
@@ -468,17 +486,101 @@ function place(host: HostState): void {
     element.style.inset = box ? `${box.y}px auto auto ${box.x}px` : "48px";
     element.style.width = box ? `${box.width}px` : "auto";
     element.style.height = box ? `${box.height}px` : "auto";
-    if (box && host.conversation) placeConversation(box, element, host.conversation);
-    else {
-        if (host.conversation?.style.textContent) host.conversation.style.textContent = "";
-        element.style.clipPath = "";
+    const conversation = host.conversation;
+    if (conversation) {
+        bindTitlebar(
+            conversation,
+            box && !conversation.loading ? document.querySelector(ACTIVE_MAIN) : null,
+        );
+        if (!placeConversationActions(host, conversation)) return;
     }
+    if (box && conversation && !conversation.expanded) {
+        placeConversation(box, element, conversation);
+        return;
+    }
+    if (conversation?.style.textContent) conversation.style.textContent = "";
+    element.style.clipPath = "";
+}
+
+function placeConversationActions(host: HostState, conversation: ConversationOverlay) {
+    const mounted = conversation.actions?.place(conversation.titlebar) ?? false;
+    const label = conversation.scrim.firstElementChild;
+    if (isHtmlElement(label)) label.hidden = mounted;
+    conversation.scrim.tabIndex = mounted ? -1 : 0;
+    if (conversation.expanded && !mounted) {
+        closePage(host);
+        return false;
+    }
+    return true;
+}
+
+function toggleConversationLayout(host: HostState, conversation: ConversationOverlay): void {
+    const panel = host.panel;
+    if (host.conversation !== conversation || !panel) return;
+    if (conversation.scrim.getAttribute(routeStatus) !== "current") {
+        syncCardRoute(host, conversation);
+        return;
+    }
+    conversation.expanded = !conversation.expanded;
+    conversation.actions?.setExpanded(conversation.expanded);
+    panel.inert = conversation.expanded;
+    panel.style.visibility = conversation.expanded ? "hidden" : "";
+    place(host);
+    conversation.actions?.focus();
+}
+
+function syncCardRoute(host: HostState, conversation: ConversationOverlay): void {
+    if (host.conversation !== conversation) return;
+    const route = conversation.scrim.getAttribute(routeStatus);
+    if (route === "changed" || (conversation.expanded && route !== "current")) {
+        closePage(host);
+        return;
+    }
+    if (route === "current") {
+        conversation.actions ??= conversationActions(
+            () => toggleConversationLayout(host, conversation),
+            () => dismissConversation(host),
+        );
+    } else {
+        conversation.actions?.remove();
+        conversation.actions = null;
+    }
+    place(host);
+}
+
+function watchCardRoute(
+    host: HostState,
+    conversation: ConversationOverlay,
+    target: ConversationTarget,
+): void {
+    const watch = host.options.watchConversation;
+    if (!watch) return;
+    const id = crypto.randomUUID();
+    const { scrim } = conversation;
+    const observer = new MutationObserver(() => syncCardRoute(host, conversation));
+    scrim.setAttribute(routeAnchor, id);
+    conversation.stopWatching = () => {
+        observer.disconnect();
+        scrim.removeAttribute(routeAnchor);
+        scrim.dispatchEvent(new Event(stopRouteWatch));
+    };
+    void watch(target, id).then(
+        (subscribed) => {
+            if (host.conversation !== conversation || subscribed !== true) return;
+            observer.observe(scrim, { attributes: true, attributeFilter: [routeStatus] });
+            syncCardRoute(host, conversation);
+        },
+        (error: unknown) =>
+            host.options.proof("conversation-watch-unavailable", { error: String(error) }),
+    );
 }
 
 function closeConversation(host: HostState, restoreFocus = false): void {
     const conversation = host.conversation;
     if (conversation == null) return;
     host.conversation = null;
+    conversation.stopWatching?.();
+    conversation.actions?.remove();
     conversation.style.remove();
     conversation.titlebar?.removeAttribute(CONVERSATION_TITLEBAR);
     for (const animation of conversation.loading?.getAnimations({ subtree: true }) ?? [])
@@ -486,6 +588,10 @@ function closeConversation(host: HostState, restoreFocus = false): void {
     conversation.loading?.remove();
     conversation.scrim.remove();
     if (conversation.background) conversation.background.inert = false;
+    if (conversation.expanded && host.panel) {
+        host.panel.inert = false;
+        host.panel.style.visibility = "";
+    }
     place(host);
     conversation.closed?.();
     if (restoreFocus) conversation.previousFocus?.focus({ preventScroll: true });
@@ -509,6 +615,7 @@ function mountConversation(
     const scrim = document.createElement("button");
     scrim.type = "button";
     scrim.setAttribute(SCRIM, "");
+    scrim.setAttribute("aria-label", "关闭会话");
     scrim.style.cssText =
         "position:absolute;inset:0;z-index:1;border:0;cursor:pointer;background:light-dark(#262d431b,#0b0c1070);color:inherit;font:inherit;-webkit-app-region:no-drag;";
     const label = document.createElement("span");
@@ -525,6 +632,8 @@ function mountConversation(
         background,
         previousFocus: isHtmlElement(returnFocus) ? returnFocus : null,
         loading,
+        expanded: false,
+        actions: null,
         ...(closed ? { closed } : {}),
     };
     host.conversation = conversation;
@@ -581,7 +690,7 @@ async function waitForConversation(
 
 async function openConversation(
     host: HostState,
-    navigate: () => Promise<unknown>,
+    navigate: Parameters<OpenConversation>[0],
     origin?: HTMLElement,
     options?: { draft?: boolean; closed?(): void },
 ): Promise<boolean> {
@@ -603,13 +712,17 @@ async function openConversation(
     if (!conversation) return false;
     conversation.scrim.focus({ preventScroll: true });
     try {
-        await Promise.all([animateConversation(loading, conversation.scrim, start), navigate()]);
+        const [, destination] = await Promise.all([
+            animateConversation(loading, conversation.scrim, start),
+            typeof navigate === "function" ? navigate().then(() => undefined) : navigate.openCard(),
+        ]);
         const target = await waitForConversation(host, conversation, options?.draft);
         if (!target || host.conversation !== conversation) return false;
         loading.remove();
         conversation.loading = null;
         place(host);
         target.focus({ preventScroll: true });
+        if (destination) watchCardRoute(host, conversation, destination);
         return true;
     } catch (error) {
         if (host.conversation !== conversation) return false;
@@ -618,12 +731,25 @@ async function openConversation(
     }
 }
 
-function dismissOnEscape(host: HostState, event: KeyboardEvent): void {
-    if (event.key !== "Escape" || event.defaultPrevented || !host.conversation) return;
+function dismissOnEscape(host: HostState, event: KeyboardEvent, capture: boolean): void {
+    const conversation = host.conversation;
+    if (event.key !== "Escape" || event.defaultPrevented || !conversation) return;
+    if (capture !== Boolean(conversation.actions) || (capture && event.isComposing)) return;
     if (isElement(event.target) && event.target.closest("dialog, [role=dialog], [role=menu]"))
         return;
+    if (
+        capture &&
+        firstVisible(
+            `dialog[open], [role=dialog][data-state=open], [role=menu][data-state=open],
+            [role=listbox][data-state=open], ${POPOVER_CONTENT}[data-state=open]`,
+        )
+    )
+        return;
     event.preventDefault();
-    dismissConversation(host);
+    if (capture) event.stopImmediatePropagation();
+    if (capture && event.repeat) return;
+    if (conversation.expanded) toggleConversationLayout(host, conversation);
+    else dismissConversation(host);
 }
 
 function nativeButtonClass(): string {
@@ -820,6 +946,7 @@ function watchShell(host: HostState, observer: MutationObserver): void {
             "aria-expanded",
             "aria-pressed",
             "data-app-shell-right-panel-full-width",
+            ...CONVERSATION_MARKERS,
         ],
     });
     render(host);
@@ -827,6 +954,8 @@ function watchShell(host: HostState, observer: MutationObserver): void {
 
 function shellChanged(mutation: MutationRecord): boolean {
     if (mutation.type === "childList") return true;
+    if (mutation.attributeName && CONVERSATION_MARKERS.includes(mutation.attributeName))
+        return true;
     const element = mutation.target;
     return (
         isElement(element) &&
@@ -867,11 +996,14 @@ export function startUiHost(options: UiHostOptions): UiHost {
         watch();
     }
     document.addEventListener("click", (event) => handleClick(host, event), true);
-    const keydown = (event: KeyboardEvent): void => dismissOnEscape(host, event);
+    const keydown = (event: KeyboardEvent): void => dismissOnEscape(host, event, false);
+    const cardKeydown = (event: KeyboardEvent): void => dismissOnEscape(host, event, true);
     window.addEventListener("keydown", keydown);
+    window.addEventListener("keydown", cardKeydown, true);
     const resize = (): void => render(host);
     const stopWatching = (): void => {
         window.removeEventListener("keydown", keydown);
+        window.removeEventListener("keydown", cardKeydown, true);
         window.removeEventListener("resize", resize);
         stop(host, observer);
     };
