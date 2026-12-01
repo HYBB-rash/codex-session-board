@@ -1,20 +1,15 @@
 import { createApp, shallowRef } from "vue";
-import type { BoardSnapshot } from "../controller";
-import type { BoardSession } from "../session";
+import type { BoardSnapshot, BoardWritePorts } from "../controller";
+import { type BoardSession, sessionRevision } from "../session";
 import type { ProjectTag } from "../shared/card/details";
 import ArchiveHistory from "./ArchiveHistory.vue";
 
-interface ArchivePorts {
+interface ArchivePorts extends BoardWritePorts {
     request(path: string, body?: object): Promise<unknown>;
     project(session: BoardSession): ProjectTag;
     date(timestamp?: number): string;
-    busy(): boolean;
     dragActive(): boolean;
     editorOpen(): boolean;
-    invalidateSnapshot(): void;
-    announce(message: string, error?: boolean): void;
-    render(): void;
-    load(): Promise<void>;
 }
 
 interface ArchiveResult {
@@ -41,19 +36,17 @@ export function mountBoardArchive(host: HTMLElement, ports: ArchivePorts) {
 
     function cardActions(session: BoardSession) {
         const readOnly = session.readOnly !== false;
-        const busy = ports.busy();
         const spinning = submitting.has(session.id) || session.archiveChecking === true;
-        const archiveMessage = spinning
-            ? undefined
-            : (session.archiveMessage ?? uncertain.get(session.id)?.message);
-        const pending = spinning || session.archivePending === true || uncertain.has(session.id);
+        const receipt = uncertain.get(session.id);
+        const archiveMessage = spinning ? undefined : (session.archiveMessage ?? receipt?.message);
+        const pending = spinning || session.archivePending === true || receipt !== undefined;
+        const available = !ports.busy() && !pending;
         return {
             readOnly,
             spinning,
             archiveMessage,
-            canAdjust: !readOnly && !busy && !pending,
-            canSubmit:
-                !busy && !pending && !session.archiveRestorePending && session.canArchive === true,
+            canAdjust: !readOnly && available,
+            canSubmit: available && !session.archiveRestorePending && session.canArchive === true,
         };
     }
 
@@ -72,27 +65,18 @@ export function mountBoardArchive(host: HTMLElement, ports: ArchivePorts) {
     }
 
     function announceRejection(item: ArchiveResult["item"]) {
-        if (item?.status === "newInput" || item?.status === "rejected")
-            ports.announce(item.message ?? "宿主拒绝归档", true);
+        if (item?.status !== "newInput" && item?.status !== "rejected") return;
+        ports.announce(item.message ?? "宿主拒绝归档", true);
     }
 
     async function archive(session: BoardSession, attemptId: string) {
-        const {
-            id,
-            version,
-            inputVersion,
-            sectionVersion,
-            updatedAt,
-            archiveTurnId,
-            archiveInputKey,
-        } = session;
+        const { id, ...revision } = sessionRevision(session);
+        const { updatedAt, archiveTurnId, archiveInputKey } = session;
         try {
             const { item } = (await ports.request("/api/archive", {
                 id,
                 attemptId,
-                version,
-                inputVersion,
-                sectionVersion,
+                ...revision,
                 updatedAt,
                 ...(archiveTurnId !== undefined && { turnId: archiveTurnId }),
                 ...(archiveInputKey !== undefined && { inputKey: archiveInputKey }),
@@ -120,8 +104,12 @@ export function mountBoardArchive(host: HTMLElement, ports: ArchivePorts) {
                 batches: { id: string; items: NonNullable<ArchiveResult["item"]>[] }[];
             };
             const receipts = new Map(batches.map(({ id, items }) => [id, items[0]]));
-            for (const [id, { attemptId }] of uncertain)
-                receiveReceipt(id, receipts.get(attemptId));
+            for (const [id, { attemptId }] of uncertain) {
+                const item = receipts.get(attemptId);
+                if (!item || item.status === "awaiting") continue;
+                announceRejection(item);
+                uncertain.delete(id);
+            }
         } catch (error) {
             for (const request of uncertain.values())
                 request.message = `无法读回归档回执：${message(error)}`;
@@ -129,12 +117,6 @@ export function mountBoardArchive(host: HTMLElement, ports: ArchivePorts) {
             readingReceipts = false;
             ports.render();
         }
-    }
-
-    function receiveReceipt(id: string, item: ArchiveResult["item"]) {
-        if (!item || item.status === "awaiting") return;
-        announceRejection(item);
-        uncertain.delete(id);
     }
 
     function restorePlacement(id: string) {

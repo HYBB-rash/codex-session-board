@@ -1,5 +1,5 @@
 import { createApp } from "vue";
-import type { BoardSession } from "../session";
+import { type BoardSession, sessionRevision } from "../session";
 import CardEditor from "./SessionEditor.vue";
 
 export interface EditorPorts {
@@ -14,12 +14,12 @@ export interface EditorPorts {
 }
 
 export function stateEdit(
-    { id, version, inputVersion, sectionVersion }: BoardSession,
+    session: BoardSession,
     state: string | null,
     note?: string,
     deferReason?: string,
 ) {
-    return { id, state, note, deferReason, version, inputVersion, sectionVersion };
+    return { ...sessionRevision(session), state, note, deferReason };
 }
 
 interface EditorHandle {

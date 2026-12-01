@@ -43,6 +43,14 @@ export interface BoardSnapshot {
 
 export type BoardRequest = (path: string, body?: object, origin?: HTMLElement) => Promise<unknown>;
 
+export interface BoardWritePorts {
+    announce(message: string, error?: boolean): void;
+    busy(): boolean;
+    render(): void;
+    invalidateSnapshot(): void;
+    load(): Promise<void>;
+}
+
 export interface BoardConversation {
     open(id: string, origin?: HTMLElement): Promise<boolean>;
     close(): void;
@@ -155,7 +163,6 @@ export function startBoardPage(
             ...page,
             project: browse.projectPresentation,
             date,
-            busy,
             dragActive,
             editorOpen,
         });
@@ -165,7 +172,6 @@ export function startBoardPage(
         return mountBoardEdits(byId("card-editor"), () => byId("host-filter"), {
             ...page,
             setSaving,
-            busy,
             canAdjust: (session) => archive.cardActions(session).canAdjust,
         });
     }
@@ -252,10 +258,7 @@ export function startBoardPage(
             button: byId("manage-projects"),
             selectedHost: () => browse.filters.state.host,
             locked: filtersLocked,
-            refreshed() {
-                invalidateSnapshot();
-                return load();
-            },
+            refreshed: reload,
         });
     }
 
@@ -368,10 +371,15 @@ export function startBoardPage(
     };
     const load = (): Promise<void> =>
         lifetime.signal.aborted ? Promise.resolve() : refresh.load();
+    const reload = () => {
+        invalidateSnapshot();
+        return load();
+    };
     const page = {
         snapshot,
         request,
         announce,
+        busy,
         invalidateSnapshot,
         render,
         load,
@@ -467,14 +475,7 @@ export function startBoardPage(
         },
         { signal: lifetime.signal },
     );
-    window.addEventListener(
-        "codex-enhancer:todo-changed",
-        () => {
-            invalidateSnapshot();
-            void load();
-        },
-        { signal: lifetime.signal },
-    );
+    window.addEventListener("codex-enhancer:todo-changed", reload, { signal: lifetime.signal });
     if (initial) applySnapshot(initial);
     else void load();
 
