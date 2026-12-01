@@ -14,14 +14,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { findSystemApp } from "../detect.js";
 import { logs, stateDir } from "../paths.js";
 
-export interface OfficialLaunch {
-    appDir: string;
-    binary: string;
-    pid: number;
-    dataDir: string;
-    startedAt: string;
-}
-
 export interface OfficialStatus {
     launch: OfficialLaunch | null;
     running: boolean;
@@ -30,7 +22,6 @@ export interface OfficialStatus {
 }
 
 const directory = path.join(stateDir, "official");
-const receiptPath = path.join(directory, "launch.json");
 const logPath = path.join(logs, "official.log");
 const targetUrl = "app://-/index.html";
 
@@ -52,31 +43,6 @@ export function readPort(dataDir: string): number | null {
     }
 }
 
-export function parseLaunch(value: string): OfficialLaunch | null {
-    try {
-        const launch = JSON.parse(value) as Partial<OfficialLaunch>;
-        if (
-            typeof launch.appDir !== "string" ||
-            typeof launch.binary !== "string" ||
-            typeof launch.pid !== "number" ||
-            typeof launch.dataDir !== "string" ||
-            typeof launch.startedAt !== "string"
-        )
-            return null;
-        return launch as OfficialLaunch;
-    } catch {
-        return null;
-    }
-}
-
-export function readLaunch(): OfficialLaunch | null {
-    try {
-        return parseLaunch(readFileSync(receiptPath, "utf8"));
-    } catch {
-        return null;
-    }
-}
-
 export function isRunning(pid: number): boolean {
     try {
         process.kill(pid, 0);
@@ -86,14 +52,61 @@ export function isRunning(pid: number): boolean {
     }
 }
 
-function writeLaunch(launch: OfficialLaunch): void {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    writeFileSync(receiptPath, `${JSON.stringify(launch, null, 2)}\n`, { mode: 0o600 });
+type ReceiptFields = Record<string, "number" | "string"> & { pid: "number" };
+type ProcessReceipt<Fields extends ReceiptFields> = { pid: number } & {
+    -readonly [Key in Exclude<keyof Fields, "pid">]: Fields[Key] extends "number" ? number : string;
+};
+
+export function officialReceipt<const Fields extends ReceiptFields>(
+    name: "launch.json" | "board.json",
+    fields: Fields,
+) {
+    const file = path.join(directory, name);
+    const fieldTypes = Object.entries(fields);
+    function parse(raw: string): ProcessReceipt<Fields> | null {
+        try {
+            const value = JSON.parse(raw) as Record<string, unknown>;
+            const matches = fieldTypes.every(([key, type]) => typeof value[key] === type);
+            return matches ? (value as ProcessReceipt<Fields>) : null;
+        } catch {
+            return null;
+        }
+    }
+    function read(): ProcessReceipt<Fields> | null {
+        try {
+            return parse(readFileSync(file, "utf8"));
+        } catch {
+            return null;
+        }
+    }
+    const clear = () => rmSync(file, { force: true });
+    return {
+        parse,
+        read,
+        clear,
+        write(value: ProcessReceipt<Fields>) {
+            mkdirSync(directory, { recursive: true, mode: 0o700 });
+            writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+        },
+        async stop() {
+            const value = read();
+            if (!value) return false;
+            await stopProcess(value.pid);
+            clear();
+            return true;
+        },
+    };
 }
 
-function clearLaunch(): void {
-    rmSync(receiptPath, { force: true });
-}
+const launchReceipt = officialReceipt("launch.json", {
+    appDir: "string",
+    binary: "string",
+    pid: "number",
+    dataDir: "string",
+    startedAt: "string",
+});
+export const { parse: parseLaunch, read: readLaunch, stop: stopOfficial } = launchReceipt;
+export type OfficialLaunch = NonNullable<ReturnType<typeof parseLaunch>>;
 
 export async function targets(port: number, timeoutMs = 1200): Promise<unknown[]> {
     try {
@@ -139,6 +152,31 @@ export async function findCodexPage(port: number): Promise<ReturnType<typeof cod
     return null;
 }
 
+async function probeEndpoint(dataDir: string) {
+    const port = readPort(dataDir);
+    return { port, page: port === null ? null : await findCodexPage(port) };
+}
+
+export async function probeOfficial() {
+    const launch = readLaunch();
+    if (!launch || !isRunning(launch.pid))
+        return { launch, running: false, port: null, page: null };
+    return { launch, running: true, ...(await probeEndpoint(launch.dataDir)) };
+}
+
+export async function pollOfficial<Result>(
+    timeoutMs: number,
+    probe: () => Result | undefined | Promise<Result | undefined>,
+): Promise<Result | undefined> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const result = await probe();
+        if (result !== undefined) return result;
+        await delay(250);
+    }
+    return undefined;
+}
+
 export function bundleBinary(appDir: string): string {
     const plistPath = path.join(appDir, "Contents", "Info.plist");
     const executable = existsSync(plistPath)
@@ -149,14 +187,9 @@ export function bundleBinary(appDir: string): string {
     return path.join(appDir, "Contents", "MacOS", executable ?? path.basename(appDir, ".app"));
 }
 
-function runningInstances(binary: string): number[] {
+function hasRunningInstance(binary: string): boolean {
     const text = execFileSync("/bin/ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
-    const pids: number[] = [];
-    for (const line of text.split("\n")) {
-        const match = /^\s*(\d+)\s+(.+)$/.exec(line);
-        if (match?.[2] === binary) pids.push(Number(match[1]));
-    }
-    return pids;
+    return text.split("\n").some((line) => /^\s*\d+\s+(.+)$/.exec(line)?.[1] === binary);
 }
 
 interface LaunchOptions {
@@ -188,12 +221,11 @@ async function reusableLaunch(
         previous &&
         isRunning(previous.pid) &&
         path.resolve(previous.appDir) === appDir &&
-        path.resolve(previous.dataDir) === dataDir
-    ) {
-        const port = readPort(previous.dataDir);
-        if (port && (await findCodexPage(port))) return previous;
-    }
-    if (runningInstances(binary).length > 0)
+        path.resolve(previous.dataDir) === dataDir &&
+        (await probeEndpoint(previous.dataDir)).page
+    )
+        return previous;
+    if (hasRunningInstance(binary))
         throw new Error("Codex 已在运行但没有调试端口，请先完全退出 Codex 再启动");
     return null;
 }
@@ -217,15 +249,11 @@ function startCodex(binary: string, extraArgs: readonly string[]): number {
     return child.pid;
 }
 
-async function waitForEndpoint(dataDir: string, pid: number, timeoutMs: number): Promise<boolean> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        const port = readPort(dataDir);
-        if (port && (await findCodexPage(port))) return true;
-        if (!isRunning(pid)) return false;
-        await delay(250);
-    }
-    return false;
+function waitForEndpoint(dataDir: string, pid: number, timeoutMs: number) {
+    return pollOfficial(timeoutMs, async () => {
+        if ((await probeEndpoint(dataDir)).page) return true;
+        return isRunning(pid) ? undefined : false;
+    });
 }
 
 export async function launchOfficial(options: LaunchOptions): Promise<OfficialLaunch> {
@@ -235,29 +263,17 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
     const pid = startCodex(binary, options.extraArgs ?? []);
     if (!(await waitForEndpoint(dataDir, pid, options.timeoutMs ?? 25000))) {
         if (isRunning(pid)) process.kill(pid, "SIGTERM");
-        clearLaunch();
+        launchReceipt.clear();
         throw new Error(`Codex 未在限定时间内提供看板入口，请查看日志：${logPath}`);
     }
     const launch = { appDir, binary, pid, dataDir, startedAt: new Date().toISOString() };
-    writeLaunch(launch);
+    launchReceipt.write(launch);
     return launch;
 }
 
 export async function officialStatus(): Promise<OfficialStatus> {
-    const launch = readLaunch();
-    if (!launch) return { launch: null, running: false, port: null, target: false };
-    const running = isRunning(launch.pid);
-    const port = running ? readPort(launch.dataDir) : null;
-    const target = port !== null && (await findCodexPage(port)) !== null;
-    return { launch, running, port, target };
-}
-
-export async function stopOfficial(): Promise<boolean> {
-    const launch = readLaunch();
-    if (!launch) return false;
-    await stopProcess(launch.pid);
-    clearLaunch();
-    return true;
+    const { launch, running, port, page } = await probeOfficial();
+    return { launch, running, port, target: page !== null };
 }
 
 export async function stopProcess(pid: number): Promise<void> {

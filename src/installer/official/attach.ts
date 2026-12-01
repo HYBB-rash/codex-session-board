@@ -1,7 +1,7 @@
 import type { SidebarContext } from "../../extensions/desktop/connection.js";
 import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { pendingRequests } from "../../runtime/requests.js";
-import { findCodexPage, isRunning, readLaunch, readPort } from "./launch.js";
+import { probeOfficial } from "./launch.js";
 
 export interface CdpReply {
     id?: number;
@@ -121,17 +121,11 @@ export async function evaluate<T>(
     return outcome?.result?.value as T;
 }
 
-export async function attachOfficial(): Promise<{
-    connection: CdpConnection;
-    port: number;
-    page: { id: string; url: string; webSocketDebuggerUrl: string };
-}> {
-    const launch = readLaunch();
+export async function attachOfficial() {
+    const { launch, running, port, page } = await probeOfficial();
     if (!launch) throw new Error("官方 Codex 尚未通过看板启动器启动");
-    if (!isRunning(launch.pid)) throw new Error("官方 Codex 进程已退出");
-    const port = readPort(launch.dataDir);
+    if (!running) throw new Error("官方 Codex 进程已退出");
     if (port === null) throw new Error("官方 Codex 没有可用的调试端口");
-    const page = await findCodexPage(port);
     if (!page) throw new Error("官方 Codex 窗口尚未准备好");
     return { connection: await connect(page.webSocketDebuggerUrl), port, page };
 }
