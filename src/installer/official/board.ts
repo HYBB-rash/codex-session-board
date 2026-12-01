@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DesktopCommand } from "../../extensions/desktop/world.js";
 import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
-import { createBoardStorage } from "../../runtime/board/storage.js";
+import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { attachOfficial, type CdpConnection, evaluate } from "./attach.js";
@@ -32,6 +32,13 @@ interface BridgeRequest {
     channel: string;
     args: unknown[];
 }
+
+function officialStorage() {
+    const { official } = boardStorageChannels(path.join(stateDir, "session-board"));
+    return new Map(Object.entries(official).map(([name, run]) => [`codex-enhancer:${name}`, run]));
+}
+
+type OfficialStorage = ReturnType<typeof officialStorage>;
 
 const item = {
     id: "session-board",
@@ -103,27 +110,15 @@ function bridgeReply(connection: CdpConnection, id: number, ok: boolean, value: 
 
 async function invoke(
     connection: CdpConnection,
-    storage: ReturnType<typeof createBoardStorage>,
+    storage: OfficialStorage,
     channel: string,
     args: unknown[],
 ): Promise<unknown> {
+    const run = storage.get(channel);
+    if (run) return run(args[0], args[1]);
     switch (channel) {
         case "codex-enhancer:ui-items":
             return { items: [item], autoOpen: false };
-        case "codex-enhancer:task-cache":
-            return storage.taskCache(args[0] as string, args.length > 1 ? args[1] : undefined);
-        case "codex-enhancer:board-ledger":
-            return storage.ledger(args[0] as string, args.length > 1 ? args[1] : undefined);
-        case "codex-enhancer:board-config":
-            return storage.config(args[0] as string);
-        case "codex-enhancer:board-title-epoch":
-            return storage.titleEpoch(args[0] as string);
-        case "codex-enhancer:board-phase-intent":
-            return storage.phaseIntent(args[0]);
-        case "codex-enhancer:board-records":
-            return storage.record(args[0]);
-        case "codex-enhancer:board-title-result":
-            return storage.titleResult(args[0]);
         case "codex-enhancer:board-update":
             return boardUpdateStatus(args[0] === true);
         case "codex-enhancer:board-desktop":
@@ -147,7 +142,7 @@ async function invoke(
 
 function receive(
     connection: CdpConnection,
-    storage: ReturnType<typeof createBoardStorage>,
+    storage: OfficialStorage,
     binding: string,
     value: unknown,
 ): void {
@@ -184,10 +179,7 @@ function receive(
     );
 }
 
-async function inject(
-    connection: CdpConnection,
-    storage: ReturnType<typeof createBoardStorage>,
-): Promise<void> {
+async function inject(connection: CdpConnection, storage: OfficialStorage): Promise<void> {
     await connection.call("Runtime.enable");
     await connection.call("Page.enable");
     const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
@@ -260,7 +252,7 @@ function waitForDisconnect(connection: CdpConnection, appPid: number): Promise<v
     });
 }
 
-async function attachOnce(appPid: number, storage: ReturnType<typeof createBoardStorage>) {
+async function attachOnce(appPid: number, storage: OfficialStorage) {
     const created = process.platform === "win32" ? windowsProcessCreated(process.pid) : null;
     if (process.platform === "win32" && !created) throw new Error("无法确认看板服务进程");
     const attached = await attachOfficial(appPid);
@@ -284,7 +276,7 @@ async function attachOnce(appPid: number, storage: ReturnType<typeof createBoard
 async function runOfficialBoard(): Promise<void> {
     const launch = readLaunch();
     if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
-    const storage = createBoardStorage(path.join(stateDir, "session-board"));
+    const storage = officialStorage();
     let stopping = false;
     process.once("SIGTERM", () => {
         stopping = true;

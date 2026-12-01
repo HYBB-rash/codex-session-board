@@ -82,6 +82,22 @@ test("invalid candidate leaves selection available for the next attempt", (conte
     assert.equal(activateRelease(second, releases).version, "0.3.1");
 });
 
+test("release identity is rechecked before reusing an already staged release", (context) => {
+    const directory = scratch(context);
+    const releases = path.join(directory, "releases");
+    const first = fixture(directory, "0.3.0");
+    const second = fixture(directory, "0.3.1");
+    activateRelease(first, releases);
+    activateRelease(second, releases);
+    rollbackRelease(releases);
+    const id = sha256File(path.join(second, releaseManifestName));
+    const staged = path.join(releases, id, releaseManifestName);
+    writeFileSync(staged, `${readFileSync(staged, "utf8")}\n`);
+    assert.throws(() => activateRelease(second, releases), /manifest does not match its identity/);
+    assert.throws(() => rollbackRelease(releases), /manifest does not match its identity/);
+    assert.equal(activeRelease(releases)?.version, "0.3.0");
+});
+
 test("platform mismatch and symlink entries are rejected", (context) => {
     const directory = scratch(context);
     const root = fixture(directory, "0.3.0");

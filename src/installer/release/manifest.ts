@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { sha256File } from "../asar.js";
@@ -6,6 +7,14 @@ export const releaseManifestName = "release.json";
 export const releasePlatforms = ["linux-x86_64", "macos-arm64"] as const;
 export type ReleasePlatform = (typeof releasePlatforms)[number];
 export const inPlaceReleaseProtocol = 1;
+
+export function releaseManifestPath(directory: string): string {
+    return path.join(directory, releaseManifestName);
+}
+
+export function isReleaseId(id: unknown): id is string {
+    return typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
+}
 
 interface ReleaseFile {
     path: string;
@@ -39,15 +48,14 @@ export function releaseFiles(directory: string, current = directory): ReleaseFil
 }
 
 function filesMatch(expected: ReleaseFile[], actual: ReleaseFile[]): boolean {
-    const ordered = [...expected].sort((left, right) => left.path.localeCompare(right.path));
-    const found = [...actual].sort((left, right) => left.path.localeCompare(right.path));
-    return (
-        ordered.length === found.length &&
-        ordered.every((file, index) => {
-            const value = found[index];
-            return value?.path === file.path && value.sha256 === file.sha256;
-        })
-    );
+    if (expected.length !== actual.length) return false;
+    const ordered = (files: ReleaseFile[]) =>
+        files.toSorted((left, right) => left.path.localeCompare(right.path));
+    const found = ordered(actual);
+    return ordered(expected).every((file, index) => {
+        const value = found[index];
+        return value?.path === file.path && value.sha256 === file.sha256;
+    });
 }
 
 export function requireReleaseVersion(version: unknown): asserts version is string {
@@ -65,24 +73,26 @@ export function versionManifest(
     return { schema: 1, version, platform, files: releaseFiles(directory) };
 }
 
-export function readReleaseManifest(file: string): ReleaseManifest {
-    const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+export function readReleaseManifest(
+    file: string,
+    id?: string,
+    mismatch = "active release manifest does not match its identity",
+): ReleaseManifest {
+    const bytes = readFileSync(file);
+    if (id !== undefined && createHash("sha256").update(bytes).digest("hex") !== id)
+        throw new Error(mismatch);
+    const value: unknown = JSON.parse(bytes.toString("utf8"));
     if (typeof value !== "object" || value === null) throw new Error("invalid release manifest");
     const manifest = value as Partial<ReleaseManifest>;
     requireReleaseVersion(manifest.version);
     if (
         manifest.schema !== 1 ||
-        typeof manifest.platform !== "string" ||
         !releasePlatforms.some((platform) => platform === manifest.platform) ||
         (manifest.inPlaceProtocol !== undefined &&
             (!Number.isSafeInteger(manifest.inPlaceProtocol) || manifest.inPlaceProtocol < 1)) ||
         !Array.isArray(manifest.files) ||
         !manifest.files.every(
-            (entry) =>
-                entry &&
-                typeof entry.path === "string" &&
-                typeof entry.sha256 === "string" &&
-                /^[a-f0-9]{64}$/.test(entry.sha256),
+            (entry) => entry && typeof entry.path === "string" && isReleaseId(entry.sha256),
         )
     ) {
         throw new Error("invalid release manifest");
@@ -90,8 +100,14 @@ export function readReleaseManifest(file: string): ReleaseManifest {
     return manifest as ReleaseManifest;
 }
 
-export function verifyRelease(packageRoot: string, platform = releasePlatform()): ReleaseManifest {
-    const manifest = readReleaseManifest(path.join(packageRoot, releaseManifestName));
+export function verifyRelease(
+    packageRoot: string,
+    target: ReleasePlatform | "in-place" = releasePlatform(),
+    id?: string,
+    mismatch?: string,
+): ReleaseManifest {
+    const manifest = readReleaseManifest(releaseManifestPath(packageRoot), id, mismatch);
+    const platform = target === "in-place" ? "linux-x86_64" : target;
     if (manifest.platform !== platform)
         throw new Error(`expected ${platform}, got ${manifest.platform}`);
     const files = releaseFiles(path.join(packageRoot, "dist"));
@@ -100,15 +116,13 @@ export function verifyRelease(packageRoot: string, platform = releasePlatform())
     for (const entry of ["bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"]) {
         if (!files.some((file) => file.path === entry)) throw new Error(`release lacks ${entry}`);
     }
+    if (target === "in-place" && manifest.inPlaceProtocol !== inPlaceReleaseProtocol)
+        throw new Error(
+            `release ${manifest.version} does not support in-place installation protocol ${inPlaceReleaseProtocol}`,
+        );
     return manifest;
 }
 
 export function verifyInPlaceRelease(packageRoot: string): ReleaseManifest {
-    const manifest = verifyRelease(packageRoot, "linux-x86_64");
-    if (manifest.inPlaceProtocol !== inPlaceReleaseProtocol) {
-        throw new Error(
-            `release ${manifest.version} does not support in-place installation protocol ${inPlaceReleaseProtocol}`,
-        );
-    }
-    return manifest;
+    return verifyRelease(packageRoot, "in-place");
 }

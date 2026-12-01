@@ -16,7 +16,7 @@ import { outputDir, root } from "../paths.js";
 import {
     inPlaceReleaseProtocol,
     type ReleasePlatform,
-    releaseManifestName,
+    releaseManifestPath,
     releasePlatform,
     requireReleaseVersion,
     versionManifest,
@@ -85,10 +85,7 @@ export function packageRelease(
         if (existsSync(installGuide)) cpSync(installGuide, path.join(directory, "INSTALL.md"));
         const manifest = versionManifest(path.join(directory, "dist"), version, platform);
         if (platform === "linux-x86_64") manifest.inPlaceProtocol = inPlaceReleaseProtocol;
-        writeFileSync(
-            path.join(directory, releaseManifestName),
-            `${JSON.stringify(manifest, null, 2)}\n`,
-        );
+        writeFileSync(releaseManifestPath(directory), `${JSON.stringify(manifest, null, 2)}\n`);
         mkdirSync(output, { recursive: true });
         const archive = path.resolve(output, `${name}.tar.gz`);
         execFileSync("tar", ["-czf", archive, "-C", work, name], { stdio: "inherit" });

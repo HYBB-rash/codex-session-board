@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { boardStorageChannels } from "./board/storage.js";
 import { trustedAppFrame } from "./ipc/guard.js";
 import { createSidebarRegistry, parseUiPayload } from "./registry.js";
 
@@ -65,4 +69,27 @@ test("ipc accepts only the top-level app frame", () => {
         trustedAppFrame({ url: "app://-/index.html" } as { url: string; parent: unknown }),
         false,
     );
+});
+
+test("board storage bridges share account data and keep their channel permissions", (context) => {
+    const directory = mkdtempSync(join(tmpdir(), "enhancer-board-storage-"));
+    context.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { desktop, official } = boardStorageChannels(directory);
+    const account = '["account","user"]';
+    const otherAccount = '["other","user"]';
+    const cards = [{ id: "board-card" }];
+
+    desktop["task-cache"](account, cards);
+    assert.deepEqual(official["task-cache"](account), cards);
+    assert.deepEqual(official["task-cache"](otherAccount), []);
+    assert.throws(() => desktop["task-cache"](null), /enhancer IPC rejected/);
+    assert.throws(() => official["task-cache"](null), /enhancer IPC rejected/);
+    assert.equal(Object.hasOwn(official, "todo-cache"), false);
+    assert.equal(Object.hasOwn(official, "board-project-journal"), false);
+    assert.deepEqual(desktop["todo-cache"](account), []);
+    assert.deepEqual(desktop["board-project-journal"](account), {
+        revision: 0,
+        bindings: [],
+        intents: [],
+    });
 });
