@@ -15,6 +15,7 @@ import {
 } from "./install.js";
 import { verifyBundleState } from "./mac/copy.js";
 import * as paths from "./paths.js";
+import { withFileDescriptor } from "./system-files.js";
 
 function deploymentId(): string {
     return createHash("sha256").update(paths.stateDir).digest("hex").slice(0, 12);
@@ -89,8 +90,7 @@ function launchCopy(state: InstallState | null, extraArgs: readonly string[]): C
 
 function bootStatus(start: number, pid: number | undefined): "waiting" | "loaded" | "failed" {
     if (pid === undefined || !fs.existsSync(runtimeLog)) return "waiting";
-    const file = fs.openSync(runtimeLog, "r");
-    try {
+    return withFileDescriptor(runtimeLog, "r", (file) => {
         const end = fs.fstatSync(file).size;
         const offset = Math.max(start, end - 256 * 1024);
         const bytes = Buffer.alloc(Math.max(0, end - offset));
@@ -104,9 +104,7 @@ function bootStatus(start: number, pid: number | undefined): "waiting" | "loaded
             /"event":"did-finish-load","id":\d+,"url":"app:\/\//.test(events)
             ? "loaded"
             : "waiting";
-    } finally {
-        fs.closeSync(file);
-    }
+    });
 }
 
 function matchingFirstBoot(

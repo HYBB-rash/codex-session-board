@@ -4,17 +4,18 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256ArchiveHeader } from "../asar.js";
 import { type Detection, readFuses } from "../detect.js";
+import { readExactBytes, withFileDescriptor } from "../system-files.js";
 import { extractPlist } from "./plist.js";
 
 export const sentinel = Buffer.from("AGbevlPCksUGKNL8TSn7wGmJEuJsXb2A");
 const slotLength = sentinel.length + 2 + 32;
+const truncatedFramework = "truncated Electron framework";
 
 function embeddedDigestOffsets(binary: string): number[] {
-    const file = fs.openSync(binary, "r");
-    const chunkSize = 1024 * 1024;
-    const chunk = Buffer.alloc(chunkSize);
-    const offsets: number[] = [];
-    try {
+    return withFileDescriptor(binary, "r", (file) => {
+        const chunkSize = 1024 * 1024;
+        const chunk = Buffer.alloc(chunkSize);
+        const offsets: number[] = [];
         const size = fs.fstatSync(file).size;
         for (let offset = 0; offset < size; offset += chunkSize - slotLength + 1) {
             const length = fs.readSync(file, chunk, 0, chunkSize, offset);
@@ -26,9 +27,7 @@ function embeddedDigestOffsets(binary: string): number[] {
             }
         }
         return offsets;
-    } finally {
-        fs.closeSync(file);
-    }
+    });
 }
 
 export function embeddedFramework(appDirectory: string): string | null {
@@ -86,14 +85,6 @@ function readIntegrity(plist: string): Record<string, IntegrityEntry> {
     return Object.fromEntries(entries);
 }
 
-function readExactly(file: number, length: number, offset: number): Buffer {
-    const bytes = Buffer.alloc(length);
-    if (fs.readSync(file, bytes, 0, length, offset) !== length) {
-        throw new Error("truncated Electron framework");
-    }
-    return bytes;
-}
-
 function segmentSlot(commands: Buffer, offset: number, size: number): number[] {
     const segment = commands.toString("ascii", offset + 8, offset + 20);
     if (segment !== "__DATA_CONST") return [];
@@ -112,13 +103,13 @@ function segmentSlot(commands: Buffer, offset: number, size: number): number[] {
 }
 
 function digestSection(file: number): number {
-    const header = readExactly(file, 32, 0);
+    const header = readExactBytes(file, 32, 0, truncatedFramework);
     if (header.readUInt32LE(0) !== 0xfeedfacf || header.readUInt32LE(4) !== 0x0100000c) {
         throw new Error("embedded ASAR integrity requires a thin arm64 framework");
     }
     const commandsSize = header.readUInt32LE(20);
     if (commandsSize > 1024 * 1024) throw new Error("invalid framework load command size");
-    const commands = readExactly(file, commandsSize, header.length);
+    const commands = readExactBytes(file, commandsSize, header.length, truncatedFramework);
     const offsets: number[] = [];
     for (let offset = 0; offset < commands.length; ) {
         if (offset + 8 > commands.length) throw new Error("truncated framework load command");
@@ -139,7 +130,7 @@ function digestSection(file: number): number {
 
 export function assertFrameworkDigest(file: number, digest: Buffer): number {
     const offset = digestSection(file);
-    const slot = readExactly(file, slotLength, offset);
+    const slot = readExactBytes(file, slotLength, offset, truncatedFramework);
     if (
         !slot.subarray(0, sentinel.length).equals(sentinel) ||
         slot[sentinel.length] !== 1 ||
@@ -180,12 +171,7 @@ export function verifyEmbeddedIntegrity(copy: Detection, binary: string): Embedd
         throw new Error("ASAR header does not match the signed plist");
     }
     const digest = integrityDigest(manifest);
-    const file = fs.openSync(binary, "r");
-    try {
-        assertFrameworkDigest(file, digest);
-    } finally {
-        fs.closeSync(file);
-    }
+    withFileDescriptor(binary, "r", (file) => assertFrameworkDigest(file, digest));
     return { binary, plist, key, digest };
 }
 
@@ -200,13 +186,10 @@ export function updateEmbeddedIntegrity(copy: Detection, integrity: EmbeddedInte
         integrity.plist,
     ]);
     const digest = integrityDigest(readIntegrity(integrity.plist));
-    const file = fs.openSync(integrity.binary, "r+");
-    try {
+    withFileDescriptor(integrity.binary, "r+", (file) => {
         const offset = assertFrameworkDigest(file, integrity.digest);
         if (fs.writeSync(file, digest, 0, digest.length, offset) !== digest.length) {
             throw new Error("could not replace the framework ASAR digest");
         }
-    } finally {
-        fs.closeSync(file);
-    }
+    });
 }

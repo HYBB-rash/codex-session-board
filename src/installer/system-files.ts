@@ -1,6 +1,25 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 
+export function withFileDescriptor<Result>(
+    path: string,
+    flags: string | number,
+    operation: (file: number) => Result,
+): Result {
+    const file = fs.openSync(path, flags);
+    try {
+        return operation(file);
+    } finally {
+        fs.closeSync(file);
+    }
+}
+
+export function readExactBytes(file: number, length: number, position: number, error: string) {
+    const bytes = Buffer.alloc(length);
+    if (fs.readSync(file, bytes, 0, length, position) !== length) throw new Error(error);
+    return bytes;
+}
+
 export function publishFile(
     staging: string,
     destination: string,
@@ -13,12 +32,7 @@ export function publishFile(
 }
 
 export function syncPath(item: string): void {
-    const file = fs.openSync(item, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    try {
-        fs.fsyncSync(file);
-    } finally {
-        fs.closeSync(file);
-    }
+    withFileDescriptor(item, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW, fs.fsyncSync);
 }
 
 export function setSystemReleasePermissions(directory: string, sync = false): void {

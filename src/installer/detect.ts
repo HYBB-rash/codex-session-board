@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import * as path from "node:path";
 import { listAsarFiles, lookup, readEntry, withArchive } from "./asar.js";
 import { extractPlist } from "./mac/plist.js";
+import { withFileDescriptor } from "./system-files.js";
 
 const FUSE_SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 const FUSE_NAMES = [
@@ -135,8 +136,7 @@ export function locateApp(appDir: string): SystemApp {
 }
 
 export function readFuses(binaryPath: string): FuseInfo | null {
-    const fd = fs.openSync(binaryPath, "r");
-    try {
+    return withFileDescriptor(binaryPath, "r", (fd) => {
         const size = fs.fstatSync(fd).size;
         const sentinel = Buffer.from(FUSE_SENTINEL);
         const chunkSize = 1024 * 1024;
@@ -160,10 +160,8 @@ export function readFuses(binaryPath: string): FuseInfo | null {
             ]);
             return { version, states, flags: Object.fromEntries(pairs) };
         }
-    } finally {
-        fs.closeSync(fd);
-    }
-    return null;
+        return null;
+    });
 }
 
 export function findStartupArchive(

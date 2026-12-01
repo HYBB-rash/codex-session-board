@@ -1,5 +1,6 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import { readExactBytes, withFileDescriptor } from "./system-files.js";
 
 export { sha256File } from "./file-hash.js";
 
@@ -72,10 +73,7 @@ export function encodeHeader(headerObject: AsarDirectoryNode): Buffer {
 }
 
 function readHeaderFromFd(fd: number) {
-    const prefix = Buffer.alloc(16);
-    if (fs.readSync(fd, prefix, 0, 16, 0) !== 16) {
-        throw new Error("asar header is shorter than 16 bytes");
-    }
+    const prefix = readExactBytes(fd, 16, 0, "asar header is shorter than 16 bytes");
     if (prefix.readUInt32LE(0) !== 4) {
         throw new Error("asar size pickle is not a uint32");
     }
@@ -88,10 +86,7 @@ function readHeaderFromFd(fd: number) {
     if (payloadSize !== ((4 + jsonLength + 3) & ~3)) {
         throw new Error("asar header string is not aligned");
     }
-    const jsonBuffer = Buffer.alloc(jsonLength);
-    if (fs.readSync(fd, jsonBuffer, 0, jsonLength, 16) !== jsonLength) {
-        throw new Error("asar header json was truncated");
-    }
+    const jsonBuffer = readExactBytes(fd, jsonLength, 16, "asar header json was truncated");
     const parsed: unknown = JSON.parse(jsonBuffer.toString("utf8"));
     if (!isHeader(parsed)) throw new Error("asar header is not a directory");
     return {
@@ -101,17 +96,8 @@ function readHeaderFromFd(fd: number) {
     };
 }
 
-function withArchiveFile<Result>(archivePath: string, read: (fd: number) => Result): Result {
-    const fd = fs.openSync(archivePath, "r");
-    try {
-        return read(fd);
-    } finally {
-        fs.closeSync(fd);
-    }
-}
-
 export function withArchive<Result>(archivePath: string, read: (archive: Archive) => Result) {
-    return withArchiveFile(archivePath, (fd) => {
+    return withFileDescriptor(archivePath, "r", (fd) => {
         const { header, dataStart } = readHeaderFromFd(fd);
         return read({ fd, size: fs.fstatSync(fd).size, header, dataStart });
     });
@@ -147,16 +133,12 @@ function readFile(archive: Archive, entryPath: string, node: AsarFileNode): Buff
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(size)) {
         throw new Error(`asar entry has an unreadable offset: ${entryPath}`);
     }
-    const data = Buffer.alloc(size);
     const position = archive.dataStart + offset;
-    if (fs.readSync(archive.fd, data, 0, size, position) !== size) {
-        throw new Error(`asar entry was truncated: ${entryPath}`);
-    }
-    return data;
+    return readExactBytes(archive.fd, size, position, `asar entry was truncated: ${entryPath}`);
 }
 
 export function sha256ArchiveHeader(filePath: string): string {
-    return withArchiveFile(filePath, (fd) => {
+    return withFileDescriptor(filePath, "r", (fd) => {
         const { jsonBuffer } = readHeaderFromFd(fd);
         return crypto.createHash("sha256").update(jsonBuffer).digest("hex");
     });
