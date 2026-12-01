@@ -14,7 +14,6 @@ import { createBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { mountPluginUpdate } from "./plugin-update";
 import { createBoardSessionReader, type PreviewHandle } from "./preview/reader";
-import { createBoardRefresh } from "./refresh";
 import { type BoardSession, sessionDate as date } from "./session";
 import { createColumnSortSave, groupSessionColumns } from "./sorting";
 import { createBoardTodos } from "./todos";
@@ -78,6 +77,10 @@ export function startBoardPage(
     };
     const saving = ref<true | string>();
     const creating = ref(false);
+    let loaded = initial !== undefined;
+    let generation = 0;
+    let readError: string | null = null;
+    let reading: { generation: number; promise: Promise<void> } | undefined;
 
     function byId<Element extends HTMLElement>(id: string): Element {
         const element = root.querySelector(`#${id}`);
@@ -96,9 +99,6 @@ export function startBoardPage(
     const dragActive = (): boolean => Boolean(board.drag.source);
     const movingId = () => (typeof saving.value === "string" ? saving.value : undefined);
     const savingWithoutMove = () => savingNow() && !movingId();
-    const invalidateSnapshot = () => {
-        refresh.invalidate();
-    };
     const request: BoardRequest = async (path, body, origin) => {
         lifetime.signal.throwIfAborted();
         if (body !== undefined) updateFilterLock();
@@ -253,12 +253,63 @@ export function startBoardPage(
         board.update(boardModel(), resetState);
         health.render();
     };
-    const load = (): Promise<void> =>
-        lifetime.signal.aborted ? Promise.resolve() : refresh.load();
+    const readsLocked = () => savingNow() || filtersLocked();
+
+    function invalidateSnapshot() {
+        return ++generation;
+    }
+
+    function reportReadError(cause: unknown) {
+        readError = cause instanceof Error ? cause.message : String(cause);
+    }
+
+    async function readSnapshot(requested: number) {
+        try {
+            const next = (await request("/api/sessions")) as BoardSnapshot;
+            if (requested !== generation || lifetime.signal.aborted) return;
+            const { accountScope } = data;
+            const accountChanged =
+                accountScope !== undefined &&
+                next.accountScope !== undefined &&
+                accountScope !== next.accountScope;
+            if (readsLocked() && !accountChanged) return;
+            loaded = true;
+            readError = null;
+            if (accountChanged) replaceAccount(next);
+            else applySnapshot(next);
+        } catch (cause) {
+            if (requested !== generation || readsLocked()) return;
+            reportReadError(cause);
+            render();
+        }
+    }
+
+    function load() {
+        if (lifetime.signal.aborted) return Promise.resolve();
+        if (reading?.generation === generation) return reading.promise;
+        const requested = invalidateSnapshot();
+        const promise = readSnapshot(requested).finally(() => {
+            if (reading?.generation === requested) reading = undefined;
+        });
+        reading = { generation: requested, promise };
+        return promise;
+    }
+
     const reload = () => {
         invalidateSnapshot();
         return load();
     };
+
+    async function requestRefresh() {
+        try {
+            await request("/api/refresh", {});
+            await reload();
+        } catch (cause) {
+            reportReadError(cause);
+            if (!lifetime.signal.aborted) health.render();
+        }
+    }
+
     const dialogClosed = () => {
         updateFilterLock();
         void load();
@@ -286,7 +337,7 @@ export function startBoardPage(
 
     const unmount = () => {
         lifetime.abort();
-        refresh.invalidate();
+        invalidateSnapshot();
         window.clearInterval(poll);
         board.drag.cancel();
         stopPluginUpdate();
@@ -327,13 +378,13 @@ export function startBoardPage(
         selectedHostLabel: () => browse.filters.view.hostLabel,
         catalog: browse.catalog,
         date,
-        readError: () => refresh.error,
+        readError: () => readError,
     });
     const health = createBoardHealth(byId("health-details"), byId("health-detail-list"), {
         ...page,
         reports,
         selectedHost: () => browse.filters.state.host,
-        readState: () => refresh,
+        readState: () => ({ error: readError, loaded }),
         date,
     });
     const updateConnectionSettings = mountConnectionSettings(byId("ssh-settings"), {
@@ -408,22 +459,6 @@ export function startBoardPage(
         byId("plugin-update-status"),
         request,
     );
-    const refresh = createBoardRefresh(
-        {
-            ...page,
-            locked: () => savingNow() || filtersLocked(),
-            renderHealth: () => {
-                if (!lifetime.signal.aborted) health.render();
-            },
-            currentScope: () => data.accountScope,
-            received: (next, accountChanged) => {
-                if (lifetime.signal.aborted) return;
-                if (accountChanged) replaceAccount(next);
-                else applySnapshot(next);
-            },
-        },
-        initial !== undefined,
-    );
     browse.filters.update(data);
     const poll = window.setInterval(load, 4000);
     window.addEventListener(
@@ -441,7 +476,7 @@ export function startBoardPage(
 
     return {
         unmount,
-        requestRefresh: refresh.requestRefresh,
+        requestRefresh,
         busy,
         newSession,
         dialogClosed,

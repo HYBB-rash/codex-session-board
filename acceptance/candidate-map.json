@@ -507,7 +507,7 @@
             "status": "pending",
             "implementation": [
                 "src/ui/browse/filters.tsx",
-                "src/ui/refresh.ts",
+                "src/ui/controller.ts",
                 "src/ui/edit/SessionEditor.vue"
             ],
             "remaining": "真实验证标题/项目搜索、空列接收拖放、表单键盘操作、暂停重绘和列内滚动位置。"

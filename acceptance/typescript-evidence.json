@@ -147,7 +147,7 @@
         "UI-003": {
             "sources": [
                 "src/ui/browse/filters.tsx",
-                "src/ui/refresh.ts",
+                "src/ui/controller.ts",
                 "src/ui/SessionColumns.vue"
             ],
             "missing": "还需真实键盘与指针操作中的刷新、空列、搜索、焦点、列滚动保持检查。"
