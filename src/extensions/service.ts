@@ -2755,15 +2755,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return verified;
     }
 
-    function archivedTarget(id: string) {
-        const result = target(id);
-        const receipt = archiveHistory(archive.batches()).get(id);
-        if (!result.card.archived || !receipt) throw new Error("当前目录未确认该插件归档");
-        return { ...result, receipt };
+    function archivedReceipt(card: Card) {
+        const receipt = card.archived && archiveHistory(archive.batches()).get(card.id);
+        if (!receipt) throw new Error("当前目录未确认该插件归档");
+        return receipt;
     }
 
     async function readArchived(id: string) {
-        const { card, connection } = archivedTarget(id);
+        const { card, connection } = target(id);
+        archivedReceipt(card);
         const context = await freshContext();
         const thread = await desktop.read(connection, card.threadId, true);
         await verifyConnection(connection, context);
@@ -2879,11 +2879,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (hostTasks() && !canEditHostTasks(runtime.hosts.get(card.hostId)))
         )
             throw new Error("此会话当前只读，无法恢复");
-        let intent = runtime.ledger.archiveRestores?.[id];
-        if (!intent) {
-            const { receipt } = archivedTarget(id);
-            intent = { state: restoreState(card, receipt, context) };
-        }
+        const intent = runtime.ledger.archiveRestores?.[id] ?? {
+            state: restoreState(card, archivedReceipt(card), context),
+        };
         const { thread: restored, place } = await unarchiveOnce(
             connection,
             card.threadId,
@@ -3243,10 +3241,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return JSON.stringify(migrationFields(current)) === JSON.stringify(native)
                 ? "unchanged"
                 : "conflict";
-        const submitted = runtime.ledger.batches.some(({ items }) =>
-            items.some((item) => item.id === id && item.status === "pending"),
-        );
-        return review || submitted ? "review" : "import";
+        return review || archive.pendingItem(id) ? "review" : "import";
     }
 
     function migrationCandidate(context: SidebarContext, hostId: HostId, thread: Thread) {
