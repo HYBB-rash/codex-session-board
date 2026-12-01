@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    type ArchiveBatch,
+    type ArchiveItem,
     ArchivePreconditionError,
     ArchiveReadUnavailable,
     type ArchiveTarget,
@@ -46,6 +48,15 @@ function harness(
         archived,
         checked,
         writes: () => writes,
+        loadBatch(id: string, items: ArchiveItem[], finishedAt: number | null = null) {
+            ledger.batches = [{ id, items, createdAt: 1, finishedAt }];
+        },
+        closeBatch(id: string): ArchiveBatch {
+            const batch = ledger.batches.find((entry) => entry.id === id);
+            assert.ok(batch);
+            batch.finishedAt = Date.now() / 1000;
+            return batch;
+        },
         changeScope: () => {
             scope = "account-b";
         },
@@ -60,19 +71,35 @@ const item = (id: string): ArchiveTarget => ({
     sectionVersion: "expected",
 });
 
+function pauseVerification() {
+    let entered!: () => void;
+    let finish!: () => void;
+    let fail!: (error: Error) => void;
+    const started = new Promise<void>((resolve) => {
+        entered = resolve;
+    });
+    const result = new Promise<void>((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+    });
+    const fixture = harness(() => {
+        entered();
+        return result;
+    });
+    return { fixture, started, finish, fail };
+}
+
 test("reopening an incomplete archive batch checks submitted items and never resends them", async (testContext) => {
     let time = 1000;
     testContext.mock.method(Date, "now", () => time);
     const fixture = harness();
-    const original = fixture.create();
     const batchId = crypto.randomUUID();
     const first = item("sent");
     const untouched = item("not sent");
-    await original.start(batchId, [first, untouched]);
-    const pending = await original.submit(batchId, first);
-    assert.equal(pending.status, "pending");
-    assert.equal(pending.checkedAt, 1);
-    assert.equal(fixture.writes(), 1);
+    fixture.loadBatch(batchId, [
+        { ...first, status: "pending", checkedAt: 1, message: "Error: 归档回执丢失" },
+        { ...untouched, status: "awaiting" },
+    ]);
     const reopened = fixture.create();
     fixture.archived.add(first.id);
     time = 2500;
@@ -83,11 +110,9 @@ test("reopening an incomplete archive batch checks submitted items and never res
             ["awaiting", undefined],
         ],
     );
-    assert.deepEqual(fixture.checked, [first.id, first.id]);
-    await reopened.finish(batchId);
-    assert.equal((await reopened.submit(batchId, first)).status, "verified");
-    await assert.rejects(reopened.submit(batchId, untouched), /已有归档记录/);
-    assert.equal(fixture.writes(), 1);
+    await assert.rejects(reopened.single(untouched, batchId), /归档操作编号已使用/);
+    assert.deepEqual(fixture.checked, [first.id]);
+    assert.equal(fixture.writes(), 0);
 });
 
 test("a disconnected archive host leaves its receipt pending and does not block a healthy host", async (testContext) => {
@@ -102,11 +127,8 @@ test("a disconnected archive host leaves its receipt pending and does not block 
             throw new ArchiveReadUnavailable(`Codex 连接已断开 (${host})`);
     });
     const batchId = crypto.randomUUID();
-    const initial = fixture.create();
-    await initial.start(batchId, [remote, local]);
-    const pending = await initial.submit(batchId, remote);
-    await initial.submit(batchId, local);
-    await initial.finish(batchId);
+    const pending = { ...remote, status: "pending", checkedAt: 1 } as const;
+    fixture.loadBatch(batchId, [pending, { ...local, status: "pending", checkedAt: 1 }], 1);
 
     connected = false;
     fixture.archived.add(local.id);
@@ -115,7 +137,7 @@ test("a disconnected archive host leaves its receipt pending and does not block 
     assert.deepEqual(checked.items[0], pending);
     assert.equal(checked.items[1]?.status, "verified");
     assert.equal(checked.items[1]?.checkedAt, 2);
-    assert.deepEqual(fixture.checked.slice(-2), [remote.id, local.id]);
+    assert.deepEqual(fixture.checked, [remote.id, local.id]);
 
     connected = true;
     fixture.archived.add(remote.id);
@@ -124,7 +146,7 @@ test("a disconnected archive host leaves its receipt pending and does not block 
     assert.equal(recovered.items[0]?.status, "verified");
     assert.equal(recovered.items[0]?.checkedAt, 3);
     assert.deepEqual(recovered.items[1], checked.items[1]);
-    assert.equal(fixture.writes(), 2);
+    assert.equal(fixture.writes(), 0);
 });
 
 test("a native archive check still stops on an account authority failure", async () => {
@@ -137,12 +159,13 @@ test("a native archive check still stops on an account authority failure", async
     const archive = fixture.create();
     const first = item("pending-first");
     const second = item("pending-second");
-    await archive.start(batchId, [first, second]);
-    await archive.submit(batchId, first);
-    await archive.submit(batchId, second);
+    fixture.loadBatch(batchId, [
+        { ...first, status: "pending" },
+        { ...second, status: "pending" },
+    ]);
     authorized = false;
     await assert.rejects(fixture.create().check(batchId), (error) => error === failure);
-    assert.equal(fixture.checked.length, 3);
+    assert.deepEqual(fixture.checked, [first.id]);
     assert.deepEqual(
         archive.batches()[0]?.items.map(({ status }) => status),
         ["pending", "pending"],
@@ -166,45 +189,41 @@ test("a definite archive failure allows a new click while replaying the old clic
 test("an archive ledger update queued before an account switch cannot commit after it", async () => {
     const fixture = harness();
     const archive = fixture.create();
-    const task = archive.start(crypto.randomUUID(), [item("stale")]);
+    const task = archive.single(item("stale"));
     fixture.changeScope();
     await assert.rejects(task, /账号已变更/);
     assert.deepEqual(archive.batches(), []);
 });
 
-test("a repeated batch registration accepts only the original ordered targets", async () => {
-    const original = harness().create();
+test("an archive attempt keeps its original target and can be replayed without sending again", async () => {
+    const fixture = harness();
+    const original = fixture.create();
     const batchId = crypto.randomUUID();
     const first = item("first");
-    const second = item("second");
-    const batch = await original.start(batchId, [first, second]);
-    assert.deepEqual(await original.start(batchId, [first, second]), batch);
+    const result = await original.single(first, batchId);
+    assert.equal(result.status, "pending");
+    assert.deepEqual(await original.single(first, batchId), result);
     for (const replacement of [
         { ...first, title: "other selection" },
         { ...first, version: 4 },
         { ...first, inputVersion: 5 },
         { ...first, sectionVersion: "unexpected" },
+        item("different session"),
     ]) {
-        await assert.rejects(original.start(batchId, [replacement, second]), /名单已固定/);
+        await assert.rejects(original.single(replacement, batchId), /名单已固定/);
     }
-    await assert.rejects(original.start(batchId, [second, first]), /名单已固定/);
-    assert.deepEqual(original.batches(), [batch]);
+    assert.deepEqual(original.batches()[0]?.items, [result]);
+    assert.equal(fixture.writes(), 1);
 });
 
 test("finishing a batch during preflight leaves the item unsubmitted", async () => {
-    let completePreflight!: () => void;
-    const preflight = new Promise<void>((resolve) => {
-        completePreflight = resolve;
-    });
-    const fixture = harness(() => preflight);
-    const original = fixture.create();
+    const { fixture, started, finish } = pauseVerification();
     const batchId = crypto.randomUUID();
-    const candidate = item("awaiting");
-    await original.start(batchId, [candidate]);
-    const result = original.submit(batchId, candidate);
-    const finished = await original.finish(batchId);
+    const result = fixture.create().single(item("awaiting"), batchId);
+    await started;
+    const finished = fixture.closeBatch(batchId);
     assert.equal(finished.items[0]?.status, "awaiting");
-    completePreflight();
+    finish();
     assert.equal((await result).status, "awaiting");
     assert.deepEqual(await fixture.create().check(batchId), finished);
     assert.deepEqual(fixture.checked, []);
@@ -212,18 +231,12 @@ test("finishing a batch during preflight leaves the item unsubmitted", async () 
 });
 
 test("a failed preflight cannot change an item after its batch finishes", async () => {
-    let failPreflight!: (error: Error) => void;
-    const preflight = new Promise<void>((_resolve, reject) => {
-        failPreflight = reject;
-    });
-    const fixture = harness(() => preflight);
-    const archive = fixture.create();
+    const { fixture, started, fail } = pauseVerification();
     const id = crypto.randomUUID();
-    const candidate = item("unchanged");
-    await archive.start(id, [candidate]);
-    const result = archive.submit(id, candidate);
-    await archive.finish(id);
-    failPreflight(new ArchivePreconditionError("输入版本已变更"));
+    const result = fixture.create().single(item("unchanged"), id);
+    await started;
+    fixture.closeBatch(id);
+    fail(new ArchivePreconditionError("输入版本已变更"));
     assert.equal((await result).status, "awaiting");
     assert.equal(fixture.writes(), 0);
 });
@@ -247,10 +260,9 @@ test("an item claimed before its batch finishes still records the native result"
     const archive = fixture.create();
     const id = crypto.randomUUID();
     const candidate = item("claimed");
-    await archive.start(id, [candidate]);
-    const result = archive.submit(id, candidate);
+    const result = archive.single(candidate, id);
     await inFlight;
-    const finished = await archive.finish(id);
+    const finished = fixture.closeBatch(id);
     assert.equal(finished.items[0]?.status, "pending");
     fixture.archived.add(candidate.id);
     confirm();

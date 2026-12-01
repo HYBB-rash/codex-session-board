@@ -53,7 +53,7 @@
         },
         "archive-registration-replay": {
             "file": "src/extensions/archive.test.ts",
-            "test": "a repeated batch registration accepts only the original ordered targets"
+            "test": "an archive attempt keeps its original target and can be replayed without sending again"
         },
         "archive-finish-before-claim": {
             "file": "src/extensions/archive.test.ts",
@@ -721,7 +721,7 @@
                 "archive-independent-readback",
                 "ipc-frame"
             ],
-            "remaining": "退役定时归档和旧批量提交。补已安装候选的结果读回、订阅去重、标题失败重试。"
+            "remaining": "补已安装候选的归档结果读回、订阅去重、标题失败重试，现场核对旧批次只读。"
         },
         "pwa-install": {
             "status": "partial",

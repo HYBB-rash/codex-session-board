@@ -89,13 +89,12 @@ function replaceBatch(ledger: BoardLedger, batch: ArchiveBatch): BoardLedger {
 
 function archiveItemStatus(
     current: ArchiveItem,
-    from: "awaiting" | "pending",
     status: ArchiveState,
     checkedAt: number,
     message?: string,
 ) {
     const next = { ...current, status, ...(message ? { message } : {}) };
-    if (from === "pending" || status !== "pending") next.checkedAt = checkedAt;
+    if (current.status === "pending" || status !== "pending") next.checkedAt = checkedAt;
     if (!message) delete next.message;
     return next;
 }
@@ -155,27 +154,21 @@ export function createArchive(ports: ArchivePorts) {
         return batch;
     }
 
-    function start(id: string, items: ArchiveTarget[], single?: true): Promise<ArchiveBatch> {
-        if (
-            !/^[\da-f-]{36}$/i.test(id) ||
-            items.length === 0 ||
-            items.length !== new Set(items.map((item) => item.id)).size
-        )
-            throw new Error("归档批次不合法");
+    function register(id: string, candidate: ArchiveTarget): Promise<ArchiveBatch> {
+        if (!/^[\da-f-]{36}$/i.test(id)) throw new Error("归档批次不合法");
         return change((old) => {
             const previous = old.batches.find((entry) => entry.id === id);
-            const targets = items.map(({ sectionVersion, ...item }, index) => ({
-                ...item,
+            if (previous && !previous.single) throw new Error("归档操作编号已使用");
+            const { sectionVersion } = candidate;
+            const target = {
+                ...candidate,
                 sectionVersion:
-                    previous?.items[index]?.sectionVersion === sectionVersion
+                    previous?.items[0]?.sectionVersion === sectionVersion
                         ? sectionVersion
                         : ports.nativeVersion(sectionVersion),
-            }));
+            };
             if (previous) {
-                if (
-                    previous.items.length !== targets.length ||
-                    previous.items.some((item, index) => !sameArchiveTarget(item, targets[index]))
-                )
+                if (previous.items.length !== 1 || !sameArchiveTarget(target, previous.items[0]))
                     throw new Error("归档批次名单已固定");
                 return { next: old, result: previous };
             }
@@ -183,28 +176,19 @@ export function createArchive(ports: ArchivePorts) {
                 id,
                 createdAt: Date.now() / 1000,
                 finishedAt: null,
-                items: targets.map((item) => ({ ...item, status: "awaiting" })),
-                ...(single ? { single } : {}),
+                items: [{ ...target, status: "awaiting" }],
+                single: true,
             };
             return { next: { ...old, batches: [batch, ...old.batches] }, result: batch };
         });
     }
 
-    function patch(
-        id: string,
-        transform: (batch: ArchiveBatch) => ArchiveBatch,
-    ): Promise<ArchiveBatch> {
+    function finish(id: string) {
         return change((old) => {
-            const batch = transform(requireBatch(id));
-            return { next: replaceBatch(old, batch), result: batch };
+            const batch = requireBatch(id);
+            const next = { ...batch, finishedAt: batch.finishedAt ?? Date.now() / 1000 };
+            return { next: replaceBatch(old, next), result: undefined };
         });
-    }
-
-    function finish(id: string): Promise<ArchiveBatch> {
-        return patch(id, (batch) => ({
-            ...batch,
-            finishedAt: batch.finishedAt ?? Date.now() / 1000,
-        }));
     }
 
     function set(
@@ -221,7 +205,7 @@ export function createArchive(ports: ArchivePorts) {
             if (!current) throw new Error("会话不在此归档批次");
             if (current.status !== from || (from === "awaiting" && batch.finishedAt !== null))
                 return { next: old, result: { item: current, changed: false } };
-            const next = archiveItemStatus(current, from, status, Date.now() / 1000, message);
+            const next = archiveItemStatus(current, status, Date.now() / 1000, message);
             if (archivedAt !== undefined) next.archivedAt = archivedAt;
             const updated = {
                 ...batch,
@@ -253,7 +237,7 @@ export function createArchive(ports: ArchivePorts) {
                     ...batch,
                     items: batch.items.map((item) =>
                         applies(item)
-                            ? archiveItemStatus(item, "pending", "verified", Date.now() / 1000)
+                            ? archiveItemStatus(item, "verified", Date.now() / 1000)
                             : item,
                     ),
                 })),
@@ -292,7 +276,7 @@ export function createArchive(ports: ArchivePorts) {
         const scope = ports.scope();
         const existing = batches().find(({ id }) => id === attemptId);
         if (existing && !existing.single) throw new Error("归档操作编号已使用");
-        const batch = await start(attemptId, [candidate], true);
+        const batch = await register(attemptId, candidate);
         requireScope(scope);
         if (existing || batch.finishedAt !== null) return batch.items[0] as ArchiveItem;
         const item = await submit(batch.id, candidate);
@@ -392,14 +376,10 @@ export function createArchive(ports: ArchivePorts) {
     return {
         batches,
         change,
-        start,
-        finish,
-        pending: (id: string) => Boolean(pendingItem(id)),
         pendingItem,
         reconcile,
         check,
         single,
-        submit,
         submitting: (id: string) => submitted.has(id),
     };
 }
