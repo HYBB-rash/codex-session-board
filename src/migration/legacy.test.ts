@@ -379,23 +379,29 @@ test("projection keeps old non-UUID session keys and their history on each bound
     const fixture = scopeFixture();
     context.after(() => fixture.close());
     const id = 'old/"slug"';
+    const remoteId = JSON.stringify([installedRemote, id]);
     for (const database of fixture.databases) {
         database.prepare("UPDATE sessions SET id = ? WHERE id = ?").run(id, threadId);
         database.prepare("UPDATE changes SET thread_id = ? WHERE thread_id = ?").run(id, threadId);
     }
-    await migrateLegacyBoard(fixture);
-    const board = readMigratedBoard(fixture.destination, {
-        accountId,
-        userId,
-        hosts: { local: "local", [sourceRemote]: installedRemote },
-    });
+    const runtime = runtimeFixture(fixture);
+    await migrateLegacyBoard({ ...fixture, destination: runtime.destination });
+    runtime.writeBinding({ local: "local", [sourceRemote]: installedRemote });
+    const board = runtime.migration.forAccount(storedAccount)?.board;
+    assert.ok(board);
     for (const [key, host] of [
         [id, "local"],
-        [JSON.stringify([installedRemote, id]), sourceRemote],
+        [remoteId, sourceRemote],
     ] as const) {
         assert.equal(board.cards[key]?.note, `${host} WAL note`);
         assert.equal(board.changes[key]?.[0]?.note, `${host} history`);
     }
+    const { service, nativeCalls } = boardForMigration(runtime);
+    await service.refresh();
+    assert.ok(!nativeCalls.includes(installedRemote));
+    const visible = new Set(service.snapshot().sessions.map(({ id }) => id));
+    assert.ok(visible.has(installedId));
+    assert.ok(!visible.has(remoteId));
 });
 
 test("legacy change histories keep their source sequence and separate same-ID hosts", async () => {
