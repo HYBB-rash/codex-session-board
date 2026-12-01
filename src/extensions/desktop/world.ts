@@ -5,24 +5,14 @@ import type {
     NativeProjectRegistryRequest,
     NativeProjectValue,
 } from "../project-management-types.js";
-import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
+import type { TodoComposerBinding } from "../todo/types.js";
 import type { SideChatLinks } from "./connection.js";
-import {
-    type ConversationRouter,
-    type ConversationTarget,
-    watchConversationRoute,
-} from "./conversation-route.js";
+import { type ConversationRouter, watchConversationRoute } from "./conversation-route.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
+import type { DesktopCommand } from "./main.js";
 
 export { isThreadId } from "./identity.js";
-
-export interface SectionMove extends DesktopAccount {
-    kind: "move";
-    hostId: string;
-    threadId: string;
-    from: string | null;
-    to: string;
-}
+export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
 
 interface ComposerTarget {
     hostId: string;
@@ -30,40 +20,7 @@ interface ComposerTarget {
     roots: string[];
 }
 
-export type DesktopNavigation =
-    | { kind: "todo-native-status" }
-    | { kind: "todo-native-close"; id: string }
-    | { kind: "watch-conversation"; id: string; target: ConversationTarget }
-    | (DesktopAccount &
-          (
-              | { kind: "open"; hostId: string; threadId: string; besideBoard?: boolean }
-              | (ComposerTarget & { kind: "new" })
-              | (ComposerTarget & { kind: "todo-native-open"; binding: TodoComposerBinding })
-              | {
-                    kind: "todo-worktree";
-                    hostId: string;
-                    cwd: string;
-                    worktreesRoot: string;
-                    options: NonNullable<TodoSettings["worktree"]>;
-                }
-              | { kind: "draft"; draftId: string }
-              | { kind: "settings" }
-          ));
-
-export type DesktopCommand =
-    | DesktopNavigation
-    | { kind: "context" }
-    | SectionMove
-    | (DesktopAccount &
-          (
-              | { kind: "data-home"; hostId: string }
-              | NativeProjectRegistryRequest
-              | { kind: "side-chat-links"; hostId: string }
-          ));
-
-export type DesktopRequest =
-    | DesktopCommand
-    | { kind: "local-project-root"; cwd: string; roots: string[] };
+export type SectionMove = Extract<DesktopCommand, { kind: "move" }>;
 
 function todoNative() {
     const hook = Reflect.get(window, "__codexEnhancerTodoNative") as

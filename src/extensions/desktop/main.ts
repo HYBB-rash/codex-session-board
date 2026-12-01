@@ -2,9 +2,9 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { IpcMainEvent } from "electron";
 import type { NativeProjectRegistryRequest, ProjectChange } from "../project-management-types.js";
-import { todoIdPattern } from "../todo/types.js";
+import { type TodoComposerBinding, type TodoSettings, todoIdPattern } from "../todo/types.js";
 import { hostId as parseHostId } from "./connection.js";
-import type { DesktopCommand, DesktopRequest } from "./world.js";
+import type { DesktopAccount } from "./identity.js";
 import { desktopWorldSource } from "./world-source.js";
 
 function rootsMatch(roots: unknown, matches?: (path: string) => boolean): roots is string[] {
@@ -28,10 +28,10 @@ function absolutePath(value: unknown): value is string {
     return typeof value === "string" && isAbsolute(value);
 }
 
-function parseLocalProjectRoot(cwd: unknown, roots: unknown): DesktopRequest {
+function parseLocalProjectRoot(cwd: unknown, roots: unknown) {
     if (!absolutePath(cwd) || !rootsMatch(roots, isAbsolute))
         throw new Error("Invalid local project directory");
-    return { kind: "local-project-root", cwd, roots };
+    return { kind: "local-project-root" as const, cwd, roots };
 }
 
 async function resolvedDirectory(path: string) {
@@ -50,17 +50,14 @@ export async function matchesLocalProjectRoot(cwd: string, roots: readonly strin
     return (await Promise.all(roots.map(resolvedDirectory))).includes(directory);
 }
 
-type RequestField<Request> = Request extends unknown ? keyof Request : never;
-type DesktopFields = Partial<Record<RequestField<DesktopRequest>, unknown>> & {
-    binding?: Extract<DesktopRequest, { kind: "todo-native-open" }>["binding"];
-    options?: Extract<DesktopRequest, { kind: "todo-worktree" }>["options"];
+type DesktopFields = Record<string, unknown> & {
+    binding?: TodoComposerBinding;
+    options?: NonNullable<TodoSettings["worktree"]>;
 };
 
-function parseTodoCommand(
-    command: DesktopFields,
-    owner: { accountId: string; userId: string; hostId: string },
-): DesktopCommand {
-    if (command.kind === "todo-native-open") {
+function parseTodoCommand(command: DesktopFields, owner: DesktopAccount & { hostId: string }) {
+    const { kind } = command;
+    if (kind === "todo-native-open") {
         const { projectId, roots, binding } = command;
         const target = parseNewTarget(projectId, roots, "Invalid TODO composer target");
         if (
@@ -70,7 +67,7 @@ function parseTodoCommand(
             binding.projectId !== target.projectId
         )
             throw new Error("Invalid TODO composer target");
-        return { kind: "todo-native-open", ...owner, ...target, binding };
+        return { kind: "todo-native-open" as const, ...owner, ...target, binding };
     }
     const { cwd, worktreesRoot, options } = command;
     if (
@@ -80,7 +77,7 @@ function parseTodoCommand(
         !["branch", "working-tree"].includes(options.startingState?.type)
     )
         throw new Error("Invalid TODO worktree target");
-    return { kind: "todo-worktree", ...owner, cwd, worktreesRoot, options };
+    return { kind: "todo-worktree" as const, ...owner, cwd, worktreesRoot, options };
 }
 
 function parseProjectChange(name: unknown, roots: unknown): ProjectChange {
@@ -99,7 +96,7 @@ function parseNativeProjectRegistry(
     command: DesktopFields,
     hostId: string,
 ): NativeProjectRegistryRequest {
-    const { action, operationId, projectId, expected } = command;
+    const { action, operationId, projectId, expected, name, roots } = command;
     const owner = { kind: "project-registry" as const, hostId };
     if (action === "list") return { ...owner, action };
     if (action === "create") {
@@ -109,7 +106,7 @@ function parseNativeProjectRegistry(
             ...owner,
             action,
             operationId,
-            ...parseProjectChange(command.name, command.roots),
+            ...parseProjectChange(name, roots),
         };
     }
     if (
@@ -124,31 +121,33 @@ function parseNativeProjectRegistry(
         throw new Error("Invalid native project operation");
     const before = { projectId, expected: parseProjectChange(expected.name, expected.roots) };
     if (action === "remove") return { ...owner, action, ...before };
-    return { ...owner, action, ...before, ...parseProjectChange(command.name, command.roots) };
+    return { ...owner, action, ...before, ...parseProjectChange(name, roots) };
 }
 
-function parseDesktopCommand(value: unknown): DesktopRequest {
+function parseDesktopCommand(value: unknown) {
     if (typeof value !== "object" || value === null)
         throw new Error("Invalid board desktop request");
     const command = value as DesktopFields;
-    switch (command.kind) {
+    const { kind, id, target, cwd, roots } = command;
+    switch (kind) {
         case "context":
+            return { kind: "context" as const };
         case "todo-native-status":
-            return { kind: command.kind };
+            return { kind: "todo-native-status" as const };
         case "todo-native-close":
-            if (typeof command.id !== "string" || !todoIdPattern.test(command.id))
+            if (typeof id !== "string" || !todoIdPattern.test(id))
                 throw new Error("Invalid TODO ID");
-            return { kind: "todo-native-close", id: command.id };
+            return { kind: "todo-native-close" as const, id };
         case "local-project-root":
-            return parseLocalProjectRoot(command.cwd, command.roots);
+            return parseLocalProjectRoot(cwd, roots);
         case "watch-conversation":
-            return parseConversationWatch(command.id, command.target);
+            return parseConversationWatch(id, target);
         default:
             return parseAuthenticatedCommand(command);
     }
 }
 
-function parseConversationWatch(id: unknown, value: unknown): DesktopCommand {
+function parseConversationWatch(id: unknown, value: unknown) {
     if (!validThreadId(id) || typeof value !== "object" || value === null)
         throw new Error("Invalid conversation watch");
     const { accountId, userId, hostId, threadId } = value as DesktopFields;
@@ -160,58 +159,69 @@ function parseConversationWatch(id: unknown, value: unknown): DesktopCommand {
         !validThreadId(threadId)
     )
         throw new Error("Invalid conversation watch target");
-    return { kind: "watch-conversation", id, target: { accountId, userId, hostId, threadId } };
+    const target = { accountId, userId, hostId, threadId };
+    return { kind: "watch-conversation" as const, id, target };
 }
 
-function parseAuthenticatedCommand(command: DesktopFields): DesktopRequest {
-    const { accountId, userId, hostId, threadId, from, to } = command;
+function parseAuthenticatedCommand(command: DesktopFields) {
+    const { kind, accountId, userId, hostId, threadId, from, to, projectId, roots } = command;
     if (typeof accountId !== "string" || typeof userId !== "string")
         throw new Error("Invalid board account");
     const account = { accountId, userId };
-    switch (command.kind) {
+    switch (kind) {
         case "settings":
-            return { kind: "settings", ...account };
+            return { kind: "settings" as const, ...account };
         case "draft": {
             const { draftId } = command;
             if (typeof draftId !== "string" || !/^client-new-thread:[\da-f-]{36}$/i.test(draftId))
                 throw new Error("Invalid board draft ID");
-            return { kind: "draft", ...account, draftId };
+            return { kind: "draft" as const, ...account, draftId };
         }
     }
     if (typeof hostId !== "string" || !parseHostId(hostId)) throw new Error("Invalid board host");
     const owner = { ...account, hostId };
-    switch (command.kind) {
+    switch (kind) {
         case "data-home":
+            return { kind: "data-home" as const, ...owner };
         case "side-chat-links":
-            return { kind: command.kind, ...owner };
+            return { kind: "side-chat-links" as const, ...owner };
         case "project-registry":
             return { ...parseNativeProjectRegistry(command, hostId), ...account };
         case "new":
             return {
-                kind: "new",
+                kind: "new" as const,
                 ...owner,
-                ...parseNewTarget(command.projectId, command.roots, "Invalid project target"),
+                ...parseNewTarget(projectId, roots, "Invalid project target"),
             };
         case "todo-native-open":
         case "todo-worktree":
             return parseTodoCommand(command, owner);
     }
     if (!validThreadId(threadId)) throw new Error("Invalid thread ID");
-    if (command.kind === "open")
+    if (kind === "open") {
+        const { besideBoard } = command;
         return {
-            kind: "open",
+            kind: "open" as const,
             ...owner,
             threadId,
-            besideBoard: command.besideBoard === true,
+            besideBoard: besideBoard === true,
         };
-    if (
-        command.kind !== "move" ||
-        (from !== null && typeof from !== "string") ||
-        typeof to !== "string"
-    )
+    }
+    if (kind !== "move" || (from !== null && typeof from !== "string") || typeof to !== "string")
         throw new Error("Invalid board desktop request");
-    return { kind: "move", ...owner, threadId, from, to };
+    return { kind: "move" as const, ...owner, threadId, from, to };
 }
+
+type ParsedDesktopRequest = ReturnType<typeof parseDesktopCommand>;
+type ParsedOpen = Extract<ParsedDesktopRequest, { kind: "open" }>;
+export type DesktopRequest =
+    | Exclude<ParsedDesktopRequest, ParsedOpen>
+    | (Omit<ParsedOpen, "besideBoard"> & { besideBoard?: boolean });
+export type DesktopCommand = Exclude<DesktopRequest, { kind: "local-project-root" }>;
+export type DesktopNavigation = Exclude<
+    DesktopCommand,
+    { kind: "context" | "move" | "project-registry" | "data-home" | "side-chat-links" }
+>;
 
 export function boardDesktopRequest(event: IpcMainEvent, value: unknown): Promise<unknown> {
     const command = parseDesktopCommand(value);
