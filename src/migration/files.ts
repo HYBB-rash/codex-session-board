@@ -3,14 +3,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { sha256File } from "../installer/file-hash.js";
 
 export function inspect(path: string) {
-    try {
-        const stat = lstatSync(path);
-        if (stat.isSymbolicLink()) throw new Error(`迁移路径包含符号链接：${path}`);
-        return stat;
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        throw error;
-    }
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) throw new Error(`迁移路径包含符号链接：${path}`);
+    return stat;
 }
 
 export function directory(path: string): boolean {
