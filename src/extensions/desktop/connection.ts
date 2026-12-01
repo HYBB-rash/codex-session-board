@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { pendingRequests } from "../../runtime/requests.js";
 import type {
     NativeProjectRegistryRequest,
     ProjectChange,
@@ -94,13 +95,6 @@ interface NativePacket {
     method?: string;
     params?: { threadId?: string; watchId?: string; changedPaths?: string[] };
     message?: { id?: string; result?: unknown; error?: { code?: number; message?: string } };
-}
-
-interface Pending {
-    connection: HostConnection;
-    timeout: number;
-    resolve(result: unknown): void;
-    reject(error: Error): void;
 }
 
 interface Page<T> {
@@ -277,7 +271,7 @@ function matchesNativeError(error: unknown, code: number, message: string) {
 
 export function createDesktopConnection(transport: DesktopTransport) {
     const hosts = new Map<HostId, { epoch: number; connected: boolean; catalog: boolean }>();
-    const requests = new Map<string, Pending>();
+    const requests = pendingRequests<string, unknown, HostId>();
     const projectWriteChecks = new Map<
         HostId,
         Map<ProjectWriteProbe["method"], Promise<boolean>>
@@ -356,9 +350,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         if (previous?.connected === connected && previous.catalog === present) return;
         hosts.set(key, { epoch: (previous?.epoch ?? 0) + 1, connected, catalog: present });
         projectWriteChecks.delete(key);
-        for (const [id, pending] of requests) {
-            if (pending.connection.hostId === key) fail(id, "Codex 连接已变更");
-        }
+        requests.cancel("Codex 连接已变更", (host) => host === key);
     }
 
     function receiveReply(
@@ -366,9 +358,9 @@ export function createDesktopConnection(transport: DesktopTransport) {
         id: string,
         reply: NonNullable<NativePacket["message"]>,
     ): void {
-        const pending = takeRequest(id);
+        const pending = requests.take(id);
         if (!pending) return;
-        if (pending.connection.hostId !== key) {
+        if (pending.owner !== key) {
             pending.reject(new Error("Codex 回执主机不一致"));
             return;
         }
@@ -382,18 +374,6 @@ export function createDesktopConnection(transport: DesktopTransport) {
             return;
         }
         pending.resolve(reply.result);
-    }
-
-    function takeRequest(id: string): Pending | undefined {
-        const pending = requests.get(id);
-        if (!pending) return;
-        window.clearTimeout(pending.timeout);
-        requests.delete(id);
-        return pending;
-    }
-
-    function fail(id: string, message: string): void {
-        takeRequest(id)?.reject(new Error(message));
     }
 
     function request(
@@ -411,20 +391,21 @@ export function createDesktopConnection(transport: DesktopTransport) {
             });
         }
         const id = crypto.randomUUID();
-        return new Promise((resolve, reject) => {
-            const timeout = window.setTimeout(
-                () => fail(id, `Codex ${method} 请求超时`),
-                timeoutMs,
-            );
-            requests.set(id, { connection, timeout, resolve, reject });
-            void transport
-                .send({
-                    type: "mcp-request",
-                    hostId: connection.hostId,
-                    request: { id, method, params },
-                })
-                .catch((error: unknown) => fail(id, String(error)));
-        });
+        return requests.request(
+            id,
+            connection.hostId,
+            timeoutMs,
+            `Codex ${method} 请求超时`,
+            () => {
+                void transport
+                    .send({
+                        type: "mcp-request",
+                        hostId: connection.hostId,
+                        request: { id, method, params },
+                    })
+                    .catch((error: unknown) => requests.reject(id, new Error(String(error))));
+            },
+        );
     }
 
     async function page<T>(

@@ -5,6 +5,7 @@ import { HostUnavailableError, startBoardServer } from "../../compat/server.js";
 import { stateDir } from "../../installer/paths.js";
 import { boardUpdateStatus } from "../../installer/release/store.js";
 import { boardFrame, handleBoard } from "../ipc/guard.js";
+import { pendingRequests } from "../requests.js";
 
 export interface BoardRelayRequest {
     id: string;
@@ -19,17 +20,12 @@ interface RelayResult {
     error?: string;
 }
 
-interface Pending {
-    sender: WebContents;
-    timer: NodeJS.Timeout;
-    resolve(value: unknown): void;
-    reject(error: Error): void;
-}
-
 export function createBoardBroker() {
     let activeSender: WebContents | undefined;
     let activeAccount: string | undefined;
-    const pending = new Map<string, Pending>();
+    const pending = pendingRequests<string, unknown, WebContents>(
+        (error) => new Error(String(error)),
+    );
 
     function attach(sender: WebContents, account: unknown): void {
         if (activeSender !== sender) {
@@ -39,19 +35,15 @@ export function createBoardBroker() {
                 if (activeSender !== sender) return;
                 activeSender = undefined;
                 activeAccount = undefined;
-                for (const [id, job] of pending) {
-                    if (job.sender === sender) settle({ id, error: "Codex 窗口已关闭" });
-                }
+                pending.cancel("Codex 窗口已关闭", (owner) => owner === sender);
             });
         }
         activeAccount = typeof account === "string" ? account : undefined;
     }
 
     function settle(result: RelayResult): void {
-        const job = pending.get(result.id);
+        const job = pending.take(result.id);
         if (!job) return;
-        clearTimeout(job.timer);
-        pending.delete(result.id);
         if (result.error !== undefined) job.reject(new Error(result.error));
         else job.resolve(result.value);
     }
@@ -68,15 +60,9 @@ export function createBoardBroker() {
             account,
             ...(body === undefined ? {} : { body }),
         };
-        return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => settle({ id, error: "Codex 看板请求超时" }), 30000);
-            pending.set(id, { sender, timer, resolve, reject });
-            try {
-                sender.send("codex-enhancer:board-relay", request);
-            } catch (error) {
-                settle({ id, error: String(error) });
-            }
-        });
+        return pending.request(id, sender, 30000, "Codex 看板请求超时", () =>
+            sender.send("codex-enhancer:board-relay", request),
+        );
     }
 
     function register(ipcMain: IpcMain): void {
@@ -86,7 +72,7 @@ export function createBoardBroker() {
         ipcMain.on("codex-enhancer:board-result", (event, value) => {
             if (!boardFrame(event) || typeof value !== "object" || value === null) return;
             const result = value as Partial<RelayResult>;
-            if (typeof result.id === "string" && pending.get(result.id)?.sender === event.sender) {
+            if (typeof result.id === "string" && pending.owner(result.id) === event.sender) {
                 settle(result as RelayResult);
             }
         });

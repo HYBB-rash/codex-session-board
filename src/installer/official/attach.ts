@@ -1,12 +1,7 @@
 import type { SidebarContext } from "../../extensions/desktop/connection.js";
 import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
+import { pendingRequests } from "../../runtime/requests.js";
 import { findCodexPage, isRunning, readLaunch, readPort } from "./launch.js";
-
-interface Pending {
-    resolve(value: CdpReply): void;
-    reject(error: Error): void;
-    timer: NodeJS.Timeout;
-}
 
 export interface CdpReply {
     id?: number;
@@ -51,15 +46,6 @@ function openSocket(endpoint: URL, timeoutMs: number): Promise<WebSocket> {
     });
 }
 
-function settleReply(pending: Map<number, Pending>, reply: CdpReply): void {
-    if (typeof reply.id !== "number") return;
-    const job = pending.get(reply.id);
-    if (!job) return;
-    pending.delete(reply.id);
-    clearTimeout(job.timer);
-    job.resolve(reply);
-}
-
 export async function connect(
     webSocketDebuggerUrl: string,
     timeoutMs = 4000,
@@ -68,7 +54,7 @@ export async function connect(
     if (endpoint.protocol !== "ws:" || endpoint.hostname !== "127.0.0.1")
         throw new Error("Codex 调试入口不是本机回环地址");
     const socket = await openSocket(endpoint, timeoutMs);
-    const pending = new Map<number, Pending>();
+    const pending = pendingRequests<number, CdpReply>();
     const events = new Set<(method: string, params: unknown) => void>();
     const closed = new Set<() => void>();
     let disconnected = false;
@@ -76,7 +62,7 @@ export async function connect(
     socket.addEventListener("message", ({ data }) => {
         const reply = JSON.parse(String(data)) as CdpReply;
         if (typeof reply.id === "number") {
-            settleReply(pending, reply);
+            pending.take(reply.id)?.resolve(reply);
             return;
         }
         if (typeof reply.method !== "string") return;
@@ -86,25 +72,16 @@ export async function connect(
         if (disconnected) return;
         disconnected = true;
         socket.close();
-        for (const [id, job] of pending) {
-            clearTimeout(job.timer);
-            job.reject(new Error("Codex 调试入口已断开"));
-            pending.delete(id);
-        }
+        pending.cancel("Codex 调试入口已断开");
         for (const listener of closed) listener();
         closed.clear();
     }
     socket.addEventListener("close", close, { once: true });
     function call(method: string, params: object = {}, callTimeoutMs = 10000): Promise<CdpReply> {
         const id = ++sequence;
-        return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-                pending.delete(id);
-                reject(new Error(`Codex 调试命令超时：${method}`));
-            }, callTimeoutMs);
-            pending.set(id, { resolve, reject, timer });
-            socket.send(JSON.stringify({ id, method, params }));
-        });
+        return pending.request(id, undefined, callTimeoutMs, `Codex 调试命令超时：${method}`, () =>
+            socket.send(JSON.stringify({ id, method, params })),
+        );
     }
     function onEvent(listener: (method: string, params: unknown) => void): () => void {
         events.add(listener);

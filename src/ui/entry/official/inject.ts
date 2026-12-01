@@ -1,10 +1,6 @@
-type Listener = (...args: unknown[]) => void;
+import { pendingRequests } from "../../../runtime/requests.js";
 
-interface Pending {
-    resolve(value: unknown): void;
-    reject(error: Error): void;
-    timer: number;
-}
+type Listener = (...args: unknown[]) => void;
 
 interface BridgeRequest {
     id: number;
@@ -24,7 +20,7 @@ declare global {
 }
 
 const requestTimeoutMs = 60000;
-const pending = new Map<number, Pending>();
+const pending = pendingRequests<number, unknown>();
 const listeners = new Map<string, Set<Listener>>();
 let sequence = 0;
 
@@ -43,15 +39,10 @@ function request(
 ): Promise<unknown> {
     const send = window.__officialBridgeSend;
     if (!send) return Promise.reject(new Error("看板桥接尚未连接"));
-    return new Promise((resolve, reject) => {
-        const id = ++sequence;
-        const timer = window.setTimeout(() => {
-            pending.delete(id);
-            reject(new Error(`看板请求超时：${channel}`));
-        }, requestTimeoutMs);
-        pending.set(id, { resolve, reject, timer });
-        send(JSON.stringify({ id, method, channel, args } satisfies BridgeRequest));
-    });
+    const id = ++sequence;
+    return pending.request(id, undefined, requestTimeoutMs, `看板请求超时：${channel}`, () =>
+        send(JSON.stringify({ id, method, channel, args } satisfies BridgeRequest)),
+    );
 }
 
 function ipcRenderer(): import("electron").IpcRenderer {
@@ -80,10 +71,8 @@ function ipcRenderer(): import("electron").IpcRenderer {
 function install(): void {
     window.__officialBridgeInstalled = true;
     window.__officialBridgeReply = (id, ok, value) => {
-        const job = pending.get(id);
+        const job = pending.take(id);
         if (!job) return;
-        pending.delete(id);
-        window.clearTimeout(job.timer);
         if (ok) job.resolve(value);
         else job.reject(new Error(typeof value === "string" ? value : "看板请求失败"));
     };
@@ -94,11 +83,7 @@ function install(): void {
     window.addEventListener(
         "pagehide",
         () => {
-            for (const job of pending.values()) {
-                window.clearTimeout(job.timer);
-                job.reject(new Error("官方窗口已关闭"));
-            }
-            pending.clear();
+            pending.cancel("官方窗口已关闭");
             window.__officialBridgeInstalled = false;
         },
         { once: true },
