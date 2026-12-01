@@ -301,18 +301,6 @@ function changeFor(input: ProjectSubmission, before: ProjectValue | null): Proje
     return { name, roots };
 }
 
-function persistIntent(journal: ProjectJournal, intent: ProjectIntent): ProjectJournal {
-    const intents = journal.intents.filter((entry) => entry.id !== intent.id);
-    return {
-        ...journal,
-        intents: [
-            ...intents.filter((entry) => entry.done).slice(-63),
-            ...intents.filter((entry) => !entry.done),
-            intent,
-        ],
-    };
-}
-
 function sameIntent(subject: ProjectIntent, other: ProjectIntent) {
     if (subject.key === other.key) return true;
     if (!subject.after || !other.after) return false;
@@ -381,9 +369,18 @@ export function createProjectManagement(ports: ProjectPorts) {
     let observation: Promise<void> | undefined;
     const consents = new Map<string, RemovalConsent>();
 
-    async function save(scope: string, journal: ProjectJournal) {
+    async function saveIntent(scope: string, journal: ProjectJournal, intent: ProjectIntent) {
         if (scope !== (await ports.scope())) throw projectError("Codex 账号已变更");
-        const next = { ...journal, revision: journal.revision + 1 };
+        const intents = journal.intents.filter((entry) => entry.id !== intent.id);
+        const next = {
+            ...journal,
+            revision: journal.revision + 1,
+            intents: [
+                ...intents.filter((entry) => entry.done).slice(-63),
+                ...intents.filter((entry) => !entry.done),
+                intent,
+            ],
+        };
         await ports.store(scope, next);
         return next;
     }
@@ -404,7 +401,7 @@ export function createProjectManagement(ports: ProjectPorts) {
         );
         if (!host.local && target && native) bindings.push({ key, target, native });
         const done = { state: "applied", projectId: key } as const;
-        await save(scope, persistIntent({ ...journal, bindings }, { ...intent, done }));
+        await saveIntent(scope, { ...journal, bindings }, { ...intent, done });
         return done;
     }
 
@@ -680,13 +677,10 @@ export function createProjectManagement(ports: ProjectPorts) {
         try {
             await assertWriteSupport(host, intent);
             await assertTargetExpectation(host, intent);
-            journal = await save(
-                scope,
-                persistIntent(journal, { ...intent, nativeAttempted: true }),
-            );
+            journal = await saveIntent(scope, journal, { ...intent, nativeAttempted: true });
             const nativeAfter = await confirmNative(intent);
             intent = { ...intent, nativeAttempted: true, nativeAfter };
-            journal = await save(scope, persistIntent(journal, intent));
+            journal = await saveIntent(scope, journal, intent);
             const targetAfter = await confirmTarget(host, intent);
             return await settle(scope, journal, { ...intent, targetAfter }, host);
         } catch (error) {
@@ -696,7 +690,7 @@ export function createProjectManagement(ports: ProjectPorts) {
                 message: error instanceof Error ? error.message : String(error),
                 projectId: intent.key,
             };
-            if (conflict) await save(scope, persistIntent(journal, { ...intent, done: result }));
+            if (conflict) await saveIntent(scope, journal, { ...intent, done: result });
             return result;
         } finally {
             ports.changed();
@@ -731,7 +725,7 @@ export function createProjectManagement(ports: ProjectPorts) {
             sameProject(actual, intent.targetBefore)
         ) {
             const done = { state: "conflict", message: "已在 Codex 原生目录撤销移除" } as const;
-            await save(scope, persistIntent(journal, { ...intent, done }));
+            await saveIntent(scope, journal, { ...intent, done });
             ports.changed();
         }
     }
@@ -755,7 +749,7 @@ export function createProjectManagement(ports: ProjectPorts) {
                 : await prepareExisting(input, journal, native, scope);
         if (journal.intents.some((entry) => !entry.done && sameIntent(entry, intent)))
             throw projectError("该项目或目录已有操作待核对");
-        journal = await save(scope, persistIntent(journal, intent));
+        journal = await saveIntent(scope, journal, intent);
         return apply(scope, journal, intent);
     }
 
@@ -779,7 +773,7 @@ export function createProjectManagement(ports: ProjectPorts) {
             targetId: binding.target.id,
             after: actual,
         };
-        const next = await save(scope, persistIntent(journal, intent));
+        const next = await saveIntent(scope, journal, intent);
         if (!needsNativeConsent(intent, binding.native)) await apply(scope, next, intent);
     }
 
