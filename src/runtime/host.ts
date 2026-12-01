@@ -900,11 +900,7 @@ function handleClick(host: HostState, event: MouseEvent): void {
     const target = event.target;
     if (!isElement(target)) return;
     if (target.closest(`[${ITEM}]`) != null || target.closest(`[${PAGE}]`) != null) return;
-    if (target.closest(DESTINATION) != null || target.closest(RAIL) != null) closePage(host);
-}
-
-function removeAllItems(): void {
-    for (const node of document.querySelectorAll(`[${ITEM}]`)) node.remove();
+    if (target.closest(NAVIGATION)) closePage(host);
 }
 
 function reportMissing(host: HostState): void {
@@ -918,14 +914,10 @@ function reportMissing(host: HostState): void {
     host.options.proof("shell-observed", shellFacts(host));
 }
 
-function pruneItems(host: HostState, mount: Mount): void {
+function pruneItems(host: HostState, parent?: HTMLElement): void {
     for (const node of document.querySelectorAll(`[${ITEM}]`)) {
         const id = node.getAttribute(ITEM);
-        if (id == null || !host.items.some((item) => item.id === id)) {
-            node.remove();
-            continue;
-        }
-        if (!mount.parent.contains(node)) node.remove();
+        if (!parent?.contains(node) || !host.items.some((item) => item.id === id)) node.remove();
     }
 }
 
@@ -949,11 +941,10 @@ function render(host: HostState): void {
     try {
         placeTasks(host);
         const mount = chooseMount();
+        pruneItems(host, mount?.parent);
         if (mount == null) {
-            removeAllItems();
             reportMissing(host);
         } else {
-            pruneItems(host, mount);
             for (const item of host.items) ensureItem(host, item, mount);
             reportMounted(host, mount);
         }
@@ -1021,7 +1012,7 @@ function stop(host: HostState, observer: MutationObserver): void {
     closePage(host);
     host.tasks?.unmount?.();
     host.tasks?.container.remove();
-    removeAllItems();
+    pruneItems(host);
 }
 
 export function startUiHost(options: UiHostOptions): UiHost {
