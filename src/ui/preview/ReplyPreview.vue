@@ -15,19 +15,19 @@
         <p id="reply-meta" :title="metadata">{{ metadata }}</p>
     </header>
     <div id="reply-state" class="wrap-row">
-        <p id="reply-status" role="status" :class="{ error: reading?.error }">
-            {{ reading?.status }}
+        <p id="reply-status" role="status" :class="{ error: view?.error }">
+            {{ view?.message }}
         </p>
-        <button id="reply-refresh" type="button" :hidden="!reading?.action" @click="reading && void open(reading.session, true)">
-            {{ reading?.action }}
+        <button id="reply-refresh" type="button" :hidden="!view?.action" @click="reading && void open(reading.session, true)">
+            {{ view?.action }}
         </button>
     </div>
     <section
         id="reply-body"
         ref="body"
         aria-label="助手回复正文"
-        :aria-busy="Boolean(reading && reading.turnId === undefined && !reading.error)">
-        <div id="reply-text" v-html="reading?.html || ''"></div>
+        :aria-busy="Boolean(reading && reading.reply === undefined)">
+        <div id="reply-text" v-html="reading?.reply?.html || ''"></div>
     </section>
     <footer class="reply-actions">
         <button
@@ -46,17 +46,21 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } from "vue";
 import type { previewReply } from "../../extensions/preview.js";
 import { type PreviewSession, sessionDate } from "../session";
-import type { PreviewDependencies } from "./reader";
 
+interface PreviewDependencies {
+    read(id: string): Promise<unknown>;
+    openSession(id: string): Promise<boolean | undefined>;
+    openLink(url: string): void;
+    canDismiss(): boolean;
+    canRead(id: string): boolean;
+}
 const props = defineProps<{ dependencies: PreviewDependencies; root: ShadowRoot | Document }>();
+type ReplyResult = Awaited<ReturnType<typeof previewReply>>;
 interface Reading {
     session: PreviewSession;
     observedTurnId: string | undefined;
-    turnId?: string | null;
-    html: string;
-    status: string;
-    action: string;
-    error: boolean;
+    reply?: ReplyResult | null;
+    newer?: boolean;
 }
 const reading = shallowRef<Reading>();
 const reader = shallowRef<HTMLElement>();
@@ -67,6 +71,21 @@ const selectedId = computed(() => reading.value?.session.id);
 const metadata = computed(() => {
     const session = reading.value?.session;
     return session ? `${session.hostLabel || "本机"} · ${sessionDate(session.updatedAt)}` : "";
+});
+const view = computed(() => {
+    const current = reading.value;
+    if (!current) return;
+    const { reply, newer } = current;
+    if (reply === undefined) return { message: "正在读取回复…" };
+    if (reply === null)
+        return { message: "读取回复失败。请重试或进入原会话核对。", action: "重试读取", error: true };
+    if (newer)
+        return {
+            message: reply.turnId ? "新答复已完成 · 当前仍在阅读上一条" : "新答复已完成",
+            action: "查看新答复",
+        };
+    if (!reply.turnId) return { message: "还没有完整回复" };
+    return { message: reply.inProgress ? "上一条完整回复 · 当前轮次进行中" : "最近一条完整回复" };
 });
 
 function align() {
@@ -83,16 +102,13 @@ function update(sessions: PreviewSession[]) {
 function checkNewReply(current: Reading) {
     const latest = current.session.previewTurnId;
     if (
-        current.turnId !== undefined &&
+        current.reply &&
         latest &&
-        latest !== current.turnId &&
+        latest !== current.reply.turnId &&
         latest !== current.observedTurnId
-    ) {
-        current.status = current.turnId ? "新答复已完成 · 当前仍在阅读上一条" : "新答复已完成";
-        current.action = "查看新答复";
-    }
+    )
+        current.newer = true;
 }
-type ReplyResult = Awaited<ReturnType<typeof previewReply>>;
 function validReply(value: unknown): value is ReplyResult {
     if (!value || typeof value !== "object") return false;
     const { inProgress, turnId, html } = value as Partial<Record<keyof ReplyResult, unknown>>;
@@ -104,14 +120,7 @@ function validReply(value: unknown): value is ReplyResult {
 }
 async function open(session: PreviewSession, focus = false) {
     if (!props.dependencies.canRead(session.id)) return;
-    const current = reactive<Reading>({
-        session,
-        observedTurnId: session.previewTurnId,
-        html: "",
-        status: "正在读取回复…",
-        action: "",
-        error: false,
-    });
+    const current = reactive<Reading>({ session, observedTurnId: session.previewTurnId });
     reading.value = current;
     align();
     await nextTick();
@@ -122,20 +131,10 @@ async function open(session: PreviewSession, focus = false) {
     try {
         const result = await props.dependencies.read(session.id);
         if (reading.value !== current) return;
-        if (!validReply(result)) throw new Error("读取结果无效");
-        current.turnId = result.turnId;
-        current.html = result.html || "";
-        current.status = !result.turnId
-            ? "还没有完整回复"
-            : result.inProgress
-              ? "上一条完整回复 · 当前轮次进行中"
-              : "最近一条完整回复";
+        current.reply = validReply(result) ? { ...result } : null;
         checkNewReply(current);
     } catch {
-        if (reading.value !== current) return;
-        current.status = "读取回复失败。请重试或进入原会话核对。";
-        current.action = "重试读取";
-        current.error = true;
+        if (reading.value === current) current.reply = null;
     }
 }
 function close(restoreFocus = false) {

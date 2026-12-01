@@ -1221,6 +1221,70 @@ async function previewLifecycle(host) {
     );
 }
 
+async function previewReadbackAndOpen(host) {
+    const find = (query) => document.querySelector(query);
+    const status = () => find("#reply-status").textContent.trim();
+    const action = () => find("#reply-refresh");
+    const original = window.fetch;
+    const jumps = [];
+    window.fetch = async (path, options) => {
+        if (path !== "/api/open") return original(path, options);
+        const request = Promise.withResolvers();
+        jumps.push({ ...request, target: JSON.parse(options.body) });
+        return request.promise;
+    };
+
+    async function openAfterReadback() {
+        const open = find("#reply-open");
+        open.click();
+        open.click();
+        const pending = await until(() => jumps[0], "no session navigation");
+        requireInBrowser(
+            jumps.length === 1 &&
+                pending.target.id === host.card.id &&
+                !find("#reply-reader").hidden &&
+                find("#feedback").textContent === "正在打开 Codex 会话…",
+            "pending session navigation was duplicated or closed the preview",
+        );
+        pending.resolve(Response.json({ error: "宿主暂不可用" }, { status: 503 }));
+        await until(() => find("#feedback").textContent === "宿主暂不可用", "missing open error");
+        requireInBrowser(!find("#reply-reader").hidden, "failed navigation closed the preview");
+        open.click();
+        (await until(() => jumps[1], "navigation failed to retry")).resolve(
+            Response.json({ ok: true }),
+        );
+        await until(() => find("#reply-reader").hidden, "confirmed navigation left preview open");
+    }
+
+    (await until(() => find('button[data-action="preview"]'), "missing card")).click();
+    const preview = await until(() => host.previewReads[0], "missing preview request");
+    preview.resolve({ turnId: "current", html: "<p>旧回复</p>", inProgress: true });
+    await until(
+        () => status() === "上一条完整回复 · 当前轮次进行中",
+        "running session lost the previous reply status",
+    );
+    host.card.previewTurnId = "newer";
+    find("#refresh").click();
+    await until(
+        () => status() === "新答复已完成 · 当前仍在阅读上一条" && !action().hidden,
+        "a completed reply did not offer readback",
+    );
+    host.card.previewTurnId = "current";
+    host.card.title = "回退后的目录";
+    find("#refresh").click();
+    await until(
+        () => find("#reply-title").textContent === host.card.title,
+        "no refreshed directory",
+    );
+    requireInBrowser(
+        status() === "新答复已完成 · 当前仍在阅读上一条" &&
+            action().textContent.trim() === "查看新答复" &&
+            find("#reply-text").textContent === "旧回复",
+        "a stale directory removed the newer reply offer",
+    );
+    await openAfterReadback();
+}
+
 async function installLifecycle() {
     const install = await until(
         () => document.querySelector("#install-app"),
@@ -1383,6 +1447,8 @@ async function isolatedWebCheck(context, scenario) {
 
 test("preview accepts an empty reply, retries failures and ignores closed requests", (context) =>
     isolatedWebCheck(context, previewLifecycle));
+test("preview keeps the newer reply offer after a stale snapshot and gates session navigation", (context) =>
+    isolatedWebCheck(context, previewReadbackAndOpen));
 test("PWA installation consumes each browser install event once", (context) =>
     isolatedWebCheck(context, installLifecycle));
 test("TODO launch remains locked through unrelated and failed snapshots until readback", (context) =>

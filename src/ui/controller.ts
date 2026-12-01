@@ -13,7 +13,7 @@ import { createBoardEdits, type OpenEditor } from "./edit/edits";
 import { createBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { createPluginUpdate } from "./plugin-update";
-import { createBoardSessionReader, type PreviewHandle } from "./preview/reader";
+import type ReplyPreview from "./preview/ReplyPreview.vue";
 import { type BoardSession, sessionDate as date } from "./session";
 import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns } from "./sorting";
@@ -66,10 +66,16 @@ export interface BoardConversation {
     close(): void;
 }
 
+declare global {
+    interface Window {
+        boardOpenLink?: (url: string) => Promise<void>;
+    }
+}
+
 export function startBoardPage(
     root: HTMLElement,
     openEditor: OpenEditor,
-    preview: () => PreviewHandle | null,
+    preview: () => InstanceType<typeof ReplyPreview> | null,
     transport: BoardRequest,
     replaceAccount: (snapshot: BoardSnapshot) => void,
     initial?: BoardSnapshot,
@@ -90,6 +96,7 @@ export function startBoardPage(
     let generation = 0;
     let readError: string | null = null;
     let reading: { generation: number; promise: Promise<void> } | undefined;
+    let openingSession = false;
 
     function byId<Element extends HTMLElement>(id: string): Element {
         const element = root.querySelector(`#${id}`);
@@ -108,6 +115,9 @@ export function startBoardPage(
     const dragActive = (): boolean => Boolean(board.drag.source);
     const movingId = () => (typeof saving.value === "string" ? saving.value : undefined);
     const savingWithoutMove = () => savingNow() && !movingId();
+    const sessionById = (id: string) => data.sessions.find((row) => row.id === id);
+    const sessionActionBlocked = (id: string) =>
+        board.drag.suppressesClick || savingWithoutMove() || movingId() === id;
     const request: BoardRequest = async (path, body, origin) => {
         lifetime.signal.throwIfAborted();
         if (body !== undefined) updateFilterLock();
@@ -151,6 +161,36 @@ export function startBoardPage(
         }
     }
 
+    async function openSession(
+        id: string,
+        native?: () => Promise<boolean>,
+    ): Promise<true | undefined> {
+        if (sessionActionBlocked(id) || openingSession) return;
+        if (sessionById(id)?.canOpen === false) {
+            announce("主机暂不可用，无法打开会话。", true);
+            return;
+        }
+        openingSession = true;
+        try {
+            if (native) return (await native()) || undefined;
+            announce("正在打开 Codex 会话…");
+            await request("/api/open", { id });
+            announce("已发送会话跳转请求。");
+            return true;
+        } catch (error) {
+            announce(errorText(error), true);
+            return;
+        } finally {
+            openingSession = false;
+        }
+    }
+
+    function openLink(url: string) {
+        if (window.boardOpenLink)
+            window.boardOpenLink(url).catch(() => announce("无法打开回复中的链接。", true));
+        else window.open(url, "_blank", "noopener,noreferrer");
+    }
+
     function mountColumns(): ReturnType<typeof mountBoard> {
         const saveSort = createColumnSortSave({
             ...page,
@@ -172,14 +212,13 @@ export function startBoardPage(
                 saveSort,
                 canAssign: assignment.canAssign,
                 nativeConversation: openConversation !== undefined,
-                openCard: openConversation
-                    ? (session, _focus, origin) => {
-                          if (!creating.value)
-                              void reader.openSession(session.id, (id) =>
-                                  openConversation(id, origin),
-                              );
-                      }
-                    : reader.openReply,
+                openCard(session, focus, origin) {
+                    if (!openConversation) {
+                        void preview()?.open(sessionById(session.id) ?? session, focus);
+                    } else if (!creatingNow()) {
+                        void openSession(session.id, () => openConversation(session.id, origin));
+                    }
+                },
                 edit: edits.open,
                 assign: assignment.open,
                 archive: archive.submitCard,
@@ -370,14 +409,6 @@ export function startBoardPage(
         locked: filtersLocked,
         changed: render,
     });
-    const reader = createBoardSessionReader(preview, {
-        ...page,
-        sessions: () => data.sessions,
-        dragSuppressesClick: () => board.drag.suppressesClick,
-        savingWithoutMove,
-        creating: creatingNow,
-        movingId,
-    });
     const reports = createBoardHealthReports({
         snapshot,
         selectedHost: () => browse.filters.state.host,
@@ -499,7 +530,13 @@ export function startBoardPage(
         sshSettings: { available: () => nativeConnections.value, open: openConnectionSettings },
         archiveHistory: archive.history,
         preview: {
-            dependencies: reader.dependencies,
+            dependencies: {
+                read: (id: string) => request("/api/preview-reply", { id }),
+                openSession,
+                openLink,
+                canDismiss: () => !board.drag.suppressesClick,
+                canRead: (id: string) => !sessionActionBlocked(id) && !creatingNow(),
+            },
             root: rootNode,
         },
         projects: {
