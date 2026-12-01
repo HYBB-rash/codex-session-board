@@ -8,8 +8,9 @@ test("closing one host rejects its pending request and keeps replies for other h
     const active = requests.request(2, "current", 1000, "timeout", () => undefined);
     requests.cancel("disconnected", (owner) => owner === "old");
     assert.equal(requests.take(1), undefined);
-    assert.equal(requests.owner(2), "current");
-    requests.take(2)?.resolve("result");
+    const mismatched = requests.take(2, (owner) => owner === "old");
+    assert.equal(mismatched, undefined);
+    requests.take(2, (owner) => owner === "current")?.resolve("result");
     assert.equal(requests.take(2), undefined);
     await assert.rejects(closing, /disconnected/);
     assert.equal(await active, "result");

@@ -41,13 +41,6 @@ export function createBoardBroker() {
         activeAccount = typeof account === "string" ? account : undefined;
     }
 
-    function settle(result: RelayResult): void {
-        const job = pending.take(result.id);
-        if (!job) return;
-        if (result.error !== undefined) job.reject(new Error(result.error));
-        else job.resolve(result.value);
-    }
-
     async function dispatch(path: string, body?: object): Promise<unknown> {
         if (path === "/api/plugin-update") return boardUpdateStatus(body !== undefined);
         const sender = activeSender;
@@ -72,9 +65,11 @@ export function createBoardBroker() {
         ipcMain.on("codex-enhancer:board-result", (event, value) => {
             if (!boardFrame(event) || typeof value !== "object" || value === null) return;
             const result = value as Partial<RelayResult>;
-            if (typeof result.id === "string" && pending.owner(result.id) === event.sender) {
-                settle(result as RelayResult);
-            }
+            if (typeof result.id !== "string") return;
+            const job = pending.take(result.id, (owner) => owner === event.sender);
+            if (!job) return;
+            if (result.error !== undefined) job.reject(new Error(result.error));
+            else job.resolve(result.value);
         });
         handleBoard(ipcMain, "board-update", (_event, start) => boardUpdateStatus(start === true));
     }

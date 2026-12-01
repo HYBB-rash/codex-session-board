@@ -35,9 +35,9 @@ export function pendingRequests<Key, Value, Owner = undefined>(
 ) {
     const pending = new Map<Key, PendingResult<Value, Owner>>();
 
-    function take(key: Key) {
+    function take(key: Key, matches?: (owner: Owner) => boolean) {
         const job = pending.get(key);
-        if (!job) return;
+        if (!job || (matches && !matches(job.owner))) return;
         clearTimeout(job.timer);
         pending.delete(key);
         return job;
@@ -63,5 +63,5 @@ export function pendingRequests<Key, Value, Owner = undefined>(
         for (const [key, { owner }] of pending) if (matches(owner)) reject(key, new Error(message));
     }
 
-    return { request, take, reject, cancel, owner: (key: Key) => pending.get(key)?.owner };
+    return { request, take, reject, cancel };
 }
