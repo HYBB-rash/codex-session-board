@@ -84,6 +84,20 @@ export interface Placement {
     managed: boolean;
 }
 
+export interface CardRevision {
+    version: number;
+    inputVersion: number;
+    sectionVersion: string | null;
+}
+
+export function sameCardRevision(left: CardRevision, right: CardRevision): boolean {
+    return (
+        left.version === right.version &&
+        left.inputVersion === right.inputVersion &&
+        left.sectionVersion === right.sectionVersion
+    );
+}
+
 export function placement(context: SidebarContext, host: HostId, thread: Thread): Placement {
     const replica = thread.section?.id ?? null;
     const matches =

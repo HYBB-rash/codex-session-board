@@ -50,12 +50,14 @@ import { type DraftInput, type DraftRecord, stageDraft, unresolvedDrafts } from 
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
     type BoardState,
+    type CardRevision,
     labels,
     migratedState,
     oldArchiveSection,
     type Placement,
     placement,
     presentState,
+    sameCardRevision,
     sectionBindings,
     sectionFor,
     visibleStates,
@@ -154,17 +156,14 @@ function projectSubmission(body: object | undefined): ProjectSubmission {
     return input as ProjectSubmission;
 }
 
-interface Edit {
+interface Edit extends CardRevision {
     id: string;
     state: BoardState | null;
     note?: string;
     deferReason?: string;
-    version: number;
-    inputVersion: number;
-    sectionVersion: string | null;
 }
 
-export interface Card {
+export interface Card extends CardRevision {
     id: string;
     accountScope: string;
     hostId: HostId;
@@ -175,9 +174,6 @@ export interface Card {
     updatedAt: number;
     state: BoardState | null;
     sideChatActivity: SideChatActivity;
-    sectionVersion: string | null;
-    version: number;
-    inputVersion: number;
     note: string;
     deferReason?: string | null;
     canDefer?: boolean;
@@ -1883,14 +1879,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             publishThread(card.hostId, before);
             throw new Error("卡片位置或输入已更新，请刷新后重试");
         }
+        const revision = { ...current, sectionVersion: from.version };
         if (
             !from.managed ||
-            edit.version !== current.version ||
-            edit.inputVersion !== current.inputVersion ||
-            submittedSection !== from.version
-        ) {
+            !sameCardRevision({ ...edit, sectionVersion: submittedSection }, revision)
+        )
             throw new Error("卡片位置或输入已更新，请刷新后重试");
-        }
         return { card, connection, context, before, from, latest, current, inputKey };
     }
 
@@ -2612,7 +2606,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const position = taskPlacement(context, card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
         if (hostTasks()) await verifySharedVersion(connection, card.threadId, record.version);
-        verifyArchiveVersion(item, record, position);
+        if (!sameCardRevision(item, { ...record, sectionVersion: position.version }))
+            throw new NewInputError("卡片状态、位置或输入已更新，请刷新后重试");
         verifyArchiveInput(item, before, latest);
         const confirmed = (await desktop.turns(connection, card.threadId, "notLoaded")).data[0];
         if (confirmed?.id !== latest?.id || confirmed?.status !== latest?.status)
@@ -2625,15 +2620,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new ArchivePreconditionError("归档核对期间会话位置已变更");
         await verifyConnection(connection, context);
         return { connection, context, threadId: after.id };
-    }
-
-    function verifyArchiveVersion(item: ArchiveItem, record: CardRecord, position: Placement) {
-        if (
-            item.version !== record.version ||
-            item.sectionVersion !== position.version ||
-            item.inputVersion !== record.inputVersion
-        )
-            throw new NewInputError("卡片状态、位置或输入已更新，请刷新后重试");
     }
 
     function verifyArchiveInput(item: ArchiveItem, before: Thread, latest: Turn | undefined) {

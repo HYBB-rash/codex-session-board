@@ -1,13 +1,10 @@
 import { serialQueue } from "../runtime/requests.js";
 import type { DraftRecord } from "./drafts.js";
-import type { BoardState } from "./placement.js";
+import { type BoardState, type CardRevision, sameCardRevision } from "./placement.js";
 
-export interface ArchiveTarget {
+export interface ArchiveTarget extends CardRevision {
     id: string;
     title: string;
-    version: number;
-    inputVersion: number;
-    sectionVersion: string | null;
     updatedAt?: number;
     turnId?: string | null;
     inputKey?: string | null;
@@ -282,12 +279,7 @@ export function createArchive(ports: ArchivePorts) {
     async function submit(batchId: string, registered: ArchiveItem): Promise<ArchiveItem> {
         const batch = requireBatch(batchId);
         const item = batch.items.find(({ id }) => id === registered.id);
-        if (
-            !item ||
-            item.version !== registered.version ||
-            item.inputVersion !== registered.inputVersion ||
-            item.sectionVersion !== registered.sectionVersion
-        )
+        if (!item || !sameCardRevision(item, registered))
             throw new Error("归档请求版本与批次登记不符");
         if (item.status !== "awaiting") return item;
         if (batch.finishedAt !== null || submitted.has(item.id) || pendingItem(item.id)) {
@@ -375,9 +367,7 @@ function sameArchiveTarget(item: ArchiveTarget, other: ArchiveTarget | undefined
     return (
         item.id === other?.id &&
         item.title === other.title &&
-        item.version === other.version &&
-        item.inputVersion === other.inputVersion &&
-        item.sectionVersion === other.sectionVersion &&
+        sameCardRevision(item, other) &&
         item.updatedAt === other.updatedAt &&
         item.turnId === other.turnId &&
         item.inputKey === other.inputKey
