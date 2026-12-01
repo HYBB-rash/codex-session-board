@@ -16,8 +16,8 @@
 
 ## 预览、原生路由和焦点
 
-[回复预览](preview/ReplyPreview.vue)将读取回执绑定到本次打开的预览。关闭后重新打开同一卡片也会产生新的读取。旧回执返回时不能改写正在阅读的正文。关闭预览需要还原焦点时，按卡片 ID 寻找当前可见且可用的标题，找不到则转到主机筛选器。桌面原生浮层的路由与焦点由[窗口宿主](../runtime/host.ts)管理。
+[回复预览](preview/ReplyPreview.vue)将读取回执绑定到本次打开的预览，并从回执计算显示状态。关闭后重新打开同一卡片也会产生新的读取。旧回执返回时不能改写正在阅读的正文。刷新读到旧轮次时，「查看新答复」仍可使用。[看板控制器](controller.ts)负责会话跳转，同一时间只提交一次打开请求。跳转失败时保留预览并允许重试。关闭预览需要还原焦点时，按卡片 ID 寻找当前可见且可用的标题，找不到则转到主机筛选器。桌面原生浮层的路由与焦点由[窗口宿主](../runtime/host.ts)管理。
 
 桌面浮层的主动关闭与原生路由变化适用不同的[还焦规则](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
 
-浏览器用例 `preview accepts an empty reply, retries failures and ignores closed requests` 覆盖空回复、重试和关闭后的旧回执。[路由单测](../extensions/desktop/conversation-route.test.ts)的 `native navigation invalidates a reused conversation even when the router returns to it` 覆盖离开目标后又返回的情况。[宿主挂载夹具](../../acceptance/verify-host-mount.mjs)在卡片 DOM 已被替换时检查关窗后的焦点，真实桌面在此期间切换账号或重连的组合仍需现场核对。
+浏览器用例 `preview accepts an empty reply, retries failures and ignores closed requests` 和 `preview keeps the newer reply offer after a stale snapshot and gates session navigation` 覆盖空回复、重试、迟到的回执、旧目录快照和跳转确认。[路由单测](../extensions/desktop/conversation-route.test.ts)的 `native navigation invalidates a reused conversation even when the router returns to it` 覆盖离开目标后又返回的情况。[宿主挂载夹具](../../acceptance/verify-host-mount.mjs)在卡片 DOM 已被替换时检查关窗后的焦点，真实桌面在此期间切换账号或重连的组合仍需现场核对。
