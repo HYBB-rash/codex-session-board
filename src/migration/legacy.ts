@@ -173,14 +173,14 @@ export async function migrateLegacyBoard(
     }
 }
 
-function allowedReceiptFile(name: unknown): name is string {
+function allowedReceiptFile(name: unknown, hosts: ReadonlySet<string>): name is string {
     if (name === configName || name === databaseName) return true;
     if (typeof name !== "string") return false;
     const [folder, host, file, rest] = name.split("/");
     return (
         folder === hostsDirectory &&
         host !== undefined &&
-        hostHashPattern.test(host) &&
+        hosts.has(host) &&
         (file === databaseName || sourceSidecars.some((sidecar) => sidecar === file)) &&
         rest === undefined
     );
@@ -190,38 +190,33 @@ function validReceipt(value: unknown): value is LegacyMigrationReceipt {
     if (!value || typeof value !== "object") return false;
     const entry = value as Partial<LegacyMigrationReceipt>;
     if (
-        !(
-            entry.version === 1 &&
-            typeof entry.id === "string" &&
-            /^[0-9a-f-]{36}$/.test(entry.id) &&
-            entry.consistency === "per_database" &&
-            typeof entry.mainDatabase === "boolean" &&
-            Array.isArray(entry.remoteHosts) &&
-            entry.remoteHosts.every(
-                (name) => typeof name === "string" && hostHashPattern.test(name),
-            ) &&
-            Array.isArray(entry.files) &&
-            entry.files.every(
-                (file) =>
-                    file &&
-                    allowedReceiptFile(file.name) &&
-                    typeof file.sha256 === "string" &&
-                    /^[0-9a-f]{64}$/.test(file.sha256),
-            )
-        )
+        entry.version !== 1 ||
+        typeof entry.id !== "string" ||
+        !/^[0-9a-f-]{36}$/.test(entry.id) ||
+        entry.consistency !== "per_database" ||
+        typeof entry.mainDatabase !== "boolean" ||
+        !Array.isArray(entry.remoteHosts) ||
+        !entry.remoteHosts.every(
+            (name) => typeof name === "string" && hostHashPattern.test(name),
+        ) ||
+        !Array.isArray(entry.files)
     )
         return false;
     const hosts = new Set(entry.remoteHosts);
-    const names = new Set(entry.files.map(({ name }) => name));
-    return (
-        hosts.size === entry.remoteHosts.length &&
-        names.size === entry.files.length &&
-        names.has(configName) &&
-        names.has(databaseName) === entry.mainDatabase &&
-        [...names].every(
-            (name) => !name.startsWith(`${hostsDirectory}/`) || hosts.has(name.split("/")[1] ?? ""),
+    if (hosts.size !== entry.remoteHosts.length) return false;
+    const names = new Set<string>();
+    for (const file of entry.files) {
+        if (
+            !file ||
+            !allowedReceiptFile(file.name, hosts) ||
+            typeof file.sha256 !== "string" ||
+            !/^[0-9a-f]{64}$/.test(file.sha256) ||
+            names.has(file.name)
         )
-    );
+            return false;
+        names.add(file.name);
+    }
+    return names.has(configName) && names.has(databaseName) === entry.mainDatabase;
 }
 
 export function readLegacyMigration(destination: string): LegacyMigration {
