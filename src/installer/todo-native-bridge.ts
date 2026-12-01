@@ -443,28 +443,11 @@ function createTodoNativeBridge() {
         return true;
     }
 
-    function setPermission(thread: string | null, hostId: string, selection: NativePermission) {
-        return changeSetting(draftSession(thread, hostId), "permission", (current) => ({
-            ...current,
-            ...selection,
-        }));
-    }
-
-    function setMode(thread: string | null, selection: TodoSettings["mode"]) {
-        return changeSetting(draftSession(thread), "mode", () =>
-            selection === "plan" ? "plan" : "default",
-        );
-    }
-
     function environmentSession(hostId: string, cwd: string | null) {
         const session = active;
         const native = session?.native;
         if (!native || !cwd || !rooted(native)) return;
         return native.hostId === hostId && native.cwd === cwd ? session : undefined;
-    }
-
-    function setEnvironment(hostId: string, cwd: string | null, config: string | null) {
-        return changeSetting(environmentSession(hostId, cwd), "environment", () => config);
     }
 
     async function pickFiles(id: string) {
@@ -523,13 +506,21 @@ function createTodoNativeBridge() {
             model,
             permission: (thread: string | null, hostId: string) =>
                 draftSession(thread, hostId)?.permission,
-            setPermission,
+            setPermission: (thread: string | null, hostId: string, selection: NativePermission) =>
+                changeSetting(draftSession(thread, hostId), "permission", (current) => ({
+                    ...current,
+                    ...selection,
+                })),
             subscribePermission,
             mode: (thread: string | null) => draftSession(thread)?.mode,
-            setMode,
+            setMode: (thread: string | null, selection: TodoSettings["mode"]) =>
+                changeSetting(draftSession(thread), "mode", () =>
+                    selection === "plan" ? "plan" : "default",
+                ),
             environment: (hostId: string, cwd: string | null) =>
                 environmentSession(hostId, cwd)?.environment,
-            setEnvironment,
+            setEnvironment: (hostId: string, cwd: string | null, config: string | null) =>
+                changeSetting(environmentSession(hostId, cwd), "environment", () => config),
             pickFiles,
         }),
     });
