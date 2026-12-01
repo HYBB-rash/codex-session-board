@@ -8,14 +8,18 @@ import type {
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import type { SideChatLinks, ThreadId } from "./connection.js";
 
-export interface SectionMove {
+export interface SectionMove extends DesktopAccount {
     kind: "move";
-    accountId: string;
-    userId: string;
     hostId: string;
     threadId: string;
     from: string | null;
     to: string;
+}
+
+interface ComposerTarget {
+    hostId: string;
+    projectId: string | null;
+    roots: string[];
 }
 
 export type DesktopCommand =
@@ -26,14 +30,8 @@ export type DesktopCommand =
     | (DesktopAccount &
           (
               | { kind: "open"; hostId: string; threadId: string; besideBoard?: boolean }
-              | { kind: "new"; hostId: string; projectId: string | null; roots: string[] }
-              | {
-                    kind: "todo-native-open";
-                    hostId: string;
-                    projectId: string | null;
-                    roots: string[];
-                    binding: TodoComposerBinding;
-                }
+              | (ComposerTarget & { kind: "new" })
+              | (ComposerTarget & { kind: "todo-native-open"; binding: TodoComposerBinding })
               | {
                     kind: "todo-worktree";
                     hostId: string;
@@ -319,17 +317,15 @@ async function readNativeProjectRegistry(
     };
 }
 
-function authenticateProjectRegistry(
-    command: DesktopAccount,
-    scope: DesktopScope,
-    modules: DesktopModules,
+function assertDesktopAccount(
+    expected: DesktopAccount,
+    actual: DesktopAccount,
+    scopeMatches?: () => boolean,
 ) {
-    const current = appScope();
-    const account = desktopAccount(modules, current);
     if (
-        current !== scope ||
-        account.accountId !== command.accountId ||
-        account.userId !== command.userId
+        actual.accountId !== expected.accountId ||
+        actual.userId !== expected.userId ||
+        scopeMatches?.() === false
     )
         throw new Error("Codex account retired");
 }
@@ -409,14 +405,18 @@ async function nativeProjectRegistry(
     scope: DesktopScope,
 ): Promise<NativeProjectRegistry | NativeProjectValue | null> {
     const services = nativeProjectServices(modules);
+    const authenticate = () => {
+        const current = appScope();
+        assertDesktopAccount(command, desktopAccount(modules, current), () => current === scope);
+    };
     const registry = await readNativeProjectRegistry(services, command.hostId);
-    authenticateProjectRegistry(command, scope, modules);
+    authenticate();
     const projects = services.projects;
     if (command.action === "list") return registry;
     if (!projects) throw new Error("当前 Codex 版本的原生项目写入不可用");
     if (command.action === "create") {
         const created = await createRegistryProject(command, projects);
-        authenticateProjectRegistry(command, scope, modules);
+        authenticate();
         return created;
     }
     const current = registry.entries.find(({ id }) => id === command.projectId);
@@ -428,21 +428,17 @@ async function nativeProjectRegistry(
         else if (current.hostId !== "local" && projects.removeRemote)
             await projects.removeRemote(current.id);
         else throw new Error("当前 Codex 版本无法移除此主机的原生项目");
-        authenticateProjectRegistry(command, scope, modules);
+        authenticate();
         return null;
     }
     if (!(await updateRegistryProject(current, command, projects))) return null;
     const readback = await readNativeProjectRegistry(services, command.hostId);
-    authenticateProjectRegistry(command, scope, modules);
+    authenticate();
     const updated = readback.entries.find(({ id }) => id === current.id);
     return nativeProjectMatches(updated, command) ? updated : null;
 }
 
-function composerProject(
-    command: Pick<Extract<DesktopCommand, { kind: "new" }>, "hostId" | "projectId" | "roots">,
-    workspace: WorkspaceModule,
-    scope: DesktopScope,
-) {
+function composerProject(command: ComposerTarget, workspace: WorkspaceModule, scope: DesktopScope) {
     if (command.projectId === null && command.hostId === "local") return null;
     const { hostId, projectId, roots } = command;
     if (hostId === "local" && workspace.Gv && projectId !== null) {
@@ -841,17 +837,14 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     if (command.kind === "todo-native-close") return todoNative()?.disarm(command.id);
     const modules = await loadedModules();
     const scope = appScope();
-    const { accountId, userId } = desktopAccount(modules, scope);
+    const account = desktopAccount(modules, scope);
     if (command.kind === "context")
         return {
-            accountId,
-            userId,
+            ...account,
             sections: sidebarContext(modules, scope).sections,
             remoteHostNames: remoteHostNames(modules, scope),
         };
-    if (accountId !== command.accountId || userId !== command.userId || scope !== appScope()) {
-        throw new Error("Codex account retired");
-    }
+    assertDesktopAccount(command, account, () => scope === appScope());
     switch (command.kind) {
         case "draft":
             return boundDraft(scope, command.draftId);
@@ -861,9 +854,7 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
             return sideChatLinks(modules, scope, command.hostId);
         case "data-home": {
             const home = await executionDataHome(modules, command.hostId);
-            const current = desktopAccount(modules, appScope());
-            if (current.accountId !== accountId || current.userId !== userId)
-                throw new Error("Codex account retired");
+            assertDesktopAccount(account, desktopAccount(modules, appScope()));
             return home;
         }
         case "move":
@@ -887,7 +878,7 @@ export function desktopWorldSource(command: DesktopCommand): string {
         workspaceModule,
         nativeProjectServices,
         readNativeProjectRegistry,
-        authenticateProjectRegistry,
+        assertDesktopAccount,
         sameProjectRoots,
         nativeProjectMatches,
         remoteProjectValue,
