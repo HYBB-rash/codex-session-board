@@ -249,21 +249,29 @@ export function createDesktopConnection(transport: DesktopTransport) {
     const requests = new Map<string, Pending>();
     const projectWriteChecks = new Map<
         HostId,
-        { epoch: number; checks: Map<string, Promise<boolean>> }
+        Map<ProjectWriteProbe["method"], Promise<boolean>>
     >();
 
-    function knownHosts(): HostId[] {
+    function synchronizeCatalog() {
         const bootstrap = transport.bootstrap() as { catalogHostIds?: string[] } | null;
-        if (Array.isArray(bootstrap?.catalogHostIds)) {
-            synchronizeCatalog(
-                new Set(bootstrap.catalogHostIds.map(hostId).filter((value) => value !== null)),
-            );
+        if (!Array.isArray(bootstrap?.catalogHostIds)) return;
+        const catalog = new Set(bootstrap.catalogHostIds.map(hostId).filter((key) => key !== null));
+        for (const key of catalog) {
+            if (!hosts.has(key)) hosts.set(key, { epoch: 0, connected: true, catalog: true });
         }
+        for (const [key, state] of hosts) {
+            const present = catalog.has(key);
+            if (state.catalog !== present) setConnection(key, present, present);
+        }
+    }
+
+    function knownHosts(): HostId[] {
+        synchronizeCatalog();
         return [...hosts.keys()].filter((key) => !hostManagementError(key));
     }
 
     function projectDiscoveryHosts(): HostId[] {
-        knownHosts();
+        synchronizeCatalog();
         return [...hosts]
             .filter(
                 ([key, state]) =>
@@ -279,28 +287,19 @@ export function createDesktopConnection(transport: DesktopTransport) {
         });
     }
 
-    function synchronizeCatalog(catalog: ReadonlySet<HostId>) {
-        for (const key of catalog) {
-            if (!hosts.has(key)) {
-                hosts.set(key, { epoch: 0, connected: true, catalog: true });
-            }
-        }
-        for (const [key, state] of hosts) {
-            if (state.catalog && !catalog.has(key)) setConnection(key, false, false);
-            if (!state.catalog && catalog.has(key)) setConnection(key, true, true);
-        }
+    function hostConnection(key: HostId): HostConnection {
+        const state = hosts.get(key);
+        if (!state?.connected) throw new Error(`Codex 连接已断开 (${key})`);
+        return { hostId: key, epoch: state.epoch };
     }
 
     function capture(key: HostId): HostConnection {
         requireManagedHost(key);
-        return captureProjectHost(key);
+        return hostConnection(key);
     }
 
     function captureProjectHost(key: HostId): HostConnection {
-        if (!/^remote-control[-:]/.test(key)) requireManagedHost(key);
-        const state = hosts.get(key);
-        if (!state?.connected) throw new Error(`Codex 连接已断开 (${key})`);
-        return { hostId: key, epoch: state.epoch };
+        return /^remote-control[-:]/.test(key) ? hostConnection(key) : capture(key);
     }
 
     function assertCurrent(connection: HostConnection): void {
@@ -328,6 +327,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         const present = catalog ?? previous?.catalog ?? false;
         if (previous?.connected === connected && previous.catalog === present) return;
         hosts.set(key, { epoch: (previous?.epoch ?? 0) + 1, connected, catalog: present });
+        projectWriteChecks.delete(key);
         for (const [id, pending] of requests) {
             if (pending.connection.hostId === key) fail(id, "Codex 连接已变更");
         }
@@ -338,15 +338,14 @@ export function createDesktopConnection(transport: DesktopTransport) {
         id: string,
         reply: NonNullable<NativePacket["message"]>,
     ): void {
-        const pending = requests.get(id);
+        const pending = takeRequest(id);
         if (!pending) return;
         if (pending.connection.hostId !== key) {
-            fail(id, "Codex 回执主机不一致");
+            pending.reject(new Error("Codex 回执主机不一致"));
             return;
         }
         if (reply.error) {
-            fail(
-                id,
+            pending.reject(
                 Object.assign(new Error(reply.error.message ?? "Codex 请求失败"), {
                     name: "NativeRequestRejected",
                     code: reply.error.code,
@@ -354,17 +353,19 @@ export function createDesktopConnection(transport: DesktopTransport) {
             );
             return;
         }
-        window.clearTimeout(pending.timeout);
-        requests.delete(id);
         pending.resolve(reply.result);
     }
 
-    function fail(id: string, failure: string | Error): void {
+    function takeRequest(id: string): Pending | undefined {
         const pending = requests.get(id);
         if (!pending) return;
         window.clearTimeout(pending.timeout);
         requests.delete(id);
-        pending.reject(typeof failure === "string" ? new Error(failure) : failure);
+        return pending;
+    }
+
+    function fail(id: string, message: string): void {
+        takeRequest(id)?.reject(new Error(message));
     }
 
     function request(
@@ -498,11 +499,11 @@ export function createDesktopConnection(transport: DesktopTransport) {
         action: keyof typeof projectWriteProbes,
     ): Promise<boolean> {
         assertCurrent(connection);
-        const { hostId, epoch } = connection;
-        const previous = projectWriteChecks.get(hostId);
-        const checks =
-            previous?.epoch === epoch ? previous.checks : new Map<string, Promise<boolean>>();
-        if (previous?.epoch !== epoch) projectWriteChecks.set(hostId, { epoch, checks });
+        let checks = projectWriteChecks.get(connection.hostId);
+        if (!checks) {
+            checks = new Map();
+            projectWriteChecks.set(connection.hostId, checks);
+        }
         const probe = projectWriteProbes[action];
         const existing = checks.get(probe.method);
         if (existing) return existing;
