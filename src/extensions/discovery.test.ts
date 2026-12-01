@@ -1243,6 +1243,83 @@ test("host-owned archive claims permit a fresh archive of the same restored sess
     );
 });
 
+test("generic preflight failure releases the host claim before any native archive request", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const { writes } = archiveFixture(native);
+    const read = native.read;
+    assert.ok(read);
+    await service.refresh();
+    const card = service.snapshot().sessions.find(({ id }) => id === second);
+    assert.ok(card);
+    native.read = () => {
+        throw new Error("unable to read during preflight");
+    };
+    const request = archiveClick(card);
+    const failure = (await service.request("/api/archive", request)) as {
+        item: { status: string; message?: string };
+    };
+    assert.equal(failure.item.status, "rejected");
+    assert.match(failure.item.message ?? "", /unable to read during preflight/);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(await service.request("/api/archive", request), failure);
+    native.read = read;
+    await service.request("/api/archive", archiveClick(card));
+    assert.deepEqual(writes, [second]);
+});
+
+test("restore resumes after a lost receipt and a fresh board service without resending native restore", async (context) => {
+    const { native, service, ledgers } = fixture(context);
+    const { archivedThreads } = archiveFixture(native);
+    const reviewReplica = "review-replica" as NonNullable<Thread["section"]>["id"];
+    native.sections?.push({
+        id: "review" as SidebarContext["sections"][number]["id"],
+        name: "待审阅",
+        hostSectionIds: { local: reviewReplica },
+        itemKeys: [],
+    });
+    let restoredWrites = 0;
+    let moves = 0;
+    native.unarchive = () => {
+        restoredWrites++;
+        throw new Error("restore receipt lost");
+    };
+    const read = native.read;
+    assert.ok(read);
+    native.move = () => {
+        moves++;
+    };
+    native.read = async (host, id) => ({
+        ...(await read(host, id)),
+        ...(moves && { section: { id: reviewReplica, name: "待审阅" } }),
+    });
+    await service.refresh();
+    const card = service.snapshot().sessions.find(({ id }) => id === second);
+    assert.ok(card);
+    await service.request("/api/archive", archiveClick(card));
+    await assert.rejects(
+        service.request("/api/archive-restore", { id: second }),
+        /restore receipt lost/,
+    );
+    await assert.rejects(service.request("/api/archive-restore", { id: second }), /尚未确认恢复/);
+    assert.equal(restoredWrites, 1);
+
+    archivedThreads.delete(second);
+    const restarted = fixture(context);
+    Object.assign(restarted.native, native);
+    for (const [account, ledger] of ledgers)
+        restarted.ledgers.set(account, structuredClone(ledger));
+    await restarted.service.refresh();
+    assert.deepEqual(await restarted.service.request("/api/archive-restore", { id: second }), {
+        restored: true,
+    });
+    assert.equal(restoredWrites, 1);
+    assert.equal(moves, 1);
+    assert.ok([...restarted.ledgers.values()].every((ledger) => !ledger.archiveRestores?.[second]));
+});
+
 test("archive migration is read-only in preview and continues once for a reconnected owning host", async (testContext) => {
     const { native, service, desktop, records } = fixture(testContext);
     const local = localHostId;

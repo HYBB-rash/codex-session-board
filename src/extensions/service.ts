@@ -2586,7 +2586,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (taskPlacement(context, card.hostId, after).version !== position.version)
             throw new ArchivePreconditionError("归档核对期间会话位置已变更");
         await verifyConnection(connection, context);
-        return { connection, context, threadId: after.id };
+        return { connection, context };
     }
 
     function verifyArchiveInput(item: ArchiveItem, before: Thread, latest: Turn | undefined) {
@@ -2616,38 +2616,24 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function archiveThread(item: ArchiveItem): Promise<void> {
-        const { connection, card } = archiveTarget(item.id);
-        const claim = await claimThreadArchive(connection, card.threadId).catch(
-            archivePrecondition,
-        );
+        let releaseClaim: (() => Promise<void>) | undefined;
+        let submitStarted = false;
         try {
-            const verified = await verifyArchive(item).catch(archivePrecondition);
-            if (verified.connection.epoch !== connection.epoch)
+            const { connection, card } = target(item.id);
+            releaseClaim = await claimThreadArchive(connection, card.threadId);
+            const { connection: verified, context } = await verifyArchive(item);
+            if (verified.epoch !== connection.epoch)
                 throw new ArchivePreconditionError("归档核对期间连接已变更");
-            requireArchiveCurrent(connection, verified.context);
-            await desktop.setArchived(connection, card.threadId, true);
-            await freshContext(verified.context);
-        } catch (error) {
-            if (!definiteArchiveFailure(error)) throw error;
-            await claim?.();
-            archivePrecondition(error);
-        }
-    }
-
-    function requireArchiveCurrent(connection: HostConnection, context: SidebarContext) {
-        try {
             requireAccount(accountKey(context));
             desktop.assertCurrent(connection);
+            submitStarted = true;
+            await desktop.setArchived(connection, card.threadId, true);
+            await freshContext(context);
         } catch (error) {
-            archivePrecondition(error);
-        }
-    }
-
-    function archiveTarget(id: string) {
-        try {
-            return target(id);
-        } catch (error) {
-            return archivePrecondition(error);
+            if (submitStarted && !definiteArchiveFailure(error)) throw error;
+            if (releaseClaim) await releaseClaim();
+            if (error instanceof ArchivePreconditionError) throw error;
+            throw new ArchivePreconditionError(errorText(error));
         }
     }
 
@@ -2657,11 +2643,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const claim = await taskStore.archiveClaim(store, threadId);
         runtime.hosts.get(connection.hostId)?.archiveClaims?.set(threadId, claim);
         return () => taskStore.settleArchiveClaim(store, claim);
-    }
-
-    function archivePrecondition(error: unknown): never {
-        if (error instanceof ArchivePreconditionError) throw error;
-        throw new ArchivePreconditionError(errorText(error));
     }
 
     function definiteArchiveFailure(error: unknown) {
