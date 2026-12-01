@@ -4,6 +4,8 @@
 
 ## 看见输入与确认输入
 
+旧库和实时轮次共用[持久化键编码](../../src/extensions/activity.ts)。键内的用户项 ID 排序并保留重复项，原始列表的顺序保持不变。旧库保存的空列表仍有历史键，实时轮次至少要观察到一个用户项才有键。改变编码可能使同一输入在导入后被误判为新输入。[SQLite 与实时轮次对照](../../src/migration/legacy.test.ts)
+
 后台扫描与表单保存可能先后读到同一输入。两个入口必须得到相同的输入版本，首次观察只能推进一次。保存若先读到新输入，应先记下观察再拒绝旧表单，此时不能保存备注、移动卡片或确认输入。成功的人工保存才确认当时的输入。`inputKey` 和 `confirmedInputKey` 因而可以不同。只改备注或原生栏目也能使表单过期。核对 `newInputRevision`、`resolveEdit`、`manualRecord` 和 `sameCardRevision` 的三项比较。[服务](../../src/extensions/service.ts) · [修订比较](../../src/extensions/placement.ts) · [对照测试](../../src/extensions/title-sync.test.ts) `first native input advances the same revision before a save or a history scan`
 
 ## 人工选择何时让位

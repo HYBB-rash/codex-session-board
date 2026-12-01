@@ -4,6 +4,8 @@ English | [中文](board-edits.zh.md)
 
 ## Observing and confirming input
 
+Legacy projections and live turns use the same [persistent key encoding](../../src/extensions/activity.ts). It sorts user-item IDs without removing duplicates or reordering the source. An empty stored list has a historical key; a live turn needs at least one observed user item. Changing the encoding could make an existing input look new after import. [SQLite and live comparison](../../src/migration/legacy.test.ts)
+
 A background scan and an edit can discover the same input. Both must arrive at the same input revision and advance it once. If the save sees new input first, persist the observation and reject the stale form before saving its note, moving the card or confirming the input. Only a successful manual save confirms the input it saw. Thus `inputKey` and `confirmedInputKey` can differ. A note or a native section change alone can also invalidate a form. Check `newInputRevision`, `resolveEdit`, `manualRecord` and all three comparisons in `sameCardRevision`. [Service](../../src/extensions/service.ts) · [Revision comparison](../../src/extensions/placement.ts) · [Comparison test](../../src/extensions/title-sync.test.ts) `first native input advances the same revision before a save or a history scan`
 
 ## When a phase supersedes a selection
