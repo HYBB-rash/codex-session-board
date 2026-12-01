@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { atomicWrite } from "../../extensions/records.js";
+import { sha256 } from "../file-hash.js";
 
 const systemUserUnits = "/etc/systemd/user";
 const serviceName = "codex-enhancer-upgrade-check.service";
@@ -85,7 +85,7 @@ export type InPlaceWatchStatus =
 export function incompatibleBuild(version: string, reason: string): InPlaceUpgradeNotice {
     return {
         kind: "incompatible",
-        fingerprint: createHash("sha256").update(`${version}\n${reason}`).digest("hex"),
+        fingerprint: sha256(`${version}\n${reason}`),
         message: `Codex ${version} 的会话看板已停用。${reason}。请安装兼容版看板或卸载原地安装。`,
     };
 }

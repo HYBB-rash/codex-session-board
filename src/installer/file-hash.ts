@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 
+export function sha256(contents: string | Buffer): string {
+    return createHash("sha256").update(contents).digest("hex");
+}
+
 export function sha256File(
     filePath: string,
     fileSystem: Pick<typeof fs, "openSync" | "readSync" | "closeSync"> = fs,

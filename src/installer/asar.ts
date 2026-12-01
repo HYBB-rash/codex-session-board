@@ -1,5 +1,5 @@
-import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import { sha256 } from "./file-hash.js";
 import { readExactBytes, withFileDescriptor } from "./system-files.js";
 
 export { sha256File } from "./file-hash.js";
@@ -43,16 +43,11 @@ function isHeader(value: unknown): value is AsarDirectoryNode {
 export function integrityFor(buffer: Buffer): AsarIntegrity {
     const blocks: string[] = [];
     for (let offset = 0; offset < buffer.length; offset += BLOCK_SIZE) {
-        blocks.push(
-            crypto
-                .createHash("sha256")
-                .update(buffer.subarray(offset, Math.min(offset + BLOCK_SIZE, buffer.length)))
-                .digest("hex"),
-        );
+        blocks.push(sha256(buffer.subarray(offset, offset + BLOCK_SIZE)));
     }
     return {
         algorithm: "SHA256",
-        hash: crypto.createHash("sha256").update(buffer).digest("hex"),
+        hash: sha256(buffer),
         blockSize: BLOCK_SIZE,
         blocks,
     };
@@ -138,10 +133,7 @@ function readFile(archive: Archive, entryPath: string, node: AsarFileNode): Buff
 }
 
 export function sha256ArchiveHeader(filePath: string): string {
-    return withFileDescriptor(filePath, "r", (fd) => {
-        const { jsonBuffer } = readHeaderFromFd(fd);
-        return crypto.createHash("sha256").update(jsonBuffer).digest("hex");
-    });
+    return withFileDescriptor(filePath, "r", (fd) => sha256(readHeaderFromFd(fd).jsonBuffer));
 }
 
 export type EntryTransform = readonly [entryPath: string, transform: (current: Buffer) => Buffer];

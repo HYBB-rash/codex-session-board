@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
-import { sha256File } from "../asar.js";
+import { sha256, sha256File } from "../file-hash.js";
 
 export const releaseManifestName = "release.json";
 export const releasePlatforms = ["linux-x86_64", "macos-arm64"] as const;
@@ -79,8 +78,7 @@ export function readReleaseManifest(
     mismatch = "active release manifest does not match its identity",
 ): ReleaseManifest {
     const bytes = readFileSync(file);
-    if (id !== undefined && createHash("sha256").update(bytes).digest("hex") !== id)
-        throw new Error(mismatch);
+    if (id !== undefined && sha256(bytes) !== id) throw new Error(mismatch);
     const value: unknown = JSON.parse(bytes.toString("utf8"));
     if (typeof value !== "object" || value === null) throw new Error("invalid release manifest");
     const manifest = value as Partial<ReleaseManifest>;

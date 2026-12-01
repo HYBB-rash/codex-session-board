@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ROOT, inPlaceLoader } from "../constants.js";
+import { sha256 } from "../file-hash.js";
 import { verifyRelease } from "../release/manifest.js";
 import { activateRelease, activeRelease, rollbackRelease } from "../release/store.js";
 import { syncPath } from "../system-files.js";
@@ -359,7 +359,7 @@ export function inPlaceStatus(): InPlaceWatchStatus {
         const detail = error instanceof Error ? error.message : String(error);
         return {
             kind: "unverifiable",
-            fingerprint: createHash("sha256").update(detail).digest("hex"),
+            fingerprint: sha256(detail),
             message: `无法核对 Codex 会话看板原地安装。${detail}。请保留恢复材料并检查安装状态。`,
         };
     }
