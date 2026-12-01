@@ -5,37 +5,8 @@ import { emptySideChatActivity } from "../extensions/side-chat.js";
 import { object } from "./operations.js";
 import { readPrivateJson } from "./service/private-file.js";
 
-export function snapshot(value: unknown) {
-    const input = object<"todoSupported">(value);
-    if (!input) return null;
-    const { states, sessions, health, projectCatalog, archivedSessions, todoSupported } = input;
-    if (
-        !object(states) ||
-        !Array.isArray(sessions) ||
-        !sessions.every((session) => {
-            const card = object<"id" | "title">(session);
-            return card && typeof card.id === "string" && typeof card.title === "string";
-        }) ||
-        !object(health) ||
-        !object(projectCatalog)
-    )
-        return null;
+function offlineCard(session: object) {
     return {
-        ...input,
-        states,
-        sessions: sessions as object[],
-        health,
-        projectCatalog,
-        archivedSessions,
-        ...(typeof todoSupported === "boolean" && { todoSupported }),
-    };
-}
-
-export function readOnlySnapshot(value: unknown, capturedAt: number) {
-    const current = snapshot(value);
-    if (!current) return null;
-    const { to_archive: _archive, ...states } = object<"to_archive">(current.states) ?? {};
-    const offlineCard = (session: object) => ({
         ...session,
         state: migratedState(object<"state">(session)?.state),
         sideChatActivity: emptySideChatActivity,
@@ -47,12 +18,32 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
         archiveReason: "Codex 窗口离线",
         catalogCurrent: false,
         presence: "cachedUnknown",
-    });
+    };
+}
+
+function readOnlySnapshot(value: unknown, capturedAt: number) {
+    const current = object<"states" | "projectCatalog">(value);
+    if (!current) return null;
+    const { sessions, health, archivedSessions, todoSupported } = current;
+    const states = object<"to_archive">(current.states);
+    const projectCatalog = object(current.projectCatalog);
+    if (
+        !states ||
+        !Array.isArray(sessions) ||
+        !sessions.every((session) => {
+            const card = object<"id" | "title">(session);
+            return card && typeof card.id === "string" && typeof card.title === "string";
+        }) ||
+        !object(health) ||
+        !projectCatalog
+    )
+        return null;
+    const { to_archive: _archive, ...visibleStates } = states;
     return {
         ...current,
-        states,
+        states: visibleStates,
         health: {
-            ...cachedHealth(current.health),
+            ...cachedHealth(health),
             error: "Codex 窗口离线，显示此前读取的只读快照",
             lastSuccessAt: capturedAt / 1000,
             scanComplete: false,
@@ -62,15 +53,15 @@ export function readOnlySnapshot(value: unknown, capturedAt: number) {
             cached: true,
             capturedAt,
         },
-        projectCatalog: { ...object(current.projectCatalog), cached: true, pending: false },
-        sessions: current.sessions.map(offlineCard),
-        ...(typeof current.todoSupported === "boolean" && { todoSupported: false }),
-        ...(Array.isArray(current.archivedSessions) && {
-            archivedSessions: current.archivedSessions.flatMap((row: unknown) => {
-                const session = object(row);
-                return session ? [offlineCard(session)] : [];
-            }),
-        }),
+        projectCatalog: { ...projectCatalog, cached: true, pending: false },
+        sessions: sessions.map(offlineCard),
+        ...(typeof todoSupported === "boolean" && { todoSupported: false }),
+        archivedSessions: Array.isArray(archivedSessions)
+            ? archivedSessions.flatMap((row: unknown) => {
+                  const session = object(row);
+                  return session ? [offlineCard(session)] : [];
+              })
+            : archivedSessions,
         offline: true,
     };
 }
