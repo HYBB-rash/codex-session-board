@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, copyFileSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { constants, copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { withFileDescriptor } from "../installer/system-files.js";
 import { readRegular, regularFile, writePrivate } from "./files.js";
 
 export const databaseName = "status.sqlite3";
@@ -13,10 +14,15 @@ export function existingDatabase(source: string): boolean {
     return exists;
 }
 
-function validate(database: DatabaseSync): void {
-    const rows = database.prepare("PRAGMA quick_check").all();
-    if (rows.length !== 1 || Object.values(rows[0] ?? {})[0] !== "ok") {
-        throw new Error("迁移状态库完整性核对失败");
+function validateCopy(path: string, pragmas: string): void {
+    const database = new DatabaseSync(path);
+    try {
+        database.exec(pragmas);
+        const rows = database.prepare("PRAGMA quick_check").all();
+        if (rows.length !== 1 || Object.values(rows[0] ?? {})[0] !== "ok")
+            throw new Error("迁移状态库完整性核对失败");
+    } finally {
+        database.close();
     }
 }
 
@@ -29,13 +35,7 @@ async function onlineBackup(source: string, target: string): Promise<void> {
     } finally {
         database.close();
     }
-    const copy = new DatabaseSync(target);
-    try {
-        copy.exec("PRAGMA journal_mode=DELETE; PRAGMA trusted_schema=OFF");
-        validate(copy);
-    } finally {
-        copy.close();
-    }
+    validateCopy(target, "PRAGMA journal_mode=DELETE; PRAGMA trusted_schema=OFF");
 }
 
 function sharedLock(descriptor: number): void {
@@ -52,23 +52,14 @@ function sharedLock(descriptor: number): void {
 }
 
 function recoverPrivately(source: string, recovered: string): void {
-    const descriptor = openSync(source, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
+    withFileDescriptor(source, constants.O_RDONLY | constants.O_NOFOLLOW, (descriptor) => {
         sharedLock(descriptor);
         if (regularFile(`${source}-wal`))
             throw new Error("WAL 和热回滚日志同时存在，无法确认源状态");
         copyFileSync(source, recovered, constants.COPYFILE_EXCL);
         writePrivate(`${recovered}-journal`, readRegular(`${source}-journal`));
-    } finally {
-        closeSync(descriptor);
-    }
-    const database = new DatabaseSync(recovered);
-    try {
-        database.exec("PRAGMA trusted_schema=OFF");
-        validate(database);
-    } finally {
-        database.close();
-    }
+    });
+    validateCopy(recovered, "PRAGMA trusted_schema=OFF");
 }
 
 export async function snapshotDatabase(source: string, target: string): Promise<void> {
