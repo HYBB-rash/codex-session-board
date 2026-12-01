@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+    copyFileSync,
     cpSync,
     existsSync,
     mkdirSync,
@@ -22,7 +23,6 @@ import {
     isReleaseId,
     type ReleaseManifest,
     readReleaseManifest,
-    releaseManifestName,
     releaseManifestPath,
     releasePlatform,
     verifyRelease,
@@ -79,6 +79,24 @@ export function verifyStoreRelease(
     return verifyRelease(release, target, id, mismatch);
 }
 
+export function publishRelease(
+    source: string,
+    stage: string,
+    target: string,
+    kind: "private" | "system" | "control",
+    id?: string,
+): void {
+    const system = kind !== "private";
+    mkdirSync(stage, { mode: system ? 0o755 : 0o700 });
+    cpSync(path.join(source, "dist"), path.join(stage, "dist"), { recursive: true });
+    const copyManifest = kind === "control" ? copyFileSync : cpSync;
+    copyManifest(releaseManifestPath(source), releaseManifestPath(stage));
+    const platform = system ? "in-place" : undefined;
+    verifyRelease(stage, platform, id, "release manifest changed while staging");
+    if (system) setSystemReleasePermissions(stage, kind === "control");
+    renameSync(stage, target);
+}
+
 function stageRelease(packageRoot: string, store: string, id: string): void {
     const destination = path.join(store, id);
     const system = store === inPlaceReleaseStore();
@@ -89,15 +107,7 @@ function stageRelease(packageRoot: string, store: string, id: string): void {
     }
     const temporary = path.join(store, `stage-${randomUUID()}`);
     try {
-        mkdirSync(temporary, { mode: system ? 0o755 : 0o700 });
-        for (const item of ["dist", releaseManifestName]) {
-            cpSync(path.join(packageRoot, item), path.join(temporary, item), {
-                recursive: item === "dist",
-            });
-        }
-        verifyStoreRelease(store, temporary, id, "release manifest changed while staging");
-        if (system) setSystemReleasePermissions(temporary);
-        renameSync(temporary, destination);
+        publishRelease(packageRoot, temporary, destination, system ? "system" : "private", id);
     } finally {
         rmSync(temporary, { recursive: true, force: true });
     }
@@ -190,21 +200,18 @@ export function activeRelease(store = releaseStore()): ReleaseManifest | null {
     return pointer && storedRelease(store, pointer.current);
 }
 
-export function runningVersion(manifest = runningManifest()): string {
+const runtimeManifest = releaseManifestPath(path.dirname(paths.outputDir));
+
+export function runningVersion(manifest = runtimeManifest): string {
     return existsSync(manifest) ? readReleaseManifest(manifest).version : "dev";
 }
 
-function runningManifest(): string {
-    return releaseManifestPath(path.dirname(paths.outputDir));
-}
-
 function updateStatus(start: boolean): UpdateStatus {
-    const current = runningManifest();
-    const running = runningVersion(current);
+    const running = runningVersion();
     const status = { available: false, runningVersion: running };
     if (paths.inPlaceRuntime) {
         const installed = activeRelease();
-        if (!installed || sha256File(current) === releasePointer(releaseStore())?.current)
+        if (!installed || sha256File(runtimeManifest) === releasePointer(releaseStore())?.current)
             return status;
         return {
             available: true,
@@ -224,7 +231,7 @@ function updateStatus(start: boolean): UpdateStatus {
     const target = sha256File(manifest);
     const result = { available: true, version: candidate.version, runningVersion: running };
     if (active !== target) return result;
-    const loaded = existsSync(current) && sha256File(current) === active;
+    const loaded = existsSync(runtimeManifest) && sha256File(runtimeManifest) === active;
     return { ...result, phase: loaded ? "active" : "awaiting_desktop_reload" };
 }
 
