@@ -1385,31 +1385,25 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function retryHostTitle(connection: HostConnection, host: HostSnapshot): Promise<void> {
         if (!runtime.settings.syncTitles) return;
+        const oldest = oldestTitleRetry(connection.hostId, host);
+        if (oldest) await retryTitle(connection, oldest);
+    }
+
+    function oldestTitleRetry(hostId: HostId, host: HostSnapshot) {
         const now = Date.now();
-        const oldest = oldestTitleRetry(connection.hostId, host, now);
-        if (oldest) await retryTitle(connection, oldest.threadId);
-    }
-
-    function oldestTitleRetry(hostId: HostId, host: HostSnapshot, now: number) {
         let oldest: { threadId: ThreadId; at: number } | undefined;
-        for (const thread of host.active.values()) {
-            const id = cardId({ hostId, threadId: thread.id });
-            const record = runtime.records[id];
-            if (!record?.title || !canRetryHostTitle(host, id, thread.id)) continue;
-            const retry = runtime.nextTitleAttempt.get(id);
-            const at = retry?.version === record.version ? retry.at : 0;
-            if (at <= now && (!oldest || at < oldest.at)) oldest = { threadId: thread.id, at };
+        for (const { id } of host.active.values()) {
+            const job = host.currentActive.has(id) && pendingTitle(hostId, id);
+            if (!job) continue;
+            const at = titleRetryAt(job);
+            if (at <= now && at < (oldest?.at ?? Infinity)) oldest = { threadId: id, at };
         }
-        return oldest;
+        return oldest?.threadId;
     }
 
-    function canRetryHostTitle(host: HostSnapshot, id: string, threadId: ThreadId): boolean {
-        return (
-            host.currentActive.has(threadId) &&
-            canWrite(runtime.settings, threadId) &&
-            !runtime.editing.has(id) &&
-            !runtime.titleInFlight.has(titleKey(id))
-        );
+    function titleRetryAt({ id, record }: TitleJob) {
+        const retry = runtime.nextTitleAttempt.get(id);
+        return retry?.version === record.version ? retry.at : 0;
     }
 
     function buildCard(
@@ -2050,10 +2044,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function syncTitle(
         connection: HostConnection,
-        threadId: ThreadId,
-        id: string,
-        record: CardRecord,
-        state: BoardState | null,
+        { threadId, id, record, title: { state } }: TitleJob,
         deadline: number,
     ): Promise<Thread | undefined> {
         const owner = await freshContext();
@@ -2084,19 +2075,24 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return after;
     }
 
-    function titleKey(id: string): string {
-        return JSON.stringify([accountKey(requiredContext()), id]);
+    function pendingTitle(hostId: HostId, threadId: ThreadId) {
+        if (!runtime.settings.syncTitles || !canWrite(runtime.settings, threadId)) return;
+        const id = cardId({ hostId, threadId });
+        const record = runtime.records[id];
+        if (!record?.title || runtime.editing.has(id)) return;
+        const account = accountKey(requiredContext());
+        const key = JSON.stringify([account, id]);
+        if (runtime.titleInFlight.has(key)) return;
+        return { threadId, id, key, account, record, title: record.title };
     }
 
+    type TitleJob = NonNullable<ReturnType<typeof pendingTitle>>;
+
     async function retryTitle(connection: HostConnection, threadId: ThreadId): Promise<void> {
-        if (!runtime.settings.syncTitles || !canWrite(runtime.settings, threadId)) return;
-        const id = cardId({ hostId: connection.hostId, threadId });
-        const record = runtime.records[id];
-        const key = titleKey(id);
-        if (!record?.title || runtime.titleInFlight.has(key) || runtime.editing.has(id)) return;
-        const { title } = record;
-        await withLock(runtime.titleInFlight, key, () =>
-            resolveTitle(connection, threadId, id, record, title).catch((error: unknown) =>
+        const job = pendingTitle(connection.hostId, threadId);
+        if (!job) return;
+        await withLock(runtime.titleInFlight, job.key, () =>
+            resolveTitle(connection, job).catch((error: unknown) =>
                 ports.proof("board-title-settlement-failed", {
                     hostId: connection.hostId,
                     threadId,
@@ -2106,19 +2102,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
     }
 
-    async function syncTitleWithinBudget(
-        connection: HostConnection,
-        threadId: ThreadId,
-        id: string,
-        record: CardRecord,
-        state: BoardState | null,
-    ) {
+    async function syncTitleWithinBudget(connection: HostConnection, job: TitleJob) {
         const deadline = performance.now() + titleRpcBudgetMs;
         let updated: Thread | undefined;
         let failure: string | undefined;
         try {
             updated = await withTimeout(
-                syncTitle(connection, threadId, id, record, state, deadline),
+                syncTitle(connection, job, deadline),
                 Math.max(0, deadline - performance.now()),
                 "Codex 标题同步超时",
             );
@@ -2136,15 +2126,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         else runtime.nextTitleAttempt.delete(id);
     }
 
-    async function resolveTitle(
-        connection: HostConnection,
-        threadId: ThreadId,
-        id: string,
-        record: CardRecord,
-        title: NonNullable<CardRecord["title"]>,
-    ): Promise<void> {
-        const account = accountKey(requiredContext());
-        const sync = await syncTitleWithinBudget(connection, threadId, id, record, title.state);
+    async function resolveTitle(connection: HostConnection, job: TitleJob): Promise<void> {
+        const { account, id, record, title } = job;
+        const sync = await syncTitleWithinBudget(connection, job);
         if (!sync || !isCurrentTitleRecord(account, id, record)) return;
         const { updated, failure } = sync;
         scheduleTitleRetry(id, record.version, failure);
