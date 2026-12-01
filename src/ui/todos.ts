@@ -188,14 +188,18 @@ export function createBoardTodos(ports: TodoPorts) {
             void open({ id: card.id, hostId: card.hostId, revision: card.revision }, origin);
     }
 
+    function showPendingWrite() {
+        ports.invalidateSnapshot();
+        ports.announce("");
+        ports.render();
+    }
+
     async function run(card: TodoCard) {
         if (!editable(card) || actionBlock(card) || opening) return;
         const { id, hostId, revision } = card;
         const key = cardKey(card);
         launches.set(key, "running");
-        ports.invalidateSnapshot();
-        ports.announce("");
-        ports.render();
+        showPendingWrite();
         try {
             await ports.request("/api/todo/run", { id, hostId, revision });
         } catch (cause) {
@@ -207,30 +211,28 @@ export function createBoardTodos(ports: TodoPorts) {
         }
     }
 
-    function finishDeletion(card: TodoCard, result: TodoDeleteResult, message: string) {
-        deleting.delete(cardKey(card));
-        if (result.status === "deleted") ports.deleted(card);
-        else ports.announce(result.status === "rejected" ? result.message : message, true);
-        ports.invalidateSnapshot();
-        ports.render();
-        void ports.load();
-    }
-
-    async function confirmDeletion(deletion: PendingDeletion) {
-        const message = deletion.readbackError;
-        if (message === undefined) return;
+    async function submitDeletion(deletion: PendingDeletion) {
+        const { card, request, readbackError } = deletion;
+        const checking = readbackError !== undefined;
         delete deletion.readbackError;
         let result: TodoDeleteResult;
         try {
             result = (await ports.request(
-                "/api/todo/delete-status",
-                deletion.request,
+                checking ? "/api/todo/delete-status" : "/api/todo/delete",
+                request,
             )) as TodoDeleteResult;
-        } catch {
-            deletion.readbackError = message;
+        } catch (cause) {
+            deletion.readbackError = readbackError ?? errorMessage(cause);
+            if (!checking) return submitDeletion(deletion);
             return;
         }
-        finishDeletion(deletion.card, result, message);
+        deleting.delete(cardKey(card));
+        const failure = readbackError ?? "目标主机未删除这条 TODO，请重试";
+        if (result.status === "deleted") ports.deleted(card);
+        else ports.announce(result.status === "rejected" ? result.message : failure, true);
+        ports.invalidateSnapshot();
+        ports.render();
+        void ports.load();
     }
 
     async function remove(card: TodoCard) {
@@ -239,22 +241,14 @@ export function createBoardTodos(ports: TodoPorts) {
         const request = { id, hostId, revision, sequence, operation: crypto.randomUUID() };
         const deletion: PendingDeletion = { card, request };
         deleting.set(cardKey(card), deletion);
-        ports.invalidateSnapshot();
-        ports.announce("");
-        ports.render();
-        let result: TodoDeleteResult;
-        try {
-            result = (await ports.request("/api/todo/delete", request)) as TodoDeleteResult;
-        } catch (cause) {
-            deletion.readbackError = errorMessage(cause);
-            return confirmDeletion(deletion);
-        }
-        finishDeletion(card, result, "目标主机未删除这条 TODO，请重试");
+        showPendingWrite();
+        return submitDeletion(deletion);
     }
 
     function update() {
         for (const [key, phase] of launches) if (phase === "awaitingSnapshot") launches.delete(key);
-        for (const deletion of deleting.values()) void confirmDeletion(deletion);
+        for (const deletion of deleting.values())
+            if (deletion.readbackError !== undefined) void submitDeletion(deletion);
     }
 
     return { model, create, edit, run, remove, update, hostConnected, canCreateProject };
