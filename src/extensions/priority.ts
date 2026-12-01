@@ -49,25 +49,23 @@ function decode(text: string, version: number): StoredPriority {
 }
 
 function ownership(records: TodoRecord[]) {
-    const linked = new Map<string, string>();
-    const pending = new Set<string>();
+    const todoByThread = new Map<string, string | null>();
     let preparing = false;
     for (const { id, phase } of records) {
         if (phase.kind === "complete" && !phase.deleted) {
-            if (linked.has(phase.threadId)) pending.add(phase.threadId);
-            linked.set(phase.threadId, id);
+            todoByThread.set(phase.threadId, todoByThread.has(phase.threadId) ? null : id);
         } else if (phase.kind === "preparing") preparing = true;
-        else if ("threadId" in phase) pending.add(phase.threadId);
+        else if ("threadId" in phase) todoByThread.set(phase.threadId, null);
     }
-    return { linked, pending, preparing };
+    return { todoByThread, preparing };
 }
 
 function sessionKey(
-    { linked, pending, preparing }: ReturnType<typeof ownership>,
+    { todoByThread, preparing }: ReturnType<typeof ownership>,
     id: string,
 ): Key | undefined {
-    if (pending.has(id)) return;
-    const todo = linked.get(id);
+    const todo = todoByThread.get(id);
+    if (todo === null) return;
     if (todo) return keyOf("todo", todo);
     return preparing ? undefined : keyOf("session", id);
 }
@@ -106,7 +104,7 @@ export function createPriorities(
     const journal = createHostStore(desktop, "enhancer-priorities-v1");
     const targetFor = cacheHostTarget(journal.open);
     const hosts = new Map<HostId, HostPriorities>();
-    const online = new Set<HostId>();
+    let online = new Set<HostId>();
     const enqueue = serialQueue();
     let scope: string | undefined;
 
@@ -168,10 +166,7 @@ export function createPriorities(
                     }
                 }),
             );
-            if (scope === account) {
-                online.clear();
-                for (const host of confirmed) online.add(host);
-            }
+            if (scope === account) online = confirmed;
         });
     }
 
@@ -184,14 +179,12 @@ export function createPriorities(
         const observed = hosts.get(host);
         if (!observed) return;
         const key = kind === "todo" ? keyOf(kind, id) : sessionKey(observed, id);
-        if (!key) {
-            const cached = observed.values.get(keyOf("session", id))?.value;
-            return cached ? { priority: cached } : undefined;
-        }
-        const row = observed.values.get(key);
+        const row = observed.values.get(key ?? keyOf("session", id));
+        if (!key && !row?.value) return;
         return {
             ...(row?.value && { priority: row.value }),
-            ...(editable &&
+            ...(key &&
+                editable &&
                 online.has(host) &&
                 isCurrentConnection(desktop, observed.target.connection) && {
                     priorityRevision: {
