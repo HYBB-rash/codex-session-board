@@ -6,7 +6,7 @@ English | [中文](session-board.zh.md)
 
 The current Codex window owns login, host connections, projects, threads, and native sidebar sections. The [desktop adapter](../../src/extensions/desktop/connection.ts) identifies a thread by host and thread ID and distinguishes a logical section from its host replica. The [placement rules](../../src/extensions/placement.ts) project native section membership into board columns.
 
-The board's **Codex remote connections** button opens the current window's native connection settings. [Connection entry point](../../src/ui/connection/settings.ts)
+The board's **Codex remote connections** button opens the current window's native connection settings. [Connection entry point](../../src/ui/controller.ts)
 
 ## Local state and public operations
 

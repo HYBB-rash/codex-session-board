@@ -6,7 +6,7 @@
 
 当前 Codex 窗口负责登录、宿主连接、项目、会话和原生侧栏分区。[桌面适配器](../../src/extensions/desktop/connection.ts)用宿主和会话 ID 标识一条会话，并区分逻辑分区及其宿主副本。[位置规则](../../src/extensions/placement.ts)将原生分区成员关系映射到看板列。
 
-看板的「Codex 远程连接」打开当前窗口的原生连接设置。[连接入口](../../src/ui/connection/settings.ts)
+看板的「Codex 远程连接」打开当前窗口的原生连接设置。[连接入口](../../src/ui/controller.ts)
 
 ## 本地状态与公开操作
 
