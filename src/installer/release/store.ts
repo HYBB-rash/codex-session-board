@@ -4,7 +4,6 @@ import {
     cpSync,
     existsSync,
     mkdirSync,
-    mkdtempSync,
     readdirSync,
     readFileSync,
     renameSync,
@@ -17,7 +16,11 @@ import * as path from "node:path";
 import { isSha256, sha256File } from "../file-hash.js";
 import { assertSystemPath } from "../in-place/target.js";
 import { inPlaceReleaseStore, inPlaceRuntime, outputDir, stateDir } from "../paths.js";
-import { publishFile, setSystemReleasePermissions } from "../system-files.js";
+import {
+    publishFile,
+    setSystemReleasePermissions,
+    withTemporaryDirectorySync,
+} from "../system-files.js";
 import {
     type ReleaseManifest,
     readReleaseManifest,
@@ -132,16 +135,13 @@ function clearExitedOwner(lock: string, operation: string): void {
 }
 
 function acquireLock(lock: string, owner: string, operation: string): void {
-    const candidate = mkdtempSync(path.join(path.dirname(lock), ".lock-"));
-    try {
+    withTemporaryDirectorySync(path.join(path.dirname(lock), ".lock-"), (candidate) => {
         writeFileSync(path.join(candidate, owner), "");
         if (!allowErrno(() => renameSync(candidate, lock), "ENOTEMPTY", "EEXIST")) {
             clearExitedOwner(lock, operation);
             renameSync(candidate, lock);
         }
-    } finally {
-        rmSync(candidate, { recursive: true, force: true });
-    }
+    });
 }
 
 export function withDirectoryLock<Result>(

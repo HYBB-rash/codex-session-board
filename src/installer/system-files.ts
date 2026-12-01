@@ -35,6 +35,18 @@ export function syncPath(item: string): void {
     withFileDescriptor(item, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW, fs.fsyncSync);
 }
 
+export function withTemporaryDirectorySync<Result>(
+    prefix: string,
+    operation: (directory: string) => Result,
+): Result {
+    const directory = fs.mkdtempSync(prefix);
+    try {
+        return operation(directory);
+    } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
+}
+
 export function setSystemReleasePermissions(directory: string, sync = false): void {
     const members = fs.readdirSync(directory, { recursive: true, withFileTypes: true });
     for (const member of members) {

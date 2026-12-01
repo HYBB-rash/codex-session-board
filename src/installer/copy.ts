@@ -11,6 +11,7 @@ import { assertSystemPath } from "./in-place/target.js";
 import { extractPlist } from "./mac/plist.js";
 import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
+import { withTemporaryDirectorySync } from "./system-files.js";
 import { hasStartupLoader } from "./todo-native.js";
 
 export function copyFile(source: string, destination: string): void {
@@ -87,9 +88,8 @@ export function ensureTestCopy(source: Detection): void {
         return;
     }
     fs.mkdirSync(paths.stateDir, { recursive: true, mode: 0o700 });
-    const staging = fs.mkdtempSync(path.join(paths.stateDir, ".app-copy-"));
-    const candidate = path.join(staging, path.basename(paths.testApp));
-    try {
+    withTemporaryDirectorySync(path.join(paths.stateDir, ".app-copy-"), (staging) => {
+        const candidate = path.join(staging, path.basename(paths.testApp));
         if (source.platform === "darwin") {
             execFileSync("/usr/bin/ditto", [source.appDir, candidate], { stdio: "inherit" });
         } else {
@@ -99,9 +99,7 @@ export function ensureTestCopy(source: Detection): void {
         }
         useStockArchive(source, candidate);
         fs.renameSync(candidate, paths.testApp);
-    } finally {
-        fs.rmSync(staging, { recursive: true, force: true });
-    }
+    });
 }
 
 function linuxCopyPids(testApp: string): string[] {
@@ -263,8 +261,7 @@ export function backupMacMetadata(copy: Detection, backupArchive: string): void 
     }
     verifyBundle(copy.appDir);
     const fingerprints = macMetadataFingerprint(files);
-    const staging = fs.mkdtempSync(`${directory}.next-`);
-    try {
+    withTemporaryDirectorySync(`${directory}.next-`, (staging) => {
         macMetadataPaths(staging, executable).forEach((target, index) => {
             const original = files[index];
             if (!original) throw new Error("missing macOS signature source file");
@@ -282,9 +279,7 @@ export function backupMacMetadata(copy: Detection, backupArchive: string): void 
             },
         );
         fs.renameSync(staging, directory);
-    } finally {
-        fs.rmSync(staging, { recursive: true, force: true });
-    }
+    });
 }
 
 export function signPatchedCopy(copy: Detection): void {

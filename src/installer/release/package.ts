@@ -1,18 +1,10 @@
 import { execFileSync } from "node:child_process";
-import {
-    cpSync,
-    existsSync,
-    lstatSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { sha256File } from "../asar.js";
 import { outputDir, root } from "../paths.js";
+import { withTemporaryDirectorySync } from "../system-files.js";
 import {
     inPlaceReleaseProtocol,
     type ReleasePlatform,
@@ -72,9 +64,8 @@ export function packageRelease(
 ): { archive: string; sha256: string } {
     requireReleaseVersion(version);
     const name = `session-board-${version}-${platform}`;
-    const work = mkdtempSync(path.join(tmpdir(), "session-board-package-"));
-    const directory = path.join(work, name);
-    try {
+    return withTemporaryDirectorySync(path.join(tmpdir(), "session-board-package-"), (work) => {
+        const directory = path.join(work, name);
         mkdirSync(directory);
         cpSync(outputDir, path.join(directory, "dist"), { recursive: true });
         const versionFile = path.join(directory, "dist", "board-assets", "version.txt");
@@ -92,7 +83,5 @@ export function packageRelease(
         const sha256 = sha256File(archive);
         writeFileSync(`${archive}.sha256`, `${sha256}  ${path.basename(archive)}\n`);
         return { archive, sha256 };
-    } finally {
-        rmSync(work, { recursive: true, force: true });
-    }
+    });
 }
