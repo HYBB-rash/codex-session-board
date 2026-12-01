@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DesktopCommand } from "../../extensions/desktop/world.js";
 import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
+import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
@@ -40,16 +41,7 @@ function officialStorage() {
 
 type OfficialStorage = ReturnType<typeof officialStorage>;
 
-const item = {
-    id: "session-board",
-    title: "会话看板",
-    route: "/session-board",
-    icon: "layout-dashboard",
-    page: {
-        title: "会话看板",
-        body: "当前窗口无法挂载会话看板。",
-    },
-};
+const item = boardSidebarItem();
 
 const logPath = path.join(logs, "official-board.log");
 
