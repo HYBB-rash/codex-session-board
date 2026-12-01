@@ -18,7 +18,7 @@
         <p id="reply-status" role="status" :class="{ error: reading?.error }">
             {{ reading?.status }}
         </p>
-        <button id="reply-refresh" type="button" :hidden="!reading?.action" @click="refresh">
+        <button id="reply-refresh" type="button" :hidden="!reading?.action" @click="reading && void open(reading.session, true)">
             {{ reading?.action }}
         </button>
     </div>
@@ -159,9 +159,6 @@ function close(restoreFocus = false) {
             ? title
             : props.root.getElementById("host-filter");
     target?.focus({ preventScroll: true });
-}
-function refresh() {
-    if (reading.value) void open(reading.value.session, true);
 }
 async function enterSession() {
     const current = reading.value;

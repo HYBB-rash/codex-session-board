@@ -38,23 +38,28 @@ export function createBoardHealth(
     const view = shallowReactive({ message: "", tone: "" });
     const connecting = new Set<string>();
 
-    function reportError(error: unknown) {
-        ports.announce(error instanceof Error ? error.message : String(error), true);
-    }
-
-    async function connect(button: HTMLButtonElement, hostId: string) {
-        if (connecting.has(hostId)) return;
-        connecting.add(hostId);
+    async function recheck(
+        event: MouseEvent,
+        { hostId, recovery }: { hostId?: string; recovery?: HTMLDialogElement | null } = {},
+    ) {
+        if (hostId && connecting.has(hostId)) return;
+        if (hostId) connecting.add(hostId);
+        const button = event.currentTarget as HTMLButtonElement;
         button.disabled = true;
         try {
-            await ports.request("/api/connect", { hostId });
+            if (hostId) await ports.request("/api/connect", { hostId });
+            else await ports.request("/api/refresh", {});
             await ports.load();
+            if (recovery) {
+                recovery.close();
+                ports.announce("已请求重新检查连接，请查看上方连接状态。");
+            }
         } catch (error) {
-            reportError(error);
+            ports.announce(error instanceof Error ? error.message : String(error), true);
         } finally {
-            connecting.delete(hostId);
+            if (hostId) connecting.delete(hostId);
             button.disabled = false;
-            render();
+            if (hostId) render();
         }
     }
 
@@ -91,9 +96,7 @@ export function createBoardHealth(
                                 type="button"
                                 data-focus={`connect:${key}`}
                                 disabled={connecting.has(hostId)}
-                                onClick={(event) =>
-                                    connect(event.currentTarget as HTMLButtonElement, hostId)
-                                }>
+                                onClick={(event) => recheck(event, { hostId })}>
                                 连接这台主机
                             </button>
                         )}
@@ -165,23 +168,6 @@ export function createBoardHealth(
         view.message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
         view.tone = attention ? "error" : ready ? "ready" : "";
         if (detail.open) renderDetails(reports);
-    }
-
-    async function recheck(event: MouseEvent, recovery?: HTMLDialogElement | null) {
-        const button = event.currentTarget as HTMLButtonElement;
-        button.disabled = true;
-        try {
-            await ports.request("/api/refresh", {});
-            await ports.load();
-            if (recovery) {
-                recovery.close();
-                ports.announce("已请求重新检查连接，请查看上方连接状态。");
-            }
-        } catch (error) {
-            reportError(error);
-        } finally {
-            button.disabled = false;
-        }
     }
 
     function openDetails() {

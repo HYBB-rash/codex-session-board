@@ -203,7 +203,7 @@
                 id="connection-recheck"
                 class="primary"
                 type="button"
-                @click="board?.health.recheck($event, recovery)">
+                @click="board?.health.recheck($event, { recovery })">
                 重新检查连接
             </button>
         </div>
