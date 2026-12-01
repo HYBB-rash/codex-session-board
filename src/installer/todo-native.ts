@@ -76,16 +76,6 @@ function patchMode(source: string) {
     return source.slice(0, start) + updated + source.slice(start + module.length);
 }
 
-function patchPrewarm(source: string): string {
-    return patchAnchors(
-        source,
-        ["let gf=function(e){", "let gf=function(e,todoDraft){"],
-        ["Y}(nB);ak[311]", "Y}(nB,todoRoute);ak[311]"],
-        ["let Q=(0,nM.K)(l);g[36]", "let Q=(0,nM.K)(()=>{if(!todoDraft)l()});g[36]"],
-        ["let Y=(0,nM.K)(r);return g[42]", "let Y=(0,nM.K)(()=>{if(!todoDraft)r()});return g[42]"],
-    );
-}
-
 function bindComposer(): string {
     return [
         `if(todoRoute)${bridge}?.bind(todoRoute,{`,
@@ -131,9 +121,18 @@ function bindComposer(): string {
     ].join("");
 }
 
-function patchSubmit(source: string): string {
-    return patchAnchors(
+function patchComposer(source: string): string {
+    const editor = 'wq=iW.ui?.active===!0&&"synthetic"===iW.ui.activation;';
+    const bound = patchAnchors(
         source,
+        [
+            "let ft=tC,fu=",
+            'const todoRoute=typeof rP?.codexEnhancerTodoId==="string"?rP.codexEnhancerTodoId:null;let ft=tC,fu=',
+        ],
+        ["let gf=function(e){", "let gf=function(e,todoDraft){"],
+        ["Y}(nB);ak[311]", "Y}(nB,todoRoute);ak[311]"],
+        ["let Q=(0,nM.K)(l);g[36]", "let Q=(0,nM.K)(()=>{if(!todoDraft)l()});g[36]"],
+        ["let Y=(0,nM.K)(r);return g[42]", "let Y=(0,nM.K)(()=>{if(!todoDraft)r()});return g[42]"],
         [
             "let vx=(0,nM.K)(on);",
             "let vx=(0,nM.K)((...args)=>{if(!todoRoute)return on(...args);" +
@@ -153,24 +152,12 @@ function patchSubmit(source: string): string {
             "},submitTarget:gW}),vf=vu,vg=vm,vv=",
             "},submitTarget:todoRoute?{...gW,enhancerTodoId:todoRoute}:gW}),vf=vu,vg=vm,vv=",
         ],
+        [
+            "let{agentMode:d7,isAgentModeLoading:d8,",
+            "let{setAgentMode:todoSetPermissionMode,setPermissionProfileId:todoSetPermissionProfile,agentMode:d7,isAgentModeLoading:d8,",
+        ],
+        [editor, editor + bindComposer()],
     );
-}
-
-function patchComposer(source: string): string {
-    const route = "let ft=tC,fu=";
-    const withRoute = replaceOnce(
-        source,
-        route,
-        'const todoRoute=typeof rP?.codexEnhancerTodoId==="string"?rP.codexEnhancerTodoId:null;let ft=tC,fu=',
-    );
-    const permission = "let{agentMode:d7,isAgentModeLoading:d8,";
-    const withPermission = replaceOnce(
-        patchSubmit(patchPrewarm(withRoute)),
-        permission,
-        "let{setAgentMode:todoSetPermissionMode,setPermissionProfileId:todoSetPermissionProfile,agentMode:d7,isAgentModeLoading:d8,",
-    );
-    const editor = 'wq=iW.ui?.active===!0&&"synthetic"===iW.ui.activation;';
-    const bound = replaceOnce(withPermission, editor, editor + bindComposer());
     return patchFilePicker(bound);
 }
 
