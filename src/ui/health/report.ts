@@ -72,14 +72,14 @@ function readHostHealth(host: HostOption, sources: HealthSources) {
     const { health, projectCatalog, legacyMode } = sources.snapshot();
     const local = host.value === "local",
         rows = sources.hostSessions(host.value);
-    const remote = health.remoteConnections?.find((item) => item.hostId === host.hostId);
+    const matchesHost = (item: HostIdentity) => item.hostId === host.hostId;
+    const remote = health.remoteConnections?.find(matchesHost);
     const current: HostHealth = local ? health : (remote ?? {});
-    const scan = health.remoteHosts?.find((item) => item.hostId === host.hostId);
-    const connection = health.remoteConnectionErrors?.find((item) => item.hostId === host.hostId);
+    const scan = health.remoteHosts?.find(matchesHost);
+    const connection = health.remoteConnectionErrors?.find(matchesHost);
     const idle =
         !local &&
-        (host.enabled === false ||
-            (!legacyMode && !health.remoteRegistry?.some((item) => item.hostId === host.hostId)));
+        (host.enabled === false || (!legacyMode && !health.remoteRegistry?.some(matchesHost)));
     const catalog = local ? undefined : remote?.catalog;
     const projectError = local ? projectCatalog.error : catalog?.error;
     const listError =
@@ -113,11 +113,10 @@ type HostReading = ReturnType<typeof readHostHealth>;
 
 function summarizeDiagnostics(reading: HostReading) {
     const { catalog, current, projectError, listError, rows, idle, blocked, readonly } = reading;
-    const catalogIssues = catalog?.issues?.length
-        ? catalog.issues
-              .map((issue) => (typeof issue === "string" ? issue : JSON.stringify(issue)))
-              .join("\n")
-        : null;
+    const catalogIssues = catalog?.issues
+        ?.map((issue) => (typeof issue === "string" ? issue : JSON.stringify(issue)))
+        .join("\n");
+    const observedRuntime = current.lastScanAt || current.lastSuccessAt || current.runtimeLastAt;
     const diagnostics = diagnosticsFrom([
         ["会话列表", listError],
         ["自动状态", current.runtimeError],
@@ -136,12 +135,7 @@ function summarizeDiagnostics(reading: HostReading) {
     const incomplete = current.lastScanAt && !current.scanComplete && !current.refreshing;
     const faults = diagnostics.some(
         ([label]) =>
-            label !== "目录覆盖" &&
-            label !== "待处理" &&
-            (label !== "自动状态" ||
-                current.lastScanAt ||
-                current.lastSuccessAt ||
-                current.runtimeLastAt),
+            label !== "目录覆盖" && label !== "待处理" && (label !== "自动状态" || observedRuntime),
     );
     const pendingProject = rows.some((row) => row.projectIssue);
     const attention =
@@ -160,13 +154,13 @@ function summarizeDiagnostics(reading: HostReading) {
 
 type HostDiagnostics = ReturnType<typeof summarizeDiagnostics>;
 
-function sessionReadStatus(current: HostHealth, hasSessions: boolean) {
+function sessionReadIssue(current: HostHealth, hasSessions: boolean) {
     if (!current.lastSuccessAt)
         return hasSessions ? "显示已有会话，更新时间待确认" : "正在等待读取会话";
     if (!current.scanComplete) return "会话列表尚未读取完整";
     if (!current.runtimeVerified) return "自动状态尚未连接";
     if (current.nativeSections && !current.nativeVerified) return "状态分组尚未确认";
-    return "会话列表已读取 · 自动状态已连接";
+    return undefined;
 }
 
 function sessionStatus(reading: HostReading, diagnostic: HostDiagnostics) {
@@ -180,7 +174,7 @@ function sessionStatus(reading: HostReading, diagnostic: HostDiagnostics) {
     if (projectError) return "项目列表暂不可读，保留上次分类";
     if (diagnostic.pendingProject) return "部分会话的项目归属待确认";
     if (current.historyError) return "部分会话历史暂不可读，保留已有记录";
-    return sessionReadStatus(current, rows.length > 0);
+    return sessionReadIssue(current, rows.length > 0) ?? "会话列表已读取 · 自动状态已连接";
 }
 
 function projectReadStatus(catalog: BoardSnapshot["projectCatalog"]) {
@@ -211,16 +205,6 @@ function primaryHostStatus(reading: HostReading, diagnostic: HostDiagnostics): s
     if (catalog?.error) return "主机目录暂时无法更新，保留上次结果";
     if (catalog && canUseCatalog && !listError) return catalogReadStatus(catalog);
     return sessionStatus(reading, diagnostic);
-}
-
-function hostStatus(
-    reading: HostReading,
-    diagnostic: HostDiagnostics,
-    date: HealthSources["date"],
-) {
-    const { catalog } = reading;
-    const status = primaryHostStatus(reading, diagnostic);
-    return catalog?.cached ? `${status} · 缓存时间：${date(catalog.capturedAt)}` : status;
 }
 
 function sessionListEffect({ idle, listError, current }: HostReading) {
@@ -273,28 +257,19 @@ function hostEffects(
 }
 
 function isReady(reading: HostReading, diagnostic: HostDiagnostics, cachedProjects: boolean) {
-    const { catalog, current, idle, projectCatalog } = reading;
+    const { catalog, current, idle, projectCatalog, rows } = reading;
     const projectReady = catalog
         ? catalog.complete &&
           !catalog.cached &&
           !catalog.pending &&
           !catalog.error &&
           !catalog.issues?.length
-        : projectCatalog.loaded &&
-          !projectCatalog.error &&
-          !projectCatalog.cached &&
-          !projectCatalog.incomplete &&
-          !projectCatalog.pending;
+        : projectCatalog.loaded && !projectCatalog.error && !projectReadStatus(projectCatalog);
     return (
         !idle &&
         !diagnostic.attention &&
         projectReady &&
-        Boolean(
-            current.lastSuccessAt &&
-                current.scanComplete &&
-                current.runtimeVerified &&
-                (!current.nativeSections || current.nativeVerified),
-        ) &&
+        !sessionReadIssue(current, rows.length > 0) &&
         !cachedProjects
     );
 }
@@ -302,17 +277,20 @@ function isReady(reading: HostReading, diagnostic: HostDiagnostics, cachedProjec
 function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
     const reading = readHostHealth(host, sources);
     const diagnostic = summarizeDiagnostics(reading);
+    const { catalog, current, legacyMode } = reading;
+    const { date } = sources;
+    const status = primaryHostStatus(reading, diagnostic);
     const cachedProjects = sources.hostProjects(host.value).some((item) => item.cached);
     return {
         key: host.value,
         label: sources.hostName(host),
-        status: hostStatus(reading, diagnostic, sources.date),
+        status: catalog?.cached ? `${status} · 缓存时间：${date(catalog.capturedAt)}` : status,
         ready: isReady(reading, diagnostic, cachedProjects),
         attention: diagnostic.attention,
-        effects: hostEffects(reading, diagnostic, cachedProjects, sources.date),
+        effects: hostEffects(reading, diagnostic, cachedProjects, date),
         diagnostics: diagnostic.diagnostics,
-        lastRead: reading.catalog?.capturedAt || reading.current.lastSuccessAt,
-        canConnect: host.enabled === false && !reading.legacyMode,
+        lastRead: catalog?.capturedAt || current.lastSuccessAt,
+        canConnect: host.enabled === false && !legacyMode,
         hostId: host.hostId,
     };
 }
