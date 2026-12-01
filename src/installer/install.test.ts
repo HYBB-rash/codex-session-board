@@ -136,3 +136,23 @@ test("a failed loader upgrade restores the prior patched archive, link and recei
     assert.equal(app.install().action, "unchanged");
     assert.equal(app.restore().archiveHash, original);
 });
+
+test("copy receipts normalize optional fields and report the first invalid field", (context) => {
+    const app = fixture(context);
+    const installed = app.install().state;
+    const mac = { originalCodeHash: "original", patchedCodeHash: "patched" };
+    const removed = { ...installed, status: "removed", removedAt: "fixture", mac };
+    const write = (receipt: unknown) => fs.writeFileSync(app.receipt, JSON.stringify(receipt));
+    write({ ...removed, extra: true, source: { ...removed.source, extra: false } });
+    assert.deepEqual(app.readState(), removed);
+
+    write({ ...installed, patchVersion: 1, source: null, files: null });
+    assert.throws(app.readState, { message: "install state files is not an object" });
+
+    const badMac = { ...mac, bootedAt: false };
+    write({ ...installed, loader: { ...installed.loader, runtime: 0 }, mac: badMac });
+    assert.throws(app.readState, { message: "install state loader.runtime is not a string" });
+
+    write({ ...installed, target: { ...installed.target, path: "/wrong" }, mac: badMac });
+    assert.throws(app.readState, { message: "install state mac.bootedAt is not a string" });
+});

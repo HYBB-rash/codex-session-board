@@ -42,51 +42,7 @@ import { patchStartupArchive } from "./todo-native.js";
 
 export { assertTestCopyStopped } from "./copy.js";
 
-export interface InstallState {
-    schema: 1;
-    status: "installed" | "removed";
-    patchVersion: string;
-    installedAt: string;
-    removedAt?: string;
-    source: {
-        path: string;
-        codexVersion: string;
-        runtimeType: string | null;
-        chromiumVersion: string;
-        rpm: string | null;
-    };
-    target: {
-        kind: "test-copy";
-        path: string;
-    };
-    app: {
-        codexVersion: string;
-        runtimeType: string | null;
-        chromiumVersion: string;
-        archive: string;
-        entry: string;
-    };
-    files: {
-        archive: {
-            path: string;
-            originalSha256: string;
-            patchedSha256: string;
-        };
-    };
-    backup: {
-        archive: string;
-    };
-    mac?: {
-        originalCodeHash: string;
-        patchedCodeHash: string;
-        bootedAt?: string;
-    };
-    loader: {
-        sentinel: string;
-        link: string;
-        runtime: string;
-    };
-}
+export type InstallState = ReturnType<typeof parseState>;
 
 export interface InstallResult {
     action: "unchanged" | "patched" | "already-patched";
@@ -95,15 +51,10 @@ export interface InstallResult {
     copy: Detection;
 }
 
-type RawFields<Fields> = { [Field in keyof Fields]: unknown };
-
-function isFields<T extends object>(value: unknown): value is T {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function expectFields<T extends object>(value: unknown, label: string): RawFields<T> {
-    if (!isFields<RawFields<T>>(value)) throw new Error(`install state ${label} is not an object`);
-    return value;
+function expectFields(value: unknown, label = ""): Record<string, unknown> {
+    if (typeof value !== "object" || value === null || Array.isArray(value))
+        throw new Error(`install state${label ? ` ${label}` : ""} is not an object`);
+    return value as Record<string, unknown>;
 }
 
 function expectString(value: unknown, label: string): string {
@@ -115,79 +66,86 @@ function expectNullableString(value: unknown, label: string): string | null {
     return value === null ? null : expectString(value, label);
 }
 
-function readSource(value: unknown): InstallState["source"] {
-    const source = expectFields<InstallState["source"]>(value, "source");
+function optionalString(value: unknown, label: string): string | undefined {
+    return value === undefined ? undefined : expectString(value, label);
+}
+
+function stringFields<Field extends string>(
+    value: unknown,
+    label: string,
+    ...names: Field[]
+): Record<Field, string> {
+    const fields = expectFields(value, label);
+    return Object.fromEntries(
+        names.map((name) => [name, expectString(fields[name], `${label}.${name}`)]),
+    ) as Record<Field, string>;
+}
+
+function readVersion(fields: Record<string, unknown>, label: string) {
+    const { codexVersion, runtimeType, chromiumVersion } = fields;
     return {
-        path: expectString(source.path, "source.path"),
-        codexVersion: expectString(source.codexVersion, "source.codexVersion"),
-        runtimeType: expectNullableString(source.runtimeType, "source.runtimeType"),
-        chromiumVersion: expectString(source.chromiumVersion, "source.chromiumVersion"),
-        rpm: expectNullableString(source.rpm, "source.rpm"),
+        codexVersion: expectString(codexVersion, `${label}.codexVersion`),
+        runtimeType: expectNullableString(runtimeType, `${label}.runtimeType`),
+        chromiumVersion: expectString(chromiumVersion, `${label}.chromiumVersion`),
     };
 }
 
-function readApp(value: unknown): InstallState["app"] {
-    const app = expectFields<InstallState["app"]>(value, "app");
+function readSource(value: unknown) {
+    const source = expectFields(value, "source");
+    const { path: sourcePath, rpm } = source;
     return {
-        codexVersion: expectString(app.codexVersion, "app.codexVersion"),
-        runtimeType: expectNullableString(app.runtimeType, "app.runtimeType"),
-        chromiumVersion: expectString(app.chromiumVersion, "app.chromiumVersion"),
-        archive: expectString(app.archive, "app.archive"),
-        entry: expectString(app.entry, "app.entry"),
+        path: expectString(sourcePath, "source.path"),
+        ...readVersion(source, "source"),
+        rpm: expectNullableString(rpm, "source.rpm"),
     };
 }
 
-function readArchive(value: unknown): InstallState["files"]["archive"] {
-    const archive = expectFields<InstallState["files"]["archive"]>(value, "files.archive");
-    return {
-        path: expectString(archive.path, "files.archive.path"),
-        originalSha256: expectString(archive.originalSha256, "files.archive.originalSha256"),
-        patchedSha256: expectString(archive.patchedSha256, "files.archive.patchedSha256"),
-    };
+function readApp(value: unknown) {
+    const app = expectFields(value, "app");
+    return { ...readVersion(app, "app"), ...stringFields(app, "app", "archive", "entry") };
 }
 
-function parseState(value: unknown): InstallState {
-    if (!isFields<RawFields<InstallState>>(value))
-        throw new Error("install state is not an object");
-    if (value.schema !== 1) throw new Error("install state schema is not 1");
-    if (value.status !== "installed" && value.status !== "removed") {
+function readMac(value: unknown) {
+    if (value === undefined) return;
+    const receipt = expectFields(value, "mac");
+    const hashes = stringFields(receipt, "mac", "originalCodeHash", "patchedCodeHash");
+    const { bootedAt: rawBoot } = receipt;
+    const bootedAt = optionalString(rawBoot, "mac.bootedAt");
+    return { ...hashes, ...(bootedAt === undefined ? {} : { bootedAt }) };
+}
+
+function parseState(value: unknown) {
+    const receipt = expectFields(value);
+    const { schema, status, removedAt: rawRemovedAt } = receipt;
+    if (schema !== 1) throw new Error("install state schema is not 1");
+    if (status !== "installed" && status !== "removed")
         throw new Error("install state status is not installed or removed");
-    }
-    if (value.removedAt !== undefined && typeof value.removedAt !== "string") {
-        throw new Error("install state removedAt is not a string");
-    }
-    const target = expectFields<InstallState["target"]>(value.target, "target");
-    if (target.kind !== "test-copy") throw new Error("install state target.kind is not test-copy");
-    const files = expectFields<InstallState["files"]>(value.files, "files");
-    const backup = expectFields<InstallState["backup"]>(value.backup, "backup");
-    const loader = expectFields<InstallState["loader"]>(value.loader, "loader");
-    const state: InstallState = {
-        schema: 1,
-        status: value.status,
-        patchVersion: expectString(value.patchVersion, "patchVersion"),
-        installedAt: expectString(value.installedAt, "installedAt"),
-        source: readSource(value.source),
-        target: { kind: "test-copy", path: expectString(target.path, "target.path") },
-        app: readApp(value.app),
-        files: { archive: readArchive(files.archive) },
-        backup: { archive: expectString(backup.archive, "backup.archive") },
-        loader: {
-            sentinel: expectString(loader.sentinel, "loader.sentinel"),
-            link: expectString(loader.link, "loader.link"),
-            runtime: expectString(loader.runtime, "loader.runtime"),
-        },
+    const removedAt = optionalString(rawRemovedAt, "removedAt");
+    const { target, files, backup, loader, source, app, mac, patchVersion, installedAt } = receipt;
+    const { kind, path: targetPath } = expectFields(target, "target");
+    if (kind !== "test-copy") throw new Error("install state target.kind is not test-copy");
+    const { archive } = expectFields(files, "files");
+    const backupFields = expectFields(backup, "backup");
+    const loaderFields = expectFields(loader, "loader");
+    const archiveFields = ["path", "originalSha256", "patchedSha256"] as const;
+    const state = {
+        schema,
+        status,
+        patchVersion: expectString(patchVersion, "patchVersion"),
+        installedAt: expectString(installedAt, "installedAt"),
+        source: readSource(source),
+        target: { kind, path: expectString(targetPath, "target.path") },
+        app: readApp(app),
+        files: { archive: stringFields(archive, "files.archive", ...archiveFields) },
+        backup: stringFields(backupFields, "backup", "archive"),
+        loader: stringFields(loaderFields, "loader", "sentinel", "link", "runtime"),
     };
-    if (typeof value.removedAt === "string") state.removedAt = value.removedAt;
-    if (value.mac !== undefined) {
-        const receipt = expectFields<NonNullable<InstallState["mac"]>>(value.mac, "mac");
-        state.mac = {
-            originalCodeHash: expectString(receipt.originalCodeHash, "mac.originalCodeHash"),
-            patchedCodeHash: expectString(receipt.patchedCodeHash, "mac.patchedCodeHash"),
-        };
-        if (receipt.bootedAt !== undefined)
-            state.mac.bootedAt = expectString(receipt.bootedAt, "mac.bootedAt");
-    }
-    return state;
+    const macReceipt = readMac(mac);
+    return {
+        ...state,
+        ...(removedAt === undefined ? {} : { removedAt }),
+        ...(macReceipt === undefined ? {} : { mac: macReceipt }),
+    };
 }
 
 function readStateFile(file: string): InstallState | null {
@@ -362,24 +320,17 @@ function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: 
     return changed;
 }
 
+function stateVersion({ codexVersion, runtimeType, chromiumVersion }: Detection) {
+    return { codexVersion, runtimeType, chromiumVersion };
+}
+
 function stateSource(source: Detection): InstallState["source"] {
-    return {
-        path: source.appDir,
-        codexVersion: source.codexVersion,
-        runtimeType: source.runtimeType,
-        chromiumVersion: source.chromiumVersion,
-        rpm: source.rpm,
-    };
+    return { path: source.appDir, ...stateVersion(source), rpm: source.rpm };
 }
 
 function stateApp(copy: Detection): InstallState["app"] {
-    return {
-        codexVersion: copy.codexVersion,
-        runtimeType: copy.runtimeType,
-        chromiumVersion: copy.chromiumVersion,
-        archive: copy.archive.relativeArchive,
-        entry: copy.archive.main,
-    };
+    const { relativeArchive: archive, main: entry } = copy.archive;
+    return { ...stateVersion(copy), archive, entry };
 }
 
 function buildState(
