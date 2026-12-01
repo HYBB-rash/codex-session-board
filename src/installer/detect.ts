@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { listAsarFiles, lookup, readEntry, withArchive } from "./asar.js";
+import { extractPlist } from "./mac/plist.js";
 
 const FUSE_SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 const FUSE_NAMES = [
@@ -111,16 +112,10 @@ function findMacApp(): SystemApp {
     throw new Error("Codex Desktop application was not found in Applications");
 }
 
-function plistString(info: string, key: string): string {
-    return execFileSync("/usr/bin/plutil", ["-extract", key, "raw", "-o", "-", info], {
-        encoding: "utf8",
-    }).trim();
-}
-
 export function locateApp(appDir: string): SystemApp {
     if (process.platform === "darwin" || appDir.endsWith(".app")) {
         const contents = path.join(appDir, "Contents");
-        const name = plistString(path.join(contents, "Info.plist"), "CFBundleExecutable");
+        const name = extractPlist(path.join(contents, "Info.plist"), "CFBundleExecutable").trim();
         if (!name || name !== path.basename(name) || name === "..")
             throw new Error("invalid app bundle executable");
         const binary = path.join(contents, "MacOS", name);
@@ -236,10 +231,10 @@ function detectMac(located: SystemApp): Detection {
         appDir: located.appDir,
         platform: "darwin",
         binary: located.binary,
-        codexVersion: plistString(
+        codexVersion: extractPlist(
             path.join(located.appDir, "Contents", "Info.plist"),
             "CFBundleShortVersionString",
-        ),
+        ).trim(),
         chromiumVersion: "unknown",
         runtimeType: optionalString(metadata?.runtimeName) ?? "electron",
         rpm: null,

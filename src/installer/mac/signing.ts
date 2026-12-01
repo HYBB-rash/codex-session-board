@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256File } from "../asar.js";
+import { extractPlist } from "./plist.js";
 
 const codesign = "/usr/bin/codesign";
 const officialRequirement =
@@ -28,18 +29,7 @@ export function verifyOfficialCopy(bundle: string, archive: string): string {
     const codeHash = verifyMacSignature(bundle, true);
     const resources = path.join(bundle, "Contents/_CodeSignature/CodeResources");
     const relative = path.relative(path.join(bundle, "Contents"), archive);
-    const seal = execFileSync(
-        "/usr/bin/plutil",
-        [
-            "-extract",
-            `files2.${relative.replaceAll(".", "\\.")}.hash2`,
-            "raw",
-            "-o",
-            "-",
-            resources,
-        ],
-        { encoding: "utf8" },
-    );
+    const seal = extractPlist(resources, `files2.${relative.replaceAll(".", "\\.")}.hash2`);
     if (Buffer.from(seal.trim(), "base64").toString("hex") !== sha256File(archive)) {
         throw new Error("ASAR bytes do not match OpenAI's resource seal");
     }

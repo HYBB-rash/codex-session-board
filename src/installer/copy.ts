@@ -7,6 +7,7 @@ import { IN_PLACE_APP, IN_PLACE_ARCHIVE, LINK_NAME, SENTINEL } from "./constants
 import { type Detection, findSystemApp } from "./detect.js";
 import { inPlaceTransaction, readInPlaceInstallation } from "./in-place/receipt.js";
 import { assertSystemPath } from "./in-place/target.js";
+import { extractPlist } from "./mac/plist.js";
 import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
 
@@ -149,11 +150,7 @@ function copyBundleIdentifier(): string {
 
 export function hasIsolatedMacBundleIdentifier(bundle: string): boolean {
     return (
-        execFileSync(
-            "/usr/bin/plutil",
-            ["-extract", "CFBundleIdentifier", "raw", "-o", "-", bundlePlist(bundle)],
-            { encoding: "utf8" },
-        ).trim() === copyBundleIdentifier()
+        extractPlist(bundlePlist(bundle), "CFBundleIdentifier").trim() === copyBundleIdentifier()
     );
 }
 
@@ -169,31 +166,14 @@ export function setIsolatedMacBundleIdentifier(bundle: string): void {
 
 function updateIntegrity(plist: string, relativeArchive: string, digest: string): void {
     const archive = relativeArchive.replace(/^Contents\//, "");
-    const key = archive.replaceAll(".", "\\.");
-    const value = JSON.stringify({ algorithm: "SHA256", hash: digest });
-    const entry = `ElectronAsarIntegrity.${key}`;
-    if (!hasIntegrityManifest(plist)) {
-        execFileSync(
-            "/usr/bin/plutil",
-            [
-                "-insert",
-                "ElectronAsarIntegrity",
-                "-json",
-                `{${JSON.stringify(archive)}:${value}}`,
-                plist,
-            ],
-            { stdio: "inherit" },
-        );
-        return;
-    }
-    const output = execFileSync(
-        "/usr/bin/plutil",
-        ["-extract", "ElectronAsarIntegrity", "json", "-o", "-", plist],
-        { encoding: "utf8" },
-    );
-    const integrity = JSON.parse(output) as Record<string, object>;
+    const key = "ElectronAsarIntegrity";
+    const value = { algorithm: "SHA256", hash: digest };
+    const present = hasIntegrityManifest(plist);
+    const integrity = present ? JSON.parse(extractPlist(plist, key, "json")) : {};
     const action = Object.hasOwn(integrity, archive) ? "-replace" : "-insert";
-    execFileSync("/usr/bin/plutil", [action, entry, "-json", value, plist], { stdio: "inherit" });
+    const entry = present ? `${key}.${archive.replaceAll(".", "\\.")}` : key;
+    const output = JSON.stringify(present ? value : { [archive]: value });
+    execFileSync("/usr/bin/plutil", [action, entry, "-json", output, plist], { stdio: "inherit" });
 }
 
 function hasIntegrityManifest(plist: string): boolean {

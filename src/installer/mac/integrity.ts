@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256ArchiveHeader } from "../asar.js";
 import { type Detection, readFuses } from "../detect.js";
+import { extractPlist } from "./plist.js";
 
 export const sentinel = Buffer.from("AGbevlPCksUGKNL8TSn7wGmJEuJsXb2A");
 const slotLength = sentinel.length + 2 + 32;
@@ -74,12 +75,7 @@ function validEntry(entry: unknown): entry is IntegrityEntry {
 }
 
 function readIntegrity(plist: string): Record<string, IntegrityEntry> {
-    const output = execFileSync(
-        "/usr/bin/plutil",
-        ["-extract", "ElectronAsarIntegrity", "json", "-o", "-", plist],
-        { encoding: "utf8" },
-    );
-    const record: unknown = JSON.parse(output);
+    const record: unknown = JSON.parse(extractPlist(plist, "ElectronAsarIntegrity", "json"));
     if (typeof record !== "object" || !record || Array.isArray(record)) {
         throw new Error("invalid ASAR integrity dictionary");
     }
