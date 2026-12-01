@@ -27,12 +27,10 @@ interface ComposerTarget {
     roots: string[];
 }
 
-export type DesktopCommand =
-    | { kind: "context" }
+export type DesktopNavigation =
     | { kind: "todo-native-status" }
     | { kind: "todo-native-close"; id: string }
     | { kind: "watch-conversation"; id: string; target: ConversationTarget }
-    | SectionMove
     | (DesktopAccount &
           (
               | { kind: "open"; hostId: string; threadId: string; besideBoard?: boolean }
@@ -46,10 +44,18 @@ export type DesktopCommand =
                     options: NonNullable<TodoSettings["worktree"]>;
                 }
               | { kind: "draft"; draftId: string }
+              | { kind: "settings" }
+          ));
+
+export type DesktopCommand =
+    | DesktopNavigation
+    | { kind: "context" }
+    | SectionMove
+    | (DesktopAccount &
+          (
               | { kind: "data-home"; hostId: string }
               | NativeProjectRegistryRequest
               | { kind: "side-chat-links"; hostId: string }
-              | { kind: "settings" }
           ));
 
 export type DesktopRequest =

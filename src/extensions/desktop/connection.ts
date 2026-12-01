@@ -6,7 +6,7 @@ import type {
     ProjectChange,
     ProjectValue,
 } from "../project-management-types.js";
-import { type DesktopCommand, type DesktopRequest, isThreadId } from "./world.js";
+import { type DesktopNavigation, type DesktopRequest, isThreadId } from "./world.js";
 
 export { isThreadId } from "./world.js";
 
@@ -298,25 +298,6 @@ export function createDesktopConnection(transport: DesktopTransport) {
         }
     }
 
-    function knownHosts(): HostId[] {
-        synchronizeCatalog();
-        return [...hosts.keys()].filter((key) => !hostManagementError(key));
-    }
-
-    function projectDiscoveryHosts(): HostId[] {
-        synchronizeCatalog();
-        return [...hosts].flatMap(([key, state]) =>
-            isRemoteControl(key) && (state.catalog || state.connected) ? [key] : [],
-        );
-    }
-
-    function unsupportedHosts() {
-        return [...hosts].flatMap(([key, state]) => {
-            const reason = hostManagementError(key);
-            return reason && (state.catalog || state.connected) ? [{ hostId: key, reason }] : [];
-        });
-    }
-
     function hostConnection(key: HostId): HostConnection {
         const state = hosts.get(key);
         if (!state?.connected) throw new Error(`Codex 连接已断开 (${key})`);
@@ -336,20 +317,6 @@ export function createDesktopConnection(transport: DesktopTransport) {
         if (captureProjectHost(connection.hostId).epoch !== connection.epoch) {
             throw new Error("Codex 连接已变更，请刷新后重试");
         }
-    }
-
-    function receive(value: unknown): NativePacket | undefined {
-        if (typeof value !== "object" || value === null) return;
-        const packet = value as NativePacket;
-        const key = typeof packet.hostId === "string" && hostId(packet.hostId);
-        if (!key) return;
-        if (packet.type === "codex-app-server-connection-changed") {
-            setConnection(key, packet.state === "connected");
-        }
-        if (packet.type === "mcp-response" && typeof packet.message?.id === "string") {
-            receiveReply(key, packet.message.id, packet.message);
-        }
-        return packet;
     }
 
     function setConnection(key: HostId, connected: boolean, catalog?: boolean): void {
@@ -438,40 +405,6 @@ export function createDesktopConnection(transport: DesktopTransport) {
             throw new Error(`Codex ${method} 分页回执无效`);
         }
         return { data: reply.data, nextCursor: reply.nextCursor ?? null };
-    }
-
-    async function list(
-        connection: HostConnection,
-        archived: boolean,
-        cursor: string | null,
-        limit: number,
-    ): Promise<Page<Thread>> {
-        return page(connection, "thread/list", {
-            cursor,
-            limit,
-            archived,
-            sortKey: "updated_at",
-            sortDirection: "desc",
-            sourceKinds: interactiveSources,
-            modelProviders: [],
-            useStateDbOnly: true,
-        });
-    }
-
-    function loaded(
-        connection: HostConnection,
-        cursor: string | null,
-        limit: number,
-        timeoutMs?: number,
-    ): Promise<Page<ThreadId>> {
-        return page(connection, "thread/loaded/list", { cursor, limit }, timeoutMs, isThreadId);
-    }
-
-    function projects(
-        connection: HostConnection,
-        cursor: string | null,
-    ): Promise<Page<HostProject>> {
-        return page(connection, "project/list", { cursor, limit: 100 });
     }
 
     function projectValue(reply: unknown): ProjectValue {
@@ -569,76 +502,6 @@ export function createDesktopConnection(transport: DesktopTransport) {
         },
     };
 
-    function turns(
-        connection: HostConnection,
-        threadId: ThreadId,
-        itemsView: "summary" | "notLoaded" | "full",
-        cursor: string | null = null,
-        timeoutMs?: number,
-    ): Promise<Page<Turn>> {
-        return page(
-            connection,
-            "thread/turns/list",
-            {
-                threadId,
-                limit: 1,
-                sortDirection: "desc",
-                itemsView,
-                cursor,
-            },
-            timeoutMs,
-        );
-    }
-
-    async function rename(
-        connection: HostConnection,
-        threadId: ThreadId,
-        name: string,
-        timeoutMs?: number,
-    ): Promise<void> {
-        await request(connection, "thread/name/set", { threadId, name }, timeoutMs);
-    }
-
-    async function assignProject(
-        connection: HostConnection,
-        threadId: ThreadId,
-        projectId: string,
-    ): Promise<void> {
-        await request(connection, "thread/metadata/update", { threadId, projectId });
-    }
-
-    async function setArchived(
-        connection: HostConnection,
-        threadId: ThreadId,
-        archived: boolean,
-    ): Promise<void> {
-        await request(connection, archived ? "thread/archive" : "thread/unarchive", {
-            threadId,
-        });
-    }
-
-    async function read(
-        connection: HostConnection,
-        threadId: ThreadId,
-        includeTurns: boolean,
-        timeoutMs?: number,
-    ): Promise<Thread> {
-        const reply = (await request(
-            connection,
-            "thread/read",
-            { threadId, includeTurns },
-            timeoutMs,
-        )) as {
-            thread?: Thread;
-        } | null;
-        if (reply?.thread?.id !== threadId) throw new Error("Codex 回执会话不一致");
-        return reply.thread;
-    }
-
-    async function context(): Promise<SidebarContext> {
-        return (await transport.sidebar({ kind: "context" })) as SidebarContext;
-    }
-
     async function sideChatLinks(
         connection: HostConnection,
         { accountId, userId }: SidebarContext,
@@ -657,22 +520,6 @@ export function createDesktopConnection(transport: DesktopTransport) {
         );
         assertCurrent(connection);
         return sideChatLinkReply(result);
-    }
-
-    async function dataHome(
-        connection: HostConnection,
-        identity: Pick<SidebarContext, "accountId" | "userId">,
-    ): Promise<string> {
-        assertCurrent(connection);
-        const home = await transport.sidebar({
-            kind: "data-home",
-            hostId: connection.hostId,
-            ...identity,
-        });
-        assertCurrent(connection);
-        if (typeof home !== "string" || !home.startsWith("/") || home.includes("\0"))
-            throw new Error("目标主机的 Codex 数据目录无效");
-        return home.replace(/\/+$/, "");
     }
 
     async function taskCommand(
@@ -751,44 +598,6 @@ export function createDesktopConnection(transport: DesktopTransport) {
         },
     };
 
-    async function navigate(
-        command: Extract<
-            DesktopCommand,
-            {
-                kind:
-                    | "open"
-                    | "watch-conversation"
-                    | "new"
-                    | "settings"
-                    | "draft"
-                    | "todo-native-status"
-                    | "todo-native-open"
-                    | "todo-native-close"
-                    | "todo-worktree";
-            }
-        >,
-    ): Promise<unknown> {
-        if ("hostId" in command) {
-            const target = hostId(command.hostId);
-            if (target && !(command.kind === "open" && isRemoteControl(target)))
-                requireManagedHost(target);
-        }
-        return transport.sidebar(command);
-    }
-
-    async function matchesLocalProjectRoot(cwd: string, roots: string[]): Promise<boolean> {
-        if (roots.includes(cwd)) return true;
-        if (!roots.length) return false;
-        return (await transport.sidebar({ kind: "local-project-root", cwd, roots })) === true;
-    }
-
-    function nativeProjectRegistry(
-        command: NativeProjectRegistryRequest,
-        identity: Pick<SidebarContext, "accountId" | "userId">,
-    ) {
-        return transport.sidebar({ ...command, ...identity });
-    }
-
     async function move(
         connection: HostConnection,
         identity: Pick<SidebarContext, "accountId" | "userId">,
@@ -809,31 +618,171 @@ export function createDesktopConnection(transport: DesktopTransport) {
     }
 
     return {
-        knownHosts,
-        projectDiscoveryHosts,
-        unsupportedHosts,
+        knownHosts(): HostId[] {
+            synchronizeCatalog();
+            return [...hosts.keys()].filter((key) => !hostManagementError(key));
+        },
+        projectDiscoveryHosts(): HostId[] {
+            synchronizeCatalog();
+            return [...hosts].flatMap(([key, state]) =>
+                isRemoteControl(key) && (state.catalog || state.connected) ? [key] : [],
+            );
+        },
+        unsupportedHosts() {
+            return [...hosts].flatMap(([key, state]) => {
+                const reason = hostManagementError(key);
+                return reason && (state.catalog || state.connected)
+                    ? [{ hostId: key, reason }]
+                    : [];
+            });
+        },
         capture,
         captureProjectHost,
         assertCurrent,
-        receive,
-        list,
-        loaded,
-        projects,
+        receive(value: unknown): NativePacket | undefined {
+            if (typeof value !== "object" || value === null) return;
+            const packet = value as NativePacket;
+            const key = typeof packet.hostId === "string" && hostId(packet.hostId);
+            if (!key) return;
+            if (packet.type === "codex-app-server-connection-changed") {
+                setConnection(key, packet.state === "connected");
+            }
+            if (packet.type === "mcp-response" && typeof packet.message?.id === "string") {
+                receiveReply(key, packet.message.id, packet.message);
+            }
+            return packet;
+        },
+        async list(
+            connection: HostConnection,
+            archived: boolean,
+            cursor: string | null,
+            limit: number,
+        ): Promise<Page<Thread>> {
+            return page(connection, "thread/list", {
+                cursor,
+                limit,
+                archived,
+                sortKey: "updated_at",
+                sortDirection: "desc",
+                sourceKinds: interactiveSources,
+                modelProviders: [],
+                useStateDbOnly: true,
+            });
+        },
+        loaded(
+            connection: HostConnection,
+            cursor: string | null,
+            limit: number,
+            timeoutMs?: number,
+        ): Promise<Page<ThreadId>> {
+            return page(connection, "thread/loaded/list", { cursor, limit }, timeoutMs, isThreadId);
+        },
+        projects(connection: HostConnection, cursor: string | null): Promise<Page<HostProject>> {
+            return page(connection, "project/list", { cursor, limit: 100 });
+        },
         projectRegistry,
-        turns,
-        rename,
-        assignProject,
-        setArchived,
-        read,
+        turns(
+            connection: HostConnection,
+            threadId: ThreadId,
+            itemsView: "summary" | "notLoaded" | "full",
+            cursor: string | null = null,
+            timeoutMs?: number,
+        ): Promise<Page<Turn>> {
+            return page(
+                connection,
+                "thread/turns/list",
+                {
+                    threadId,
+                    limit: 1,
+                    sortDirection: "desc",
+                    itemsView,
+                    cursor,
+                },
+                timeoutMs,
+            );
+        },
+        async rename(
+            connection: HostConnection,
+            threadId: ThreadId,
+            name: string,
+            timeoutMs?: number,
+        ): Promise<void> {
+            await request(connection, "thread/name/set", { threadId, name }, timeoutMs);
+        },
+        async assignProject(
+            connection: HostConnection,
+            threadId: ThreadId,
+            projectId: string,
+        ): Promise<void> {
+            await request(connection, "thread/metadata/update", { threadId, projectId });
+        },
+        async setArchived(
+            connection: HostConnection,
+            threadId: ThreadId,
+            archived: boolean,
+        ): Promise<void> {
+            await request(connection, archived ? "thread/archive" : "thread/unarchive", {
+                threadId,
+            });
+        },
+        async read(
+            connection: HostConnection,
+            threadId: ThreadId,
+            includeTurns: boolean,
+            timeoutMs?: number,
+        ): Promise<Thread> {
+            const reply = (await request(
+                connection,
+                "thread/read",
+                { threadId, includeTurns },
+                timeoutMs,
+            )) as {
+                thread?: Thread;
+            } | null;
+            if (reply?.thread?.id !== threadId) throw new Error("Codex 回执会话不一致");
+            return reply.thread;
+        },
         request,
-        context,
+        async context(): Promise<SidebarContext> {
+            return (await transport.sidebar({ kind: "context" })) as SidebarContext;
+        },
         sideChatLinks,
-        dataHome,
+        async dataHome(
+            connection: HostConnection,
+            identity: Pick<SidebarContext, "accountId" | "userId">,
+        ): Promise<string> {
+            assertCurrent(connection);
+            const home = await transport.sidebar({
+                kind: "data-home",
+                hostId: connection.hostId,
+                ...identity,
+            });
+            assertCurrent(connection);
+            if (typeof home !== "string" || !home.startsWith("/") || home.includes("\0"))
+                throw new Error("目标主机的 Codex 数据目录无效");
+            return home.replace(/\/+$/, "");
+        },
         taskCommand,
         taskFiles,
-        navigate,
-        nativeProjectRegistry,
-        matchesLocalProjectRoot,
+        async navigate(command: DesktopNavigation): Promise<unknown> {
+            if ("hostId" in command) {
+                const target = hostId(command.hostId);
+                if (target && !(command.kind === "open" && isRemoteControl(target)))
+                    requireManagedHost(target);
+            }
+            return transport.sidebar(command);
+        },
+        nativeProjectRegistry(
+            command: NativeProjectRegistryRequest,
+            identity: Pick<SidebarContext, "accountId" | "userId">,
+        ) {
+            return transport.sidebar({ ...command, ...identity });
+        },
+        async matchesLocalProjectRoot(cwd: string, roots: string[]): Promise<boolean> {
+            if (roots.includes(cwd)) return true;
+            if (!roots.length) return false;
+            return (await transport.sidebar({ kind: "local-project-root", cwd, roots })) === true;
+        },
         move,
     };
 }
