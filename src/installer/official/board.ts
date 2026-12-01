@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DesktopCommand } from "../../extensions/desktop/world.js";
@@ -9,7 +9,7 @@ import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { attachOfficial, type CdpConnection, evaluate } from "./attach.js";
-import { isRunning, readLaunch, stopProcess } from "./launch.js";
+import { isRunning, officialReceipt, pollOfficial, readLaunch, stopProcess } from "./launch.js";
 import { windowsProcessCreated } from "./windows.js";
 
 export interface BoardService {
@@ -51,35 +51,25 @@ const item = {
     },
 };
 
-const receiptPath = path.join(stateDir, "official", "board.json");
 const logPath = path.join(logs, "official-board.log");
 
-function readBoard(): BoardService | null {
-    try {
-        const value = JSON.parse(readFileSync(receiptPath, "utf8")) as Partial<BoardService>;
-        if (
-            typeof value.pid !== "number" ||
-            !Number.isSafeInteger(value.pid) ||
-            value.pid <= 0 ||
-            typeof value.appPid !== "number" ||
-            typeof value.port !== "number" ||
-            typeof value.startedAt !== "string"
-        )
-            return null;
-        return value as BoardService;
-    } catch {
+const {
+    read: readBoard,
+    write: writeBoard,
+    clear: clearBoard,
+} = officialReceipt("board.json", (text): BoardService | null => {
+    const value = JSON.parse(text) as Partial<BoardService>;
+    if (
+        typeof value.pid !== "number" ||
+        !Number.isSafeInteger(value.pid) ||
+        value.pid <= 0 ||
+        typeof value.appPid !== "number" ||
+        typeof value.port !== "number" ||
+        typeof value.startedAt !== "string"
+    )
         return null;
-    }
-}
-
-function writeBoard(service: BoardService): void {
-    mkdirSync(path.dirname(receiptPath), { recursive: true, mode: 0o700 });
-    writeFileSync(receiptPath, `${JSON.stringify(service, null, 2)}\n`, { mode: 0o600 });
-}
-
-function clearBoard(): void {
-    rmSync(receiptPath, { force: true });
-}
+    return value as BoardService;
+});
 
 function boardRunning(service: BoardService): boolean {
     if (!isRunning(service.pid)) return false;
@@ -218,17 +208,12 @@ async function inject(connection: CdpConnection, storage: OfficialStorage): Prom
         })()`,
         30000,
     );
-    const deadline = Date.now() + 10000;
-    while (Date.now() < deadline) {
-        const mounted = await evaluate<boolean>(
-            connection,
-            `Boolean(document.querySelector('[data-codex-enhancer-item="session-board"]'))`,
-            5000,
-        );
-        if (mounted) return;
-        await delay(250);
-    }
-    throw new Error("会话看板入口没有出现在原生侧栏");
+    const mounted = `Boolean(document.querySelector('[data-codex-enhancer-item="session-board"]'))`;
+    const ready = await pollOfficial(
+        10000,
+        async () => (await evaluate<boolean>(connection, mounted, 5000)) || undefined,
+    );
+    if (!ready) throw new Error("会话看板入口没有出现在原生侧栏");
 }
 
 function waitForDisconnect(connection: CdpConnection, appPid: number): Promise<void> {
@@ -331,13 +316,12 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
         },
     );
     child.unref();
-    const deadline = Date.now() + 30000;
-    while (Date.now() < deadline) {
-        const service = readBoard();
-        if (service?.appPid === appPid && boardRunning(service)) return service;
-        await delay(250);
-    }
-    throw new Error(`看板服务没有启动，请查看 ${logPath}`);
+    const service = await pollOfficial(30000, () => {
+        const current = readBoard();
+        return current?.appPid === appPid && boardRunning(current) ? current : undefined;
+    });
+    if (!service) throw new Error(`看板服务没有启动，请查看 ${logPath}`);
+    return service;
 }
 
 export async function boardStatus(): Promise<BoardStatus> {

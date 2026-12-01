@@ -39,9 +39,39 @@ export interface OfficialStatus {
 }
 
 const directory = path.join(stateDir, "official");
-const receiptPath = path.join(directory, "launch.json");
 const logPath = path.join(logs, "official.log");
 const targetUrl = "app://-/index.html";
+
+export function officialReceipt<Value>(name: string, parse: (text: string) => Value | null) {
+    const file = path.join(directory, name);
+    return {
+        read() {
+            try {
+                return parse(readFileSync(file, "utf8"));
+            } catch {
+                return null;
+            }
+        },
+        write(value: Value) {
+            mkdirSync(directory, { recursive: true, mode: 0o700 });
+            writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+        },
+        clear: () => rmSync(file, { force: true }),
+    };
+}
+
+export async function pollOfficial<Value>(
+    timeoutMs: number,
+    probe: () => Value | undefined | Promise<Value | undefined>,
+): Promise<Value | undefined> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const value = await probe();
+        if (value !== undefined) return value;
+        await delay(250);
+    }
+    return undefined;
+}
 
 export function defaultDataDir(): string {
     if (process.platform === "win32") {
@@ -86,13 +116,9 @@ export function parseLaunch(value: string): OfficialLaunch | null {
     }
 }
 
-export function readLaunch(): OfficialLaunch | null {
-    try {
-        return parseLaunch(readFileSync(receiptPath, "utf8"));
-    } catch {
-        return null;
-    }
-}
+const launchReceipt = officialReceipt("launch.json", parseLaunch);
+export const { read: readLaunch } = launchReceipt;
+const { write: writeLaunch, clear: clearLaunch } = launchReceipt;
 
 export function isRunning(pid: number): boolean {
     try {
@@ -101,15 +127,6 @@ export function isRunning(pid: number): boolean {
     } catch {
         return false;
     }
-}
-
-function writeLaunch(launch: OfficialLaunch): void {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    writeFileSync(receiptPath, `${JSON.stringify(launch, null, 2)}\n`, { mode: 0o600 });
-}
-
-function clearLaunch(): void {
-    rmSync(receiptPath, { force: true });
 }
 
 export async function targets(port: number, timeoutMs = 1200): Promise<unknown[]> {
@@ -148,7 +165,8 @@ export function codexPage(
     };
 }
 
-export async function findCodexPage(port: number): Promise<ReturnType<typeof codexPage>> {
+export async function findCodexPage(port: number | null): Promise<ReturnType<typeof codexPage>> {
+    if (port === null) return null;
     for (const value of await targets(port)) {
         const page = codexPage(value);
         if (!page) continue;
@@ -205,14 +223,17 @@ export function officialPort(launch: OfficialLaunch): number | null {
         : null;
 }
 
+async function ownedWindow(launch: OfficialLaunch, port: number | null): Promise<boolean> {
+    return port !== null && (await findCodexPage(port)) !== null && officialPort(launch) === port;
+}
+
 async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
     validateWindowsOptions(options);
     const { appDir, binary, alias } = locateWindows();
     const dataDir = defaultDataDir();
     const previous = readLaunch();
     if (previous?.created && previous.binary === binary && previous.dataDir === dataDir) {
-        const port = officialPort(previous);
-        if (port && (await findCodexPage(port)) && officialPort(previous) === port) return previous;
+        if (await ownedWindow(previous, officialPort(previous))) return previous;
     }
     const pid = startWindows(alias);
     return finishWindowsLaunch({ appDir, binary, pid, dataDir }, options.timeoutMs ?? 30000);
@@ -222,28 +243,23 @@ async function finishWindowsLaunch(
     identity: Pick<OfficialLaunch, "appDir" | "binary" | "pid" | "dataDir">,
     timeoutMs: number,
 ): Promise<OfficialLaunch> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline && isRunning(identity.pid)) {
+    const ready = await pollOfficial(timeoutMs, async () => {
+        if (!isRunning(identity.pid)) return null;
         const port = readPort(identity.dataDir);
-        if (!port) {
-            await delay(250);
-            continue;
-        }
+        if (port === null) return;
         const snapshot = windowsSnapshot(port);
         const instance = windowsInstance(snapshot, identity);
-        if (instance && windowsPortOwner(snapshot, identity.pid)) {
-            const launch = {
-                ...identity,
-                created: instance.created,
-                startedAt: new Date().toISOString(),
-            };
-            if ((await findCodexPage(port)) && officialPort(launch) === port) {
-                writeLaunch(launch);
-                return launch;
-            }
-        }
-        await delay(250);
-    }
+        if (!instance || !windowsPortOwner(snapshot, identity.pid)) return;
+        const launch = {
+            ...identity,
+            created: instance.created,
+            startedAt: new Date().toISOString(),
+        };
+        if (!(await ownedWindow(launch, port))) return;
+        writeLaunch(launch);
+        return launch;
+    });
+    if (ready) return ready;
     throw new Error(`未能确认本次启动的 Codex 独占回环调试端口。${windowsRunningMessage}`);
 }
 
@@ -269,11 +285,10 @@ async function reusableLaunch(
         previous &&
         isRunning(previous.pid) &&
         path.resolve(previous.appDir) === appDir &&
-        path.resolve(previous.dataDir) === dataDir
-    ) {
-        const port = readPort(previous.dataDir);
-        if (port && (await findCodexPage(port))) return previous;
-    }
+        path.resolve(previous.dataDir) === dataDir &&
+        (await findCodexPage(readPort(previous.dataDir)))
+    )
+        return previous;
     if (runningInstances(binary).length > 0)
         throw new Error("Codex 已在运行但没有调试端口，请先完全退出 Codex 再启动");
     return null;
@@ -298,24 +313,17 @@ function startCodex(binary: string, extraArgs: readonly string[]): number {
     return child.pid;
 }
 
-async function waitForEndpoint(dataDir: string, pid: number, timeoutMs: number): Promise<boolean> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        const port = readPort(dataDir);
-        if (port && (await findCodexPage(port))) return true;
-        if (!isRunning(pid)) return false;
-        await delay(250);
-    }
-    return false;
-}
-
 export async function launchOfficial(options: LaunchOptions): Promise<OfficialLaunch> {
     if (process.platform === "win32") return windowsLaunch(options);
     const { appDir, binary, dataDir } = locateLaunch(options);
     const previous = await reusableLaunch(appDir, binary, dataDir);
     if (previous) return previous;
     const pid = startCodex(binary, options.extraArgs ?? []);
-    if (!(await waitForEndpoint(dataDir, pid, options.timeoutMs ?? 25000))) {
+    const ready = await pollOfficial(options.timeoutMs ?? 25000, async () => {
+        if (await findCodexPage(readPort(dataDir))) return true;
+        return isRunning(pid) ? undefined : false;
+    });
+    if (!ready) {
         if (isRunning(pid)) process.kill(pid, "SIGTERM");
         clearLaunch();
         throw new Error(`Codex 未在限定时间内提供看板入口，请查看日志：${logPath}`);
@@ -325,13 +333,19 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
     return launch;
 }
 
-export async function officialStatus(): Promise<OfficialStatus> {
+export async function probeOfficial(expectedPid?: number) {
     const launch = readLaunch();
-    if (!launch) return { launch: null, running: false, port: null, target: false };
+    if (!launch) return { launch, running: false, port: null, page: null };
+    if (expectedPid !== undefined && launch.pid !== expectedPid)
+        throw new Error("看板服务对应的官方 Codex 启动实例已变更");
     const running = isRunning(launch.pid);
     const port = running ? officialPort(launch) : null;
-    const target = port !== null && (await findCodexPage(port)) !== null;
-    return { launch, running, port, target };
+    return { launch, running, port, page: await findCodexPage(port) };
+}
+
+export async function officialStatus(): Promise<OfficialStatus> {
+    const { launch, running, port, page } = await probeOfficial();
+    return { launch, running, port, target: page !== null };
 }
 
 export async function stopOfficial(): Promise<boolean> {
