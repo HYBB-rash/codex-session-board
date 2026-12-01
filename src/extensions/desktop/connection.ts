@@ -286,20 +286,21 @@ function matchesNativeError(error: unknown, code: number, message: string) {
     return error.code === code && error.message === message;
 }
 
+function hostState(epoch: number, connected: boolean, catalog: boolean) {
+    const projectWrites = new Map<ProjectWriteProbe["method"], Promise<boolean>>();
+    return { epoch, connected, catalog, projectWrites };
+}
+
 export function createDesktopConnection(transport: DesktopTransport) {
-    const hosts = new Map<HostId, { epoch: number; connected: boolean; catalog: boolean }>();
+    const hosts = new Map<HostId, ReturnType<typeof hostState>>();
     const requests = pendingRequests<string, unknown, HostId>();
-    const projectWriteChecks = new Map<
-        HostId,
-        Map<ProjectWriteProbe["method"], Promise<boolean>>
-    >();
 
     function synchronizeCatalog() {
         const bootstrap = transport.bootstrap() as { catalogHostIds?: string[] } | null;
         if (!Array.isArray(bootstrap?.catalogHostIds)) return;
         const catalog = new Set(bootstrap.catalogHostIds.map(hostId).filter((key) => key !== null));
         for (const key of catalog) {
-            if (!hosts.has(key)) hosts.set(key, { epoch: 0, connected: true, catalog: true });
+            if (!hosts.has(key)) hosts.set(key, hostState(0, true, true));
         }
         for (const [key, state] of hosts) {
             const present = catalog.has(key);
@@ -307,33 +308,32 @@ export function createDesktopConnection(transport: DesktopTransport) {
         }
     }
 
-    function hostConnection(key: HostId): HostConnection {
+    function connectedHost(key: HostId, projectDiscovery = false) {
+        if (!projectDiscovery || !isRemoteControl(key)) requireManagedHost(key);
         const state = hosts.get(key);
         if (!state?.connected) throw new Error(`Codex 连接已断开 (${key})`);
-        return { hostId: key, epoch: state.epoch };
+        return state;
     }
 
     function capture(key: HostId): HostConnection {
-        requireManagedHost(key);
-        return hostConnection(key);
+        return { hostId: key, epoch: connectedHost(key).epoch };
     }
 
     function captureProjectHost(key: HostId): HostConnection {
-        return isRemoteControl(key) ? hostConnection(key) : capture(key);
+        return { hostId: key, epoch: connectedHost(key, true).epoch };
     }
 
-    function assertCurrent(connection: HostConnection): void {
-        if (captureProjectHost(connection.hostId).epoch !== connection.epoch) {
-            throw new Error("Codex 连接已变更，请刷新后重试");
-        }
+    function currentHost(connection: HostConnection, projectDiscovery = true) {
+        const state = connectedHost(connection.hostId, projectDiscovery);
+        if (state.epoch !== connection.epoch) throw new Error("Codex 连接已变更，请刷新后重试");
+        return state;
     }
 
     function setConnection(key: HostId, connected: boolean, catalog?: boolean): void {
         const previous = hosts.get(key);
         const present = catalog ?? previous?.catalog ?? false;
         if (previous?.connected === connected && previous.catalog === present) return;
-        hosts.set(key, { epoch: (previous?.epoch ?? 0) + 1, connected, catalog: present });
-        projectWriteChecks.delete(key);
+        hosts.set(key, hostState((previous?.epoch ?? 0) + 1, connected, present));
         requests.cancel("Codex 连接已变更", (host) => host === key);
     }
 
@@ -367,8 +367,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         timeoutMs = nativeRequestTimeoutMs,
     ): Promise<unknown> {
         try {
-            if (!projectDiscoveryMethods.has(method)) requireManagedHost(connection.hostId);
-            assertCurrent(connection);
+            currentHost(connection, projectDiscoveryMethods.has(method));
         } catch (error) {
             throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), {
                 name: "NativeRequestUnsent",
@@ -402,7 +401,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         const reply = (await request(connection, method, params, timeoutMs)) as Partial<
             Page<T>
         > | null;
-        if (loadedRow) assertCurrent(connection);
+        if (loadedRow) currentHost(connection);
         if (
             !Array.isArray(reply?.data) ||
             (loadedRow &&
@@ -444,12 +443,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         connection: HostConnection,
         action: keyof typeof projectWriteProbes,
     ): Promise<boolean> {
-        assertCurrent(connection);
-        let checks = projectWriteChecks.get(connection.hostId);
-        if (!checks) {
-            checks = new Map();
-            projectWriteChecks.set(connection.hostId, checks);
-        }
+        const checks = currentHost(connection).projectWrites;
         const probe = projectWriteProbes[action];
         const existing = checks.get(probe.method);
         if (existing) return existing;
@@ -516,7 +510,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         { accountId, userId }: SidebarContext,
         timeoutMs = nativeRequestTimeoutMs,
     ): Promise<SideChatLinks> {
-        assertCurrent(connection);
+        currentHost(connection);
         const result = await withTimeout(
             transport.sidebar({
                 kind: "side-chat-links",
@@ -527,7 +521,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
             timeoutMs,
             "Codex 侧边会话关系读取超时",
         );
-        assertCurrent(connection);
+        currentHost(connection);
         return sideChatLinkReply(result);
     }
 
@@ -614,7 +608,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         from: LogicalSectionId | null,
         to: LogicalSectionId,
     ): Promise<void> {
-        assertCurrent(connection);
+        currentHost(connection);
         await transport.sidebar({
             kind: "move",
             ...identity,
@@ -623,7 +617,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
             from,
             to,
         });
-        assertCurrent(connection);
+        currentHost(connection);
     }
 
     return {
@@ -647,7 +641,9 @@ export function createDesktopConnection(transport: DesktopTransport) {
         },
         capture,
         captureProjectHost,
-        assertCurrent,
+        assertCurrent(connection: HostConnection): void {
+            currentHost(connection);
+        },
         receive(value: unknown) {
             if (typeof value !== "object" || value === null) return;
             const packet = value as NativePacket;
@@ -760,13 +756,13 @@ export function createDesktopConnection(transport: DesktopTransport) {
             connection: HostConnection,
             identity: Pick<SidebarContext, "accountId" | "userId">,
         ): Promise<string> {
-            assertCurrent(connection);
+            currentHost(connection);
             const home = await transport.sidebar({
                 kind: "data-home",
                 hostId: connection.hostId,
                 ...identity,
             });
-            assertCurrent(connection);
+            currentHost(connection);
             if (typeof home !== "string" || !home.startsWith("/") || home.includes("\0"))
                 throw new Error("目标主机的 Codex 数据目录无效");
             return home.replace(/\/+$/, "");
