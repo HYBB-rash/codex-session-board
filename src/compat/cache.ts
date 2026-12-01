@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { closeSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { migratedState } from "../extensions/placement.js";
+import { replacePrivateJson } from "../extensions/records.js";
 import { emptySideChatActivity } from "../extensions/side-chat.js";
 import { object } from "./operations.js";
 import { readPrivateJson } from "./service/private-file.js";
@@ -99,18 +98,7 @@ export function writeCache(directory: string, accountKey: string, value: unknown
     const cachedAt = Date.now();
     const data = readOnlySnapshot(value, cachedAt);
     if (!data) return;
-    const destination = join(directory, "board-offline.json");
-    const temporary = `${destination}.${randomUUID()}.tmp`;
-    const fd = openSync(temporary, "wx", 0o600);
-    try {
-        writeFileSync(fd, JSON.stringify({ accountKey, cachedAt, data }), { flush: true });
-        renameSync(temporary, destination);
-    } catch (error) {
-        unlinkSync(temporary);
-        throw error;
-    } finally {
-        closeSync(fd);
-    }
+    replacePrivateJson(join(directory, "board-offline.json"), { accountKey, cachedAt, data });
 }
 
 export function readCache(directory: string, accountKey: string | undefined): unknown {

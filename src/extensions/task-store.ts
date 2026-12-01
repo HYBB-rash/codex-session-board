@@ -27,10 +27,17 @@ export function isTaskConflict(error: unknown) {
     return error instanceof Error && error.name === conflictName;
 }
 
-interface Target {
+interface HostStoreDirectory {
     connection: HostConnection;
     directory: string;
+}
+
+export interface HostStoreTarget extends HostStoreDirectory {
     id: string;
+    scope: string;
+}
+
+interface Target extends HostStoreTarget {
     watchId: string;
 }
 
@@ -111,9 +118,14 @@ function parseRevision(text: string, version: number): Revision {
 export function createHostStore(desktop: DesktopConnection, namespace: string) {
     const files = desktop.taskFiles;
 
+    async function fileNames({ connection, directory }: HostStoreDirectory) {
+        return (await files.list(connection, directory)).flatMap(({ fileName, isFile }) =>
+            isFile ? [fileName] : [],
+        );
+    }
+
     async function publish(
-        connection: HostConnection,
-        directory: string,
+        { connection, directory }: HostStoreDirectory,
         name: string,
         data: string,
         binary = false,
@@ -123,23 +135,23 @@ export function createHostStore(desktop: DesktopConnection, namespace: string) {
         const read = binary ? files.readBase64 : files.read;
         try {
             await (binary ? files.writeBase64 : files.write)(connection, temporary, data);
+            const confirm = () => read(connection, destination);
             try {
-                const result = await desktop.taskCommand(connection, directory, [
+                const { exitCode, stderr } = await desktop.taskCommand(connection, directory, [
                     "/bin/ln",
                     temporary,
                     destination,
                 ]);
-                if (result.exitCode !== 0) {
-                    return await read(connection, destination).catch(() => {
-                        throw new Error(result.stderr?.trim() || "目标主机未提交任务记录");
+                if (exitCode !== 0)
+                    return await confirm().catch(() => {
+                        throw new Error(stderr?.trim() || "目标主机未提交任务记录");
                     });
-                }
             } catch (error) {
-                return await read(connection, destination).catch(() => {
+                return await confirm().catch(() => {
                     throw error;
                 });
             }
-            return await read(connection, destination);
+            return await confirm();
         } finally {
             await files.remove(connection, temporary).catch(() => undefined);
         }
@@ -161,19 +173,20 @@ export function createHostStore(desktop: DesktopConnection, namespace: string) {
             directory,
         ]);
         if (result.exitCode !== 0) throw new Error("目标主机无法准备私有任务目录");
-        const entries = await files.list(connection, directory);
-        const id = entries.some(({ fileName, isFile }) => isFile && fileName === "identity")
+        const target = { connection, directory, scope };
+        const id = (await fileNames(target)).includes("identity")
             ? await files.read(connection, `${directory}/identity`)
-            : await publish(connection, directory, "identity", crypto.randomUUID());
+            : await publish(target, "identity", crypto.randomUUID());
         if (!uuid.test(id)) throw new Error("目标主机的任务存储标识无效");
-        return { connection, directory, id };
+        return { ...target, id };
     }
-    return { publish, open };
+
+    return { open, publish, fileNames };
 }
 
 export function createTaskStore(desktop: DesktopConnection) {
     const files = desktop.taskFiles;
-    const { open, publish } = createHostStore(desktop, "enhancer-tasks-v1");
+    const { open, publish, fileNames } = createHostStore(desktop, "enhancer-tasks-v1");
 
     async function watch(connection: HostConnection, scope: string, identity: SidebarContext) {
         const target = await open(connection, scope, identity);
@@ -186,13 +199,9 @@ export function createTaskStore(desktop: DesktopConnection) {
         files.unwatch(connection, watchId),
     );
 
-    async function heads({ connection, directory }: Target) {
+    async function heads(current: Target) {
         const claims = new Map<string, ArchiveClaim>();
-        const names = new Set(
-            (await files.list(connection, directory))
-                .filter(({ isFile }) => isFile)
-                .map(({ fileName }) => fileName),
-        );
+        const names = new Set(await fileNames(current));
         for (const fileName of names) {
             const match = claimName.exec(fileName);
             const sequence = Number(match?.[2]);
@@ -216,26 +225,18 @@ export function createTaskStore(desktop: DesktopConnection) {
     async function read({ connection, directory }: Target, thread: string, version: number) {
         if (!uuid.test(thread) || !Number.isSafeInteger(version) || version < 1)
             throw new Error("目标任务版本无效");
-        return parseRevision(
-            await files.read(connection, `${directory}/${thread}.${version}.json`),
-            version,
-        );
+        const data = await files.read(connection, `${directory}/${thread}.${version}.json`);
+        return parseRevision(data, version);
     }
 
     async function write(current: Target, thread: string, record: CardRecord) {
         if (!uuid.test(thread) || !Number.isSafeInteger(record.version) || record.version < 1)
             throw new Error("目标任务版本无效");
         const operation = crypto.randomUUID();
+        const { version } = record;
         const data = JSON.stringify({ record, operation, confirmedAt: Date.now() / 1000 });
-        const committed = parseRevision(
-            await publish(
-                current.connection,
-                current.directory,
-                `${thread}.${record.version}.json`,
-                data,
-            ),
-            record.version,
-        );
+        const observed = await publish(current, `${thread}.${version}.json`, data);
+        const committed = parseRevision(observed, version);
         if (committed.operation !== operation) throw taskConflict();
         return committed;
     }
@@ -248,19 +249,14 @@ export function createTaskStore(desktop: DesktopConnection) {
         const operation = crypto.randomUUID();
         const sequence = (previous?.sequence ?? -1) + 1;
         const name = `${threadId}.${sequence}.archive`;
-        if ((await publish(current.connection, current.directory, name, operation)) !== operation)
+        if ((await publish(current, name, operation)) !== operation)
             throw new Error("其他设备已提交归档意图，请核对实际结果");
         return { threadId, sequence, name, settled: false };
     }
 
     async function settleArchiveClaim(current: Target, claim: ArchiveClaim) {
         if (claim.settled) return;
-        await publish(
-            current.connection,
-            current.directory,
-            `${claim.name}${settledClaimSuffix}`,
-            "settled",
-        );
+        await publish(current, `${claim.name}${settledClaimSuffix}`, "settled");
     }
 
     return { target, heads, read, write, archiveClaim, settleArchiveClaim };
