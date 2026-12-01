@@ -1,4 +1,4 @@
-import { patchEntries, patchEntry } from "./asar.js";
+import { type EntryTransform, patchEntries } from "./asar.js";
 import { SENTINEL } from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
 import { patchTodoPermissions } from "./todo-native-permissions.js";
@@ -229,15 +229,14 @@ export function supportsTodoNative(originalHash: string): boolean {
     return originalHash === supportedArchive;
 }
 
-function patchTodoNative(archive: string, originalHash: string): void {
-    if (!supportsTodoNative(originalHash)) return;
+function todoNativeEntries(): EntryTransform[] {
     const boot = Buffer.from(todoNativeBootSource());
     const asset = (entry: string, transform: (source: string) => string) =>
         [
             `webview/assets/async/${entry}`,
             (input: Buffer) => Buffer.from(transform(input.toString("utf8"))),
         ] as const;
-    patchEntries(archive, [
+    return [
         asset(composerEntry, patchComposer),
         asset(environmentEntry, patchEnvironment),
         ...[...new Set([...modelEntries, ...modeEntries, ...permissionEntries])].map((entry) =>
@@ -248,7 +247,7 @@ function patchTodoNative(archive: string, originalHash: string): void {
             }),
         ),
         [bootEntry, (input) => Buffer.concat([boot, input])],
-    ]);
+    ];
 }
 
 export function patchStartupArchive(
@@ -258,12 +257,21 @@ export function patchStartupArchive(
     originalHash: string,
     mode: "copy" | "in-place",
 ): boolean {
-    const marker = Buffer.from(SENTINEL);
-    const result = patchEntry(archive, entry, (current) =>
-        mode === "copy" && current.includes(marker) ? current : Buffer.concat([loader, current]),
-    );
-    if (mode === "copy" && !result.bytes.includes(marker))
-        throw new Error("loader sentinel was not written into the startup entry");
-    if (result.changed || mode === "in-place") patchTodoNative(archive, originalHash);
-    return result.changed;
+    function* entries(): Generator<EntryTransform> {
+        let needsLoader = mode === "in-place";
+        yield [
+            entry,
+            (current) => {
+                const marker = Buffer.from(SENTINEL);
+                needsLoader ||= !current.includes(marker);
+                const bytes = needsLoader ? Buffer.concat([loader, current]) : current;
+                if (mode === "copy" && !bytes.includes(marker))
+                    throw new Error("loader sentinel was not written into the startup entry");
+                return bytes;
+            },
+        ];
+        if (needsLoader && supportsTodoNative(originalHash)) yield* todoNativeEntries();
+    }
+    const [startup] = patchEntries(archive, entries());
+    return startup !== undefined;
 }

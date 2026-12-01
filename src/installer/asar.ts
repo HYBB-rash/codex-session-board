@@ -33,11 +33,6 @@ export interface Archive {
     dataStart: number;
 }
 
-export interface PatchResult {
-    changed: boolean;
-    bytes: Buffer;
-}
-
 function isHeader(value: unknown): value is AsarDirectoryNode {
     if (typeof value !== "object" || value === null || !("files" in value)) return false;
     const files = value.files;
@@ -106,25 +101,20 @@ function readHeaderFromFd(fd: number) {
     };
 }
 
-export function openArchive(archivePath: string): Archive {
+function withArchiveFile<Result>(archivePath: string, read: (fd: number) => Result): Result {
     const fd = fs.openSync(archivePath, "r");
     try {
-        const { header, dataStart } = readHeaderFromFd(fd);
-        const size = fs.fstatSync(fd).size;
-        return { fd, size, header, dataStart };
-    } catch (error) {
+        return read(fd);
+    } finally {
         fs.closeSync(fd);
-        throw error;
     }
 }
 
 export function withArchive<Result>(archivePath: string, read: (archive: Archive) => Result) {
-    const archive = openArchive(archivePath);
-    try {
-        return read(archive);
-    } finally {
-        fs.closeSync(archive.fd);
-    }
+    return withArchiveFile(archivePath, (fd) => {
+        const { header, dataStart } = readHeaderFromFd(fd);
+        return read({ fd, size: fs.fstatSync(fd).size, header, dataStart });
+    });
 }
 
 export function lookup(header: AsarDirectoryNode, entryPath: string): AsarNode | null {
@@ -139,11 +129,19 @@ export function lookup(header: AsarDirectoryNode, entryPath: string): AsarNode |
     return node;
 }
 
-export function readEntry(archive: Archive, entryPath: string): Buffer {
+function archiveFile(archive: Archive, entryPath: string): AsarFileNode {
     const node = lookup(archive.header, entryPath);
     if (!node || "files" in node) {
         throw new Error(`asar entry is not a file: ${entryPath}`);
     }
+    return node;
+}
+
+export function readEntry(archive: Archive, entryPath: string): Buffer {
+    return readFile(archive, entryPath, archiveFile(archive, entryPath));
+}
+
+function readFile(archive: Archive, entryPath: string, node: AsarFileNode): Buffer {
     const size = node.size;
     const offset = Number(node.offset);
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(size)) {
@@ -158,47 +156,37 @@ export function readEntry(archive: Archive, entryPath: string): Buffer {
 }
 
 export function sha256ArchiveHeader(filePath: string): string {
-    const file = fs.openSync(filePath, "r");
-    try {
-        const { jsonBuffer } = readHeaderFromFd(file);
+    return withArchiveFile(filePath, (fd) => {
+        const { jsonBuffer } = readHeaderFromFd(fd);
         return crypto.createHash("sha256").update(jsonBuffer).digest("hex");
-    } finally {
-        fs.closeSync(file);
-    }
-}
-
-export function patchEntry(
-    archivePath: string,
-    entryPath: string,
-    transform: (current: Buffer) => Buffer,
-): PatchResult {
-    const [result] = patchEntries(archivePath, [[entryPath, transform]]);
-    if (!result) throw new Error(`asar entry was not processed: ${entryPath}`);
-    return result;
-}
-
-type EntryTransform = readonly [entryPath: string, transform: (current: Buffer) => Buffer];
-
-function patchArchiveEntries(archive: Archive, transforms: readonly EntryTransform[]) {
-    let dataEnd = archive.size - archive.dataStart;
-    const visited = new Set<string>();
-    return transforms.map(([entryPath, transform]) => {
-        if (visited.has(entryPath)) throw new Error(`duplicate asar entry: ${entryPath}`);
-        visited.add(entryPath);
-        const node = lookup(archive.header, entryPath);
-        if (!node || "files" in node) throw new Error(`asar entry is not a file: ${entryPath}`);
-        const current = readEntry(archive, entryPath);
-        const bytes = Buffer.from(transform(current));
-        if (bytes.equals(current)) return { changed: false, bytes };
-        node.offset = String(dataEnd);
-        node.size = bytes.length;
-        node.integrity = integrityFor(bytes);
-        dataEnd += bytes.length;
-        return { changed: true, bytes };
     });
 }
 
-function writePatchedArchive(archive: Archive, archivePath: string, changed: PatchResult[]): void {
+export type EntryTransform = readonly [entryPath: string, transform: (current: Buffer) => Buffer];
+
+function patchArchiveEntries(archive: Archive, transforms: Iterable<EntryTransform>) {
+    let dataEnd = archive.size - archive.dataStart;
+    const visited = new Set<string>();
+    const results: (Buffer | undefined)[] = [];
+    for (const [entryPath, transform] of transforms) {
+        if (visited.has(entryPath)) throw new Error(`duplicate asar entry: ${entryPath}`);
+        visited.add(entryPath);
+        const node = archiveFile(archive, entryPath);
+        const current = readFile(archive, entryPath, node);
+        const bytes = Buffer.from(transform(current));
+        const changed = !bytes.equals(current);
+        if (changed) {
+            node.offset = String(dataEnd);
+            node.size = bytes.length;
+            node.integrity = integrityFor(bytes);
+            dataEnd += bytes.length;
+        }
+        results.push(changed ? bytes : undefined);
+    }
+    return results;
+}
+
+function writePatchedArchive(archive: Archive, archivePath: string, changed: Buffer[]): void {
     const nextPath = `${archivePath}.codex-enhancer-next`;
     const output = fs.openSync(nextPath, "w", 0o644);
     try {
@@ -217,7 +205,7 @@ function writePatchedArchive(archive: Archive, archivePath: string, changed: Pat
             fs.writeSync(output, buffer, 0, read);
             position += read;
         }
-        for (const { bytes } of changed) fs.writeSync(output, bytes);
+        for (const bytes of changed) fs.writeSync(output, bytes);
     } catch (error) {
         fs.closeSync(output);
         fs.rmSync(nextPath, { force: true });
@@ -227,10 +215,10 @@ function writePatchedArchive(archive: Archive, archivePath: string, changed: Pat
     fs.renameSync(nextPath, archivePath);
 }
 
-export function patchEntries(archivePath: string, transforms: readonly EntryTransform[]) {
+export function patchEntries(archivePath: string, transforms: Iterable<EntryTransform>) {
     return withArchive(archivePath, (archive) => {
         const results = patchArchiveEntries(archive, transforms);
-        const changed = results.filter((result) => result.changed);
+        const changed = results.filter((result) => result !== undefined);
         if (changed.length) writePatchedArchive(archive, archivePath, changed);
         return results;
     });
