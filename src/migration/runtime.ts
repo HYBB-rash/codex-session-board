@@ -64,8 +64,6 @@ function projectCachedCards(board: MigratedBoard): LegacyCachedCard[] {
     });
 }
 
-export type LegacyBoardRuntime = ReturnType<typeof createLegacyBoardRuntime>;
-
 export function createLegacyBoardRuntime(directory: string) {
     let cached: CachedImport | undefined;
 
