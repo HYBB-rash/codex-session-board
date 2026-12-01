@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { IpcMainEvent } from "electron";
 import type { NativeProjectRegistryRequest, ProjectChange } from "../project-management-types.js";
-import { type TodoComposerBinding, type TodoSettings, todoIdPattern } from "../todo/types.js";
+import { todoIdPattern } from "../todo/types.js";
 import { hostId as parseHostId } from "./connection.js";
 import type { DesktopCommand, DesktopRequest } from "./world.js";
 import { desktopWorldSource } from "./world-source.js";
@@ -50,18 +50,14 @@ export async function matchesLocalProjectRoot(cwd: string, roots: readonly strin
     return (await Promise.all(roots.map(resolvedDirectory))).includes(directory);
 }
 
-type TodoDesktopFields = {
-    kind?: unknown;
-    projectId?: unknown;
-    roots?: unknown;
-    cwd?: unknown;
-    binding?: TodoComposerBinding;
-    worktreesRoot?: unknown;
-    options?: TodoSettings["worktree"];
+type RequestField<Request> = Request extends unknown ? keyof Request : never;
+type DesktopFields = Partial<Record<RequestField<DesktopRequest>, unknown>> & {
+    binding?: Extract<DesktopRequest, { kind: "todo-native-open" }>["binding"];
+    options?: Extract<DesktopRequest, { kind: "todo-worktree" }>["options"];
 };
 
 function parseTodoCommand(
-    command: TodoDesktopFields,
+    command: DesktopFields,
     owner: { accountId: string; userId: string; hostId: string },
 ): DesktopCommand {
     if (command.kind === "todo-native-open") {
@@ -86,18 +82,6 @@ function parseTodoCommand(
         throw new Error("Invalid TODO worktree target");
     return { kind: "todo-worktree", ...owner, cwd, worktreesRoot, options };
 }
-
-type DesktopFields = Partial<Omit<Extract<DesktopCommand, { kind: "move" }>, "kind">> &
-    TodoDesktopFields & {
-        besideBoard?: unknown;
-        draftId?: unknown;
-        id?: unknown;
-        action?: unknown;
-        name?: unknown;
-        expected?: unknown;
-        operationId?: unknown;
-        target?: unknown;
-    };
 
 function parseProjectChange(name: unknown, roots: unknown): ProjectChange {
     if (

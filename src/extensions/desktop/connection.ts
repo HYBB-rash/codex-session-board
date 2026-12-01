@@ -656,7 +656,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         capture,
         captureProjectHost,
         assertCurrent,
-        receive(value: unknown): NativePacket | undefined {
+        receive(value: unknown) {
             if (typeof value !== "object" || value === null) return;
             const packet = value as NativePacket;
             const key = typeof packet.hostId === "string" && hostId(packet.hostId);
@@ -667,7 +667,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
             if (packet.type === "mcp-response" && typeof packet.message?.id === "string") {
                 receiveReply(key, packet.message.id, packet.message);
             }
-            return packet;
+            return packet as NativePacket & { hostId: HostId };
         },
         async list(
             connection: HostConnection,

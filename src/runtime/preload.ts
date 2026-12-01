@@ -5,8 +5,6 @@ import type { BoardLedger } from "../extensions/archive.js";
 import {
     createDesktopConnection,
     type DesktopConnection,
-    type HostId,
-    hostId,
     isThreadId,
 } from "../extensions/desktop/connection.js";
 import type { LoadedBoardRecords } from "../extensions/records.js";
@@ -41,8 +39,8 @@ function refreshObservedBoard(board: BoardService) {
         .catch((error: unknown) => proof("board-observation-failed", { error: String(error) }));
 }
 
-function notifyBoard(board: BoardService, host: HostId, packet: NativeNotification) {
-    const { method, params } = packet;
+function notifyBoard(board: BoardService, packet: NativeNotification) {
+    const { hostId: host, method, params } = packet;
     if (method === "project/changed") board.projectChanged(host);
     if (
         method === "fs/changed" &&
@@ -59,11 +57,10 @@ function notifyBoard(board: BoardService, host: HostId, packet: NativeNotificati
 function observeDesktop(desktop: DesktopConnection, board: BoardService): void {
     const receive = (data: unknown) => {
         const packet = desktop.receive(data);
-        const host = packet?.hostId && hostId(packet.hostId);
-        if (!host || !packet) return;
+        if (!packet) return;
         if (packet.type === "codex-app-server-connection-changed")
-            board.sideChatConnectionChanged(host, packet.state === "connected");
-        if (packet.type === "mcp-notification") notifyBoard(board, host, packet);
+            board.sideChatConnectionChanged(packet.hostId, packet.state === "connected");
+        if (packet.type === "mcp-notification") notifyBoard(board, packet);
     };
     window.addEventListener("message", ({ data, origin, source }) => {
         if (source === window && origin === location.origin) receive(data);
