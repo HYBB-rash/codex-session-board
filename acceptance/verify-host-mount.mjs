@@ -111,6 +111,11 @@ const fixture = `<!doctype html>
       },
       subscribe() {},
       proof() {},
+      async watchConversation(_target, id) {
+        const anchor = document.querySelector('[data-codex-enhancer-conversation-watch="' + id + '"]');
+        anchor.setAttribute("data-codex-enhancer-conversation-route", "current");
+        return true;
+      },
       mountPage(_id, panel, _close, close, open) {
         closeConversation = close;
         openConversation = open;
@@ -475,6 +480,41 @@ const fixture = `<!doctype html>
     if (openPage.querySelector(scrim) || document.activeElement !== card)
       throw new Error("closing the conversation did not restore board focus");
     composer.removeAttribute("data-thread-find-composer");
+    const headerGroup = document.createElement("div");
+    headerGroup.append(document.createElement("div"));
+    rightHeader.append(headerGroup);
+    const readingHistory = document.createElement("div");
+    readingHistory.style.height = "1800px";
+    content.append(readingHistory);
+    content.setAttribute("data-thread-find-target", "conversation");
+    const nativeContentStyle = content.style.cssText;
+    content.style.cssText = "height:100%;width:100%;overflow-y:auto";
+    const cardOpened = openConversation({openCard: async () => ({
+      accountId: "account", userId: "user", hostId: "local", threadId: "thread",
+    })}, card);
+    openPage.querySelector(loading).getAnimations()[0].finish();
+    if (!await cardOpened) throw new Error("the native session card did not open");
+    const toggleLayout = rightHeader.querySelector("[data-codex-enhancer-conversation-toggle]");
+    if (!toggleLayout) throw new Error("the native session card did not get a layout control");
+    const floatingTop = content.scrollHeight - content.clientHeight - 12;
+    content.scrollTop = floatingTop;
+    toggleLayout.click();
+    if (!openPage.inert || content.scrollTop >= floatingTop)
+      throw new Error("the expanded viewport did not clamp the test scroll position");
+    toggleLayout.click();
+    if (openPage.inert || content.scrollTop !== floatingTop)
+      throw new Error("restoring the floating layout lost the near-end reading position");
+    toggleLayout.click();
+    content.scrollTop -= 150;
+    const newReadingTop = content.scrollTop;
+    toggleLayout.click();
+    if (content.scrollTop !== newReadingTop)
+      throw new Error("restoring the floating layout replaced the new reading position");
+    closeConversation();
+    headerGroup.remove();
+    readingHistory.remove();
+    content.removeAttribute("data-thread-find-target");
+    content.style.cssText = nativeContentStyle;
     let completeNavigation;
     const canceled = openConversation(() => new Promise(resolve => { completeNavigation = resolve; }), card);
     openPage.querySelector(loading).getAnimations()[0].finish();

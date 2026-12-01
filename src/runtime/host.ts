@@ -42,6 +42,7 @@ const ACTIVE_MAIN = `${WORKSPACE} ${MAIN_SURFACE}:not(${MAIN_SURFACE} *, [data-a
 const MAIN_LAYOUT = "[data-app-shell-main-content-layout]";
 const MAIN_PANE = '[data-app-shell-focus-area="main"]';
 const RIGHT_PANE = '[data-app-shell-focus-area="right-panel"]';
+const TIMELINE_SCROLL = `[data-app-action-timeline-scroll]:not(${RIGHT_PANE} *)`;
 const SUMMARY_TOGGLE = "[data-thread-summary-panel-toggle]";
 const POPOVER_CONTENT = '[data-slot="popover-content"]';
 const POPPER_WRAPPER = "[data-radix-popper-content-wrapper]";
@@ -80,6 +81,12 @@ interface Mount {
     kind: "row" | "rail";
 }
 
+interface ClampedReadingPosition {
+    timeline: Element;
+    floatingTop: number;
+    expandedTop: number;
+}
+
 interface ConversationOverlay {
     style: HTMLStyleElement;
     scrim: HTMLButtonElement;
@@ -89,6 +96,7 @@ interface ConversationOverlay {
     loading: HTMLElement | null;
     expanded: boolean;
     actions: ReturnType<typeof conversationActions> | null;
+    clampedReading?: ClampedReadingPosition;
     stopWatching?: () => void;
     closed?: () => void;
 }
@@ -412,7 +420,7 @@ function centeredConversationRules(
     const margin = summary && (!hasTabs || summary === "popover") ? insetSelector : "";
     const inlineSummary = `${layout} :has(> ${INLINE_SUMMARY})`;
     return `
-        ${ACTIVE_MAIN} ${MAIN_LAYOUT} [data-app-action-timeline-scroll]:not(${RIGHT_PANE} *) {
+        ${ACTIVE_MAIN} ${MAIN_LAYOUT} ${TIMELINE_SCROLL} {
             scrollbar-width: none !important;
         }
         ${splitWidth != null ? centeredSplitRules(tabWidth, sideLimit) : ""}
@@ -514,6 +522,25 @@ function placeConversationActions(host: HostState, conversation: ConversationOve
     return true;
 }
 
+function preserveReadingPosition(conversation: ConversationOverlay, relayout: () => void) {
+    const timeline = firstVisible(`${ACTIVE_MAIN} ${MAIN_LAYOUT} ${TIMELINE_SCROLL}`);
+    const clamped = conversation.clampedReading;
+    delete conversation.clampedReading;
+    const top = timeline?.scrollTop ?? 0;
+    const atEnd = timeline && timeline.scrollHeight - timeline.clientHeight - top <= 1;
+    relayout();
+    if (!timeline) return;
+    if (conversation.expanded) {
+        const expandedTop = timeline.scrollTop;
+        const expandedEnd = timeline.scrollHeight - timeline.clientHeight;
+        if (!atEnd && expandedTop < top - 1 && expandedEnd - expandedTop <= 1) {
+            conversation.clampedReading = { timeline, floatingTop: top, expandedTop };
+        }
+    } else if (clamped?.timeline === timeline && Math.abs(top - clamped.expandedTop) <= 1) {
+        timeline.scrollTop = clamped.floatingTop;
+    }
+}
+
 function toggleConversationLayout(host: HostState, conversation: ConversationOverlay): void {
     const panel = host.panel;
     if (host.conversation !== conversation || !panel) return;
@@ -521,11 +548,13 @@ function toggleConversationLayout(host: HostState, conversation: ConversationOve
         syncCardRoute(host, conversation);
         return;
     }
-    conversation.expanded = !conversation.expanded;
-    conversation.actions?.setExpanded(conversation.expanded);
-    panel.inert = conversation.expanded;
-    panel.style.visibility = conversation.expanded ? "hidden" : "";
-    place(host);
+    preserveReadingPosition(conversation, () => {
+        conversation.expanded = !conversation.expanded;
+        conversation.actions?.setExpanded(conversation.expanded);
+        panel.inert = conversation.expanded;
+        panel.style.visibility = conversation.expanded ? "hidden" : "";
+        place(host);
+    });
     conversation.actions?.focus();
 }
 
