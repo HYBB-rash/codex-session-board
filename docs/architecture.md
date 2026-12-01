@@ -11,6 +11,8 @@ English | [中文](architecture.zh.md)
 
 The desktop connection, Electron relay, and official launcher share [request timeouts and cleanup](../src/runtime/requests.ts). App Server replies are checked against the requested host. Electron relay replies must come from the window that received the request.
 
+The installer CLI, local HTTP service, and board runtime share [legacy migration routes](../src/extensions/migration-requests.ts). HTTP migration requests require the bridge token. Apply and rollback operations also check the preview confirmation value.
+
 ## Verification
 
 Use the root npm scripts for build, type checks, lint, and unit tests. [Acceptance](../acceptance/README.md) covers comparison with the frozen model and live desktop evidence. The [release gate](../acceptance/release-gate.md) defines the candidate evidence required for delivery.
