@@ -339,6 +339,31 @@ test("restart reconciles a lost rename receipt without repeating an applied writ
     assert.equal(reopened.snapshot().sessions[0]?.titleSyncPending, undefined);
 });
 
+test("a successful rename reply keeps the title pending until native readback confirms it", async (testContext) => {
+    const { reopen, names, native, records, threads } = fixture(testContext);
+    const original = phaseThread(threads).name;
+    const rename = native.rename;
+    native.rename = async () => {};
+    const service = reopen();
+    await service.refresh();
+    const saved = await save(service, "in_progress", "等待标题读回");
+    assert.equal(saved.session.title, original);
+    assert.equal(saved.session.titleSyncPending, true);
+    assert.match(saved.session.titleSyncError ?? "", /尚未读回/);
+    assert.equal(records.account(account)[first]?.title?.state, "in_progress");
+
+    native.rename = rename;
+    const restarted = reopen();
+    await restarted.refresh();
+    const card = phaseCard(restarted);
+    assert.equal(names.length, 2);
+    assert.deepEqual(names[0], names[1]);
+    assert.equal(card.title, names[0]?.name);
+    assert.equal(card.note, saved.session.note);
+    assert.equal(card.version, saved.session.version);
+    assert.equal(card.titleSyncPending, undefined);
+});
+
 test("a rejected native rename preserves the saved card and is retried after reopening", async (testContext) => {
     const { reopen, names, native, records, threads } = fixture(testContext);
     const original = phaseThread(threads).name;

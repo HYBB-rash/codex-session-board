@@ -1232,7 +1232,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             }
         }
         host.runtimeVerified = host.scanComplete === true && host.runtimeError === undefined;
-        await retryHostTitle(connection, host);
+        await retryTitle(connection, oldestTitleRetry(connection.hostId, host));
         const checked = new Set(realtime.map(({ id }) => id));
         await readHistory(
             connection,
@@ -1384,27 +1384,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return true;
     }
 
-    async function retryHostTitle(connection: HostConnection, host: HostSnapshot): Promise<void> {
-        if (!runtime.settings.syncTitles) return;
-        const oldest = oldestTitleRetry(connection.hostId, host);
-        if (oldest) await retryTitle(connection, oldest);
-    }
-
     function oldestTitleRetry(hostId: HostId, host: HostSnapshot) {
+        if (!runtime.settings.syncTitles) return;
         const now = Date.now();
-        let oldest: { threadId: ThreadId; at: number } | undefined;
+        let oldest: { job?: TitleJob; at: number } = { at: Infinity };
         for (const { id } of host.active.values()) {
             const job = host.currentActive.has(id) && pendingTitle(hostId, id);
             if (!job) continue;
-            const at = titleRetryAt(job);
-            if (at <= now && at < (oldest?.at ?? Infinity)) oldest = { threadId: id, at };
+            const retry = runtime.nextTitleAttempt.get(job.id);
+            const at = retry?.version === job.record.version ? retry.at : 0;
+            if (at <= now && at < oldest.at) oldest = { job, at };
         }
-        return oldest?.threadId;
-    }
-
-    function titleRetryAt({ id, record }: TitleJob) {
-        const retry = runtime.nextTitleAttempt.get(id);
-        return retry?.version === record.version ? retry.at : 0;
+        return oldest.job;
     }
 
     function buildCard(
@@ -1979,6 +1970,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             : { deferred: { sectionVersion: position.version, reason } };
     }
 
+    function publishRecord(account: string, id: string, record: CardRecord, shared = false) {
+        requireAccount(account);
+        if (!shared || (runtime.records[id]?.version ?? 0) < record.version)
+            runtime.records[id] = record;
+        if (shared) publishSnapshot();
+    }
+
     async function commitHostRecord(
         id: string,
         expected: number,
@@ -1995,9 +1993,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (isTaskConflict(error)) void refresh().catch(() => undefined);
             throw error;
         }
-        requireAccount(account);
-        if ((runtime.records[id]?.version ?? 0) < saved.version) runtime.records[id] = saved;
-        publishSnapshot();
+        publishRecord(account, id, saved, true);
     }
 
     async function commitRecord(
@@ -2010,15 +2006,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await freshContext(context);
         const account = accountKey(context);
         if (hostTasks()) return commitHostRecord(id, expected, record, account);
-        await ports.save({
-            account,
-            id,
-            expected,
-            record,
-            ...(change ? { change } : {}),
-        });
-        requireAccount(account);
-        runtime.records[id] = record;
+        await ports.save({ account, id, expected, record, ...(change ? { change } : {}) });
+        publishRecord(account, id, record);
     }
 
     function publishThread(hostId: HostId, thread: Thread): void {
@@ -2077,14 +2066,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     type TitleJob = NonNullable<ReturnType<typeof pendingTitle>>;
 
-    async function retryTitle(connection: HostConnection, threadId: ThreadId): Promise<void> {
-        const job = pendingTitle(connection.hostId, threadId);
+    async function retryTitle(
+        connection: HostConnection,
+        candidate: ThreadId | TitleJob | undefined,
+    ): Promise<void> {
+        const job =
+            typeof candidate === "string" ? pendingTitle(connection.hostId, candidate) : candidate;
         if (!job) return;
         await withLock(runtime.titleInFlight, job.key, () =>
             resolveTitle(connection, job).catch((error: unknown) =>
                 ports.proof("board-title-settlement-failed", {
                     hostId: connection.hostId,
-                    threadId,
+                    threadId: job.threadId,
                     error: errorText(error),
                 }),
             ),
@@ -2126,15 +2119,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ? undefined
                 : settleCardTitle(record, failure);
         const shared = next !== undefined && hostTasks();
-        if (next && !(await saveTitleResult(account, id, record, next, failure, shared))) return;
+        if (next && !(await saveTitleResult(job, next, failure, shared))) return;
         if (updated && !failure && (shared || !runtime.editing.has(id)))
             publishThread(connection.hostId, updated);
     }
 
     async function saveTitleResult(
-        account: string,
-        id: string,
-        record: CardRecord,
+        { account, id, record }: TitleJob,
         next: CardRecord,
         failure: string | undefined,
         shared: boolean,
