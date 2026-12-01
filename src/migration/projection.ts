@@ -7,53 +7,7 @@ import { databaseName } from "./database.js";
 import { readRegular } from "./files.js";
 import { type LegacyMigration, readLegacyMigration, verifyLegacyMigration } from "./legacy.js";
 
-type OldColumn =
-    | "id"
-    | "title"
-    | "cwd"
-    | "state"
-    | "note"
-    | "changed_at"
-    | "source_sequence"
-    | "version"
-    | "input_version"
-    | "input_revision"
-    | "selection_turn"
-    | "selection_users"
-    | "selected_at"
-    | "selected_state"
-    | "automatic_state"
-    | "automatic_reason"
-    | "native_state"
-    | "native_section"
-    | "native_revision"
-    | "runtime_key"
-    | "runtime_pending_key"
-    | "needs_review"
-    | "archived"
-    | "project_id"
-    | "key"
-    | "value"
-    | "host_id"
-    | "thread_id"
-    | "updated_at"
-    | "turn_json"
-    | "observed_revision"
-    | "observed_at"
-    | "batch_id"
-    | "created_at"
-    | "finished_at"
-    | "position"
-    | "target"
-    | "status"
-    | "reason"
-    | "source"
-    | "checked_at"
-    | "requested_at"
-    | "attempted_at"
-    | "error";
-
-export type OldRow = Record<string, SQLOutputValue> & Partial<Record<OldColumn, SQLOutputValue>>;
+export type OldRow = Record<string, SQLOutputValue>;
 const states = ["unknown", "in_progress", "review", "blocked", "to_archive", "completed"] as const;
 type LegacyColumn = (typeof states)[number];
 
@@ -134,18 +88,7 @@ export interface MigratedBoard {
     unboundHostDirectories: string[];
 }
 
-interface OldConfig {
-    host_id?: unknown;
-    legacy_mode?: unknown;
-    four_columns?: unknown;
-    native_sections?: unknown;
-    sync_titles?: unknown;
-    poll_seconds?: unknown;
-    runtime_poll_seconds?: unknown;
-    page_size?: unknown;
-    max_pages?: unknown;
-    history_per_poll?: unknown;
-}
+type OldConfig = Record<string, unknown>;
 
 interface Scope {
     sourceHostId: string;
@@ -199,10 +142,11 @@ function turnKey(id: unknown, items: unknown): string | undefined {
 function cardEvidence(
     row: OldRow,
 ): Pick<CardRecord, "inputKey" | "confirmedInputKey" | "previewTurnId" | "selectedAt"> {
-    const turn = json(row.turn_json) as LegacyTurn | null;
+    const { turn_json, selected_at, selection_turn, selection_users } = row;
+    const turn = json(turn_json) as LegacyTurn | null;
     const inputKey = turnKey(turn?.id, turn?.userItems);
-    const selectedAt = finite(row.selected_at);
-    const confirmedInputKey = turnKey(row.selection_turn, json(row.selection_users));
+    const selectedAt = finite(selected_at);
+    const confirmedInputKey = turnKey(selection_turn, json(selection_users));
     return {
         ...(inputKey ? { inputKey } : {}),
         ...(confirmedInputKey ? { confirmedInputKey } : {}),
@@ -213,17 +157,26 @@ function cardEvidence(
     };
 }
 
-function readPreferences(config: OldConfig): LegacyPreferences {
+function readPreferences({
+    legacy_mode,
+    four_columns,
+    native_sections,
+    sync_titles,
+    poll_seconds,
+    runtime_poll_seconds,
+    page_size,
+    max_pages,
+    history_per_poll,
+}: OldConfig): LegacyPreferences {
     return {
-        mode:
-            config.legacy_mode === true ? "legacy" : config.four_columns === true ? "four" : "five",
-        nativeSections: config.native_sections === true,
-        syncTitles: config.sync_titles !== false,
-        pollSeconds: positive(config.poll_seconds) ?? 30,
-        runtimePollSeconds: positive(config.runtime_poll_seconds) ?? 2,
-        pageSize: positive(config.page_size) ?? 100,
-        maxPages: positive(config.max_pages) ?? 100,
-        historyPerPoll: positive(config.history_per_poll) ?? 20,
+        mode: legacy_mode === true ? "legacy" : four_columns === true ? "four" : "five",
+        nativeSections: native_sections === true,
+        syncTitles: sync_titles !== false,
+        pollSeconds: positive(poll_seconds) ?? 30,
+        runtimePollSeconds: positive(runtime_poll_seconds) ?? 2,
+        pageSize: positive(page_size) ?? 100,
+        maxPages: positive(max_pages) ?? 100,
+        historyPerPoll: positive(history_per_poll) ?? 20,
     };
 }
 
@@ -257,17 +210,18 @@ function readLegacyTables(database: DatabaseSync, relative: string) {
     function changeHistory(): Map<string, LegacyCardChange[]> {
         const history = new Map<string, LegacyCardChange[]>();
         for (const row of rows("changes")) {
-            const id = text(row.thread_id);
-            const changedAt = finite(row.changed_at);
-            const note = text(row.note);
-            const sequence = row.source_sequence;
-            if (!id || changedAt === null || note === null || !validInteger(sequence)) continue;
+            const { thread_id, changed_at, note: rawNote, source_sequence, state } = row;
+            const id = text(thread_id);
+            const changedAt = finite(changed_at);
+            const note = text(rawNote);
+            if (!id || changedAt === null || note === null || !validInteger(source_sequence))
+                continue;
             const changes = history.get(id) ?? [];
             changes.push({
                 changedAt,
-                state: text(row.state),
+                state: text(state),
                 note,
-                source: { database: relative, sequence },
+                source: { database: relative, sequence: source_sequence },
             });
             history.set(id, changes);
         }
@@ -276,17 +230,55 @@ function readLegacyTables(database: DatabaseSync, relative: string) {
     return { rows, changeHistory };
 }
 
+function savedPlacement(row: OldRow, remoteCache: boolean, version: number) {
+    const {
+        state: cacheState,
+        selected_state,
+        selection_turn,
+        selection_users,
+        automatic_state,
+        native_state,
+        native_section,
+        native_revision,
+    } = row;
+    const selection = state(remoteCache ? cacheState : selected_state);
+    const manual = remoteCache ? version > 0 : selection !== null;
+    return {
+        manual,
+        selectedState: manual ? selection : null,
+        selectionTurn: text(selection_turn),
+        selectionUsers: userItems(selection_users),
+        automaticState: state(automatic_state),
+        nativeState: state(native_state),
+        nativeSection: text(native_section ?? native_revision),
+    };
+}
+
 function representCard(
     scope: Scope,
     row: OldRow,
     threadId: string,
     remoteCache: boolean,
 ): LegacyCardRecord {
-    const savedState = state(remoteCache ? row.state : row.selected_state);
-    const manual = remoteCache ? count(row.version) > 0 : savedState !== null;
-    const reason = text(row.automatic_reason);
-    const phaseKey = text(row.runtime_key);
-    const pendingPhaseKey = text(row.runtime_pending_key);
+    const {
+        version: rawVersion,
+        automatic_reason,
+        runtime_key,
+        runtime_pending_key,
+        title,
+        cwd,
+        updated_at,
+        note,
+        input_version,
+        input_revision,
+        needs_review,
+        archived,
+        project_id,
+    } = row;
+    const version = count(rawVersion);
+    const reason = text(automatic_reason);
+    const phaseKey = text(runtime_key);
+    const pendingPhaseKey = text(runtime_pending_key);
     return {
         ...scope,
         ...cardEvidence(row),
@@ -294,24 +286,18 @@ function representCard(
         ...(phaseKey ? { phaseKey } : {}),
         ...(pendingPhaseKey ? { pendingPhaseKey } : {}),
         threadId,
-        displayTitle: text(row.title) ?? "",
-        cwd: text(row.cwd) ?? "",
-        updatedAt: count(row.updated_at),
-        note: text(row.note) ?? "",
-        version: count(row.version),
-        inputVersion: count(remoteCache ? row.input_version : row.input_revision),
-        manual,
-        selectedState: manual ? savedState : null,
-        selectionTurn: text(row.selection_turn),
-        selectionUsers: userItems(row.selection_users),
-        automaticState: state(row.automatic_state),
-        nativeState: state(row.native_state),
-        nativeSection: text(row.native_section ?? row.native_revision),
-        runtimeKey: text(row.runtime_key),
-        runtimePendingKey: text(row.runtime_pending_key),
-        followUp: row.needs_review === 1,
-        archived: row.archived === 1,
-        oldProjectId: text(row.project_id),
+        displayTitle: text(title) ?? "",
+        cwd: text(cwd) ?? "",
+        updatedAt: count(updated_at),
+        note: text(note) ?? "",
+        version,
+        inputVersion: count(remoteCache ? input_version : input_revision),
+        ...savedPlacement(row, remoteCache, version),
+        runtimeKey: phaseKey,
+        runtimePendingKey: pendingPhaseKey,
+        followUp: needs_review === 1,
+        archived: archived === 1,
+        oldProjectId: text(project_id),
     };
 }
 
@@ -367,9 +353,9 @@ function changeOrder(left: LegacyCardChange, right: LegacyCardChange): number {
 
 function readSettings(database: OldDatabase): Record<string, string> {
     return Object.fromEntries(
-        database.rows("settings").flatMap((row) => {
-            const key = text(row.key);
-            const value = text(row.value);
+        database.rows("settings").flatMap(({ key: rawKey, value: rawValue }) => {
+            const key = text(rawKey);
+            const value = text(rawValue);
             return key === null || value === null ? [] : [[key, value]];
         }),
     );
@@ -411,9 +397,10 @@ function readBoundDatabase(
     const settings = readSettings(database);
     const titleUpdates = database.rows("title_updates");
     const titleJobs = new Map(
-        titleUpdates.flatMap((row) =>
-            typeof row.thread_id === "string" ? ([[row.thread_id, row]] as const) : [],
-        ),
+        titleUpdates.flatMap((row) => {
+            const { thread_id } = row;
+            return typeof thread_id === "string" ? ([[thread_id, row]] as const) : [];
+        }),
     );
     board.databases.push({
         ...scope,
@@ -424,13 +411,14 @@ function readBoundDatabase(
         archiveItems: database.rows("archive_batch_items"),
     });
     for (const row of database.rows("sessions")) {
-        const id = text(row.id);
+        const { id: rawId } = row;
+        const id = text(rawId);
         if (!id) throw new Error("旧会话没有会话 ID");
         const record = representCard(scope, row, id, false);
-        const job = titleJobs.get(id);
-        const jobState = state(job?.state);
-        if (jobState && job?.version === record.version) {
-            const error = text(job.error);
+        const { state: rawState, version, error: rawError }: OldRow = titleJobs.get(id) ?? {};
+        const jobState = state(rawState);
+        if (jobState && version === record.version) {
+            const error = text(rawError);
             record.title = {
                 state: jobState === "to_archive" ? "review" : jobState,
                 ...(error ? { error } : {}),
@@ -443,20 +431,21 @@ function readBoundDatabase(
 
 function readRootDatabase(
     database: OldDatabase,
-    config: OldConfig,
+    { host_id }: OldConfig,
     binding: LegacyAccountBinding,
     board: MigratedBoard,
 ) {
-    const scope = scopeFor(binding.hosts, text(config.host_id) ?? "local");
+    const scope = scopeFor(binding.hosts, text(host_id) ?? "local");
     const history = database.changeHistory();
     if (scope) board.columnSorts = readSorts(readBoundDatabase(database, scope, board, history));
     for (const row of database.rows("remote_sessions")) {
-        const source = text(row.host_id);
-        const id = text(row.thread_id);
+        const { host_id, thread_id, id: rawId } = row;
+        const source = text(host_id);
+        const id = text(thread_id);
         const remote = source && scopeFor(binding.hosts, source);
         if (!id || !remote) continue;
         const record = representCard(remote, row, id, true);
-        addCard(board, record, history.get(text(row.id) ?? ""));
+        addCard(board, record, history.get(text(rawId) ?? ""));
     }
 }
 

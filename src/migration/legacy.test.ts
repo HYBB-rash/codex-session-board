@@ -279,8 +279,10 @@ test("projection retains revisions, pending work, and same thread IDs per explic
         });
         assert.deepEqual(board.unboundHostDirectories, [remoteDirectory(sourceOffline)]);
         const state = board.databases.find((entry) => entry.hostId === installedRemote);
-        assert.equal(state?.titleUpdates[0]?.error, `${sourceRemote} title retry`);
-        assert.equal(state?.archiveItems[0]?.status, "pending");
+        const { error } = state?.titleUpdates[0] ?? { error: undefined };
+        const { status } = state?.archiveItems[0] ?? { status: undefined };
+        assert.equal(error, `${sourceRemote} title retry`);
+        assert.equal(status, "pending");
         assert.equal(state?.settings["draft_pending:default"], "request");
         assert.ok(state?.settings["native_draft_v1:request"]?.includes("prepared"));
     } finally {
