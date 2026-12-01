@@ -20,6 +20,8 @@ The SHA-256 digest of `release.json` identifies a release in the store. The veri
 
 `official start` launches or reuses the registered process and attaches the board to the Codex app page. The CDP handshake owns its loopback WebSocket until it delivers a connection. An error or timeout closes the undelivered socket. Every outcome releases the handshake listeners. After success the connection owns the socket and cancels pending calls on close. The regression `handshake cleanup releases listeners and closes only undelivered sockets` checks this handoff. Windows attachment also verifies process identity and exclusive ownership of the IPv4 loopback listener. [Launch and target selection](official/launch.ts) · [Handshake](official/attach.ts) · [Handshake tests](official/launch.test.ts) · [Windows ownership tests](official/windows.test.ts)
 
+`official check` and the board portion of `official status` close their connection when the inspection ends, including when it fails.
+
 ## Limits of the evidence
 
 Archive fixtures exercise interruption and retry on temporary files. The Fedora RPM smoke test additionally starts an isolated installed window and checks a local session scan. A release claim for macOS copy recovery requires a real Mac and signature readback. The real listener test requires Windows. Candidate and platform evidence are tracked by the [host acceptance instructions](../../acceptance/README.md) and the [release evidence gate](../../acceptance/release-gate.md).

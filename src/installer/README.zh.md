@@ -20,6 +20,8 @@ RPM 和安装器都能替换启动归档，`withRpmLock` 用锁协调两者。�
 
 `official start` 启动或复用已登记的进程，将看板连接到 Codex 应用页面。CDP 握手在交付连接前负责回环 WebSocket。出错或超时时，握手关闭未交付的套接字。无论成功与否，握手都会释放自己的监听器。成功后由连接接管套接字，在关闭时取消待完成的调用。回归 `handshake cleanup releases listeners and closes only undelivered sockets` 验证这次交接。Windows 接入还核对进程身份和 IPv4 回环监听端口的独占归属。[启动与页面选择](official/launch.ts) · [握手实现](official/attach.ts) · [握手回归](official/launch.test.ts) · [Windows 归属测试](official/windows.test.ts)
 
+`official check` 和 `official status` 的看板检查都会在检查结束时关闭连接，检查失败也会关闭。
+
 ## 验证边界
 
 归档夹具在临时文件上验证中断和重试。Fedora RPM 冒烟测试还会启动隔离安装的窗口并核对本机会话扫描。发布时要确认 macOS 副本恢复，需要在真机上读回应用签名。真实监听者测试需要 Windows。各候选版本和平台所需证据见[宿主验收说明](../../acceptance/README.md)和[发布证据门槛](../../acceptance/release-gate.md)。
