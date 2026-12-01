@@ -1,0 +1,18 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+
+if (!existsSync("release.json")) {
+    const build = spawnSync(process.execPath, ["scripts/build.mjs"], { stdio: "inherit" });
+    if (build.status !== 0) process.exit(build.status ?? 1);
+}
+const tests = spawnSync(
+    process.execPath,
+    [
+        "--test",
+        "dist/**/*.test.js",
+        "scripts/check-tsx-render.test.mjs",
+        "scripts/format-tsx.test.mjs",
+    ],
+    { stdio: "inherit" },
+);
+process.exitCode = tests.status ?? 1;
