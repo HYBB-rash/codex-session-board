@@ -285,8 +285,10 @@ function projectKeyHost(project: string): HostId | null {
     return owner && projectKey(owner, fields[2]) === project ? owner : null;
 }
 
-function changedInput(current: CardRecord, input: string | null): input is string {
-    return input !== null && input !== current.inputKey;
+function newInputRevision(current: CardRecord, turn: Turn | undefined) {
+    const inputKey = turnInput(turn);
+    if (inputKey === null || inputKey === current.inputKey) return;
+    return { inputKey, inputVersion: current.inputVersion + 1 };
 }
 
 function observedRecord(
@@ -295,14 +297,13 @@ function observedRecord(
     phase: Phase | null,
     leftDeferPlacement: boolean,
 ) {
-    const input = turnInput(turn);
-    const inputChanged = changedInput(current, input);
+    const input = newInputRevision(current, turn);
     const phaseChanged =
         phase !== null &&
         (current.phaseKey !== phase.key || phaseIsFromTurn(current.pendingPhaseKey, phase.turnId));
     const answer = turn && finalAnswer(turn) ? turn.id : undefined;
     if (
-        !inputChanged &&
+        !input &&
         !phaseChanged &&
         !leftDeferPlacement &&
         (!answer || answer === current.previewTurnId)
@@ -310,9 +311,8 @@ function observedRecord(
         return;
     const next: CardRecord = {
         ...current,
-        ...(input !== null ? { inputKey: input } : {}),
+        ...input,
         version: current.version + 1,
-        inputVersion: current.inputVersion + Number(inputChanged),
         ...(phase ? { phaseKey: phase.key } : {}),
         ...(answer ? { previewTurnId: answer } : {}),
     };
@@ -1882,13 +1882,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await verifyConnection(connection, context);
         const from = taskPlacement(context, card.hostId, before);
         const current = runtime.records[edit.id] ?? emptyRecord;
-        const inputKey = turnInput(latest) ?? current.inputKey ?? null;
-        if (changedInput(current, inputKey)) {
+        const input = newInputRevision(current, latest);
+        if (input) {
             await commitRecord(context, card.id, current.version, {
                 ...current,
-                inputKey,
+                ...input,
                 version: current.version + 1,
-                inputVersion: current.inputVersion + 1,
             });
             publishThread(card.hostId, before);
             throw new Error("卡片位置或输入已更新，请刷新后重试");
@@ -1899,7 +1898,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !sameCardRevision({ ...edit, sectionVersion: submittedSection }, revision)
         )
             throw new Error("卡片位置或输入已更新，请刷新后重试");
-        return { card, connection, context, before, from, latest, current, inputKey };
+        return { card, connection, context, before, from, latest, current };
     }
 
     function reasonForEdit(
@@ -1949,11 +1948,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function manualRecord(
         edit: Edit,
-        { current, inputKey, before, latest }: Awaited<ReturnType<typeof resolveEdit>>,
+        { current, before, latest }: Awaited<ReturnType<typeof resolveEdit>>,
         position: Placement,
         deferReason: string | undefined,
     ): CardRecord {
         const shared = hostTasks();
+        const { inputKey = null } = current;
         const manualTurnId = shared ? latest?.id : undefined;
         const phaseKey = (shared && runtimePhase(before.status, latest)?.key) || current.phaseKey;
         const title = runtime.settings.syncTitles && { state: edit.state };
