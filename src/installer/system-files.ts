@@ -1,6 +1,17 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 
+export function publishFile(
+    staging: string,
+    destination: string,
+    contents: string | Buffer,
+    mode: number,
+    flag: "wx" | "w" = "wx",
+): void {
+    fs.writeFileSync(staging, contents, { flag, mode, flush: true });
+    fs.renameSync(staging, destination);
+}
+
 export function syncPath(item: string): void {
     const file = fs.openSync(item, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
     try {

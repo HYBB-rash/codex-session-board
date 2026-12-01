@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_ROOT } from "../constants.js";
 import { releaseManifestName, verifyInPlaceRelease } from "../release/manifest.js";
-import { setSystemReleasePermissions, syncPath } from "../system-files.js";
+import { publishFile, setSystemReleasePermissions, syncPath } from "../system-files.js";
 import { presentFile } from "./archive.js";
 import { assertSystemPath } from "./target.js";
 import { systemWatcherFiles, systemWatcherLinks } from "./watcher.js";
@@ -67,8 +67,7 @@ function registerWatcherEntry(file: string, contents: string, link: boolean) {
     }
     const next = `${file}.codex-enhancer-stage`;
     if (presentFile(next)) fs.unlinkSync(next);
-    fs.writeFileSync(next, contents, { flag: "wx", mode: 0o644, flush: true });
-    fs.renameSync(next, file);
+    publishFile(next, file, contents, 0o644);
 }
 
 export function configureWatcher(enabled: boolean): void {

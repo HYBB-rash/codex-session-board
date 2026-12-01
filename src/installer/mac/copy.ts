@@ -6,6 +6,7 @@ import { assertIsolatedPath, assertSeparateFromSource } from "../copy.js";
 import type { InstallState } from "../install.js";
 import * as paths from "../paths.js";
 import { withDirectoryLock } from "../release/store.js";
+import { publishFile } from "../system-files.js";
 import { verifyMacSignature, verifyOfficialCopy } from "./signing.js";
 
 export const macWorkspace = path.join(paths.stateDir, ".mac-copy");
@@ -91,13 +92,7 @@ export function publishMacCopy(state: InstallState, hadPrevious: boolean): void 
     if (hasBundle(paths.testApp) !== hadPrevious) {
         throw new Error("macOS copy target changed while preparing the transaction");
     }
-    const pending = `${macPending}.next`;
-    fs.writeFileSync(pending, `${JSON.stringify(state, null, 2)}\n`, {
-        mode: 0o600,
-        flag: "wx",
-        flush: true,
-    });
-    fs.renameSync(pending, macPending);
+    publishFile(`${macPending}.next`, macPending, `${JSON.stringify(state, null, 2)}\n`, 0o600);
     if (hadPrevious) fs.renameSync(paths.testApp, displaced);
     fs.renameSync(macCandidate, paths.testApp);
 }

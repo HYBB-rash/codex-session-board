@@ -37,6 +37,7 @@ import {
 import { signEmbeddedCopy, verifyOfficialCopy } from "./mac/signing.js";
 import * as paths from "./paths.js";
 import { activateRelease } from "./release/store.js";
+import { publishFile } from "./system-files.js";
 import { patchTodoNative } from "./todo-native.js";
 
 export { assertTestCopyStopped } from "./copy.js";
@@ -231,12 +232,7 @@ export function writeState(state: InstallState): void {
 function writeAtomic(file: string, value: string | Buffer, mode: number): void {
     const next = `${file}.${randomUUID()}.next`;
     try {
-        fs.writeFileSync(next, value, {
-            flag: "wx",
-            mode,
-            flush: true,
-        });
-        fs.renameSync(next, file);
+        publishFile(next, file, value, mode);
     } catch (error) {
         recover(error, [() => fs.rmSync(next, { force: true })]);
     }

@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { entryIncludes, patchEntry, sha256File } from "../asar.js";
 import { SENTINEL } from "../constants.js";
-import { syncPath } from "../system-files.js";
+import { publishFile, syncPath } from "../system-files.js";
 import { patchTodoNative, supportsTodoNative } from "../todo-native.js";
 import { type FileProof, fileProof, sameFileProof } from "./target.js";
 
@@ -56,12 +56,7 @@ export function writeInstallationReceipt(receipt: string, value: object): void {
     const directory = path.dirname(receipt);
     const next = path.join(directory, `.receipt-${randomUUID()}`);
     try {
-        fs.writeFileSync(next, `${JSON.stringify(value, null, 2)}\n`, {
-            flag: "wx",
-            mode: 0o644,
-            flush: true,
-        });
-        fs.renameSync(next, receipt);
+        publishFile(next, receipt, `${JSON.stringify(value, null, 2)}\n`, 0o644);
         syncPath(directory);
     } finally {
         discard(next);

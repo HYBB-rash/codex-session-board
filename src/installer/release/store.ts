@@ -17,7 +17,7 @@ import { sha256File } from "../asar.js";
 import { inPlaceReleaseStore } from "../in-place/receipt.js";
 import { assertSystemPath } from "../in-place/target.js";
 import * as paths from "../paths.js";
-import { setSystemReleasePermissions } from "../system-files.js";
+import { publishFile, setSystemReleasePermissions } from "../system-files.js";
 import {
     type ReleaseManifest,
     readReleaseManifest,
@@ -60,12 +60,10 @@ export function releasePointer(store: string): ReleasePointer | null {
 
 function writePointer(store: string, pointer: ReleasePointer): void {
     const temporary = path.join(store, `active-${randomUUID()}.tmp`);
+    const file = path.join(store, "active.json");
     try {
-        writeFileSync(temporary, `${JSON.stringify(pointer)}\n`, {
-            mode: store === inPlaceReleaseStore() ? 0o644 : 0o600,
-            flush: true,
-        });
-        renameSync(temporary, path.join(store, "active.json"));
+        const mode = store === inPlaceReleaseStore() ? 0o644 : 0o600;
+        publishFile(temporary, file, `${JSON.stringify(pointer)}\n`, mode, "w");
     } finally {
         rmSync(temporary, { force: true });
     }
