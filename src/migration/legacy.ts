@@ -142,6 +142,17 @@ async function prepare(source: Source, stage: string): Promise<LegacyMigrationRe
     return receipt;
 }
 
+function publishDirectory(source: string, parent: string, name: string) {
+    const destination = join(parent, name);
+    try {
+        renameSync(source, destination);
+        return destination;
+    } catch (error) {
+        rmdirSync(parent);
+        throw error;
+    }
+}
+
 export async function migrateLegacyBoard(
     options: LegacyMigrationOptions,
 ): Promise<LegacyMigration> {
@@ -159,14 +170,7 @@ export async function migrateLegacyBoard(
     try {
         const receipt = await prepare(source, stage);
         mkdirSync(destination, { mode: 0o700 });
-        const published = join(destination, snapshotName);
-        try {
-            renameSync(stage, published);
-        } catch (error) {
-            rmdirSync(destination);
-            throw error;
-        }
-        return { directory: published, receipt };
+        return { directory: publishDirectory(stage, destination, snapshotName), receipt };
     } finally {
         rmSync(stage, { recursive: true, force: true });
     }
@@ -265,12 +269,5 @@ export function rollbackLegacyMigration(destination: string, id: string): string
     assertManagedDirectory(migration);
     const source = dirname(migration.directory);
     const retained = mkdtempSync(join(dirname(source), ".board-migration-rollback-"));
-    try {
-        const backup = join(retained, "migration");
-        renameSync(source, backup);
-        return backup;
-    } catch (error) {
-        rmdirSync(retained);
-        throw error;
-    }
+    return publishDirectory(source, retained, "migration");
 }

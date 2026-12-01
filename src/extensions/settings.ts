@@ -19,10 +19,13 @@ export const defaults: BoardSettings = {
     historyPerPoll: 20,
 };
 
-export function readSettings(raw: unknown): BoardSettings {
-    if (raw === undefined) return defaults;
-    const settings = raw as Partial<BoardSettings> | null;
-    if (!settings || typeof settings !== "object") throw new Error("看板配置应为 JSON 对象");
+export function readSettings(
+    raw: unknown,
+    imported?: () => Partial<BoardSettings> | undefined,
+): BoardSettings {
+    if (raw === undefined && !imported) return defaults;
+    if (raw !== undefined && (!raw || typeof raw !== "object"))
+        throw new Error("看板配置应为 JSON 对象");
     const {
         mode,
         taskState,
@@ -34,7 +37,8 @@ export function readSettings(raw: unknown): BoardSettings {
         writableThreadIds,
     } = {
         ...defaults,
-        ...settings,
+        ...(imported && !Array.isArray(raw) && imported()),
+        ...(raw as Partial<BoardSettings> | undefined),
     };
     if (
         !["four", "five", "legacy"].includes(mode) ||

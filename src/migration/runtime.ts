@@ -100,17 +100,9 @@ export function createLegacyBoardRuntime(directory: string) {
     }
 
     function settings(account: string | undefined, config: unknown): BoardSettings {
-        if (
-            config !== undefined &&
-            (!config || typeof config !== "object" || Array.isArray(config))
-        ) {
-            return readSettings(config);
-        }
-        const preferences = account && forAccount(account)?.board.preferences;
-        return readSettings({
-            ...preferences,
-            ...config,
-        });
+        return readSettings(config, () =>
+            account ? forAccount(account)?.board.preferences : undefined,
+        );
     }
 
     function titleEpoch(account: string): number | undefined {
