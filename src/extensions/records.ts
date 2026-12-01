@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { settleCardTitle } from "./activity.js";
 import { type BoardLedger, emptyLedger } from "./archive.js";
 import type { ThreadRef } from "./desktop/connection.js";
 import type { DraftRecord } from "./drafts.js";
@@ -147,6 +148,18 @@ function draftKey({ project, requestId }: DraftRecord): string {
     return JSON.stringify([project, requestId]);
 }
 
+function archiveLedgerSettings({
+    archiveMoves,
+    archiveMigrationEnabled,
+    archiveRestores,
+}: BoardLedger) {
+    return {
+        ...(archiveMoves && { archiveMoves }),
+        ...(archiveMigrationEnabled !== undefined && { archiveMigrationEnabled }),
+        ...(archiveRestores && { archiveRestores }),
+    };
+}
+
 function changedLedger(ledger: BoardLedger, imported: BoardLedger): BoardLedger {
     const seedBatches = new Map(imported.batches.map((batch) => [batch.id, batch]));
     const seedDrafts = new Map(imported.pendingDrafts?.map((draft) => [draftKey(draft), draft]));
@@ -164,11 +177,7 @@ function changedLedger(ledger: BoardLedger, imported: BoardLedger): BoardLedger 
                 (draft) => !isDeepStrictEqual(seedDrafts.get(draftKey(draft)), draft),
             ),
         }),
-        ...(ledger.archiveMoves && { archiveMoves: ledger.archiveMoves }),
-        ...(ledger.archiveMigrationEnabled !== undefined && {
-            archiveMigrationEnabled: ledger.archiveMigrationEnabled,
-        }),
-        ...(ledger.archiveRestores && { archiveRestores: ledger.archiveRestores }),
+        ...archiveLedgerSettings(ledger),
     };
 }
 
@@ -187,11 +196,7 @@ export function createBoardLedgers(file: string) {
                 (left, right) => right.createdAt - left.createdAt,
             ),
             columnSorts: { ...imported.columnSorts, ...saved.columnSorts },
-            ...(saved.archiveMoves && { archiveMoves: saved.archiveMoves }),
-            ...(saved.archiveMigrationEnabled !== undefined && {
-                archiveMigrationEnabled: saved.archiveMigrationEnabled,
-            }),
-            ...(saved.archiveRestores && { archiveRestores: saved.archiveRestores }),
+            ...archiveLedgerSettings(saved),
             ...((imported.pendingDrafts || saved.pendingDrafts) && {
                 pendingDrafts: mergeDrafts(imported.pendingDrafts, saved.pendingDrafts),
             }),
@@ -245,13 +250,7 @@ export function createBoardRecords(file: string) {
         update: TitleResolution,
         imported: Record<string, CardRecord> = {},
     ): boolean {
-        return change(update, imported, (current) => {
-            if (!current?.title) return;
-            const { title, ...record } = current;
-            return update.failure
-                ? { ...record, title: { ...title, error: update.failure } }
-                : record;
-        });
+        return change(update, imported, (current) => settleCardTitle(current, update.failure));
     }
 
     function preparePhase(update: PhaseIntent, imported: Record<string, CardRecord> = {}): boolean {

@@ -4,6 +4,7 @@ import {
     phaseIsFromTurn,
     projectedTitle,
     runtimePhase,
+    settleCardTitle,
     turnInput,
 } from "./activity.js";
 import {
@@ -201,6 +202,14 @@ export interface Card {
 }
 
 const emptyRecord: CardRecord = { note: "", version: 0, inputVersion: 0 };
+const cachedCardAccess = {
+    readOnly: true,
+    canOpen: false,
+    canArchive: false,
+    archiveReason: "主机离线或会话目录暂不可核对",
+    catalogCurrent: false,
+    presence: "cachedUnknown",
+} as const;
 const titleRpcBudgetMs = 3000;
 const titleRetryDelayMs = 30000;
 const historyPollBudgetMs = 3000;
@@ -302,24 +311,6 @@ function isNewPhase(phase: Phase, current: CardRecord, since: number): boolean {
 
 function phaseForObservation(thread: Thread, latest: Turn | undefined, historyTimeout?: number) {
     return historyTimeout === undefined ? runtimePhase(thread.status, latest) : null;
-}
-
-function titleSettlement(
-    account: string,
-    id: string,
-    expected: number,
-    failure: string | undefined,
-): TitleResolution {
-    return { account, id, expected, ...(failure === undefined ? {} : { failure }) };
-}
-
-function settledTitleRecord(
-    record: CardRecord,
-    title: NonNullable<CardRecord["title"]>,
-    failure: string | undefined,
-): CardRecord {
-    const { title: _pending, ...rest } = record;
-    return failure ? { ...rest, title: { ...title, error: failure } } : rest;
 }
 
 function addUnseenThreads(rows: Map<ThreadId, Thread>, threads: readonly Thread[]): void {
@@ -1376,60 +1367,60 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         phase: Phase,
         next: CardRecord,
     ): Promise<RecordChange | undefined> {
-        if (hostTasks()) return applyHostPhase(connection, thread.id, phase, next);
+        const shared = hostTasks();
+        if (shared) {
+            const current = await desktop.read(connection, thread.id, false);
+            const latest = (await desktop.turns(connection, thread.id, "summary")).data[0];
+            if (runtimePhase(current.status, latest)?.key !== phase.key)
+                throw new Error("会话执行状态已变更，等待重新观察");
+            next.state = phase.state;
+            delete next.manualTurnId;
+        } else if (!(await moveForPhase(connection, thread, context, phase, next.version - 1))) {
+            return;
+        }
+        next.manual = false;
+        next.reason = phase.reason;
+        delete next.deferred;
+        if (runtime.settings.syncTitles && (shared || next.title || afterTitleActivation(phase)))
+            next.title = { state: phase.state };
+        return { kind: "automatic", state: phase.state };
+    }
+
+    function afterTitleActivation(phase: Phase) {
+        return (
+            !phase.terminal ||
+            (phase.at !== null &&
+                runtime.titleStartedAt !== undefined &&
+                phase.at >= Math.floor(runtime.titleStartedAt))
+        );
+    }
+
+    async function moveForPhase(
+        connection: HostConnection,
+        thread: Thread,
+        context: SidebarContext,
+        phase: Phase,
+        expected: number,
+    ) {
         const position = placement(context, connection.hostId, thread);
-        if (!position.managed) return;
+        if (!position.managed) return false;
         const current = await desktop.read(connection, thread.id, false);
-        if (placement(context, connection.hostId, current).version !== position.version) return;
+        if (placement(context, connection.hostId, current).version !== position.version)
+            return false;
         const id = cardId({ hostId: connection.hostId, threadId: thread.id });
         await freshContext(context);
         desktop.assertCurrent(connection);
         const account = accountKey(context);
-        const pending = {
-            account,
-            id,
-            expected: next.version - 1,
-            phaseKey: phase.key,
-        };
-        if (!(await ports.preparePhase(pending))) throw new Error("自动阶段已过期，请刷新后重试");
+        if (!(await ports.preparePhase({ account, id, expected, phaseKey: phase.key })))
+            throw new Error("自动阶段已过期，请刷新后重试");
         desktop.assertCurrent(connection);
         requireAccount(account);
         runtime.records[id] = {
             ...(runtime.records[id] ?? emptyRecord),
             pendingPhaseKey: phase.key,
         };
-        const after = await moveCard(phase.state, connection, context, current);
-        next.manual = false;
-        next.reason = phase.reason;
-        delete next.deferred;
-        const afterActivation =
-            !phase.terminal ||
-            (phase.at !== null &&
-                runtime.titleStartedAt !== undefined &&
-                phase.at >= Math.floor(runtime.titleStartedAt));
-        if (runtime.settings.syncTitles && (afterActivation || next.title))
-            next.title = { state: phase.state };
-        publishThread(connection.hostId, after);
-        return { kind: "automatic", state: phase.state };
-    }
-
-    async function applyHostPhase(
-        connection: HostConnection,
-        threadId: ThreadId,
-        phase: Phase,
-        next: CardRecord,
-    ): Promise<RecordChange> {
-        const current = await desktop.read(connection, threadId, false);
-        const latest = (await desktop.turns(connection, threadId, "summary")).data[0];
-        if (runtimePhase(current.status, latest)?.key !== phase.key)
-            throw new Error("会话执行状态已变更，等待重新观察");
-        next.state = phase.state;
-        next.manual = false;
-        next.reason = phase.reason;
-        delete next.manualTurnId;
-        delete next.deferred;
-        if (runtime.settings.syncTitles) next.title = { state: phase.state };
-        return { kind: "automatic", state: phase.state };
+        publishThread(connection.hostId, await moveCard(phase.state, connection, context, current));
+        return true;
     }
 
     async function retryHostTitle(connection: HostConnection, host: HostSnapshot): Promise<void> {
@@ -1473,7 +1464,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const record = runtime.records[id] ?? emptyRecord;
         const position = taskPlacement(context, hostId, thread);
         const state = taskState(context, hostId, thread);
-        const scope = requiredScope();
         const host = runtime.hosts.get(hostId);
         const taskReady = cardTaskReady(host, route);
         const canDefer = hostTasks() ? taskReady : sectionFor(context, "deferred", hostId) !== null;
@@ -1481,37 +1471,49 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const confirmed = host?.taskConfirmedAt;
         const sideChatActivity = cardSideChatActivity(hostId, route, thread.id, live);
         return {
-            id,
-            accountScope: scope,
-            hostId,
-            threadId: thread.id,
-            title: thread.name || thread.preview || "未命名会话",
+            ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
             cwd: thread.cwd,
             projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
             updatedAt: thread.updatedAt,
             state,
             sideChatActivity,
-            sectionVersion: scopedSectionVersion(position, scope),
-            version: record.version,
-            inputVersion: record.inputVersion,
-            note: record.note,
+            sectionVersion: scopedSectionVersion(position, requiredScope()),
             canDefer,
             ...(state === "deferred" ? { deferReason: taskDeferred(record, position) } : {}),
-            manual: record.manual === true,
             remote: hostId !== "local",
-            ordinary: true,
             canOpen: live,
             readOnly: !editable,
             archived,
             presence: live ? "present" : "cachedUnknown",
             catalogCurrent: live,
             ...confirmedTaskTime(confirmed),
-            source: "codex",
-            hostLabel: hostLabel(hostId),
             followUp: needsInputConfirmation(record),
             ...archiveCardFields(id, host, thread, { live, archived, taskReady }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
+    }
+
+    function cardDetails(
+        id: string,
+        hostId: HostId,
+        threadId: ThreadId,
+        title: string | undefined | null,
+        { version, inputVersion, note, manual }: CardRecord,
+    ) {
+        return {
+            id,
+            accountScope: requiredScope(),
+            hostId,
+            threadId,
+            title: title || "未命名会话",
+            version,
+            inputVersion,
+            note,
+            manual: manual === true,
+            ordinary: true,
+            source: "codex",
+            hostLabel: hostLabel(hostId),
+        } as const;
     }
 
     function cardTaskReady(host: HostSnapshot | undefined, route: HostId) {
@@ -1551,7 +1553,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archiveBlocked(thread: Thread, live: boolean, editable: boolean) {
-        if (!live) return "主机离线或会话目录暂不可核对";
+        if (!live) return cachedCardAccess.archiveReason;
         if (!editable) return "此会话当前只读";
         return runtimeArchiveBlock(thread.status);
     }
@@ -1614,33 +1616,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ? cached.state
                 : fallback;
         return {
-            id,
-            accountScope: requiredScope(),
-            hostId,
-            threadId,
-            title: title || "未命名会话",
+            ...cardDetails(id, hostId, threadId, title, record),
             cwd,
             projectId: null,
             updatedAt,
             state,
             sideChatActivity: emptySideChatActivity,
             sectionVersion: null,
-            version: record.version,
-            inputVersion: record.inputVersion,
-            note: record.note,
-            manual: record.manual === true,
             remote: true,
-            ordinary: true,
-            canOpen: false,
-            readOnly: true,
+            ...cachedCardAccess,
             archived,
-            presence: "cachedUnknown",
-            catalogCurrent: false,
-            source: "codex",
-            hostLabel: hostLabel(hostId),
             followUp,
-            canArchive: false,
-            archiveReason: "主机离线或会话目录暂不可核对",
             ...archiveProgress(id, runtime.hosts.get(hostId), threadId, archived),
             ...cardObservation(runtime.historyReads, id, record),
         };
@@ -1784,13 +1770,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 (card): Card => ({
                     ...card,
                     state: migratedState(card.state),
-                    readOnly: true,
-                    canOpen: false,
-                    canArchive: false,
                     canRestore: false,
-                    archiveReason: "主机离线或会话目录暂不可核对",
-                    catalogCurrent: false,
-                    presence: "cachedUnknown",
+                    ...cachedCardAccess,
                     ...archiveProgress(
                         card.id,
                         runtime.hosts.get(card.hostId),
@@ -1829,29 +1810,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
     ): Card[] {
         const connected = isLive(desktop, host);
+        const projectCard = (thread: Thread, archived: boolean) => {
+            const current = archived ? host.currentArchived : host.currentActive;
+            const live = connected && current.has(thread.id);
+            return buildCard(hostId, thread, context, live, archived, route);
+        };
         return [
-            ...[...host.active.values()].map((thread) =>
-                buildCard(
-                    hostId,
-                    thread,
-                    context,
-                    connected && host.currentActive.has(thread.id),
-                    false,
-                    route,
-                ),
-            ),
+            ...[...host.active.values()].map((thread) => projectCard(thread, false)),
             ...[...host.archived.values()]
                 .filter((thread) => !host.active.has(thread.id))
-                .map((thread) =>
-                    buildCard(
-                        hostId,
-                        thread,
-                        context,
-                        connected && host.currentArchived.has(thread.id),
-                        true,
-                        route,
-                    ),
-                ),
+                .map((thread) => projectCard(thread, true)),
         ];
     }
 
@@ -2225,52 +2193,41 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ): Promise<void> {
         const account = accountKey(requiredContext());
         const sync = await syncTitleWithinBudget(connection, threadId, id, record, title.state);
-        if (!sync) return;
+        if (!sync || !isCurrentTitleRecord(account, id, record)) return;
         const { updated, failure } = sync;
-        if (!isCurrentTitleRecord(account, id, record)) return;
         scheduleTitleRetry(id, record.version, failure);
-        if (hostTasks() && shouldRecordTitleResult(title, failure))
-            return resolveHostTitle(connection, id, record, title, sync);
-        if (!(await resolveLegacyTitle(account, id, record, title, failure))) return;
-        if (updated && !failure && !runtime.editing.has(id))
+        const next =
+            failure !== undefined && failure === title.error
+                ? undefined
+                : settleCardTitle(record, failure);
+        const shared = next !== undefined && hostTasks();
+        if (next && !(await saveTitleResult(account, id, record, next, failure, shared))) return;
+        if (updated && !failure && (shared || !runtime.editing.has(id)))
             publishThread(connection.hostId, updated);
     }
 
-    function shouldRecordTitleResult(
-        title: NonNullable<CardRecord["title"]>,
-        failure: string | undefined,
-    ) {
-        return failure === undefined || failure !== title.error;
-    }
-
-    async function resolveLegacyTitle(
+    async function saveTitleResult(
         account: string,
         id: string,
         record: CardRecord,
-        title: NonNullable<CardRecord["title"]>,
+        next: CardRecord,
         failure: string | undefined,
+        shared: boolean,
     ) {
-        if (!shouldRecordTitleResult(title, failure)) return true;
-        const changed = await ports.settleTitle(
-            titleSettlement(account, id, record.version, failure),
-        );
-        if (!changed || runtime.records[id] !== record) return false;
-        runtime.records[id] = settledTitleRecord(record, title, failure);
-        return true;
-    }
-
-    async function resolveHostTitle(
-        connection: HostConnection,
-        id: string,
-        record: CardRecord,
-        title: NonNullable<CardRecord["title"]>,
-        { updated, failure }: NonNullable<Awaited<ReturnType<typeof syncTitleWithinBudget>>>,
-    ) {
-        await commitRecord(requiredContext(), id, record.version, {
-            ...settledTitleRecord(record, title, failure),
-            version: record.version + 1,
+        if (shared) {
+            next.version++;
+            await commitRecord(requiredContext(), id, record.version, next);
+            return true;
+        }
+        const changed = await ports.settleTitle({
+            account,
+            id,
+            expected: record.version,
+            ...(failure === undefined ? {} : { failure }),
         });
-        if (updated && !failure) publishThread(connection.hostId, updated);
+        if (!changed || runtime.records[id] !== record) return false;
+        runtime.records[id] = next;
+        return true;
     }
 
     function isCurrentTitleRecord(account: string, id: string, record: CardRecord): boolean {

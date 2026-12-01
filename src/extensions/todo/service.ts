@@ -570,7 +570,17 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             await changedPhase(current, sending, { ...phase, kind: "checking" });
             return;
         }
-        const accepted = await changedPhase(current, sending, {
+        await placeAcceptedTurn(owner, current, sending, phase, turnId);
+    }
+
+    async function placeAcceptedTurn(
+        owner: SidebarContext,
+        current: TodoStoreTarget,
+        record: TodoRecord,
+        phase: Extract<TodoPhase, { kind: "sending" | "checking" }>,
+        turnId: string,
+    ) {
+        const accepted = await changedPhase(current, record, {
             ...phase,
             kind: "placing",
             turnId,
@@ -603,13 +613,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             await finishPlacement(owner, current, record);
         } else if (phase.kind === "sending" || phase.kind === "checking") {
             const turnId = await findFirstMessage(current, phase);
-            if (!turnId) return;
-            const accepted = await changedPhase(current, record, {
-                ...phase,
-                kind: "placing",
-                turnId,
-            });
-            if (accepted) await finishPlacement(owner, current, accepted);
+            if (turnId) await placeAcceptedTurn(owner, current, record, phase, turnId);
         }
     }
 
