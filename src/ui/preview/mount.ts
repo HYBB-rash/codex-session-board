@@ -1,14 +1,9 @@
 import { createApp } from "vue";
+import type { Card } from "../../extensions/service.js";
 import ReplyPreview from "./ReplyPreview.vue";
 
-export interface PreviewSession {
-    id: string;
-    title: string;
-    updatedAt: number;
-    hostLabel?: string;
-    canOpen?: boolean;
-    previewTurnId?: string;
-}
+export type PreviewSession = Pick<Card, "id" | "title" | "updatedAt"> &
+    Partial<Pick<Card, "hostLabel" | "canOpen" | "previewTurnId">>;
 
 export interface PreviewDependencies {
     read: (id: string) => Promise<unknown>;
