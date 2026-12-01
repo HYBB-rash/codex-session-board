@@ -504,6 +504,90 @@ test("a late host phase cannot undo a manual deferral made on that turn", async 
     assert.equal(service.snapshot().sessions[0]?.state, "in_progress");
 });
 
+test("host manual placement survives replay and yields to confirmed live changes on the same turn", async (testContext) => {
+    const { native, service, settings } = fixture(testContext);
+    const directory = await taskFilesFixture(testContext, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const startedAt = Date.now() / 1000 - 60;
+    const session = row(first, { status: { type: "active" }, updatedAt: startedAt });
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [session], nextCursor: null });
+    native.read = () => session;
+    native.history = () => [{ id: "same", status: "inProgress", startedAt, items: [] }];
+    await service.refresh();
+    session.status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+    for (const [status, state, reason] of [
+        [{ type: "active", activeFlags: ["waitingOnApproval"] }, "blocked", /批准/],
+        [{ type: "active", activeFlags: ["waitingOnUserInput"] }, "blocked", /交互问题/],
+        [{ type: "systemError" }, "blocked", /系统异常/],
+        [{ type: "active" }, "in_progress", /执行本轮/],
+    ] as const) {
+        const [card] = service.snapshot().sessions;
+        assert.ok(card);
+        await service.update({ ...card, state: "deferred", deferReason: "等负责人", note: "备注" });
+        const [manual] = service.snapshot().sessions;
+        service.notice(localHostId, first);
+        await service.refresh();
+        assert.equal(service.snapshot().sessions[0]?.version, manual?.version);
+        assert.equal(service.snapshot().sessions[0]?.state, "deferred");
+        session.status = {
+            ...status,
+            activeFlags: "activeFlags" in status ? [...status.activeFlags] : [],
+        };
+        service.notice(localHostId, first);
+        await service.refresh();
+        const [changed] = service.snapshot().sessions;
+        assert.equal(changed?.state, state);
+        assert.match(changed.reason ?? "", reason);
+        assert.equal(changed.manual, false);
+        assert.equal(changed.note, "备注");
+        assert.equal(changed.deferReason ?? null, null);
+    }
+});
+
+test("reopening a manual host task distinguishes older completions from a new completion", async (testContext) => {
+    for (const [elapsed, state] of [
+        [-2, "deferred"],
+        [0, "deferred"],
+        [3, "review"],
+    ] as const) {
+        await testContext.test(`completed ${elapsed}s after selection`, async (context) => {
+            const writer = fixture(context);
+            const directory = await taskFilesFixture(context, writer.native);
+            await mkdir(join(directory, "one"));
+            const reader = fixture(context);
+            let now = Date.now();
+            context.mock.method(Date, "now", () => now);
+            const startedAt = now / 1000 - 60;
+            const session = row(first, { status: { type: "active" }, updatedAt: startedAt });
+            const turn: Turn = { id: "same", status: "inProgress", startedAt, items: [] };
+            writer.native.list = (_host, { archived }) => ({
+                data: archived ? [] : [session],
+                nextCursor: null,
+            });
+            writer.native.read = () => session;
+            writer.native.history = () => [turn];
+            Object.assign(reader.native, writer.native);
+            writer.settings.taskState = reader.settings.taskState = "host";
+            await writer.service.refresh();
+            const [card] = writer.service.snapshot().sessions;
+            assert.ok(card);
+            await writer.service.update({ ...card, state: "deferred", deferReason: "保留" });
+            await reader.service.refresh();
+            assert.equal(reader.service.snapshot().sessions[0]?.manual, true);
+            session.status = { type: "idle" };
+            turn.status = "completed";
+            turn.completedAt = now / 1000 + elapsed;
+            now += 5000;
+            reader.service.notice(localHostId, first);
+            await reader.service.refresh();
+            const [outcome] = reader.service.snapshot().sessions;
+            assert.equal(outcome?.state, state);
+            assert.equal(outcome.manual, state === "deferred");
+        });
+    }
+});
+
 test("an in-flight same-column edit cannot persist after the active Codex account switches", async (testContext) => {
     const { native, service, records } = fixture(testContext);
     native.list = (_host, { archived }) => ({

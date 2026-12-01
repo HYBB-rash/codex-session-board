@@ -326,10 +326,22 @@ function remainingTitleTime(deadline: number): number {
     return Math.floor(remaining);
 }
 
+function followsHostSelection(phase: Phase, current: CardRecord): boolean {
+    if (!phaseIsFromTurn(current.phaseKey, phase.turnId)) return false;
+    if (!phase.terminal) return true;
+    return (
+        phase.at !== null &&
+        current.selectedAt !== undefined &&
+        current.selectedAt < phase.at &&
+        phase.at <= Date.now() / 1000
+    );
+}
+
 function isNewPhase(phase: Phase, current: CardRecord, since: number, hostOwned: boolean): boolean {
     if (!hostOwned && phaseIsFromTurn(current.pendingPhaseKey, phase.turnId)) return true;
     if (phase.key === current.phaseKey) return false;
-    if (hostOwned && phase.turnId === current.manualTurnId) return false;
+    if (hostOwned && phase.turnId === current.manualTurnId)
+        return followsHostSelection(phase, current);
     if (hostOwned && !phase.terminal) return true;
     if (!hostOwned && phase.terminal && (phase.at ?? 0) <= Math.floor(current.selectedAt ?? 0))
         return false;
@@ -1937,12 +1949,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function manualRecord(
         edit: Edit,
-        { current, inputKey, latest }: Awaited<ReturnType<typeof resolveEdit>>,
+        { current, inputKey, before, latest }: Awaited<ReturnType<typeof resolveEdit>>,
         position: Placement,
         deferReason: string | undefined,
     ): CardRecord {
         const shared = hostTasks();
         const manualTurnId = shared ? latest?.id : undefined;
+        const phaseKey = (shared && runtimePhase(before.status, latest)?.key) || current.phaseKey;
         const title = runtime.settings.syncTitles && { state: edit.state };
         return {
             note: edit.note?.trim() ?? current.note,
@@ -1950,7 +1963,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             version: current.version + 1,
             inputVersion: current.inputVersion,
             ...(inputKey === null ? {} : { inputKey, confirmedInputKey: inputKey }),
-            ...(current.phaseKey ? { phaseKey: current.phaseKey } : {}),
+            ...(phaseKey && { phaseKey }),
             ...(latest && finalAnswer(latest) ? { previewTurnId: latest.id } : {}),
             manual: true,
             ...(manualTurnId && { manualTurnId }),
