@@ -1,0 +1,23 @@
+# 看板页面与交互
+
+[English](README.md) | 中文
+
+## 页面入口和账号切换
+
+[桌面入口](entry/desktop/mount.ts)将看板挂到当前窗口的 Shadow DOM，并传入打开原生会话的能力。[网页](entry/standalone/web.ts)和 [MCP 页面](entry/standalone/mcp.ts)共用[独立页面入口](entry/standalone/page.ts)，点卡片可预览回复。三者共用[页面](BoardPage.vue)和[控制器](controller.ts)。桌面任务侧栏另由[侧栏组件](entry/desktop/TaskSidebar.vue)订阅看板服务。卡片入口和落位行为见[看板契约](../../docs/subsystems/session-board.zh.md)。
+
+一次读取可能跨过编辑、刷新或页面卸载。控制器以读取代次拒收旧快照，同代并发读取共用一个 Promise。编辑期间可以暂缓同账号刷新。若新旧快照都带账号范围且两者不同，应让[挂载入口](mount.tsx)按新账号重建页面，防止旧对话框和回执继续作用于新账号。
+
+## 编辑草稿
+
+[编辑器](edit/SessionEditor.vue)在保存前捕获本次编辑对象，迟到的成功回执不能清除下一次编辑的草稿。重新读取卡片可以更新状态和版本，用户已改的备注和搁置原因仍留在表单。成功保存清除备注草稿。取消回到最近的保留值。起初是打开时的草稿，保存失败时 `retainFailedNote` 可把已编辑的备注设为新的保留值。只有备注进入[草稿存储](edit/drafts.ts)，键包含宿主、会话和可用的账号范围。内存副本让存储受限的页面仍可取回本次输入。服务端另见[编辑确认规则](../../docs/subsystems/board-edits.zh.md)和[记录恢复](../../docs/subsystems/recovery.zh.md)。
+
+[浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement follows confirmed data and keeps save internals off the board` 覆盖旧保存回执和已编辑备注。它未验证两个账号使用相同宿主、会话 ID 时，一端保存失败并恰好切换账号的完整交错。
+
+## 预览、原生路由和焦点
+
+[回复预览](preview/ReplyPreview.vue)将读取回执绑定到本次打开的预览。关闭后重新打开同一卡片也会产生新的读取。旧回执返回时不能改写正在阅读的正文。关闭预览需要还原焦点时，按卡片 ID 寻找当前可见且可用的标题，找不到则转到主机筛选器。桌面原生浮层的路由与焦点由[窗口宿主](../runtime/host.ts)管理。
+
+桌面浮层的主动关闭与原生路由变化适用不同的[还焦规则](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
+
+浏览器用例 `preview accepts an empty reply, retries failures and ignores closed requests` 覆盖空回复、重试和关闭后的旧回执。[路由单测](../extensions/desktop/conversation-route.test.ts)的 `native navigation invalidates a reused conversation even when the router returns to it` 覆盖离开目标后又返回的情况。[宿主挂载夹具](../../acceptance/verify-host-mount.mjs)在卡片 DOM 已被替换时检查关窗后的焦点，真实桌面在此期间切换账号或重连的组合仍需现场核对。

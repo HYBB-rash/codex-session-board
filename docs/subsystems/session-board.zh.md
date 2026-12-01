@@ -36,6 +36,10 @@
 
 在线桌面卡片打开[原生会话浮层](../../src/runtime/host.ts)。标题栏可将同一个会话展开到右侧内容区，左栏保留，看板隐藏但继续挂载。还原后关闭浮层可回到原卡片，保留看板筛选和滚动位置。宿主[路由订阅](../../src/extensions/desktop/conversation-route.ts)按实际打开的宿主和会话 ID 跟踪浮层。宿主切换会话或返回时，界面随宿主导航。缺少宿主标记或订阅时，浮层保留原关闭入口。展开期间丢失会话身份或布局标记时，直接显示宿主当前页面。独立网页的回复预览、桌面新建会话和 TODO 使用各自的入口。
 
+<a id="native-overlay-focus"></a>
+
+用户主动关闭原生浮层时，宿主可以把焦点交还卡片，卡片 DOM 已替换时按 ID 重新查找。若 `syncCardRoute` 发现原生路由已经离开目标，会调用 `closePage`，此时应尊重用户的新页面，不将焦点送回旧卡片。核对[窗口宿主](../../src/runtime/host.ts)、[路由测试](../../src/extensions/desktop/conversation-route.test.ts)和[替换卡片节点的挂载夹具](../../acceptance/verify-host-mount.mjs)。
+
 ## 项目管理
 
 [项目管理服务](../../src/extensions/project-management.ts)经当前窗口更新原生项目目录和目标 App Server，读回后才确认完成。看板按账号保留原生项目 ID、目标项目 ID 和待核对操作。SSH 和 Remote Control 交叉读回同一项目与成员会话后复用看板身份。仅有 Remote Control 时可以读取及关联原生入口，远端项目写入需要同源 SSH。远端删除只在原 ID 确认消失后同步移除仍匹配的原生入口。

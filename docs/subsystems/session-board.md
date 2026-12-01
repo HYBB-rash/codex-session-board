@@ -36,6 +36,10 @@ The desktop board and standalone web board show **In progress** by default and e
 
 Online desktop cards open the [native conversation overlay](../../src/runtime/host.ts). Its title bar expands the same conversation into the right content area, keeping the sidebar visible and the board mounted and hidden. Restoring and closing the overlay returns to the original card with the board's filters and scroll position. The host [route subscription](../../src/extensions/desktop/conversation-route.ts) tracks the overlay by the host and thread IDs actually opened. The interface follows host navigation when it opens another thread or goes back. The overlay keeps its original close control when host markers or the subscription are missing. Losing the conversation identity or layout markers while expanded reveals the host's current page. Standalone web previews, new desktop sessions, and TODOs use their own entry points.
 
+<a id="native-overlay-focus"></a>
+
+When the user dismisses a native overlay, the host can return focus to the card, looking it up by ID if its DOM node was replaced. When `syncCardRoute` finds that native navigation has left the target, it calls `closePage`. Respect the user's new page and leave focus there. Check the [window host](../../src/runtime/host.ts), [route tests](../../src/extensions/desktop/conversation-route.test.ts) and the [mount fixture that replaces the card node](../../acceptance/verify-host-mount.mjs).
+
 ## Project management
 
 The [project management service](../../src/extensions/project-management.ts) updates the native catalog and target App Server through the current window and confirms changes by reading them back. The board stores native and target project IDs and unconfirmed operations per account. SSH and Remote Control share a board identity after both return the same project and a member thread. Remote Control alone can read and link native entries, while remote project writes require SSH to the same data source. The board mirrors external deletion once the original target ID is confirmed absent and the linked native entry still matches.
