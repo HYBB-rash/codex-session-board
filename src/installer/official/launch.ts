@@ -16,8 +16,7 @@ import { logs, stateDir } from "../paths.js";
 import {
     locateWindows,
     startWindows,
-    windowsInstance,
-    windowsPortOwner,
+    windowsDebugInstance,
     windowsRunningMessage,
     windowsSnapshot,
 } from "./windows.js";
@@ -217,10 +216,7 @@ export function officialPort(launch: OfficialLaunch): number | null {
     const port = readPort(launch.dataDir);
     if (process.platform !== "win32" || port === null) return port;
     if (launch.created === undefined) return null;
-    const snapshot = windowsSnapshot(port);
-    return windowsInstance(snapshot, launch) && windowsPortOwner(snapshot, launch.pid)
-        ? port
-        : null;
+    return windowsDebugInstance(windowsSnapshot(port), launch) ? port : null;
 }
 
 async function ownedWindow(launch: OfficialLaunch, port: number | null): Promise<boolean> {
@@ -247,9 +243,8 @@ async function finishWindowsLaunch(
         if (!isRunning(identity.pid)) return null;
         const port = readPort(identity.dataDir);
         if (port === null) return;
-        const snapshot = windowsSnapshot(port);
-        const instance = windowsInstance(snapshot, identity);
-        if (!instance || !windowsPortOwner(snapshot, identity.pid)) return;
+        const instance = windowsDebugInstance(windowsSnapshot(port), identity);
+        if (!instance) return;
         const launch = {
             ...identity,
             created: instance.created,

@@ -98,7 +98,7 @@ function sameExecutable(left: string | null, right: string): boolean {
     );
 }
 
-export function windowsInstance(
+export function windowsDebugInstance(
     snapshot: WindowsSnapshot,
     launch: { pid: number; binary: string; created?: string },
 ): WindowsInstance | null {
@@ -108,14 +108,12 @@ export function windowsInstance(
         return null;
     if (!instance.created || (launch.created !== undefined && instance.created !== launch.created))
         return null;
-    return { ...instance, created: instance.created };
-}
-
-export function windowsPortOwner(snapshot: WindowsSnapshot, pid: number): boolean {
     const [listener] = snapshot.listeners;
-    return (
-        snapshot.listeners.length === 1 && listener?.pid === pid && listener.address === "127.0.0.1"
-    );
+    return snapshot.listeners.length === 1 &&
+        listener?.pid === launch.pid &&
+        listener.address === "127.0.0.1"
+        ? { ...instance, created: instance.created }
+        : null;
 }
 
 export function startWindows(alias: string): number {

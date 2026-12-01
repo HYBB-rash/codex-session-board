@@ -4,8 +4,7 @@ import { createServer } from "node:net";
 import test from "node:test";
 import {
     powershellString,
-    windowsInstance,
-    windowsPortOwner,
+    windowsDebugInstance,
     windowsProcessCreated,
     windowsRunningMessage,
     windowsSnapshot,
@@ -21,26 +20,30 @@ const listener = { pid: launch.pid, address: "127.0.0.1" };
 const snapshot = { instances: [instance], listeners: [listener] };
 
 test("a Windows launch must identify the sole desktop process by executable, PID and creation time", () => {
-    assert.deepEqual(windowsInstance(snapshot, launch), instance);
-    assert.equal(windowsInstance(snapshot, { ...launch, created: "20" }), null);
-    assert.equal(windowsInstance(snapshot, { ...launch, binary: "C:\\Other\\ChatGPT.exe" }), null);
-    assert.equal(windowsInstance(snapshot, { ...launch, pid: 202 }), null);
+    const match = (identity: Partial<typeof launch> = {}) =>
+        windowsDebugInstance(snapshot, { ...launch, ...identity });
+    assert.deepEqual(match(), instance);
+    assert.equal(match({ created: "20" }), null);
+    assert.equal(match({ binary: "C:\\Other\\ChatGPT.exe" }), null);
+    assert.equal(match({ pid: 202 }), null);
     const second = { ...instance, pid: 202 };
-    assert.throws(() => windowsInstance({ ...snapshot, instances: [instance, second] }, launch), {
-        message: windowsRunningMessage,
-    });
+    assert.throws(
+        () => windowsDebugInstance({ ...snapshot, instances: [instance, second] }, launch),
+        {
+            message: windowsRunningMessage,
+        },
+    );
 });
 
 test("a Windows debug port must belong exclusively to the launched process on IPv4 loopback", () => {
-    assert.equal(windowsPortOwner(snapshot, launch.pid), true);
-    assert.equal(windowsPortOwner(snapshot, 202), false);
+    const match = (listeners: (typeof snapshot)["listeners"]) =>
+        windowsDebugInstance({ ...snapshot, listeners }, launch);
+    assert.deepEqual(match([listener]), instance);
+    assert.equal(match([{ ...listener, pid: 202 }]), null);
     const wildcard = { ...listener, address: "0.0.0.0" };
-    assert.equal(windowsPortOwner({ ...snapshot, listeners: [wildcard] }, launch.pid), false);
-    assert.equal(
-        windowsPortOwner({ ...snapshot, listeners: [listener, wildcard] }, launch.pid),
-        false,
-    );
-    assert.equal(windowsPortOwner({ ...snapshot, listeners: [] }, launch.pid), false);
+    assert.equal(match([wildcard]), null);
+    assert.equal(match([listener, wildcard]), null);
+    assert.equal(match([]), null);
 });
 
 test("a Windows launcher path remains literal in PowerShell", () => {
@@ -58,8 +61,10 @@ test("Windows reports the real owner of an IPv4 loopback listener", {
     await once(server, "listening");
     const address = server.address();
     assert.ok(address && typeof address !== "string");
-    const snapshot = windowsSnapshot(address.port);
-    assert.equal(windowsPortOwner(snapshot, process.pid), true);
-    assert.equal(windowsPortOwner(snapshot, launch.pid), false);
-    assert.match(windowsProcessCreated(process.pid) ?? "", /^\d+$/);
+    const { listeners } = windowsSnapshot(address.port);
+    const created = windowsProcessCreated(process.pid) ?? "";
+    assert.match(created, /^\d+$/);
+    const current = { pid: process.pid, binary: process.execPath, created };
+    assert.deepEqual(windowsDebugInstance({ instances: [current], listeners }, current), current);
+    assert.equal(windowsDebugInstance({ instances: [instance], listeners }, launch), null);
 });
