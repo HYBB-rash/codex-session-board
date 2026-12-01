@@ -6,6 +6,8 @@ export const IN_PLACE_APP = "/opt/codex-desktop";
 export const IN_PLACE_ROOT = "/var/lib/codex-enhancer";
 export const IN_PLACE_ARCHIVE = "resources/app.asar";
 export const IN_PLACE_RECEIPT = "installation.json";
+export const RPM_50957_ASAR_SHA256 =
+    "641776c60cdda9c8a1048cfb0a775137e8d1fba1fbb3e7cf2f372ad3c011cde0";
 
 export function inPlaceLoader(): string {
     return (

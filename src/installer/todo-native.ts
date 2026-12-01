@@ -1,9 +1,8 @@
 import { type EntryTransform, patchEntries } from "./asar.js";
-import { SENTINEL } from "./constants.js";
+import { RPM_50957_ASAR_SHA256, SENTINEL } from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
 import { patchTodoPermissions } from "./todo-native-permissions.js";
 
-const supportedArchive = "641776c60cdda9c8a1048cfb0a775137e8d1fba1fbb3e7cf2f372ad3c011cde0";
 const composerEntry = "993845.5743eb1d3a.js";
 const environmentEntry = "49792.2797e14fe9.js";
 const bootEntry = "webview/assets/348410.74c471ad5c.js";
@@ -226,7 +225,7 @@ function patchFilePicker(source: string): string {
 }
 
 export function supportsTodoNative(originalHash: string): boolean {
-    return originalHash === supportedArchive;
+    return originalHash === RPM_50957_ASAR_SHA256;
 }
 
 function todoNativeEntries(): EntryTransform[] {
