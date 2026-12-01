@@ -47,13 +47,40 @@ export interface ArchiveClaim {
     settled: boolean;
 }
 
-function revisionEntry(fileName: string) {
-    const match = revisionName.exec(fileName);
-    const threadId = match?.[1];
-    if (!threadId || !uuid.test(threadId)) return;
-    const version = Number(match?.[2]);
-    if (Number.isSafeInteger(version) && version >= 1) return { threadId, version };
-    return undefined;
+export function journalVersions(fileNames: Iterable<string>) {
+    const versions = new Map<string, number>();
+    for (const fileName of fileNames) {
+        const match = revisionName.exec(fileName);
+        const id = match?.[1];
+        const version = Number(match?.[2]);
+        if (id && uuid.test(id) && Number.isSafeInteger(version) && version >= 1)
+            versions.set(id, Math.max(versions.get(id) ?? 0, version));
+    }
+    return versions;
+}
+
+export function cacheHostTarget<Current>(
+    open: (connection: HostConnection, scope: string, owner: SidebarContext) => Promise<Current>,
+    release?: (connection: HostConnection, target: Current) => Promise<unknown>,
+) {
+    const targets = new Map<HostId, { epoch: number; scope: string; ready: Promise<Current> }>();
+    return (connection: HostConnection, scope: string, owner: SidebarContext) => {
+        const { hostId, epoch } = connection;
+        const previous = targets.get(hostId);
+        if (previous?.epoch === epoch) {
+            if (previous.scope === scope) return previous.ready;
+            if (release)
+                void previous.ready
+                    .then((target) => release(connection, target))
+                    .catch(() => undefined);
+        }
+        const ready = open(connection, scope, owner).catch((error: unknown) => {
+            if (targets.get(hostId)?.ready === ready) targets.delete(hostId);
+            throw error;
+        });
+        targets.set(hostId, { epoch, scope, ready });
+        return ready;
+    };
 }
 
 function parseRevision(text: string, version: number): Revision {
@@ -145,7 +172,6 @@ export function createHostStore(desktop: DesktopConnection, namespace: string) {
 }
 
 export function createTaskStore(desktop: DesktopConnection) {
-    const targets = new Map<HostId, { epoch: number; scope: string; ready: Promise<Target> }>();
     const files = desktop.taskFiles;
     const { open, publish } = createHostStore(desktop, "enhancer-tasks-v1");
 
@@ -156,24 +182,11 @@ export function createTaskStore(desktop: DesktopConnection) {
         return { ...target, watchId };
     }
 
-    function target(connection: HostConnection, scope: string, identity: SidebarContext) {
-        const previous = targets.get(connection.hostId);
-        if (previous?.epoch === connection.epoch && previous.scope === scope) return previous.ready;
-        if (previous?.epoch === connection.epoch) {
-            void previous.ready
-                .then(({ watchId }) => files.unwatch(connection, watchId))
-                .catch(() => undefined);
-        }
-        const ready = watch(connection, scope, identity).catch((error: unknown) => {
-            if (targets.get(connection.hostId)?.ready === ready) targets.delete(connection.hostId);
-            throw error;
-        });
-        targets.set(connection.hostId, { epoch: connection.epoch, scope, ready });
-        return ready;
-    }
+    const target = cacheHostTarget(watch, (connection, { watchId }) =>
+        files.unwatch(connection, watchId),
+    );
 
     async function heads({ connection, directory }: Target) {
-        const versions = new Map<string, number>();
         const claims = new Map<string, ArchiveClaim>();
         const names = new Set(
             (await files.list(connection, directory))
@@ -196,13 +209,8 @@ export function createTaskStore(desktop: DesktopConnection) {
                     settled: names.has(`${fileName}${settledClaimSuffix}`),
                 });
             }
-            const entry = revisionEntry(fileName);
-            if (entry) {
-                const { threadId, version } = entry;
-                versions.set(threadId, Math.max(versions.get(threadId) ?? 0, version));
-            }
         }
-        return { versions, claims };
+        return { versions: journalVersions(names), claims };
     }
 
     async function read({ connection, directory }: Target, thread: string, version: number) {
