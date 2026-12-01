@@ -87,14 +87,17 @@ const fixture = `<!doctype html>
     if (!ok) throw new Error(label);
   }
   try {
-    const [registrySource, hostSource] = await Promise.all(
-      ["/registry.js", "/host.js"].map(async path => (await fetch(path)).text()),
-    );
-    const registry = {};
+    const sources = await (await fetch("/modules.json")).json();
+    const dependencies = new Map();
+    for (const [name, source] of Object.entries(sources)) {
+      if (name === "./host.js") continue;
+      const exported = {};
+      new Function("exports", source)(exported);
+      dependencies.set(name, exported);
+    }
     const runtime = {};
-    new Function("exports", registrySource)(registry);
-    new Function("exports", "require", hostSource)(runtime, name => {
-      if (name === "./registry.js") return registry;
+    new Function("exports", "require", sources["./host.js"])(runtime, name => {
+      if (dependencies.has(name)) return dependencies.get(name);
       throw new Error("unexpected module " + name);
     });
     row.hidden = true;
@@ -508,15 +511,21 @@ const fixture = `<!doctype html>
   }
 </script>`;
 
-const runtimeFiles = new Map(
+const modules = [
+    "./host.js",
+    "./registry.js",
+    "./conversation-actions.js",
+    "../extensions/desktop/conversation-route.js",
+];
+const sources = Object.fromEntries(
     await Promise.all(
-        ["host.js", "registry.js"].map(async (name) => [name, await readFile(join(runtime, name))]),
+        modules.map(async (name) => [name, await readFile(join(runtime, name), "utf8")]),
     ),
 );
 const server = createServer((request, response) => {
-    const asset = runtimeFiles.get(request.url?.slice(1));
     if (request.url === "/") response.setHeader("Content-Type", "text/html").end(fixture);
-    else if (asset) response.setHeader("Content-Type", "text/javascript").end(asset);
+    else if (request.url === "/modules.json")
+        response.setHeader("Content-Type", "application/json").end(JSON.stringify(sources));
     else response.writeHead(404).end();
 });
 const profile = await mkdtemp(join(tmpdir(), "enhancer-mount-"));
