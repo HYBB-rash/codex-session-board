@@ -645,7 +645,8 @@ dialog {
 .reply-heading h2 {
     -webkit-line-clamp: 2;
 }
-.todo-preview {
+.todo-preview,
+.todo-message {
     margin: 6px 0 0;
 }
 .todo-create-hint {
@@ -656,9 +657,6 @@ dialog {
 .todo-message {
     font-size: 12px;
     overflow-wrap: anywhere;
-}
-.todo-message {
-    margin: 6px 0 0;
 }
 .todo-run,
 .todo-status {
@@ -825,11 +823,6 @@ dialog {
 .todo-card .priority-entry {
     margin-inline-start: auto;
 }
-#priority-sort[aria-pressed="true"],
-.priority-entry[aria-expanded="true"] {
-    background: var(--subtle);
-    color: var(--ink);
-}
 .card-note {
     margin-top: 10px;
     white-space: pre-wrap;
@@ -854,9 +847,7 @@ dialog {
     display: block;
 }
 .note-details[open] .note-preview,
-.note-details[open] .note-more {
-    display: none;
-}
+.note-details[open] .note-more,
 .note-details:not([open]) .note-less {
     display: none;
 }
@@ -891,6 +882,8 @@ dialog {
 }
 button.quiet:hover,
 .jump button:hover,
+#priority-sort[aria-pressed="true"],
+.priority-entry[aria-expanded="true"],
 .column-sort[aria-expanded="true"],
 .row-action:hover {
     background: var(--subtle);
@@ -949,7 +942,8 @@ button.quiet:hover,
     margin: 4px 0;
     overflow-wrap: anywhere;
 }
-#reply-meta {
+#reply-meta,
+#reply-status {
     margin: 0;
 }
 #reply-state {
@@ -957,9 +951,6 @@ button.quiet:hover,
     padding: 8px 16px;
     color: var(--muted);
     border-bottom: 1px solid var(--line);
-}
-#reply-status {
-    margin: 0;
 }
 #reply-body {
     padding: 16px;
