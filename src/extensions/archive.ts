@@ -304,23 +304,19 @@ export function createArchive(ports: ArchivePorts) {
         requireScope(scope);
         const claimed = await set(batch, item, "awaiting", "pending");
         if (!claimed.changed) return claimed.item;
-        let pending = claimed.item;
-        let acknowledged = false;
+        let message: string | undefined;
         try {
             requireScope(scope);
             await ports.archive(item);
-            acknowledged = true;
         } catch (error) {
             requireScope(scope);
             if (error instanceof ArchivePreconditionError)
                 return rejectItem(batch, item, "pending", error);
-            pending = (await set(batch, pending, "pending", "pending", String(error))).item;
+            message = String(error);
         }
-        if (acknowledged)
-            pending = (
-                await set(batch, pending, "pending", "pending", undefined, Date.now() / 1000)
-            ).item;
-        return confirmSubmission(batch, pending, scope, acknowledged);
+        const archivedAt = message === undefined ? Date.now() / 1000 : undefined;
+        const pending = await set(batch, item, "pending", "pending", message, archivedAt);
+        return confirmSubmission(batch, pending.item, scope, archivedAt !== undefined);
     }
 
     async function rejectItem(
