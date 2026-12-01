@@ -99,14 +99,7 @@ function CardFooter({ session, model, dependencies, actions }: SessionCardAction
                     </button>
                 )}
                 {dependencies.nativeConversation && session.hostId && session.threadId && (
-                    <PriorityMenu
-                        card={session}
-                        kind="session"
-                        hostId={session.hostId}
-                        cardId={session.threadId}
-                        title={session.title}
-                        save={dependencies.savePriority}
-                    />
+                    <PriorityMenu card={session} kind="session" save={dependencies.savePriority} />
                 )}
             </div>
         </div>
@@ -126,16 +119,7 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
                 disabled={model.savingSessionId === session.id}
                 title={`${preview ? "预览回复" : "打开会话"}：${session.title}`}
                 aria-controls={preview ? "reply-reader" : undefined}
-                aria-expanded={preview ? model.selectedId === session.id : undefined}
-                onClick={(event) =>
-                    dependencies.openCard(
-                        session,
-                        event.detail === 0,
-                        event.currentTarget instanceof HTMLElement
-                            ? (event.currentTarget.closest<HTMLElement>(".card") ?? undefined)
-                            : undefined,
-                    )
-                }>
+                aria-expanded={preview ? model.selectedId === session.id : undefined}>
                 {session.title}
             </button>
             <button
@@ -162,17 +146,19 @@ export default defineComponent({
     },
     setup(props) {
         const article = shallowRef<HTMLElement>();
-        function openFromBackground(event: MouseEvent) {
+        function openFromCard(event: MouseEvent) {
             const { session, model, dependencies } = props;
             if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
             const origin = event.currentTarget as HTMLElement;
             const control = event.target.closest(
                 "button,a,input,select,textarea,details,[popover],.side-chat-activity",
             );
-            if (!origin.contains(control)) dependencies.openCard(session, false, origin);
+            const title = control?.matches("button.card-title") === true;
+            if (title || !origin.contains(control))
+                dependencies.openCard(session, title && event.detail === 0, origin);
         }
-        onMounted(() => article.value?.addEventListener("click", openFromBackground));
-        onBeforeUnmount(() => article.value?.removeEventListener("click", openFromBackground));
+        onMounted(() => article.value?.addEventListener("click", openFromCard));
+        onBeforeUnmount(() => article.value?.removeEventListener("click", openFromCard));
 
         return () => {
             const { session, dependencies } = props;

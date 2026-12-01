@@ -5,6 +5,7 @@ import {
     priorityLevels,
 } from "../extensions/priority-types.js";
 import type { BoardControls } from "./columns";
+import type { BoardSession } from "./session";
 import { dismissMenu, menuOptionIndex, usePositionedMenu } from "./shared/menu-position";
 
 const labels = { high: "高", medium: "中", low: "低" };
@@ -19,14 +20,12 @@ export function PriorityTag({ priority }: PriorityFields) {
 }
 
 type PrioritySave = BoardControls["savePriority"];
+type PriorityCard = PriorityFields & Pick<BoardSession, "id" | "hostId" | "threadId" | "title">;
 
 export const PriorityMenu = defineComponent({
     props: {
-        card: { type: Object as PropType<PriorityFields>, required: true },
+        card: { type: Object as PropType<PriorityCard>, required: true },
         kind: { type: String as PropType<"todo" | "session">, required: true },
-        hostId: { type: String, required: true },
-        cardId: { type: String, required: true },
-        title: { type: String, required: true },
         save: { type: Function as PropType<PrioritySave>, required: true },
     },
     setup(props) {
@@ -34,7 +33,8 @@ export const PriorityMenu = defineComponent({
         const menu = ref<HTMLDivElement>();
         const { expanded, toggle, show, close } = usePositionedMenu(trigger, menu);
         const saving = ref(false);
-        const menuId = `priority-${props.kind}-${encodeURIComponent(props.hostId)}-${props.cardId}`;
+        const targetId = () => (props.kind === "todo" ? props.card.id : props.card.threadId);
+        const menuId = `priority-${props.kind}-${encodeURIComponent(props.card.hostId ?? "")}-${targetId()}`;
         let attempted: Parameters<PrioritySave>[0] | undefined;
 
         onUpdated(() => {
@@ -61,15 +61,10 @@ export const PriorityMenu = defineComponent({
         }
         async function choose(value: Priority) {
             close();
-            const revision = props.card.priorityRevision;
-            if (!revision || saving.value || value === (props.card.priority ?? null)) return;
-            const edit = {
-                ...revision,
-                kind: props.kind,
-                hostId: props.hostId,
-                id: props.cardId,
-                value,
-            };
+            const { hostId, priority, priorityRevision: revision } = props.card;
+            const id = targetId();
+            if (!hostId || !id || !revision || saving.value || value === (priority ?? null)) return;
+            const edit = { ...revision, kind: props.kind, hostId, id, value };
             const previous = attempted;
             const retry =
                 previous?.value === value &&
@@ -93,7 +88,7 @@ export const PriorityMenu = defineComponent({
                         class="row-action priority-entry"
                         type="button"
                         data-action="priority"
-                        aria-label={`修改优先级：${props.title}`}
+                        aria-label={`修改优先级：${props.card.title}`}
                         aria-haspopup="menu"
                         aria-controls={menuId}
                         aria-expanded={expanded.value}
@@ -115,7 +110,7 @@ export const PriorityMenu = defineComponent({
                         class="sort-menu"
                         {...{ popover: "auto" }}
                         role="menu"
-                        aria-label={`${props.title}的优先级`}
+                        aria-label={`${props.card.title}的优先级`}
                         onBeforetoggle={toggle}
                         onKeydown={navigate}>
                         {levels.map((level) => (

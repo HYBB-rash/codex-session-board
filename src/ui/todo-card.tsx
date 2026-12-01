@@ -111,14 +111,7 @@ export default defineComponent({
                         <TodoRun card={card} run={() => props.run(card)} />
                         <TodoDelete card={card} remove={() => props.remove(card)} />
                         {props.savePriority && editable && !card.deleting && !card.unavailable && (
-                            <PriorityMenu
-                                card={card}
-                                kind="todo"
-                                hostId={card.hostId}
-                                cardId={card.id}
-                                title={card.title}
-                                save={props.savePriority}
-                            />
+                            <PriorityMenu card={card} kind="todo" save={props.savePriority} />
                         )}
                     </div>
                     {message && <p class="todo-message">{message}</p>}
