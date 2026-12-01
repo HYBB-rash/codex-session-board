@@ -8,14 +8,14 @@ import * as vm from "node:vm";
 import {
     type AsarNode,
     integrityFor,
-    openArchive,
     patchEntries,
-    patchEntry,
     readEntry,
     sha256ArchiveHeader,
+    withArchive,
 } from "./asar.js";
 import { loaderStub } from "./constants.js";
 import { createArchive } from "./test-support/archive.js";
+import { patchStartupArchive } from "./todo-native.js";
 
 function fileIntegrityHash(node: AsarNode, entryPath: string): string {
     if ("files" in node || node.integrity === undefined) {
@@ -45,23 +45,21 @@ test("archive round trip and patch keep the untouched file", () => {
         .digest("hex");
     assert.equal(sha256ArchiveHeader(archivePath), expected);
 
-    const before = openArchive(archivePath);
-    try {
+    withArchive(archivePath, (before) => {
         assert.deepEqual(readEntry(before, "package.json"), manifest);
         assert.deepEqual(readEntry(before, "main.js"), entry);
         const mainNode = before.header.files["main.js"];
         if (mainNode === undefined) throw new Error("main.js is missing from the archive header");
         assert.equal(integrityFor(entry).hash, fileIntegrityHash(mainNode, "main.js"));
-    } finally {
-        fs.closeSync(before.fd);
-    }
+    });
 
     const stub = Buffer.from("/*patched*/\n");
-    const result = patchEntry(archivePath, "main.js", (current) => Buffer.concat([stub, current]));
-    assert.equal(result.changed, true);
+    const [result] = patchEntries(archivePath, [
+        ["main.js", (current) => Buffer.concat([stub, current])],
+    ]);
+    assert.notEqual(result, undefined);
 
-    const after = openArchive(archivePath);
-    try {
+    withArchive(archivePath, (after) => {
         assert.deepEqual(readEntry(after, "package.json"), manifest);
         const patched = readEntry(after, "main.js");
         assert.deepEqual(patched.subarray(0, stub.length), stub);
@@ -69,9 +67,7 @@ test("archive round trip and patch keep the untouched file", () => {
         const mainNode = after.header.files["main.js"];
         if (mainNode === undefined) throw new Error("main.js is missing from the archive header");
         assert.equal(fileIntegrityHash(mainNode, "main.js"), integrityFor(patched).hash);
-    } finally {
-        fs.closeSync(after.fd);
-    }
+    });
     fs.rmSync(directory, { recursive: true, force: true });
 });
 
@@ -99,26 +95,43 @@ test("renderer archive patches publish together after every transform succeeds",
             patchEntries(
                 archivePath,
                 entries.map(({ path: entry }) => [entry, append] as const),
-            ).map(({ changed }) => changed),
+            ).map((result) => result !== undefined),
             [true, true],
         );
-        const archive = openArchive(archivePath);
-        try {
+        withArchive(archivePath, (archive) => {
             for (const { path: entry, data } of entries)
                 assert.equal(readEntry(archive, entry).toString(), `${data};patched`);
-        } finally {
-            fs.closeSync(archive.fd);
-        }
+        });
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
     }
 });
 
+test("a failed TODO renderer patch leaves the archive startup entry untouched", (context) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codex-enhancer-asar-"));
+    context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const archivePath = path.join(directory, "app.asar");
+    createArchive(archivePath, [{ path: "main.js", data: "start()" }]);
+    const stock = fs.readFileSync(archivePath);
+    const nativeTodoHash = "641776c60cdda9c8a1048cfb0a775137e8d1fba1fbb3e7cf2f372ad3c011cde0";
+    assert.throws(
+        () =>
+            patchStartupArchive(
+                archivePath,
+                "main.js",
+                Buffer.from(loaderStub()),
+                nativeTodoHash,
+                "copy",
+            ),
+        /asar entry is not a file: webview\/assets/,
+    );
+    assert.deepEqual(fs.readFileSync(archivePath), stock);
+});
+
 test("the installed Codex archive header matches package.json", {
     skip: !fs.existsSync("/opt/codex-desktop/resources/app.asar"),
 }, () => {
-    const archive = openArchive("/opt/codex-desktop/resources/app.asar");
-    try {
+    withArchive("/opt/codex-desktop/resources/app.asar", (archive) => {
         const manifest: unknown = JSON.parse(readEntry(archive, "package.json").toString("utf8"));
         if (
             typeof manifest !== "object" ||
@@ -131,7 +144,5 @@ test("the installed Codex archive header matches package.json", {
         assert.equal(typeof manifest.main, "string");
         const entry = readEntry(archive, manifest.main);
         assert.equal(entry.length > 0, true);
-    } finally {
-        fs.closeSync(archive.fd);
-    }
+    });
 });
