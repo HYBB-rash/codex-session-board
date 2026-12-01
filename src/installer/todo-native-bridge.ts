@@ -84,6 +84,7 @@ function createTodoNativeBridge() {
     const permissionListeners = new Set<() => void>();
     const fileUri = "codex-enhancer-todo:";
     const maxAttachmentBytes = 24 * 1024 * 1024;
+    const maxAttachmentBase64 = Math.ceil(maxAttachmentBytes / 3) * 4;
 
     function matching(id?: string) {
         return active?.binding.id === id ? active : undefined;
@@ -280,8 +281,7 @@ function createTodoNativeBridge() {
     function dataParts(url: string) {
         const result = /^data:([^;,]*);base64,([a-zA-Z0-9+/]*={0,2})$/.exec(url);
         if (result?.[2] === undefined) throw new Error("附件不可读取，请重新附加");
-        if (result[2].length > Math.ceil(maxAttachmentBytes / 3) * 4)
-            throw new Error("附件超过 24 MiB");
+        if (result[2].length > maxAttachmentBase64) throw new Error("附件超过 24 MiB");
         return { mime: result[1] || "application/octet-stream", dataBase64: result[2] };
     }
 
@@ -325,14 +325,11 @@ function createTodoNativeBridge() {
         const { files, images, ...input } = native.read();
         const attachments = await Promise.all([...images.map(imageInput), ...files.map(fileInput)]);
         if (!input.text.trim() && attachments.length === 0) throw new Error("请输入待办内容");
-        if (
-            attachments.reduce(
-                (total, attachment) => total + (attachment.dataBase64?.length ?? 0),
-                0,
-            ) >
-            Math.ceil(maxAttachmentBytes / 3) * 4
-        )
-            throw new Error("附件总大小超过 24 MiB");
+        const encodedSize = attachments.reduce(
+            (total, attachment) => total + (attachment.dataBase64?.length ?? 0),
+            0,
+        );
+        if (encodedSize > maxAttachmentBase64) throw new Error("附件总大小超过 24 MiB");
         if (session.explicitModel && !input.settings.model)
             throw new Error("所选模型在目标主机不可用");
         if (!session.explicitModel) input.settings.model = null;
@@ -419,9 +416,10 @@ function createTodoNativeBridge() {
         return { ...options, persistAsDefault: false };
     }
 
-    function permissionSession(thread: string | null, hostId: string) {
+    function draftSession(thread: string | null, ...host: [] | [hostId: string]) {
         const session = active;
-        if (!session || session.binding.hostId !== hostId || !rooted(session.native)) return;
+        if (!session || (host.length && session.binding.hostId !== host[0])) return;
+        if (!rooted(session.native)) return;
         return thread == null || thread === session.draftId ? session : undefined;
     }
 
@@ -434,34 +432,28 @@ function createTodoNativeBridge() {
         return () => permissionListeners.delete(listener);
     }
 
-    function permission(thread: string | null, hostId: string) {
-        return permissionSession(thread, hostId)?.permission;
+    function changeSetting<Key extends "permission" | "mode" | "environment">(
+        session: Session | undefined,
+        key: Key,
+        next: (current: Session[Key]) => Session[Key],
+    ) {
+        if (!session) return false;
+        session[key] = next(session[key]);
+        notifyPermission();
+        return true;
     }
 
     function setPermission(thread: string | null, hostId: string, selection: NativePermission) {
-        const session = permissionSession(thread, hostId);
-        if (!session) return false;
-        session.permission = { ...session.permission, ...selection };
-        notifyPermission();
-        return true;
-    }
-
-    function modeSession(thread: string | null) {
-        const session = active;
-        if (!session || !rooted(session.native)) return;
-        return thread == null || thread === session.draftId ? session : undefined;
-    }
-
-    function mode(thread: string | null) {
-        return modeSession(thread)?.mode;
+        return changeSetting(draftSession(thread, hostId), "permission", (current) => ({
+            ...current,
+            ...selection,
+        }));
     }
 
     function setMode(thread: string | null, selection: TodoSettings["mode"]) {
-        const session = modeSession(thread);
-        if (!session) return false;
-        session.mode = selection === "plan" ? "plan" : "default";
-        notifyPermission();
-        return true;
+        return changeSetting(draftSession(thread), "mode", () =>
+            selection === "plan" ? "plan" : "default",
+        );
     }
 
     function environmentSession(hostId: string, cwd: string | null) {
@@ -471,16 +463,8 @@ function createTodoNativeBridge() {
         return native.hostId === hostId && native.cwd === cwd ? session : undefined;
     }
 
-    function environment(hostId: string, cwd: string | null) {
-        return environmentSession(hostId, cwd)?.environment;
-    }
-
     function setEnvironment(hostId: string, cwd: string | null, config: string | null) {
-        const session = environmentSession(hostId, cwd);
-        if (!session) return false;
-        session.environment = config;
-        notifyPermission();
-        return true;
+        return changeSetting(environmentSession(hostId, cwd), "environment", () => config);
     }
 
     async function pickFiles(id: string) {
@@ -537,12 +521,14 @@ function createTodoNativeBridge() {
             bind,
             save,
             model,
-            permission,
+            permission: (thread: string | null, hostId: string) =>
+                draftSession(thread, hostId)?.permission,
             setPermission,
             subscribePermission,
-            mode,
+            mode: (thread: string | null) => draftSession(thread)?.mode,
             setMode,
-            environment,
+            environment: (hostId: string, cwd: string | null) =>
+                environmentSession(hostId, cwd)?.environment,
             setEnvironment,
             pickFiles,
         }),
