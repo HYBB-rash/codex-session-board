@@ -1,4 +1,5 @@
 import { shallowReactive } from "vue";
+import { errorText } from "../../../error-text.js";
 import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
 import type { CatalogProject } from "../../browse/scope";
 import type { BoardSnapshot, BoardWritePorts } from "../../controller";
@@ -66,7 +67,7 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
     }
 
     function reportCreateFailure(cause: unknown, draft: DraftRequest | null) {
-        const message = cause instanceof Error ? cause.message : String(cause);
+        const message = errorText(cause);
         if (draft?.operationId)
             recover(draft, `新建尚未完成，请核对客户端和目标后重试。${message}`);
         ports.announce(message, true);
@@ -151,7 +152,7 @@ export function createBoardNewSession(recoveryDialog: HTMLDialogElement, ports: 
             ports.setCreating(false);
             await create(projectId);
         } catch (cause) {
-            recovery.message = cause instanceof Error ? cause.message : String(cause);
+            recovery.message = errorText(cause);
         } finally {
             ports.setCreating(false);
             recovery.restarting = false;

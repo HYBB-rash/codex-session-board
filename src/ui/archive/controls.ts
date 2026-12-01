@@ -1,4 +1,5 @@
 import { shallowRef } from "vue";
+import { errorText } from "../../error-text.js";
 import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, sessionRevision } from "../session";
@@ -13,10 +14,6 @@ interface ArchivePorts extends Omit<BoardWritePorts, "snapshot"> {
 }
 
 type ArchiveOutcome = Pick<ArchiveItem, "status" | "message">;
-
-function message(error: unknown) {
-    return error instanceof Error ? error.message : String(error);
-}
 
 export function createBoardArchive(ports: ArchivePorts) {
     const rows = shallowRef<BoardSession[]>([]);
@@ -82,7 +79,7 @@ export function createBoardArchive(ports: ArchivePorts) {
                 ports.announce("已归档会话");
             else announceRejection(item);
         } catch (error) {
-            uncertain.set(id, { attemptId, message: `未收到归档回执：${message(error)}` });
+            uncertain.set(id, { attemptId, message: `未收到归档回执：${errorText(error)}` });
             await reconcileLostReceipts();
         }
     }
@@ -109,7 +106,7 @@ export function createBoardArchive(ports: ArchivePorts) {
             }
         } catch (error) {
             for (const request of uncertain.values())
-                request.message = `无法读回归档回执：${message(error)}`;
+                request.message = `无法读回归档回执：${errorText(error)}`;
         } finally {
             readingReceipts = false;
             ports.render();
@@ -125,7 +122,7 @@ export function createBoardArchive(ports: ArchivePorts) {
                 ports.announce(result.message ?? "会话已恢复", Boolean(result.message));
                 return result.message;
             } catch (error) {
-                const reason = message(error);
+                const reason = errorText(error);
                 ports.announce(reason, true);
                 return reason;
             }

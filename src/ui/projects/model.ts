@@ -29,7 +29,3 @@ export function projectStatus(item: ManagedProject) {
 export function membership(label: string, count: number | null) {
     return count === null ? `${label}会话数量暂无法核对` : `${count} 个${label}会话`;
 }
-
-export function errorText(error: unknown) {
-    return error instanceof Error ? error.message : String(error);
-}

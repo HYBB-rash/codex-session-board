@@ -1,3 +1,4 @@
+import { errorText } from "../error-text.js";
 import {
     cursorPages,
     type DesktopConnection,
@@ -58,10 +59,6 @@ export interface Scan {
 
 type ThreadRead = { thread: Thread; at: number } | { error: string; at: number };
 type ReadThread = (id: ThreadId) => Promise<ThreadRead>;
-
-function errorText(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 function requestBudget(deadline: number): number {
     const remaining = Math.floor(deadline - performance.now());

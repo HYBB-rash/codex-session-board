@@ -1,3 +1,4 @@
+import { errorText } from "../error-text.js";
 import { projectKey } from "../extensions/project-identity.js";
 import type { TodoCard } from "../extensions/todo/service.js";
 import {
@@ -42,10 +43,6 @@ interface PendingDeletion {
 const unsupported = "此 Codex 版本暂不支持 TODO";
 const offline = "目标主机离线，恢复连接后可继续";
 const cardKey = ({ id, hostId }: Pick<TodoCard, "id" | "hostId">) => JSON.stringify([hostId, id]);
-
-function errorMessage(cause: unknown) {
-    return cause instanceof Error ? cause.message : String(cause);
-}
 
 function preview({ preview, attachmentCount }: TodoCard) {
     const prompt = preview.trim();
@@ -173,7 +170,7 @@ export function createBoardTodos(ports: TodoPorts) {
             ports.announce("");
             await ports.request("/api/todo/open", body, origin);
         } catch (cause) {
-            ports.announce(errorMessage(cause), true);
+            ports.announce(errorText(cause), true);
         } finally {
             opening = false;
         }
@@ -203,7 +200,7 @@ export function createBoardTodos(ports: TodoPorts) {
         try {
             await ports.request("/api/todo/run", { id, hostId, revision });
         } catch (cause) {
-            ports.announce(errorMessage(cause), true);
+            ports.announce(errorText(cause), true);
         } finally {
             launches.set(key, "awaitingSnapshot");
             ports.invalidateSnapshot();
@@ -222,7 +219,7 @@ export function createBoardTodos(ports: TodoPorts) {
                 request,
             )) as TodoDeleteResult;
         } catch (cause) {
-            deletion.readbackError = readbackError ?? errorMessage(cause);
+            deletion.readbackError = readbackError ?? errorText(cause);
             if (!checking) return submitDeletion(deletion);
             return;
         }

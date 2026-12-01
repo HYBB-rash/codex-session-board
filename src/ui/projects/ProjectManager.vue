@@ -132,6 +132,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef } from "vue";
+import { errorText } from "../../error-text.js";
 import type {
     ManagedProject,
     ManagedProjects,
@@ -143,7 +144,6 @@ import type { BoardRequest } from "../controller";
 import { actionLabels, ProjectActions } from "./actions";
 import {
     type ExistingProjectAction,
-    errorText,
     membership,
     type ProjectEditor,
     projectStatus,

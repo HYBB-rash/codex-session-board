@@ -1,4 +1,5 @@
 import { shallowReactive } from "vue";
+import { errorText } from "../../error-text.js";
 import type { CatalogProject } from "../browse/scope";
 import type { BoardDialogPorts, BoardWritePorts } from "../controller";
 import type { BoardSession } from "../session";
@@ -81,7 +82,7 @@ export function createProjectAssignment(
             dialog.close();
             ports.announce("已读回项目归属。可刷新目录查看归类结果。");
         } catch (cause) {
-            view.error = cause instanceof Error ? cause.message : String(cause);
+            view.error = errorText(cause);
         } finally {
             ports.setSaving();
             dialog.removeAttribute("closedby");

@@ -1,3 +1,4 @@
+import { errorText } from "../error-text.js";
 import { defaultColumnSort, type SortPreference } from "../extensions/column-sort.js";
 import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
 import type { BoardSnapshot, BoardWritePorts } from "./controller";
@@ -109,7 +110,7 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
             ports.announce(`${data.states[state]}已按更新时间${order}排列。`);
         } catch (error) {
             ports.snapshot().columnSorts = previous;
-            ports.announce(error instanceof Error ? error.message : String(error), true);
+            ports.announce(errorText(error), true);
         } finally {
             ports.invalidateSnapshot();
             ports.setSaving();

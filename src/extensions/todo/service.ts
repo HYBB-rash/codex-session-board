@@ -1,3 +1,4 @@
+import { errorText } from "../../error-text.js";
 import { withInFlight } from "../../runtime/requests.js";
 import {
     cardId,
@@ -55,7 +56,6 @@ interface TodoPorts {
 
 const changed = "TODO 已在另一端更新，请重新打开";
 const unavailable = "此 Codex 版本暂不支持 TODO";
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const editable = (record: TodoRecord) => todoEditable(record.phase.kind);
 const hostKey = (host: string, id: string) => JSON.stringify([host, id]);
 const claimLifetimeMs = 5 * 60 * 1000;

@@ -1,3 +1,4 @@
+import { errorText } from "../error-text.js";
 import { serialQueue } from "../runtime/requests.js";
 import {
     type ManagedProject,
@@ -652,7 +653,7 @@ export function createProjectManagement(ports: ProjectPorts) {
             const conflict = isProjectConflict(error, intent);
             const result = {
                 state: conflict ? ("conflict" as const) : ("pending" as const),
-                message: error instanceof Error ? error.message : String(error),
+                message: errorText(error),
                 projectId: intent.key,
             };
             if (conflict) await saveIntent(scope, journal, { ...intent, done: result });

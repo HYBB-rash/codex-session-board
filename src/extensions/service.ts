@@ -1,3 +1,4 @@
+import { errorText } from "../error-text.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
 import { withInFlight, withTimeout } from "../runtime/requests.js";
 import {
@@ -248,9 +249,6 @@ const newHostSnapshot = (
     projects: previous?.projects ?? new Map(),
     ...(tasks && { tasks }),
 });
-const errorText = (error: unknown): string =>
-    error instanceof Error ? error.message : String(error);
-
 async function scopeDigest(account: string): Promise<string> {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(account));
     return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(

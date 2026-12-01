@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { errorText } from "../error-text.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/service.js";
@@ -143,7 +144,7 @@ export function startBoardPage(
             announce("已保存优先级");
             return true;
         } catch (error) {
-            announce(error instanceof Error ? error.message : String(error), true);
+            announce(errorText(error), true);
             return false;
         } finally {
             await reload();
@@ -264,7 +265,7 @@ export function startBoardPage(
     }
 
     function reportReadError(cause: unknown) {
-        readError = cause instanceof Error ? cause.message : String(cause);
+        readError = errorText(cause);
     }
 
     async function readSnapshot(requested: number) {
