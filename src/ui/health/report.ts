@@ -1,28 +1,25 @@
+import type { BoardService } from "../../extensions/service.js";
 import type { BoardCatalog, HostCatalog, HostIdentity, HostOption } from "../browse/scope";
 import type { BoardSnapshot } from "../controller";
 
-interface HostHealth {
-    connected?: boolean;
-    error?: string | null;
-    runtimeError?: string | null;
-    nativeError?: string | null;
-    deferredSectionError?: string | null;
+type NativeHostHealth = Omit<
+    ReturnType<BoardService["snapshot"]>["health"]["remoteConnections"][number],
+    keyof HostIdentity | "catalog" | "sectionBindings"
+>;
+type NullableHealthFields = Exclude<
+    keyof NativeHostHealth & ("error" | `${string}Error` | `last${string}At`),
+    "taskStateError"
+>;
+type HostHealth = {
+    [Field in keyof NativeHostHealth]?:
+        | Exclude<NativeHostHealth[Field], undefined>
+        | (Field extends NullableHealthFields ? null : never);
+} & {
     nativeStageError?: string | null;
     writeError?: string | null;
-    archiveReadError?: string | null;
-    archiveMigrationError?: string | null;
-    historyError?: string | null;
-    lastSuccessAt?: number | null;
-    lastScanAt?: number | null;
     runtimeLastAt?: number | null;
-    scanComplete?: boolean;
     refreshing?: boolean;
-    runtimeVerified?: boolean;
-    nativeSections?: boolean;
-    nativeVerified?: boolean;
-    taskStateError?: string;
-    taskStateConfirmedAt?: number;
-}
+};
 
 export interface BoardHealth extends HostHealth {
     nativeConnections?: boolean;
