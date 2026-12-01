@@ -2450,25 +2450,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         throw new Error("尚未读到新会话的首条消息");
     }
 
-    async function createTrackedDraft(
-        input: DraftInput,
-        owner: SidebarContext,
-        draft: DraftRecord,
-        showDraft?: ShowDraft,
-    ) {
-        const record = await persistDraft(draft);
-        try {
-            return await launchDraft(input, owner, showDraft, record);
-        } catch (error) {
-            return {
-                ok: false,
-                pending: true,
-                operationId: record.requestId,
-                error: errorText(error),
-            };
-        }
-    }
-
     async function create(input: DraftInput, showDraft?: ShowDraft) {
         const owner = requiredContext();
         requireRequestedHost(input.hostId);
@@ -2503,17 +2484,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error("新建操作已用于其他项目");
         if (opening) return opening.result;
         if (existing?.stage === "opened") return { ok: true, operationId };
-        const result = createTrackedDraft(
-            input,
-            owner,
-            {
-                project: projectId,
-                requestId: operationId,
-                stage: "starting",
-                threadId: null,
-                source: "native",
-            },
-            showDraft,
+        const result = persistDraft({
+            project: projectId,
+            requestId: operationId,
+            stage: "starting",
+            threadId: null,
+            source: "native",
+        }).then((record) =>
+            launchDraft(input, owner, showDraft, record).catch((error: unknown) => ({
+                ok: false,
+                pending: true,
+                operationId,
+                error: errorText(error),
+            })),
         );
         runtime.openingDrafts.set(key, { projectId, result });
         try {
