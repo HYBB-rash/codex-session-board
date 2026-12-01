@@ -215,11 +215,6 @@ export function startBoardPage(
         return mountBoardNewSession(
             {
                 button: byId("new-session"),
-                consentDialog: byId("native-consent"),
-                consentForm: byId("native-consent-form"),
-                consentTarget: byId("native-consent-target"),
-                consentChanges: byId("native-consent-changes"),
-                consentCancel: byId("native-consent-cancel"),
                 recoveryDialog: byId("draft-recovery"),
                 recoveryMessage: byId("draft-message"),
                 recoveryLater: byId("draft-later"),

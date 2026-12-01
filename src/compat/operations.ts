@@ -8,13 +8,11 @@ export const assetsDirectory = join(__dirname, "..", "board-assets");
 type Value<Key extends string = never> = Record<string, unknown> & Partial<Record<Key, unknown>>;
 type Method = "GET" | "POST";
 type Schema = {
-    type: string | string[];
+    type: string | readonly string[];
     enum?: readonly unknown[];
     const?: unknown;
     maxLength?: number;
     minimum?: number;
-    minItems?: number;
-    items?: Schema;
     properties?: Record<string, Schema>;
     required?: string[];
     additionalProperties?: false;
@@ -32,7 +30,7 @@ export interface Operation {
 
 const text = { type: "string" };
 const integer = { type: "integer", minimum: 0 };
-const nullableText = { type: ["string", "null"] };
+const nullableText = { type: ["string", "null"] } as const;
 const confirmed = { type: "boolean", const: true };
 const states = Object.keys(labels);
 
@@ -47,9 +45,10 @@ const cardVersion = {
     sectionVersion: nullableText,
 };
 const cardRequired = ["id", "version", "inputVersion"];
+const noArguments = fields();
 const byId = fields({ id: text }, ["id"]);
 const schemas: Record<string, Schema> = {
-    Snapshot: fields(),
+    Snapshot: noArguments,
     Update: fields(
         {
             ...cardVersion,
@@ -78,7 +77,7 @@ const schemas: Record<string, Schema> = {
         },
         [...cardRequired, "attemptId", "updatedAt"],
     ),
-    ArchiveBatches: fields(),
+    ArchiveBatches: noArguments,
     ArchiveRead: byId,
     ArchiveRestore: byId,
     ArchiveBatchCheck: byId,
@@ -101,7 +100,7 @@ const schemas: Record<string, Schema> = {
         "projectId",
         "confirmed",
     ]),
-    ProjectCatalog: fields(),
+    ProjectCatalog: noArguments,
     ProjectRemovePreview: fields({ projectId: text, revision: text }, ["projectId", "revision"]),
     ProjectSubmit: fields(
         {
@@ -139,9 +138,9 @@ const schemas: Record<string, Schema> = {
         },
         ["action"],
     ),
-    Refresh: fields(),
-    PluginUpdateStatus: fields(),
-    PluginUpdateStart: fields(),
+    Refresh: noArguments,
+    PluginUpdateStatus: noArguments,
+    PluginUpdateStart: noArguments,
 };
 
 export function object<Key extends string = never>(value: unknown): Value<Key> | null {
@@ -192,7 +191,6 @@ export function loadOperations(assets = assetsDirectory): Operation[] {
 
 function matchType(value: unknown, type: string): boolean {
     if (type === "integer") return Number.isSafeInteger(value);
-    if (type === "array") return Array.isArray(value);
     if (type === "object") return object(value) !== null;
     if (type === "null") return value === null;
     return typeof value === type;
@@ -210,13 +208,6 @@ function matches(schema: Schema, value: unknown): boolean {
         return false;
     if (typeof value === "number" && schema.minimum !== undefined && value < schema.minimum)
         return false;
-    if (Array.isArray(value)) {
-        return (
-            value.length >= (schema.minItems ?? 0) &&
-            (schema.items === undefined ||
-                value.every((item) => schema.items && matches(schema.items, item)))
-        );
-    }
     const record = object(value);
     if (!record) return true;
     if (schema.required?.some((key) => !Object.hasOwn(record, key))) return false;
