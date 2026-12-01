@@ -6,8 +6,15 @@ import { atomicWrite } from "../../extensions/records.js";
 const systemUserUnits = "/etc/systemd/user";
 const serviceName = "codex-enhancer-upgrade-check.service";
 const pathName = "codex-enhancer-upgrade-check.path";
-const serviceTargets = ["default.target", "graphical-session.target"];
-const pathTargets = ["default.target"];
+const targets = {
+    [serviceName]: ["default.target", "graphical-session.target"],
+    [pathName]: ["default.target"],
+};
+
+function watcherUnit(unit: keyof typeof targets, lines: string[]): [string, string] {
+    const install = ["", "[Install]", `WantedBy=${targets[unit].join(" ")}`, ""];
+    return [join(systemUserUnits, unit), [...lines, ...install].join("\n")];
+}
 
 function unitPath(value: string): string {
     if (
@@ -30,46 +37,38 @@ export function systemWatcherFiles(commands: {
     const directory = unitPath(commands.watch);
     if (directory.endsWith("\\"))
         throw new Error("the watched directory cannot end with a systemd line continuation");
-    const service = [
-        "[Unit]",
-        "Description=Check the Codex Enhancer in-place installation",
-        "StartLimitIntervalSec=0",
-        "",
-        "[Service]",
-        "Type=oneshot",
-        `ExecStart=:${node} ${cli} in-place-check`,
-        "Restart=on-failure",
-        "RestartSec=15s",
-        "",
-        "[Install]",
-        `WantedBy=${serviceTargets.join(" ")}`,
-        "",
-    ].join("\n");
-    const watcher = [
-        "[Unit]",
-        "Description=Watch the Codex Desktop installation directory",
-        "",
-        "[Path]",
-        `PathChanged=${directory}`,
-        `Unit=${serviceName}`,
-        "",
-        "[Install]",
-        `WantedBy=${pathTargets.join(" ")}`,
-        "",
-    ].join("\n");
     return new Map([
-        [join(systemUserUnits, serviceName), service],
-        [join(systemUserUnits, pathName), watcher],
+        watcherUnit(serviceName, [
+            "[Unit]",
+            "Description=Check the Codex Enhancer in-place installation",
+            "StartLimitIntervalSec=0",
+            "",
+            "[Service]",
+            "Type=oneshot",
+            `ExecStart=:${node} ${cli} in-place-check`,
+            "Restart=on-failure",
+            "RestartSec=15s",
+        ]),
+        watcherUnit(pathName, [
+            "[Unit]",
+            "Description=Watch the Codex Desktop installation directory",
+            "",
+            "[Path]",
+            `PathChanged=${directory}`,
+            `Unit=${serviceName}`,
+        ]),
     ]);
 }
 
 export function systemWatcherLinks(): ReadonlyMap<string, string> {
-    const links = new Map<string, string>();
-    for (const target of serviceTargets)
-        links.set(join(systemUserUnits, `${target}.wants`, serviceName), `../${serviceName}`);
-    for (const target of pathTargets)
-        links.set(join(systemUserUnits, `${target}.wants`, pathName), `../${pathName}`);
-    return links;
+    return new Map(
+        Object.entries(targets).flatMap(([unit, wantedBy]) =>
+            wantedBy.map((target) => [
+                join(systemUserUnits, `${target}.wants`, unit),
+                `../${unit}`,
+            ]),
+        ),
+    );
 }
 
 export interface InPlaceUpgradeNotice {

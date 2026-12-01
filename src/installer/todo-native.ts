@@ -1,4 +1,5 @@
-import { patchEntries } from "./asar.js";
+import { patchEntries, patchEntry } from "./asar.js";
+import { SENTINEL } from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
 import { patchTodoPermissions } from "./todo-native-permissions.js";
 
@@ -228,8 +229,8 @@ export function supportsTodoNative(originalHash: string): boolean {
     return originalHash === supportedArchive;
 }
 
-export function patchTodoNative(archive: string, originalHash: string): boolean {
-    if (!supportsTodoNative(originalHash)) return false;
+function patchTodoNative(archive: string, originalHash: string): void {
+    if (!supportsTodoNative(originalHash)) return;
     const boot = Buffer.from(todoNativeBootSource());
     const asset = (entry: string, transform: (source: string) => string) =>
         [
@@ -248,5 +249,21 @@ export function patchTodoNative(archive: string, originalHash: string): boolean 
         ),
         [bootEntry, (input) => Buffer.concat([boot, input])],
     ]);
-    return true;
+}
+
+export function patchStartupArchive(
+    archive: string,
+    entry: string,
+    loader: Buffer,
+    originalHash: string,
+    mode: "copy" | "in-place",
+): boolean {
+    const marker = Buffer.from(SENTINEL);
+    const result = patchEntry(archive, entry, (current) =>
+        mode === "copy" && current.includes(marker) ? current : Buffer.concat([loader, current]),
+    );
+    if (mode === "copy" && !result.bytes.includes(marker))
+        throw new Error("loader sentinel was not written into the startup entry");
+    if (result.changed || mode === "in-place") patchTodoNative(archive, originalHash);
+    return result.changed;
 }

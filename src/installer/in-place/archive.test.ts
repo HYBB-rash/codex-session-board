@@ -3,8 +3,9 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
-import { createArchive, entryIncludes, sha256File } from "../asar.js";
+import { entryIncludes, sha256File } from "../asar.js";
 import { SENTINEL } from "../constants.js";
+import { createArchive } from "../test-support/archive.js";
 import {
     archivePosition,
     commitArchive,

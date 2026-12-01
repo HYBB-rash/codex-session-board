@@ -2,10 +2,10 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { entryIncludes, patchEntry, sha256File } from "../asar.js";
+import { entryIncludes, sha256File } from "../asar.js";
 import { SENTINEL } from "../constants.js";
 import { publishFile, syncPath } from "../system-files.js";
-import { patchTodoNative, supportsTodoNative } from "../todo-native.js";
+import { patchStartupArchive, supportsTodoNative } from "../todo-native.js";
 import { type FileProof, fileProof, sameFileProof } from "./target.js";
 
 export interface ArchiveTransaction {
@@ -89,9 +89,7 @@ function stageArchive(
 ): FileProof {
     assertBackup(backup, original);
     copyAttributes(backup, staged);
-    const prefix = Buffer.from(loader);
-    patchEntry(staged, entry, (current) => Buffer.concat([prefix, current]));
-    patchTodoNative(staged, original.sha256);
+    patchStartupArchive(staged, entry, Buffer.from(loader), original.sha256, "in-place");
     copyAttributes(backup, staged, true);
     syncPath(path.dirname(staged));
     const patched = fileProof(staged);

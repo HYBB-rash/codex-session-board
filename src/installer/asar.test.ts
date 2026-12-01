@@ -7,7 +7,6 @@ import test from "node:test";
 import * as vm from "node:vm";
 import {
     type AsarNode,
-    createArchive,
     integrityFor,
     openArchive,
     patchEntries,
@@ -16,6 +15,7 @@ import {
     sha256ArchiveHeader,
 } from "./asar.js";
 import { loaderStub } from "./constants.js";
+import { createArchive } from "./test-support/archive.js";
 
 function fileIntegrityHash(node: AsarNode, entryPath: string): string {
     if ("files" in node || node.integrity === undefined) {

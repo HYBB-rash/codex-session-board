@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { entryIncludes, openArchive, patchEntry, readEntry, sha256File } from "./asar.js";
+import { entryIncludes, readEntry, sha256File, withArchive } from "./asar.js";
 import { LINK_NAME, loaderStub, PATCH_VERSION, SENTINEL } from "./constants.js";
 import {
     assertIsolatedPath,
@@ -38,7 +38,7 @@ import { signEmbeddedCopy, verifyOfficialCopy } from "./mac/signing.js";
 import * as paths from "./paths.js";
 import { activateRelease } from "./release/store.js";
 import { publishFile } from "./system-files.js";
-import { patchTodoNative } from "./todo-native.js";
+import { patchStartupArchive } from "./todo-native.js";
 
 export { assertTestCopyStopped } from "./copy.js";
 
@@ -324,23 +324,16 @@ function verifyPatch(
     entry: string,
     stubLength: number,
 ): void {
-    const backupArchive = openArchive(backupPath);
-    const patchedArchive = openArchive(archivePath);
-    try {
-        const originalEntry = readEntry(backupArchive, entry);
-        const patchedEntry = readEntry(patchedArchive, entry);
-        if (!patchedEntry.subarray(stubLength).equals(originalEntry)) {
-            throw new Error("patched startup entry does not keep the original program");
-        }
-        const originalManifest = readEntry(backupArchive, "package.json");
-        const patchedManifest = readEntry(patchedArchive, "package.json");
-        if (!patchedManifest.equals(originalManifest)) {
-            throw new Error("patched archive changed package.json");
-        }
-    } finally {
-        fs.closeSync(backupArchive.fd);
-        fs.closeSync(patchedArchive.fd);
-    }
+    withArchive(backupPath, (backup) =>
+        withArchive(archivePath, (patched) => {
+            const original = readEntry(backup, entry);
+            if (!readEntry(patched, entry).subarray(stubLength).equals(original))
+                throw new Error("patched startup entry does not keep the original program");
+            const manifest = readEntry(backup, "package.json");
+            if (!readEntry(patched, "package.json").equals(manifest))
+                throw new Error("patched archive changed package.json");
+        }),
+    );
 }
 
 function assertUnpatched(copy: Detection): void {
@@ -364,18 +357,9 @@ function backupCopy(copy: Detection, currentHash: string): string {
 function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: string): boolean {
     const { archivePath, main: entry } = copy.archive;
     const stub = Buffer.from(loaderStub());
-    const patched = patchEntry(archivePath, entry, (current) => {
-        if (current.includes(Buffer.from(SENTINEL))) return current;
-        return Buffer.concat([stub, current]);
-    });
-    if (!patched.bytes.includes(Buffer.from(SENTINEL))) {
-        throw new Error("loader sentinel was not written into the startup entry");
-    }
-    if (patched.changed) {
-        patchTodoNative(archivePath, originalSha256);
-        verifyPatch(backupPath, archivePath, entry, stub.length);
-    }
-    return patched.changed;
+    const changed = patchStartupArchive(archivePath, entry, stub, originalSha256, "copy");
+    if (changed) verifyPatch(backupPath, archivePath, entry, stub.length);
+    return changed;
 }
 
 function stateSource(source: Detection): InstallState["source"] {
@@ -521,6 +505,15 @@ function stageEmbeddedPatch(source: Detection, framework: string): InstallState 
     return state;
 }
 
+function withMacWorkspace<Result>(work: () => Result): Result {
+    fs.mkdirSync(macWorkspace, { mode: 0o700 });
+    try {
+        return work();
+    } catch (error) {
+        recover(error, [finishMacCopy]);
+    }
+}
+
 function installEmbeddedMac(
     source: Detection,
     previous: InstallState | null,
@@ -536,15 +529,12 @@ function installEmbeddedMac(
         }
     }
     activateInitialRelease();
-    fs.mkdirSync(macWorkspace, { mode: 0o700 });
-    try {
+    return withMacWorkspace(() => {
         const state = stageEmbeddedPatch(source, framework);
         publishMacCopy(state, targetExists);
         finishMacCopy();
         return { action: "patched", state, source, copy: detect(paths.testApp) };
-    } catch (error) {
-        recover(error, [finishMacCopy]);
-    }
+    });
 }
 
 export function install(): InstallResult {
@@ -586,14 +576,11 @@ export function restoreEmbeddedMac(previous: InstallState): InstallState {
         removedAt: new Date().toISOString(),
     };
     verifyBundleState(bundle, state);
-    fs.mkdirSync(macWorkspace, { mode: 0o700 });
-    try {
+    return withMacWorkspace(() => {
         dittoBundle(bundle, macCandidate);
         verifyBundleState(macCandidate, state);
         publishMacCopy(state, true);
         finishMacCopy();
         return state;
-    } catch (error) {
-        recover(error, [finishMacCopy]);
-    }
+    });
 }

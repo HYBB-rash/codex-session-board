@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
-import { listAsarFiles, lookup, openArchive, readEntry } from "./asar.js";
+import { listAsarFiles, lookup, readEntry, withArchive } from "./asar.js";
 
 const FUSE_SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 const FUSE_NAMES = [
@@ -187,21 +187,19 @@ export function findStartupArchive(
     const matches: StartupArchive[] = [];
     for (const name of names) {
         const archivePath = path.join(resourcesDir, name);
-        const archive = openArchive(archivePath);
-        try {
-            if (!lookup(archive.header, "package.json")) continue;
+        const main = withArchive(archivePath, (archive) => {
+            if (!lookup(archive.header, "package.json")) return;
             const parsed: unknown = JSON.parse(readEntry(archive, "package.json").toString("utf8"));
             const manifest = isFields<{ main?: unknown }>(parsed) ? parsed : null;
             const main = manifest?.main;
-            if (typeof main !== "string" || !lookup(archive.header, main)) continue;
+            return typeof main === "string" && lookup(archive.header, main) ? main : undefined;
+        });
+        if (main !== undefined)
             matches.push({
                 archivePath,
                 relativeArchive: path.relative(appDir, archivePath),
                 main,
             });
-        } finally {
-            fs.closeSync(archive.fd);
-        }
     }
     const startup = matches[0];
     if (matches.length !== 1 || startup === undefined) {
