@@ -302,6 +302,26 @@ test("the MCP resource bundles its SDK and styles without linked scripts or fram
     }
 });
 
+test("same-version column sorts share a ledger revision across concurrent writes and reopen", async (context) => {
+    const { board, client } = await liveBoard(context);
+    const path = "/api/column-sort";
+    const request = { state: "review", field: "updated_at", direction: "asc", version: 0 };
+    for (const invalid of [{ field: "title" }, { direction: "ASC" }, { state: "absent" }])
+        await assert.rejects(board.service.request(path, { ...request, ...invalid }), /排序不合法/);
+    const results = await Promise.allSettled([
+        client.request(path, request),
+        client.request(path, request),
+    ]);
+    assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
+    const rejected = results.find(({ status }) => status === "rejected");
+    assert.match(String(rejected.reason), /排序已变更/);
+    board.reopen();
+    await board.service.refresh();
+    const { columnSorts } = await client.request("/api/sessions");
+    assert.deepEqual(columnSorts.review, { field: "updated_at", direction: "asc", version: 1 });
+    await assert.rejects(client.request(path, request), /排序已变更/);
+});
+
 test("MCP saves use the live state and input revisions across HTTP", async (context) => {
     const { board, client, mcpUpdate } = await liveBoard(context);
     const stale = board.edit("blocked", "stale");

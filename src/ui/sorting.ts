@@ -1,4 +1,4 @@
-import type { SortPreference } from "../extensions/archive.js";
+import { defaultColumnSort, type SortPreference } from "../extensions/column-sort.js";
 import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
 import type { BoardSnapshot } from "./controller";
 import type { BoardSession } from "./session";
@@ -42,12 +42,9 @@ function sortColumn(
     sessions: BoardSession[],
     saved?: Record<string, SortPreference>,
 ) {
-    const preference: SortPreference = (state && saved?.[state]) || {
-        field: "updated_at",
-        direction: "desc",
-        version: 0,
-    };
-    if (preference.field !== "updated_at") throw new Error("不支持的排序字段，请刷新看板。");
+    const preference = (state && saved?.[state]) || { ...defaultColumnSort };
+    if (preference.field !== defaultColumnSort.field)
+        throw new Error("不支持的排序字段，请刷新看板。");
     sessions.sort((first, second) => compareUpdatedAt(first, second, preference.direction));
     return { sessions, preference };
 }

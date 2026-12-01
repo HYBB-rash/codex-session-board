@@ -43,7 +43,6 @@
 
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from "vue";
-import type { SortPreference } from "../extensions/archive.js";
 import { usePositionedMenu } from "./shared/menu-position";
 import type { Direction, SortMenuProps } from "./sorting";
 
@@ -54,7 +53,7 @@ const directions: Direction[] = ["desc", "asc"];
 const labels = { desc: "新的在前", asc: "旧的在前" };
 const { expanded, toggle, show, close, navigate } = usePositionedMenu(trigger, menu);
 const submitting = ref(false);
-let openedPreference: SortPreference | undefined;
+let openedPreference: SortMenuProps["preference"] | undefined;
 const active = () =>
     (trigger.value?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement;
 

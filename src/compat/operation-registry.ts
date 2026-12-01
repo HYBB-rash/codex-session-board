@@ -1,3 +1,4 @@
+import { defaultColumnSort, sortDirections } from "../extensions/column-sort.js";
 import { labels } from "../extensions/placement.js";
 import { projectActions } from "../extensions/project-management-types.js";
 
@@ -67,8 +68,8 @@ const editCard = fields(
 const sortColumn = fields(
     {
         state: { ...text, enum: states },
-        field: oneOf("updated_at"),
-        direction: oneOf("asc", "desc"),
+        field: oneOf(defaultColumnSort.field),
+        direction: oneOf(...sortDirections),
         version: integer,
     },
     ["state", "field", "direction", "version"],

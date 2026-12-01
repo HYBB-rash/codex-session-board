@@ -22,9 +22,9 @@ import {
     createArchive,
     emptyLedger,
     NewInputError,
-    type SortPreference,
 } from "./archive.js";
 import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migration.js";
+import { nextColumnSort, type SortPreference, supportsColumnSort } from "./column-sort.js";
 import {
     accountKey,
     cardId,
@@ -2537,19 +2537,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { state } = requested;
         if (
             !Object.hasOwn(visibleStates(runtime.settings.mode), state) ||
-            requested.field !== "updated_at" ||
-            !["asc", "desc"].includes(requested.direction)
+            !supportsColumnSort(requested.field, requested.direction)
         )
             throw new Error("排序不合法");
         return archive.change((old) => {
-            const current = old.columnSorts[state];
-            if (requested.version !== (current?.version ?? 0))
-                throw new Error("排序已变更，请刷新");
-            const preference = {
-                field: requested.field,
-                direction: requested.direction,
-                version: requested.version + 1,
-            };
+            const preference = nextColumnSort(requested, old.columnSorts[state]);
             return {
                 next: { ...old, columnSorts: { ...old.columnSorts, [state]: preference } },
                 result: { ok: true, state, preference },

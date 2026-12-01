@@ -1,4 +1,5 @@
 import { serialQueue } from "../runtime/requests.js";
+import type { SortPreference } from "./column-sort.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardState, type CardRevision, sameCardRevision } from "./placement.js";
 
@@ -33,12 +34,6 @@ export interface ArchiveBatch {
     finishedAt: number | null;
     items: ArchiveItem[];
     single?: true;
-}
-
-export interface SortPreference {
-    field: "updated_at";
-    direction: "asc" | "desc";
-    version: number;
 }
 
 export interface BoardLedger {

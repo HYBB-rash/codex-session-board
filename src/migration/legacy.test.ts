@@ -244,6 +244,30 @@ test("live committed WAL from all hosts is backed up without reading runtime fil
     }
 });
 
+test("column sort import keeps extra data on valid rows and ignores invalid settings", async () => {
+    const fixture = scopeFixture();
+    try {
+        const insert = fixture.databases[0]?.prepare("INSERT INTO settings VALUES (?, ?)");
+        assert.ok(insert);
+        const valid = { field: "updated_at", direction: "asc", version: 0, extra: "legacy" };
+        insert.run("column_sort:review", JSON.stringify(valid));
+        insert.run("column_sort:blocked", JSON.stringify({ ...valid, direction: "ASC" }));
+        insert.run("column_sort:unknown", JSON.stringify({ ...valid, field: "title" }));
+        insert.run("column_sort:completed", JSON.stringify({ ...valid, version: -1 }));
+        await migrateLegacyBoard(fixture);
+        const { columnSorts } = readMigratedBoard(fixture.destination, {
+            accountId,
+            userId,
+            hosts: { local: "local" },
+        });
+        assert.deepEqual(columnSorts.review, valid);
+        for (const label of ["blocked", "unknown", "completed"])
+            assert.ok(!Object.hasOwn(columnSorts, label));
+    } finally {
+        fixture.close();
+    }
+});
+
 test("projection retains revisions, pending work, and same thread IDs per explicitly bound host", async () => {
     const fixture = scopeFixture();
     try {

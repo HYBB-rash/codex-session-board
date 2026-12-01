@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import type { SortPreference } from "../extensions/archive.js";
+import type { SortPreference } from "../extensions/column-sort.js";
 import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/types.js";
 import { createBoardArchive } from "./archive/controls";
