@@ -88,9 +88,7 @@ function sameNativeIdentity(actual: NativeProjectValue, expected: NativeProjectV
 }
 
 function sameNative(actual: NativeProjectValue | null, expected: NativeProjectValue | null) {
-    return actual && expected
-        ? sameNativeIdentity(actual, expected) && matchesProject(actual, expected)
-        : actual === expected;
+    return actual?.hostId === expected?.hostId && sameProject(actual, expected);
 }
 
 function revisionOf(project: ProjectValue, native: NativeProjectValue | null) {
@@ -136,14 +134,13 @@ function itemActions(
     host: ProjectHost,
     ready: boolean,
     project: ProjectValue,
-    entry: NativeProjectValue | null | undefined,
-    pending: boolean,
+    native: ManagedProject["native"],
     capabilities: NativeProjectCapabilities | undefined,
     supported: ReadonlySet<ProjectWriteAction>,
 ): ManagedProject["actions"] {
     if (!ready) return [];
-    if (pending) return ["continue"];
-    if (!entry)
+    if (native === "pending") return ["continue"];
+    if (native !== "linked")
         return !host.local && project.roots.length && capabilities?.canCreate ? ["link"] : [];
     if (!host.writable) return [];
     return projectWriteActions.filter((action): action is Exclude<ProjectWriteAction, "create"> => {
@@ -156,13 +153,9 @@ function itemActions(
     });
 }
 
-function nativeStatus(
-    pending: boolean,
-    entry: NativeProjectValue | null | undefined,
-    candidates: number,
-): ManagedProject["native"] {
+function nativeStatus(pending: boolean, linked: boolean, candidates: number) {
     if (pending) return "pending";
-    if (entry) return "linked";
+    if (linked) return "linked";
     return candidates > 1 ? "ambiguous" : "unlinked";
 }
 
@@ -193,20 +186,13 @@ function itemFor(
     const occupied = candidates.some((candidate) => ownedEntry(journal, id, candidate));
     const ready = host.connected && host.complete && catalog !== null && !occupied;
     const capabilities = catalog?.capabilities.get(entry?.hostId ?? host.id);
-    const actions = itemActions(
-        host,
-        ready,
-        project,
-        entry,
-        Boolean(intent),
-        capabilities,
-        supported,
-    );
+    const state = nativeStatus(Boolean(intent), Boolean(entry), candidates.length);
+    const actions = itemActions(host, ready, project, state, capabilities, supported);
     return {
         ...catalogFields(id, host.id, project),
         revision: revisionOf(project, entry || null),
         actions,
-        native: nativeStatus(Boolean(intent), entry, candidates.length),
+        native: state,
         ...(candidates.length > 1 && {
             candidates: candidates.map(({ id, name, roots }) => ({
                 id,
