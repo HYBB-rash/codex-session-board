@@ -39,13 +39,17 @@ export function visibleStates(mode: BoardMode): Record<string, string> {
     );
 }
 
-function matchingSection(context: SidebarContext, state: BoardState) {
-    return uniqueSection(context, labels[state]);
-}
-
-export function uniqueSection(context: SidebarContext, name: string) {
-    const matches = context.sections.filter((section) => section.name === name);
-    return matches.length === 1 ? matches[0] : undefined;
+export function uniqueSection(context: SidebarContext, name: string, host?: HostId) {
+    const [section, duplicate] = context.sections.filter((candidate) => candidate.name === name);
+    if (!section || duplicate) return undefined;
+    if (host === undefined) return section;
+    const replica = section.hostSectionIds?.[host];
+    return replica &&
+        context.sections.some(
+            (other) => other !== section && other.hostSectionIds?.[host] === replica,
+        )
+        ? undefined
+        : section;
 }
 
 export function sectionFor(
@@ -53,19 +57,7 @@ export function sectionFor(
     state: BoardState,
     host?: HostId,
 ): LogicalSectionId | null {
-    const section = matchingSection(context, state);
-    if (!section) return null;
-    if (host !== undefined) {
-        const replica = section.hostSectionIds?.[host];
-        if (
-            replica &&
-            context.sections.some(
-                (other) => other !== section && other.hostSectionIds?.[host] === replica,
-            )
-        )
-            return null;
-    }
-    return section.id;
+    return uniqueSection(context, labels[state], host)?.id ?? null;
 }
 
 export function sectionBindings(context: SidebarContext, host: HostId, mode: BoardMode) {
@@ -73,10 +65,8 @@ export function sectionBindings(context: SidebarContext, host: HostId, mode: Boa
     const candidates = states.map((state) => ({
         state,
         label: labels[state],
-        sectionId:
-            state === "deferred" && !sectionFor(context, state, host)
-                ? undefined
-                : matchingSection(context, state)?.hostSectionIds?.[host],
+        sectionId: uniqueSection(context, labels[state], state === "deferred" ? host : undefined)
+            ?.hostSectionIds?.[host],
     }));
     const duplicates = new Set(
         candidates

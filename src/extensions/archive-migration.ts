@@ -1,6 +1,6 @@
 import type { ArchiveMove } from "./archive.js";
 import type { HostId, LogicalSectionId, SidebarContext, Thread } from "./desktop/connection.js";
-import { oldArchiveSection, placement, uniqueSection } from "./placement.js";
+import { labels, oldArchiveSection, placement, uniqueSection } from "./placement.js";
 
 type Attempt = ArchiveMove & { from: LogicalSectionId; to: LogicalSectionId };
 
@@ -10,15 +10,9 @@ export type ArchiveMigrationDecision =
     | { action: "unchanged" };
 
 function migrationSection(context: SidebarContext, host: HostId, name: string) {
-    const section = uniqueSection(context, name);
+    const section = uniqueSection(context, name, host);
     const replica = section?.hostSectionIds?.[host];
-    if (
-        !replica ||
-        context.sections.filter(({ hostSectionIds }) => hostSectionIds?.[host] === replica)
-            .length !== 1
-    )
-        return;
-    return { id: section.id, replica };
+    return section && replica ? { id: section.id, replica } : undefined;
 }
 
 function completedArchiveMove(previous?: ArchiveMove) {
@@ -35,7 +29,7 @@ export function archiveMigrationDecision(
     if (completedArchiveMove(previous)) return { action: "unchanged" };
     if (!previous && thread.section?.name !== oldArchiveSection) return { action: "unchanged" };
     const from = migrationSection(context, host, oldArchiveSection);
-    const to = migrationSection(context, host, "待审阅");
+    const to = migrationSection(context, host, labels.review);
     if (!from || !to)
         return {
             action: "conflict",
@@ -59,7 +53,7 @@ export function canRollbackArchiveMove(
     move: ArchiveMove,
 ) {
     const from = migrationSection(context, host, oldArchiveSection);
-    const to = migrationSection(context, host, "待审阅");
+    const to = migrationSection(context, host, labels.review);
     return (
         move.after !== undefined &&
         !move.rolledBack &&
