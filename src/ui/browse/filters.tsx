@@ -1,25 +1,13 @@
 import { createApp, nextTick, shallowReactive, shallowRef, Teleport } from "vue";
 import type { BoardSnapshot } from "../controller";
 import type { BoardSession } from "../session";
-import type { CatalogProject, HostCatalog, HostOption } from "./scope";
+import type { BoardCatalog, BrowsePorts, HostCatalog } from "./scope";
 
 interface FilterOption {
     value: string;
     label: string;
     path?: string;
     hostId?: string | undefined;
-}
-
-interface Sources {
-    hosts(): HostOption[];
-    hostName(host: HostOption): string;
-    hostProjects(host: string): CatalogProject[];
-    hostSessions(host: string): BoardSession[];
-    hostCatalog(host: string): HostCatalog | undefined;
-    projectLabel(project: CatalogProject): string;
-    locked(): boolean;
-    changed(): void;
-    announce(text: string): void;
 }
 
 const histories = [
@@ -57,7 +45,12 @@ function FilterOptions({ items }: { items: FilterOption[] }) {
     );
 }
 
-export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, sources: Sources) {
+export function mountBoardFilters(
+    container: HTMLElement,
+    scope: HTMLElement,
+    catalog: BoardCatalog,
+    ports: Omit<BrowsePorts, "snapshot">,
+) {
     const state = shallowReactive({
         host: "local",
         project: "all",
@@ -82,7 +75,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
     let catalogOptions: FilterOption[] = [];
 
     function projectOptions(host: string) {
-        const items = sources.hostProjects(host);
+        const items = catalog.hostProjects(host);
         const key = JSON.stringify([host, items]);
         if (key === catalogKey) return catalogOptions;
         const all = host === "all";
@@ -93,7 +86,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
         for (const item of items) {
             options.push({
                 value: `project:${item.id}`,
-                label: sources.projectLabel(item),
+                label: catalog.projectLabel(item),
                 path: item.paths.join(" · "),
                 hostId: item.remote ? item.hostId : undefined,
             });
@@ -106,9 +99,9 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
     function updateHosts() {
         const hosts: FilterOption[] = [
             { value: "all", label: "全部主机" },
-            ...sources.hosts().map((host) => ({
+            ...catalog.hostOptions().map((host) => ({
                 value: host.value,
-                label: sources.hostName(host) + (host.enabled === false ? " · 未连接" : ""),
+                label: catalog.hostName(host) + (host.enabled === false ? " · 未连接" : ""),
             })),
         ];
         const currentHost = hosts.find((option) => option.value === state.host);
@@ -121,7 +114,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
     function updateProjects(snapshot: BoardSnapshot) {
         const allHosts = state.host === "all",
             local = state.host === "local";
-        const remote = sources.hostCatalog(state.host);
+        const remote = catalog.hostCatalog(state.host);
         view.projectUnavailable =
             allHosts || (!snapshot.projectCatalog.loaded && (local || !remote));
         let projects = projectOptions(state.host);
@@ -139,7 +132,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
             } else {
                 project = projects[0];
                 state.project = "all";
-                sources.announce("项目已移除，已回到当前主机的全部项目。");
+                ports.announce("项目已移除，已回到当前主机的全部项目。");
             }
         }
         view.projects = projects;
@@ -149,7 +142,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
     }
 
     function updateSessions({ projectCatalog }: BoardSnapshot) {
-        const sessions = sources.hostSessions(state.host).filter((session) => {
+        const sessions = catalog.hostSessions(state.host).filter((session) => {
             if (session.archived) return false;
             if (state.history === "cached") return session.presence === "cachedUnknown";
             return (
@@ -170,7 +163,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
                     session.title,
                     session.cwd,
                     session.hostLabel,
-                    item && sources.projectLabel(item),
+                    item && catalog.projectLabel(item),
                 ]
                     .filter(Boolean)
                     .join(" ")
@@ -195,12 +188,12 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
     }
 
     function updateLock() {
-        view.locked = sources.locked();
+        view.locked = ports.locked();
     }
 
     function select(field: "host" | "project" | "history", event: Event) {
         const menu = event.currentTarget as HTMLSelectElement;
-        if (sources.locked() || (field === "project" && view.projectUnavailable)) {
+        if (ports.locked() || (field === "project" && view.projectUnavailable)) {
             menu.value = state[field];
             return;
         }
@@ -208,15 +201,15 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
         if (field === "host") {
             state.project = "all";
             if (state.host === "local") state.history = "active";
-            sources.announce("");
+            ports.announce("");
         }
-        sources.changed();
+        ports.changed();
     }
 
     async function toggle() {
-        if (sources.locked()) return;
+        if (ports.locked()) return;
         state.search = !state.search;
-        sources.changed();
+        ports.changed();
         await nextTick();
         (state.search ? searchInput : projectMenu).value?.focus();
     }
@@ -278,7 +271,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
                     disabled={view.locked}
                     onInput={(event) => {
                         state.query = (event.currentTarget as HTMLInputElement).value;
-                        sources.changed();
+                        ports.changed();
                     }}
                 />
                 <button

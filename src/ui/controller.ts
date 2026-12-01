@@ -100,14 +100,6 @@ export function startBoardPage(
         return result;
     };
 
-    function mountBrowse() {
-        return mountBoardBrowse(byId("board-filters"), byId("filter-scope"), {
-            ...page,
-            locked: filtersLocked,
-            changed: render,
-        });
-    }
-
     function mountReader() {
         return mountBoardSessionReader(byId("reply-preview"), {
             ...page,
@@ -116,21 +108,6 @@ export function startBoardPage(
             savingWithoutMove: () => saving && !movingId(),
             creating: creatingNow,
             movingId,
-        });
-    }
-
-    function createReports() {
-        const { filters, hostOptions, hostSessions, hostProjects, hostName } = browse;
-        return createBoardHealthReports({
-            ...page,
-            selectedHost: () => filters.state.host,
-            selectedHostLabel: () => filters.view.hostLabel,
-            hostOptions,
-            hostSessions,
-            hostProjects,
-            hostName,
-            date,
-            readError: () => refresh.error,
         });
     }
 
@@ -199,7 +176,6 @@ export function startBoardPage(
     }
 
     function mountNewTarget() {
-        const { filters, hostOptions, hostProjects, hostName, projectLabel } = browse;
         return mountBoardNewTarget(
             {
                 button: byId("new-session"),
@@ -214,11 +190,8 @@ export function startBoardPage(
             },
             {
                 ...page,
-                scope: () => filters.state,
-                hostOptions,
-                hostProjects,
-                hostName,
-                projectLabel,
+                scope: () => browse.filters.state,
+                catalog: browse.catalog,
                 locked: filtersLocked,
                 saving: savingNow,
                 creating: creatingNow,
@@ -243,7 +216,7 @@ export function startBoardPage(
             {
                 ...page,
                 projects: () => data.projectCatalog.items,
-                projectLabel: browse.projectLabel,
+                projectLabel: browse.catalog.projectLabel,
                 locked: filtersLocked,
                 saving: savingNow,
                 creating: creatingNow,
@@ -363,7 +336,7 @@ export function startBoardPage(
     function unread() {
         const selectedHost = browse.filters.state.host;
         return (
-            !browse.hostSessions().length &&
+            !browse.catalog.hostSessions(selectedHost).length &&
             reports().some(
                 (host) => (selectedHost === "all" || host.key === selectedHost) && !host.lastRead,
             )
@@ -371,7 +344,7 @@ export function startBoardPage(
     }
 
     function boardModel(): BoardModel {
-        const visible = browse.visibleSessions();
+        const { visible } = browse.filters.view;
         const columns = sortStateColumns(data.states, visible, data.columnSorts);
         const hidden = hiddenColumn();
         const unplaced = data.fourColumns
@@ -465,9 +438,20 @@ export function startBoardPage(
     };
 
     const hiddenColumn = mountColumnVisibility();
-    const browse = mountBrowse();
+    const browse = mountBoardBrowse(byId("board-filters"), byId("filter-scope"), {
+        ...page,
+        locked: filtersLocked,
+        changed: render,
+    });
     const reader = mountReader();
-    const reports = createReports();
+    const reports = createBoardHealthReports({
+        snapshot,
+        selectedHost: () => browse.filters.state.host,
+        selectedHostLabel: () => browse.filters.view.hostLabel,
+        catalog: browse.catalog,
+        date,
+        readError: () => refresh.error,
+    });
     const health = mountHealth();
     const updateConnectionSettings = mountConnectionSettings(byId("ssh-settings"), {
         ...page,

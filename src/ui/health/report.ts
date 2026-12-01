@@ -1,6 +1,5 @@
-import type { CatalogProject, HostCatalog, HostIdentity, HostOption } from "../browse/scope";
+import type { BoardCatalog, HostCatalog, HostIdentity, HostOption } from "../browse/scope";
 import type { BoardSnapshot } from "../controller";
-import type { BoardSession } from "../session";
 
 interface HostHealth {
     connected?: boolean;
@@ -60,10 +59,7 @@ interface HealthSources {
     snapshot(): BoardSnapshot;
     selectedHost(): string;
     selectedHostLabel(): string;
-    hostOptions(): HostOption[];
-    hostSessions(host: string): BoardSession[];
-    hostProjects(host: string): CatalogProject[];
-    hostName(host: HostOption): string;
+    catalog: BoardCatalog;
     readError(): string | null;
     date(value?: number | null): string;
 }
@@ -71,7 +67,7 @@ interface HealthSources {
 function readHostHealth(host: HostOption, sources: HealthSources) {
     const { health, projectCatalog, legacyMode } = sources.snapshot();
     const local = host.value === "local",
-        rows = sources.hostSessions(host.value);
+        rows = sources.catalog.hostSessions(host.value);
     const matchesHost = (item: HostIdentity) => item.hostId === host.hostId;
     const remote = health.remoteConnections?.find(matchesHost);
     const current: HostHealth = local ? health : (remote ?? {});
@@ -280,10 +276,10 @@ function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
     const { catalog, current, legacyMode } = reading;
     const { date } = sources;
     const status = primaryHostStatus(reading, diagnostic);
-    const cachedProjects = sources.hostProjects(host.value).some((item) => item.cached);
+    const cachedProjects = sources.catalog.hostProjects(host.value).some((item) => item.cached);
     return {
         key: host.value,
-        label: sources.hostName(host),
+        label: sources.catalog.hostName(host),
         status: catalog?.cached ? `${status} · 缓存时间：${date(catalog.capturedAt)}` : status,
         ready: isReady(reading, diagnostic, cachedProjects),
         attention: diagnostic.attention,
@@ -298,7 +294,7 @@ function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
 function healthReports(sources: HealthSources) {
     const { remoteError, remoteCacheErrors, unsupportedRemoteHosts } = sources.snapshot().health;
     const selectedHost = sources.selectedHost();
-    const reports = sources.hostOptions().map((host) => hostHealth(host, sources));
+    const reports = sources.catalog.hostOptions().map((host) => hostHealth(host, sources));
     for (const { hostId, hostLabel, reason } of unsupportedRemoteHosts ?? []) {
         reports.push({
             key: hostId,

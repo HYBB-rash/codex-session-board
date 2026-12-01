@@ -70,7 +70,10 @@ function projectMatches(id: string, card: TodoCard) {
 
 export function createBoardTodos(ports: TodoPorts) {
     const { browse, snapshot } = ports;
-    const { state } = browse.filters;
+    const {
+        catalog,
+        filters: { state },
+    } = browse;
     const pending = new Set<string>();
     const refreshing = new Set<string>();
     const deleting = new Map<string, PendingDeletion>();
@@ -104,14 +107,14 @@ export function createBoardTodos(ports: TodoPorts) {
 
     function projectFor(card: TodoCard): ProjectTag {
         const { projectCatalog } = snapshot();
-        const host = browse
+        const host = catalog
             .hostOptions()
             .find((option) => (option.hostId ?? "local") === card.hostId);
-        const hostLabel = host ? browse.hostName(host) : card.hostId;
+        const hostLabel = host ? catalog.hostName(host) : card.hostId;
         const item = projectCatalog.items.find(
             (entry) => (entry.hostId ?? "local") === card.hostId && projectMatches(entry.id, card),
         );
-        const label = item ? browse.projectLabel(item) : card.projectId ? card.cwd : "默认工作区";
+        const label = item ? catalog.projectLabel(item) : card.projectId ? card.cwd : "默认工作区";
         const summary = `${hostLabel} · ${label}`;
         return { label, summary, pending: false, info: [summary, `工作目录：${card.cwd}`] };
     }

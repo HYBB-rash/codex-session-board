@@ -1,4 +1,4 @@
-import type { CatalogProject, HostOption } from "../../browse/scope";
+import type { BoardCatalog, CatalogProject, HostOption } from "../../browse/scope";
 import type { BoardSnapshot } from "../../controller";
 
 interface TargetElements {
@@ -16,10 +16,7 @@ interface TargetElements {
 interface TargetPorts {
     snapshot(): BoardSnapshot;
     scope(): { host: string; project: string; search: boolean };
-    hostOptions(): HostOption[];
-    hostProjects(host?: string): CatalogProject[];
-    hostName(host: HostOption): string;
-    projectLabel(project: CatalogProject): string;
+    catalog: BoardCatalog;
     locked(): boolean;
     saving(): boolean;
     creating(): boolean;
@@ -50,6 +47,7 @@ function pickerHint(projects: CatalogProject[], available: boolean, todo: boolea
 }
 
 export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts) {
+    const { hostOptions, hostProjects, hostName, projectLabel } = ports.catalog;
     let todoOrigin: HTMLElement | undefined;
 
     function canCreateProject(project: CatalogProject) {
@@ -58,7 +56,6 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
 
     function optionsForHost() {
         const { host, project, submit, hint } = elements;
-        const { hostProjects, projectLabel } = ports;
         const projects = hostProjects(host.value);
         const options = projects
             .filter(canCreateProject)
@@ -72,9 +69,9 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
     }
 
     function openSelectedProject(value: string, origin?: HTMLElement) {
-        const project = ports
-            .hostProjects()
-            .find((candidate) => `project:${candidate.id}` === value);
+        const project = hostProjects(ports.scope().host).find(
+            (candidate) => `project:${candidate.id}` === value,
+        );
         if (!project) ports.announce("项目暂不可用，请刷新后重新选择。", true);
         else if (origin) {
             if (ports.todo.canCreateProject(project))
@@ -84,9 +81,9 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
     }
 
     function showPicker(hosts: HostOption[], origin?: HTMLElement) {
-        const { dialog, host, title, projectLabel, submit } = elements;
+        const { dialog, host, title, projectLabel: projectCaption, submit } = elements;
         const scope = ports.scope();
-        host.replaceChildren(...hosts.map((item) => new Option(ports.hostName(item), item.value)));
+        host.replaceChildren(...hosts.map((item) => new Option(hostName(item), item.value)));
         host.disabled = scope.host !== "all";
         if (!host.options.length) {
             ports.announce(origin ? "没有可用的 TODO 执行主机。" : removedHost, true);
@@ -94,7 +91,7 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
         }
         todoOrigin = origin;
         title.textContent = origin ? "选择 TODO 的执行位置" : "选择新会话的位置";
-        projectLabel.textContent = origin ? "项目" : "在这个项目中打开新会话";
+        projectCaption.textContent = origin ? "项目" : "在这个项目中打开新会话";
         submit.textContent = origin ? "打开 TODO" : "打开新会话";
         optionsForHost();
         dialog.showModal();
@@ -127,19 +124,17 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
     }
 
     function availableHosts(host: string, todo: boolean) {
-        return ports
-            .hostOptions()
-            .filter(
-                (item) =>
-                    (item.value === "local" || registered(item.value)) &&
-                    (host === "all" || item.value === host) &&
-                    (!todo || ports.todo.hostConnected(hostId(item.value))),
-            );
+        return hostOptions().filter(
+            (item) =>
+                (item.value === "local" || registered(item.value)) &&
+                (host === "all" || item.value === host) &&
+                (!todo || ports.todo.hostConnected(hostId(item.value))),
+        );
     }
 
     function submit(event: SubmitEvent) {
         const { dialog, project, submit, host } = elements;
-        const { announce, create, hostProjects } = ports;
+        const { announce, create } = ports;
         event.preventDefault();
         if (!dialog.open || submit.disabled || !project.reportValidity()) return;
         const selected = project.value;

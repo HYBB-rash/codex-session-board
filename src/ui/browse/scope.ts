@@ -35,7 +35,7 @@ export interface CatalogProject extends HostIdentity {
     origin?: "targetServer" | "targetLegacy" | "clientRemote";
 }
 
-interface BrowsePorts {
+export interface BrowsePorts {
     snapshot(): BoardSnapshot;
     locked(): boolean;
     changed(): void;
@@ -165,43 +165,36 @@ function presentProject(session: BoardSession, snapshot: BoardSnapshot, host: st
     };
 }
 
+function createBoardCatalog(snapshot: BrowsePorts["snapshot"]) {
+    const hostOptions = () => optionsForHosts(snapshot());
+    return {
+        hostOptions,
+        hostName: (host: HostOption) => nameForHost(host, hostOptions()),
+        hostProjects: (host: string) => projectsOnHost(snapshot(), host),
+        hostSessions: (host: string) => sessionsOnHost(snapshot(), host),
+        hostCatalog: (host: string) =>
+            snapshot().health.remoteConnections?.find((item) => hostValue(item.hostId) === host)
+                ?.catalog,
+        projectLabel: (item: CatalogProject) => labelForProject(item, snapshot()),
+    };
+}
+
+export type BoardCatalog = ReturnType<typeof createBoardCatalog>;
+
 export function mountBoardBrowse(container: HTMLElement, scope: HTMLElement, ports: BrowsePorts) {
-    const hostOptions = () => optionsForHosts(ports.snapshot());
-    const hostProjects = (host = selectedHost()) => projectsOnHost(ports.snapshot(), host);
-    const hostName = (host: HostOption) => nameForHost(host, hostOptions());
-    const hostSessions = (host = selectedHost()) => sessionsOnHost(ports.snapshot(), host);
-    const hostCatalog = (host: string) =>
-        ports.snapshot().health.remoteConnections?.find((item) => hostValue(item.hostId) === host)
-            ?.catalog;
-    const projectLabel = (item: CatalogProject) => labelForProject(item, ports.snapshot());
-    const projectPresentation = (session: BoardSession) =>
-        presentProject(session, ports.snapshot(), selectedHost());
-    const filters = mountBoardFilters(container, scope, {
-        hosts: hostOptions,
-        hostName,
-        hostProjects,
-        hostSessions,
-        hostCatalog,
-        projectLabel,
-        locked: ports.locked,
-        announce: ports.announce,
+    const catalog = createBoardCatalog(ports.snapshot);
+    const filters = mountBoardFilters(container, scope, catalog, {
+        ...ports,
         changed() {
             const root = container.getRootNode() as ShadowRoot | Document;
             for (const cards of root.querySelectorAll<HTMLElement>(".cards")) cards.scrollTop = 0;
             ports.changed();
         },
     });
-    function selectedHost() {
-        return filters.state.host;
-    }
     return {
         filters,
-        hostOptions,
-        hostProjects,
-        hostSessions,
-        hostName,
-        projectLabel,
-        projectPresentation,
-        visibleSessions: () => filters.view.visible,
+        catalog,
+        projectPresentation: (session: BoardSession) =>
+            presentProject(session, ports.snapshot(), filters.state.host),
     };
 }
