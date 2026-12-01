@@ -1,3 +1,4 @@
+import { withTimeout } from "../runtime/requests.js";
 import {
     finalAnswer,
     type Phase,
@@ -45,6 +46,7 @@ import {
     type Turn,
 } from "./desktop/connection.js";
 import { type DraftInput, type DraftRecord, stageDraft, unresolvedDrafts } from "./drafts.js";
+import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
     type BoardState,
     labels,
@@ -577,7 +579,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     const todos = createTodoService(desktop, {
         scope: requiredScope,
         fresh: freshContext,
-        target: todoTarget,
+        target: draftTarget,
         verify: verifyTodoTarget,
         place: placeTodoThread,
         published: publishRestoredThread,
@@ -2110,26 +2112,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         state: BoardState | null,
     ) {
         const deadline = performance.now() + titleRpcBudgetMs;
-        let timer: number | undefined;
         let updated: Thread | undefined;
         let failure: string | undefined;
         try {
-            const timeout = new Promise<never>((_, reject) => {
-                timer = window.setTimeout(
-                    () => reject(new Error("Codex 标题同步超时")),
-                    titleRpcBudgetMs,
-                );
-            });
-            updated = await Promise.race([
+            updated = await withTimeout(
                 syncTitle(connection, threadId, id, record, state, deadline),
-                timeout,
-            ]);
+                Math.max(0, deadline - performance.now()),
+                "Codex 标题同步超时",
+            );
             if (!updated) return;
             desktop.assertCurrent(connection);
         } catch (error) {
             failure = errorText(error);
-        } finally {
-            window.clearTimeout(timer);
         }
         return { updated, failure };
     }
@@ -2298,7 +2292,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         throw new Error("项目已变更，请刷新后选择");
     }
 
-    function todoTarget(request: TodoOpenRequest) {
+    function draftTarget(request: { hostId?: string; projectId?: string | null }) {
         const selected = request.projectId ? findProject(request.projectId) : null;
         const hostId = draftHost(desktop, request.hostId, selected?.hostId);
         return {
@@ -2399,24 +2393,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         showDraft?: ShowDraft,
         record?: DraftRecord,
     ) {
-        const { projectId } = input;
         const { accountId, userId } = await freshContext(owner);
-        const selected = projectId ? findProject(projectId) : null;
-        const host = draftHost(desktop, input.hostId, selected?.hostId);
-        const connection = desktop.capture(host);
+        const target = draftTarget(input);
+        const connection = desktop.capture(target.hostId);
         const result = await desktop.navigate({
             kind: "new",
             accountId,
             userId,
-            hostId: host,
-            projectId: selected?.project.id ?? null,
-            roots: selected?.project.roots.map(({ path }) => path) ?? [],
+            ...target,
         });
         await verifyConnection(connection, owner);
-        const draftId = confirmedDraftId(host, result);
+        const draftId = confirmedDraftId(target.hostId, result);
         if (record && result !== "registration") await persistDraft({ ...record, stage: "opened" });
-        if (selected && draftId) {
-            void assignNewLocalThread(owner, connection, draftId, selected.project.id).catch(
+        if (target.projectId !== null && draftId) {
+            void assignNewLocalThread(owner, connection, draftId, target.projectId).catch(
                 (error: unknown) => {
                     ports.proof("board-new-project-assignment-failed", { error: errorText(error) });
                 },
@@ -3227,12 +3217,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { results };
     }
 
-    async function requestArchiveMigration(path: string, body?: object) {
-        if (path === "/api/archive-migration/preview") return archiveMigrationPreview();
+    async function requestMigration(
+        { kind, action }: MigrationRequest,
+        input?: { confirm?: unknown },
+    ) {
+        if (action === "preview")
+            return kind === "task" ? taskMigration() : archiveMigrationPreview();
+        if (kind === "task") {
+            const confirm = input?.confirm;
+            if (typeof confirm !== "string") throw new Error("缺少已核对的迁移确认值");
+            return taskMigration(confirm);
+        }
         const preview = await archiveMigrationPreview();
-        if (preview.token !== (body as { confirm?: unknown } | undefined)?.confirm)
-            throw new Error("迁移清单已变更，请重新预览");
-        const enabled = path === "/api/archive-migration/apply";
+        if (preview.token !== input?.confirm) throw new Error("迁移清单已变更，请重新预览");
+        const enabled = action === "apply";
         await archiveMigrationEnabled(enabled);
         if (!enabled) {
             await runtime.refreshing;
@@ -3408,14 +3406,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function request(path: string, body?: object, account?: string): Promise<unknown> {
         if (account !== undefined) requireAccount(account);
         if (path.startsWith("/api/todo/")) return requestTodo(path, body);
-        if (
-            [
-                "/api/archive-migration/preview",
-                "/api/archive-migration/apply",
-                "/api/archive-migration/rollback",
-            ].includes(path)
-        )
-            return requestArchiveMigration(path, body);
+        const migration = migrationRequest(path);
+        if (migration) return requestMigration(migration, body);
         if (path.startsWith("/api/archive")) return requestArchive(path, body);
         const input = body as (DraftInput & { id?: string }) | undefined;
         switch (path) {
@@ -3423,13 +3415,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             case "/api/projects/remove-preview":
             case "/api/projects/submit":
                 return requestProjects(path, body, account);
-            case "/api/task-migration/preview":
-                return taskMigration();
-            case "/api/task-migration/apply": {
-                const confirm = (body as { confirm?: unknown } | undefined)?.confirm;
-                if (typeof confirm !== "string") throw new Error("缺少已核对的迁移确认值");
-                return taskMigration(confirm);
-            }
             case "/api/sessions":
             case "/api/refresh":
                 return refreshSnapshot(account);

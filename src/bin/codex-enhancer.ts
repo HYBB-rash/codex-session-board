@@ -172,13 +172,14 @@ async function runOfficial(args: readonly string[]): Promise<void> {
 }
 
 async function runMigration(command: "task-migration" | "archive-migration") {
+    const { migrationRequest } = await import("../extensions/migration-requests.js");
     const [action, confirm, extra] = process.argv.slice(3);
+    const path = `/api/${command}/${action}`;
+    const migration = migrationRequest(path);
     if (
+        !migration ||
         extra ||
-        !(action === "preview"
-            ? !confirm
-            : (action === "apply" || (command === "archive-migration" && action === "rollback")) &&
-              /^[\da-f]{64}$/.test(confirm ?? ""))
+        (action === "preview" ? confirm : !/^[\da-f]{64}$/.test(confirm ?? ""))
     )
         throw new Error(
             `用法：codex-enhancer ${command} preview 或 ${command} ${
@@ -188,8 +189,8 @@ async function runMigration(command: "task-migration" | "archive-migration") {
     const { connectBoard } = await import("../compat/client.js");
     const board = await connectBoard(stateDir);
     const result = await board.request(
-        `/api/${command}/${action}`,
-        action === "preview" ? undefined : { confirm },
+        path,
+        migration.action === "preview" ? undefined : { confirm },
     );
     console.log(JSON.stringify(result, null, 2));
 }

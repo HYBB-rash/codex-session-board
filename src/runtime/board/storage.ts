@@ -18,10 +18,6 @@ function isFields<T extends object>(value: unknown): value is T {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return isFields<Record<string, unknown>>(value);
-}
-
 function isRevision<T extends Pick<RecordWrite, "account" | "id" | "expected">>(
     value: unknown,
 ): value is T {
@@ -68,7 +64,7 @@ export function boardStorageChannels(directory: string) {
         if (
             !isFields<BoardLedger>(value) ||
             !Array.isArray(value.batches) ||
-            !isRecord(value.columnSorts)
+            !isFields(value.columnSorts)
         )
             throw new Error("Invalid board ledger");
         ledgers.save(account, value, imported);

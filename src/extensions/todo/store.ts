@@ -105,13 +105,17 @@ export function createTodoStore(desktop: DesktopConnection) {
         return attachment;
     }
 
-    async function readAttachment(current: TodoStoreTarget, attachment: TodoAttachment) {
-        const path = attachmentPath(current, attachment);
-        const dataBase64 = await files.readBase64(current.connection, path);
-        if ((await checksum(dataBase64)).digest !== attachment.digest)
-            throw new Error(`附件不可读取：${attachment.name}`);
-        return { path, dataBase64 };
+    function readAttachments(current: TodoStoreTarget, attachments: readonly TodoAttachment[]) {
+        return Promise.all(
+            attachments.map(async (attachment) => {
+                const path = attachmentPath(current, attachment);
+                const dataBase64 = await files.readBase64(current.connection, path);
+                if ((await checksum(dataBase64)).digest !== attachment.digest)
+                    throw new Error(`附件不可读取：${attachment.name}`);
+                return { ...attachment, path, dataBase64 };
+            }),
+        );
     }
 
-    return { target, latest, list, commit, saveAttachment, readAttachment };
+    return { target, latest, list, commit, saveAttachment, readAttachments };
 }

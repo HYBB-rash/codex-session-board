@@ -150,6 +150,41 @@ test("HTTP and PWA use loopback, active origin and validated shared operations",
     assert.deepEqual(received, [["/api/state", state]]);
 });
 
+test("migration routes require CLI authorization, the registered method and a write confirmation", async (test) => {
+    const received: unknown[][] = [];
+    const { directory, url } = await fixture(test, async (path, body) => {
+        received.push([path, body]);
+        return {};
+    });
+    const receipt = readReceipt(directory);
+    assert.ok(receipt);
+    const headers = { Authorization: `Bearer ${receipt.clientToken}` };
+    const preview = "/api/task-migration/preview";
+    const rollback = "/api/archive-migration/rollback";
+    const { requestToken } = (await (await fetch(new URL("/api/info", url))).json()) as {
+        requestToken: string;
+    };
+    const browser = { "X-CSRF-Token": requestToken };
+    assert.equal((await fetch(new URL(preview, url))).status, 404);
+    assert.equal((await post(url, rollback, { confirm: "checked" }, browser)).status, 404);
+    assert.equal((await post(url, preview, {}, headers)).status, 404);
+    assert.equal((await fetch(new URL(rollback, url), { headers })).status, 404);
+    assert.equal((await post(url, rollback, { confirm: false }, headers)).status, 400);
+    assert.equal(
+        (await post(url, "/api/task-migration/rollback", { confirm: "checked" }, headers)).status,
+        404,
+    );
+    assert.equal((await fetch(new URL(preview, url), { headers })).status, 200);
+    assert.equal(
+        (await post(url, rollback, { confirm: "checked", extra: true }, headers)).status,
+        200,
+    );
+    assert.deepEqual(received, [
+        [preview, undefined],
+        [rollback, { confirm: "checked" }],
+    ]);
+});
+
 test("offline account-specific snapshots never reissue writes or previews", async (test) => {
     let online = true;
     let updates = 0;
