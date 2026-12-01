@@ -1,13 +1,13 @@
 /// <reference lib="dom" />
 
 import { ipcRenderer } from "electron";
-import type { BoardLedger } from "../extensions/archive.js";
 import {
     createDesktopConnection,
     type DesktopConnection,
     isThreadId,
 } from "../extensions/desktop/connection.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
+import type { BoardLedger } from "../extensions/ledger.js";
 import type { LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";

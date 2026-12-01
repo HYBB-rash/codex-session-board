@@ -3,7 +3,6 @@ import { link, mkdir, mkdtemp, readdir, readFile, rm, unlink, writeFile } from "
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { type BoardLedger, emptyLedger } from "./archive.js";
 import {
     createDesktopConnection,
     type HostProject,
@@ -16,6 +15,7 @@ import {
     type Turn,
 } from "./desktop/connection.js";
 import type { DesktopCommand, DesktopRequest } from "./desktop/world.js";
+import { type BoardLedger, emptyLedger } from "./ledger.js";
 import type { ManagedProjects, ProjectJournal } from "./project-management-types.js";
 import type { CardRecord } from "./records.js";
 import { createBoardService } from "./service.js";

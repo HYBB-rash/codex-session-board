@@ -6,10 +6,9 @@ import {
     ArchivePreconditionError,
     ArchiveReadUnavailable,
     type ArchiveTarget,
-    type BoardLedger,
     createArchive,
-    emptyLedger,
 } from "./archive.js";
+import { type BoardLedger, createLedgerTransactions, emptyLedger } from "./ledger.js";
 
 function harness(
     verify: () => Promise<void> = async () => {},
@@ -25,12 +24,14 @@ function harness(
     const archived = new Set<string>();
     const create = () =>
         createArchive({
-            scope: () => scope,
-            ledger: () => ledger,
+            ledger: createLedgerTransactions(
+                () => scope,
+                () => ledger,
+                async (next) => {
+                    ledger = JSON.parse(JSON.stringify(next)) as BoardLedger;
+                },
+            ),
             nativeVersion: (version) => version ?? "",
-            async write(next) {
-                ledger = JSON.parse(JSON.stringify(next)) as BoardLedger;
-            },
             verify,
             async isArchived(id) {
                 checked.push(id);
@@ -193,6 +194,21 @@ test("an archive ledger update queued before an account switch cannot commit aft
     fixture.changeScope();
     await assert.rejects(task, /账号已变更/);
     assert.deepEqual(archive.batches(), []);
+});
+
+test("a lost native receipt after an account switch leaves the registered item pending", async () => {
+    const fixture = harness(undefined, async () => {
+        fixture.changeScope();
+        throw new Error("receipt lost");
+    });
+    const archive = fixture.create();
+    await assert.rejects(archive.single(item("sent")), /账号已变更/);
+    const [batch] = archive.batches();
+    assert.equal(batch?.items[0]?.status, "pending");
+    assert.equal(batch?.items[0]?.archivedAt, undefined);
+    assert.equal(batch?.finishedAt, null);
+    assert.equal(fixture.writes(), 1);
+    assert.deepEqual(fixture.checked, []);
 });
 
 test("an archive attempt keeps its original target and can be replayed without sending again", async () => {

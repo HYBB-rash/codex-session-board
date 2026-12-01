@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setImmediate as nextTick } from "node:timers/promises";
-import { emptyLedger } from "./archive.js";
 import {
     createDesktopConnection,
     type HostSectionId,
@@ -14,6 +13,7 @@ import {
     type Thread,
     type ThreadId,
 } from "./desktop/connection.js";
+import { emptyLedger } from "./ledger.js";
 import { type BoardRecords, createBoardRecords, startTitleEpoch } from "./records.js";
 import { type BoardService, createBoardService } from "./service.js";
 import { defaults } from "./settings.js";

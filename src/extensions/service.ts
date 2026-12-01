@@ -18,9 +18,7 @@ import {
     type ArchiveRestore,
     type ArchiveTarget,
     archiveHistory,
-    type BoardLedger,
     createArchive,
-    emptyLedger,
     NewInputError,
 } from "./archive.js";
 import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migration.js";
@@ -52,6 +50,7 @@ import {
     toProjectValue,
 } from "./desktop/connection.js";
 import { type DraftInput, type DraftRecord, stageDraft, unresolvedDrafts } from "./drafts.js";
+import { type BoardLedger, createLedgerTransactions, emptyLedger } from "./ledger.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
     type BoardState,
@@ -644,10 +643,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error(host?.taskError ?? "目标主机的任务记录尚未确认");
         return host.taskStore;
     }
+    const ledger = createLedgerTransactions(
+        () => accountKey(requiredContext()),
+        () => runtime.ledger,
+        writeLedger,
+    );
     const archive = createArchive({
-        scope: () => accountKey(requiredContext()),
-        ledger: () => runtime.ledger,
-        write: writeLedger,
+        ledger,
         nativeVersion: nativeSectionVersion,
         verify: async ({ id }) => {
             archivableTarget(id);
@@ -2305,7 +2307,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function persistDraft(record: DraftRecord): Promise<DraftRecord> {
-        return archive.change((old) => ({ next: stageDraft(old, record), result: record }));
+        return ledger.change((old) => ({ next: stageDraft(old, record), result: record }));
     }
 
     function resetDraft(input: DraftInput) {
@@ -2525,7 +2527,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !supportsColumnSort(requested.field, requested.direction)
         )
             throw new Error("排序不合法");
-        return archive.change((old) => {
+        return ledger.change((old) => {
             const preference = nextColumnSort(requested, old.columnSorts[state]);
             return {
                 next: { ...old, columnSorts: { ...old.columnSorts, [state]: preference } },
@@ -2863,7 +2865,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function updateArchiveLedger(update: (ledger: BoardLedger) => BoardLedger) {
-        return archive.change((ledger) => ({ next: update(ledger), result: undefined }));
+        return ledger.change((old) => ({ next: update(old), result: undefined }));
     }
 
     function archiveMoveIntent(id: string, move: ArchiveMove) {

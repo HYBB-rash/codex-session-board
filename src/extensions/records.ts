@@ -4,9 +4,9 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { publishFile } from "../installer/system-files.js";
 import { pendingPhaseRecord, settleCardTitle } from "./activity.js";
-import { type BoardLedger, emptyLedger } from "./archive.js";
 import type { ThreadRef } from "./desktop/connection.js";
 import type { DraftRecord } from "./drafts.js";
+import { type BoardLedger, emptyLedger } from "./ledger.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
 import type { ProjectJournal } from "./project-management-types.js";
 

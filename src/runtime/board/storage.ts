@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { BoardLedger } from "../../extensions/archive.js";
+import type { BoardLedger } from "../../extensions/ledger.js";
 import type { ProjectJournal } from "../../extensions/project-management-types.js";
 import {
     createBoardLedgers,

@@ -1,4 +1,4 @@
-import type { BoardLedger } from "./archive.js";
+import type { BoardLedger } from "./ledger.js";
 
 export interface DraftRecord {
     project: string;

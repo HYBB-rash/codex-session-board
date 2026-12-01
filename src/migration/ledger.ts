@@ -1,5 +1,6 @@
-import { type ArchiveItem, archiveStates, type BoardLedger } from "../extensions/archive.js";
+import { type ArchiveItem, archiveStates } from "../extensions/archive.js";
 import { encodeCardId, isThreadId } from "../extensions/desktop/identity.js";
+import type { BoardLedger } from "../extensions/ledger.js";
 import { projectPendingDrafts } from "./drafts.js";
 import type {
     LegacyAccountBinding,

@@ -1,6 +1,4 @@
-import { serialQueue } from "../runtime/requests.js";
-import type { SortPreference } from "./column-sort.js";
-import type { DraftRecord } from "./drafts.js";
+import type { BoardLedger, createLedgerTransactions } from "./ledger.js";
 import { type BoardState, type CardRevision, sameCardRevision } from "./placement.js";
 
 export interface ArchiveTarget extends CardRevision {
@@ -36,15 +34,6 @@ export interface ArchiveBatch {
     single?: true;
 }
 
-export interface BoardLedger {
-    batches: ArchiveBatch[];
-    columnSorts: Record<string, SortPreference>;
-    pendingDrafts?: DraftRecord[];
-    archiveMigrationEnabled?: boolean;
-    archiveMoves?: Record<string, ArchiveMove>;
-    archiveRestores?: Record<string, ArchiveRestore>;
-}
-
 export interface ArchiveMove {
     from: string;
     to: string;
@@ -60,9 +49,7 @@ export interface ArchiveRestore {
 }
 
 interface ArchivePorts {
-    scope(): string;
-    ledger(): BoardLedger;
-    write(next: BoardLedger): Promise<void>;
+    ledger: ReturnType<typeof createLedgerTransactions>;
     nativeVersion(version: string | null): string;
     verify(item: ArchiveItem): Promise<void>;
     isArchived(id: string): Promise<boolean>;
@@ -73,10 +60,6 @@ export class ArchivePreconditionError extends Error {}
 export class NewInputError extends ArchivePreconditionError {}
 
 export class ArchiveReadUnavailable extends Error {}
-
-export function emptyLedger(): BoardLedger {
-    return { batches: [], columnSorts: {} };
-}
 
 function replaceBatch(ledger: BoardLedger, batch: ArchiveBatch): BoardLedger {
     return { ...ledger, batches: ledger.batches.map((row) => (row.id === batch.id ? batch : row)) };
@@ -111,27 +94,10 @@ export function archiveHistory(batches: ArchiveBatch[]) {
 
 export function createArchive(ports: ArchivePorts) {
     const submitted = new Set<string>();
-    const enqueue = serialQueue();
+    const { change, captureScope } = ports.ledger;
 
     function batches(): ArchiveBatch[] {
-        return ports.ledger().batches;
-    }
-
-    async function change<T>(
-        transform: (old: BoardLedger) => { next: BoardLedger; result: T },
-    ): Promise<T> {
-        const scope = ports.scope();
-        return enqueue(async () => {
-            requireScope(scope);
-            const { next, result } = transform(ports.ledger());
-            await ports.write(next);
-            requireScope(scope);
-            return result;
-        });
-    }
-
-    function requireScope(scope: string): void {
-        if (scope !== ports.scope()) throw new Error("归档期间 Codex 账号已变更");
+        return ports.ledger.read().batches;
     }
 
     function requireBatch(id: string): ArchiveBatch {
@@ -233,26 +199,26 @@ export function createArchive(ports: ArchivePorts) {
         }));
     }
 
-    async function checkPendingItem(batch: string, item: ArchiveItem, scope: string) {
+    async function checkPendingItem(batch: string, item: ArchiveItem, requireScope: () => void) {
         let archived: boolean;
         try {
             archived = await ports.isArchived(item.id);
         } catch (error) {
-            requireScope(scope);
+            requireScope();
             if (error instanceof ArchiveReadUnavailable) return;
             throw error;
         }
-        requireScope(scope);
+        requireScope();
         if (archived) await set(batch, item, "pending", "verified");
     }
 
     async function check(id: string): Promise<ArchiveBatch> {
-        const scope = ports.scope();
+        const requireScope = captureScope();
         for (const item of requireBatch(id).items) {
             if (item.status !== "pending" || submitted.has(item.id)) continue;
-            await checkPendingItem(id, item, scope);
+            await checkPendingItem(id, item, requireScope);
         }
-        requireScope(scope);
+        requireScope();
         return requireBatch(id);
     }
 
@@ -260,15 +226,15 @@ export function createArchive(ports: ArchivePorts) {
         candidate: ArchiveTarget,
         attemptId: string = crypto.randomUUID(),
     ): Promise<ArchiveItem> {
-        const scope = ports.scope();
+        const requireScope = captureScope();
         const existing = batches().find(({ id }) => id === attemptId);
         if (existing && !existing.single) throw new Error("归档操作编号已使用");
         const batch = await register(attemptId, candidate);
         const registered = batch.items[0] as ArchiveItem;
-        requireScope(scope);
+        requireScope();
         if (existing || batch.finishedAt !== null) return registered;
         const item = await submit(batch.id, registered);
-        requireScope(scope);
+        requireScope();
         await finish(batch.id);
         return item;
     }
@@ -291,29 +257,29 @@ export function createArchive(ports: ArchivePorts) {
     }
 
     async function submitItem(batch: string, item: ArchiveItem): Promise<ArchiveItem> {
-        const scope = ports.scope();
+        const requireScope = captureScope();
         try {
             await ports.verify(item);
         } catch (error) {
-            requireScope(scope);
+            requireScope();
             return rejectItem(batch, item, "awaiting", error);
         }
-        requireScope(scope);
+        requireScope();
         const claimed = await set(batch, item, "awaiting", "pending");
         if (!claimed.changed) return claimed.item;
         let message: string | undefined;
         try {
-            requireScope(scope);
+            requireScope();
             await ports.archive(item);
         } catch (error) {
-            requireScope(scope);
+            requireScope();
             if (error instanceof ArchivePreconditionError)
                 return rejectItem(batch, item, "pending", error);
             message = String(error);
         }
         const archivedAt = message === undefined ? Date.now() / 1000 : undefined;
         const pending = await set(batch, item, "pending", "pending", message, archivedAt);
-        return confirmSubmission(batch, pending.item, scope, archivedAt !== undefined);
+        return confirmSubmission(batch, pending.item, requireScope, archivedAt !== undefined);
     }
 
     async function rejectItem(
@@ -328,18 +294,18 @@ export function createArchive(ports: ArchivePorts) {
     async function confirmSubmission(
         batch: string,
         item: ArchiveItem,
-        scope: string,
+        requireScope: () => void,
         acknowledged: boolean,
     ) {
         try {
-            requireScope(scope);
+            requireScope();
             const archived = await ports.isArchived(item.id);
-            requireScope(scope);
+            requireScope();
             if (archived)
                 return (await set(batch, item, "pending", acknowledged ? "archived" : "verified"))
                     .item;
         } catch (error) {
-            requireScope(scope);
+            requireScope();
             return (await set(batch, item, "pending", "pending", String(error))).item;
         }
         return item;
@@ -347,7 +313,6 @@ export function createArchive(ports: ArchivePorts) {
 
     return {
         batches,
-        change,
         pendingItem,
         reconcile,
         check,

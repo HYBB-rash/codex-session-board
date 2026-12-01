@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { type BoardLedger, emptyLedger } from "./archive.js";
 import {
     cardId,
     createDesktopConnection,
@@ -15,6 +14,7 @@ import {
 } from "./desktop/connection.js";
 import { matchesLocalProjectRoot } from "./desktop/main.js";
 import type { DesktopCommand } from "./desktop/world.js";
+import { type BoardLedger, emptyLedger } from "./ledger.js";
 import { type BoardService, createBoardService } from "./service.js";
 import { defaults } from "./settings.js";
 
@@ -257,7 +257,7 @@ test("local new sessions repair only the bound draft with no existing assignment
     }
 });
 
-function draftFixture() {
+function draftFixture(beforeWrite?: (next: BoardLedger) => Promise<void>) {
     const gates = [deferred<string>(), deferred<string>()].map((outcome) => ({
         outcome,
         entered: deferred<void>(),
@@ -283,6 +283,7 @@ function draftFixture() {
         preparePhase: async () => assert.fail("New input page must not advance a phase"),
         loadLedger: async () => ledger,
         async writeLedger(_account, next) {
+            if (beforeWrite) await beforeWrite(next);
             ledger = next;
             const stage = ledger.pendingDrafts?.[0]?.stage;
             assert.ok(stage);
@@ -299,6 +300,52 @@ function draftFixture() {
     });
     return { service, desktop, stages, gates, calls, writes, closed: () => closeCount };
 }
+
+test("sort changes queued during draft registration preserve both records across a rejected retry", {
+    timeout: 5000,
+}, async (context) => {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => {
+        Reflect.set(globalThis, "window", original);
+    });
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const preference = { state: "review", field: "updated_at", direction: "asc" };
+    const saved: [string | undefined, number | undefined][] = [];
+    const { service, gates } = draftFixture(async ({ pendingDrafts, columnSorts }) => {
+        saved.push([pendingDrafts?.[0]?.stage, columnSorts[preference.state]?.version]);
+        if (saved.length !== 1) return;
+        entered.resolve();
+        await release.promise;
+    });
+    await service.refresh();
+    const target = service.snapshot().projectCatalog.items.find(({ hostId }) => hostId === remote);
+    assert.ok(target);
+    const opening = service.request("/api/new", {
+        projectId: target.id,
+        operationId: crypto.randomUUID(),
+    });
+    await entered.promise;
+    const sort = (version: number) =>
+        service.request("/api/column-sort", { ...preference, version });
+    const sorted = Promise.all([sort(0), assert.rejects(sort(0), /排序已变更/), sort(1)]);
+    await setImmediate();
+    assert.equal(saved.length, 1);
+    release.resolve();
+    await sorted;
+    const [composer] = gates;
+    assert.ok(composer);
+    await composer.entered.promise;
+    composer.outcome.resolve("composer");
+    await opening;
+    assert.deepEqual(saved, [
+        ["starting", undefined],
+        ["starting", 1],
+        ["starting", 2],
+        ["opened", 2],
+    ]);
+});
 
 async function verifyOpenedDraftReplay(
     service: BoardService,
