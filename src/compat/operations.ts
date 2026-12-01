@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { labels } from "../extensions/placement.js";
+import type { OperationAction } from "../ui/shared/board/operations.js";
 
 export type BoardRequest = (path: string, body?: object) => Promise<unknown>;
 export const assetsDirectory = join(__dirname, "..", "board-assets");
@@ -47,7 +48,7 @@ const cardVersion = {
 const cardRequired = ["id", "version", "inputVersion"];
 const noArguments = fields();
 const byId = fields({ id: text }, ["id"]);
-const schemas: Record<string, Schema> = {
+const schemas = {
     Snapshot: noArguments,
     Update: fields(
         {
@@ -141,7 +142,7 @@ const schemas: Record<string, Schema> = {
     Refresh: noArguments,
     PluginUpdateStatus: noArguments,
     PluginUpdateStart: noArguments,
-};
+} satisfies Record<OperationAction, Schema>;
 
 export function object<Key extends string = never>(value: unknown): Value<Key> | null {
     return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -165,7 +166,7 @@ function readOperation(raw: unknown): Operation {
     ) {
         throw new Error("看板操作登记值无效");
     }
-    const schema = Object.hasOwn(schemas, action) ? schemas[action] : undefined;
+    const schema = Object.hasOwn(schemas, action) ? schemas[action as OperationAction] : undefined;
     if (!schema) throw new Error(`看板操作缺少输入定义 ${action}`);
     return { action, method, path, tool, title, readOnly, schema };
 }

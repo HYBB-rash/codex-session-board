@@ -32,6 +32,7 @@ import {
     hostManagementError,
     interactiveThread,
     isDefiniteNativeWriteFailure,
+    isRemoteControl,
     type LogicalSectionId,
     localHostId,
     hostId as nativeHostId,
@@ -57,7 +58,6 @@ import {
 } from "./placement.js";
 import { previewReply } from "./preview.js";
 import {
-    isRemoteControl,
     type ProjectIdentityEvidence,
     type ProjectRouteAlias,
     projectRouteAliases,
@@ -356,24 +356,6 @@ function requiredDeferReason(input: unknown, saved: string | null): string {
     if (typeof reason !== "string" || !reason.trim()) throw new Error("请填写搁置原因");
     if ([...reason].length > 2000) throw new Error("搁置原因不能超过 2000 字");
     return reason.trim();
-}
-
-function moveProof(
-    hostId: HostId,
-    before: Thread,
-    after: Thread,
-    fresh: SidebarContext,
-    destination: string,
-) {
-    const expected = fresh.sections.find(({ id }) => id === destination)?.hostSectionIds?.[hostId];
-    return {
-        hostId,
-        threadId: before.id,
-        from: before.section?.id ?? null,
-        to: expected ?? null,
-        readBack: after.section?.id ?? null,
-        confirmed: expected !== undefined && after.section?.id === expected,
-    };
 }
 
 function unconfirmed(failure: unknown, message: string): string {
@@ -2270,13 +2252,40 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } catch (error) {
             failure = error;
         }
-        const after = await desktop.read(connection, before.id, false);
-        const fresh = await freshContext(context);
-        const proof = moveProof(connection.hostId, before, after, fresh, destination);
-        ports.proof("board-native-move", proof);
-        if (!proof.confirmed) throw new Error(unconfirmed(failure, "Codex 尚未确认原生位置"));
+        const { after, fresh, confirmed } = await readMove(
+            context,
+            connection,
+            before,
+            destination,
+        );
+        if (!confirmed) throw new Error(unconfirmed(failure, "Codex 尚未确认原生位置"));
         runtime.context = fresh;
         return after;
+    }
+
+    async function readMove(
+        context: SidebarContext,
+        connection: HostConnection,
+        before: Thread,
+        destination: LogicalSectionId,
+        stage: "board-native-move" | "board-archive-section-move" = "board-native-move",
+    ) {
+        const { hostId } = connection;
+        const after = await desktop.read(connection, before.id, false);
+        const fresh = await freshContext(context);
+        const expected = fresh.sections.find(({ id }) => id === destination)?.hostSectionIds?.[
+            hostId
+        ];
+        const confirmed = expected !== undefined && after.section?.id === expected;
+        ports.proof(stage, {
+            hostId,
+            threadId: before.id,
+            from: before.section?.id ?? null,
+            to: expected ?? null,
+            readBack: after.section?.id ?? null,
+            confirmed,
+        });
+        return { after, fresh, confirmed };
     }
 
     async function open(id: string, besideBoard = false): Promise<{ ok: true }> {
@@ -2870,8 +2879,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function activeThread(connection: HostConnection, threadId: ThreadId) {
-        const active = new Map<ThreadId, Thread>();
-        await readPages(connection, false, active);
+        const active = await listedThreads(connection, false);
         desktop.assertCurrent(connection);
         return active.get(threadId);
     }
@@ -2887,29 +2895,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (intent.sent) throw new Error("宿主尚未确认恢复，重新连接后可以再次核对");
         if (!(await isArchived(id))) throw new Error("宿主未确认此会话仍在归档中");
         await archiveRestoreIntent(id, { ...intent, sent: true });
+        let failure: { error: unknown } | undefined;
         try {
             await desktop.setArchived(connection, threadId, false);
         } catch (error) {
-            return recoverRestoreFailure(connection, threadId, id, intent, error);
+            if (definiteArchiveFailure(error)) {
+                await archiveRestoreIntent(id, intent);
+                throw error;
+            }
+            failure = { error };
         }
         const restored = await activeThread(connection, threadId);
-        if (!restored) throw new Error("宿主尚未确认会话回到活动目录");
-        return { thread: restored, place: true };
-    }
-
-    async function recoverRestoreFailure(
-        connection: HostConnection,
-        threadId: ThreadId,
-        id: string,
-        intent: ArchiveRestore,
-        error: unknown,
-    ) {
-        if (definiteArchiveFailure(error)) await archiveRestoreIntent(id, intent);
-        else {
-            const restored = await activeThread(connection, threadId);
-            if (restored) return { thread: restored, place: true };
-        }
-        throw error;
+        if (restored) return { thread: restored, place: true };
+        if (failure) throw failure.error;
+        throw new Error("宿主尚未确认会话回到活动目录");
     }
 
     async function placeRestoredThread(
@@ -3053,11 +3052,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         to: LogicalSectionId,
     ) {
         await desktop.move(connection, context, thread.id, from, to);
-        const after = await desktop.read(connection, thread.id, false);
-        const fresh = await freshContext(context);
-        const proof = moveProof(connection.hostId, thread, after, fresh, to);
-        ports.proof("board-archive-section-move", proof);
-        if (!proof.confirmed) throw new Error("宿主尚未确认原生分区");
+        const { after, fresh, confirmed } = await readMove(
+            context,
+            connection,
+            thread,
+            to,
+            "board-archive-section-move",
+        );
+        if (!confirmed) throw new Error("宿主尚未确认原生分区");
         return { after, version: placement(fresh, connection.hostId, after).version };
     }
 

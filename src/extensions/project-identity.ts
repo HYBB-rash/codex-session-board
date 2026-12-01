@@ -1,4 +1,4 @@
-import type { HostId, ThreadId } from "./desktop/connection.js";
+import { type HostId, isRemoteControl, isSshHost, type ThreadId } from "./desktop/connection.js";
 
 export interface ProjectIdentityEvidence {
     hostId: HostId;
@@ -13,14 +13,6 @@ export interface ProjectRouteAlias {
     projectId: string;
     threadId: ThreadId;
     codexHome?: string;
-}
-
-export function isRemoteControl(hostId: HostId): boolean {
-    return /^remote-control[-:]/.test(hostId);
-}
-
-function isSsh(hostId: HostId): boolean {
-    return /^remote-ssh[-:]/.test(hostId);
 }
 
 function dataHome(evidence: ProjectIdentityEvidence | undefined): string | undefined {
@@ -79,7 +71,7 @@ export function projectRouteAliases(
     previous: readonly ProjectRouteAlias[],
 ): ProjectRouteAlias[] {
     const evidence = new Map(routes.map((route) => [route.hostId, route]));
-    const sshRoutes = routes.filter((route) => isSsh(route.hostId));
+    const sshRoutes = routes.filter((route) => isSshHost(route.hostId));
     const previousByControl = new Map(previous.map((alias) => [alias.control, alias]));
     const controls = new Set([
         ...previousByControl.keys(),
