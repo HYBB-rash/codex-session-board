@@ -748,9 +748,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const connection = captureProjectRoute(hostId);
         const context = await freshContext();
         async function count(archived: boolean) {
-            const threads = new Map<ThreadId, Thread>();
             try {
-                await readPages(connection, archived, threads);
+                const threads = await listedThreads(connection, archived);
                 return [...threads.values()].filter((thread) => thread.projectId === projectId)
                     .length;
             } catch {
@@ -758,8 +757,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             }
         }
         const [active, archived] = await Promise.all([count(false), count(true)]);
-        await freshContext(context);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, context);
         return { active, archived };
     }
 
@@ -982,8 +980,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             const connection = desktop.capture(hostId);
             await readActive(connection, next);
-            await freshContext(context);
-            desktop.assertCurrent(connection);
+            await verifyConnection(connection, context);
             next.currentActive = new Set(next.active.keys());
             const archiveEpochMatches = last.connection?.epoch === connection.epoch;
             if (archiveEpochMatches) {
@@ -1040,12 +1037,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function refreshArchives(connection: HostConnection, host: HostSnapshot): Promise<void> {
         try {
-            const archived = new Map<ThreadId, Thread>();
-            await readPages(connection, true, archived);
-            await freshContext();
-            desktop.assertCurrent(connection);
+            const archived = await listedThreads(connection, true);
+            const verify = !isRemoteControl(connection.hostId);
+            if (verify) await verifyConnection(connection);
             mergeArchives(host, archived);
-            await reconcileArchiveDirectory(connection, host);
+            if (verify) await reconcileArchiveDirectory(connection, host);
         } catch (error) {
             host.currentArchived = new Set();
             host.archiveError = errorText(error);
@@ -1057,21 +1053,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const host = { ...emptyHost(), projects: previous.projects, archived: previous.archived };
         try {
             const connection = desktop.captureProjectHost(hostId);
-            const archives = new Map<ThreadId, Thread>();
             host.connection = connection;
             await Promise.all([
                 refreshProjects(connection, host),
                 readActive(connection, host).then(() => {
                     host.currentActive = new Set(host.active.keys());
                 }),
-                readPages(connection, true, archives)
-                    .then(() => mergeArchives(host, archives))
-                    .catch((error: unknown) => {
-                        host.archiveError = errorText(error);
-                    }),
+                refreshArchives(connection, host),
             ]);
-            await freshContext(context);
-            desktop.assertCurrent(connection);
+            await verifyConnection(connection, context);
             runtime.hosts.set(hostId, host);
         } catch (error) {
             await freshContext(context);
@@ -1168,8 +1158,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (cursor && cursors.has(cursor)) throw new Error("项目分页游标重复");
             if (cursor) cursors.add(cursor);
         } while (cursor);
-        await freshContext();
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection);
         return projects;
     }
 
@@ -1369,8 +1358,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ): Promise<RecordChange | undefined> {
         const shared = hostTasks();
         if (shared) {
-            const current = await desktop.read(connection, thread.id, false);
-            const latest = (await desktop.turns(connection, thread.id, "summary")).data[0];
+            const { thread: current, latest } = await inspectThread(connection, thread.id);
             if (runtimePhase(current.status, latest)?.key !== phase.key)
                 throw new Error("会话执行状态已变更，等待重新观察");
             next.state = phase.state;
@@ -1408,8 +1396,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (placement(context, connection.hostId, current).version !== position.version)
             return false;
         const id = cardId({ hostId: connection.hostId, threadId: thread.id });
-        await freshContext(context);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, context);
         const account = accountKey(context);
         if (!(await ports.preparePhase({ account, id, expected, phaseKey: phase.key })))
             throw new Error("自动阶段已过期，请刷新后重试");
@@ -1890,6 +1877,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return context;
     }
 
+    async function verifyConnection(connection: HostConnection, owner?: SidebarContext) {
+        await freshContext(owner);
+        desktop.assertCurrent(connection);
+    }
+
+    async function listedThreads(connection: HostConnection, archived: boolean) {
+        const threads = new Map<ThreadId, Thread>();
+        await readPages(connection, archived, threads);
+        return threads;
+    }
+
+    async function inspectThread(connection: HostConnection, id: ThreadId) {
+        const thread = await desktop.read(connection, id, false);
+        const latest = (await desktop.turns(connection, id, "summary")).data[0];
+        return { thread, latest };
+    }
+
     async function updateSession(edit: Edit) {
         if (runtime.editing.has(edit.id)) throw new Error("该卡片正在保存");
         runtime.editing.add(edit.id);
@@ -1927,10 +1931,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (card.readOnly) throw new Error("此会话目前只读");
         const submittedSection = nativeSectionVersion(edit.sectionVersion);
         const context = await freshContext();
-        const before = await desktop.read(connection, card.threadId, false);
-        const latest = (await desktop.turns(connection, card.threadId, "summary")).data[0];
-        await freshContext(context);
-        desktop.assertCurrent(connection);
+        const { thread: before, latest } = await inspectThread(connection, card.threadId);
+        await verifyConnection(connection, context);
         const from = taskPlacement(context, card.hostId, before);
         const current = runtime.records[edit.id] ?? emptyRecord;
         const inputKey = turnInput(latest) ?? current.inputKey ?? null;
@@ -2281,8 +2283,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { card, connection } = target(id);
         const context = await freshContext();
         await desktop.read(connection, card.threadId, false);
-        await freshContext(context);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, context);
         await desktop.navigate({
             kind: "open",
             accountId: context.accountId,
@@ -2300,8 +2301,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { card, connection } = target(id);
         const context = await freshContext();
         const result = await previewReply(desktop, connection, card.threadId);
-        await freshContext(context);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, context);
         return result;
     }
 
@@ -2434,8 +2434,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             projectId: selected?.project.id ?? null,
             roots: selected?.project.roots.map(({ path }) => path) ?? [],
         });
-        await freshContext(owner);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, owner);
         const draftId = confirmedDraftId(host, result);
         if (record && result !== "registration") await persistDraft({ ...record, stage: "opened" });
         if (selected && draftId) {
@@ -2479,8 +2478,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const latest = await desktop.read(connection, threadId, false);
         if (latest.projectId !== null || latest.cwd !== before.cwd) return;
         const after = await confirmProject(connection, latest, project.id);
-        await freshContext(owner);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, owner);
         publishThread(hostId, after);
     }
 
@@ -2602,8 +2600,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error("项目归属已变更，请刷新后重试");
         await freshContext(context);
         const actual = await confirmProject(connection, before, project.id);
-        await freshContext(context);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, context);
         publishThread(hostId, actual);
         return { ok: true };
     }
@@ -2662,8 +2659,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!card.canArchive || runtime.editing.has(item.id))
             throw new ArchivePreconditionError(card.archiveReason ?? "卡片正在更新，请稍后重试");
         const context = await freshContext();
-        const before = await desktop.read(connection, card.threadId, false);
-        const latest = (await desktop.turns(connection, card.threadId, "summary")).data[0];
+        const { thread: before, latest } = await inspectThread(connection, card.threadId);
         requireAccount(accountKey(context));
         const position = taskPlacement(context, card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
@@ -2679,8 +2675,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
         if (taskPlacement(context, card.hostId, after).version !== position.version)
             throw new ArchivePreconditionError("归档核对期间会话位置已变更");
-        await freshContext(context);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, context);
         return { connection, context, threadId: after.id };
     }
 
@@ -2801,11 +2796,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function isArchived(id: string): Promise<boolean> {
         const owner = requiredContext();
         const { hostId, threadId } = cardThread(id);
-        const archived = new Map<ThreadId, Thread>();
         let connection: HostConnection;
+        let archived: Map<ThreadId, Thread>;
         try {
             connection = desktop.capture(hostId);
-            await readPages(connection, true, archived);
+            archived = await listedThreads(connection, true);
         } catch (error) {
             throw new ArchiveReadUnavailable(errorText(error));
         }
@@ -2836,8 +2831,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { card, connection } = archivedTarget(id);
         const context = await freshContext();
         const thread = await desktop.read(connection, card.threadId, true);
-        await freshContext(context);
-        desktop.assertCurrent(connection);
+        await verifyConnection(connection, context);
         return {
             turns: thread.turns.map(({ id: turnId, status, items }) => ({
                 id: turnId,
@@ -3169,8 +3163,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         ];
         try {
             const connection = desktop.capture(hostId);
-            const active = new Map<ThreadId, Thread>();
-            await readPages(connection, false, active);
+            const active = await listedThreads(connection, false);
             desktop.assertCurrent(connection);
             const candidates = [...active.values()]
                 .flatMap((thread) => {
