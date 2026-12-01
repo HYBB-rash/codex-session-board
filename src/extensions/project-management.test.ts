@@ -306,6 +306,36 @@ test("a new remote root waits for consent, and cancellation keeps the target int
     assert.deepEqual(data.native.get(nativeOriginal.id)?.roots, ["/fixture/relocated"]);
 });
 
+test("a removal token only authorizes the project that was previewed", async () => {
+    const data = fixture("local");
+    for (const id of ["first", "second"]) {
+        const project = { id, name: id, roots: [`/fixture/${id}`] };
+        data.targets.set(id, project);
+        data.native.set(id, { ...project, hostId: "local" });
+    }
+    const projects = createProjectManagement(data.ports);
+    const { items } = await projects.readCatalog();
+    const first = items.find(({ name }) => name === "first");
+    const second = items.find(({ name }) => name === "second");
+    assert.ok(first && second);
+    const { token } = await projects.removalPreview(first.id, first.revision);
+    await projects.removalPreview(second.id, second.revision);
+    const remove = (project: ManagedProject) =>
+        projects.submit({
+            action: "remove",
+            operationId: `remove-${project.name}`,
+            projectId: project.id,
+            revision: project.revision,
+            token,
+        });
+    await assert.rejects(remove(second), /请重新确认移除项目/);
+    assert.deepEqual(data.writes, []);
+    assert.equal((await remove(first)).state, "applied");
+    assert.deepEqual(data.writes, ["native:remove"]);
+    assert.deepEqual([...data.targets.keys()], ["second"]);
+    assert.deepEqual([...data.native.keys()], ["second"]);
+});
+
 test("a changed target blocks deletion after the preview", async () => {
     const data = fixture();
     const projects = await linkExisting(data);

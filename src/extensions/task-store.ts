@@ -48,7 +48,6 @@ interface Revision {
 }
 
 export interface ArchiveClaim {
-    threadId: string;
     sequence: number;
     name: string;
     settled: boolean;
@@ -212,7 +211,6 @@ export function createTaskStore(desktop: DesktopConnection) {
                 sequence > (claims.get(threadId)?.sequence ?? -1)
             ) {
                 claims.set(threadId, {
-                    threadId,
                     sequence,
                     name: fileName,
                     settled: names.has(`${fileName}${settledClaimSuffix}`),
@@ -251,7 +249,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         const name = `${threadId}.${sequence}.archive`;
         if ((await publish(current, name, operation)) !== operation)
             throw new Error("其他设备已提交归档意图，请核对实际结果");
-        return { threadId, sequence, name, settled: false };
+        return { sequence, name, settled: false };
     }
 
     async function settleArchiveClaim(current: Target, claim: ArchiveClaim) {

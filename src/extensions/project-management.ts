@@ -52,7 +52,6 @@ interface ProjectPorts {
 
 interface RemovalConsent extends ProjectRemovalPreview {
     scope: string;
-    projectId: string;
     revision: string;
 }
 
@@ -478,7 +477,7 @@ export function createProjectManagement(ports: ProjectPorts) {
         const { host, project } = sourceFor(key);
         const counts = await ports.usage(host.id, project.id);
         const token = crypto.randomUUID();
-        consents.set(key, { scope, projectId: key, revision, token, ...counts });
+        consents.set(key, { scope, revision, token, ...counts });
         return { ...counts, token };
     }
 
@@ -493,7 +492,6 @@ export function createProjectManagement(ports: ProjectPorts) {
         if (
             !consent ||
             consent.scope !== scope ||
-            consent.projectId !== key ||
             consent.revision !== input.revision ||
             consent.token !== input.token
         )
