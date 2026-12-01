@@ -622,14 +622,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function taskState(context: SidebarContext, hostId: HostId, thread: Thread) {
-        const oldArchive = thread.section?.name === oldArchiveSection;
-        return hostTasks()
-            ? (migratedState(runtime.records[cardId({ hostId, threadId: thread.id })]?.state) ??
-                  (oldArchive ? "review" : null))
-            : oldArchive
-              ? "review"
-              : presentState(context, placement(context, hostId, thread), runtime.settings.mode);
+    function taskState(
+        context: SidebarContext,
+        thread: Thread,
+        position: Placement,
+        record: CardRecord,
+    ) {
+        const previousArchive = thread.section?.name === oldArchiveSection ? "review" : null;
+        if (hostTasks()) return migratedState(record.state) ?? previousArchive;
+        return previousArchive ?? presentState(context, position, runtime.settings.mode);
     }
 
     function taskDeferred(record: CardRecord, position: Placement): string | null {
@@ -1417,13 +1418,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const id = cardId({ hostId, threadId: thread.id });
         const record = runtime.records[id] ?? emptyRecord;
         const position = taskPlacement(context, hostId, thread);
-        const state = taskState(context, hostId, thread);
-        const host = runtime.hosts.get(hostId);
-        const taskReady = cardTaskReady(host, route);
-        const canDefer = hostTasks() ? taskReady : sectionFor(context, "deferred", hostId) !== null;
-        const editable = canEditCard(thread.id, live && taskReady && position.managed, archived);
-        const confirmed = host?.taskConfirmedAt;
-        const sideChatActivity = cardSideChatActivity(hostId, route, thread.id, live);
+        const state = taskState(context, thread, position, record);
+        const taskRoute = !isRemoteControl(route);
+        const { writable, canDefer, confirmed } = cardAccess(context, hostId, thread.id, taskRoute);
+        const activity =
+            live && taskRoute ? sideChats.activity(hostId, thread.id) : emptySideChatActivity;
         const cachedPriority = runtime.taskCache.get(id)?.priority;
         return {
             ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
@@ -1431,26 +1430,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 hostId,
                 "session",
                 thread.id,
-                live && !archived && route === hostId && !isRemoteControl(route),
+                live && !archived && route === hostId && taskRoute,
             ) ??
                 (cachedPriority && { priority: cachedPriority })),
             cwd: thread.cwd,
             projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
             updatedAt: thread.updatedAt,
             state,
-            sideChatActivity,
+            sideChatActivity: activity,
             sectionVersion: scopedSectionVersion(position, requiredScope()),
             canDefer,
             ...(state === "deferred" ? { deferReason: taskDeferred(record, position) } : {}),
             remote: hostId !== "local",
             canOpen: live,
-            readOnly: !editable,
+            readOnly: !(live && writable && position.managed && !archived),
             archived,
             presence: live ? "present" : "cachedUnknown",
             catalogCurrent: live,
             ...confirmedTaskTime(confirmed),
             followUp: needsInputConfirmation(record),
-            ...archiveCardFields(id, hostId, thread, { live, archived, taskReady }),
+            ...archiveCardFields(id, hostId, thread, { live, archived, writable }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
     }
@@ -1478,28 +1477,28 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } as const;
     }
 
-    function cardTaskReady(host: HostSnapshot | undefined, route: HostId) {
-        return !isRemoteControl(route) && (!hostTasks() || canEditHostTasks(host));
-    }
-
-    function cardSideChatActivity(
+    function cardAccess(
+        context: SidebarContext,
         hostId: HostId,
-        route: HostId,
         threadId: ThreadId,
-        live: boolean,
+        taskRoute: boolean,
     ) {
-        return live && !isRemoteControl(route)
-            ? sideChats.activity(hostId, threadId)
-            : emptySideChatActivity;
+        const host = runtime.hosts.get(hostId);
+        const shared = hostTasks();
+        const ready = taskRoute && (!shared || canEditHostTasks(host));
+        return {
+            writable: ready && canWrite(runtime.settings, threadId),
+            canDefer: shared ? ready : sectionFor(context, "deferred", hostId) !== null,
+            confirmed: host?.taskConfirmedAt,
+        };
     }
 
     function archiveCardFields(
         id: string,
         hostId: HostId,
         thread: Thread,
-        { live, archived, taskReady }: { live: boolean; archived: boolean; taskReady: boolean },
+        { live, archived, writable }: { live: boolean; archived: boolean; writable: boolean },
     ) {
-        const writable = taskReady && canWrite(runtime.settings, thread.id);
         const archiveReason = archiveBlocked(thread, live, writable && !archived);
         const baseline = runtime.historyReads.get(id);
         return {
@@ -1542,10 +1541,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     : "宿主尚未确认归档，重开或重连后会继续核对",
             }),
         };
-    }
-
-    function canEditCard(threadId: ThreadId, available: boolean, archived: boolean) {
-        return available && !archived && canWrite(runtime.settings, threadId);
     }
 
     function needsInputConfirmation(record: CardRecord) {
