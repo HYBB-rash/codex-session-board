@@ -44,6 +44,12 @@ function replaceOnce(source: string, anchor: string, replace: string): string {
     return source.slice(0, offset) + replace + source.slice(offset + anchor.length);
 }
 
+function patchAnchors(source: string, ...replacements: (readonly [string, string])[]): string {
+    for (const [anchor, replacement] of replacements)
+        source = replaceOnce(source, anchor, replacement);
+    return source;
+}
+
 function patchModel(source: string): string {
     const marker = source.indexOf("modelSettingsPersistAsDefault:");
     const start = marker - 1100;
@@ -63,30 +69,20 @@ function patchModel(source: string): string {
 
 function patchEnvironment(source: string) {
     const entry = 'nn0H:(function(e,t,n){var r=n("QosV")';
-    const withReact = replaceOnce(
-        source,
-        entry,
-        entry.replace("var r=", 'const todoEnvironmentReact=n("zd8w");var r='),
-    );
     const selection = "g=y(c,l),_=(0,i.Ul)(null==g?void 0:v)??{},";
-    const withSelection = replaceOnce(
-        withReact,
-        selection,
-        "g=y(c,l),todoSaved=(0,i.Ul)(null==g?void 0:v)??{}," +
-            `todoEnvironment=todoEnvironmentReact.useSyncExternalStore(${bridge}?.subscribePermission??(()=>()=>{}),()=>${bridge}?.environment(l,c)),` +
-            "_=todoEnvironment===void 0?todoSaved:{...todoSaved,[g]:todoEnvironment},",
-    );
     const update = "U=e=>{null!=g&&f.set(v,t=>({...t,[g]:e}))}";
-    const withUpdate = replaceOnce(
-        withSelection,
-        update,
-        update.replace("{null", `{if(${bridge}?.setEnvironment(l,c,e))return;null`),
-    );
     const reset = "a=()=>{if(null==g)return;let e=`${l}:`;f.set(v";
-    return replaceOnce(
-        withUpdate,
-        reset,
-        reset.replace("{if", `{if(${bridge}?.setEnvironment(l,c,null))return;if`),
+    return patchAnchors(
+        source,
+        [entry, entry.replace("var r=", 'const todoEnvironmentReact=n("zd8w");var r=')],
+        [
+            selection,
+            "g=y(c,l),todoSaved=(0,i.Ul)(null==g?void 0:v)??{}," +
+                `todoEnvironment=todoEnvironmentReact.useSyncExternalStore(${bridge}?.subscribePermission??(()=>()=>{}),()=>${bridge}?.environment(l,c)),` +
+                "_=todoEnvironment===void 0?todoSaved:{...todoSaved,[g]:todoEnvironment},",
+        ],
+        [update, update.replace("{null", `{if(${bridge}?.setEnvironment(l,c,e))return;null`)],
+        [reset, reset.replace("{if", `{if(${bridge}?.setEnvironment(l,c,null))return;if`)],
     );
 }
 
@@ -97,35 +93,28 @@ function patchMode(source: string) {
     const thread = module.match(/,(\w+)=void 0===e\?null:e,/);
     const saved = module.match(/(\w+)=\(0,\w+\.Ul\)\(\w+\._\)/);
     if (!entry || !thread || !saved) throw new Error("TODO collaboration mode changed");
-    const withReact = replaceOnce(
-        module,
-        entry[0],
-        `${entry[0]}const todoModeReact=${entry[1]}("zd8w");`,
-    );
-    const withSelection = replaceOnce(
-        withReact,
-        saved[0],
-        `todoSavedMode=${saved[0].split("=")[1]},${saved[1]}=todoModeReact.useSyncExternalStore(` +
-            `${bridge}?.subscribePermission??(()=>()=>{}),()=>${bridge}?.mode(${thread[1]}))??todoSavedMode`,
-    );
     const setter = `async e=>{if(${thread[1]}){try{await `;
-    const updated = replaceOnce(
-        withSelection,
-        setter,
-        setter.replace("{if", `{if(${bridge}?.setMode(${thread[1]},e))return;if`),
+    const updated = patchAnchors(
+        module,
+        [entry[0], `${entry[0]}const todoModeReact=${entry[1]}("zd8w");`],
+        [
+            saved[0],
+            `todoSavedMode=${saved[0].split("=")[1]},${saved[1]}=todoModeReact.useSyncExternalStore(` +
+                `${bridge}?.subscribePermission??(()=>()=>{}),()=>${bridge}?.mode(${thread[1]}))??todoSavedMode`,
+        ],
+        [setter, setter.replace("{if", `{if(${bridge}?.setMode(${thread[1]},e))return;if`)],
     );
     return source.slice(0, start) + updated + source.slice(start + module.length);
 }
 
 function patchPrewarm(source: string): string {
-    const receive = "let gf=function(e){";
-    const scoped = replaceOnce(source, receive, "let gf=function(e,todoDraft){");
-    const send = "Y}(nB);ak[311]";
-    const guarded = replaceOnce(scoped, send, "Y}(nB,todoRoute);ak[311]");
-    const run = "let Q=(0,nM.K)(l);g[36]";
-    const blocked = replaceOnce(guarded, run, "let Q=(0,nM.K)(()=>{if(!todoDraft)l()});g[36]");
-    const schedule = "let Y=(0,nM.K)(r);return g[42]";
-    return replaceOnce(blocked, schedule, "let Y=(0,nM.K)(()=>{if(!todoDraft)r()});return g[42]");
+    return patchAnchors(
+        source,
+        ["let gf=function(e){", "let gf=function(e,todoDraft){"],
+        ["Y}(nB);ak[311]", "Y}(nB,todoRoute);ak[311]"],
+        ["let Q=(0,nM.K)(l);g[36]", "let Q=(0,nM.K)(()=>{if(!todoDraft)l()});g[36]"],
+        ["let Y=(0,nM.K)(r);return g[42]", "let Y=(0,nM.K)(()=>{if(!todoDraft)r()});return g[42]"],
+    );
 }
 
 function bindComposer(): string {
@@ -174,32 +163,27 @@ function bindComposer(): string {
 }
 
 function patchSubmit(source: string): string {
-    const submit = "let vx=(0,nM.K)(on);";
-    const withSubmit = replaceOnce(
+    return patchAnchors(
         source,
-        submit,
-        "let vx=(0,nM.K)((...args)=>{if(!todoRoute)return on(...args);" +
-            'if(args[0]?.followUpGesture!=="primary")return;' +
-            `if(${bridge})return ${bridge}.save(todoRoute,iq.view.dom);` +
-            'lz.get(W.Id).danger("无法保存 TODO，输入已保留")});',
-    );
-    const leaf = "submitButtonMode:eo,submitTarget:ea}){let el=";
-    const withoutFallback = replaceOnce(
-        withSubmit,
-        leaf,
-        "submitButtonMode:eo,submitTarget:ea}){if(ea.enhancerTodoId)return false;let el=",
-    );
-    const early = "let q=(0,nM.K)(async(a={})=>{let l=";
-    const withoutNative = replaceOnce(
-        withoutFallback,
-        early,
-        "let q=(0,nM.K)(async(a={})=>{if(c.enhancerTodoId)return;let l=",
-    );
-    const target = "},submitTarget:gW}),vf=vu,vg=vm,vv=";
-    return replaceOnce(
-        withoutNative,
-        target,
-        "},submitTarget:todoRoute?{...gW,enhancerTodoId:todoRoute}:gW}),vf=vu,vg=vm,vv=",
+        [
+            "let vx=(0,nM.K)(on);",
+            "let vx=(0,nM.K)((...args)=>{if(!todoRoute)return on(...args);" +
+                'if(args[0]?.followUpGesture!=="primary")return;' +
+                `if(${bridge})return ${bridge}.save(todoRoute,iq.view.dom);` +
+                'lz.get(W.Id).danger("无法保存 TODO，输入已保留")});',
+        ],
+        [
+            "submitButtonMode:eo,submitTarget:ea}){let el=",
+            "submitButtonMode:eo,submitTarget:ea}){if(ea.enhancerTodoId)return false;let el=",
+        ],
+        [
+            "let q=(0,nM.K)(async(a={})=>{let l=",
+            "let q=(0,nM.K)(async(a={})=>{if(c.enhancerTodoId)return;let l=",
+        ],
+        [
+            "},submitTarget:gW}),vf=vu,vg=vm,vv=",
+            "},submitTarget:todoRoute?{...gW,enhancerTodoId:todoRoute}:gW}),vf=vu,vg=vm,vv=",
+        ],
     );
 }
 
@@ -223,28 +207,20 @@ function patchComposer(source: string): string {
 
 function patchFilePicker(source: string): string {
     const picker = "v7=function(e){let t,n,l,r,i,d,c,u=(0,a.c)(52),";
-    const scoped = replaceOnce(
-        source,
-        picker,
-        picker.replace("{let", "{const todoPickerId=e.enhancerTodoId;let"),
-    );
     const picked = 'return"local"!==e.executionTargetHostId&&null!=n&&t.push';
-    const withPicker = replaceOnce(
-        scoped,
-        picked,
-        `if(e.enhancerTodoId&&"local"!==e.executionTargetHostId)t.push({disabled:!1,icon:"paperclip",id:"todo-pick-client-files",label:"从本机添加文件到 TODO",run:()=>${bridge}?.pickFiles(e.enhancerTodoId)});${picked}`,
-    );
-    const actionProps = "let m={addPickedFiles:x,appshot:t,executionTargetHostId:f,";
-    const withAction = replaceOnce(
-        withPicker,
-        actionProps,
-        "let m={enhancerTodoId:todoPickerId,addPickedFiles:x,appshot:t,executionTargetHostId:f,",
-    );
     const pickerProps = "}({executionTargetCwd:rO.cwd,executionTargetHostId:dC,getAppshot";
-    return replaceOnce(
-        withAction,
-        pickerProps,
-        pickerProps.replace("{", "{enhancerTodoId:todoRoute,"),
+    return patchAnchors(
+        source,
+        [picker, picker.replace("{let", "{const todoPickerId=e.enhancerTodoId;let")],
+        [
+            picked,
+            `if(e.enhancerTodoId&&"local"!==e.executionTargetHostId)t.push({disabled:!1,icon:"paperclip",id:"todo-pick-client-files",label:"从本机添加文件到 TODO",run:()=>${bridge}?.pickFiles(e.enhancerTodoId)});${picked}`,
+        ],
+        [
+            "let m={addPickedFiles:x,appshot:t,executionTargetHostId:f,",
+            "let m={enhancerTodoId:todoPickerId,addPickedFiles:x,appshot:t,executionTargetHostId:f,",
+        ],
+        [pickerProps, pickerProps.replace("{", "{enhancerTodoId:todoRoute,")],
     );
 }
 
