@@ -1,5 +1,6 @@
 import type { ManagedProject } from "../../extensions/project-management-types";
-import type { ExistingProjectAction } from "./model";
+
+export type ExistingProjectAction = ManagedProject["actions"][number];
 
 export const actionLabels = {
     rename: "改名",
