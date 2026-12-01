@@ -3,7 +3,7 @@ import vue from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import { build } from "esbuild";
 import { defineConfig, type Plugin, build as viteBuild } from "vite";
-import { operations } from "../../shared/board/operations.js";
+import { operationMetadata } from "../../../compat/operation-registry.js";
 
 const packageInfo = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
 const version = JSON.stringify(packageInfo.version);
@@ -43,7 +43,7 @@ function standaloneAssets(): Plugin {
             this.emitFile({
                 type: "asset",
                 fileName: "board-operations.json",
-                source: `${JSON.stringify(operations, null, 4)}\n`,
+                source: `${JSON.stringify(operationMetadata, null, 4)}\n`,
             });
             const worker = await build({
                 entryPoints: ["src/ui/entry/standalone/sw.ts"],
@@ -65,6 +65,7 @@ function settings(name: string, entry: string, write: boolean) {
         logLevel: "error",
         define: {
             __VERSION__: version,
+            __BOARD_OPERATIONS__: JSON.stringify(operationMetadata),
             __VUE_OPTIONS_API__: false,
             "process.env.NODE_ENV": JSON.stringify("production"),
         },

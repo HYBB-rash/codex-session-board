@@ -1,148 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { labels } from "../extensions/placement.js";
-import type { OperationAction } from "../ui/shared/board/operations.js";
+import {
+    type OperationMetadata,
+    operationMetadata,
+    operationSchema,
+    type Schema,
+} from "./operation-registry.js";
 
 export type BoardRequest = (path: string, body?: object) => Promise<unknown>;
 export const assetsDirectory = join(__dirname, "..", "board-assets");
 
 type Value<Key extends string = never> = Record<string, unknown> & Partial<Record<Key, unknown>>;
-type Method = "GET" | "POST";
-type Schema = {
-    type: string | readonly string[];
-    enum?: readonly unknown[];
-    const?: unknown;
-    maxLength?: number;
-    minimum?: number;
-    properties?: Record<string, Schema>;
-    required?: string[];
-    additionalProperties?: false;
-};
-
-export interface Operation {
-    action: string;
-    method: Method;
-    path: string;
-    tool: string;
-    title: string;
-    readOnly: boolean;
+export interface Operation extends OperationMetadata {
     schema: Schema;
 }
-
-const text = { type: "string" };
-const integer = { type: "integer", minimum: 0 };
-const nullableText = { type: ["string", "null"] } as const;
-const confirmed = { type: "boolean", const: true };
-const states = Object.keys(labels);
-
-function fields(properties: Record<string, Schema> = {}, required: string[] = []): Schema {
-    return { type: "object", properties, required, additionalProperties: false };
-}
-
-const cardVersion = {
-    id: text,
-    version: integer,
-    inputVersion: integer,
-    sectionVersion: nullableText,
-};
-const cardRequired = ["id", "version", "inputVersion"];
-const noArguments = fields();
-const byId = fields({ id: text }, ["id"]);
-const schemas = {
-    Snapshot: noArguments,
-    Update: fields(
-        {
-            ...cardVersion,
-            state: { ...nullableText, enum: [...states, null] },
-            note: { ...text, maxLength: 2000 },
-            deferReason: { ...text, maxLength: 2000 },
-        },
-        [...cardRequired, "state"],
-    ),
-    Sort: fields(
-        {
-            state: { ...text, enum: states },
-            field: { ...text, enum: ["updated_at"] },
-            direction: { ...text, enum: ["asc", "desc"] },
-            version: integer,
-        },
-        ["state", "field", "direction", "version"],
-    ),
-    Archive: fields(
-        {
-            ...cardVersion,
-            attemptId: text,
-            updatedAt: { type: "number" },
-            turnId: nullableText,
-            inputKey: nullableText,
-        },
-        [...cardRequired, "attemptId", "updatedAt"],
-    ),
-    ArchiveBatches: noArguments,
-    ArchiveRead: byId,
-    ArchiveRestore: byId,
-    ArchiveBatchCheck: byId,
-    Open: byId,
-    PreviewReply: byId,
-    New: fields({
-        projectId: text,
-        requestId: text,
-        hostId: text,
-        operationId: text,
-        consent: text,
-    }),
-    NewReset: fields({ projectId: text, requestId: text, confirmed }, [
-        "projectId",
-        "requestId",
-        "confirmed",
-    ]),
-    ProjectAssign: fields({ id: text, projectId: text, confirmed }, [
-        "id",
-        "projectId",
-        "confirmed",
-    ]),
-    ProjectCatalog: noArguments,
-    ProjectRemovePreview: fields({ projectId: text, revision: text }, ["projectId", "revision"]),
-    ProjectSubmit: fields(
-        {
-            action: {
-                ...text,
-                enum: ["create", "rename", "changeDirectory", "remove", "link", "continue"],
-            },
-            operationId: { ...text, maxLength: 128 },
-            hostId: text,
-            projectId: text,
-            revision: text,
-            name: text,
-            path: text,
-            nativeId: text,
-            token: text,
-        },
-        ["action", "operationId"],
-    ),
-    Connect: fields({ hostId: text }, ["hostId"]),
-    SshSetup: fields(
-        {
-            action: {
-                ...text,
-                enum: ["status", "preview", "apply", "decline", "restore", "recheck"],
-            },
-            target: fields({ hostname: text, user: text, port: text, directory: text }, [
-                "hostname",
-                "user",
-                "port",
-                "directory",
-            ]),
-            previewId: text,
-            targetId: text,
-            alias: text,
-        },
-        ["action"],
-    ),
-    Refresh: noArguments,
-    PluginUpdateStatus: noArguments,
-    PluginUpdateStart: noArguments,
-} satisfies Record<OperationAction, Schema>;
 
 export function object<Key extends string = never>(value: unknown): Value<Key> | null {
     return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -166,7 +37,7 @@ function readOperation(raw: unknown): Operation {
     ) {
         throw new Error("看板操作登记值无效");
     }
-    const schema = Object.hasOwn(schemas, action) ? schemas[action as OperationAction] : undefined;
+    const schema = operationSchema(action);
     if (!schema) throw new Error(`看板操作缺少输入定义 ${action}`);
     return { action, method, path, tool, title, readOnly, schema };
 }
@@ -182,7 +53,7 @@ export function loadOperations(assets = assetsDirectory): Operation[] {
     const routes = new Set(operations.map(({ method, path }) => `${method} ${path}`));
     if (
         [identifiers("action"), identifiers("tool"), routes.size, operations.length].some(
-            (count) => count !== Object.keys(schemas).length,
+            (count) => count !== operationMetadata.length,
         )
     ) {
         throw new Error("看板操作登记必须覆盖全部共享操作");
