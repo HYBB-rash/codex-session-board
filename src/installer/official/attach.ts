@@ -141,6 +141,18 @@ export async function attachOfficial(expectedPid?: number): Promise<{
     }
 }
 
+export async function withOfficialAttachment<Result>(
+    expectedPid: number | undefined,
+    run: (attachment: Awaited<ReturnType<typeof attachOfficial>>) => Promise<Result>,
+): Promise<Result> {
+    const attachment = await attachOfficial(expectedPid);
+    try {
+        return await run(attachment);
+    } finally {
+        attachment.connection.close();
+    }
+}
+
 export async function sidebarContext(connection: CdpConnection): Promise<SidebarContext> {
     const value = await evaluate<unknown>(connection, desktopWorldSource({ kind: "context" }));
     if (

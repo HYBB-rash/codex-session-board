@@ -84,11 +84,10 @@ function officialLaunchOptions(rest: readonly string[]) {
 }
 
 async function officialCheck(): Promise<object> {
-    const { attachOfficial, evaluate, sidebarContext } = await import(
+    const { evaluate, sidebarContext, withOfficialAttachment } = await import(
         "../installer/official/attach.js"
     );
-    const { connection, port, page } = await attachOfficial();
-    try {
+    return withOfficialAttachment(undefined, async ({ connection, port, page }) => {
         const window = await evaluate<{ ready: string; bridge: boolean }>(
             connection,
             `({ ready: document.readyState, bridge: typeof window.electronBridge === "object" })`,
@@ -102,9 +101,7 @@ async function officialCheck(): Promise<object> {
             sectionCount: context.sections.length,
             hosts: Object.keys(context.remoteHostNames ?? {}),
         };
-    } finally {
-        connection.close();
-    }
+    });
 }
 
 function launcherOptions(rest: readonly string[]) {

@@ -9,7 +9,7 @@ import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
-import { attachOfficial, type CdpConnection, evaluate } from "./attach.js";
+import { attachOfficial, type CdpConnection, evaluate, withOfficialAttachment } from "./attach.js";
 import { isRunning, officialReceipt, pollOfficial, readLaunch, stopProcess } from "./launch.js";
 import { windowsProcessCreated } from "./windows.js";
 
@@ -311,19 +311,9 @@ export async function boardStatus(): Promise<BoardStatus> {
     const service = readBoard();
     const running = service !== null && boardRunning(service);
     if (!running) return { service, running, injected: false };
-    const injected = await attachOfficial(service.appPid)
-        .then(async ({ connection }) => {
-            try {
-                return await evaluate<boolean>(
-                    connection,
-                    "Boolean(window.__codexEnhancerHost)",
-                    4000,
-                );
-            } finally {
-                connection.close();
-            }
-        })
-        .catch(() => false);
+    const injected = await withOfficialAttachment(service.appPid, ({ connection }) =>
+        evaluate<boolean>(connection, "Boolean(window.__codexEnhancerHost)", 4000),
+    ).catch(() => false);
     return { service, running, injected };
 }
 
