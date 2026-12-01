@@ -10,13 +10,15 @@ The board's **Codex remote connections** button opens the current window's nativ
 
 ## Local state and public operations
 
-The board stores its own annotations and preferences through the [runtime storage adapter](../../src/runtime/board/storage.ts). The [archive ledger](../../src/extensions/archive.ts) tracks individual archive and restore operations and continues checking previously submitted sessions in older batches on their respective hosts. Thread mutations go through the desktop connection. HTTP and MCP share operation definitions and parameter validation. The CLI reaches the runtime through the same local HTTP service, which serves cached reads when needed. [Operation definitions](../../src/compat/operation-registry.ts) · [Parameter validation](../../src/compat/operations.ts) · [Local service](../../src/compat/server.ts)
+The board stores its own annotations and column sorting preferences through the [runtime storage adapter](../../src/runtime/board/storage.ts). The [archive ledger](../../src/extensions/archive.ts) tracks individual archive and restore operations and continues checking previously submitted sessions in older batches on their respective hosts. Thread mutations go through the desktop connection. HTTP and MCP share operation definitions and parameter validation. The CLI reaches the runtime through the same local HTTP service, which serves cached reads when needed. [Operation definitions](../../src/compat/operation-registry.ts) · [Parameter validation](../../src/compat/operations.ts) · [Local service](../../src/compat/server.ts)
 
 Task and TODO journals share [host directory access and file publication](../../src/extensions/task-store.ts). Each journal checks its own revisions before applying a write.
 
 ## Session cards and placement
 
 The [shared session card](../../src/ui/card.tsx) shows tags for project, side-chat activity, and archive status when applicable. After a drag or edit, the card stays at its last known placement until the [save flow](../../src/ui/edit/edits.ts) receives a valid receipt or a refresh reads the confirmed placement. The card's column communicates its placement.
+
+The desktop board and standalone web board show **In progress** by default and each remember the choice in local storage. The [board page](../../src/ui/BoardPage.vue) keeps the toggle next to the column shortcuts. Hidden sessions still update and appear in a visible column when they move there and match the current filters.
 
 ## Project management
 
