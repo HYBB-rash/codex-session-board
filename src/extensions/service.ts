@@ -320,11 +320,14 @@ function remainingTitleTime(deadline: number): number {
     return Math.floor(remaining);
 }
 
-function isNewPhase(phase: Phase, current: CardRecord, since: number): boolean {
-    if (phaseIsFromTurn(current.pendingPhaseKey, phase.turnId)) return true;
+function isNewPhase(phase: Phase, current: CardRecord, since: number, hostOwned: boolean): boolean {
+    if (!hostOwned && phaseIsFromTurn(current.pendingPhaseKey, phase.turnId)) return true;
     if (phase.key === current.phaseKey) return false;
+    if (hostOwned && phase.turnId === current.manualTurnId) return false;
+    if (hostOwned && !phase.terminal) return true;
+    if (!hostOwned && phase.terminal && (phase.at ?? 0) <= Math.floor(current.selectedAt ?? 0))
+        return false;
     const sameTurn = phaseIsFromTurn(current.phaseKey, phase.turnId);
-    if (phase.terminal && (phase.at ?? 0) <= Math.floor(current.selectedAt ?? 0)) return false;
     return sameTurn || (phase.at !== null && phase.at >= Math.floor(since));
 }
 
@@ -1240,7 +1243,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (timeout < 1) break;
             try {
                 desktop.assertCurrent(connection);
-                await observeThread(connection, thread, context, { historyTimeout: timeout });
+                await observeThread(connection, thread, context, timeout);
             } catch (error) {
                 host.historyError = errorText(error);
             }
@@ -1256,10 +1259,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         connection: HostConnection,
         thread: Thread,
         context: SidebarContext,
-        options: { historyTimeout?: number } = {},
+        historyTimeout?: number,
     ): Promise<void> {
         const id = cardId({ hostId: connection.hostId, threadId: thread.id });
-        const historyTimeout = options.historyTimeout;
         if (runtime.editing.has(id)) {
             if (historyTimeout === undefined) notice(connection.hostId, thread.id);
             return;
@@ -1277,7 +1279,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (!observation) return;
             const { next, phaseChanged } = observation;
             const change =
-                phase && taskPhaseIsNew(phase, current)
+                phase && isNewPhase(phase, current, runtime.observationSince, hostTasks())
                     ? await applyPhase(connection, thread, context, phase, next)
                     : undefined;
             if (phaseChanged) delete next.pendingPhaseKey;
@@ -1285,16 +1287,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return next.title !== undefined && next.title !== current.title;
         });
         if (queuedTitle) void retryTitle(connection, thread.id);
-    }
-
-    function taskPhaseIsNew(phase: Phase, current: CardRecord) {
-        return hostTasks()
-            ? phase.turnId !== current.manualTurnId &&
-                  phase.key !== current.phaseKey &&
-                  (!phase.terminal ||
-                      phaseIsFromTurn(current.phaseKey, phase.turnId) ||
-                      (phase.at !== null && phase.at >= Math.floor(runtime.observationSince)))
-            : isNewPhase(phase, current, runtime.observationSince);
     }
 
     async function readObservedTurn(
