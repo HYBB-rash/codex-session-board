@@ -9,6 +9,8 @@
 3. [看板服务](../src/extensions/service.ts)通过桌面连接读写会话及侧栏分区。宿主身份、状态归属和公开操作见[看板契约](subsystems/session-board.zh.md)。
 4. 原生页面和独立网页共用看板操作。CLI 和 MCP 经本地兼容桥访问这些操作。[源码导航](../src/README.zh.md)列出了各入口的负责模块。
 
+桌面连接、Electron 转发和官方启动器共用[请求超时与清理](../src/runtime/requests.ts)。App Server 回执按请求宿主核对，Electron 转发回执必须来自接收请求的窗口。
+
 ## 验证
 
 构建、类型检查、lint 和单元测试使用根目录的 npm 脚本。[验收入口](../acceptance/README.md)覆盖冻结模型对照和桌面实测。[发布门槛](../acceptance/release-gate.md)定义交付需要的候选证据。
