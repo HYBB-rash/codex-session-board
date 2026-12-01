@@ -63,7 +63,6 @@ function CardStatus({ session, actions }: { session: BoardSession; actions: Card
 }
 
 function CardFooter({ session, model, dependencies, actions }: SessionCardActions) {
-    const locked = model.saving || model.creating;
     const adjustTitle = `${session.state === null ? "归列：" : "调整状态或备注："}${session.title}`;
     const updatedAt = dependencies.date(session.updatedAt);
     return (
@@ -85,7 +84,7 @@ function CardFooter({ session, model, dependencies, actions }: SessionCardAction
                         type="button"
                         class="row-action"
                         data-action="assign-project"
-                        disabled={locked}
+                        disabled={model.busy}
                         onClick={() => dependencies.assign(session)}>
                         归入项目
                     </button>
@@ -94,7 +93,7 @@ function CardFooter({ session, model, dependencies, actions }: SessionCardAction
                     <button
                         type="button"
                         class="row-action"
-                        disabled={locked || !session.canOpen}
+                        disabled={model.busy || !session.canOpen}
                         onClick={() => dependencies.restorePlacement(session.id)}>
                         完成恢复
                     </button>

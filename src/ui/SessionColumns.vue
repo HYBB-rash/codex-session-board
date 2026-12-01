@@ -83,7 +83,7 @@
                 :state="column.state"
                 :label="column.label"
                 :preference="column.preference"
-                :disabled="model.saving || model.creating"
+                :disabled="model.busy"
                 :can-change="dependencies.canSort"
                 :save="dependencies.saveSort"/>
         </div>

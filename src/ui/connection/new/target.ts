@@ -19,7 +19,7 @@ interface TargetPorts {
     catalog: BoardCatalog;
     locked(): boolean;
     saving(): boolean;
-    creating(): boolean;
+    busy(): boolean;
     canCreateProject(project?: CatalogProject): boolean;
     create(project: string | null): Promise<void>;
     todo: {
@@ -157,7 +157,7 @@ export function mountBoardNewTarget(elements: TargetElements, ports: TargetPorts
 
     function update() {
         const { button } = elements;
-        button.disabled = ports.creating() || ports.saving();
+        button.disabled = ports.busy();
         button.title = "打开新建会话页，不发送输入";
     }
 

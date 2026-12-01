@@ -16,7 +16,7 @@ interface AssignmentPorts {
     projectLabel(project: CatalogProject): string;
     locked(): boolean;
     saving(): boolean;
-    creating(): boolean;
+    busy(): boolean;
     setSaving(value: boolean): void;
     updateFilterLock(): void;
     invalidateSnapshot(): void;
@@ -74,7 +74,7 @@ export function mountProjectAssignment(elements: AssignmentElements, ports: Assi
         const selected = selectedSession;
         const { dialog, project, error, cancel, save } = elements;
         event.preventDefault();
-        if (!selected || !dialog.open || ports.saving() || ports.creating()) return;
+        if (!selected || !dialog.open || ports.busy()) return;
         if (!projectsFor(selected).some((item) => item.id === project.value)) {
             error.textContent = "项目暂不可用，请刷新后重新选择。";
             return;

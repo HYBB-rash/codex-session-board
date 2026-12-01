@@ -15,8 +15,7 @@ export interface BoardModel {
     unread: boolean;
     unplaced: BoardSession[];
     legacyMode: boolean;
-    saving: boolean;
-    creating: boolean;
+    busy: boolean;
     selectedId: string | undefined;
     savingSessionId: string | undefined;
     todo: TodoColumnModel | undefined;

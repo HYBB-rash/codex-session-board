@@ -160,8 +160,6 @@ export function startBoardPage(
             },
             {
                 ...page,
-                saving: savingNow,
-                creating: creatingNow,
                 setCreating: (value) => {
                     creating = value;
                 },
@@ -190,7 +188,6 @@ export function startBoardPage(
                 catalog: browse.catalog,
                 locked: filtersLocked,
                 saving: savingNow,
-                creating: creatingNow,
                 canCreateProject: newSession.canCreateProject,
                 create: newSession.create,
                 todo: todos,
@@ -215,7 +212,6 @@ export function startBoardPage(
                 projectLabel: browse.catalog.projectLabel,
                 locked: filtersLocked,
                 saving: savingNow,
-                creating: creatingNow,
                 setSaving,
             },
         );
@@ -372,8 +368,7 @@ export function startBoardPage(
             unread: unread(),
             unplaced,
             legacyMode: data.legacyMode === true,
-            saving,
-            creating,
+            busy: busy(),
             get selectedId() {
                 return preview.selectedId;
             },

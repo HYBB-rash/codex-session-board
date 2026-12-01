@@ -27,8 +27,7 @@ interface NewSessionResult {
 
 interface NewSessionPorts {
     snapshot(): BoardSnapshot;
-    saving(): boolean;
-    creating(): boolean;
+    busy(): boolean;
     setCreating(value: boolean): void;
     dragActive(): boolean;
     editorOpen(): boolean;
@@ -115,7 +114,7 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
 
     async function create(projectId: string | null, operationId?: string, requestId?: string) {
         const { button } = elements;
-        if (ports.creating() || ports.dragActive() || ports.saving() || ports.editorOpen()) return;
+        if (ports.busy() || ports.dragActive() || ports.editorOpen()) return;
         const project = ports.snapshot().projectCatalog.items.find((item) => item.id === projectId);
         if (project && !canCreateProject(project)) {
             ports.announce(project.createError || unavailable, true);
@@ -196,7 +195,7 @@ export function mountBoardNewSession(elements: NewSessionElements, ports: NewSes
     async function restart() {
         const recovering = recoveryDraft;
         const { recoveryDialog, recoveryRestart, recoveryMessage } = elements;
-        if (ports.saving() || ports.creating() || !recovering || !recoveryDialog.open) return;
+        if (ports.busy() || !recovering || !recoveryDialog.open) return;
         const { projectId, operationId, requestId } = recovering;
         recoveryRestart.disabled = true;
         ports.setCreating(true);
