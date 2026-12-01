@@ -5,21 +5,32 @@ import { CardNote, CardProject } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
 
 type CardActions = ReturnType<BoardControls["actions"]>;
+type SessionCardActions = {
+    session: BoardSession;
+    model: BoardModel;
+    dependencies: BoardControls;
+    actions: CardActions;
+};
 
 function CardNotices({ session, actions }: { session: BoardSession; actions: CardActions }) {
     const titleSync = session.titleSyncError
         ? `标题同步待重试：${session.titleSyncError}`
         : "标题正在同步";
+    const messages = Object.entries({
+        followUp: session.followUp && "有新输入，待复核",
+        archive: actions.archiveMessage,
+        readOnly: actions.readOnly && "当前仅供查看",
+        history: session.observationError && "历史读取失败，保留原状态",
+        warning: session.observationWarning,
+        project: session.projectIssue && "项目归属待确认",
+        title: session.titleSyncPending && titleSync,
+    }).filter(([, message]) => message);
     return (
-        <>
-            {session.followUp && <div class="follow">有新输入，待复核</div>}
-            {actions.archiveMessage && <div class="follow">{actions.archiveMessage}</div>}
-            {actions.readOnly && <div class="follow">当前仅供查看</div>}
-            {session.observationError && <div class="follow">历史读取失败，保留原状态</div>}
-            {session.observationWarning && <div class="follow">{session.observationWarning}</div>}
-            {session.projectIssue && <div class="follow">项目归属待确认</div>}
-            {session.titleSyncPending && <div class="follow">{titleSync}</div>}
-        </>
+        <>{messages.map(([key, message]) => (
+            <div key={key} class="follow">
+                {message}
+            </div>
+        ))}</>
     );
 }
 
@@ -50,17 +61,8 @@ function CardStatus({ session, actions }: { session: BoardSession; actions: Card
     );
 }
 
-function CardFooter({
-    session,
-    dependencies,
-    actions,
-    locked,
-}: {
-    session: BoardSession;
-    dependencies: BoardControls;
-    actions: CardActions;
-    locked: boolean;
-}) {
+function CardFooter({ session, model, dependencies, actions }: SessionCardActions) {
+    const locked = model.saving || model.creating;
     const adjustTitle = `${session.state === null ? "归列：" : "调整状态或备注："}${session.title}`;
     const updatedAt = dependencies.date(session.updatedAt);
     return (
@@ -101,19 +103,7 @@ function CardFooter({
     );
 }
 
-function CardTitle({
-    session,
-    model,
-    dependencies,
-    actions,
-    pending,
-}: {
-    session: BoardSession;
-    model: BoardModel;
-    dependencies: BoardControls;
-    actions: CardActions;
-    pending: boolean;
-}) {
+function CardTitle({ session, model, dependencies, actions }: SessionCardActions) {
     const preview = !dependencies.nativeConversation;
     const archiveLabel = actions.spinning ? "正在归档会话" : "归档会话";
     return (
@@ -123,7 +113,7 @@ function CardTitle({
                 type="button"
                 data-action={preview ? "preview" : "open-conversation"}
                 data-side-chat-focus=""
-                disabled={pending}
+                disabled={model.savingSessionId === session.id}
                 title={`${preview ? "预览回复" : "打开会话"}：${session.title}`}
                 aria-controls={preview ? "reply-reader" : undefined}
                 aria-expanded={preview ? model.selectedId === session.id : undefined}
@@ -162,28 +152,24 @@ export default defineComponent({
     },
     setup(props) {
         const article = shallowRef<HTMLElement>();
-        function setArticle(node: unknown) {
-            article.value = node instanceof HTMLElement ? node : undefined;
-        }
         function openFromBackground(event: MouseEvent) {
             const { session, model, dependencies } = props;
             if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
+            const origin = event.currentTarget as HTMLElement;
             const control = event.target.closest(
                 "button,a,input,select,textarea,details,.side-chat-activity",
             );
-            if (!control || !article.value?.contains(control))
-                dependencies.openCard(session, false, article.value);
+            if (!origin.contains(control)) dependencies.openCard(session, false, origin);
         }
         onMounted(() => article.value?.addEventListener("click", openFromBackground));
         onBeforeUnmount(() => article.value?.removeEventListener("click", openFromBackground));
+
         return () => {
-            const { session, model, dependencies } = props;
-            const pending = model.savingSessionId === session.id;
-            const locked = model.saving || model.creating;
+            const { session, dependencies } = props;
             const actions = dependencies.actions(session);
             return (
                 <article
-                    ref={setArticle}
+                    ref={article}
                     class={[
                         "card",
                         {
@@ -197,13 +183,7 @@ export default defineComponent({
                     draggable={actions.canAdjust}
                     onDragstart={(event) => dependencies.drag.start(session, event)}
                     onDragend={dependencies.drag.cancel}>
-                    <CardTitle
-                        session={session}
-                        model={model}
-                        dependencies={dependencies}
-                        actions={actions}
-                        pending={pending}
-                    />
+                    <CardTitle {...props} actions={actions} />
                     <div class="card-properties">
                         <CardProject project={dependencies.project(session)} />
                         {session.sideChatActivity && (
@@ -214,12 +194,7 @@ export default defineComponent({
                         )}
                     </div>
                     <CardStatus session={session} actions={actions} />
-                    <CardFooter
-                        session={session}
-                        dependencies={dependencies}
-                        actions={actions}
-                        locked={locked}
-                    />
+                    <CardFooter {...props} actions={actions} />
                 </article>
             );
         };
