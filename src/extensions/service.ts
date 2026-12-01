@@ -564,6 +564,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         changed: publishSnapshot,
     });
     const taskStore = createTaskStore(desktop);
+    const taskCacheFailed = reportFailure("board-task-cache-failed");
+    const todoCacheFailed = reportFailure("todo-cache-failed");
     const todos = createTodoService(desktop, {
         scope: requiredScope,
         fresh: freshContext,
@@ -598,6 +600,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function hostTasks() {
         return runtime.settings.taskState !== undefined;
+    }
+
+    function reportFailure(stage: string) {
+        return (error: unknown) => {
+            ports.proof(stage, { error: errorText(error) });
+        };
     }
 
     function taskPlacement(context: SidebarContext, hostId: HostId, thread: Thread): Placement {
@@ -811,14 +819,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ports.load(account),
                 ports.loadLedger(account),
                 scopeDigest(account),
-                ports.loadTaskCache?.(account).catch((error: unknown) => {
-                    ports.proof("board-task-cache-failed", { error: errorText(error) });
-                    return [];
-                }),
-                ports.loadTodoCache?.(account).catch((error: unknown) => {
-                    ports.proof("todo-cache-failed", { error: errorText(error) });
-                    return [];
-                }),
+                ports.loadTaskCache?.(account).catch(taskCacheFailed),
+                ports.loadTodoCache?.(account).catch(todoCacheFailed),
             ]);
         if (account !== accountKey(await desktop.context())) throw new Error("Codex 账号已变更");
         runtime.hosts.clear();
@@ -865,7 +867,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 todos.cache().map((item) => ({ ...item, card: todoPriority(item.card, false) })),
             );
         } catch (error) {
-            ports.proof("todo-cache-failed", { error: errorText(error) });
+            todoCacheFailed(error);
         }
     }
 
@@ -907,7 +909,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             await ports.saveTaskCache?.(account, [...runtime.taskCache.values()]);
         } catch (error) {
-            ports.proof("board-task-cache-failed", { error: errorText(error) });
+            taskCacheFailed(error);
         }
     }
 
@@ -1107,14 +1109,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.projectAliases = aliases;
         if (JSON.stringify(journal.aliases ?? []) !== JSON.stringify(aliases)) {
             await writeProjectJournal(account, aliasedProjectJournal(journal, aliases)).catch(
-                (error: unknown) => ports.proof("board-project-alias", { error: errorText(error) }),
+                reportFailure("board-project-alias"),
             );
         }
-        void projectManagement
-            .observe()
-            .catch((error: unknown) =>
-                ports.proof("board-project-sync", { error: errorText(error) }),
-            );
+        void projectManagement.observe().catch(reportFailure("board-project-sync"));
     }
 
     function aliasedProjectJournal(
@@ -2372,9 +2370,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (record && result !== "registration") await persistDraft({ ...record, stage: "opened" });
         if (target.projectId !== null && draftId) {
             void assignNewLocalThread(owner, connection, draftId, target.projectId).catch(
-                (error: unknown) => {
-                    ports.proof("board-new-project-assignment-failed", { error: errorText(error) });
-                },
+                reportFailure("board-new-project-assignment-failed"),
             );
         }
         if (showDraft && result !== "registration") await showDraft();
@@ -3397,9 +3393,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function refreshAfterCurrent(proofStage: string) {
         await runtime.refreshing?.catch(() => undefined);
-        await refresh().catch((error: unknown) =>
-            ports.proof(proofStage, { error: errorText(error) }),
-        );
+        await refresh().catch(reportFailure(proofStage));
     }
 
     async function requestProjects(path: string, body?: object, account?: string) {
