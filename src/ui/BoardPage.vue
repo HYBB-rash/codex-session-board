@@ -20,7 +20,7 @@
                 <button v-if="close" type="button" class="quiet" @click="close">
                     关闭看板
                 </button>
-                <button id="refresh" class="quiet" type="button">刷新</button>
+                <button id="refresh" class="quiet" type="button" @click="board?.requestRefresh()">刷新</button>
                 <button
                     id="plugin-update"
                     class="quiet"

@@ -9,11 +9,7 @@ interface RefreshPorts {
     renderHealth(): void;
 }
 
-export function mountBoardRefresh(
-    button: HTMLButtonElement,
-    ports: RefreshPorts,
-    initiallyLoaded = false,
-) {
+export function createBoardRefresh(ports: RefreshPorts, initiallyLoaded = false) {
     let loaded = initiallyLoaded;
     let generation = 0;
     let error: string | null = null;
@@ -68,7 +64,6 @@ export function mountBoardRefresh(
         }
     }
 
-    button.onclick = requestRefresh;
     return {
         get error() {
             return error;
@@ -78,5 +73,6 @@ export function mountBoardRefresh(
         },
         invalidate,
         load,
+        requestRefresh,
     };
 }

@@ -60,6 +60,7 @@ const reading = shallowRef<Reading>();
 const reader = shallowRef<HTMLElement>();
 const body = shallowRef<HTMLElement>();
 const top = shallowRef("0px");
+const lifetime = new AbortController();
 const selectedId = computed(() => reading.value?.session.id);
 const metadata = computed(() => {
     const session = reading.value?.session;
@@ -209,21 +210,14 @@ function openLink(event: MouseEvent) {
     props.dependencies.openLink(link.href);
 }
 onMounted(() => {
-    window.addEventListener("resize", align);
-    props.root.addEventListener("pointerdown", pointerDown as EventListener, true);
-    props.root.addEventListener("click", outsideClick as EventListener);
-    props.root.addEventListener("keydown", dismissOnEscape as EventListener);
-    if (body.value) {
-        body.value.tabIndex = 0;
-        body.value.addEventListener("click", openLink);
-    }
+    const { signal } = lifetime;
+    window.addEventListener("resize", align, { signal });
+    props.root.addEventListener("pointerdown", pointerDown as EventListener, { capture: true, signal });
+    props.root.addEventListener("click", outsideClick as EventListener, { signal });
+    props.root.addEventListener("keydown", dismissOnEscape as EventListener, { signal });
+    if (body.value) body.value.tabIndex = 0;
+    body.value?.addEventListener("click", openLink, { signal });
 });
-onBeforeUnmount(() => {
-    window.removeEventListener("resize", align);
-    props.root.removeEventListener("pointerdown", pointerDown as EventListener, true);
-    props.root.removeEventListener("click", outsideClick as EventListener);
-    props.root.removeEventListener("keydown", dismissOnEscape as EventListener);
-    body.value?.removeEventListener("click", openLink);
-});
+onBeforeUnmount(() => lifetime.abort());
 defineExpose({ selectedId, open, update });
 </script>

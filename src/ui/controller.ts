@@ -14,7 +14,7 @@ import { createBoardHealth } from "./health/banner";
 import { type BoardHealth, createBoardHealthReports } from "./health/report";
 import { mountPluginUpdate } from "./plugin-update";
 import { createBoardSessionReader, type PreviewHandle } from "./preview/reader";
-import { mountBoardRefresh } from "./refresh";
+import { createBoardRefresh } from "./refresh";
 import { type BoardSession, sessionDate as date } from "./session";
 import { createColumnSortSave, groupSessionColumns } from "./sorting";
 import { createBoardTodos } from "./todos";
@@ -284,26 +284,6 @@ export function startBoardPage(
         render();
     }
 
-    function mountRefresh(replaceAccount: (snapshot: BoardSnapshot) => void, loaded: boolean) {
-        return mountBoardRefresh(
-            byId("refresh"),
-            {
-                ...page,
-                locked: () => savingNow() || filtersLocked(),
-                renderHealth: () => {
-                    if (!lifetime.signal.aborted) health.render();
-                },
-                currentScope: () => data.accountScope,
-                received: (next, accountChanged) => {
-                    if (lifetime.signal.aborted) return;
-                    if (accountChanged) replaceAccount(next);
-                    else applySnapshot(next);
-                },
-            },
-            loaded,
-        );
-    }
-
     const unmount = () => {
         lifetime.abort();
         refresh.invalidate();
@@ -428,7 +408,22 @@ export function startBoardPage(
         byId("plugin-update-status"),
         request,
     );
-    const refresh = mountRefresh(replaceAccount, initial !== undefined);
+    const refresh = createBoardRefresh(
+        {
+            ...page,
+            locked: () => savingNow() || filtersLocked(),
+            renderHealth: () => {
+                if (!lifetime.signal.aborted) health.render();
+            },
+            currentScope: () => data.accountScope,
+            received: (next, accountChanged) => {
+                if (lifetime.signal.aborted) return;
+                if (accountChanged) replaceAccount(next);
+                else applySnapshot(next);
+            },
+        },
+        initial !== undefined,
+    );
     browse.filters.update(data);
     const poll = window.setInterval(load, 4000);
     window.addEventListener(
@@ -446,6 +441,7 @@ export function startBoardPage(
 
     return {
         unmount,
+        requestRefresh: refresh.requestRefresh,
         busy,
         newSession,
         dialogClosed,

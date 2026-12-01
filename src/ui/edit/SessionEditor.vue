@@ -7,7 +7,7 @@
     @keydown.esc="busy && $event.preventDefault()"
     @cancel.prevent="cancel"
     @close="closed">
-    <form ref="form" id="edit-form" @submit.prevent="save">
+    <form id="edit-form" @submit.prevent="save">
         <h2 id="editor-heading">调整工作状态</h2>
         <div id="dialog-title" class="dialog-title">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
@@ -53,12 +53,7 @@
                 重新核对
             </button>
             <button id="cancel" type="button" :disabled="busy" @click="cancel">取消</button>
-            <button
-                id="save"
-                type="submit"
-                class="primary"
-                :disabled="busy"
-                @click.prevent="form?.reportValidity() && save()">
+            <button id="save" type="submit" class="primary" :disabled="busy">
                 保存状态
             </button>
         </div>
@@ -72,7 +67,6 @@ import { readDraft, writeDraft } from "./drafts";
 import type { EditorPorts } from "./edits";
 
 const dialog = ref<HTMLDialogElement>();
-const form = ref<HTMLFormElement>();
 const active = shallowRef<{ card: BoardSession; ports: EditorPorts }>();
 const session = computed(() => active.value?.card);
 const states = shallowRef<Record<string, string>>({});
