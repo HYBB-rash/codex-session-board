@@ -9,9 +9,9 @@
 3. [看板服务](../src/extensions/service.ts)通过桌面连接读写会话及侧栏分区。宿主身份、状态归属和公开操作见[看板契约](subsystems/session-board.zh.md)。
 4. 原生页面和独立网页共用看板操作。CLI 和 MCP 经本地兼容桥访问这些操作。[源码导航](../src/README.zh.md)列出了各入口的负责模块。
 
-桌面连接、Electron 转发和官方启动器共用[请求超时与清理](../src/runtime/requests.ts)。App Server 回执按请求宿主核对，Electron 转发回执必须来自接收请求的窗口。
+桌面连接、Electron 转发和官方启动器共用[请求超时与清理](../src/runtime/requests.ts)。修改回执处理前核对[桌面请求与连接归属](subsystems/desktop-requests.zh.md)。
 
-[历史数据迁移入口](../src/extensions/migration-requests.ts)由安装 CLI、本地 HTTP 服务和看板运行时共用。HTTP 迁移请求要求兼容桥令牌，应用和回退操作还核对预览确认值。
+[迁移操作登记](../src/extensions/migration-requests.ts)由安装 CLI、本地 HTTP 服务和看板运行时共用。修改分派前核对[公开接口的授权边界](../src/compat/README.zh.md#public-access)。
 
 ## 验证
 

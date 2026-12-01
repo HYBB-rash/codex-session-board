@@ -10,7 +10,7 @@ The board needs to manage sessions on the hosts already connected to the desktop
 
 ## Decision
 
-The board uses the window's desktop connection for live session operations. See the [session board contract](../../../../docs/subsystems/session-board.md) for the current responsibility split.
+The board uses the window's desktop connection for live session operations. See the [desktop request contract](../../../../docs/subsystems/desktop-requests.md) for current window, host and connection ownership.
 
 ## Alternatives considered
 

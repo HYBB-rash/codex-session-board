@@ -9,3 +9,5 @@
 `turnInput` 只使用轮次及已加载的用户消息 ID，并先排序。未加载的消息列表、输出文本和仅有轮次 ID 都不能证明新输入，否则普通刷新就会使表单过期。核对[轮次投影](activity.ts)、[服务](service.ts)和[冻结模型适配器](../../acceptance/typescript-adapter.mjs)的 `input_ids_ignore_order_and_assistant_updates`。
 
 改动记录发布、归档认领、重放或恢复前，读[看板记录与恢复](../../docs/subsystems/recovery.zh.md)。旧库投影另见[迁移模块](../migration/README.zh.md)。
+
+修改 `desktop/connection.ts` 的回执分派或连接失效逻辑前，读[桌面请求与连接归属](../../docs/subsystems/desktop-requests.zh.md)。

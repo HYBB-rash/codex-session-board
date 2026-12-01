@@ -1,0 +1,9 @@
+# Desktop runtime
+
+English | [中文](README.zh.md)
+
+## Follow a request
+
+The [main entry](main.ts) integrates with Electron. `createBoardBroker` relays public operations to a window and the [preload](preload.ts) connects the desktop and board service. Before changing request IDs, timeouts, window replacement or reconnect, read [desktop requests and connection ownership](../../docs/subsystems/desktop-requests.md). For storage adapters, lost acknowledgments and recovery, read [board records and recovery](../../docs/subsystems/recovery.md).
+
+`withTimeout` clears its own timer. The underlying promise can keep running after timeout. A new caller must account for ownership of resources, especially connections that were never handed off. [Request implementation](requests.ts) · [Official connection](../installer/official/attach.ts) · [Late handshake tests](../installer/official/launch.test.ts)

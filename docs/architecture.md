@@ -9,9 +9,9 @@ English | [中文](architecture.zh.md)
 3. The [board service](../src/extensions/service.ts) reads or changes threads and sidebar sections through the desktop connection. See the [board boundaries](subsystems/session-board.md) for host identity, state ownership, and public operations.
 4. The native page and the standalone web entry use the same board operations. CLI and MCP access them through the local compatibility bridge. The [source map](../src/README.md) identifies the modules responsible for each entry.
 
-The desktop connection, Electron relay, and official launcher share [request timeouts and cleanup](../src/runtime/requests.ts). App Server replies are checked against the requested host. Electron relay replies must come from the window that received the request.
+The desktop connection, Electron relay, and official launcher share [request timeouts and cleanup](../src/runtime/requests.ts). Before changing reply handling, check [desktop requests and connection ownership](subsystems/desktop-requests.md).
 
-The installer CLI, local HTTP service, and board runtime share [legacy migration routes](../src/extensions/migration-requests.ts). HTTP migration requests require the bridge token. Apply and rollback operations also check the preview confirmation value.
+The installer CLI, local HTTP service and board runtime share the [migration operation registry](../src/extensions/migration-requests.ts). Before changing dispatch, check [public interface authorization](../src/compat/README.md#public-access).
 
 ## Verification
 

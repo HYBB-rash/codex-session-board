@@ -6,11 +6,11 @@ English | [中文](README.zh.md)
 
 | Directory | Responsibility |
 | --- | --- |
-| [bin](bin) | Installer CLI and public session board CLI. |
+| [bin](bin/README.md) | Reviewed CLI reuse, stop and migration dispatch. Write constraints belong to the modules that execute the commands. |
 | [installer](installer/README.md) | Reviewed copy and RPM recovery, release selection and official-window handshakes. macOS signatures and Windows port ownership require host evidence. |
-| [runtime](runtime) | Electron main and preload integration, local services, and persisted board data. |
+| [runtime](runtime/README.md) | Reviewed window relay, epochs, timeouts and persistence entry points. Actual two-window misdelivery awaits verification. Same-document reinjection has a duplicate-subscription counterexample. |
 | [extensions](extensions/README.md) | Reviewed edits, phase takeover, record publication and archive recovery. Cross-device timing and lost restore replies await verification. |
-| [compat](compat) | Web, CLI, and MCP compatibility APIs and cache. |
+| [compat](compat/README.md) | Reviewed HTTP, CLI and MCP authorization, operation inventory and offline snapshots. See the module's acceptance references for desktop disconnection evidence. |
 | [ui](ui) | Native sidebar, board, and standalone web entry. |
 | [migration](migration/README.md) | Reviewed legacy snapshots, explicit bindings, later overrides and rollback. Each database is backed up separately. |
 

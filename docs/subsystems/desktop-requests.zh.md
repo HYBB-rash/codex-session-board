@@ -1,0 +1,21 @@
+# 桌面请求与连接归属
+
+[English](desktop-requests.md) | 中文
+
+## 相同请求号能否接收回执
+
+HTTP、CLI 和 MCP 的实时操作最终经 `createBoardBroker` 交给一个桌面窗口。在 Electron 转发层，只有接到请求的 `WebContents` 可以结清该请求。即使另一窗口送来相同请求号，也须让原窗口仍能完成。`pendingRequests.take` 在移除记录前核对窗口；窗口销毁时只取消属于它的请求。[窗口转发](../../src/runtime/board/broker.ts) · [请求表与超时](../../src/runtime/requests.ts) · [归属与过期测试](../../src/runtime/requests.test.ts)
+
+App Server 层的请求发往具体宿主。相同会话 ID 可以存在于不同主机。`receiveReply` 若发现宿主不匹配，会以错误结束该调用；异宿主数据不能成为结果。两个传输层对错配回执的处置不同，维护共享请求表时须保留各自调用方的语义。[桌面连接](../../src/extensions/desktop/connection.ts) · [测试](../../src/extensions/desktop/connection.test.ts) `identical thread IDs on different hosts require matching native response hosts`
+
+## 重连与写入结果
+
+主机名相同不能证明连接仍是发起操作时的连接。`setConnection` 在连接或目录成员关系改变时更新代次并取消该主机的在途请求。`assertCurrent` 拒绝旧句柄。账号和窗口身份仍须分别核对，否则切换账号后旧操作可能碰到相同会话、相同修订号。超时表示调用方停止等待；若写入可能已提交，应按[恢复契约](recovery.zh.md)读回。[连接测试](../../src/extensions/desktop/connection.test.ts) `a disconnected catalog host retires pending reads and prior connection epochs` · [切换账号的服务回归](../../src/extensions/discovery.test.ts)
+
+复用当前窗口的原因和被放弃的独立 SSH 方案见[决策记录](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。窗口所有者测试使用通用请求表，真实双窗口错投待现场验证。上一轮在官方窗口同一文档重载后观察到两份监听和轮询，见[复现回执索引](../../acceptance/architecture-receipt-20261202.zh.md)。维护时不能假定重连只保留一次订阅。
+
+<a id="instance-account"></a>
+
+## 服务实例与看板账号
+
+兼容桥凭证确认被调用的服务实例，快照的可见范围由桌面账号确定。等待桌面回执期间账号变化，成功结果与离线回退都须重新核对，避免向新账号展示旧账号数据。维护 CLI 的复用或停止判定时查看[命令入口](../../src/bin/README.zh.md)，修改授权与离线投影时查看[兼容服务](../../src/compat/README.zh.md)的实例替换和切换账号回归。

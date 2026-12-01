@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-看板经当前窗口的桌面连接执行实时会话操作。当前职责划分见[会话看板契约](../../../../docs/subsystems/session-board.zh.md)。
+看板经当前窗口的桌面连接执行实时会话操作。当前窗口、宿主和连接的责任边界见[桌面请求契约](../../../../docs/subsystems/desktop-requests.zh.md)。
 
 ## 考虑过的方案
 

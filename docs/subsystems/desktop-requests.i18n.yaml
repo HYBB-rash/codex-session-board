@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for desktop-requests.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/desktop-requests.md
+/desktop-requests-and-connection-ownership:
+  en: 9f4ea0f5ace142ab
+  zh: 976d429d791c0323
+/desktop-requests-and-connection-ownership/which-reply-can-complete-a-request:
+  en: 7b5ca4b4f509df90
+  zh: 1b84c423d0c1fcd1
+/desktop-requests-and-connection-ownership/reconnection-and-write-outcomes:
+  en: e98c80837a27463f
+  zh: 31e9b5baf6d41771
+/desktop-requests-and-connection-ownership/service-instance-and-board-account:
+  en: edb327a9432341dc
+  zh: 39f3d55ebf22d827
