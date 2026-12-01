@@ -26,7 +26,7 @@ export interface BoardStatus {
     injected: boolean;
 }
 
-interface BridgeRequest {
+export interface BridgeRequest {
     id: number;
     method: "send" | "invoke";
     channel: string;
@@ -118,12 +118,6 @@ async function invoke(
                 connection,
                 `window.electronBridge.sendMessageFromView(${JSON.stringify(args[0])})`,
                 30000,
-            );
-        case "codex_desktop:get-initial-sidebar-bootstrap":
-            return evaluate(
-                connection,
-                `window.electronBridge.getInitialSidebarBootstrap()`,
-                15000,
             );
         default:
             throw new Error(`未知的看板通道：${channel}`);

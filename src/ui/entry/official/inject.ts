@@ -1,13 +1,5 @@
+import type { BridgeRequest } from "../../../installer/official/board.js";
 import { pendingRequests } from "../../../runtime/requests.js";
-
-type Listener = (...args: unknown[]) => void;
-
-interface BridgeRequest {
-    id: number;
-    method: "send" | "invoke";
-    channel: string;
-    args: unknown[];
-}
 
 declare global {
     interface Window {
@@ -21,7 +13,6 @@ declare global {
 
 const requestTimeoutMs = 60000;
 const pending = pendingRequests<number, unknown>();
-const listeners = new Map<string, Set<Listener>>();
 let sequence = 0;
 
 const scope = window as unknown as {
@@ -57,14 +48,8 @@ function ipcRenderer(): import("electron").IpcRenderer {
         invoke(channel: string, ...args: unknown[]): Promise<unknown> {
             return request("invoke", channel, args);
         },
-        on(channel: string, listener: Listener): void {
-            const group = listeners.get(channel) ?? new Set<Listener>();
-            group.add(listener);
-            listeners.set(channel, group);
-        },
-        removeListener(channel: string, listener: Listener): void {
-            listeners.get(channel)?.delete(listener);
-        },
+        on: () => undefined,
+        removeListener: () => undefined,
     };
 }
 
