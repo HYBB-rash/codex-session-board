@@ -1,14 +1,22 @@
-export const defaultColumnSort = { field: "updated_at", direction: "desc", version: 0 } as const;
-export const sortDirections = ["asc", "desc"] as const;
+export const columnSortValues = { field: ["updated_at"], direction: ["asc", "desc"] } as const;
 
 export interface SortPreference {
-    field: typeof defaultColumnSort.field;
-    direction: (typeof sortDirections)[number];
+    field: (typeof columnSortValues.field)[number];
+    direction: (typeof columnSortValues.direction)[number];
     version: number;
 }
 
+export const defaultColumnSort = {
+    field: "updated_at",
+    direction: "desc",
+    version: 0,
+} as const satisfies SortPreference;
+
 export function supportsColumnSort(field: unknown, direction: unknown) {
-    return field === defaultColumnSort.field && sortDirections.some((value) => value === direction);
+    return (
+        columnSortValues.field.some((value) => value === field) &&
+        columnSortValues.direction.some((value) => value === direction)
+    );
 }
 
 export function nextColumnSort(requested: SortPreference, current: SortPreference | undefined) {
