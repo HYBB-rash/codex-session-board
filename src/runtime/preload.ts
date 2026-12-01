@@ -7,6 +7,7 @@ import {
     type DesktopConnection,
     isThreadId,
 } from "../extensions/desktop/connection.js";
+import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
@@ -203,12 +204,7 @@ function desktopBoard(mountBoard: MountBoard, mountTasks: MountTasks) {
 
 export function start(mountBoard: MountBoard, mountTasks: MountTasks): void {
     proof("preload-entered", { protocol: location.protocol, top: window.top === window });
-    if (
-        location.origin !== "app://-" ||
-        location.pathname !== "/index.html" ||
-        window.top !== window
-    )
-        return;
+    if (!isNativeDesktopWindow()) return;
     try {
         window.__codexEnhancerHost?.stop();
         window.__codexEnhancerHost = desktopBoard(mountBoard, mountTasks);

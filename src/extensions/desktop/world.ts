@@ -834,14 +834,16 @@ async function moveSection(command: SectionMove, modules: DesktopModules, scope:
     return null;
 }
 
+export function isNativeDesktopWindow(): boolean {
+    return (
+        window.top === window &&
+        location.origin === "app://-" &&
+        location.pathname === "/index.html"
+    );
+}
+
 export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
-    if (
-        window.top !== window ||
-        location.origin !== "app://-" ||
-        location.pathname !== "/index.html"
-    ) {
-        throw new Error("Codex desktop window is unavailable");
-    }
+    if (!isNativeDesktopWindow()) throw new Error("Codex desktop window is unavailable");
     if (command.kind === "todo-native-status") return todoNative() !== undefined;
     if (command.kind === "todo-native-close") return todoNative()?.disarm(command.id);
     const modules = await loadedModules();
