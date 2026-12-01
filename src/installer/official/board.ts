@@ -9,12 +9,14 @@ import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { attachOfficial, type CdpConnection, evaluate } from "./attach.js";
 import { isRunning, readLaunch } from "./launch.js";
+import { windowsProcessCreated } from "./windows.js";
 
 export interface BoardService {
     pid: number;
     appPid: number;
     port: number;
     startedAt: string;
+    created?: string;
 }
 
 export interface BoardStatus {
@@ -49,6 +51,8 @@ function readBoard(): BoardService | null {
         const value = JSON.parse(readFileSync(receiptPath, "utf8")) as Partial<BoardService>;
         if (
             typeof value.pid !== "number" ||
+            !Number.isSafeInteger(value.pid) ||
+            value.pid <= 0 ||
             typeof value.appPid !== "number" ||
             typeof value.port !== "number" ||
             typeof value.startedAt !== "string"
@@ -67,6 +71,15 @@ function writeBoard(service: BoardService): void {
 
 function clearBoard(): void {
     rmSync(receiptPath, { force: true });
+}
+
+function boardRunning(service: BoardService): boolean {
+    if (!isRunning(service.pid)) return false;
+    if (process.platform !== "win32") return true;
+    return (
+        typeof service.created === "string" &&
+        windowsProcessCreated(service.pid) === service.created
+    );
 }
 
 export function logBoard(event: string, detail: Record<string, unknown> = {}): void {
@@ -247,7 +260,9 @@ function waitForDisconnect(connection: CdpConnection, appPid: number): Promise<v
 }
 
 async function attachOnce(appPid: number, storage: ReturnType<typeof createBoardStorage>) {
-    const attached = await attachOfficial();
+    const created = process.platform === "win32" ? windowsProcessCreated(process.pid) : null;
+    if (process.platform === "win32" && !created) throw new Error("无法确认看板服务进程");
+    const attached = await attachOfficial(appPid);
     try {
         await inject(attached.connection, storage);
         writeBoard({
@@ -255,6 +270,7 @@ async function attachOnce(appPid: number, storage: ReturnType<typeof createBoard
             appPid,
             port: attached.port,
             startedAt: new Date().toISOString(),
+            ...(created ? { created } : {}),
         });
         logBoard("board-injected", { pid: process.pid, appPid, port: attached.port });
         await waitForDisconnect(attached.connection, appPid);
@@ -276,7 +292,7 @@ async function runOfficialBoard(): Promise<void> {
         stopping = true;
     });
     let failures = 0;
-    while (!stopping) {
+    while (!stopping && isRunning(launch.pid)) {
         try {
             await attachOnce(launch.pid, storage);
             failures = 0;
@@ -308,7 +324,7 @@ export async function serveOfficialBoard(): Promise<void> {
 
 export async function startOfficialBoard(appPid: number): Promise<BoardService> {
     const active = readBoard();
-    if (active && active.appPid === appPid && isRunning(active.pid)) return active;
+    if (active && active.appPid === appPid && boardRunning(active)) return active;
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const child = spawn(
         process.execPath,
@@ -317,6 +333,7 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
             cwd: path.dirname(outputDir),
             env: process.env,
             detached: true,
+            windowsHide: true,
             stdio: "ignore",
         },
     );
@@ -324,7 +341,7 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
     const deadline = Date.now() + 30000;
     while (Date.now() < deadline) {
         const service = readBoard();
-        if (service && isRunning(service.pid)) return service;
+        if (service?.appPid === appPid && boardRunning(service)) return service;
         await delay(250);
     }
     throw new Error(`看板服务没有启动，请查看 ${logPath}`);
@@ -333,11 +350,11 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
 export async function boardStatus(): Promise<BoardStatus> {
     const service = readBoard();
     if (!service) return { service: null, running: false, injected: false };
-    const running = isRunning(service.pid);
+    const running = boardRunning(service);
     let injected = false;
     if (running) {
         try {
-            const { connection } = await attachOfficial();
+            const { connection } = await attachOfficial(service.appPid);
             try {
                 injected = await evaluate<boolean>(
                     connection,
@@ -357,11 +374,11 @@ export async function boardStatus(): Promise<BoardStatus> {
 export async function stopOfficialBoard(): Promise<boolean> {
     const service = readBoard();
     if (!service) return false;
-    if (isRunning(service.pid)) {
+    if (boardRunning(service)) {
         process.kill(service.pid, "SIGTERM");
         const deadline = Date.now() + 5000;
         while (Date.now() < deadline && isRunning(service.pid)) await delay(200);
-        if (isRunning(service.pid)) process.kill(service.pid, "SIGKILL");
+        if (boardRunning(service)) process.kill(service.pid, "SIGKILL");
     }
     clearBoard();
     return true;

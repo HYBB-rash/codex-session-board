@@ -13,6 +13,14 @@ import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { findSystemApp } from "../detect.js";
 import { logs, stateDir } from "../paths.js";
+import {
+    locateWindows,
+    startWindows,
+    windowsInstance,
+    windowsPortOwner,
+    windowsRunningMessage,
+    windowsSnapshot,
+} from "./windows.js";
 
 export interface OfficialLaunch {
     appDir: string;
@@ -20,6 +28,7 @@ export interface OfficialLaunch {
     pid: number;
     dataDir: string;
     startedAt: string;
+    created?: string;
 }
 
 export interface OfficialStatus {
@@ -35,6 +44,11 @@ const logPath = path.join(logs, "official.log");
 const targetUrl = "app://-/index.html";
 
 export function defaultDataDir(): string {
+    if (process.platform === "win32") {
+        const { APPDATA: appData } = process.env;
+        if (!appData) throw new Error("找不到当前 Windows 用户的 APPDATA 目录");
+        return path.join(appData, "Codex", "web", "chatgpt-desktop");
+    }
     return path.join(homedir(), "Library", "Application Support", "Codex");
 }
 
@@ -59,8 +73,11 @@ export function parseLaunch(value: string): OfficialLaunch | null {
             typeof launch.appDir !== "string" ||
             typeof launch.binary !== "string" ||
             typeof launch.pid !== "number" ||
+            !Number.isSafeInteger(launch.pid) ||
+            launch.pid <= 0 ||
             typeof launch.dataDir !== "string" ||
-            typeof launch.startedAt !== "string"
+            typeof launch.startedAt !== "string" ||
+            (launch.created !== undefined && typeof launch.created !== "string")
         )
             return null;
         return launch as OfficialLaunch;
@@ -122,7 +139,7 @@ export function codexPage(
     const page = value as DebugTarget;
     if (page.type !== "page") return null;
     if (typeof page.id !== "string") return null;
-    if (typeof page.url !== "string" || !page.url.startsWith(targetUrl)) return null;
+    if (typeof page.url !== "string" || page.url.split(/[?#]/, 1)[0] !== targetUrl) return null;
     if (typeof page.webSocketDebuggerUrl !== "string") return null;
     return {
         id: page.id,
@@ -134,7 +151,14 @@ export function codexPage(
 export async function findCodexPage(port: number): Promise<ReturnType<typeof codexPage>> {
     for (const value of await targets(port)) {
         const page = codexPage(value);
-        if (page) return page;
+        if (!page) continue;
+        const endpoint = URL.parse(page.webSocketDebuggerUrl);
+        if (
+            endpoint?.origin === `ws://127.0.0.1:${port}` &&
+            !endpoint.username &&
+            !endpoint.password
+        )
+            return page;
     }
     return null;
 }
@@ -164,6 +188,63 @@ interface LaunchOptions {
     dataDir?: string;
     extraArgs?: readonly string[];
     timeoutMs?: number;
+}
+
+export function validateWindowsOptions(options: LaunchOptions): void {
+    if (options.appDir || options.dataDir || options.extraArgs?.length)
+        throw new Error("Windows 官方启动器使用当前用户的官方 Codex 与默认配置目录");
+}
+
+export function officialPort(launch: OfficialLaunch): number | null {
+    const port = readPort(launch.dataDir);
+    if (process.platform !== "win32" || port === null) return port;
+    if (launch.created === undefined) return null;
+    const snapshot = windowsSnapshot(port);
+    return windowsInstance(snapshot, launch) && windowsPortOwner(snapshot, launch.pid)
+        ? port
+        : null;
+}
+
+async function windowsLaunch(options: LaunchOptions): Promise<OfficialLaunch> {
+    validateWindowsOptions(options);
+    const { appDir, binary, alias } = locateWindows();
+    const dataDir = defaultDataDir();
+    const previous = readLaunch();
+    if (previous?.created && previous.binary === binary && previous.dataDir === dataDir) {
+        const port = officialPort(previous);
+        if (port && (await findCodexPage(port)) && officialPort(previous) === port) return previous;
+    }
+    const pid = startWindows(alias);
+    return finishWindowsLaunch({ appDir, binary, pid, dataDir }, options.timeoutMs ?? 30000);
+}
+
+async function finishWindowsLaunch(
+    identity: Pick<OfficialLaunch, "appDir" | "binary" | "pid" | "dataDir">,
+    timeoutMs: number,
+): Promise<OfficialLaunch> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline && isRunning(identity.pid)) {
+        const port = readPort(identity.dataDir);
+        if (!port) {
+            await delay(250);
+            continue;
+        }
+        const snapshot = windowsSnapshot(port);
+        const instance = windowsInstance(snapshot, identity);
+        if (instance && windowsPortOwner(snapshot, identity.pid)) {
+            const launch = {
+                ...identity,
+                created: instance.created,
+                startedAt: new Date().toISOString(),
+            };
+            if ((await findCodexPage(port)) && officialPort(launch) === port) {
+                writeLaunch(launch);
+                return launch;
+            }
+        }
+        await delay(250);
+    }
+    throw new Error(`未能确认本次启动的 Codex 独占回环调试端口。${windowsRunningMessage}`);
 }
 
 function locateLaunch(options: LaunchOptions): { appDir: string; binary: string; dataDir: string } {
@@ -229,6 +310,7 @@ async function waitForEndpoint(dataDir: string, pid: number, timeoutMs: number):
 }
 
 export async function launchOfficial(options: LaunchOptions): Promise<OfficialLaunch> {
+    if (process.platform === "win32") return windowsLaunch(options);
     const { appDir, binary, dataDir } = locateLaunch(options);
     const previous = await reusableLaunch(appDir, binary, dataDir);
     if (previous) return previous;
@@ -247,7 +329,7 @@ export async function officialStatus(): Promise<OfficialStatus> {
     const launch = readLaunch();
     if (!launch) return { launch: null, running: false, port: null, target: false };
     const running = isRunning(launch.pid);
-    const port = running ? readPort(launch.dataDir) : null;
+    const port = running ? officialPort(launch) : null;
     const target = port !== null && (await findCodexPage(port)) !== null;
     return { launch, running, port, target };
 }
@@ -255,6 +337,7 @@ export async function officialStatus(): Promise<OfficialStatus> {
 export async function stopOfficial(): Promise<boolean> {
     const launch = readLaunch();
     if (!launch) return false;
+    if (process.platform === "win32") return false;
     if (isRunning(launch.pid)) {
         process.kill(launch.pid, "SIGTERM");
         const deadline = Date.now() + 5000;

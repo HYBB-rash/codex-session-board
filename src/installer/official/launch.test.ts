@@ -23,6 +23,7 @@ test("only the Codex app page is accepted as a debugging target", () => {
         webSocketDebuggerUrl: "ws://127.0.0.1:59578/devtools/page/page-1",
     });
     assert.equal(codexPage({ ...page, type: "worker" }), null);
+    assert.equal(codexPage({ ...page, url: "app://-/index.html-old" }), null);
     assert.equal(codexPage({ ...page, url: "https://example.com" }), null);
     assert.equal(codexPage({ ...page, webSocketDebuggerUrl: undefined }), null);
     assert.equal(codexPage(null), null);
@@ -38,5 +39,6 @@ test("the launch receipt requires every recorded identity", () => {
     };
     assert.deepEqual(parseLaunch(JSON.stringify(launch)), launch);
     assert.equal(parseLaunch(JSON.stringify({ ...launch, pid: "42" })), null);
+    assert.equal(parseLaunch(JSON.stringify({ ...launch, pid: 0 })), null);
     assert.equal(parseLaunch(""), null);
 });

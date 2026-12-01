@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { outputDir, stateDir } from "../paths.js";
+import { powershellPath, powershellString, windowsPowerShell } from "./windows.js";
 
 export interface LauncherInstall {
     path: string;
@@ -55,9 +56,42 @@ fi
 `;
 }
 
+function installWindowsLauncher(destination?: string): LauncherInstall {
+    if (destination && path.extname(destination).toLowerCase() !== ".lnk")
+        throw new Error("Windows 看板快捷方式路径必须以 .lnk 结尾");
+    const directory = path.join(stateDir, "official");
+    const script = path.join(directory, "launch.ps1");
+    const cli = path.join(outputDir, "bin", "codex-enhancer.js");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(script, `\uFEFF${windowsLauncherScript(cli)}`, "utf8");
+    return windowsPowerShell<LauncherInstall>(`
+$destination = ${destination ? powershellString(path.resolve(destination)) : "Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Codex 看板.lnk'"}
+[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($destination)
+$shortcut.TargetPath = ${powershellString(powershellPath())}
+$shortcut.Arguments = ${powershellString(`-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "${script}"`)}
+$shortcut.Description = 'Launch Codex with the Enhancer session board'
+$shortcut.Save()
+@{ path = $destination } | ConvertTo-Json -Compress`);
+}
+
+function windowsLauncherScript(cli: string): string {
+    return `$ErrorActionPreference = 'Continue'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$env:NODE_DISABLE_COLORS = '1'
+$output = & ${powershellString(process.execPath)} ${powershellString(cli)} official start 2>&1
+if ($LASTEXITCODE -ne 0) {
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][Windows.Forms.MessageBox]::Show(($output -join [Environment]::NewLine), 'Codex 看板')
+    exit 1
+}
+`;
+}
+
 export function installLauncher(
     options: { destination?: string; startArgs?: readonly string[]; iconSource?: string } = {},
 ): LauncherInstall {
+    if (process.platform === "win32") return installWindowsLauncher(options.destination);
     const destination =
         options.destination ?? path.join(homedir(), "Applications", "Codex 看板.app");
     const contents = path.join(destination, "Contents");

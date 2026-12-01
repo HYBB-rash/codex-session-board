@@ -4,7 +4,12 @@ import { dirname, resolve } from "node:path";
 import { detect, findSystemApp, formatDetection } from "../installer/detect.js";
 import { install } from "../installer/install.js";
 import { launchAndConfirm } from "../installer/launch.js";
-import { launchOfficial, officialStatus, stopOfficial } from "../installer/official/launch.js";
+import {
+    launchOfficial,
+    officialStatus,
+    stopOfficial,
+    validateWindowsOptions,
+} from "../installer/official/launch.js";
 import { outputDir, stateDir } from "../installer/paths.js";
 import { releasePlatform, releasePlatforms } from "../installer/release/manifest.js";
 import { packageRelease } from "../installer/release/package.js";
@@ -103,15 +108,18 @@ async function officialCheck(): Promise<object> {
 
 function launcherOptions(rest: readonly string[]) {
     const index = rest.indexOf("--destination");
-    if (index < 0) return { startArgs: officialLaunchOptions(rest).argv };
+    const remaining = index < 0 ? rest : [...rest.slice(0, index), ...rest.slice(index + 2)];
+    const options = officialLaunchOptions(remaining);
+    if (process.platform === "win32") validateWindowsOptions(options.launch);
+    if (index < 0) return { startArgs: options.argv };
     const destination = rest[index + 1];
     if (!destination) throw new Error("--destination 需要一个应用路径");
-    const remaining = [...rest.slice(0, index), ...rest.slice(index + 2)];
-    return { destination, startArgs: officialLaunchOptions(remaining).argv };
+    return { destination, startArgs: options.argv };
 }
 
 async function runOfficial(args: readonly string[]): Promise<void> {
-    if (process.platform !== "darwin") throw new Error("官方 Codex 启动器仅支持 macOS");
+    if (process.platform !== "darwin" && process.platform !== "win32")
+        throw new Error("官方 Codex 启动器仅支持 macOS 和 Windows");
     const [action = "status", ...rest] = args;
     switch (action) {
         case "launch":
