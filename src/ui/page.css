@@ -95,7 +95,9 @@ button.primary:hover {
 .header-actions,
 .toolbar,
 .filters,
-.scope-row {
+.scope-row,
+.project-manager-header,
+.project-manager-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -119,9 +121,6 @@ h1 {
 }
 .health {
     margin: 0 0 8px;
-    padding: 0;
-    background: transparent;
-    border: 0;
     color: var(--muted);
     font-size: 12px;
     overflow-wrap: anywhere;
@@ -143,7 +142,8 @@ input[type="search"] {
     padding: 0 10px;
 }
 dialog select,
-dialog textarea {
+dialog textarea,
+.project-manager-form input {
     width: 100%;
     padding: 8px 10px;
     border: 1px solid var(--line);
@@ -152,7 +152,6 @@ dialog textarea {
 }
 .archive-history {
     width: min(680px, calc(100% - 32px));
-    overflow: auto;
 }
 .archive-heading,
 .archive-entry-actions {
@@ -255,8 +254,6 @@ dialog textarea {
 }
 .side-chat-activity .side-chat-activity-toggle {
     display: inline-flex;
-    align-items: center;
-    gap: 6px;
     max-width: 100%;
     min-height: 27px;
     padding: 3px 8px;
@@ -441,7 +438,6 @@ input[type="search"] {
     min-height: 0;
     margin: 0 0 6px;
     font-size: 12px;
-    color: var(--ink);
 }
 .feedback:empty {
     display: none;
@@ -595,7 +591,6 @@ dialog h2 {
 }
 .card {
     flex: none;
-    margin: 0;
     padding: 14px;
     border: 1px solid var(--line);
     border-radius: 10px;
@@ -755,13 +750,11 @@ dialog h2 {
 }
 .project-tag {
     min-width: 0;
-    margin-top: 10px;
     font-size: 12px;
 }
 .project-tag summary {
     max-width: 100%;
     overflow: hidden;
-    border-radius: 4px;
     color: var(--muted);
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -789,9 +782,6 @@ dialog h2 {
 .card-properties > :is(.project-tag, .side-chat-activity) {
     max-width: 100%;
 }
-.card-properties > .project-tag {
-    margin-top: 0;
-}
 .card-properties > .project-tag[open],
 .card-properties > .side-chat-activity:has([aria-expanded="true"]) {
     flex-basis: 100%;
@@ -816,13 +806,12 @@ dialog h2 {
 .card-properties > .project-tag > summary {
     background: color-mix(in srgb, var(--purple) 12%, transparent);
 }
-.card-archive-label {
+.card-archive-label,
+.priority-tag {
     background: var(--subtle);
     color: var(--muted);
 }
 .priority-tag {
-    background: var(--subtle);
-    color: var(--muted);
     font-weight: 600;
 }
 .priority-tag[data-priority="high"] {
@@ -915,9 +904,6 @@ button.quiet:hover,
     background: var(--subtle);
     color: var(--ink);
 }
-.row-action:hover {
-    border-color: transparent;
-}
 #board-workspace {
     flex: 1 0 auto;
     min-height: 0;
@@ -994,7 +980,6 @@ button.quiet:hover,
     margin: 0;
 }
 #reply-body {
-    margin: 0;
     padding: 16px;
     overflow: auto;
     overscroll-behavior: contain;
@@ -1175,9 +1160,6 @@ dialog label {
 }
 .project-manager-header,
 .project-manager-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
     justify-content: space-between;
     gap: 8px;
 }
@@ -1253,12 +1235,8 @@ dialog label {
 .project-manager-form input,
 .project-manager-form select {
     display: block;
-    width: 100%;
     margin-top: 6px;
     padding: 7px 9px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--subtle);
 }
 .project-removal-impact {
     padding-inline-start: 20px;
