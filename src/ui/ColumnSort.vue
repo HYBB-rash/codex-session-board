@@ -43,9 +43,9 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onUpdated, ref, useTemplateRef } from "vue";
+import { nextTick, ref, useTemplateRef } from "vue";
 import type { SortPreference } from "../extensions/archive.js";
-import { positionMenu } from "./shared/menu-position";
+import { dismissMenu, menuOptionIndex, usePositionedMenu } from "./shared/menu-position";
 import type { Direction, SortMenuProps } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
@@ -54,35 +54,11 @@ const menu = useTemplateRef<HTMLDivElement>("menu");
 const options = useTemplateRef<HTMLButtonElement[]>("options");
 const directions: Direction[] = ["desc", "asc"];
 const labels = { desc: "新的在前", asc: "旧的在前" };
-const expanded = ref(false);
+const { expanded, toggle, show, close } = usePositionedMenu(trigger, menu);
 const submitting = ref(false);
 let openedPreference: SortPreference | undefined;
 const active = () =>
     (trigger.value?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement;
-
-function place() {
-    if (!trigger.value || !menu.value) return;
-    positionMenu(trigger.value, menu.value);
-}
-
-function stopPositioning() {
-    window.removeEventListener("resize", place);
-    window.removeEventListener("scroll", place, true);
-}
-onBeforeUnmount(stopPositioning);
-onUpdated(() => {
-    if (expanded.value) place();
-});
-
-function toggle(event: ToggleEvent) {
-    expanded.value = event.newState === "open";
-    if (expanded.value) {
-        window.addEventListener("resize", place);
-        window.addEventListener("scroll", place, true);
-    } else {
-        stopPositioning();
-    }
-}
 
 function focusOption(direction: Direction) {
     options.value
@@ -93,14 +69,8 @@ function focusOption(direction: Direction) {
 function open() {
     if (expanded.value || props.disabled || !props.canChange() || !menu.value) return;
     openedPreference = { ...props.preference };
-    menu.value.showPopover();
-    place();
+    show();
     focusOption(openedPreference.direction);
-}
-
-function close() {
-    menu.value?.hidePopover();
-    trigger.value?.focus({ preventScroll: true });
 }
 
 function focusOut(event: FocusEvent) {
@@ -114,21 +84,15 @@ function focusOut(event: FocusEvent) {
 }
 
 function navigate(event: KeyboardEvent) {
-    if (event.key === "Escape" || event.key === "Tab") {
-        if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-        }
-        close();
-    } else if (["Home", "End", "ArrowDown", "ArrowUp"].includes(event.key)) {
-        event.preventDefault();
-        const current = active()?.getAttribute("data-direction");
-        const index = current === "asc" || current === "desc" ? directions.indexOf(current) : -1;
-        const next =
-            event.key === "Home" ? 0 : event.key === "End" ? 1 : (index + 1) % directions.length;
-        const direction = directions[next];
-        if (direction) focusOption(direction);
-    }
+    if (dismissMenu(event, close)) return;
+    const current = active()?.getAttribute("data-direction");
+    const index = directions.findIndex((direction) => direction === current);
+    const key = event.key === "ArrowUp" ? "ArrowDown" : event.key;
+    const next = menuOptionIndex(key, index, directions.length);
+    if (next === undefined) return;
+    event.preventDefault();
+    const direction = directions[next];
+    if (direction) focusOption(direction);
 }
 
 async function choose(direction: Direction) {

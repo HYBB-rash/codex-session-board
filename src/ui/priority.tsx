@@ -1,11 +1,11 @@
-import { defineComponent, onBeforeUnmount, onUpdated, type PropType, ref } from "vue";
+import { defineComponent, onUpdated, type PropType, ref } from "vue";
 import {
     type Priority,
     type PriorityFields,
     priorityLevels,
 } from "../extensions/priority-types.js";
 import type { BoardControls } from "./columns";
-import { positionMenu } from "./shared/menu-position";
+import { dismissMenu, menuOptionIndex, usePositionedMenu } from "./shared/menu-position";
 
 const labels = { high: "高", medium: "中", low: "低" };
 const levels = [...priorityLevels, null];
@@ -20,23 +20,6 @@ export function PriorityTag({ priority }: PriorityFields) {
 
 type PrioritySave = BoardControls["savePriority"];
 
-function menuOptionIndex(event: KeyboardEvent, menu: HTMLElement) {
-    const choices = [...menu.querySelectorAll("button")];
-    const index = choices.indexOf(event.target as HTMLButtonElement);
-    const { length } = choices;
-    switch (event.key) {
-        case "Home":
-            return choices[0];
-        case "End":
-            return choices.at(-1);
-        case "ArrowDown":
-            return choices[(index + 1) % length];
-        case "ArrowUp":
-            return choices[(index + length - 1) % length];
-    }
-    return undefined;
-}
-
 export const PriorityMenu = defineComponent({
     props: {
         card: { type: Object as PropType<PriorityFields>, required: true },
@@ -49,57 +32,29 @@ export const PriorityMenu = defineComponent({
     setup(props) {
         const trigger = ref<HTMLButtonElement>();
         const menu = ref<HTMLDivElement>();
-        const expanded = ref(false);
+        const { expanded, toggle, show, close } = usePositionedMenu(trigger, menu);
         const saving = ref(false);
         const menuId = `priority-${props.kind}-${encodeURIComponent(props.hostId)}-${props.cardId}`;
         let attempted: Parameters<PrioritySave>[0] | undefined;
 
-        function place() {
-            if (trigger.value && menu.value) positionMenu(trigger.value, menu.value);
-        }
-        function listen() {
-            window.addEventListener("resize", place);
-            window.addEventListener("scroll", place, true);
-        }
-        function unlisten() {
-            window.removeEventListener("resize", place);
-            window.removeEventListener("scroll", place, true);
-        }
-        onBeforeUnmount(unlisten);
         onUpdated(() => {
             if (!props.card.priorityRevision) menu.value?.hidePopover();
-            else if (expanded.value) place();
         });
 
-        function toggle(event: ToggleEvent) {
-            expanded.value = event.newState === "open";
-            if (expanded.value) listen();
-            else unlisten();
-        }
         function open() {
             if (expanded.value || saving.value || !props.card.priorityRevision || !menu.value)
                 return;
-            menu.value.showPopover();
-            place();
+            show();
             menu.value
                 .querySelector<HTMLButtonElement>('[aria-checked="true"]')
                 ?.focus({ preventScroll: true });
         }
-        function close() {
-            menu.value?.hidePopover();
-            trigger.value?.focus({ preventScroll: true });
-        }
         function navigate(event: KeyboardEvent) {
-            if (!menu.value) return;
-            if (event.key === "Escape" || event.key === "Tab") {
-                if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                }
-                close();
-                return;
-            }
-            const option = menuOptionIndex(event, menu.value);
+            if (!menu.value || dismissMenu(event, close)) return;
+            const choices = [...menu.value.querySelectorAll("button")];
+            const current = choices.indexOf(event.target as HTMLButtonElement);
+            const next = menuOptionIndex(event.key, current, choices.length);
+            const option = next === undefined ? undefined : choices[next];
             if (!option) return;
             event.preventDefault();
             option.focus({ preventScroll: true });
