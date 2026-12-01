@@ -14,17 +14,20 @@ export function projectKey<Id extends string | null>(host: string, id: Id): Id |
 export function projectKeyHost(project: string): HostId | null {
     const prefix = "target:";
     if (!project.startsWith(prefix)) return localHostId;
-    let fields: unknown;
+    const fields = parseProjectKeyPayload(project.slice(prefix.length));
+    if (typeof fields?.[0] !== "string" || typeof fields[2] !== "string") return null;
+    const owner = hostId(fields[0]);
+    return owner && projectKey(owner, fields[2]) === project ? owner : null;
+}
+
+export function parseProjectKeyPayload(payload: string): unknown[] | null {
     try {
-        fields = JSON.parse(project.slice(prefix.length));
+        const fields: unknown = JSON.parse(payload);
+        return Array.isArray(fields) ? fields : null;
     } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
         return null;
     }
-    if (!Array.isArray(fields) || typeof fields[0] !== "string" || typeof fields[2] !== "string")
-        return null;
-    const owner = hostId(fields[0]);
-    return owner && projectKey(owner, fields[2]) === project ? owner : null;
 }
 
 export interface ProjectIdentityEvidence {
@@ -47,35 +50,26 @@ function dataHome(evidence: ProjectIdentityEvidence | undefined): string | undef
     return path?.startsWith("/") ? path.replace(/\/+$/, "") || "/" : undefined;
 }
 
-function sharedHome(control: ProjectIdentityEvidence, ssh: ProjectIdentityEvidence) {
+function sharedRoute(control: ProjectIdentityEvidence, ssh: ProjectIdentityEvidence) {
     const controlHome = dataHome(control);
     const sshHome = dataHome(ssh);
     if (controlHome && sshHome && controlHome !== sshHome) return false;
+    const home = controlHome ?? sshHome;
+    let alias: ProjectRouteAlias | undefined;
     for (const [threadId, projectId] of control.members) {
-        if (ssh.members.has(threadId) && ssh.members.get(threadId) !== projectId) return false;
+        if (!ssh.members.has(threadId)) continue;
+        if (ssh.members.get(threadId) !== projectId) return false;
+        if (alias || !projectId || !control.projects.has(projectId) || !ssh.projects.has(projectId))
+            continue;
+        alias = {
+            control: control.hostId,
+            ssh: ssh.hostId,
+            projectId,
+            threadId,
+            ...(home === undefined ? {} : { codexHome: home }),
+        };
     }
-    return controlHome ?? sshHome;
-}
-
-function sameSource(control: ProjectIdentityEvidence, ssh: ProjectIdentityEvidence) {
-    const home = sharedHome(control, ssh);
-    if (home === false) return;
-    for (const [threadId, projectId] of control.members) {
-        if (
-            projectId &&
-            ssh.members.get(threadId) === projectId &&
-            control.projects.has(projectId) &&
-            ssh.projects.has(projectId)
-        )
-            return {
-                control: control.hostId,
-                ssh: ssh.hostId,
-                projectId,
-                threadId,
-                ...(home === undefined ? {} : { codexHome: home }),
-            };
-    }
-    return undefined;
+    return alias;
 }
 
 function previousRoute(
@@ -89,7 +83,7 @@ function previousRoute(
         const home = dataHome(endpoint);
         if (home && previous.codexHome && home !== previous.codexHome) return;
     }
-    if (control && ssh && sharedHome(control, ssh) === false) return;
+    if (control && ssh && sharedRoute(control, ssh) === false) return;
     return previous;
 }
 
@@ -122,7 +116,7 @@ function selectRoute(
     previous: ProjectRouteAlias | undefined,
 ): ProjectRouteAlias | undefined {
     if (!control) return previous;
-    const matches = sshRoutes.flatMap((ssh) => sameSource(control, ssh) ?? []);
+    const matches = sshRoutes.flatMap((ssh) => sharedRoute(control, ssh) || []);
     if (!matches.length) return previous;
     if (previous) {
         const matching = matches.find((match) => match.ssh === previous.ssh);

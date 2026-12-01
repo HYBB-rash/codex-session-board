@@ -1,17 +1,6 @@
 import type { DraftRecord } from "../extensions/drafts.js";
-import { projectKey } from "../extensions/project-identity.js";
+import { parseProjectKeyPayload, projectKey } from "../extensions/project-identity.js";
 import type { LegacyAccountBinding, LegacyImportDatabase } from "./projection.js";
-
-function fieldsOf(prefix: string, project: string): unknown[] | null {
-    if (!project.startsWith(prefix)) return null;
-    try {
-        const value: unknown = JSON.parse(project.slice(prefix.length));
-        return Array.isArray(value) ? value : null;
-    } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-        return null;
-    }
-}
 
 function canonicalTarget(
     database: LegacyImportDatabase,
@@ -40,19 +29,16 @@ function draftProject(
     alias: string,
     requestId: string,
 ): string | undefined {
-    const target = fieldsOf("target:", alias);
-    const legacy = fieldsOf("remote:", alias);
-    const encoded = target ?? legacy;
-    if (!encoded) {
-        if (alias.startsWith("target:") || alias.startsWith("remote:")) return alias;
-        return projectKey(database.hostId, alias);
-    }
-    const source = target ? encoded[0] : encoded[1];
-    const identifier = encoded[2];
+    const prefix = ["target:", "remote:"].find((candidate) => alias.startsWith(candidate));
+    if (!prefix) return projectKey(database.hostId, alias);
+    const encoded = parseProjectKeyPayload(alias.slice(prefix.length));
+    if (!encoded) return alias;
+    const target = prefix === "target:";
+    const [first, second, identifier] = encoded;
+    const source = target ? first : second;
     if (
         encoded.length !== 3 ||
-        (legacy && encoded[0] !== "codex") ||
-        (target && encoded[1] !== "targetServer" && encoded[1] !== "targetLegacy") ||
+        (target ? second !== "targetServer" && second !== "targetLegacy" : first !== "codex") ||
         typeof source !== "string" ||
         typeof identifier !== "string" ||
         !Object.hasOwn(binding.hosts, source)
@@ -61,7 +47,9 @@ function draftProject(
     }
     const host = binding.hosts[source] as string;
     const canonical =
-        target?.[1] === "targetLegacy" ? canonicalTarget(database, requestId, alias) : identifier;
+        target && second === "targetLegacy"
+            ? canonicalTarget(database, requestId, alias)
+            : identifier;
     if (!canonical) return alias;
     return projectKey(host, canonical);
 }
