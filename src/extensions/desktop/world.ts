@@ -295,32 +295,35 @@ function nativeProjectServices(modules: DesktopModules): NativeProjectServices {
     return services.appServices;
 }
 
-async function readNativeProjectRegistry(
-    services: NativeProjectServices,
-    hostId: string,
-): Promise<NativeProjectRegistry> {
-    const { projectCatalog, projects } = services;
-    const suffix = hostId === "local" ? "Local" : "Remote";
+const projectMethodSuffix = (hostId: string) => (hostId === "local" ? "Local" : "Remote");
+
+function nativeProjectCapabilities(projects: NativeProjectServices["projects"], hostId: string) {
+    const suffix = projectMethodSuffix(hostId);
     const has = (method: "create" | "edit" | "rename" | "remove") =>
         typeof projects?.[`${method}${suffix}`] === "function";
-    let entries: NativeProjectValue[];
-    if (hostId === "local" && typeof projectCatalog?.readLocalProjects === "function") {
-        entries = Object.entries((await projectCatalog.readLocalProjects()) ?? {})
-            .filter(([id]) => !id.startsWith("g-p-"))
-            .map(([id, project]) => ({ id, hostId, name: project.name, roots: project.rootPaths }));
-    } else if (hostId !== "local" && typeof projectCatalog?.readRemoteProjects === "function") {
-        entries = ((await projectCatalog.readRemoteProjects()) ?? [])
-            .filter((project) => project.hostId === hostId)
-            .map(remoteProjectValue);
-    } else {
-        throw new Error("当前 Codex 版本无法读取此主机的原生项目目录");
-    }
     return {
-        entries,
         canCreate: has("create"),
         canEdit: has("edit") && has("rename"),
         canRemove: has("remove"),
     };
+}
+
+async function readNativeProjectEntries(
+    services: NativeProjectServices,
+    hostId: string,
+): Promise<NativeProjectValue[]> {
+    const { projectCatalog } = services;
+    if (hostId === "local" && typeof projectCatalog?.readLocalProjects === "function") {
+        return Object.entries((await projectCatalog.readLocalProjects()) ?? {})
+            .filter(([id]) => !id.startsWith("g-p-"))
+            .map(([id, project]) => ({ id, hostId, name: project.name, roots: project.rootPaths }));
+    }
+    if (hostId !== "local" && typeof projectCatalog?.readRemoteProjects === "function") {
+        return ((await projectCatalog.readRemoteProjects()) ?? [])
+            .filter((project) => project.hostId === hostId)
+            .map(remoteProjectValue);
+    }
+    throw new Error("当前 Codex 版本无法读取此主机的原生项目目录");
 }
 
 function assertDesktopAccount(
@@ -352,11 +355,10 @@ function remoteProjectValue(project: NativeRemoteProject): NativeProjectValue {
     return { id, hostId, name: label, roots: [remotePath] };
 }
 
-function remoteProjectTarget(project: NativeProjectValue): NativeRemoteProject {
-    const remotePath = project.roots[0];
-    if (!remotePath || project.roots.length !== 1)
-        throw new Error("Codex 原生远程目录只接受一个工作目录");
-    return { id: project.id, label: project.name, hostId: project.hostId, remotePath };
+function remoteProjectTarget({ hostId, name, roots }: Omit<NativeProjectValue, "id">) {
+    const remotePath = roots[0];
+    if (!remotePath || roots.length !== 1) throw new Error("Codex 原生远程目录只接受一个工作目录");
+    return { label: name, hostId, remotePath };
 }
 
 async function createRegistryProject(
@@ -364,8 +366,8 @@ async function createRegistryProject(
     projects: NonNullable<NativeProjectServices["projects"]>,
 ): Promise<NativeProjectValue | null> {
     const { hostId, name, roots } = command;
-    if (hostId === "local" && projects.createLocal) {
-        const result = await projects.createLocal({
+    if (hostId === "local") {
+        const result = await projects.createLocal?.({
             name,
             sources: roots,
             appearance: null,
@@ -374,12 +376,11 @@ async function createRegistryProject(
         });
         return result ? { id: result.projectId, hostId, name, roots: result.rootPaths } : null;
     }
-    if (hostId !== "local" && projects.createRemote) {
-        const { id: _id, ...target } = remoteProjectTarget({ id: "", hostId, name, roots });
-        const result = await projects.createRemote({ ...target, appearance: null });
-        return result ? remoteProjectValue({ ...result, hostId }) : null;
-    }
-    throw new Error("当前 Codex 版本无法新建此主机的原生项目");
+    const result = await projects.createRemote?.({
+        ...remoteProjectTarget(command),
+        appearance: null,
+    });
+    return result ? remoteProjectValue({ ...result, hostId }) : null;
 }
 
 async function updateRegistryProject(
@@ -389,18 +390,14 @@ async function updateRegistryProject(
 ) {
     const { id, hostId } = current;
     const { name, roots } = desired;
-    const rootsChanged = !sameProjectRoots(current.roots, roots);
-    if (hostId === "local" && projects.renameLocal && projects.editLocal) {
-        if (rootsChanged) return projects.editLocal({ projectId: id, name, sources: roots });
-        if (name !== current.name) await projects.renameLocal({ projectId: id, name });
-    } else if (hostId !== "local" && projects.renameRemote && projects.editRemote) {
-        if (rootsChanged)
-            await projects.editRemote({
-                project: remoteProjectTarget({ id, hostId, name, roots }),
-            });
-        else if (name !== current.name) await projects.renameRemote({ projectId: id, name });
-    } else {
-        throw new Error("当前 Codex 版本无法编辑此主机的原生项目");
+    if (!sameProjectRoots(current.roots, roots)) {
+        if (hostId === "local")
+            return projects.editLocal?.({ projectId: id, name, sources: roots });
+        await projects.editRemote?.({
+            project: { id, ...remoteProjectTarget({ hostId, name, roots }) },
+        });
+    } else if (name !== current.name) {
+        await projects[`rename${projectMethodSuffix(hostId)}`]?.({ projectId: id, name });
     }
     return true;
 }
@@ -415,32 +412,32 @@ async function nativeProjectRegistry(
         const current = appScope();
         assertDesktopAccount(command, desktopAccount(modules, current), () => current === scope);
     };
-    const registry = await readNativeProjectRegistry(services, command.hostId);
+    const entries = await readNativeProjectEntries(services, command.hostId);
     authenticate();
     const projects = services.projects;
-    if (command.action === "list") return registry;
+    const capabilities = nativeProjectCapabilities(projects, command.hostId);
+    if (command.action === "list") return { entries, ...capabilities };
     if (!projects) throw new Error("当前 Codex 版本的原生项目写入不可用");
     if (command.action === "create") {
+        if (!capabilities.canCreate) throw new Error("当前 Codex 版本无法新建此主机的原生项目");
         const created = await createRegistryProject(command, projects);
         authenticate();
         return created;
     }
-    const current = registry.entries.find(({ id }) => id === command.projectId);
+    const current = entries.find(({ id }) => id === command.projectId);
     if (!nativeProjectMatches(current, command.expected))
         throw new Error("Codex 原生项目已变更，请重新核对");
     if (command.action === "remove") {
-        if (current.hostId === "local" && projects.removeLocal)
-            await projects.removeLocal(current.id);
-        else if (current.hostId !== "local" && projects.removeRemote)
-            await projects.removeRemote(current.id);
-        else throw new Error("当前 Codex 版本无法移除此主机的原生项目");
+        if (!capabilities.canRemove) throw new Error("当前 Codex 版本无法移除此主机的原生项目");
+        await projects[`remove${projectMethodSuffix(current.hostId)}`]?.(current.id);
         authenticate();
         return null;
     }
+    if (!capabilities.canEdit) throw new Error("当前 Codex 版本无法编辑此主机的原生项目");
     if (!(await updateRegistryProject(current, command, projects))) return null;
-    const readback = await readNativeProjectRegistry(services, command.hostId);
+    const readback = await readNativeProjectEntries(services, command.hostId);
     authenticate();
-    const updated = readback.entries.find(({ id }) => id === current.id);
+    const updated = readback.find(({ id }) => id === current.id);
     return nativeProjectMatches(updated, command) ? updated : null;
 }
 
