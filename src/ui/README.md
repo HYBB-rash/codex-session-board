@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Page entry and account changes
 
-The [desktop entry](entry/desktop/mount.ts) mounts the board in the current window's Shadow DOM and supplies the ability to open a native conversation. The [web page](entry/standalone/web.ts) and [MCP page](entry/standalone/mcp.ts) share the [standalone entry](entry/standalone/page.ts) and open reply previews from cards. All three use the same [page](BoardPage.vue) and [controller](controller.ts). The [desktop task sidebar](entry/desktop/TaskSidebar.vue) subscribes to the board service separately. See the [board contract](../../docs/subsystems/session-board.md) for card actions and placement.
+The [desktop entry](entry/desktop/mount.ts) mounts the board in the current window's Shadow DOM and supplies the ability to open a native conversation. The [web page](entry/standalone/web.ts) and [MCP page](entry/standalone/mcp.ts) open reply previews from cards. All three use the same [mounting code](mount.tsx), [page](BoardPage.vue), and [controller](controller.ts). The [desktop task sidebar](entry/desktop/TaskSidebar.vue) subscribes to the board service separately. See the [board contract](../../docs/subsystems/session-board.md) for card actions and placement.
 
 A read can outlive an edit, refresh or page unmount. The controller rejects old snapshots by generation and shares one Promise between concurrent reads of the same generation. Same-account refreshes can wait during editing. When both snapshots carry account scopes and those scopes differ, the [mount entry](mount.tsx) recreates the page for the new account so old dialogs and receipts cannot act on it.
 
