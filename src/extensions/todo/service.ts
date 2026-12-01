@@ -296,13 +296,6 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         return observeDeletion(current, record, request);
     }
 
-    async function restore(current: TodoStoreTarget, record: TodoRecord): Promise<TodoInput> {
-        return {
-            ...record.input,
-            attachments: await store.readAttachments(current, record.input.attachments),
-        };
-    }
-
     async function open(request: TodoOpenRequest) {
         if ((await desktop.navigate({ kind: "todo-native-status" })) !== true)
             throw new Error(unavailable);
@@ -318,9 +311,15 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             hostId: host,
             projectId: target.projectId,
             cwd: record?.input.cwd ?? target.roots[0] ?? record?.target.cwd ?? null,
-            ...(record ? { input: await restore(current, record) } : {}),
+            ...(record && {
+                input: {
+                    ...record.input,
+                    attachments: await store.readAttachments(current, record.input.attachments),
+                },
+            }),
         };
         await ports.fresh(owner);
+        const draft = { owner, current, target, id: binding.id, sequence: record?.sequence };
         return {
             binding,
             navigate: () =>
@@ -333,16 +332,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                     roots: target.roots,
                     binding,
                 }),
-            save: (input: TodoInput, operation: string) =>
-                save({
-                    owner,
-                    current,
-                    target,
-                    binding,
-                    record,
-                    input,
-                    operation,
-                }),
+            save: (input: TodoInput, operation: string) => save(draft, input, operation),
         };
     }
 
@@ -359,29 +349,24 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         return path;
     }
 
-    async function save({
-        owner,
-        current,
-        target,
-        binding,
-        record,
-        input,
-        operation,
-    }: {
-        owner: SidebarContext;
-        current: TodoStoreTarget;
-        target: TodoDestination;
-        binding: TodoComposerBinding;
-        record: TodoRecord | undefined;
-        input: TodoInput;
-        operation: string;
-    }) {
+    async function save(
+        draft: {
+            owner: SidebarContext;
+            current: TodoStoreTarget;
+            target: TodoDestination;
+            id: string;
+            sequence: number | undefined;
+        },
+        input: TodoInput,
+        operation: string,
+    ) {
+        const { owner, current, target, id, sequence } = draft;
         if (!todoIdPattern.test(operation) || scope !== current.scope)
             throw new Error("TODO 保存绑定已失效");
         checkInput(input, target);
-        const latest = await store.latest(current, binding.id);
+        const latest = await store.latest(current, id);
         if (latest?.operation === operation) return;
-        if (latest?.sequence !== record?.sequence || (latest && !editable(latest)))
+        if (latest?.sequence !== sequence || (latest && !editable(latest)))
             throw new Error(changed);
         const destination = await ports.verify(target, current.connection);
         const cwd = await validateDirectory(current, destination, input.cwd);
@@ -394,7 +379,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         );
         await ports.fresh(owner);
         const actual = await store.commit(current, {
-            id: binding.id,
+            id,
             sequence: (latest?.sequence ?? 0) + 1,
             revision: (latest?.revision ?? 0) + 1,
             operation,
