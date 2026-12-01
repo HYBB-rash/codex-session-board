@@ -124,10 +124,7 @@ export function createArchive(ports: ArchivePorts) {
 
     function enqueue<T>(work: () => Promise<T>): Promise<T> {
         const operation = tail.then(work);
-        tail = operation.then(
-            () => undefined,
-            () => undefined,
-        );
+        tail = operation.catch(() => undefined);
         return operation;
     }
 
@@ -159,16 +156,17 @@ export function createArchive(ports: ArchivePorts) {
         return change((old) => {
             const previous = old.batches.find((entry) => entry.id === id);
             if (previous && !previous.single) throw new Error("归档操作编号已使用");
+            const registered = previous?.items[0];
             const { sectionVersion } = candidate;
             const target = {
                 ...candidate,
                 sectionVersion:
-                    previous?.items[0]?.sectionVersion === sectionVersion
+                    registered?.sectionVersion === sectionVersion
                         ? sectionVersion
                         : ports.nativeVersion(sectionVersion),
             };
             if (previous) {
-                if (previous.items.length !== 1 || !sameArchiveTarget(target, previous.items[0]))
+                if (previous.items.length !== 1 || !sameArchiveTarget(target, registered))
                     throw new Error("归档批次名单已固定");
                 return { next: old, result: previous };
             }
@@ -277,23 +275,23 @@ export function createArchive(ports: ArchivePorts) {
         const existing = batches().find(({ id }) => id === attemptId);
         if (existing && !existing.single) throw new Error("归档操作编号已使用");
         const batch = await register(attemptId, candidate);
+        const registered = batch.items[0] as ArchiveItem;
         requireScope(scope);
-        if (existing || batch.finishedAt !== null) return batch.items[0] as ArchiveItem;
-        const item = await submit(batch.id, candidate);
+        if (existing || batch.finishedAt !== null) return registered;
+        const item = await submit(batch.id, registered);
         requireScope(scope);
         await finish(batch.id);
         return item;
     }
 
-    async function submit(batchId: string, candidate: ArchiveTarget): Promise<ArchiveItem> {
+    async function submit(batchId: string, registered: ArchiveItem): Promise<ArchiveItem> {
         const batch = requireBatch(batchId);
-        const item = batch.items.find((row) => row.id === candidate.id);
+        const item = batch.items.find(({ id }) => id === registered.id);
         if (
             !item ||
-            item.version !== candidate.version ||
-            item.inputVersion !== candidate.inputVersion ||
-            (item.sectionVersion !== candidate.sectionVersion &&
-                item.sectionVersion !== ports.nativeVersion(candidate.sectionVersion))
+            item.version !== registered.version ||
+            item.inputVersion !== registered.inputVersion ||
+            item.sectionVersion !== registered.sectionVersion
         )
             throw new Error("归档请求版本与批次登记不符");
         if (item.status !== "awaiting") return item;
@@ -314,14 +312,7 @@ export function createArchive(ports: ArchivePorts) {
             await ports.verify(item);
         } catch (error) {
             requireScope(scope);
-            const rejected = await set(
-                batch,
-                item,
-                "awaiting",
-                rejectedStatus(error),
-                String(error),
-            );
-            return rejected.item;
+            return rejectItem(batch, item, "awaiting", error);
         }
         requireScope(scope);
         const claimed = await set(batch, item, "awaiting", "pending");
@@ -334,16 +325,8 @@ export function createArchive(ports: ArchivePorts) {
             acknowledged = true;
         } catch (error) {
             requireScope(scope);
-            if (error instanceof ArchivePreconditionError) {
-                const rejected = await set(
-                    batch,
-                    item,
-                    "pending",
-                    rejectedStatus(error),
-                    String(error),
-                );
-                return rejected.item;
-            }
+            if (error instanceof ArchivePreconditionError)
+                return rejectItem(batch, item, "pending", error);
             pending = (await set(batch, pending, "pending", "pending", String(error))).item;
         }
         if (acknowledged)
@@ -351,6 +334,15 @@ export function createArchive(ports: ArchivePorts) {
                 await set(batch, pending, "pending", "pending", undefined, Date.now() / 1000)
             ).item;
         return confirmSubmission(batch, pending, scope, acknowledged);
+    }
+
+    async function rejectItem(
+        batch: string,
+        item: ArchiveItem,
+        from: "awaiting" | "pending",
+        error: unknown,
+    ) {
+        return (await set(batch, item, from, rejectedStatus(error), String(error))).item;
     }
 
     async function confirmSubmission(

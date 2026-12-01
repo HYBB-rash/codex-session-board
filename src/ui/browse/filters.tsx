@@ -1,4 +1,4 @@
-import { createApp, nextTick, shallowReactive, Teleport } from "vue";
+import { createApp, nextTick, shallowReactive, shallowRef, Teleport } from "vue";
 import type { BoardSnapshot } from "../controller";
 import type { BoardSession } from "../session";
 import type { CatalogProject, HostCatalog, HostOption } from "./scope";
@@ -75,8 +75,8 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
         locked: false,
         projectUnavailable: true,
     });
-    let searchInput: HTMLInputElement | null = null;
-    let projectMenu: HTMLSelectElement | null = null;
+    const searchInput = shallowRef<HTMLInputElement>();
+    const projectMenu = shallowRef<HTMLSelectElement>();
     let catalogKey = "";
     let catalogOptions: FilterOption[] = [];
 
@@ -214,48 +214,46 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
         state.search = !state.search;
         sources.changed();
         await nextTick();
-        (state.search ? searchInput : projectMenu)?.focus();
+        (state.search ? searchInput : projectMenu).value?.focus();
+    }
+
+    const menus = {
+        host: { label: "选择主机", options: () => view.hosts },
+        project: { label: "选择项目", options: () => view.projects },
+        history: { label: "选择会话范围", options: () => histories },
+    };
+
+    function FilterMenu({ field }: { field: keyof typeof menus }) {
+        const project = field === "project";
+        const { label, options } = menus[field];
+        return (
+            <select
+                id={`${field}-filter`}
+                aria-label={label}
+                ref={project ? projectMenu : undefined}
+                hidden={project && state.search}
+                value={state[field]}
+                disabled={view.locked || (project && view.projectUnavailable)}
+                onChange={(event) => select(field, event)}>
+                <FilterOptions items={options()} />
+            </select>
+        );
     }
 
     function FilterMenus() {
         return (
             <>
-                <label class="filter-field">
+                <label class="filter-field" for="host-filter">
                     主机
-                    <select
-                        id="host-filter"
-                        aria-label="选择主机"
-                        value={state.host}
-                        disabled={view.locked}
-                        onChange={(event) => select("host", event)}>
-                        <FilterOptions items={view.hosts} />
-                    </select>
+                    <FilterMenu field="host" />
                 </label>
                 <div class="filter-field">
                     <span>项目</span>
-                    <select
-                        id="project-filter"
-                        aria-label="选择项目"
-                        ref={(node) => {
-                            projectMenu = node as HTMLSelectElement | null;
-                        }}
-                        hidden={state.search}
-                        value={state.project}
-                        disabled={view.locked || view.projectUnavailable}
-                        onChange={(event) => select("project", event)}>
-                        <FilterOptions items={view.projects} />
-                    </select>
+                    <FilterMenu field="project" />
                 </div>
-                <label class="filter-field">
+                <label class="filter-field" for="history-filter">
                     会话
-                    <select
-                        id="history-filter"
-                        aria-label="选择会话范围"
-                        value={state.history}
-                        disabled={view.locked}
-                        onChange={(event) => select("history", event)}>
-                        <FilterOptions items={histories} />
-                    </select>
+                    <FilterMenu field="history" />
                 </label>
             </>
         );
@@ -270,9 +268,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
                     type="search"
                     placeholder={`搜索${view.hostLabel}上的会话…`}
                     aria-label="搜索会话、项目名称或路径"
-                    ref={(node) => {
-                        searchInput = node as HTMLInputElement | null;
-                    }}
+                    ref={searchInput}
                     value={state.query}
                     hidden={!state.search}
                     disabled={view.locked}
