@@ -4,11 +4,13 @@ English | [中文](README.zh.md)
 
 ## Recovering an application copy
 
-The [installation CLI](../bin/codex-enhancer.ts) dispatches `install` and `uninstall` to the copy installer unless `--in-place` selects the Fedora installer. User commands and supported builds belong in the [deployment guide](../../README.md).
+The [CLI](../bin/codex-enhancer.ts) installs and removes copies by default. `--in-place` selects Fedora. [Commands and supported builds](../../README.md)
 
-Recover the copy that existed before the failed operation. A failed first install restores the original archive. A failed patch upgrade restores the previous patched archive, loader link and receipt so the previous installation still works. On uninstall, verify the backup checksum and the current target before replacing it. An unknown target may belong to another update. macOS recovery also verifies the signed bundle because restoring the ASAR alone cannot restore the original application signature. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
+First-install failure restores the original archive. Failed upgrades restore the previous patched archive, loader link and receipt. Uninstall verifies the backup checksum and current target before replacement; an unknown target may belong to another update. On macOS, recovery also verifies the signed bundle because restoring the ASAR alone cannot restore its signature. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
 
 ## Recovering a Fedora system installation
+
+[Installation paths](paths.ts) places releases under the system root and user state under an absolute `XDG_STATE_HOME`, falling back to `~/.local/state`. Path lookup precedes transaction recovery. [Path tests](paths.test.ts)
 
 The RPM and the installer can both replace the startup archive. `withRpmLock` coordinates them. The receipt records the transaction phase, and `archivePosition` compares the observed file with the recorded proofs, including file metadata. A crash can occur on either side of a rename. When replacing a native patch, retain both acceptable patched proofs until the new archive is committed. Uninstall restores the verified original when the registered patch is present, keeps a verified stock RPM replacement, and stops on an unknown archive so the recovery material survives. [Installation and removal](in-place/index.ts) · [Archive transaction](in-place/archive.ts) · [Interruption and RPM replacement tests](in-place/archive.test.ts)
 
