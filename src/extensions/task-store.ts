@@ -257,6 +257,7 @@ export function createTaskStore(desktop: DesktopConnection) {
     async function settleArchiveClaim(current: Target, claim: ArchiveClaim) {
         if (claim.settled) return;
         await publish(current, `${claim.name}${settledClaimSuffix}`, "settled");
+        claim.settled = true;
     }
 
     return { target, heads, read, write, archiveClaim, settleArchiveClaim };
