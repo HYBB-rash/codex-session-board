@@ -30,15 +30,6 @@ function requireCompatibleBuild(version: string) {
     return build;
 }
 
-export interface FileProof {
-    sha256: string;
-    mode: number;
-    uid: number;
-    gid: number;
-    mtimeNs: string;
-    attributes: string;
-}
-
 interface RpmFile {
     package: string;
     sha256: string;
@@ -107,7 +98,7 @@ function rpmFile(file: string): RpmFile {
     return { package: name, sha256: digest, mode: Number(mode) & 0o7777 };
 }
 
-export function fileProof(file: string): FileProof {
+export function fileProof(file: string) {
     const info = fs.lstatSync(file, { bigint: true });
     if (!info.isFile() || info.nlink !== 1n) throw new Error(`预期为独立的常规文件：${file}`);
     const attributes = execFileSync(
@@ -133,15 +124,11 @@ export function fileProof(file: string): FileProof {
     };
 }
 
+export type FileProof = ReturnType<typeof fileProof>;
+const fileProofFields = ["sha256", "mode", "uid", "gid", "mtimeNs", "attributes"] as const;
+
 export function sameFileProof(left: FileProof, right: FileProof): boolean {
-    return (
-        left.sha256 === right.sha256 &&
-        left.mode === right.mode &&
-        left.uid === right.uid &&
-        left.gid === right.gid &&
-        left.mtimeNs === right.mtimeNs &&
-        left.attributes === right.attributes
-    );
+    return fileProofFields.every((field) => left[field] === right[field]);
 }
 
 function assertRpmFile(file: string, rpm: RpmFile, sha256: string): void {
