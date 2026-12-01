@@ -1,7 +1,9 @@
 import { withTimeout } from "../runtime/requests.js";
 import {
+    emptyRecord,
     finalAnswer,
     type Phase,
+    pendingPhaseRecord,
     phaseIsFromTurn,
     projectedTitle,
     runtimePhase,
@@ -221,7 +223,6 @@ export interface Card extends CardRevision, PriorityFields {
     taskStateConfirmedAt?: number;
 }
 
-const emptyRecord: CardRecord = { note: "", version: 0, inputVersion: 0 };
 const cachedCardAccess = {
     readOnly: true,
     canOpen: false,
@@ -1368,10 +1369,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error("自动阶段已过期，请刷新后重试");
         desktop.assertCurrent(connection);
         requireAccount(account);
-        runtime.records[id] = {
-            ...(runtime.records[id] ?? emptyRecord),
-            pendingPhaseKey: phase.key,
-        };
+        runtime.records[id] = pendingPhaseRecord(runtime.records[id], phase.key);
         publishThread(connection.hostId, await moveCard(phase.state, connection, context, current));
         return true;
     }
@@ -2031,6 +2029,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         { threadId, id, record, title: { state } }: TitleJob,
         deadline: number,
     ): Promise<Thread | undefined> {
+        const available = () => runtime.records[id] === record && !runtime.editing.has(id);
         const owner = await freshContext();
         const before = await desktop.read(
             connection,
@@ -2038,17 +2037,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             false,
             remainingTitleTime(deadline),
         );
-        if (runtime.records[id] !== record || runtime.editing.has(id)) return;
+        if (!available()) return;
         const current = before.name || before.preview.split("\n")[0] || threadId;
         const title = projectedTitle(current, state);
         if (title === current) return before;
         const context = await freshContext(owner);
-        if (
-            runtime.records[id] !== record ||
-            runtime.editing.has(id) ||
-            !runtime.settings.syncTitles
-        )
-            return;
+        if (!available() || !runtime.settings.syncTitles) return;
         const position = placement(context, connection.hostId, before);
         if (!position.managed || presentState(context, position, runtime.settings.mode) !== state)
             return before;

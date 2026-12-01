@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { publishFile } from "../installer/system-files.js";
-import { settleCardTitle } from "./activity.js";
+import { pendingPhaseRecord, settleCardTitle } from "./activity.js";
 import { type BoardLedger, emptyLedger } from "./archive.js";
 import type { ThreadRef } from "./desktop/connection.js";
 import type { DraftRecord } from "./drafts.js";
@@ -255,10 +255,7 @@ export function createBoardRecords(file: string) {
     }
 
     function preparePhase(update: PhaseIntent, imported: Record<string, CardRecord> = {}): boolean {
-        return change(update, imported, (current) => ({
-            ...(current ?? { note: "", version: 0, inputVersion: 0 }),
-            pendingPhaseKey: update.phaseKey,
-        }));
+        return change(update, imported, (current) => pendingPhaseRecord(current, update.phaseKey));
     }
 
     function change(
