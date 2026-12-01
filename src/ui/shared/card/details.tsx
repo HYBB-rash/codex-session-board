@@ -47,7 +47,7 @@ export const CardNote = defineComponent({
             if (!details.value?.classList.contains("expandable")) event.preventDefault();
         }
         return () => (
-            <details ref={details} class="card-note note-details" onToggle={measure}>
+            <details ref={details} class="card-note muted-caption note-details" onToggle={measure}>
                 <summary ref={summary} data-action="note">
                     <span class="note-preview">{props.note}</span>
                     <span class="note-toggle note-more">查看完整备注</span>

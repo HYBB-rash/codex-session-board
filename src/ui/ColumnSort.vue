@@ -20,7 +20,7 @@
     :id="`sort-${state}`"
     popover="auto"
     role="menu"
-    class="sort-menu"
+    class="sort-menu board-surface"
     :aria-label="`${label}排序`"
     @beforetoggle="toggle"
     @keydown="navigate($event, active() ?? null, $event.key === 'ArrowUp' ? 'ArrowDown' : $event.key)"

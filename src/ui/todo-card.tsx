@@ -83,7 +83,7 @@ export default defineComponent({
             const message = card.offline ? card.unavailable : card.message;
             return (
                 <article
-                    class={["card", "todo-card", { offline: card.offline }]}
+                    class={["card board-surface", "todo-card", { offline: card.offline }]}
                     data-id={card.key}
                     data-todo-id={card.id}
                     data-todo-host={card.hostId}
@@ -99,12 +99,14 @@ export default defineComponent({
                         onClick={edit}>
                         {card.title}
                     </button>
-                    {card.excerpt && <p class="card-note todo-preview">{card.excerpt}</p>}
+                    {card.excerpt && (
+                        <p class="card-note muted-caption todo-preview">{card.excerpt}</p>
+                    )}
                     <div class="card-properties">
                         <CardProject project={card.project} />
                         <PriorityTag priority={card.priority} />
                     </div>
-                    <div class="card-footer">
+                    <div class="card-footer wrap-row">
                         {card.attachmentCount > 0 && (
                             <span class="todo-attachments">{card.attachmentCount} 个附件</span>
                         )}

@@ -2,6 +2,7 @@
 <div id="reply-scrim" aria-hidden="true" :hidden="!reading"></div>
 <aside
     id="reply-reader"
+    class="board-surface"
     ref="reader"
     aria-labelledby="reply-title"
     :hidden="!reading"
@@ -13,7 +14,7 @@
         <h2 id="reply-title" :title="reading?.session.title">{{ reading?.session.title }}</h2>
         <p id="reply-meta" :title="metadata">{{ metadata }}</p>
     </header>
-    <div id="reply-state">
+    <div id="reply-state" class="wrap-row">
         <p id="reply-status" role="status" :class="{ error: reading?.error }">
             {{ reading?.status }}
         </p>

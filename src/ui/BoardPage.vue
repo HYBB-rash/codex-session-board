@@ -1,9 +1,9 @@
 <template>
 <div class="board-page" ref="page">
     <main class="shell">
-        <header class="page-header">
+        <header class="page-header wrap-row">
             <h1>会话</h1>
-            <div id="health" class="health" :class="board?.health.view.tone">
+            <div id="health" class="health muted-caption" :class="board?.health.view.tone">
                 <span id="health-summary" role="status">
                     {{ board?.health.view.message || "正在读取会话…" }}
                 </span>
@@ -16,7 +16,7 @@
                     详情
                 </button>
             </div>
-            <div class="header-actions">
+            <div class="header-actions wrap-row">
                 <button v-if="close" type="button" class="quiet" @click="close">
                     关闭看板
                 </button>
@@ -56,11 +56,11 @@
                     :disabled="board?.busy()" @click="board?.newTarget.open()">＋ 新建会话</button>
             </div>
         </header>
-        <div id="plugin-update-status" class="health" role="status" :hidden="!board?.pluginUpdate.view.message">
+        <div id="plugin-update-status" class="health muted-caption" role="status" :hidden="!board?.pluginUpdate.view.message">
             {{ board?.pluginUpdate.view.message }}
         </div>
-        <div class="toolbar">
-            <div class="filters" id="board-filters">
+        <div class="toolbar wrap-row">
+            <div class="filters wrap-row" id="board-filters">
                 <component v-if="board" :is="board.filters.component" />
             </div>
             <button
@@ -73,7 +73,7 @@
                 管理项目
             </button>
         </div>
-        <div class="scope-row">
+        <div class="scope-row wrap-row">
             <nav class="jump" id="jump" aria-label="跳转到状态列"></nav>
             <button
                 id="priority-sort" type="button" class="quiet" aria-pressed="false"
@@ -138,7 +138,7 @@
         @close="board?.assignment.closed()">
         <form id="assignment-form" @submit.prevent="board?.assignment.submit()">
             <h2 id="assignment-title">确认新会话的项目归属</h2>
-            <p id="assignment-thread" class="dialog-title">{{ board?.assignment.view.thread }}</p>
+            <p id="assignment-thread" class="dialog-title muted-caption">{{ board?.assignment.view.thread }}</p>
             <label for="assignment-project">归入项目</label><select id="assignment-project" required :disabled="board?.assignment.saving()"></select>
             <p class="reason">
                 请核对这是你刚发送第一句话的会话。这里只登记项目，不发送消息；失败后仍处理同一会话。

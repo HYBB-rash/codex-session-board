@@ -94,7 +94,7 @@ export const PriorityMenu = defineComponent({
                     <div
                         ref={menu}
                         id={menuId}
-                        class="sort-menu"
+                        class="sort-menu board-surface"
                         {...{ popover: "auto" }}
                         role="menu"
                         aria-label={`${props.card.title}的优先级`}

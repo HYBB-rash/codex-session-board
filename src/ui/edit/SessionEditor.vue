@@ -9,7 +9,7 @@
     @close="closed">
     <form id="edit-form" @submit.prevent="save">
         <h2 id="editor-heading">调整工作状态</h2>
-        <div id="dialog-title" class="dialog-title">
+        <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
         <label for="state">状态</label>

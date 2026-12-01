@@ -21,7 +21,6 @@
     id="board"
     class="board"
     aria-label="会话状态看板"
-    :style="{ '--columns': model.columns.length }"
     @dragover="dependencies.drag.track"
     @dragleave="dependencies.drag.leaveBoard">
     <section

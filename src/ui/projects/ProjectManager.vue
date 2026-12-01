@@ -7,7 +7,7 @@
     @close="clear"
     :closedby="busy ? 'none' : 'any'">
     <section class="project-manager-content" :aria-busy="busy || loading">
-        <header class="project-manager-header">
+        <header class="project-manager-header wrap-row">
             <h2 id="project-manager-title">{{ title }}</h2>
             <button type="button" class="quiet" :disabled="busy" @click="close">关闭</button>
         </header>
@@ -15,7 +15,7 @@
             <p class="project-host">{{ editedHost?.label }}</p>
             <template v-if="editedProject">
                 <strong>{{ editedProject.name }}</strong>
-                <ul class="project-paths">
+                <ul class="project-paths muted-caption">
                     <li v-for="root in editedProject.roots" :key="root">{{ root }}</li>
                 </ul>
             </template>
@@ -80,7 +80,7 @@
             </div>
         </form>
         <template v-else>
-            <div class="project-manager-bar">
+            <div class="project-manager-bar wrap-row">
                 <label>
                     主机
                     <select v-model="selected" :disabled="busy || !catalog.hosts.length" @change="chooseHost">
@@ -107,7 +107,7 @@
                 <li v-for="item in items" :key="item.id" class="project-manager-row">
                     <div class="project-manager-info">
                         <strong>{{ item.name }}</strong>
-                        <ul class="project-paths">
+                        <ul class="project-paths muted-caption">
                             <li v-for="root in item.roots" :key="root">{{ root }}</li>
                         </ul>
                         <p v-if="projectStatus(item)" class="project-status">{{ projectStatus(item) }}</p>

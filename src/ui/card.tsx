@@ -42,7 +42,7 @@ function CardStatus({ session, actions }: { session: BoardSession; actions: Card
     return (
         <>
             {session.state === null && session.placementReason && (
-                <div class="placement-reason">{session.placementReason}</div>
+                <div class="placement-reason muted-caption">{session.placementReason}</div>
             )}
             {session.remote && session.presence === "cachedUnknown" && (
                 <div class="follow">{cached}</div>
@@ -52,10 +52,10 @@ function CardStatus({ session, actions }: { session: BoardSession; actions: Card
                 (session.deferReason ? (
                     <CardNote note={`搁置原因：${session.deferReason}`} />
                 ) : (
-                    <div class="card-note">待补搁置原因</div>
+                    <div class="card-note muted-caption">待补搁置原因</div>
                 ))}
             {!session.manual && session.state === "blocked" && (
-                <div class="card-note">{session.reason}</div>
+                <div class="card-note muted-caption">{session.reason}</div>
             )}
             <CardNotices session={session} actions={actions} />
         </>
@@ -66,7 +66,7 @@ function CardFooter({ session, model, dependencies, actions }: SessionCardAction
     const adjustTitle = `${session.state === null ? "归列：" : "调整状态或备注："}${session.title}`;
     const updatedAt = dependencies.date(session.updatedAt);
     return (
-        <div class="card-footer">
+        <div class="card-footer wrap-row">
             <time title={`会话更新时间：${updatedAt}`}>{updatedAt}</time>
             <div class="card-actions">
                 <button
@@ -167,7 +167,7 @@ export default defineComponent({
                 <article
                     ref={article}
                     class={[
-                        "card",
+                        "card board-surface",
                         {
                             offline: session.canOpen === false,
                             "drag-source": dependencies.drag.source?.id === session.id,
@@ -185,9 +185,6 @@ export default defineComponent({
                         <PriorityTag priority={session.priority} />
                         {session.sideChatActivity && (
                             <SideChatActivity activity={session.sideChatActivity} />
-                        )}
-                        {session.remote && session.archived && (
-                            <span class="card-archive-label">已归档</span>
                         )}
                     </div>
                     <CardStatus session={session} actions={actions} />
