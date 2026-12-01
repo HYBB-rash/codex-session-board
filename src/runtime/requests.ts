@@ -1,0 +1,42 @@
+interface PendingResult<Value, Owner> {
+    owner: Owner;
+    timer: ReturnType<typeof setTimeout>;
+    resolve(value: Value): void;
+    reject(error: unknown): void;
+}
+
+export function pendingRequests<Key, Value, Owner = undefined>(
+    sendError: (error: unknown) => unknown = (error) => error,
+) {
+    const pending = new Map<Key, PendingResult<Value, Owner>>();
+
+    function take(key: Key) {
+        const job = pending.get(key);
+        if (!job) return;
+        clearTimeout(job.timer);
+        pending.delete(key);
+        return job;
+    }
+
+    function reject(key: Key, error: unknown) {
+        take(key)?.reject(error);
+    }
+
+    function request(key: Key, owner: Owner, timeoutMs: number, timeout: string, send: () => void) {
+        return new Promise<Value>((resolve, rejectPromise) => {
+            const timer = setTimeout(() => reject(key, new Error(timeout)), timeoutMs);
+            pending.set(key, { owner, timer, resolve, reject: rejectPromise });
+            try {
+                send();
+            } catch (error) {
+                reject(key, sendError(error));
+            }
+        });
+    }
+
+    function cancel(message: string, matches: (owner: Owner) => boolean = () => true) {
+        for (const [key, { owner }] of pending) if (matches(owner)) reject(key, new Error(message));
+    }
+
+    return { request, take, reject, cancel, owner: (key: Key) => pending.get(key)?.owner };
+}
