@@ -596,8 +596,7 @@ export function createProjectManagement(ports: ProjectPorts) {
     async function confirmTarget(host: ProjectHost, intent: ProjectIntent) {
         const actual = await observeTarget(host, intent);
         if (matchesProject(actual, intent.after)) return actual;
-        if (host.local || intent.action === "link" || intent.action === "mirror")
-            throw new Error("尚未确认目标项目变更");
+        if (host.local || !isProjectWrite(intent.action)) throw new Error("尚未确认目标项目变更");
         if (!sameProject(actual, intent.targetBefore))
             throw projectError("目标项目已由其他窗口修改，请重新确认");
         const sent = await ports.target.write(host.id, intent);
@@ -608,7 +607,7 @@ export function createProjectManagement(ports: ProjectPorts) {
 
     function intentHost(intent: ProjectIntent, allowReadOnly = false) {
         const id = intendedTargetId(intent);
-        const nativeOnly = allowReadOnly || intent.action === "link" || intent.action === "mirror";
+        const nativeOnly = allowReadOnly || !isProjectWrite(intent.action);
         return ports
             .hosts()
             .find(
@@ -622,10 +621,7 @@ export function createProjectManagement(ports: ProjectPorts) {
 
     async function assertTargetExpectation(host: ProjectHost, intent: ProjectIntent) {
         const actual = await observeTarget(host, intent);
-        const intended =
-            intent.action === "link" || intent.action === "mirror"
-                ? intent.targetBefore
-                : intent.after;
+        const intended = isProjectWrite(intent.action) ? intent.after : intent.targetBefore;
         if (!sameProject(actual, intent.targetBefore) && !matchesProject(actual, intended))
             throw projectError("目标项目已变更，请重新确认");
     }
