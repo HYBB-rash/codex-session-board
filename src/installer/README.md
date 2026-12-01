@@ -1,0 +1,25 @@
+# Installer recovery
+
+English | [中文](README.zh.md)
+
+## Recovering an application copy
+
+The [installation CLI](../bin/codex-enhancer.ts) dispatches `install` and `uninstall` to the copy installer unless `--in-place` selects the Fedora installer. User commands and supported builds belong in the [deployment guide](../../README.md).
+
+Recover the copy that existed before the failed operation. A failed first install restores the original archive. A failed patch upgrade restores the previous patched archive, loader link and receipt so the previous installation still works. On uninstall, verify the backup checksum and the current target before replacing it. An unknown target may belong to another update. macOS recovery also verifies the signed bundle because restoring the ASAR alone cannot restore the original application signature. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
+
+## Recovering a Fedora system installation
+
+The RPM and the installer can both replace the startup archive. `withRpmLock` coordinates them. The receipt records the transaction phase, and `archivePosition` compares the observed file with the recorded proofs, including file metadata. A crash can occur on either side of a rename. When replacing a native patch, retain both acceptable patched proofs until the new archive is committed. Uninstall restores the verified original when the registered patch is present, keeps a verified stock RPM replacement, and stops on an unknown archive so the recovery material survives. [Installation and removal](in-place/index.ts) · [Archive transaction](in-place/archive.ts) · [Interruption and RPM replacement tests](in-place/archive.test.ts)
+
+## Switching the board runtime
+
+The SHA-256 digest of `release.json` identifies a release in the store. The verifier checks the `dist/` files against that manifest, including on reuse. Fedora in-place releases must also support the loader protocol. Activation and rollback verify their target under the same lock, then publish `current` and `previous` in `active.json`. Those fields select the runtime for the next start. `runningVersion` reports the version already loaded in the desktop. The regression `release identity is rechecked before reusing an already staged release` covers a changed manifest at an existing destination. [Release selection](release/store.ts) · [Verifier](release/manifest.ts) · [Store tests](release/store.test.ts)
+
+## Attaching to the official window
+
+`official start` launches or reuses the registered process and attaches the board to the Codex app page. The CDP handshake owns its loopback WebSocket until it delivers a connection. An error or timeout closes the undelivered socket. Every outcome releases the handshake listeners. After success the connection owns the socket and cancels pending calls on close. The regression `handshake cleanup releases listeners and closes only undelivered sockets` checks this handoff. Windows attachment also verifies process identity and exclusive ownership of the IPv4 loopback listener. [Launch and target selection](official/launch.ts) · [Handshake](official/attach.ts) · [Handshake tests](official/launch.test.ts) · [Windows ownership tests](official/windows.test.ts)
+
+## Limits of the evidence
+
+Archive fixtures exercise interruption and retry on temporary files. The Fedora RPM smoke test additionally starts an isolated installed window and checks a local session scan. A release claim for macOS copy recovery requires a real Mac and signature readback. The real listener test requires Windows. Candidate and platform evidence are tracked by the [host acceptance instructions](../../acceptance/README.md) and the [release evidence gate](../../acceptance/release-gate.md).

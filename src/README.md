@@ -7,7 +7,7 @@ English | [中文](README.zh.md)
 | Directory | Responsibility |
 | --- | --- |
 | [bin](bin) | Installer CLI and public session board CLI. |
-| [installer](installer) | Copy and in-place deployments, release selection, and restoration. |
+| [installer](installer/README.md) | Reviewed copy and RPM recovery, release selection and official-window handshakes. macOS signatures and Windows port ownership require host evidence. |
 | [runtime](runtime) | Electron main and preload integration, local services, and persisted board data. |
 | [extensions](extensions/README.md) | Reviewed edits, phase takeover, record publication and archive recovery. Cross-device timing and lost restore replies await verification. |
 | [compat](compat) | Web, CLI, and MCP compatibility APIs and cache. |

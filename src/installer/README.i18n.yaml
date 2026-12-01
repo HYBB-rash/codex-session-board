@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write src/installer/README.md
+/installer-recovery:
+  en: 6a90cef48475e2b8
+  zh: f495668bb60ddffd
+/installer-recovery/recovering-an-application-copy:
+  en: fb791e1d4acd39b6
+  zh: 370f9510aee7a813
+/installer-recovery/recovering-a-fedora-system-installation:
+  en: 21156bd28a000d6e
+  zh: b3ac450ce2333f55
+/installer-recovery/switching-the-board-runtime:
+  en: d662059129b85db1
+  zh: acfb11d30cd52d1f
+/installer-recovery/attaching-to-the-official-window:
+  en: d50b522a949bfa35
+  zh: 94a6c74d8e22919d
+/installer-recovery/limits-of-the-evidence:
+  en: 09b1586d29792246
+  zh: 990ce0b79451e9b1
