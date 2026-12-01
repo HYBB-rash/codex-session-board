@@ -95,7 +95,7 @@
             <button id="health-close" type="button" @click="closeDialog">关闭</button><button id="health-help" type="button">连接帮助</button><button id="health-recheck" type="button">重新检查</button>
         </div>
     </dialog>
-    <div id="card-editor"></div>
+    <SessionEditor ref="editor" />
     <dialog id="project-assignment" aria-labelledby="assignment-title">
         <form id="assignment-form">
             <h2 id="assignment-title">确认新会话的项目归属</h2>
@@ -165,6 +165,7 @@ import {
     type BoardSnapshot,
     startBoardPage,
 } from "./controller";
+import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardInstall } from "./install";
 
 const props = defineProps<{
@@ -177,6 +178,7 @@ const props = defineProps<{
     canHideInProgress?: boolean;
 }>();
 const page = useTemplateRef("page");
+const editor = useTemplateRef("editor");
 let unmount: (() => void) | undefined;
 
 function closeDialog(event: MouseEvent) {
@@ -184,9 +186,10 @@ function closeDialog(event: MouseEvent) {
 }
 
 onMounted(() => {
-    if (!page.value) throw new Error("缺少看板页面");
+    if (!page.value || !editor.value) throw new Error("缺少看板页面或编辑器");
     unmount = startBoardPage(
         page.value,
+        editor.value.open,
         props.request,
         props.replaceAccount,
         props.snapshot,
