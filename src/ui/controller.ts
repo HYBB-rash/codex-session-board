@@ -3,7 +3,7 @@ import type { SortPreference } from "../extensions/archive.js";
 import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/types.js";
 import { createBoardArchive } from "./archive/controls";
-import { type CatalogProject, type HostIdentity, mountBoardBrowse } from "./browse/scope";
+import { type CatalogProject, createBoardBrowse, type HostIdentity } from "./browse/scope";
 import { type BoardModel, mountBoard } from "./columns";
 import { createBoardNewSession } from "./connection/new/session";
 import { createBoardNewTarget } from "./connection/new/target";
@@ -69,6 +69,7 @@ export function startBoardPage(
     entry = openConversation ? "desktop" : "web",
 ) {
     const lifetime = new AbortController();
+    const rootNode = root.getRootNode() as ShadowRoot | Document;
     let data: BoardSnapshot = {
         states: {},
         sessions: [],
@@ -105,37 +106,28 @@ export function startBoardPage(
         return result;
     };
 
-    function mountBooleanPreference(
-        id: string,
+    function booleanPreference(
         name: string,
+        id: string,
         display: (button: HTMLButtonElement, enabled: boolean) => void,
     ) {
         const button = root.querySelector<HTMLButtonElement>(`#${id}`);
-        if (!button) return () => false;
         const key = `codex-enhancer:${name}`;
         let enabled = false;
         try {
-            enabled = localStorage.getItem(key) === "true";
-        } catch {
-            enabled = false;
+            enabled = Boolean(button) && localStorage.getItem(key) === "true";
+        } catch {}
+        if (button) display(button, enabled);
+        function toggle() {
+            if (!button || filtersLocked()) return;
+            enabled = !enabled;
+            display(button, enabled);
+            render();
+            try {
+                localStorage.setItem(key, String(enabled));
+            } catch {}
         }
-        display(button, enabled);
-        button.addEventListener(
-            "click",
-            () => {
-                if (filtersLocked()) return;
-                enabled = !enabled;
-                display(button, enabled);
-                render();
-                try {
-                    localStorage.setItem(key, String(enabled));
-                } catch {
-                    return;
-                }
-            },
-            { signal: lifetime.signal },
-        );
-        return () => enabled;
+        return { enabled: () => enabled, toggle };
     }
 
     async function savePriority(edit: Omit<PriorityEdit, "accountScope">) {
@@ -232,7 +224,7 @@ export function startBoardPage(
 
     function boardModel(): BoardModel {
         const { visible } = browse.filters.view;
-        const sorted = prioritySort();
+        const sorted = prioritySort.enabled();
         const { columns, unplaced } = groupSessionColumns(
             data,
             visible,
@@ -318,25 +310,24 @@ export function startBoardPage(
         board.drag.cancel();
         stopPluginUpdate();
         board.unmount();
-        browse.filters.unmount();
     };
 
-    const inProgressHidden = mountBooleanPreference(
-        "in-progress-visibility",
+    const inProgressHidden = booleanPreference(
         "hide-in-progress",
+        "in-progress-visibility",
         (button, hidden) => {
             button.textContent = hidden ? "显示进行中" : "隐藏进行中";
         },
     );
-    const hiddenColumn = () => (inProgressHidden() ? "in_progress" : undefined);
-    const prioritySort = mountBooleanPreference(
-        "priority-sort",
+    const hiddenColumn = () => (inProgressHidden.enabled() ? "in_progress" : undefined);
+    const prioritySort = booleanPreference(
         `priority-sort:${entry}`,
+        "priority-sort",
         (button, enabled) => {
             button.setAttribute("aria-pressed", String(enabled));
         },
     );
-    const browse = mountBoardBrowse(byId("board-filters"), byId("filter-scope"), {
+    const browse = createBoardBrowse(rootNode, {
         ...page,
         locked: filtersLocked,
         changed: render,
@@ -460,10 +451,13 @@ export function startBoardPage(
         newTarget,
         assignment,
         health,
+        filters: browse.filters,
+        prioritySort,
+        inProgressHidden,
         archiveHistory: archive.history,
         preview: {
             dependencies: reader.dependencies,
-            root: root.getRootNode() as ShadowRoot | Document,
+            root: rootNode,
         },
         projects: {
             request,

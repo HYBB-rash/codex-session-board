@@ -1,4 +1,4 @@
-import { createApp, nextTick, shallowReactive, shallowRef, Teleport } from "vue";
+import { nextTick, shallowReactive, shallowRef } from "vue";
 import type { BoardSnapshot } from "../controller";
 import type { BoardSession } from "../session";
 import type { BoardCatalog, BrowsePorts, HostCatalog } from "./scope";
@@ -45,12 +45,7 @@ function FilterOptions({ items }: { items: FilterOption[] }) {
     );
 }
 
-export function mountBoardFilters(
-    container: HTMLElement,
-    scope: HTMLElement,
-    catalog: BoardCatalog,
-    ports: Omit<BrowsePorts, "snapshot">,
-) {
+export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePorts, "snapshot">) {
     const state = shallowReactive({
         host: "local",
         project: "all",
@@ -256,7 +251,7 @@ export function mountBoardFilters(
         );
     }
 
-    function render() {
+    function BoardFilters() {
         return (
             <>
                 <FilterMenus />
@@ -287,12 +282,9 @@ export function mountBoardFilters(
                 <span
                     id="count"
                     class="count">{`显示 ${view.displayed} / 当前主机范围共 ${view.total} 条`}</span>
-                <Teleport to={scope}>{view.scope}</Teleport>
             </>
         );
     }
 
-    const app = createApp({ setup: () => render });
-    app.mount(container);
-    return { state, view, update, unmount: () => app.unmount(), updateLock };
+    return { component: BoardFilters, state, view, update, updateLock };
 }

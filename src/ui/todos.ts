@@ -6,7 +6,7 @@ import {
     type TodoOpenRequest,
     todoEditable,
 } from "../extensions/todo/types.js";
-import type { CatalogProject, mountBoardBrowse } from "./browse/scope";
+import type { CatalogProject, createBoardBrowse } from "./browse/scope";
 import type { BoardRequest, BoardSnapshot } from "./controller";
 import type { ProjectTag } from "./shared/card/details";
 import { groupByPriority } from "./sorting";
@@ -29,7 +29,7 @@ export interface TodoColumnModel {
 interface TodoPorts {
     request: BoardRequest;
     snapshot(): BoardSnapshot;
-    browse: ReturnType<typeof mountBoardBrowse>;
+    browse: ReturnType<typeof createBoardBrowse>;
     locked(): boolean;
     announce(message: string, error?: boolean): void;
     render(): void;

@@ -49,7 +49,9 @@
         </header>
         <div id="plugin-update-status" class="health" role="status" hidden></div>
         <div class="toolbar">
-            <div class="filters" id="board-filters"></div>
+            <div class="filters" id="board-filters">
+                <component v-if="board" :is="board.filters.component" />
+            </div>
             <button
                 id="manage-projects"
                 class="quiet"
@@ -62,7 +64,9 @@
         </div>
         <div class="scope-row">
             <nav class="jump" id="jump" aria-label="跳转到状态列"></nav>
-            <button id="priority-sort" type="button" class="quiet" aria-pressed="false">
+            <button
+                id="priority-sort" type="button" class="quiet" aria-pressed="false"
+                @click="board?.prioritySort.toggle()">
                 按优先级排序
             </button>
             <button
@@ -70,10 +74,11 @@
                 id="in-progress-visibility"
                 class="quiet"
                 type="button"
-                aria-controls="board-viewport">
+                aria-controls="board-viewport"
+                @click="board?.inProgressHidden.toggle()">
                 隐藏进行中
             </button>
-            <div id="filter-scope"></div>
+            <div id="filter-scope">{{ board?.filters.view.scope }}</div>
         </div>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
         <details class="unplaced" id="unplaced" hidden>

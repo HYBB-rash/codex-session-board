@@ -1,7 +1,7 @@
 import type { BoardSnapshot } from "../controller";
 import type { BoardSession } from "../session";
 import type { ProjectTag } from "../shared/card/details";
-import { mountBoardFilters } from "./filters";
+import { createBoardFilters } from "./filters";
 
 export interface HostIdentity {
     hostId?: string;
@@ -181,12 +181,11 @@ function createBoardCatalog(snapshot: BrowsePorts["snapshot"]) {
 
 export type BoardCatalog = ReturnType<typeof createBoardCatalog>;
 
-export function mountBoardBrowse(container: HTMLElement, scope: HTMLElement, ports: BrowsePorts) {
+export function createBoardBrowse(root: Document | ShadowRoot, ports: BrowsePorts) {
     const catalog = createBoardCatalog(ports.snapshot);
-    const filters = mountBoardFilters(container, scope, catalog, {
+    const filters = createBoardFilters(catalog, {
         ...ports,
         changed() {
-            const root = container.getRootNode() as ShadowRoot | Document;
             for (const cards of root.querySelectorAll<HTMLElement>(".cards")) cards.scrollTop = 0;
             ports.changed();
         },
