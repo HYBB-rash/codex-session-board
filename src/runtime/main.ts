@@ -22,19 +22,15 @@ const preloadPath = path.join(runtimeDirectory, "preload.js");
 const logPath = path.join(logs, "runtime.jsonl");
 const shotDirectory = path.join(logs, "screenshots");
 
-interface RuntimeInfo {
-    codexVersion: string;
-    runtimeType: string;
-    chromiumVersion: string;
-    electronVersion: string | null;
-}
+const electronExports = ["app", "BrowserWindow", "ipcMain", "session"] as const;
+type ElectronModule = Pick<typeof import("electron"), (typeof electronExports)[number]>;
 
-interface ElectronModule {
-    app: App;
-    session: { defaultSession: Session };
-    ipcMain: IpcMain;
-    BrowserWindow: typeof import("electron").BrowserWindow;
-}
+const screenshotNames: ReadonlyMap<unknown, string> = new Map([
+    ["sidebar-mounted", "sidebar-mounted.png"],
+    ["page-rendered", "session-board.png"],
+    ["shell-observed", "shell-observed.png"],
+    ["page-closed", "page-closed.png"],
+]);
 
 function log(event: string, detail: object = {}): void {
     fs.mkdirSync(path.dirname(logPath), { recursive: true, mode: 0o700 });
@@ -49,7 +45,7 @@ function readJson(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
 }
 
-function readAppInfo(app: App): RuntimeInfo {
+function readAppInfo(app: App) {
     const resources = process.resourcesPath;
     const owlPath = path.join(resources, "owl-electron-app.json");
     const owlJson = fs.existsSync(owlPath) ? readJson(owlPath) : null;
@@ -58,25 +54,20 @@ function readAppInfo(app: App): RuntimeInfo {
     const runtimeType =
         (typeof runtimeName === "string" && runtimeName) ||
         (electronVersion ? "electron" : "unknown");
+    let codexVersion: string;
+    let chromiumVersion: string;
     if (process.platform === "darwin") {
-        return {
-            codexVersion: app.getVersion(),
-            runtimeType,
-            chromiumVersion: process.versions.chrome ?? "unknown",
-            electronVersion,
-        };
+        codexVersion = app.getVersion();
+        chromiumVersion = process.versions.chrome ?? "unknown";
+    } else {
+        const metadataPath = path.join(resources, "linux-package-metadata.json");
+        const metadata = readJson(metadataPath);
+        const { version } = isRecord(metadata) ? metadata : { version: undefined };
+        chromiumVersion = fs.readFileSync(path.join(resources, "..", "version"), "utf8").trim();
+        if (typeof version !== "string") throw new Error(`version is missing in ${metadataPath}`);
+        codexVersion = version;
     }
-    const metadataPath = path.join(resources, "linux-package-metadata.json");
-    const metadata = readJson(metadataPath);
-    const { version } = isRecord(metadata) ? metadata : { version: undefined };
-    const chromium = fs.readFileSync(path.join(resources, "..", "version"), "utf8").trim();
-    if (typeof version !== "string") throw new Error(`version is missing in ${metadataPath}`);
-    return {
-        codexVersion: version,
-        runtimeType,
-        chromiumVersion: chromium,
-        electronVersion,
-    };
+    return { codexVersion, runtimeType, chromiumVersion, electronVersion };
 }
 
 function loadExtension(file: string): ExtensionModule {
@@ -135,13 +126,7 @@ async function capture(contents: WebContents, fileName: string): Promise<void> {
 
 function loadElectron(): ElectronModule {
     const loaded: unknown = requireFromHere("electron");
-    if (
-        !isRecord(loaded) ||
-        !("app" in loaded) ||
-        !("BrowserWindow" in loaded) ||
-        !("ipcMain" in loaded) ||
-        !("session" in loaded)
-    ) {
+    if (!isRecord(loaded) || !electronExports.every((key) => key in loaded)) {
         throw new Error("electron did not export app, session, ipcMain, and BrowserWindow");
     }
     return loaded as unknown as ElectronModule;
@@ -199,23 +184,18 @@ function installPreload(
     }
 }
 
-function rememberContents(
-    contents: WebContents,
-    appContents: Set<WebContents>,
-    publish: () => void,
-): void {
-    if (!liveAppContents(contents)) return;
-    appContents.add(contents);
-    publish();
-}
-
 function watchContents(app: App, appContents: Set<WebContents>, publish: () => void): void {
     app.on("web-contents-created", (_event, contents) => {
+        function rememberContents() {
+            if (!liveAppContents(contents)) return;
+            appContents.add(contents);
+            publish();
+        }
         contents.on("did-finish-load", () => {
             log("did-finish-load", { id: contents.id, url: contents.getURL() });
-            rememberContents(contents, appContents, publish);
+            rememberContents();
         });
-        contents.on("did-navigate", () => rememberContents(contents, appContents, publish));
+        contents.on("did-navigate", rememberContents);
         contents.on("destroyed", () => appContents.delete(contents));
     });
 }
@@ -233,21 +213,6 @@ function trustedSender(event: IpcMainEvent): boolean {
     return false;
 }
 
-function screenshotName(stage: unknown): string | null {
-    switch (stage) {
-        case "sidebar-mounted":
-            return "sidebar-mounted.png";
-        case "page-rendered":
-            return "session-board.png";
-        case "shell-observed":
-            return "shell-observed.png";
-        case "page-closed":
-            return "page-closed.png";
-        default:
-            return null;
-    }
-}
-
 function captureProof(
     event: IpcMainEvent,
     payload: unknown,
@@ -263,7 +228,7 @@ function captureProof(
         contents.getOwnerBrowserWindow?.()?.getBounds() ||
         BrowserWindow.fromWebContents(contents)?.getBounds();
     if (bounds == null || bounds.width < 480) return;
-    const fileName = screenshotName(stage);
+    const fileName = screenshotNames.get(stage);
     if (fileName == null) return;
     capture(contents, fileName).catch((error: unknown) => {
         log("screenshot-failed", { error: String(error) });
