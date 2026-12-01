@@ -125,20 +125,16 @@ export function createProjectRegistries(
         async write(hostId: string, intent: ProjectIntent) {
             await context();
             const connection = connectionFor(hostId);
-            const before = intent.targetBefore;
-            const desired = intent.after;
-            if (intent.action === "create" && desired)
+            const { action, targetBefore: before, after: desired } = intent;
+            if (action === "create" && desired)
                 return desktop.projectRegistry.create(connection, desired, intent.id);
             if (!before) throw new Error("目标项目身份未确认");
-            if (intent.action === "rename" && desired)
-                return desktop.projectRegistry.update(connection, before.id, {
-                    name: desired.name,
-                });
-            if (intent.action === "changeDirectory" && desired)
-                return desktop.projectRegistry.update(connection, before.id, {
-                    roots: desired.roots,
-                });
-            if (intent.action !== "remove") throw new Error("目标项目写操作无效");
+            if (desired && (action === "rename" || action === "changeDirectory")) {
+                const change =
+                    action === "rename" ? { name: desired.name } : { roots: desired.roots };
+                return desktop.projectRegistry.update(connection, before.id, change);
+            }
+            if (action !== "remove") throw new Error("目标项目写操作无效");
             await desktop.projectRegistry.remove(connection, before.id);
             return null;
         },
