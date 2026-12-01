@@ -825,7 +825,7 @@ async function moveSection(command: SectionMove, modules: DesktopModules, scope:
     return null;
 }
 
-async function desktopWorld(command: DesktopCommand): Promise<unknown> {
+export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     if (
         window.top !== window ||
         location.origin !== "app://-" ||
@@ -867,45 +867,4 @@ async function desktopWorld(command: DesktopCommand): Promise<unknown> {
         default:
             return navigate(command);
     }
-}
-
-export function desktopWorldSource(command: DesktopCommand): string {
-    const functions = [
-        shellFibers,
-        appScope,
-        desktopRouter,
-        resolveLocalProjectId,
-        workspaceModule,
-        nativeProjectServices,
-        readNativeProjectRegistry,
-        assertDesktopAccount,
-        sameProjectRoots,
-        nativeProjectMatches,
-        remoteProjectValue,
-        remoteProjectTarget,
-        createRegistryProject,
-        updateRegistryProject,
-        nativeProjectRegistry,
-        composerProject,
-        todoNative,
-        todoWorktree,
-        registerRemoteProject,
-        observeDraft,
-        openComposer,
-        openTodoComposer,
-        navigate,
-        loadedModules,
-        exported,
-        remoteHostNames,
-        desktopAccount,
-        sidebarContext,
-        isThreadId,
-        sideChatLinks,
-        linksForHost,
-        executionDataHome,
-        boundDraft,
-        moveSection,
-        desktopWorld,
-    ].map((fn) => fn.toString());
-    return `(()=>{${functions.join("\n")}\nreturn desktopWorld(${JSON.stringify(command)});})()`;
 }

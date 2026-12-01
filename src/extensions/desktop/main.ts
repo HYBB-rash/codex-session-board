@@ -4,7 +4,8 @@ import type { IpcMainEvent } from "electron";
 import type { NativeProjectRegistryRequest, ProjectChange } from "../project-management-types.js";
 import { type TodoComposerBinding, type TodoSettings, todoIdPattern } from "../todo/types.js";
 import { hostId as parseHostId } from "./connection.js";
-import { type DesktopCommand, type DesktopRequest, desktopWorldSource } from "./world.js";
+import type { DesktopCommand, DesktopRequest } from "./world.js";
+import { desktopWorldSource } from "./world-source.js";
 
 function rootsMatch(roots: unknown, matches?: (path: string) => boolean): roots is string[] {
     return (
