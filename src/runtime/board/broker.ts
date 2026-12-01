@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { IpcMain, IpcMainEvent, WebContents } from "electron";
+import type { IpcMain, WebContents } from "electron";
 import { HostUnavailableError, startBoardServer } from "../../compat/server.js";
 import { stateDir } from "../../installer/paths.js";
 import { boardUpdateStatus } from "../../installer/release/store.js";
+import { boardFrame, handleBoard } from "../ipc/guard.js";
 
 export interface BoardRelayRequest {
     id: string;
@@ -23,10 +24,6 @@ interface Pending {
     timer: NodeJS.Timeout;
     resolve(value: unknown): void;
     reject(error: Error): void;
-}
-
-export function boardFrame(event: IpcMainEvent): boolean {
-    return event.senderFrame?.parent === null && event.senderFrame.url === "app://-/index.html";
 }
 
 export function createBoardBroker() {
@@ -93,10 +90,7 @@ export function createBoardBroker() {
                 settle(result as RelayResult);
             }
         });
-        ipcMain.handle("codex-enhancer:board-update", (event, start) => {
-            if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
-            return boardUpdateStatus(start === true);
-        });
+        handleBoard(ipcMain, "board-update", (_event, start) => boardUpdateStatus(start === true));
     }
 
     async function listen(

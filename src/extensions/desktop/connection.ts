@@ -164,9 +164,13 @@ export function hostId(value: string): HostId | null {
         : null;
 }
 
+function isRemoteControlHost(host: HostId) {
+    return /^remote-control[-:]/.test(host);
+}
+
 export function hostManagementError(host: HostId): string | undefined {
     if (host === localHostId || /^remote-ssh[-:]/.test(host)) return;
-    if (/^remote-control[-:]/.test(host))
+    if (isRemoteControlHost(host))
         return "本版本暂不支持通过 Remote Control 管理远程任务，请使用 SSH 连接。";
     return "本版本仅支持通过 SSH 管理远程任务。";
 }
@@ -244,6 +248,11 @@ function sideChatLinkReply(value: unknown): SideChatLinks {
     return { kind: "unavailable", reason: "Codex 侧边会话关系回执无效" };
 }
 
+function matchesNativeError(error: unknown, code: number, message: string) {
+    if (!(error instanceof Error) || !("code" in error)) return false;
+    return error.code === code && error.message === message;
+}
+
 export function createDesktopConnection(transport: DesktopTransport) {
     const hosts = new Map<HostId, { epoch: number; connected: boolean; catalog: boolean }>();
     const requests = new Map<string, Pending>();
@@ -272,12 +281,9 @@ export function createDesktopConnection(transport: DesktopTransport) {
 
     function projectDiscoveryHosts(): HostId[] {
         synchronizeCatalog();
-        return [...hosts]
-            .filter(
-                ([key, state]) =>
-                    /^remote-control[-:]/.test(key) && (state.catalog || state.connected),
-            )
-            .map(([key]) => key);
+        return [...hosts].flatMap(([key, state]) =>
+            isRemoteControlHost(key) && (state.catalog || state.connected) ? [key] : [],
+        );
     }
 
     function unsupportedHosts() {
@@ -299,7 +305,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
     }
 
     function captureProjectHost(key: HostId): HostConnection {
-        return /^remote-control[-:]/.test(key) ? hostConnection(key) : capture(key);
+        return isRemoteControlHost(key) ? hostConnection(key) : capture(key);
     }
 
     function assertCurrent(connection: HostConnection): void {
@@ -482,13 +488,8 @@ export function createDesktopConnection(transport: DesktopTransport) {
             await request(connection, probe.method, {});
             return false;
         } catch (error) {
-            if (
-                error instanceof Error &&
-                "code" in error &&
-                error.code === -32600 &&
-                error.message === `Invalid request: missing field \`${probe.field}\``
-            )
-                return true;
+            const message = `Invalid request: missing field \`${probe.field}\``;
+            if (matchesNativeError(error, -32600, message)) return true;
             if (isDefiniteNativeWriteFailure(error)) return false;
             throw error;
         }
@@ -528,12 +529,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
             try {
                 return projectValue(await request(connection, "project/read", { projectId }));
             } catch (error) {
-                if (
-                    error instanceof Error &&
-                    "code" in error &&
-                    error.code === -32602 &&
-                    error.message === `project not found: ${projectId}`
-                )
+                if (matchesNativeError(error, -32602, `project not found: ${projectId}`))
                     return null;
                 throw error;
             }
@@ -779,7 +775,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
     ): Promise<unknown> {
         if ("hostId" in command) {
             const target = hostId(command.hostId);
-            if (target && !(command.kind === "open" && /^remote-control[-:]/.test(target)))
+            if (target && !(command.kind === "open" && isRemoteControlHost(target)))
                 requireManagedHost(target);
         }
         return transport.sidebar(command);

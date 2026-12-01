@@ -183,30 +183,28 @@ function parseAuthenticatedCommand(command: DesktopFields): DesktopRequest {
             return parseDraftCommand(command.draftId, account);
     }
     if (typeof hostId !== "string" || !parseHostId(hostId)) throw new Error("Invalid board host");
+    const owner = { ...account, hostId };
     switch (command.kind) {
         case "data-home":
-            return { kind: "data-home", ...account, hostId };
+        case "side-chat-links":
+            return { kind: command.kind, ...owner };
         case "project-registry":
             return { ...parseNativeProjectRegistry(command, hostId), ...account };
-        case "side-chat-links":
-            return { kind: "side-chat-links", ...account, hostId };
         case "new":
             return {
                 kind: "new",
-                ...account,
-                hostId,
+                ...owner,
                 ...parseNewTarget(command.projectId, command.roots, "Invalid project target"),
             };
         case "todo-native-open":
         case "todo-worktree":
-            return parseTodoCommand(command, { ...account, hostId });
+            return parseTodoCommand(command, owner);
     }
     if (!validThreadId(threadId)) throw new Error("Invalid thread ID");
     if (command.kind === "open")
         return {
             kind: "open",
-            ...account,
-            hostId,
+            ...owner,
             threadId,
             besideBoard: command.besideBoard === true,
         };
@@ -216,7 +214,7 @@ function parseAuthenticatedCommand(command: DesktopFields): DesktopRequest {
         typeof to !== "string"
     )
         throw new Error("Invalid board desktop request");
-    return { kind: "move", ...account, hostId, threadId, from, to };
+    return { kind: "move", ...owner, threadId, from, to };
 }
 
 export function boardDesktopRequest(event: IpcMainEvent, value: unknown): Promise<unknown> {

@@ -35,6 +35,12 @@ const sideChatNotification = /^(turn\/(started|completed)|thread\/status\/change
 const boardNotification = /^(thread\/(archived|unarchived)|item\/completed)$/;
 type NativeNotification = NonNullable<ReturnType<DesktopConnection["receive"]>>;
 
+function refreshObservedBoard(board: BoardService) {
+    void board
+        .refresh()
+        .catch((error: unknown) => proof("board-observation-failed", { error: String(error) }));
+}
+
 function notifyBoard(board: BoardService, host: HostId, packet: NativeNotification) {
     const { method, params } = packet;
     if (method === "project/changed") board.projectChanged(host);
@@ -43,11 +49,8 @@ function notifyBoard(board: BoardService, host: HostId, packet: NativeNotificati
         typeof params?.watchId === "string" &&
         Array.isArray(params.changedPaths) &&
         board.taskChanged(host, params.watchId, params.changedPaths)
-    ) {
-        void board
-            .refresh()
-            .catch((error: unknown) => proof("board-observation-failed", { error: String(error) }));
-    }
+    )
+        refreshObservedBoard(board);
     if (!isThreadId(params?.threadId) || typeof method !== "string") return;
     const sideChat = sideChatNotification.test(method);
     if (sideChat || boardNotification.test(method)) board.notice(host, params.threadId, sideChat);
@@ -69,13 +72,7 @@ function observeDesktop(desktop: DesktopConnection, board: BoardService): void {
     const receiveNative = (_event: unknown, data: unknown) => receive(data);
     ipcRenderer.on(nativeChannel, receiveNative);
     const timer = window.setInterval(() => {
-        if (document.querySelector("[data-app-shell-workspace]")) {
-            void board
-                .refresh()
-                .catch((error: unknown) =>
-                    proof("board-observation-failed", { error: String(error) }),
-                );
-        }
+        if (document.querySelector("[data-app-shell-workspace]")) refreshObservedBoard(board);
     }, 4000);
     window.addEventListener(
         "pagehide",

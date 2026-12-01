@@ -6,10 +6,15 @@ import { boardDesktopRequest } from "../extensions/desktop/main.js";
 import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js";
 import { runningVersion } from "../installer/release/store.js";
 import type { ExtensionApi, ExtensionModule, SidebarItemInput } from "./api.js";
-import { boardFrame, createBoardBroker } from "./board/broker.js";
+import { createBoardBroker } from "./board/broker.js";
 import { createBoardStorage } from "./board/storage.js";
-import { trustedAppFrame } from "./ipc/guard.js";
-import { createSidebarRegistry, type OwnedSidebarItem, type SidebarRegistry } from "./registry.js";
+import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
+import {
+    createSidebarRegistry,
+    isRecord,
+    type OwnedSidebarItem,
+    type SidebarRegistry,
+} from "./registry.js";
 
 const requireFromHere = createRequire(__filename);
 const runtimeDirectory = __dirname;
@@ -31,31 +36,6 @@ interface ElectronModule {
     BrowserWindow: typeof import("electron").BrowserWindow;
 }
 
-interface PackageMetadata {
-    version: unknown;
-}
-
-interface OwlApp {
-    runtimeName?: unknown;
-}
-
-interface RawExtension {
-    id?: unknown;
-    setup?: unknown;
-}
-
-interface RendererProof {
-    stage?: unknown;
-}
-
-function isFields<T extends object>(value: unknown): value is T {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return isFields<Record<string, unknown>>(value);
-}
-
 function log(event: string, detail: object = {}): void {
     fs.mkdirSync(path.dirname(logPath), { recursive: true, mode: 0o700 });
     fs.appendFileSync(
@@ -69,23 +49,15 @@ function readJson(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
 }
 
-function requiredString(value: unknown, name: string, filePath: string): string {
-    if (typeof value !== "string") throw new Error(`${name} is missing in ${filePath}`);
-    return value;
-}
-
-function optionalString(value: unknown): string | null {
-    return typeof value === "string" ? value : null;
-}
-
 function readAppInfo(app: App): RuntimeInfo {
     const resources = process.resourcesPath;
     const owlPath = path.join(resources, "owl-electron-app.json");
     const owlJson = fs.existsSync(owlPath) ? readJson(owlPath) : null;
-    const owl = isFields<OwlApp>(owlJson) ? owlJson : null;
+    const { runtimeName } = isRecord(owlJson) ? owlJson : { runtimeName: undefined };
     const electronVersion = process.versions.electron ?? null;
     const runtimeType =
-        optionalString(owl?.runtimeName) || (electronVersion ? "electron" : "unknown");
+        (typeof runtimeName === "string" && runtimeName) ||
+        (electronVersion ? "electron" : "unknown");
     if (process.platform === "darwin") {
         return {
             codexVersion: app.getVersion(),
@@ -95,11 +67,12 @@ function readAppInfo(app: App): RuntimeInfo {
         };
     }
     const metadataPath = path.join(resources, "linux-package-metadata.json");
-    const metadataJson = readJson(metadataPath);
-    const metadata = isFields<PackageMetadata>(metadataJson) ? metadataJson : null;
+    const metadata = readJson(metadataPath);
+    const { version } = isRecord(metadata) ? metadata : { version: undefined };
     const chromium = fs.readFileSync(path.join(resources, "..", "version"), "utf8").trim();
+    if (typeof version !== "string") throw new Error(`version is missing in ${metadataPath}`);
     return {
-        codexVersion: requiredString(metadata?.version, "version", metadataPath),
+        codexVersion: version,
         runtimeType,
         chromiumVersion: chromium,
         electronVersion,
@@ -108,11 +81,11 @@ function readAppInfo(app: App): RuntimeInfo {
 
 function loadExtension(file: string): ExtensionModule {
     const loaded: unknown = requireFromHere(file);
-    if (!isFields<RawExtension>(loaded)) throw new Error(`extension is not an object: ${file}`);
+    if (!isRecord(loaded)) throw new Error(`extension is not an object: ${file}`);
+    const { id, setup } = loaded;
     const extension: ExtensionModule = {};
-    if (typeof loaded.id === "string") extension.id = loaded.id;
-    if (typeof loaded.setup === "function")
-        extension.setup = loaded.setup as (api: ExtensionApi) => void;
+    if (typeof id === "string") extension.id = id;
+    if (typeof setup === "function") extension.setup = setup as (api: ExtensionApi) => void;
     return extension;
 }
 
@@ -181,10 +154,14 @@ function uiPayload(registry: SidebarRegistry): { items: OwnedSidebarItem[]; auto
     };
 }
 
+function liveAppContents(contents: WebContents) {
+    return !contents.isDestroyed() && contents.getURL().startsWith("app://");
+}
+
 function broadcast(registry: SidebarRegistry, appContents: Set<WebContents>): void {
     const payload = uiPayload(registry);
     for (const contents of appContents) {
-        if (contents.isDestroyed() || !contents.getURL().startsWith("app://")) {
+        if (!liveAppContents(contents)) {
             appContents.delete(contents);
             continue;
         }
@@ -227,7 +204,7 @@ function rememberContents(
     appContents: Set<WebContents>,
     publish: () => void,
 ): void {
-    if (contents.isDestroyed() || !contents.getURL().startsWith("app://")) return;
+    if (!liveAppContents(contents)) return;
     appContents.add(contents);
     publish();
 }
@@ -277,10 +254,10 @@ function captureProof(
     BrowserWindow: ElectronModule["BrowserWindow"],
 ): void {
     if (!trustedSender(event)) return;
-    const detail = isFields<RendererProof>(payload) ? payload : { payload: String(payload) };
-    log("renderer-proof", detail);
+    const detail = isRecord(payload) ? payload : undefined;
+    log("renderer-proof", detail ?? { payload: String(payload) });
     if (inPlaceRuntime) return;
-    const stage = isFields<RendererProof>(payload) ? payload.stage : undefined;
+    const { stage } = detail ?? { stage: undefined };
     const contents = event.sender;
     const bounds =
         contents.getOwnerBrowserWindow?.()?.getBounds() ||
@@ -302,10 +279,7 @@ function registerIpc(
         if (!trustedSender(event)) throw new Error("enhancer IPC rejected");
         return uiPayload(registry);
     });
-    ipcMain.handle("codex-enhancer:board-desktop", (event, value) => {
-        if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
-        return boardDesktopRequest(event, value);
-    });
+    handleBoard(ipcMain, "board-desktop", boardDesktopRequest);
     registerBoardStorage(ipcMain);
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
         captureProof(event, payload, BrowserWindow);
@@ -323,9 +297,8 @@ function registerBoardStorage(ipcMain: IpcMain): void {
         "board-title-epoch": storage.titleEpoch,
     };
     for (const [channel, handle] of Object.entries(byAccount)) {
-        ipcMain.handle(`codex-enhancer:${channel}`, (event, account: unknown, value?: unknown) => {
-            if (!boardFrame(event) || typeof account !== "string")
-                throw new Error("enhancer IPC rejected");
+        handleBoard(ipcMain, channel, (_event, account, value) => {
+            if (typeof account !== "string") throw new Error("enhancer IPC rejected");
             return handle(account, value);
         });
     }
@@ -335,10 +308,7 @@ function registerBoardStorage(ipcMain: IpcMain): void {
         "board-title-result": storage.titleResult,
     };
     for (const [channel, handle] of Object.entries(byRecord)) {
-        ipcMain.handle(`codex-enhancer:${channel}`, (event, value: unknown) => {
-            if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
-            return handle(value);
-        });
+        handleBoard(ipcMain, channel, (_event, value) => handle(value));
     }
 }
 
