@@ -1,4 +1,5 @@
 import { App, applyDocumentTheme, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
+import { privateResultField } from "../../../compat/mcp-result.js";
 import type { OperationMetadata } from "../../../compat/operation-registry.js";
 import { startBoard } from "./page";
 
@@ -39,9 +40,9 @@ startBoard(
         const result = await app.callServerTool({ name: operation.tool, arguments: { ...body } });
         const text = result.content?.find((item) => item.type === "text")?.text;
         if (result.isError) throw new Error(text || "看板操作失败");
-        const { previewReply, archivedConversation } = result._meta ?? {};
-        if (operation.action === "PreviewReply" && previewReply) return previewReply;
-        if (operation.action === "ArchiveRead" && archivedConversation) return archivedConversation;
+        const field = privateResultField(operation.action);
+        const privateValue = field && result._meta?.[field];
+        if (privateValue) return privateValue;
         if (result.structuredContent) return result.structuredContent;
         if (text) return JSON.parse(text);
         throw new Error("看板返回了空结果");

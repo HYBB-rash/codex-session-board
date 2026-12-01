@@ -297,6 +297,21 @@ function expectedToolResult(action: string, response: object) {
     };
 }
 
+test("MCP keeps empty private results in app metadata", async () => {
+    for (const value of [null, false, 0, "", undefined]) {
+        const answer = mcp(async () => value);
+        for (const [name, field] of [
+            ["board_preview_reply", "previewReply"],
+            ["board_archive_read", "archivedConversation"],
+        ] as const) {
+            assert.deepEqual(await answer("tools/call", { name, arguments: byId }), {
+                content: [],
+                _meta: { [field]: value },
+            });
+        }
+    }
+});
+
 test("HTTP and MCP reject a packaged operation list that disagrees with the definition", async (context) => {
     const directory = mkdtempSync(join(tmpdir(), "enhancer-operation-registry-"));
     context.after(() => rmSync(directory, { recursive: true, force: true }));

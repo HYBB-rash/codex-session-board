@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { privateResultField } from "./mcp-result.js";
 import {
     argumentsFor,
     assetsDirectory,
@@ -83,10 +84,8 @@ async function callTool(
         if (!operation) throw new Error("未知看板工具");
         const payload = argumentsFor(operation, parameters.arguments ?? {});
         const result = await options.request(operation.path, payload);
-        if (operation.action === "PreviewReply")
-            return { content: [], _meta: { previewReply: result } };
-        if (operation.action === "ArchiveRead")
-            return { content: [], _meta: { archivedConversation: result } };
+        const field = privateResultField(operation.action);
+        if (field) return { content: [], _meta: { [field]: result } };
         return toolResult(result);
     } catch (error) {
         return { isError: true, content: text(messageOf(error)) };

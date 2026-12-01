@@ -218,6 +218,9 @@ function boardHost(frame, result, scope) {
     return {
         calls,
         current: () => session,
+        setPreviewResult(result) {
+            operations.board_preview_reply = () => result;
+        },
         holdUpdate() {
             const { promise, resolve } = Promise.withResolvers();
             nextUpdate = promise;
@@ -297,6 +300,36 @@ function pageControls(frame) {
         );
     const title = () => find('article.card button[data-action="preview"]');
     return { child, transfer, find, drag, pointerClick, title };
+}
+
+async function checkMcpPreview({ title, find }, { setPreviewResult }) {
+    const reply = (html) => ({ turnId: "fixture-turn", html, inProgress: false });
+    const privateReply = reply("私有回复");
+    const structured = reply("结构化回复");
+    const content = [{ type: "text", text: JSON.stringify(reply("文本回复")) }];
+    const cases = [
+        [
+            { _meta: { previewReply: privateReply }, structuredContent: structured, content },
+            "私有回复",
+        ],
+        [{ _meta: { previewReply: false }, structuredContent: structured, content }, "结构化回复"],
+        [{ _meta: { archivedConversation: privateReply }, content }, "文本回复"],
+        [{ isError: true, _meta: { previewReply: privateReply }, content }, undefined],
+        [{ content: [] }, undefined],
+    ];
+    for (const [result, expected] of cases) {
+        setPreviewResult(result);
+        title().click();
+        await until(
+            () =>
+                expected
+                    ? find("#reply-text").textContent === expected
+                    : find("#reply-status").classList.contains("error"),
+            `unexpected MCP preview for ${JSON.stringify(result)}`,
+        );
+        find("#reply-close").click();
+        await until(() => find("#reply-reader").hidden, "preview did not close");
+    }
 }
 
 async function checkNavigation({ title, pointerClick, find, drag }, { calls, current }) {
@@ -725,8 +758,8 @@ async function fixture(scope) {
             result.textContent = "passed";
             return;
         }
-        if (scope === "sorting") {
-            await checkColumnSort(controls, host);
+        if (scope === "sorting" || scope === "mcp-preview") {
+            await (scope === "sorting" ? checkColumnSort : checkMcpPreview)(controls, host);
             result.textContent = "passed";
             return;
         }
@@ -765,6 +798,7 @@ async function check(context, scope) {
         sleep,
         until,
         pageControls,
+        checkMcpPreview,
         checkNavigation,
         assertSavedCard,
         checkDeferral,
@@ -976,6 +1010,8 @@ test("standalone board hides the running column while session snapshots and loca
     assert.deepEqual(writes, []);
 });
 
+test("MCP preview respects private and public reply priority and rejects tool errors and empty results", (context) =>
+    check(context, "mcp-preview"));
 test("dragging the card title suppresses preview and navigation without disabling nearby controls", (context) =>
     check(context, "navigation"));
 test("deferral requires a reason while blocked drag saves directly", (context) =>
