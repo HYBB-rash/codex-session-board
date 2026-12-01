@@ -1009,6 +1009,8 @@ function isolatedWebHost() {
         status: "draft",
         updatedAt: 10,
     };
+    const projects = [];
+    const todos = [todo];
     const previewReads = [];
     const runs = [];
     let snapshotFailure = false;
@@ -1022,9 +1024,9 @@ function isolatedWebHost() {
                 states: { review: "待审阅" },
                 sessions: [card],
                 health: { connected: true },
-                projectCatalog: { loaded: true, items: [] },
+                projectCatalog: { loaded: true, items: projects },
                 todoSupported: true,
-                todos: [todo],
+                todos,
             };
         },
         "/api/preview-reply": (body) => {
@@ -1054,6 +1056,8 @@ function isolatedWebHost() {
     return {
         card,
         todo,
+        projects,
+        todos,
         previewReads,
         runs,
         failSnapshots(failing) {
@@ -1210,6 +1214,50 @@ async function todoRunLifecycle(host) {
     );
 }
 
+async function todoProjectMatches(host) {
+    const hostId = "remote-ssh:fixture";
+    const select = (field, value) => {
+        const element = document.querySelector(`#${field}-filter`);
+        element.value = value;
+        requireInBrowser(element.value === value && !element.disabled, `unavailable ${value}`);
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const projects = [
+        { id: "bare", label: "旧项目" },
+        { id: 'target:["remote-ssh:fixture","targetServer",null]', label: "空值项目键" },
+    ];
+    for (const project of projects)
+        host.projects.push({ ...project, hostId, remote: true, paths: [] });
+    host.todos.push(
+        { ...host.todo, id: "bare", hostId, projectId: "bare" },
+        { ...host.todo, id: "projectless", hostId, projectId: null },
+    );
+    (await until(() => document.querySelector("#refresh"), "missing refresh")).click();
+    await until(
+        () => document.querySelector(`#host-filter option[value="host:${hostId}"]`),
+        "missing host",
+    );
+    select("host", `host:${hostId}`);
+    const rows = () => [...document.querySelectorAll(".todo-card:not(.todo-card-leave-active)")];
+    for (const { id, label } of projects) {
+        await until(
+            () => rows().some((row) => row.textContent.includes(label)),
+            `missing TODO project label ${label}`,
+        );
+        select("project", `project:${id}`);
+        await until(
+            () => rows().length === 1 && rows()[0].textContent.includes(label),
+            `wrong TODO in ${label}`,
+        );
+        select("project", "all");
+    }
+    select("project", "default");
+    await until(
+        () => rows().length === 1 && rows()[0].dataset.todoId === "projectless",
+        "default workspace lost the projectless TODO",
+    );
+}
+
 async function isolatedWebCheck(context, scenario) {
     const assets = new URL("../dist/board-assets/", import.meta.url);
     const [board, script, worker] = await Promise.all([
@@ -1247,3 +1295,6 @@ test("PWA installation consumes each browser install event once", (context) =>
     isolatedWebCheck(context, installLifecycle));
 test("TODO launch remains locked through unrelated and failed snapshots until readback", (context) =>
     isolatedWebCheck(context, todoRunLifecycle));
+
+test("remote TODO labels and project filters preserve raw and nullable project keys", (context) =>
+    isolatedWebCheck(context, todoProjectMatches));

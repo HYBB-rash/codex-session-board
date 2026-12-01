@@ -1,4 +1,5 @@
 import type { DraftRecord } from "../extensions/drafts.js";
+import { projectKey } from "../extensions/project-identity.js";
 import type { LegacyAccountBinding, LegacyImportDatabase } from "./projection.js";
 
 function fieldsOf(prefix: string, project: string): unknown[] | null {
@@ -33,7 +34,7 @@ function canonicalTarget(
         : undefined;
 }
 
-function projectKey(
+function draftProject(
     database: LegacyImportDatabase,
     binding: LegacyAccountBinding,
     alias: string,
@@ -44,9 +45,7 @@ function projectKey(
     const encoded = target ?? legacy;
     if (!encoded) {
         if (alias.startsWith("target:") || alias.startsWith("remote:")) return alias;
-        return database.hostId === "local"
-            ? alias
-            : `target:${JSON.stringify([database.hostId, "targetServer", alias])}`;
+        return projectKey(database.hostId, alias);
     }
     const source = target ? encoded[0] : encoded[1];
     const identifier = encoded[2];
@@ -60,13 +59,11 @@ function projectKey(
     ) {
         return undefined;
     }
-    const host = binding.hosts[source];
+    const host = binding.hosts[source] as string;
     const canonical =
         target?.[1] === "targetLegacy" ? canonicalTarget(database, requestId, alias) : identifier;
     if (!canonical) return alias;
-    return host === "local"
-        ? canonical
-        : `target:${JSON.stringify([host, "targetServer", canonical])}`;
+    return projectKey(host, canonical);
 }
 
 export function projectPendingDrafts(
@@ -85,7 +82,7 @@ export function projectPendingDrafts(
         ) {
             return [];
         }
-        const project = projectKey(database, binding, entry.project, requestId);
+        const project = draftProject(database, binding, entry.project, requestId);
         return project
             ? [
                   {

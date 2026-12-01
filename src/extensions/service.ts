@@ -69,6 +69,7 @@ import type { PriorityEdit, PriorityFields } from "./priority-types.js";
 import {
     type ProjectIdentityEvidence,
     type ProjectRouteAlias,
+    projectKey,
     projectRouteAliases,
 } from "./project-identity.js";
 import { createProjectManagement, type ProjectHost } from "./project-management.js";
@@ -262,10 +263,6 @@ function sectionScopeSuffix(scope: string): string {
 
 function scopedSectionVersion(position: Placement, scope: string): string {
     return position.version.slice(0, -1) + sectionScopeSuffix(scope);
-}
-
-function projectKey(hostId: HostId, id: string): string {
-    return hostId === "local" ? id : `target:${JSON.stringify([hostId, "targetServer", id])}`;
 }
 
 function projectKeyHost(project: string): HostId | null {

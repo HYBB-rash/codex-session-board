@@ -1,3 +1,4 @@
+import { projectKey } from "../extensions/project-identity.js";
 import {
     type TodoCard,
     type TodoDeleteRequest,
@@ -62,11 +63,7 @@ function preview({ preview, attachmentCount }: TodoCard) {
 }
 
 function projectMatches(id: string, card: TodoCard) {
-    return (
-        id === card.projectId ||
-        (card.hostId !== "local" &&
-            id === `target:${JSON.stringify([card.hostId, "targetServer", card.projectId])}`)
-    );
+    return id === card.projectId || id === projectKey(card.hostId, card.projectId);
 }
 
 export function createBoardTodos(ports: TodoPorts) {

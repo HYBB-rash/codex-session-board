@@ -1,5 +1,9 @@
 import { type HostId, isRemoteControl, isSshHost, type ThreadId } from "./desktop/connection.js";
 
+export function projectKey<Id extends string | null>(host: string, id: Id): Id | string {
+    return host === "local" ? id : `target:${JSON.stringify([host, "targetServer", id])}`;
+}
+
 export interface ProjectIdentityEvidence {
     hostId: HostId;
     codexHome?: string;
