@@ -14,7 +14,9 @@ export interface UiHost {
 }
 
 export type OpenConversation = (
-    navigate: (() => Promise<unknown>) | { openCard(): Promise<ConversationTarget> },
+    navigate:
+        | (() => Promise<unknown>)
+        | { openCard(): Promise<ConversationTarget>; findCardTrigger?(): HTMLElement | null },
     origin?: HTMLElement,
     options?: { draft?: boolean; closed?(): void },
 ) => Promise<boolean>;
@@ -92,7 +94,7 @@ interface ConversationOverlay {
     scrim: HTMLButtonElement;
     titlebar: HTMLElement | null;
     background: HTMLElement | null;
-    previousFocus: HTMLElement | null;
+    returnFocus: () => void;
     loading: HTMLElement | null;
     expanded: boolean;
     actions: ReturnType<typeof conversationActions> | null;
@@ -148,12 +150,14 @@ function visibleLabel(element: Element): string {
     return copy.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
-function visible(element: Element): boolean {
+function displayed(element: Element): boolean {
     return (
-        element.getClientRects().length > 0 &&
-        getComputedStyle(element).visibility === "visible" &&
-        element.closest("[inert], [aria-hidden='true']") == null
+        element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible"
     );
+}
+
+function visible(element: Element): boolean {
+    return displayed(element) && element.closest("[inert], [aria-hidden='true']") == null;
 }
 
 function firstVisible(selector: string, root: ParentNode = document) {
@@ -290,7 +294,12 @@ function contentBox(): DOMRect | null {
 
 function bindTitlebar(conversation: ConversationOverlay, surface: Element | null) {
     const frame = surface?.closest("[data-app-shell-frame]") ?? document;
-    const header = firstVisible(TITLEBAR, frame);
+    const previous = conversation.titlebar;
+    const retained =
+        previous?.matches(TITLEBAR) && frame.contains(previous) && displayed(previous)
+            ? previous
+            : null;
+    const header = firstVisible(TITLEBAR, frame) ?? retained;
     const titlebar = surface && isHtmlElement(header) && !surface.contains(header) ? header : null;
     if (conversation.titlebar !== titlebar) {
         conversation.titlebar?.removeAttribute(CONVERSATION_TITLEBAR);
@@ -623,7 +632,7 @@ function closeConversation(host: HostState, restoreFocus = false): void {
     }
     place(host);
     conversation.closed?.();
-    if (restoreFocus) conversation.previousFocus?.focus({ preventScroll: true });
+    if (restoreFocus) conversation.returnFocus();
 }
 
 function dismissConversation(host: HostState) {
@@ -635,7 +644,7 @@ function mountConversation(
     host: HostState,
     panel: HTMLElement,
     loading: HTMLElement,
-    returnFocus: Element | null,
+    returnFocus: () => void,
     closed?: () => void,
 ) {
     if (host.conversation) return null;
@@ -659,7 +668,7 @@ function mountConversation(
         scrim,
         titlebar: null,
         background,
-        previousFocus: isHtmlElement(returnFocus) ? returnFocus : null,
+        returnFocus,
         loading,
         expanded: false,
         actions: null,
@@ -717,6 +726,26 @@ async function waitForConversation(
     return null;
 }
 
+function returnFocusToTrigger(
+    panel: HTMLElement,
+    origin?: HTMLElement,
+    findCardTrigger?: () => HTMLElement | null,
+) {
+    const root = panel.firstElementChild?.shadowRoot;
+    const focus = root?.activeElement ?? document.activeElement;
+    const trigger =
+        origin && !origin.contains(focus)
+            ? origin.matches("button")
+                ? origin
+                : origin.querySelector("button")
+            : focus;
+    return () => {
+        const current =
+            isHtmlElement(trigger) && trigger.isConnected ? trigger : findCardTrigger?.();
+        current?.focus({ preventScroll: true });
+    };
+}
+
 async function openConversation(
     host: HostState,
     navigate: Parameters<OpenConversation>[0],
@@ -729,15 +758,9 @@ async function openConversation(
     if (!box) throw new Error("当前 Codex 窗口未提供会话区域。");
     const start = origin?.getBoundingClientRect();
     const loading = loadingConversation();
-    const root = panel.firstElementChild?.shadowRoot;
-    const focus = root?.activeElement ?? document.activeElement;
-    const trigger =
-        origin && !origin.contains(focus)
-            ? origin.matches("button")
-                ? origin
-                : origin.querySelector("button")
-            : focus;
-    const conversation = mountConversation(host, panel, loading, trigger, options?.closed);
+    const findCardTrigger = typeof navigate === "function" ? undefined : navigate.findCardTrigger;
+    const returnFocus = returnFocusToTrigger(panel, origin, findCardTrigger);
+    const conversation = mountConversation(host, panel, loading, returnFocus, options?.closed);
     if (!conversation) return false;
     conversation.scrim.focus({ preventScroll: true });
     try {

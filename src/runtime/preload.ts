@@ -131,6 +131,15 @@ function relay(board: BoardService): void {
     });
 }
 
+function cardTrigger(panel: HTMLElement, id: string): HTMLElement | null {
+    const root = panel.firstElementChild?.shadowRoot;
+    return (
+        root?.querySelector<HTMLElement>(
+            `.card[data-id="${CSS.escape(id)}"] [data-action="open-conversation"]`,
+        ) ?? null
+    );
+}
+
 function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
     const desktop = createDesktopConnection({
         bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
@@ -178,7 +187,13 @@ function desktopBoard(mountBoard: MountBoard, mountTasks?: MountTasks) {
                 close,
                 {
                     open: (id, origin) =>
-                        openConversation({ openCard: () => board.openBesideBoard(id) }, origin),
+                        openConversation(
+                            {
+                                openCard: () => board.openBesideBoard(id),
+                                findCardTrigger: () => cardTrigger(panel, id),
+                            },
+                            origin,
+                        ),
                     close: closeConversation,
                 },
             );

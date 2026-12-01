@@ -489,13 +489,29 @@ const fixture = `<!doctype html>
     content.setAttribute("data-thread-find-target", "conversation");
     const nativeContentStyle = content.style.cssText;
     content.style.cssText = "height:100%;width:100%;overflow-y:auto";
-    const cardOpened = openConversation({openCard: async () => ({
-      accountId: "account", userId: "user", hostId: "local", threadId: "thread",
-    })}, card);
+    const cardOpened = openConversation({
+      openCard: async () => ({
+        accountId: "account", userId: "user", hostId: "local", threadId: "thread",
+      }),
+      findCardTrigger: () => input.parentElement.querySelector("button"),
+    }, card);
     openPage.querySelector(loading).getAnimations()[0].finish();
     if (!await cardOpened) throw new Error("the native session card did not open");
     const toggleLayout = rightHeader.querySelector("[data-codex-enhancer-conversation-toggle]");
     if (!toggleLayout) throw new Error("the native session card did not get a layout control");
+    toggleLayout.click();
+    const renameDialog = document.createElement("dialog");
+    document.body.append(renameDialog);
+    renameDialog.showModal();
+    titlebar.setAttribute("aria-hidden", "true");
+    await settle();
+    const escape = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
+    renameDialog.dispatchEvent(escape);
+    if (escape.defaultPrevented || !openPage.inert || !toggleLayout.isConnected)
+      throw new Error("the native dialog did not retain Escape priority and the expanded layout");
+    renameDialog.remove();
+    titlebar.removeAttribute("aria-hidden");
+    toggleLayout.click();
     const floatingTop = content.scrollHeight - content.clientHeight - 12;
     content.scrollTop = floatingTop;
     toggleLayout.click();
@@ -510,7 +526,12 @@ const fixture = `<!doctype html>
     toggleLayout.click();
     if (content.scrollTop !== newReadingTop)
       throw new Error("restoring the floating layout replaced the new reading position");
+    const refreshedCard = card.cloneNode(true);
+    card.replaceWith(refreshedCard);
     closeConversation();
+    if (document.activeElement !== refreshedCard)
+      throw new Error("closing the floating layout did not focus the refreshed card");
+    refreshedCard.replaceWith(card);
     headerGroup.remove();
     readingHistory.remove();
     content.removeAttribute("data-thread-find-target");
