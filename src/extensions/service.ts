@@ -658,6 +658,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return runtime.settings.projectManagement === true && ports.projectJournal !== undefined;
     }
 
+    function canReadBoardRoute(host: HostId) {
+        return !hostManagementError(host) || (projectManagementEnabled() && isRemoteControl(host));
+    }
+
     function readProjectJournal(account: string): Promise<ProjectJournal> {
         if (!ports.projectJournal) throw new Error("项目记录存储不可用");
         return ports.projectJournal(account) as Promise<ProjectJournal>;
@@ -1631,8 +1635,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 (key) =>
                     key !== localHostId &&
                     canonicalProjectHost(key) === key &&
-                    (!hostManagementError(key) ||
-                        (projectManagementEnabled() && isRemoteControl(key))),
+                    canReadBoardRoute(key),
             )
             .map((key) => ({ hostId: key, hostLabel: hostLabel(key) }));
         return {
@@ -3381,17 +3384,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function sideChatConnectionChanged(hostId: HostId, connected: boolean) {
-        if (!connected) {
-            sideChats.disconnect(hostId);
-            return;
-        }
-        if (
-            !runtime.context ||
-            (hostManagementError(hostId) &&
-                !(projectManagementEnabled() && isRemoteControl(hostId)))
-        )
-            return;
-        queueArchiveRead();
+        if (!connected) sideChats.disconnect(hostId);
+        else if (runtime.context && canReadBoardRoute(hostId)) queueArchiveRead();
     }
 
     function projectChanged(host: HostId) {
