@@ -23,15 +23,26 @@ function replyError(reply: CdpReply): string | null {
     return null;
 }
 
-function openSocket(endpoint: URL, timeoutMs: number): Promise<WebSocket> {
+async function openSocket(endpoint: URL, timeoutMs: number): Promise<WebSocket> {
     const socket = new WebSocket(endpoint);
+    const handshake = new AbortController();
+    const options = { signal: handshake.signal };
     const opened = new Promise<WebSocket>((resolve, reject) => {
-        socket.addEventListener("open", () => resolve(socket), { once: true });
-        socket.addEventListener("error", () => reject(new Error("连接 Codex 调试入口失败")), {
-            once: true,
-        });
+        socket.addEventListener("open", () => resolve(socket), options);
+        socket.addEventListener(
+            "error",
+            () => reject(new Error("连接 Codex 调试入口失败")),
+            options,
+        );
     });
-    return withTimeout(opened, timeoutMs, "连接 Codex 调试入口超时");
+    try {
+        return await withTimeout(opened, timeoutMs, "连接 Codex 调试入口超时");
+    } catch (error) {
+        socket.close();
+        throw error;
+    } finally {
+        handshake.abort();
+    }
 }
 
 export async function connect(

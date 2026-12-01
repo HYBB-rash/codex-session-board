@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -156,7 +157,13 @@ function fakeSocket(context: TestContext, autoOpen = true) {
     context.after(() => {
         globalThis.WebSocket = before;
     });
-    return { addresses, calls, closed, emit: (event: Event) => current?.dispatchEvent(event) };
+    return {
+        addresses,
+        calls,
+        closed,
+        emit: (event: Event) => current?.dispatchEvent(event),
+        listeners: (type: string) => (current ? getEventListeners(current, type).length : 0),
+    };
 }
 
 test("a late socket event cannot replace the first handshake result", async (context) => {
@@ -178,7 +185,36 @@ test("a late socket event cannot replace the first handshake result", async (con
             await assert.rejects(result, { message });
         }
     }
-    assert.deepEqual(socket.closed, [appPage.webSocketDebuggerUrl]);
+    assert.deepEqual(socket.closed, Array(3).fill(appPage.webSocketDebuggerUrl));
+});
+
+test("handshake cleanup releases listeners and closes only undelivered sockets", async (context) => {
+    const socket = fakeSocket(context, false);
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    for (const first of ["timeout", "error", "open"]) {
+        const before = socket.closed.length;
+        const result = connect(appPage.webSocketDebuggerUrl, 50);
+        if (first === "timeout") context.mock.timers.tick(50);
+        else socket.emit(new Event(first));
+        if (first === "open") {
+            const connection = await result;
+            assert.equal(socket.closed.length, before);
+            assert.equal(socket.listeners("error"), 0);
+            assert.equal(socket.listeners("open"), 0);
+            connection.close();
+        } else {
+            await assert.rejects(result, {
+                message:
+                    first === "timeout" ? "连接 Codex 调试入口超时" : "连接 Codex 调试入口失败",
+            });
+            assert.equal(socket.listeners("open"), 0);
+            assert.equal(socket.listeners("error"), 0);
+            socket.emit(new Event("open"));
+            socket.emit(new Event("error"));
+            assert.equal(socket.listeners("message"), 0);
+        }
+        assert.equal(socket.closed.length, before + 1);
+    }
 });
 
 function registeredBoardItems() {
