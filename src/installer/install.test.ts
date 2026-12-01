@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
-import { patchEntry, sha256File } from "./asar.js";
+import { patchEntries, sha256File } from "./asar.js";
 import { LINK_NAME, PATCH_VERSION } from "./constants.js";
 import { createArchive } from "./test-support/archive.js";
 
@@ -108,9 +108,9 @@ test("a failed loader upgrade restores the prior patched archive, link and recei
     const app = fixture(context);
     const original = sha256File(app.archive);
     const initial = app.install().state;
-    patchEntry(app.target, "main.js", (entry) =>
-        Buffer.concat([entry, Buffer.from("/* previous loader */\n")]),
-    );
+    patchEntries(app.target, [
+        ["main.js", (entry) => Buffer.concat([entry, Buffer.from("/* previous loader */\n")])],
+    ]);
     const oldHash = sha256File(app.target);
     const link = JSON.parse(fs.readFileSync(app.link, "utf8")) as { patchVersion: string };
     link.patchVersion = "0.2.0";
