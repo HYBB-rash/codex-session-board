@@ -7,7 +7,7 @@
     @keydown.esc="busy && $event.preventDefault()"
     @cancel.prevent="cancel"
     @close="closed">
-    <form id="edit-form" @submit.prevent="save">
+    <form id="edit-form" @submit.prevent="submit('save')">
         <h2 id="editor-heading">调整工作状态</h2>
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
@@ -36,7 +36,7 @@
                 maxlength="2000"
                 required
                 :readonly="busy"
-                @input="changeDeferReason(($event.target as HTMLTextAreaElement).value)"></textarea>
+                @input="editedDeferReason = ($event.target as HTMLTextAreaElement).value"></textarea>
         </template>
         <label for="note">备注（可选）</label>
         <textarea
@@ -49,7 +49,7 @@
         <div id="reason" class="reason">{{ session?.placementReason || session?.reason }}</div>
         <div id="notice" class="notice" role="alert">{{ notice }}</div>
         <div class="dialog-actions">
-            <button v-if="failed" type="button" :disabled="busy" @click="refresh">
+            <button v-if="failed" type="button" :disabled="busy" @click="submit('refresh')">
                 重新核对
             </button>
             <button id="cancel" type="button" :disabled="busy" @click="cancel">取消</button>
@@ -67,18 +67,19 @@ import { readDraft, writeDraft } from "./drafts";
 import type { EditorPorts } from "./edits";
 
 const dialog = ref<HTMLDialogElement>();
-const active = shallowRef<{ card: BoardSession; ports: EditorPorts }>();
+type Edit = { card: BoardSession; ports: EditorPorts };
+const active = shallowRef<Edit>();
 const session = computed(() => active.value?.card);
 const states = shallowRef<Record<string, string>>({});
 const state = ref("");
-const note = ref("");
-const deferReason = ref("");
+const editedNote = ref<string>();
+const editedDeferReason = ref<string>();
+const note = computed(() => editedNote.value ?? session.value?.note ?? "");
+const deferReason = computed(() => editedDeferReason.value ?? session.value?.deferReason ?? "");
 const notice = ref("");
 const busy = ref(false);
 const failed = ref(false);
 let retained: string | null = null;
-let noteEdited = false;
-let deferReasonEdited = false;
 
 async function open(
     card: BoardSession,
@@ -90,10 +91,8 @@ async function open(
     active.value = { card, ports };
     states.value = options;
     retained = readDraft(card);
-    noteEdited = retained !== null;
-    note.value = retained ?? card.note;
-    deferReason.value = card.deferReason ?? "";
-    deferReasonEdited = false;
+    editedNote.value = retained ?? undefined;
+    editedDeferReason.value = undefined;
     state.value = target || card.state || "";
     failed.value = false;
     notice.value = retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。";
@@ -103,14 +102,8 @@ async function open(
     dialog.value?.querySelector<HTMLTextAreaElement>(field)?.focus();
 }
 
-function changeDeferReason(value: string) {
-    deferReasonEdited = true;
-    deferReason.value = value;
-}
-
 function changeNote(value: string) {
-    noteEdited = true;
-    note.value = value;
+    editedNote.value = value;
     if (session.value) writeDraft(session.value, value);
 }
 
@@ -138,6 +131,7 @@ function closed() {
 }
 
 function reasonForSave() {
+    if (!Object.hasOwn(states.value, state.value) && state.value !== "auto") return "";
     if (state.value !== "deferred") return;
     const reason = deferReason.value.trim();
     if (!reason) {
@@ -148,57 +142,48 @@ function reasonForSave() {
 }
 
 function retainFailedNote(card: BoardSession) {
-    if (!noteEdited) return " 请重新核对当前状态和备注。";
-    retained = note.value;
-    return writeDraft(card, note.value)
+    if (editedNote.value === undefined) return " 请重新核对当前状态和备注。";
+    retained = editedNote.value;
+    return writeDraft(card, retained)
         ? " 备注草稿已保留，请重新核对后保存。"
         : " 备注仍在编辑框中，请保留后重新核对。";
 }
 
-async function save() {
+function applyLatest(edit: Edit, latest: BoardSession) {
+    if (active.value !== edit) return;
+    active.value = { ...edit, card: latest };
+    state.value = latest.state || "";
+    failed.value = false;
+    notice.value =
+        editedNote.value === undefined
+            ? "已读取当前状态和备注，请核对后保存。"
+            : "已读取当前状态，备注草稿已保留。请核对后保存。";
+}
+
+async function submit(action: "save" | "refresh") {
     const edit = active.value;
-    if (
-        !edit ||
-        busy.value ||
-        (!Object.hasOwn(states.value, state.value) && state.value !== "auto")
-    )
-        return;
-    const reason = reasonForSave();
+    if (!edit || busy.value) return;
+    const saving = action === "save";
+    const reason = saving ? reasonForSave() : undefined;
     if (reason === "") return;
     busy.value = true;
-    notice.value = "";
+    if (saving) notice.value = "";
     const { card, ports } = edit;
     try {
+        if (!saving) {
+            applyLatest(edit, await ports.refresh(card));
+            return;
+        }
         await ports.save(card, state.value === "auto" ? null : state.value, note.value, reason);
         if (active.value !== edit) return;
         writeDraft(card, null);
         dismiss();
     } catch (error) {
-        if (active.value !== edit) return;
-        failed.value = true;
-        notice.value = (error as Error).message + retainFailedNote(card);
-    } finally {
-        busy.value = false;
-    }
-}
-
-async function refresh() {
-    const edit = active.value;
-    if (!edit || busy.value) return;
-    busy.value = true;
-    try {
-        const latest = await edit.ports.refresh(edit.card);
-        if (active.value !== edit) return;
-        active.value = { ...edit, card: latest };
-        state.value = latest.state || "";
-        if (!noteEdited) note.value = latest.note;
-        if (!deferReasonEdited) deferReason.value = latest.deferReason ?? "";
-        failed.value = false;
-        notice.value = noteEdited
-            ? "已读取当前状态，备注草稿已保留。请核对后保存。"
-            : "已读取当前状态和备注，请核对后保存。";
-    } catch (error) {
-        notice.value = (error as Error).message;
+        if (!saving) notice.value = (error as Error).message;
+        else if (active.value === edit) {
+            failed.value = true;
+            notice.value = (error as Error).message + retainFailedNote(card);
+        }
     } finally {
         busy.value = false;
     }
