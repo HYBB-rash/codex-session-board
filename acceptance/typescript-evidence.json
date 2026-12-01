@@ -123,7 +123,8 @@
             "sources": [
                 "src/extensions/preview.ts",
                 "src/extensions/service.ts",
-                "src/ui/preview/reader.ts",
+                "src/ui/controller.ts",
+                "src/ui/preview/ReplyPreview.vue",
                 "src/ui/drag.ts"
             ],
             "missing": "还需现场验证本机和远端同名卡的来源、上一条回复与迟到结果，检查点击和拖动两种实际手势。"

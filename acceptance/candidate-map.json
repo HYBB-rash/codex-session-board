@@ -123,6 +123,10 @@
             "file": "src/extensions/preview.test.ts",
             "test": "preview distinguishes an empty history from malformed pages and runtime read failures"
         },
+        "preview-navigation-readback": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "preview keeps the newer reply offer after a stale snapshot and gates session navigation"
+        },
         "launcher-deployment-paths": {
             "file": "src/installer/launch.test.ts",
             "test": "relocated installations use their own Codex profile and desktop socket"
@@ -478,8 +482,8 @@
             "implementation": [
                 "src/extensions/preview.ts",
                 "src/ui/BoardPage.vue",
+                "src/ui/controller.ts",
                 "src/ui/preview/ReplyPreview.vue",
-                "src/ui/preview/reader.ts",
                 "src/ui/card.tsx"
             ],
             "evidence": [
@@ -487,7 +491,8 @@
                 "navigation-exact-thread",
                 "preview-previous-complete",
                 "preview-confirm-latest",
-                "preview-errors"
+                "preview-errors",
+                "preview-navigation-readback"
             ],
             "remaining": "真实验证同名跨主机跳转、旧预览回执丢弃、阅读上一完整回复的提示，以及拖动和内部按钮互不触发。"
         },
