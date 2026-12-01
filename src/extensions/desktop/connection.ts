@@ -204,6 +204,10 @@ const projectDiscoveryMethods: ReadonlySet<NativeMethod> = new Set([
     "thread/turns/list",
 ]);
 
+export function accountKey({ accountId, userId }: Pick<SidebarContext, "accountId" | "userId">) {
+    return JSON.stringify([accountId, userId]);
+}
+
 export function cardId(ref: ThreadRef): string {
     return ref.hostId === "local" ? ref.threadId : JSON.stringify([ref.hostId, ref.threadId]);
 }

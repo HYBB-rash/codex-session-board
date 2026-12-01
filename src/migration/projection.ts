@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
-import { hostId } from "../extensions/desktop/connection.js";
+import { accountKey, hostId } from "../extensions/desktop/connection.js";
 import type { CardRecord } from "../extensions/records.js";
 import { databaseName } from "./database.js";
 import { readRegular } from "./files.js";
@@ -478,7 +478,7 @@ export function readMigratedBoard(
     ) as OldConfig;
     const board: MigratedBoard = {
         migrationId: migration.receipt.id,
-        accountKey: JSON.stringify([binding.accountId, binding.userId]),
+        accountKey: accountKey(binding),
         preferences: readPreferences(config),
         cards: Object.create(null),
         changes: Object.create(null),

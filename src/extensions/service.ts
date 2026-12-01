@@ -24,6 +24,7 @@ import {
 } from "./archive.js";
 import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migration.js";
 import {
+    accountKey,
     cardId,
     cardThread,
     cursorPages,
@@ -242,8 +243,6 @@ async function withLock<Result>(locks: Set<string>, key: string, work: () => Pro
     }
 }
 
-const accountKey = (context: SidebarContext): string =>
-    JSON.stringify([context.accountId, context.userId]);
 async function scopeDigest(account: string): Promise<string> {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(account));
     return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(

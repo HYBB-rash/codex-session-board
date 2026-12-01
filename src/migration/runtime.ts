@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { BoardLedger } from "../extensions/archive.js";
-import { hostId, isThreadId, localHostId } from "../extensions/desktop/connection.js";
+import { accountKey, hostId, isThreadId, localHostId } from "../extensions/desktop/connection.js";
 import { migratedState } from "../extensions/placement.js";
 import type { BoardRecords, LegacyCachedCard, LoadedBoardRecords } from "../extensions/records.js";
 import { type BoardSettings, readSettings } from "../extensions/settings.js";
@@ -72,7 +72,7 @@ export function createLegacyBoardRuntime(directory: string) {
         if (!regularFile(bindingFile)) return undefined;
         const bytes = readRegular(bindingFile).toString("utf8");
         const binding = bindingOf(bytes);
-        if (account !== JSON.stringify([binding.accountId, binding.userId])) return undefined;
+        if (account !== accountKey(binding)) return undefined;
         const destination = join(directory, "legacy-migration");
         const receipt = join(destination, "snapshot", "migration.json");
         if (!regularFile(receipt)) return undefined;
