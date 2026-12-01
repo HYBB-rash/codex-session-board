@@ -8,6 +8,8 @@ English | [中文](README.zh.md)
 
 ## Bind and project
 
+[Identity encoding](../extensions/desktop/identity.ts) works without a desktop connection. Preserving keys keeps old cards and history addressable. [Project identity](../extensions/project-identity.ts) interprets current project keys and their owners. [Draft projection](drafts.ts) resolves historical aliases.
+
 The [runtime](runtime.ts) reads the import only for the explicitly bound account and user. [Projection](projection.ts) requires one-to-one source and destination host mappings. Unbound databases stay in the snapshot. Historical session keys can contain non-UUID text. A remote record becomes a displayable cached card only after its host and thread ID pass native identity checks. The [ledger projection](ledger.ts) imports archive receipts, sorts and pending drafts. Saved records and explicit configuration take precedence over imported values.
 
 ## Roll back and verify
