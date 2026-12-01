@@ -1,6 +1,6 @@
 import type { SidebarContext } from "../../extensions/desktop/connection.js";
 import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
-import { pendingRequests } from "../../runtime/requests.js";
+import { pendingRequests, withTimeout } from "../../runtime/requests.js";
 import { officialPort, probeOfficial } from "./launch.js";
 
 export interface CdpReply {
@@ -25,25 +25,13 @@ function replyError(reply: CdpReply): string | null {
 
 function openSocket(endpoint: URL, timeoutMs: number): Promise<WebSocket> {
     const socket = new WebSocket(endpoint);
-    return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("连接 Codex 调试入口超时")), timeoutMs);
-        socket.addEventListener(
-            "open",
-            () => {
-                clearTimeout(timer);
-                resolve(socket);
-            },
-            { once: true },
-        );
-        socket.addEventListener(
-            "error",
-            () => {
-                clearTimeout(timer);
-                reject(new Error("连接 Codex 调试入口失败"));
-            },
-            { once: true },
-        );
+    const opened = new Promise<WebSocket>((resolve, reject) => {
+        socket.addEventListener("open", () => resolve(socket), { once: true });
+        socket.addEventListener("error", () => reject(new Error("连接 Codex 调试入口失败")), {
+            once: true,
+        });
     });
+    return withTimeout(opened, timeoutMs, "连接 Codex 调试入口超时");
 }
 
 export async function connect(

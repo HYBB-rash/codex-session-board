@@ -4,6 +4,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
+import extension from "../../extensions/extension.js";
+import { createSidebarRegistry } from "../../runtime/registry.js";
+import { connect } from "./attach.js";
 import { codexPage, parseLaunch, parsePort, stopProcess } from "./launch.js";
 
 const load = createRequire(__filename);
@@ -115,17 +118,25 @@ function fakeEndpoint(context: TestContext) {
     return { fetch, setTargets: (value: unknown[]) => (targets = value) };
 }
 
-function fakeSocket(context: TestContext) {
+interface SocketCall {
+    id: number;
+    method: string;
+    params?: { name?: string; expression?: string };
+}
+
+function fakeSocket(context: TestContext, autoOpen = true) {
     const addresses: string[] = [];
-    const calls: unknown[] = [];
+    const calls: SocketCall[] = [];
     const closed: string[] = [];
+    let current: EventTarget | undefined;
     function testSocket(endpoint: URL) {
         const socket = new EventTarget();
+        current = socket;
         addresses.push(endpoint.href);
-        queueMicrotask(() => socket.dispatchEvent(new Event("open")));
+        if (autoOpen) queueMicrotask(() => socket.dispatchEvent(new Event("open")));
         return Object.assign(socket, {
             send(body: string) {
-                const request = JSON.parse(body) as { id: number };
+                const request = JSON.parse(body) as SocketCall;
                 calls.push(request);
                 const result = { id: request.id, result: { result: { value: true } } };
                 queueMicrotask(() =>
@@ -145,8 +156,96 @@ function fakeSocket(context: TestContext) {
     context.after(() => {
         globalThis.WebSocket = before;
     });
-    return { addresses, calls, closed };
+    return { addresses, calls, closed, emit: (event: Event) => current?.dispatchEvent(event) };
 }
+
+test("a late socket event cannot replace the first handshake result", async (context) => {
+    const socket = fakeSocket(context, false);
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    for (const first of ["timeout", "error", "open"]) {
+        const result = connect(appPage.webSocketDebuggerUrl, 50);
+        if (first !== "timeout") socket.emit(new Event(first));
+        context.mock.timers.tick(50);
+        socket.emit(new Event("open"));
+        socket.emit(new Event("error"));
+        if (first === "open") {
+            const connection = await result;
+            assert.ok((await connection.call("Runtime.enable")).result);
+            connection.close();
+        } else {
+            const message =
+                first === "timeout" ? "连接 Codex 调试入口超时" : "连接 Codex 调试入口失败";
+            await assert.rejects(result, { message });
+        }
+    }
+    assert.deepEqual(socket.closed, [appPage.webSocketDebuggerUrl]);
+});
+
+function registeredBoardItems() {
+    const registry = createSidebarRegistry();
+    extension.setup({
+        log() {},
+        ui: { registerSidebarItem: registry.register.bind(null, extension.id) },
+    });
+    const items = registry.list().map(({ extensionId: _owner, ...item }) => item);
+    assert.deepEqual(items, [
+        {
+            id: "session-board",
+            title: "会话看板",
+            icon: "layout-dashboard",
+            route: "/session-board",
+            page: { title: "会话看板", body: "当前窗口无法挂载会话看板。" },
+        },
+    ]);
+    return items;
+}
+
+test("the official sidebar returns the entry registered by the ordinary extension", {
+    skip: process.platform === "win32",
+}, async (context) => {
+    const app = officialFixture(context);
+    app.writeReceipt(process.pid);
+    fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), `${port}\n`);
+    fakeEndpoint(context).setTargets([appPage]);
+    const socket = fakeSocket(context);
+    const signals = context.mock.method(process, "once");
+    const service = app.serveOfficialBoard();
+    try {
+        await context.waitFor(() =>
+            assert.ok(fs.existsSync(path.join(app.directory, "board.json"))),
+        );
+        const name = socket.calls.find(({ method }) => method === "Runtime.addBinding")?.params
+            ?.name;
+        assert.ok(name);
+        const payload = JSON.stringify({
+            id: 1,
+            method: "invoke",
+            channel: "codex-enhancer:ui-items",
+            args: [],
+        });
+        const data = JSON.stringify({ method: "Runtime.bindingCalled", params: { name, payload } });
+        socket.emit(new MessageEvent("message", { data }));
+        const prefix = "window.__officialBridgeReply?.(1, true, ";
+        const reply = await context.waitFor(() => {
+            const value = socket.calls.find(({ params }) => params?.expression?.startsWith(prefix))
+                ?.params?.expression;
+            assert.ok(value);
+            return value;
+        });
+        const items = registeredBoardItems();
+        assert.deepEqual(JSON.parse(reply.slice(prefix.length, -1)), { items, autoOpen: false });
+    } finally {
+        for (const {
+            arguments: [signal, stop],
+        } of signals.mock.calls) {
+            if (signal !== "SIGTERM" && signal !== "SIGINT") continue;
+            process.removeListener(signal, stop);
+            stop();
+        }
+        socket.emit(new Event("close"));
+        await service;
+    }
+});
 
 test("status and attach keep each unavailable endpoint distinct", {
     skip: process.platform === "win32",
