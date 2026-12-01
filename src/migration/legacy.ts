@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isSha256 } from "../installer/file-hash.js";
 import { databaseName, existingDatabase, snapshotDatabase } from "./database.js";
 import {
     assertAbsent,
@@ -20,7 +21,6 @@ const sourceSidecars = ["source.json", "scan-progress.json"] as const;
 const configName = "config.json";
 const receiptName = "migration.json";
 const snapshotName = "snapshot";
-const hostHashPattern = /^[0-9a-f]{64}$/;
 
 export interface LegacyMigrationOptions {
     sourceConfig: string;
@@ -111,8 +111,7 @@ async function copyHosts(
     for (const host of hosts) {
         const hostPath = join(root, host.name);
         if (!inspect(hostPath)?.isDirectory()) continue;
-        if (!hostHashPattern.test(host.name))
-            throw new Error(`旧主机目录不符合主机身份哈希格式：${host.name}`);
+        if (!isSha256(host.name)) throw new Error(`旧主机目录不符合主机身份哈希格式：${host.name}`);
         const relative = join(hostsDirectory, host.name);
         mkdirSync(join(destination, relative), { mode: 0o700 });
         await copyDatabase(source, destination, join(relative, databaseName), files);
@@ -196,9 +195,7 @@ function validReceipt(value: unknown): value is LegacyMigrationReceipt {
         entry.consistency !== "per_database" ||
         typeof entry.mainDatabase !== "boolean" ||
         !Array.isArray(entry.remoteHosts) ||
-        !entry.remoteHosts.every(
-            (name) => typeof name === "string" && hostHashPattern.test(name),
-        ) ||
+        !entry.remoteHosts.every(isSha256) ||
         !Array.isArray(entry.files)
     )
         return false;
@@ -209,8 +206,7 @@ function validReceipt(value: unknown): value is LegacyMigrationReceipt {
         if (
             !file ||
             !allowedReceiptFile(file.name, hosts) ||
-            typeof file.sha256 !== "string" ||
-            !/^[0-9a-f]{64}$/.test(file.sha256) ||
+            !isSha256(file.sha256) ||
             names.has(file.name)
         )
             return false;

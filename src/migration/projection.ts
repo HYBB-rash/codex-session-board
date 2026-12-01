@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { SortPreference } from "../extensions/archive.js";
 import { accountKey, encodeCardId, hostId } from "../extensions/desktop/connection.js";
 import type { BoardMode } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/records.js";
+import { sha256 } from "../installer/file-hash.js";
 import { databaseName } from "./database.js";
 import { readRegular } from "./files.js";
 import { type LegacyMigration, readLegacyMigration, verifyLegacyMigration } from "./legacy.js";
@@ -298,15 +298,17 @@ function scopeFor(
     return target ? { sourceHostId, hostId: target } : undefined;
 }
 
+function receiptedPath({ directory, receipt }: LegacyMigration, name: string) {
+    return receipt.files.some((file) => file.name === name) ? join(directory, name) : undefined;
+}
+
 function remoteSidecar(migration: LegacyMigration, directory: string): string | undefined {
-    const file = `remote-hosts/${directory}/source.json`;
-    if (!migration.receipt.files.some(({ name }) => name === file)) return undefined;
+    const file = receiptedPath(migration, `remote-hosts/${directory}/source.json`);
+    if (!file) return;
     try {
-        const source = JSON.parse(
-            readRegular(join(migration.directory, file)).toString("utf8"),
-        ) as { hostId?: unknown };
+        const source = JSON.parse(readRegular(file).toString("utf8")) as { hostId?: unknown };
         const host = text(source?.hostId);
-        if (host && createHash("sha256").update(host).digest("hex") === directory) return host;
+        if (host && sha256(host) === directory) return host;
     } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
     }
@@ -361,8 +363,9 @@ function readDatabase(
     relative: string,
     action: (db: OldDatabase) => void,
 ): void {
-    if (!migration.receipt.files.some(({ name }) => name === relative)) return;
-    const database = new DatabaseSync(join(migration.directory, relative), { readOnly: true });
+    const file = receiptedPath(migration, relative);
+    if (!file) return;
+    const database = new DatabaseSync(file, { readOnly: true });
     try {
         database.exec("PRAGMA trusted_schema=OFF");
         action(readLegacyTables(database, relative));
