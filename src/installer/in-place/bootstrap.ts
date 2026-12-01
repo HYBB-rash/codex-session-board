@@ -4,8 +4,8 @@ import * as path from "node:path";
 import type { App } from "electron";
 import { sha256File } from "../asar.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE } from "../constants.js";
-import { releaseManifestName } from "../release/manifest.js";
-import { releasePointer, verifyStoreRelease } from "../release/store.js";
+import { releaseManifestName, verifyRelease } from "../release/manifest.js";
+import { releasePointer } from "../release/store.js";
 import { inPlaceReleaseStore, inPlaceUserDirectory, readInPlaceInstallation } from "./receipt.js";
 import {
     assertCompatibleExecutables,
@@ -26,7 +26,7 @@ export function readRuntimeFile(): string {
     if (!pointer) throw new Error("缺少系统看板版本指针");
     const release = path.join(store, pointer.current);
     assertSystemPath(path.join(release, releaseManifestName), false);
-    verifyStoreRelease(store, release, pointer.current, "系统看板版本指纹已变化");
+    verifyRelease(release, "in-place", pointer.current, "系统看板版本指纹已变化");
     const runtime = path.join(release, "dist/runtime/main.js");
     assertSystemPath(runtime, false);
     return runtime;

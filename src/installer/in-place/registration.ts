@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_ROOT } from "../constants.js";
-import { verifyInPlaceRelease } from "../release/manifest.js";
+import { verifyRelease } from "../release/manifest.js";
 import { publishRelease } from "../release/store.js";
 import { publishFile, syncPath } from "../system-files.js";
 import { presentFile } from "./archive.js";
@@ -28,7 +28,7 @@ export function assertSystemRegistrationClear(): void {
 export function installControl(packageRoot: string): void {
     if (fs.existsSync(control)) {
         assertSystemPath(control, true);
-        verifyInPlaceRelease(control);
+        verifyRelease(control, "in-place");
         return;
     }
     fs.rmSync(stagedControl, { recursive: true, force: true });

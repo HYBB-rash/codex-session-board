@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ROOT, inPlaceLoader } from "../constants.js";
-import { verifyInPlaceRelease } from "../release/manifest.js";
+import { verifyRelease } from "../release/manifest.js";
 import { activateRelease, activeRelease, rollbackRelease } from "../release/store.js";
 import { syncPath } from "../system-files.js";
 import {
@@ -212,7 +212,7 @@ export function installInPlace(packageRoot: string): {
     version: string;
 } {
     return withRpmLock(() => {
-        const manifest = verifyInPlaceRelease(packageRoot);
+        const manifest = verifyRelease(packageRoot, "in-place");
         const prior = readInPlaceInstallation();
         let installation = prior ?? prepareInstaller();
         const transaction = inPlaceTransaction(installation);
@@ -297,7 +297,7 @@ export function adjustInPlaceRelease(candidate?: string): string {
                 throw new Error("当前 Codex 的原地安装记录无法核对");
             const store = inPlaceReleaseStore();
             if (!candidate) return rollbackRelease(store).version;
-            verifyInPlaceRelease(candidate);
+            verifyRelease(candidate, "in-place");
             upgradeNativeArchive(transaction, installation, inPlaceLoader(), () => {
                 assertStopped();
                 assertOriginalRpmRecorded(

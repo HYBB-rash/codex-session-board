@@ -69,14 +69,9 @@ function writePointer(store: string, pointer: ReleasePointer): void {
     }
 }
 
-export function verifyStoreRelease(
-    store: string,
-    release: string,
-    id?: string,
-    mismatch?: string,
-): ReleaseManifest {
+function verifyStoreRelease(store: string, release: string, id?: string): ReleaseManifest {
     const target = store === inPlaceReleaseStore() ? "in-place" : undefined;
-    return verifyRelease(release, target, id, mismatch);
+    return verifyRelease(release, target, id);
 }
 
 export function publishRelease(

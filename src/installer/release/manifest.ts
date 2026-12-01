@@ -122,7 +122,3 @@ export function verifyRelease(
         );
     return manifest;
 }
-
-export function verifyInPlaceRelease(packageRoot: string): ReleaseManifest {
-    return verifyRelease(packageRoot, "in-place");
-}

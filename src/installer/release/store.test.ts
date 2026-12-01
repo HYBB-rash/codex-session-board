@@ -18,7 +18,6 @@ import {
     type ReleasePlatform,
     releaseManifestName,
     releasePlatform,
-    verifyInPlaceRelease,
     verifyRelease,
     versionManifest,
 } from "./manifest.js";
@@ -125,12 +124,12 @@ test("in-place verification requires a supported Linux protocol", (context) => {
     });
     assert.equal(verifyRelease(legacy, linux.platform).version, "0.3.23");
     assert.equal(verifyRelease(future, linux.platform).version, "0.3.25");
-    assert.equal(verifyInPlaceRelease(supported).version, "0.3.24");
-    assert.throws(() => verifyInPlaceRelease(legacy), /in-place installation protocol/);
-    assert.throws(() => verifyInPlaceRelease(future), /in-place installation protocol/);
-    assert.throws(() => verifyInPlaceRelease(mac), /expected linux-x86_64/);
+    assert.equal(verifyRelease(supported, "in-place").version, "0.3.24");
+    assert.throws(() => verifyRelease(legacy, "in-place"), /in-place installation protocol/);
+    assert.throws(() => verifyRelease(future, "in-place"), /in-place installation protocol/);
+    assert.throws(() => verifyRelease(mac, "in-place"), /expected linux-x86_64/);
     writeFileSync(path.join(supported, "dist/runtime/main.js"), "tampered");
-    assert.throws(() => verifyInPlaceRelease(supported), /SHA-256/);
+    assert.throws(() => verifyRelease(supported, "in-place"), /SHA-256/);
 });
 
 test("in-place activation and rollback reject copy-only releases before switching", (context) => {
