@@ -458,7 +458,9 @@
             "status": "partial",
             "implementation": [
                 "src/extensions/preview.ts",
-                "src/ui/preview/mount.ts",
+                "src/ui/BoardPage.vue",
+                "src/ui/preview/ReplyPreview.vue",
+                "src/ui/preview/reader.ts",
                 "src/ui/card.tsx"
             ],
             "evidence": [
