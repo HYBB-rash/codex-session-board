@@ -29,22 +29,25 @@ window.boardOpenLink = async (url) => {
     if (isError) throw new Error("无法打开链接");
 };
 
-startBoard(async (path, body) => {
-    await connection;
-    const operation = __BOARD_OPERATIONS__.find(
-        (item) => item.path === path && item.method === (body === undefined ? "GET" : "POST"),
-    );
-    if (!operation) throw new Error("未知看板操作");
-    const result = await app.callServerTool({ name: operation.tool, arguments: { ...body } });
-    const text = result.content?.find((item) => item.type === "text")?.text;
-    if (result.isError) throw new Error(text || "看板操作失败");
-    const { previewReply, archivedConversation } = result._meta ?? {};
-    if (operation.action === "PreviewReply" && previewReply) return previewReply;
-    if (operation.action === "ArchiveRead" && archivedConversation) return archivedConversation;
-    if (result.structuredContent) return result.structuredContent;
-    if (text) return JSON.parse(text);
-    throw new Error("看板返回了空结果");
-});
+startBoard(
+    async (path, body) => {
+        await connection;
+        const operation = __BOARD_OPERATIONS__.find(
+            (item) => item.path === path && item.method === (body === undefined ? "GET" : "POST"),
+        );
+        if (!operation) throw new Error("未知看板操作");
+        const result = await app.callServerTool({ name: operation.tool, arguments: { ...body } });
+        const text = result.content?.find((item) => item.type === "text")?.text;
+        if (result.isError) throw new Error(text || "看板操作失败");
+        const { previewReply, archivedConversation } = result._meta ?? {};
+        if (operation.action === "PreviewReply" && previewReply) return previewReply;
+        if (operation.action === "ArchiveRead" && archivedConversation) return archivedConversation;
+        if (result.structuredContent) return result.structuredContent;
+        if (text) return JSON.parse(text);
+        throw new Error("看板返回了空结果");
+    },
+    { entry: "mcp" },
+);
 
 declare const __VERSION__: string;
 declare const __BOARD_OPERATIONS__: OperationMetadata[];

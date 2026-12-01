@@ -1,4 +1,5 @@
 import type { SortPreference } from "../extensions/archive.js";
+import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/types.js";
 import { mountBoardArchive } from "./archive/controls";
 import { type CatalogProject, type HostIdentity, mountBoardBrowse } from "./browse/scope";
@@ -64,6 +65,7 @@ export function startBoardPage(
     replaceAccount: (snapshot: BoardSnapshot) => void,
     initial?: BoardSnapshot,
     openConversation?: BoardConversation["open"],
+    entry = openConversation ? "desktop" : "web",
 ) {
     const lifetime = new AbortController();
     let data: BoardSnapshot = {
@@ -229,36 +231,52 @@ export function startBoardPage(
         });
     }
 
-    function mountColumnVisibility() {
-        const button = root.querySelector<HTMLButtonElement>("#in-progress-visibility");
-        if (!button) return () => undefined;
-        const key = "codex-enhancer:hide-in-progress";
-        let hidden = false;
+    function mountBooleanPreference(
+        id: string,
+        name: string,
+        display: (button: HTMLButtonElement, enabled: boolean) => void,
+    ) {
+        const button = root.querySelector<HTMLButtonElement>(`#${id}`);
+        if (!button) return () => false;
+        const key = `codex-enhancer:${name}`;
+        let enabled = false;
         try {
-            hidden = localStorage.getItem(key) === "true";
+            enabled = localStorage.getItem(key) === "true";
         } catch {
-            hidden = false;
+            enabled = false;
         }
-        const updateLabel = () => {
-            button.textContent = hidden ? "显示进行中" : "隐藏进行中";
-        };
-        updateLabel();
+        display(button, enabled);
         button.addEventListener(
             "click",
             () => {
                 if (filtersLocked()) return;
-                hidden = !hidden;
-                updateLabel();
+                enabled = !enabled;
+                display(button, enabled);
                 render();
                 try {
-                    localStorage.setItem(key, String(hidden));
+                    localStorage.setItem(key, String(enabled));
                 } catch {
                     return;
                 }
             },
             { signal: lifetime.signal },
         );
-        return () => (hidden ? "in_progress" : undefined);
+        return () => enabled;
+    }
+
+    async function savePriority(edit: Omit<PriorityEdit, "accountScope">) {
+        const accountScope = data.accountScope;
+        if (!accountScope || !openConversation || filtersLocked()) return false;
+        try {
+            await request("/api/priority", { ...edit, accountScope });
+            announce("已保存优先级");
+            return true;
+        } catch (error) {
+            announce(error instanceof Error ? error.message : String(error), true);
+            return false;
+        } finally {
+            await reload();
+        }
     }
 
     function mountColumns(): ReturnType<typeof mountBoard> {
@@ -302,6 +320,7 @@ export function startBoardPage(
                 editTodo: todos.edit,
                 runTodo: todos.run,
                 deleteTodo: todos.remove,
+                savePriority,
             },
         );
     }
@@ -339,7 +358,13 @@ export function startBoardPage(
 
     function boardModel(): BoardModel {
         const { visible } = browse.filters.view;
-        const { columns, unplaced } = groupSessionColumns(data, visible, data.fourColumns === true);
+        const sorted = prioritySort();
+        const { columns, unplaced } = groupSessionColumns(
+            data,
+            visible,
+            data.fourColumns === true,
+            sorted,
+        );
         const hidden = hiddenColumn();
         const preview = reader.preview;
         return {
@@ -353,7 +378,7 @@ export function startBoardPage(
                 return preview.selectedId;
             },
             savingSessionId: movingId(),
-            todo: todos.model(),
+            todo: todos.model(sorted),
         };
     }
 
@@ -424,7 +449,21 @@ export function startBoardPage(
         browse.filters.unmount();
     };
 
-    const hiddenColumn = mountColumnVisibility();
+    const inProgressHidden = mountBooleanPreference(
+        "in-progress-visibility",
+        "hide-in-progress",
+        (button, hidden) => {
+            button.textContent = hidden ? "显示进行中" : "隐藏进行中";
+        },
+    );
+    const hiddenColumn = () => (inProgressHidden() ? "in_progress" : undefined);
+    const prioritySort = mountBooleanPreference(
+        "priority-sort",
+        `priority-sort:${entry}`,
+        (button, enabled) => {
+            button.setAttribute("aria-pressed", String(enabled));
+        },
+    );
     const browse = mountBoardBrowse(byId("board-filters"), byId("filter-scope"), {
         ...page,
         locked: filtersLocked,

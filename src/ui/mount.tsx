@@ -9,6 +9,7 @@ export interface BoardPageOptions {
     conversation?: BoardConversation;
     install?: BoardInstall | undefined;
     canHideInProgress?: boolean;
+    entry?: "mcp";
 }
 
 export function mountBoardPage(

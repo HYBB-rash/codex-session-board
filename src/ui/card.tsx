@@ -1,5 +1,6 @@
 import { defineComponent, onBeforeUnmount, onMounted, type PropType, shallowRef } from "vue";
 import type { BoardControls, BoardModel } from "./columns";
+import { PriorityMenu, PriorityTag } from "./priority";
 import type { BoardSession } from "./session";
 import { CardNote, CardProject } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
@@ -98,6 +99,16 @@ function CardFooter({ session, model, dependencies, actions }: SessionCardAction
                         完成恢复
                     </button>
                 )}
+                {dependencies.nativeConversation && session.hostId && session.threadId && (
+                    <PriorityMenu
+                        card={session}
+                        kind="session"
+                        hostId={session.hostId}
+                        cardId={session.threadId}
+                        title={session.title}
+                        save={dependencies.savePriority}
+                    />
+                )}
             </div>
         </div>
     );
@@ -157,7 +168,7 @@ export default defineComponent({
             if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
             const origin = event.currentTarget as HTMLElement;
             const control = event.target.closest(
-                "button,a,input,select,textarea,details,.side-chat-activity",
+                "button,a,input,select,textarea,details,[popover],.side-chat-activity",
             );
             if (!origin.contains(control)) dependencies.openCard(session, false, origin);
         }
@@ -186,6 +197,7 @@ export default defineComponent({
                     <CardTitle {...props} actions={actions} />
                     <div class="card-properties">
                         <CardProject project={dependencies.project(session)} />
+                        <PriorityTag priority={session.priority} />
                         {session.sideChatActivity && (
                             <SideChatActivity activity={session.sideChatActivity} />
                         )}

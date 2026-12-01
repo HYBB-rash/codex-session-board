@@ -1,5 +1,7 @@
 import { defineComponent, type PropType } from "vue";
 import { todoEditable } from "../extensions/todo/types.js";
+import type { BoardControls } from "./columns";
+import { PriorityMenu, PriorityTag } from "./priority";
 import { CardProject } from "./shared/card/details";
 import type { TodoPresentation } from "./todos";
 
@@ -63,6 +65,10 @@ export default defineComponent({
         },
         run: { type: Function as PropType<(card: TodoPresentation) => void>, required: true },
         remove: { type: Function as PropType<(card: TodoPresentation) => void>, required: true },
+        savePriority: {
+            type: Function as PropType<BoardControls["savePriority"] | null>,
+            required: true,
+        },
     },
     setup(props) {
         function edit(event: MouseEvent) {
@@ -94,13 +100,26 @@ export default defineComponent({
                         {card.title}
                     </button>
                     {card.excerpt && <p class="card-note todo-preview">{card.excerpt}</p>}
-                    <CardProject project={card.project} />
+                    <div class="card-properties">
+                        <CardProject project={card.project} />
+                        <PriorityTag priority={card.priority} />
+                    </div>
                     <div class="card-footer">
                         {card.attachmentCount > 0 && (
                             <span class="todo-attachments">{card.attachmentCount} 个附件</span>
                         )}
                         <TodoRun card={card} run={() => props.run(card)} />
                         <TodoDelete card={card} remove={() => props.remove(card)} />
+                        {props.savePriority && editable && !card.deleting && !card.unavailable && (
+                            <PriorityMenu
+                                card={card}
+                                kind="todo"
+                                hostId={card.hostId}
+                                cardId={card.id}
+                                title={card.title}
+                                save={props.savePriority}
+                            />
+                        )}
                     </div>
                     {message && <p class="todo-message">{message}</p>}
                 </article>

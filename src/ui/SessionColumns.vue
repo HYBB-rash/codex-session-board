@@ -49,6 +49,7 @@
                     :card="card"
                     :edit="dependencies.editTodo"
                     :run="dependencies.runTodo"
+                    :save-priority="dependencies.nativeConversation ? dependencies.savePriority : null"
                     :remove="dependencies.deleteTodo"/>
             </TransitionGroup>
         </div>

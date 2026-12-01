@@ -45,6 +45,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onUpdated, ref, useTemplateRef } from "vue";
 import type { SortPreference } from "../extensions/archive.js";
+import { positionMenu } from "./shared/menu-position";
 import type { Direction, SortMenuProps } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
@@ -61,9 +62,7 @@ const active = () =>
 
 function place() {
     if (!trigger.value || !menu.value) return;
-    const bounds = trigger.value.getBoundingClientRect();
-    menu.value.style.left = `${Math.max(8, Math.min(bounds.right - 174, innerWidth - 182))}px`;
-    menu.value.style.top = `${Math.max(8, Math.min(bounds.bottom + 6, innerHeight - 148))}px`;
+    positionMenu(trigger.value, menu.value);
 }
 
 function stopPositioning() {
@@ -94,8 +93,8 @@ function focusOption(direction: Direction) {
 function open() {
     if (expanded.value || props.disabled || !props.canChange() || !menu.value) return;
     openedPreference = { ...props.preference };
-    place();
     menu.value.showPopover();
+    place();
     focusOption(openedPreference.direction);
 }
 

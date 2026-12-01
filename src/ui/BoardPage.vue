@@ -54,6 +54,9 @@
         </div>
         <div class="scope-row">
             <nav class="jump" id="jump" aria-label="跳转到状态列"></nav>
+            <button id="priority-sort" type="button" class="quiet" aria-pressed="false">
+                按优先级排序
+            </button>
             <button
                 v-if="canHideInProgress"
                 id="in-progress-visibility"
@@ -176,6 +179,7 @@ const props = defineProps<{
     conversation?: BoardConversation;
     install?: BoardInstall | undefined;
     canHideInProgress?: boolean;
+    entry?: "mcp";
 }>();
 const page = useTemplateRef("page");
 const editor = useTemplateRef("editor");
@@ -194,6 +198,7 @@ onMounted(() => {
         props.replaceAccount,
         props.snapshot,
         props.conversation?.open,
+        props.entry,
     ).unmount;
 });
 onBeforeUnmount(() => {

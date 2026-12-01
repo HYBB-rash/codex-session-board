@@ -543,6 +543,7 @@ dialog h2 {
     position: fixed;
     inset: auto;
     width: 174px;
+    max-width: calc(100dvw - 16px);
     max-height: calc(100dvh - 16px);
     margin: 0;
     overflow: auto;
@@ -803,6 +804,7 @@ dialog h2 {
     padding-block-start: 0;
 }
 .card-properties > .project-tag > summary,
+.priority-tag,
 .card-archive-label {
     width: fit-content;
     min-height: 27px;
@@ -817,6 +819,29 @@ dialog h2 {
 .card-archive-label {
     background: var(--subtle);
     color: var(--muted);
+}
+.priority-tag {
+    background: var(--subtle);
+    color: var(--muted);
+    font-weight: 600;
+}
+.priority-tag[data-priority="high"] {
+    color: light-dark(#825000, #f3c780);
+    background: light-dark(#fff2da, #433119);
+    border-color: light-dark(#ecd6a7, #775a32);
+}
+.priority-tag[data-priority="medium"] {
+    color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 12%, var(--bg));
+    border-color: color-mix(in srgb, var(--blue) 24%, var(--bg));
+}
+.todo-card .priority-entry {
+    margin-inline-start: auto;
+}
+#priority-sort[aria-pressed="true"],
+.priority-entry[aria-expanded="true"] {
+    background: var(--subtle);
+    color: var(--ink);
 }
 .card-note {
     margin-top: 10px;
