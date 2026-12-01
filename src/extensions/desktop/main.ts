@@ -96,6 +96,7 @@ type DesktopFields = Partial<Omit<Extract<DesktopCommand, { kind: "move" }>, "ki
         name?: unknown;
         expected?: unknown;
         operationId?: unknown;
+        target?: unknown;
     };
 
 function parseProjectChange(name: unknown, roots: unknown): ProjectChange {
@@ -156,9 +157,26 @@ function parseDesktopCommand(value: unknown): DesktopRequest {
             return { kind: "todo-native-close", id: command.id };
         case "local-project-root":
             return parseLocalProjectRoot(command.cwd, command.roots);
+        case "watch-conversation":
+            return parseConversationWatch(command.id, command.target);
         default:
             return parseAuthenticatedCommand(command);
     }
+}
+
+function parseConversationWatch(id: unknown, value: unknown): DesktopCommand {
+    if (!validThreadId(id) || typeof value !== "object" || value === null)
+        throw new Error("Invalid conversation watch");
+    const { accountId, userId, hostId, threadId } = value as DesktopFields;
+    if (
+        typeof accountId !== "string" ||
+        typeof userId !== "string" ||
+        typeof hostId !== "string" ||
+        !parseHostId(hostId) ||
+        !validThreadId(threadId)
+    )
+        throw new Error("Invalid conversation watch target");
+    return { kind: "watch-conversation", id, target: { accountId, userId, hostId, threadId } };
 }
 
 function parseAuthenticatedCommand(command: DesktopFields): DesktopRequest {

@@ -252,6 +252,10 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     );
     await service.request("/api/open", { id: card.id });
     assert.equal(openedHost, controlHost);
+    assert.equal((await service.openBesideBoard(card.id)).hostId, controlHost);
+    native.hosts = [localHostId, remoteName, controlHost];
+    await service.refresh();
+    assert.equal((await service.openBesideBoard(card.id)).hostId, remoteName);
 });
 
 function deferred<Value>() {
@@ -1427,7 +1431,12 @@ test("opening rejects invalid, undiscovered and mismatched threads and uses the 
     };
     assert.deepEqual(dispatched, [command]);
     assert.equal(closePage.mock.callCount(), 1);
-    assert.deepEqual(await service.openBesideBoard(id), { ok: true });
+    assert.deepEqual(await service.openBesideBoard(id), {
+        accountId: "account",
+        userId: "user",
+        hostId: remote,
+        threadId: first,
+    });
     assert.deepEqual(dispatched[1], { ...command, besideBoard: true });
     assert.deepEqual(reads, [remote, remote, remote]);
     assert.equal(closePage.mock.callCount(), 1);

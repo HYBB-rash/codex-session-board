@@ -753,6 +753,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
             {
                 kind:
                     | "open"
+                    | "watch-conversation"
                     | "new"
                     | "settings"
                     | "draft"

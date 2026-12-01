@@ -2230,22 +2230,24 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { after, fresh, confirmed, failure };
     }
 
-    async function open(id: string, besideBoard = false): Promise<{ ok: true }> {
+    async function open(id: string, besideBoard = false) {
         const { card, connection } = target(id);
         const context = await freshContext();
         await desktop.read(connection, card.threadId, false);
         await verifyConnection(connection, context);
-        await desktop.navigate({
-            kind: "open",
+        const destination = {
             accountId: context.accountId,
             userId: context.userId,
             hostId: connection.hostId,
             threadId: card.threadId,
+        };
+        await desktop.navigate({
+            kind: "open",
+            ...destination,
             ...(besideBoard ? { besideBoard: true } : {}),
         });
         requireAccount(accountKey(context));
-        if (!besideBoard) ports.closePage();
-        return { ok: true };
+        return destination;
     }
 
     async function preview(id: string) {
@@ -3230,7 +3232,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         ports.closePage();
     }
 
-    function requestExistingSession(
+    async function requestExistingSession(
         path: "/api/open" | "/api/preview-reply" | "/api/project/assign",
         input: (DraftInput & { id?: string }) | undefined,
     ) {
@@ -3238,7 +3240,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (input?.confirmed && input.id && input.projectId)
                 return assign(input.id, input.projectId);
         } else if (input?.id) {
-            return path === "/api/open" ? open(input.id) : preview(input.id);
+            if (path === "/api/preview-reply") return preview(input.id);
+            await open(input.id);
+            ports.closePage();
+            return { ok: true };
         }
         throw new Error(unsupportedOperation);
     }

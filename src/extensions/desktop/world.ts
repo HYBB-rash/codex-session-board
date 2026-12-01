@@ -7,6 +7,11 @@ import type {
 } from "../project-management-types.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import type { SideChatLinks, ThreadId } from "./connection.js";
+import {
+    type ConversationRouter,
+    type ConversationTarget,
+    watchConversationRoute,
+} from "./conversation-route.js";
 
 export interface SectionMove extends DesktopAccount {
     kind: "move";
@@ -26,6 +31,7 @@ export type DesktopCommand =
     | { kind: "context" }
     | { kind: "todo-native-status" }
     | { kind: "todo-native-close"; id: string }
+    | { kind: "watch-conversation"; id: string; target: ConversationTarget }
     | SectionMove
     | (DesktopAccount &
           (
@@ -99,7 +105,7 @@ interface Fiber {
     memoizedProps?: { value?: { router?: DesktopRouter } };
 }
 
-interface DesktopRouter {
+interface DesktopRouter extends ConversationRouter {
     navigate(path: string, options?: { state?: object }): Promise<unknown>;
 }
 
@@ -844,6 +850,10 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
             sections: sidebarContext(modules, scope).sections,
             remoteHostNames: remoteHostNames(modules, scope),
         };
+    if (command.kind === "watch-conversation") {
+        assertDesktopAccount(command.target, account, () => scope === appScope());
+        return watchConversationRoute(desktopRouter(), command.target, command.id);
+    }
     assertDesktopAccount(command, account, () => scope === appScope());
     switch (command.kind) {
         case "draft":
