@@ -19,11 +19,12 @@ import { assertSystemPath } from "../in-place/target.js";
 import * as paths from "../paths.js";
 import { publishFile, setSystemReleasePermissions } from "../system-files.js";
 import {
+    isReleaseId,
     type ReleaseManifest,
     readReleaseManifest,
     releaseManifestName,
+    releaseManifestPath,
     releasePlatform,
-    verifyInPlaceRelease,
     verifyRelease,
 } from "./manifest.js";
 
@@ -51,8 +52,7 @@ export function releasePointer(store: string): ReleasePointer | null {
     const value: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (typeof value !== "object" || value === null) throw new Error("invalid release activation");
     const entry = value as Partial<ReleasePointer>;
-    const valid = (id: unknown) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
-    if (!valid(entry.current) || (entry.previous !== null && !valid(entry.previous))) {
+    if (!isReleaseId(entry.current) || (entry.previous !== null && !isReleaseId(entry.previous))) {
         throw new Error("invalid release activation");
     }
     return entry as ReleasePointer;
@@ -73,83 +73,66 @@ export function verifyStoreRelease(
     store: string,
     release: string,
     id?: string,
-    mismatch = "active release manifest does not match its identity",
+    mismatch?: string,
 ): ReleaseManifest {
-    if (id !== undefined && sha256File(path.join(release, releaseManifestName)) !== id)
-        throw new Error(mismatch);
-    return store === inPlaceReleaseStore() ? verifyInPlaceRelease(release) : verifyRelease(release);
+    const target = store === inPlaceReleaseStore() ? "in-place" : undefined;
+    return verifyRelease(release, target, id, mismatch);
 }
 
 function stageRelease(packageRoot: string, store: string, id: string): void {
     const destination = path.join(store, id);
+    const system = store === inPlaceReleaseStore();
     if (existsSync(destination)) {
-        if (store === inPlaceReleaseStore())
-            assertSystemPath(path.join(destination, releaseManifestName), false);
+        if (system) assertSystemPath(releaseManifestPath(destination), false);
         verifyStoreRelease(store, destination, id);
         return;
     }
     const temporary = path.join(store, `stage-${randomUUID()}`);
     try {
-        mkdirSync(temporary, { mode: store === inPlaceReleaseStore() ? 0o755 : 0o700 });
-        cpSync(path.join(packageRoot, "dist"), path.join(temporary, "dist"), { recursive: true });
-        cpSync(
-            path.join(packageRoot, releaseManifestName),
-            path.join(temporary, releaseManifestName),
-        );
+        mkdirSync(temporary, { mode: system ? 0o755 : 0o700 });
+        for (const item of ["dist", releaseManifestName]) {
+            cpSync(path.join(packageRoot, item), path.join(temporary, item), {
+                recursive: item === "dist",
+            });
+        }
         verifyStoreRelease(store, temporary, id, "release manifest changed while staging");
-        if (store === inPlaceReleaseStore()) setSystemReleasePermissions(temporary);
+        if (system) setSystemReleasePermissions(temporary);
         renameSync(temporary, destination);
     } finally {
         rmSync(temporary, { recursive: true, force: true });
     }
 }
 
+function allowErrno<Result>(action: () => Result, ...codes: string[]): { value: Result } | null {
+    try {
+        return { value: action() };
+    } catch (error) {
+        if (!codes.includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+        return null;
+    }
+}
+
 function removeLock(lock: string, owner: string): void {
-    try {
-        unlinkSync(path.join(lock, owner));
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-        throw error;
-    }
-    try {
-        rmdirSync(lock);
-    } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code !== "ENOENT" && code !== "ENOTEMPTY") throw error;
-    }
+    if (allowErrno(() => unlinkSync(path.join(lock, owner)), "ENOENT"))
+        allowErrno(() => rmdirSync(lock), "ENOENT", "ENOTEMPTY");
 }
 
 function clearExitedOwner(lock: string, operation: string): void {
-    let names: string[];
-    try {
-        names = readdirSync(lock);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-        throw error;
-    }
-    const owner = names[0];
+    const names = allowErrno(() => readdirSync(lock), "ENOENT")?.value;
+    const owner = names?.[0];
     if (!owner) return;
     const pid = /^(\d+)-[a-f0-9-]+$/.exec(owner)?.[1];
-    if (!pid || names.length !== 1) throw new Error(`unknown transaction lock at ${lock}`);
-    try {
-        process.kill(Number(pid), 0);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-        removeLock(lock, owner);
-        return;
-    }
-    throw new Error(`another ${operation} is in progress (pid ${pid})`);
+    if (!pid || names?.length !== 1) throw new Error(`unknown transaction lock at ${lock}`);
+    if (allowErrno(() => process.kill(Number(pid), 0), "ESRCH"))
+        throw new Error(`another ${operation} is in progress (pid ${pid})`);
+    removeLock(lock, owner);
 }
 
-function acquireLock(store: string, lock: string, owner: string, operation: string): void {
-    const candidate = mkdtempSync(path.join(store, ".lock-"));
+function acquireLock(lock: string, owner: string, operation: string): void {
+    const candidate = mkdtempSync(path.join(path.dirname(lock), ".lock-"));
     try {
         writeFileSync(path.join(candidate, owner), "");
-        try {
-            renameSync(candidate, lock);
-        } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
-            if (code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
+        if (!allowErrno(() => renameSync(candidate, lock), "ENOTEMPTY", "EEXIST")) {
             clearExitedOwner(lock, operation);
             renameSync(candidate, lock);
         }
@@ -163,9 +146,8 @@ export function withDirectoryLock<Result>(
     change: () => Result,
     operation = "transaction",
 ): Result {
-    const store = path.dirname(lock);
     const owner = `${process.pid}-${randomUUID()}`;
-    acquireLock(store, lock, owner, operation);
+    acquireLock(lock, owner, operation);
     try {
         return change();
     } finally {
@@ -181,7 +163,7 @@ function changeRelease<Result>(store: string, change: () => Result): Result {
 export function activateRelease(packageRoot: string, store = releaseStore()): ReleaseManifest {
     return changeRelease(store, () => {
         const manifest = verifyStoreRelease(store, packageRoot);
-        const id = sha256File(path.join(packageRoot, releaseManifestName));
+        const id = sha256File(releaseManifestPath(packageRoot));
         stageRelease(packageRoot, store, id);
         const previous = releasePointer(store)?.current ?? null;
         if (previous !== id) writePointer(store, { current: id, previous });
@@ -189,15 +171,15 @@ export function activateRelease(packageRoot: string, store = releaseStore()): Re
     });
 }
 
+function storedRelease(store: string, id: string): ReleaseManifest {
+    return verifyStoreRelease(store, path.join(store, id), id);
+}
+
 export function rollbackRelease(store = releaseStore()): ReleaseManifest {
     return changeRelease(store, () => {
         const pointer = releasePointer(store);
         if (!pointer?.previous) throw new Error("no earlier board release is installed");
-        const manifest = verifyStoreRelease(
-            store,
-            path.join(store, pointer.previous),
-            pointer.previous,
-        );
+        const manifest = storedRelease(store, pointer.previous);
         writePointer(store, { current: pointer.previous, previous: pointer.current });
         return manifest;
     });
@@ -205,26 +187,25 @@ export function rollbackRelease(store = releaseStore()): ReleaseManifest {
 
 export function activeRelease(store = releaseStore()): ReleaseManifest | null {
     const pointer = releasePointer(store);
-    return pointer && verifyStoreRelease(store, path.join(store, pointer.current), pointer.current);
+    return pointer && storedRelease(store, pointer.current);
 }
 
-export function runningVersion(): string {
-    const manifest = runningManifest();
-    if (!existsSync(manifest)) return "dev";
-    return readReleaseManifest(manifest).version;
+export function runningVersion(manifest = runningManifest()): string {
+    return existsSync(manifest) ? readReleaseManifest(manifest).version : "dev";
 }
 
 function runningManifest(): string {
-    return path.join(path.dirname(paths.outputDir), releaseManifestName);
+    return releaseManifestPath(path.dirname(paths.outputDir));
 }
 
 function updateStatus(start: boolean): UpdateStatus {
-    const running = runningVersion();
+    const current = runningManifest();
+    const running = runningVersion(current);
+    const status = { available: false, runningVersion: running };
     if (paths.inPlaceRuntime) {
         const installed = activeRelease();
-        const current = runningManifest();
         if (!installed || sha256File(current) === releasePointer(releaseStore())?.current)
-            return { available: false, runningVersion: running };
+            return status;
         return {
             available: true,
             phase: "awaiting_desktop_reload",
@@ -233,8 +214,8 @@ function updateStatus(start: boolean): UpdateStatus {
         };
     }
     const packageRoot = path.join(paths.stateDir, "update-candidate");
-    const manifest = path.join(packageRoot, releaseManifestName);
-    if (!existsSync(manifest)) return { available: false, runningVersion: running };
+    const manifest = releaseManifestPath(packageRoot);
+    if (!existsSync(manifest)) return status;
     const candidate = readReleaseManifest(manifest);
     if (candidate.platform !== releasePlatform())
         throw new Error(`update candidate is for ${candidate.platform}`);
@@ -243,7 +224,6 @@ function updateStatus(start: boolean): UpdateStatus {
     const target = sha256File(manifest);
     const result = { available: true, version: candidate.version, runningVersion: running };
     if (active !== target) return result;
-    const current = runningManifest();
     const loaded = existsSync(current) && sha256File(current) === active;
     return { ...result, phase: loaded ? "active" : "awaiting_desktop_reload" };
 }
