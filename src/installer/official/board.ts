@@ -312,25 +312,21 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
 
 export async function boardStatus(): Promise<BoardStatus> {
     const service = readBoard();
-    if (!service) return { service: null, running: false, injected: false };
-    const running = boardRunning(service);
-    let injected = false;
-    if (running) {
-        try {
-            const { connection } = await attachOfficial(service.appPid);
+    const running = service !== null && boardRunning(service);
+    if (!running) return { service, running, injected: false };
+    const injected = await attachOfficial(service.appPid)
+        .then(async ({ connection }) => {
             try {
-                injected = await evaluate<boolean>(
+                return await evaluate<boolean>(
                     connection,
-                    `Boolean(window.__codexEnhancerHost)`,
+                    "Boolean(window.__codexEnhancerHost)",
                     4000,
                 );
             } finally {
                 connection.close();
             }
-        } catch {
-            injected = false;
-        }
-    }
+        })
+        .catch(() => false);
     return { service, running, injected };
 }
 
