@@ -91,6 +91,8 @@
 
 ### 命令与证据
 
+本轮最终提交与实际 `verification.json` 路径、各命令日志和后续干净打包补验见[12 月 2 日回执索引](architecture-receipt-20261202.zh.md)。
+
 各批均运行 `npm run typecheck`、`npm run lint`、`npm test`、`python3 -B acceptance/verify-typescript.py --model-only` 和 `npm --prefix .agents/doc-sync run doc-sync`。握手批另跑官方启动器与请求回归。宿主修复跑发现、标题和落位夹具，使用临时目录进行真实任务版本文件的写入和重开。映射批运行发布门槛自身测试和 `node acceptance/check-candidate.mjs --open`。结构批加跑归档、旧库迁移、浏览器和公开操作。原模型、冻结需求和原有测试断言均保留。
 
 最终复验从含本记录的本地提交构建，额外在真实回环 WebSocket 上核对成功、拒绝和超时后迟到打开，用独立 Chrome 配置核对原生挂载和 PWA 安装条件，并重新生成 Linux 和 macOS 归档。回执目录为 `~/Documents/Codex/2026-12-02/architecture-concept-review/<提交短号>/`。`verification.json` 绑定完整 Git 提交，`changes.tsv` 含逐批逐文件统计，`other-commits.tsv` 单列其他任务，`evidence.zip` 保存命令、原始日志和正式发布门槛输出。真实双端时序和系统级安装凭证按发布门槛独立记载。
