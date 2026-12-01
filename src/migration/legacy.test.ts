@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
+import { turnInput } from "../extensions/activity.js";
 import {
     createDesktopConnection,
     type SidebarContext,
@@ -319,6 +320,60 @@ const installedId = JSON.stringify([installedRemote, threadId]);
 const installedOffline = "remote-ssh-discovered:offline";
 const offlineId = JSON.stringify([installedOffline, threadId]);
 const archiveColumn = "to_archive";
+
+async function importedInput(context: TestContext, id: string, items: unknown) {
+    const fixture = scopeFixture();
+    context.after(() => fixture.close());
+    const [database] = fixture.databases;
+    assert.ok(database);
+    database
+        .prepare("UPDATE sessions SET turn_json = ?, selection_turn = ?, selection_users = ?")
+        .run(JSON.stringify({ id, userItems: items }), id, JSON.stringify(items));
+    await migrateLegacyBoard(fixture);
+    const { cards } = readMigratedBoard(fixture.destination, {
+        accountId,
+        userId,
+        hosts: { local: "local" },
+    });
+    const card = cards[threadId];
+    assert.ok(card);
+    return card;
+}
+
+test("import and live observation encode the same user input without reordering source evidence", async (context) => {
+    const ids = ["b", "", "A", "b"];
+    const expected = '["old/turn",["","A","b","b"]]';
+    const card = await importedInput(context, "old/turn", ids);
+    assert.equal(card.inputKey, expected);
+    assert.equal(card.confirmedInputKey, expected);
+    assert.deepEqual(card.selectionUsers, ids);
+    const items = [
+        { id: "answer", type: "agentMessage" },
+        ...ids.map((id) => ({ id, type: "userMessage" })),
+    ];
+    const original = structuredClone(items);
+    assert.equal(turnInput({ id: "old/turn", items, status: "completed" }), expected);
+    assert.deepEqual(items, original);
+});
+
+test("migration preserves an empty input list while live turns require observable user input", async (context) => {
+    const card = await importedInput(context, "turn", []);
+    assert.equal(card.inputKey, '["turn",[]]');
+    assert.equal(card.confirmedInputKey, '["turn",[]]');
+    const turn = { id: "turn", items: [], status: "completed" };
+    assert.equal(turnInput(turn), null);
+    const user = { id: "user", type: "userMessage" };
+    assert.equal(turnInput({ ...turn, itemsView: "notLoaded", items: [user] }), null);
+    assert.equal(turnInput({ ...turn, id: "", items: [user] }), null);
+    assert.equal(turnInput({ ...turn, items: [{ id: "answer", type: "agentMessage" }] }), null);
+    for (const invalid of [
+        await importedInput(context, "", ["user"]),
+        await importedInput(context, "turn", ["user", 1]),
+    ]) {
+        assert.equal(Object.hasOwn(invalid, "inputKey"), false);
+        assert.equal(Object.hasOwn(invalid, "confirmedInputKey"), false);
+    }
+});
 
 test("projection keeps old non-UUID session keys and their history on each bound host", async (context) => {
     const fixture = scopeFixture();

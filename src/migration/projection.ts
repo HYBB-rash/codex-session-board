@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
+import { encodeTurnInput } from "../extensions/activity.js";
 import { type SortPreference, supportsColumnSort } from "../extensions/column-sort.js";
 import { accountKey, encodeCardId, hostId } from "../extensions/desktop/connection.js";
 import type { BoardMode } from "../extensions/placement.js";
@@ -97,7 +98,7 @@ function turnKey(id: unknown, items: unknown): string | undefined {
         id &&
         Array.isArray(items) &&
         items.every((item) => typeof item === "string")
-        ? JSON.stringify([id, [...items].sort()])
+        ? encodeTurnInput(id, items)
         : undefined;
 }
 

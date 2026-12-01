@@ -28,13 +28,14 @@ interface RuntimeDecision {
     reason: string;
 }
 
+export function encodeTurnInput(turnId: string, userItemIds: readonly string[]): string {
+    return JSON.stringify([turnId, userItemIds.toSorted()]);
+}
+
 export function turnInput(turn: Turn | undefined): string | null {
     if (!turn?.id || turn.itemsView === "notLoaded") return null;
-    const users = turn.items
-        .filter(({ type }) => type === "userMessage")
-        .map(({ id }) => id)
-        .sort();
-    return users.length ? JSON.stringify([turn.id, users]) : null;
+    const users = turn.items.filter(({ type }) => type === "userMessage").map(({ id }) => id);
+    return users.length ? encodeTurnInput(turn.id, users) : null;
 }
 
 export function finalAnswer(turn: Turn | undefined): string | null {
