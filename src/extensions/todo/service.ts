@@ -165,7 +165,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         online.add(host);
         for (const record of found) {
             track(account, record);
-            queueRecovery(account, owner, current, record);
+            queueRecovery(owner, current, record);
         }
     }
 
@@ -191,13 +191,14 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         );
     }
 
-    async function checkedTarget(request: TodoOpenRequest, owner: SidebarContext) {
+    async function checkedTarget(request: TodoOpenRequest) {
+        const owner = await ports.fresh();
         const host = typeof request.hostId === "string" && hostId(request.hostId);
         if (!host) throw new Error("请选择执行主机");
         const account = ports.scope();
         if (scope !== account) throw new Error("Codex 账号已变更");
         const current = await store.target(desktop.capture(host), account, owner);
-        return { host, account, current };
+        return { owner, current };
     }
 
     async function changedPhase(current: TodoStoreTarget, record: TodoRecord, phase: TodoPhase) {
@@ -215,13 +216,15 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         return actual.operation === operation ? actual : undefined;
     }
 
-    async function requireDraft(
-        current: TodoStoreTarget,
-        id: string,
-        revision: number | undefined,
-    ) {
+    async function requireRevision(current: TodoStoreTarget, { id, revision }: TodoOpenRequest) {
+        if (!id) throw new Error("缺少 TODO 标识");
         const record = await store.latest(current, id);
         if (!record || record.revision !== revision) throw new Error(changed);
+        return record;
+    }
+
+    async function requireDraft(current: TodoStoreTarget, request: TodoOpenRequest) {
+        const record = await requireRevision(current, request);
         if (!editable(record)) throw new Error("这条 TODO 已开始启动，请刷新后查看");
         return record;
     }
@@ -237,8 +240,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             !Number.isSafeInteger(request.sequence)
         )
             throw new Error("TODO 删除请求无效");
-        const owner = await ports.fresh();
-        const { current } = await checkedTarget(request, owner);
+        const { current, owner } = await checkedTarget(request);
         const record = await store.latest(current, request.id);
         await ports.fresh(owner);
         desktop.assertCurrent(current.connection);
@@ -299,11 +301,9 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     async function open(request: TodoOpenRequest) {
         if ((await desktop.navigate({ kind: "todo-native-status" })) !== true)
             throw new Error(unavailable);
-        const owner = await ports.fresh();
-        const { host, account, current } = await checkedTarget(request, owner);
-        const record = request.id
-            ? await requireDraft(current, request.id, request.revision)
-            : undefined;
+        const { current, owner } = await checkedTarget(request);
+        const host = current.connection.hostId;
+        const record = request.id ? await requireDraft(current, request) : undefined;
         const target = record
             ? await ports.verify(record.target, current.connection)
             : ports.target(request);
@@ -332,7 +332,6 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                 save({
                     owner,
                     current,
-                    account,
                     target,
                     binding,
                     record,
@@ -358,7 +357,6 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     async function save({
         owner,
         current,
-        account,
         target,
         binding,
         record,
@@ -367,14 +365,13 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     }: {
         owner: SidebarContext;
         current: TodoStoreTarget;
-        account: string;
         target: TodoDestination;
         binding: TodoComposerBinding;
         record: TodoRecord | undefined;
         input: TodoInput;
         operation: string;
     }) {
-        if (!todoIdPattern.test(operation) || scope !== account)
+        if (!todoIdPattern.test(operation) || scope !== current.scope)
             throw new Error("TODO 保存绑定已失效");
         checkInput(input, target);
         const latest = await store.latest(current, binding.id);
@@ -406,7 +403,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             input: { ...input, attachments },
             phase: { kind: "draft" },
         });
-        track(account, actual);
+        track(current.scope, actual);
         if (actual.operation !== operation) throw new Error(changed);
         online.add(target.hostId);
         ports.changed();
@@ -414,12 +411,10 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
 
     async function run(request: TodoOpenRequest) {
         if (!supported) throw new Error(unavailable);
-        const owner = await ports.fresh();
-        const { account, current } = await checkedTarget(request, owner);
-        if (!request.id) throw new Error("缺少 TODO 标识");
-        const record = await requireDraft(current, request.id, request.revision);
+        const { current, owner } = await checkedTarget(request);
+        const record = await requireDraft(current, request);
         const operation = crypto.randomUUID();
-        const key = workKey(account, record);
+        const key = workKey(current.scope, record);
         const worktree = worktreeBinding(record.phase);
         if (running.has(key)) throw new Error("这条 TODO 已开始启动，请刷新后查看");
         running.add(key);
@@ -437,7 +432,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                     : {}),
             });
             if (!claim) throw new Error(changed);
-            void launch(account, owner, current, claim)
+            void launch(owner, current, claim)
                 .catch((error: unknown) =>
                     ports.proof("todo-launch-state-unconfirmed", {
                         id: record.id,
@@ -447,7 +442,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                 .finally(() => {
                     running.delete(key);
                     const latest = records.get(hostKey(record.target.hostId, record.id));
-                    if (latest) track(account, latest);
+                    if (latest) track(current.scope, latest);
                     ports.changed();
                 });
             return { ok: true };
@@ -506,12 +501,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         };
     }
 
-    async function launch(
-        account: string,
-        owner: SidebarContext,
-        current: TodoStoreTarget,
-        claim: TodoRecord,
-    ) {
+    async function launch(owner: SidebarContext, current: TodoStoreTarget, claim: TodoRecord) {
         let binding: Awaited<ReturnType<typeof initialize>>;
         let prepared = claim;
         try {
@@ -529,11 +519,10 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         const phase = { ...intent, kind: "sending" as const, messageId: crypto.randomUUID() };
         const sending = await changedPhase(current, prepared, phase);
         if (!sending) return;
-        await sendFirstTurn(account, owner, current, sending, phase, params);
+        await sendFirstTurn(owner, current, sending, phase, params);
     }
 
     async function sendFirstTurn(
-        account: string,
         owner: SidebarContext,
         current: TodoStoreTarget,
         sending: TodoRecord,
@@ -551,7 +540,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                 clientUserMessageId: phase.messageId,
             })) as typeof reply;
         } catch (error) {
-            if (scope !== account) return;
+            if (scope !== current.scope) return;
             const next: TodoPhase =
                 !sent || isDefiniteNativeWriteFailure(error)
                     ? retryPhase(phase, errorText(error))
@@ -559,7 +548,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             await changedPhase(current, sending, next);
             return;
         }
-        if (scope !== account) return;
+        if (scope !== current.scope) return;
         const turnId = reply?.turn?.id;
         if (typeof turnId !== "string") {
             await changedPhase(current, sending, { ...phase, kind: "checking" });
@@ -630,13 +619,8 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         return undefined;
     }
 
-    function queueRecovery(
-        account: string,
-        owner: SidebarContext,
-        current: TodoStoreTarget,
-        record: TodoRecord,
-    ) {
-        const key = workKey(account, record);
+    function queueRecovery(owner: SidebarContext, current: TodoStoreTarget, record: TodoRecord) {
+        const key = workKey(current.scope, record);
         if (
             !supported ||
             editable(record) ||
@@ -655,12 +639,8 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     }
 
     async function check(request: TodoOpenRequest) {
-        const owner = await ports.fresh();
-        const { account, current } = await checkedTarget(request, owner);
-        if (!request.id) throw new Error("缺少 TODO 标识");
-        const record = await store.latest(current, request.id);
-        if (!record || record.revision !== request.revision) throw new Error(changed);
-        queueRecovery(account, owner, current, record);
+        const { current, owner } = await checkedTarget(request);
+        queueRecovery(owner, current, await requireRevision(current, request));
         return { ok: true };
     }
 
