@@ -1,4 +1,4 @@
-import type { ArchiveItem, ArchiveState, BoardLedger } from "../extensions/archive.js";
+import { type ArchiveItem, archiveStates, type BoardLedger } from "../extensions/archive.js";
 import { encodeCardId, isThreadId } from "../extensions/desktop/connection.js";
 import { projectPendingDrafts } from "./drafts.js";
 import type {
@@ -8,14 +8,6 @@ import type {
     OldRow,
 } from "./projection.js";
 
-const statuses: ArchiveState[] = [
-    "awaiting",
-    "pending",
-    "archived",
-    "verified",
-    "newInput",
-    "rejected",
-];
 function identify(raw: string, database: LegacyImportDatabase, binding: LegacyAccountBinding) {
     if (isThreadId(raw)) return { host: database.hostId, thread: raw };
     if (!raw.startsWith("remote:")) return undefined;
@@ -41,7 +33,7 @@ function itemFrom(
     if (typeof rawId !== "string" || typeof rawTarget !== "string") return undefined;
     const id = identify(rawId, database, binding);
     const target = JSON.parse(rawTarget) as Partial<ArchiveItem> | null;
-    const status = statuses.find((value) => value === rawStatus);
+    const status = archiveStates.find((value) => value === rawStatus);
     if (
         !id ||
         !status ||

@@ -11,13 +11,15 @@ export interface ArchiveTarget extends CardRevision {
     state?: BoardState | null;
 }
 
-export type ArchiveState =
-    | "awaiting"
-    | "pending"
-    | "archived"
-    | "verified"
-    | "newInput"
-    | "rejected";
+export const archiveStates = [
+    "awaiting",
+    "pending",
+    "archived",
+    "verified",
+    "newInput",
+    "rejected",
+] as const;
+export type ArchiveState = (typeof archiveStates)[number];
 export type ArchiveItem = ArchiveTarget & {
     status: ArchiveState;
     message?: string;

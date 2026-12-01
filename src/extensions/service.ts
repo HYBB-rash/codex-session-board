@@ -2770,10 +2770,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return destination && (!receipt.sectionVersion || card.state === state) ? state : "review";
     }
 
-    async function activeThread(connection: HostConnection, threadId: ThreadId) {
+    async function activeArchiveDirectory(connection: HostConnection) {
         const active = await listedThreads(connection, false);
         desktop.assertCurrent(connection);
-        return active.get(threadId);
+        return active;
     }
 
     async function unarchiveOnce(
@@ -2782,7 +2782,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: string,
         intent: ArchiveRestore,
     ) {
-        const existing = await activeThread(connection, threadId);
+        const existing = (await activeArchiveDirectory(connection)).get(threadId);
         if (existing) return { thread: existing, place: intent.sent === true };
         if (intent.sent) throw new Error("宿主尚未确认恢复，重新连接后可以再次核对");
         if (!(await isArchived(id))) throw new Error("宿主未确认此会话仍在归档中");
@@ -2797,7 +2797,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             }
             failure = { error };
         }
-        const restored = await activeThread(connection, threadId);
+        const restored = (await activeArchiveDirectory(connection)).get(threadId);
         if (restored) return { thread: restored, place: true };
         if (failure) throw failure.error;
         throw new Error("宿主尚未确认会话回到活动目录");
@@ -3052,8 +3052,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const unsubmitted = ids("awaiting");
         try {
             const connection = desktop.capture(hostId);
-            const active = await listedThreads(connection, false);
-            desktop.assertCurrent(connection);
+            const active = await activeArchiveDirectory(connection);
             const candidates = [...active.values()]
                 .flatMap((thread) => {
                     const id = cardId({ hostId, threadId: thread.id });
@@ -3131,7 +3130,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const { hostId, threadId } = cardThread(id);
             try {
                 const connection = desktop.capture(hostId);
-                const before = await activeThread(connection, threadId);
+                const before = (await activeArchiveDirectory(connection)).get(threadId);
                 const fresh = await freshContext(context);
                 if (!before || !canRollbackArchiveMove(fresh, hostId, before, move))
                     throw new Error("原生分区或会话位置已变更");
