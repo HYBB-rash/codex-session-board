@@ -12,17 +12,40 @@
         <div id="dialog-title" class="dialog-title">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
-        <EditFields
-            :states="states"
-            :state="state"
-            :unplaced="session?.state === null"
-            :note="note"
-            :defer-reason="deferReason"
-            :can-defer="session?.canDefer !== false"
-            :busy="busy"
-            @state="state = $event"
-            @note="changeNote"
-            @defer-reason="changeDeferReason"/>
+        <label for="state">状态</label>
+        <select
+            id="state"
+            :value="state"
+            required
+            :disabled="busy"
+            @change="state = ($event.target as HTMLSelectElement).value">
+            <option v-if="session?.state === null" value="" disabled>选择状态</option>
+            <option
+                v-for="(label, value) in states"
+                :key="value"
+                :value="value"
+                :disabled="value === 'deferred' && session?.canDefer === false">
+                {{ label }}
+            </option>
+        </select>
+        <template v-if="state === 'deferred'">
+            <label for="defer-reason">搁置原因（必填）</label>
+            <textarea
+                id="defer-reason"
+                :value="deferReason"
+                maxlength="2000"
+                required
+                :readonly="busy"
+                @input="changeDeferReason(($event.target as HTMLTextAreaElement).value)"></textarea>
+        </template>
+        <label for="note">备注（可选）</label>
+        <textarea
+            id="note"
+            :value="note"
+            maxlength="2000"
+            :readonly="busy"
+            placeholder="记录下一步"
+            @input="changeNote(($event.target as HTMLTextAreaElement).value)"></textarea>
         <div id="reason" class="reason">{{ session?.placementReason || session?.reason }}</div>
         <div id="notice" class="notice" role="alert">{{ notice }}</div>
         <div class="dialog-actions">
@@ -45,7 +68,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, shallowRef } from "vue";
 import type { BoardSession } from "../session";
-import EditFields from "../shared/board/edit-fields";
 import { readDraft, writeDraft } from "./drafts";
 import type { EditorPorts } from "./mount";
 

@@ -17,7 +17,9 @@
         <p id="reply-status" role="status" :class="{ error: reading?.error }">
             {{ reading?.status }}
         </p>
-        <ReplyRefresh :action="reading?.action || ''" @activate="refresh" />
+        <button id="reply-refresh" type="button" :hidden="!reading?.action" @click="refresh">
+            {{ reading?.action }}
+        </button>
     </div>
     <section
         id="reply-body"
@@ -26,14 +28,22 @@
         :aria-busy="Boolean(reading?.busy)">
         <div id="reply-text" v-html="reading?.html || ''"></div>
     </section>
-    <ReplyOpen :can-open="reading?.session.canOpen !== false" @activate="enterSession" />
+    <footer class="reply-actions">
+        <button
+            id="reply-open"
+            class="primary"
+            type="button"
+            :disabled="reading?.session.canOpen === false"
+            @click="enterSession">
+            进入原会话 ↗
+        </button>
+    </footer>
 </aside>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } from "vue";
 import { sessionDate } from "../session";
-import { ReplyOpen, ReplyRefresh } from "../shared/reply/actions";
 import type { PreviewDependencies, PreviewSession } from "./mount";
 
 const props = defineProps<{ dependencies: PreviewDependencies; root: ShadowRoot | Document }>();

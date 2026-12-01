@@ -230,6 +230,16 @@ const emptyHost = (): HostSnapshot => ({
 });
 const errorText = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
+
+async function withLock<Result>(locks: Set<string>, key: string, work: () => Promise<Result>) {
+    locks.add(key);
+    try {
+        return await work();
+    } finally {
+        locks.delete(key);
+    }
+}
+
 const accountKey = (context: SidebarContext): string =>
     JSON.stringify([context.accountId, context.userId]);
 async function scopeDigest(account: string): Promise<string> {
@@ -637,11 +647,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         write: writeLedger,
         nativeVersion: nativeSectionVersion,
         verify: async ({ id }) => {
-            const { card } = target(id);
-            if (!card.canArchive || runtime.editing.has(id))
-                throw new ArchivePreconditionError(
-                    card.archiveReason ?? "卡片正在更新，请稍后重试",
-                );
+            archivableTarget(id);
         },
         isArchived,
         archive: archiveThread,
@@ -1252,9 +1258,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ): Promise<void> {
         const id = cardId({ hostId: connection.hostId, threadId: thread.id });
         const historyTimeout = options.historyTimeout;
-        if (!claimObservation(id, connection.hostId, thread.id, historyTimeout)) return;
-        let queuedTitle = false;
-        try {
+        if (runtime.editing.has(id)) {
+            if (historyTimeout === undefined) notice(connection.hostId, thread.id);
+            return;
+        }
+        const queuedTitle = await withLock(runtime.editing, id, async () => {
             const latest = await readObservedTurn(connection, thread.id, id, historyTimeout);
             const current = runtime.records[id] ?? emptyRecord;
             const phase = phaseForObservation(thread, latest, historyTimeout);
@@ -1272,10 +1280,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     : undefined;
             if (phaseChanged) delete next.pendingPhaseKey;
             await commitRecord(context, id, current.version, next, change);
-            queuedTitle = next.title !== undefined && next.title !== current.title;
-        } finally {
-            runtime.editing.delete(id);
-        }
+            return next.title !== undefined && next.title !== current.title;
+        });
         if (queuedTitle) void retryTitle(connection, thread.id);
     }
 
@@ -1287,20 +1293,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                       phaseIsFromTurn(current.phaseKey, phase.turnId) ||
                       (phase.at !== null && phase.at >= Math.floor(runtime.observationSince)))
             : isNewPhase(phase, current, runtime.observationSince);
-    }
-
-    function claimObservation(
-        id: string,
-        hostId: HostId,
-        threadId: ThreadId,
-        historyTimeout?: number,
-    ): boolean {
-        if (runtime.editing.has(id)) {
-            if (historyTimeout === undefined) notice(hostId, threadId);
-            return false;
-        }
-        runtime.editing.add(id);
-        return true;
     }
 
     async function readObservedTurn(
@@ -1866,13 +1858,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function updateSession(edit: Edit) {
         if (runtime.editing.has(edit.id)) throw new Error("该卡片正在保存");
-        runtime.editing.add(edit.id);
-        let saved: Awaited<ReturnType<typeof updateCard>>;
-        try {
-            saved = await updateCard(edit);
-        } finally {
-            runtime.editing.delete(edit.id);
-        }
+        const saved = await withLock(runtime.editing, edit.id, () => updateCard(edit));
         const { connection, account, settled, titleEnabled } = saved;
         if (
             settled.titleSyncPending &&
@@ -2104,18 +2090,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const record = runtime.records[id];
         const key = titleKey(id);
         if (!record?.title || runtime.titleInFlight.has(key) || runtime.editing.has(id)) return;
-        runtime.titleInFlight.add(key);
-        try {
-            await resolveTitle(connection, threadId, id, record, record.title);
-        } catch (error) {
-            ports.proof("board-title-settlement-failed", {
-                hostId: connection.hostId,
-                threadId,
-                error: errorText(error),
-            });
-        } finally {
-            runtime.titleInFlight.delete(key);
-        }
+        const { title } = record;
+        await withLock(runtime.titleInFlight, key, () =>
+            resolveTitle(connection, threadId, id, record, title).catch((error: unknown) =>
+                ports.proof("board-title-settlement-failed", {
+                    hostId: connection.hostId,
+                    threadId,
+                    error: errorText(error),
+                }),
+            ),
+        );
     }
 
     async function syncTitleWithinBudget(
@@ -2641,10 +2625,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         });
     }
 
-    async function verifyArchive(item: ArchiveItem) {
-        const { card, connection } = target(item.id);
-        if (!card.canArchive || runtime.editing.has(item.id))
+    function archivableTarget(id: string) {
+        const targetSession = target(id);
+        const { card } = targetSession;
+        if (!card.canArchive || runtime.editing.has(id))
             throw new ArchivePreconditionError(card.archiveReason ?? "卡片正在更新，请稍后重试");
+        return targetSession;
+    }
+
+    async function verifyArchive(item: ArchiveItem) {
+        const { card, connection } = archivableTarget(item.id);
         const context = await freshContext();
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
         requireAccount(accountKey(context));
@@ -2715,7 +2705,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             await freshContext(verified.context);
         } catch (error) {
             if (!definiteArchiveFailure(error)) throw error;
-            await claim?.settle();
+            await claim?.();
             archivePrecondition(error);
         }
     }
@@ -2742,12 +2732,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const store = currentTaskTarget(connection);
         const claim = await taskStore.archiveClaim(store, threadId);
         runtime.hosts.get(connection.hostId)?.archiveClaims?.set(threadId, claim);
-        return {
-            async settle() {
-                await taskStore.settleArchiveClaim(store, claim);
-                claim.settled = true;
-            },
-        };
+        return () => taskStore.settleArchiveClaim(store, claim);
     }
 
     function archivePrecondition(error: unknown): never {
@@ -2772,7 +2757,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (claim && !claim.settled) {
                 try {
                     await taskStore.settleArchiveClaim(host.taskStore, claim);
-                    claim.settled = true;
                 } catch (error) {
                     host.taskError = errorText(error);
                 }
@@ -2840,11 +2824,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archiveRestoreIntent(id: string, intent: ArchiveRestore | undefined) {
-        return archive.change((old) => {
+        return updateArchiveLedger((old) => {
             const next = { ...old.archiveRestores };
             if (intent) next[id] = intent;
             else delete next[id];
-            return { next: { ...old, archiveRestores: next }, result: undefined };
+            return { ...old, archiveRestores: next };
         });
     }
 
@@ -2916,11 +2900,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function restoreArchived(id: string) {
         if (runtime.restoring.has(id)) throw new Error("会话正在恢复");
-        runtime.restoring.add(id);
         try {
-            return await restoreArchivedOnce(id);
+            return await withLock(runtime.restoring, id, () => restoreArchivedOnce(id));
         } finally {
-            runtime.restoring.delete(id);
             publishSnapshot();
         }
     }
@@ -3000,10 +2982,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
+    function updateArchiveLedger(update: (ledger: BoardLedger) => BoardLedger) {
+        return archive.change((ledger) => ({ next: update(ledger), result: undefined }));
+    }
+
     function archiveMoveIntent(id: string, move: ArchiveMove) {
-        return archive.change((old) => ({
-            next: { ...old, archiveMoves: { ...old.archiveMoves, [id]: move } },
-            result: undefined,
+        return updateArchiveLedger((old) => ({
+            ...old,
+            archiveMoves: { ...old.archiveMoves, [id]: move },
         }));
     }
 
@@ -3111,7 +3097,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         connection: HostConnection,
         thread: Thread,
         context: SidebarContext,
-    ): Promise<string | undefined> {
+    ) {
         const { hostId } = connection;
         const id = cardId({ hostId, threadId: thread.id });
         if (
@@ -3119,15 +3105,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             archiveMoveDecision(context, hostId, thread).action === "unchanged"
         )
             return undefined;
-        runtime.editing.add(id);
-        try {
-            await migrateArchiveCard(connection, thread, context);
-        } catch (error) {
-            return `${thread.name ?? thread.id}：${errorText(error)}`;
-        } finally {
-            runtime.editing.delete(id);
-        }
-        return undefined;
+        return withLock(runtime.editing, id, () =>
+            migrateArchiveCard(connection, thread, context).catch(
+                (error: unknown) => `${thread.name ?? thread.id}：${errorText(error)}`,
+            ),
+        );
     }
 
     async function archiveMigrationHostPreview(hostId: HostId, context: SidebarContext) {
@@ -3212,10 +3194,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archiveMigrationEnabled(enabled: boolean) {
-        return archive.change((old) => ({
-            next: { ...old, archiveMigrationEnabled: enabled },
-            result: undefined,
-        }));
+        return updateArchiveLedger((old) => ({ ...old, archiveMigrationEnabled: enabled }));
     }
 
     async function rollbackArchiveMoves(context: SidebarContext) {
