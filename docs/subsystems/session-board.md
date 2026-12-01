@@ -24,6 +24,8 @@ On desktop, the bottom-right [priority menu](../../src/ui/priority.tsx) is avail
 
 ## Session cards and placement
 
+The [filters](../../src/ui/browse/filters.tsx) initially show active sessions across all hosts and projects. Refreshing data keeps manual selections. Reopening the board returns to the overview. From the overview, **New session** opens the [location picker](../../src/ui/connection/new/target.ts) with the local default workspace selected. Users can choose another host or project before opening the composer.
+
 The [shared session card](../../src/ui/card.tsx) shows tags for project, side-chat activity, and archive status when applicable. After a drag or edit, the card stays at its last known placement until the [save flow](../../src/ui/edit/edits.ts) receives a valid receipt or a refresh reads the confirmed placement. The card's column communicates its placement.
 
 The desktop board and standalone web board show **In progress** by default and each remember the choice in local storage. The [board page](../../src/ui/BoardPage.vue) keeps the toggle next to the column shortcuts. Hidden sessions still update and appear in a visible column when they move there and match the current filters.
