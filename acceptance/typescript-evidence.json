@@ -207,7 +207,7 @@
         "HEALTH-001": {
             "sources": [
                 "src/extensions/service.ts",
-                "src/ui/health/banner.ts",
+                "src/ui/health/banner.tsx",
                 "src/ui/health/report.ts"
             ],
             "missing": "还需从真实看板经历断开、部分分页失败、标题同步失败与恢复，并核对每个警示。"

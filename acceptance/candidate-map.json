@@ -595,7 +595,7 @@
         },
         "HEALTH-001": {
             "status": "partial",
-            "implementation": ["src/extensions/service.ts", "src/ui/health/banner.ts"],
+            "implementation": ["src/extensions/service.ts", "src/ui/health/banner.tsx"],
             "evidence": ["offline-cache"],
             "remaining": "真实界面分别验证发现不完整、局部历史错误、运行连接断开和标题重试。"
         },

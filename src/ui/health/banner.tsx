@@ -1,3 +1,4 @@
+import { Fragment, render as renderVue } from "vue";
 import type { HealthReport } from "./report";
 
 interface HealthElements {
@@ -23,17 +24,6 @@ interface HealthPorts {
     announce(message: string, error?: boolean): void;
 }
 
-function element<Tag extends keyof HTMLElementTagNameMap>(
-    tag: Tag,
-    text?: string,
-    className?: string,
-) {
-    const node = document.createElement(tag);
-    if (text !== undefined) node.textContent = text;
-    if (className) node.className = className;
-    return node;
-}
-
 function hostReadInstructions(host: HealthReport) {
     if (host.canConnect) return "此主机未启用连接。点击下方连接按钮后，再查看读取结果。";
     if (host.key === "service") return "请重新检查。仍未恢复时，可把技术诊断提供给维护者。";
@@ -55,109 +45,111 @@ function healthSummary(
 }
 
 export function mountBoardHealth(ui: HealthElements, ports: HealthPorts) {
+    const { detail, list, recovery } = ui;
     const connecting = new Set<string>();
 
     function reportError(error: unknown) {
         ports.announce(error instanceof Error ? error.message : String(error), true);
     }
 
-    function connectButton(key: string, hostId: string) {
-        const button = element("button", "连接这台主机");
-        button.type = "button";
-        button.setAttribute("data-focus", `connect:${key}`);
-        button.disabled = connecting.has(hostId);
-        button.onclick = async () => {
-            if (connecting.has(hostId)) return;
-            connecting.add(hostId);
-            button.disabled = true;
-            try {
-                await ports.request("/api/connect", { hostId });
-                await ports.load();
-            } catch (error) {
-                reportError(error);
-            } finally {
-                connecting.delete(hostId);
-                render();
-            }
-        };
-        return button;
+    async function connect(button: HTMLButtonElement, hostId: string) {
+        if (connecting.has(hostId)) return;
+        connecting.add(hostId);
+        button.disabled = true;
+        try {
+            await ports.request("/api/connect", { hostId });
+            await ports.load();
+        } catch (error) {
+            reportError(error);
+        } finally {
+            connecting.delete(hostId);
+            button.disabled = false;
+            render();
+        }
     }
 
-    function diagnosticDetails(host: HealthReport, expanded: Set<string | null>) {
-        const diagnostics = element("details", undefined, "diagnostics");
-        const key = `diagnostics:${host.key}`;
-        diagnostics.setAttribute("data-key", key);
-        diagnostics.open = expanded.has(key);
-        const title = element("summary", "技术诊断");
-        title.setAttribute("data-focus", key);
-        diagnostics.append(
-            title,
-            element("p", host.diagnostics.map(([label, error]) => `${label}：${error}`).join("\n")),
-        );
-        return diagnostics;
-    }
-
-    function hostDetails(
-        host: HealthReport,
-        expanded: Set<string | null>,
-        firstExpanded: boolean,
-        oldRecord: string,
-    ) {
-        const item = element("details", undefined, "health-host");
-        item.setAttribute("data-key", host.key);
-        item.open = expanded.has(host.key) || firstExpanded;
-        const summary = element("summary", `${host.label}：${oldRecord}${host.status}`);
-        summary.setAttribute("data-focus", host.key);
-        item.append(summary);
-        if (host.unsupported) return item;
+    function HostDetails({
+        host,
+        initiallyOpen,
+        oldRecord,
+    }: {
+        host: HealthReport;
+        initiallyOpen: boolean;
+        oldRecord: string;
+    }) {
+        const { hostId, key } = host;
+        const diagnostics = `diagnostics:${key}`;
+        const errorText = host.diagnostics.map(([label, error]) => `${label}：${error}`).join("\n");
         const lastRead = host.lastRead
             ? `上次成功读取：${ports.date(host.lastRead)}`
             : "缓存时间未提供，不能确认资料是否最新。";
-        item.append(
-            element("p", host.effects.join("\n")),
-            element("p", lastRead, "reason"),
-            element("p", hostReadInstructions(host), "reason"),
+        return (
+            <details
+                class="health-host"
+                data-key={key}
+                ref={(element) => {
+                    if (initiallyOpen && element instanceof HTMLDetailsElement) element.open = true;
+                }}>
+                <summary data-focus={key}>{`${host.label}：${oldRecord}${host.status}`}</summary>
+                {!host.unsupported && (
+                    <>
+                        <p>{host.effects.join("\n")}</p>
+                        <p class="reason">{lastRead}</p>
+                        <p class="reason">{hostReadInstructions(host)}</p>
+                        {host.canConnect && hostId && (
+                            <button
+                                type="button"
+                                data-focus={`connect:${key}`}
+                                disabled={connecting.has(hostId)}
+                                onClick={(event) =>
+                                    connect(event.currentTarget as HTMLButtonElement, hostId)
+                                }>
+                                连接这台主机
+                            </button>
+                        )}
+                        {host.diagnostics.length > 0 && (
+                            <details class="diagnostics" data-key={diagnostics}>
+                                <summary data-focus={diagnostics}>技术诊断</summary>
+                                <p>{errorText}</p>
+                            </details>
+                        )}
+                    </>
+                )}
+            </details>
         );
-        if (host.canConnect && host.hostId) item.append(connectButton(host.key, host.hostId));
-        if (host.diagnostics.length) item.append(diagnosticDetails(host, expanded));
-        return item;
     }
 
     function renderDetails(reports = ports.reports()) {
-        const { list } = ui;
         const selectedHost = ports.selectedHost();
         const first = !list.children.length;
-        const expanded = new Set(
-            [...list.querySelectorAll<HTMLDetailsElement>("details[open]")].map((node) =>
-                node.getAttribute("data-key"),
-            ),
-        );
-        const active =
-            document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+        const root = list.getRootNode() as ShadowRoot | Document;
+        const active = root.activeElement;
         const focus = active?.getAttribute("data-focus");
         const focusedHost = active?.closest(".health-host")?.getAttribute("data-key");
         const oldRecord = ports.readState().error ? "上次记录 · " : "";
-        const nodes = [...reports]
-            .sort(
-                (first, second) =>
-                    Number(second.key === selectedHost) - Number(first.key === selectedHost),
-            )
-            .map((host) =>
-                hostDetails(
-                    host,
-                    expanded,
-                    first &&
-                        (host.key === selectedHost || (selectedHost === "all" && host.attention)),
-                    oldRecord,
-                ),
+        const sorted = reports.toSorted(
+            (first, second) =>
+                Number(second.key === selectedHost) - Number(first.key === selectedHost),
+        );
+        const rows = sorted.map((host) => {
+            const selected =
+                host.key === selectedHost || (selectedHost === "all" && host.attention);
+            return (
+                <HostDetails
+                    key={host.key}
+                    host={host}
+                    oldRecord={oldRecord}
+                    initiallyOpen={first && selected}
+                />
             );
-        list.replaceChildren(...nodes);
+        });
+        renderVue(<Fragment>{rows}</Fragment>, list);
+        if (!focus || active === root.activeElement) return;
         const targets = [...list.querySelectorAll<HTMLElement>("[data-focus]")];
-        if (focus)
-            (
-                targets.find((node) => node.getAttribute("data-focus") === focus) ||
-                targets.find((node) => node.getAttribute("data-focus") === focusedHost)
-            )?.focus({ preventScroll: true });
+        (
+            targets.find((node) => node.getAttribute("data-focus") === focus) ||
+            targets.find((node) => node.getAttribute("data-focus") === focusedHost)
+        )?.focus({ preventScroll: true });
     }
 
     function render() {
@@ -183,7 +175,7 @@ export function mountBoardHealth(ui: HealthElements, ports: HealthPorts) {
         const message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
         if (ui.summary.textContent !== message) ui.summary.textContent = message;
         ui.banner.className = `health${attention ? " error" : ready ? " ready" : ""}`;
-        if (ui.detail.open) renderDetails(reports);
+        if (detail.open) renderDetails(reports);
     }
 
     function bindRecheck(button: HTMLButtonElement, after?: () => void) {
@@ -201,24 +193,19 @@ export function mountBoardHealth(ui: HealthElements, ports: HealthPorts) {
         };
     }
 
-    function bind() {
-        const { detail, list, recovery } = ui;
-        ui.more.onclick = () => {
-            const selectedHost = ports.selectedHost();
-            if (list.getAttribute("data-scope") !== selectedHost) list.replaceChildren();
-            list.setAttribute("data-scope", selectedHost);
-            renderDetails();
-            detail.showModal();
-        };
-        ui.connectionHelp.onclick = ui.detailHelp.onclick = () => recovery.showModal();
-        bindRecheck(ui.recheck);
-        bindRecheck(ui.recoveryRecheck, () => {
-            recovery.close();
-            ports.announce("已请求重新检查连接，请查看上方连接状态。");
-        });
-    }
-
-    bind();
+    ui.more.onclick = () => {
+        const selectedHost = ports.selectedHost();
+        if (list.getAttribute("data-scope") !== selectedHost) renderVue(null, list);
+        list.setAttribute("data-scope", selectedHost);
+        renderDetails();
+        detail.showModal();
+    };
+    ui.connectionHelp.onclick = ui.detailHelp.onclick = () => recovery.showModal();
+    bindRecheck(ui.recheck);
+    bindRecheck(ui.recoveryRecheck, () => {
+        recovery.close();
+        ports.announce("已请求重新检查连接，请查看上方连接状态。");
+    });
     return { render };
 }
 
