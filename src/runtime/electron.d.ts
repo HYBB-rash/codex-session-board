@@ -9,13 +9,6 @@ declare namespace NodeJS {
 }
 
 declare module "electron" {
-    interface Rectangle {
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-    }
-
     interface NativeImage {
         toPNG(): Buffer;
     }
@@ -37,27 +30,7 @@ declare module "electron" {
     }
 
     interface BrowserWindow {
-        webContents: WebContents;
-        isDestroyed(): boolean;
-        focus(): void;
-        close(): void;
-        loadFile(filePath: string): Promise<void>;
-        on(event: "closed", listener: () => void): this;
-        getBounds(): Rectangle;
-    }
-
-    interface BrowserWindowOptions {
-        width: number;
-        height: number;
-        show: boolean;
-        title: string;
-        autoHideMenuBar: boolean;
-        webPreferences: {
-            preload: string;
-            contextIsolation: boolean;
-            nodeIntegration: boolean;
-            sandbox: boolean;
-        };
+        getBounds(): { width: number };
     }
 
     interface Session {
@@ -106,8 +79,6 @@ declare module "electron" {
     export const ipcMain: IpcMain;
     export const ipcRenderer: IpcRenderer;
     export const BrowserWindow: {
-        new (options: BrowserWindowOptions): BrowserWindow;
         fromWebContents(contents: WebContents): BrowserWindow | null;
-        getAllWindows(): BrowserWindow[];
     };
 }
