@@ -1,14 +1,16 @@
 import type { BoardRequest } from "../../controller";
-import type { BoardInstall } from "../../install";
-import { mountBoardPage } from "../../mount";
+import { type BoardPageOptions, mountBoardPage } from "../../mount";
 
-export function startBoard(transport: BoardRequest, install?: BoardInstall): void {
-    const unmount = mountBoardPage(document.body, transport, install ? { install } : {});
+export function startBoard(
+    transport: BoardRequest,
+    options: Pick<BoardPageOptions, "install" | "canHideInProgress"> = {},
+): void {
+    const unmount = mountBoardPage(document.body, transport, options);
     window.addEventListener(
         "pagehide",
         () => {
             unmount();
-            install?.dispose();
+            options.install?.dispose();
         },
         { once: true },
     );

@@ -4,10 +4,17 @@ import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controlle
 import type { BoardInstall } from "./install";
 import styles from "./page.css?inline";
 
+export interface BoardPageOptions {
+    close?: () => void;
+    conversation?: BoardConversation;
+    install?: BoardInstall | undefined;
+    canHideInProgress?: boolean;
+}
+
 export function mountBoardPage(
     root: HTMLElement | ShadowRoot,
     request: BoardRequest,
-    options: { close?: () => void; conversation?: BoardConversation; install?: BoardInstall } = {},
+    options: BoardPageOptions = {},
 ) {
     const stylesElement = document.createElement("style");
     stylesElement.textContent = styles;

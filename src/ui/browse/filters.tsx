@@ -71,6 +71,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
         hostLabel: "本机",
         scope: "",
         visible: [] as BoardSession[],
+        displayed: 0,
         total: 0,
         locked: false,
         projectUnavailable: true,
@@ -183,10 +184,13 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
         });
     }
 
-    function update(snapshot: BoardSnapshot) {
+    function update(snapshot: BoardSnapshot, hiddenColumn?: string) {
         updateHosts();
         updateProjects(snapshot);
         updateSessions(snapshot);
+        view.displayed = hiddenColumn
+            ? view.visible.filter(({ state }) => state !== hiddenColumn).length
+            : view.visible.length;
         updateLock();
     }
 
@@ -289,7 +293,7 @@ export function mountBoardFilters(container: HTMLElement, scope: HTMLElement, so
                 </button>
                 <span
                     id="count"
-                    class="count">{`显示 ${view.visible.length} / 当前主机范围共 ${view.total} 条`}</span>
+                    class="count">{`显示 ${view.displayed} / 当前主机范围共 ${view.total} 条`}</span>
                 <Teleport to={scope}>{view.scope}</Teleport>
             </>
         );

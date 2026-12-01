@@ -262,6 +262,38 @@ export function startBoardPage(
         });
     }
 
+    function mountColumnVisibility() {
+        const button = root.querySelector<HTMLButtonElement>("#in-progress-visibility");
+        if (!button) return () => undefined;
+        const key = "codex-enhancer:hide-in-progress";
+        let hidden = false;
+        try {
+            hidden = localStorage.getItem(key) === "true";
+        } catch {
+            hidden = false;
+        }
+        const updateLabel = () => {
+            button.textContent = hidden ? "显示进行中" : "隐藏进行中";
+        };
+        updateLabel();
+        button.addEventListener(
+            "click",
+            () => {
+                if (filtersLocked()) return;
+                hidden = !hidden;
+                updateLabel();
+                render();
+                try {
+                    localStorage.setItem(key, String(hidden));
+                } catch {
+                    return;
+                }
+            },
+            { signal: lifetime.signal },
+        );
+        return () => (hidden ? "in_progress" : undefined);
+    }
+
     function mountColumns(): ReturnType<typeof mountBoard> {
         const saveSort = createColumnSortSave({
             ...page,
@@ -340,6 +372,8 @@ export function startBoardPage(
 
     function boardModel(): BoardModel {
         const visible = browse.visibleSessions();
+        const columns = sortStateColumns(data.states, visible, data.columnSorts);
+        const hidden = hiddenColumn();
         const unplaced = data.fourColumns
             ? sortColumn(
                   null,
@@ -348,7 +382,7 @@ export function startBoardPage(
             : [];
         const preview = reader.preview;
         return {
-            columns: sortStateColumns(data.states, visible, data.columnSorts),
+            columns: columns.filter(({ state }) => state !== hidden),
             unread: unread(),
             unplaced,
             legacyMode: data.legacyMode === true,
@@ -364,7 +398,7 @@ export function startBoardPage(
 
     const render = (resetState: string | null = null) => {
         if (lifetime.signal.aborted || dragActive() || editorOpen()) return;
-        browse.filters.update(data);
+        browse.filters.update(data, hiddenColumn());
         newTarget.update();
         board.update(boardModel(), resetState);
         health.render();
@@ -430,6 +464,7 @@ export function startBoardPage(
         browse.filters.unmount();
     };
 
+    const hiddenColumn = mountColumnVisibility();
     const browse = mountBrowse();
     const reader = mountReader();
     const reports = createReports();

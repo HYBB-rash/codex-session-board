@@ -274,8 +274,8 @@ function sleep(duration) {
     return new Promise((done) => setTimeout(done, duration));
 }
 
-async function until(read, message) {
-    for (let attempt = 0; attempt < 90; attempt++) {
+async function until(read, message, attempts = 90) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
         const value = read();
         if (value) return value;
         await sleep(40);
@@ -713,6 +713,7 @@ async function fixture(scope) {
     const controls = pageControls(frame);
     try {
         const title = await until(controls.title, "installed MCP card is absent");
+        requireInBrowser(!controls.find("#in-progress-visibility"), "MCP has a visibility toggle");
         const shell = controls.find(".shell");
         const style = frame.contentWindow.getComputedStyle(shell);
         requireInBrowser(
@@ -790,6 +791,10 @@ async function check(context, scope) {
             return response.setHeader("Content-Type", "text/html; charset=utf-8").end(asset);
         return response.writeHead(404).end();
     });
+    await runBrowserFixture(context, server);
+}
+
+async function runBrowserFixture(context, server, budget = 8000) {
     await new Promise((ready, fail) => server.once("error", fail).listen(0, "127.0.0.1", ready));
     context.after(() => new Promise((done) => server.close(done)));
     const profile = await mkdtemp(join(tmpdir(), "board-interaction-"));
@@ -800,7 +805,7 @@ async function check(context, scope) {
             "--headless",
             "--dump-dom",
             "--no-proxy-server",
-            "--virtual-time-budget=8000",
+            `--virtual-time-budget=${budget}`,
             `--user-data-dir=${profile}`,
             `http://127.0.0.1:${server.address().port}/`,
         ],
@@ -808,6 +813,168 @@ async function check(context, scope) {
     );
     assert.equal(stdout.match(/<output>([^<]*)<\/output>/u)?.[1], "passed");
 }
+
+function visibilitySnapshot(stage) {
+    const session = (index, state) => {
+        const id = `00000000-0000-4000-8000-00000000000${index}`;
+        return { ...initialCard(), id, threadId: id, state, title: `夹具会话 ${index}` };
+    };
+    return {
+        fourColumns: true,
+        states: { in_progress: "进行中", review: "待审阅", deferred: "待处理", blocked: "已阻塞" },
+        sessions: [
+            session(1, stage === 2 ? "review" : "in_progress"),
+            session(2, "review"),
+            ...(stage === 0
+                ? []
+                : [session(3, stage === 2 ? "blocked" : "in_progress"), session(4, "in_progress")]),
+        ],
+        health: { connected: true, nativeVerified: true },
+        projectCatalog: { loaded: true, items: [] },
+    };
+}
+
+async function checkHiddenActivity({ find }, hidden) {
+    const count = () => find("#count").textContent;
+    await fetch("/stage/1");
+    await until(
+        () => count().includes("显示 1 / 当前主机范围共 4 条"),
+        "new sessions were not read",
+        160,
+    );
+    requireInBrowser(hidden() && !find("#unplaced .card"), "new running sessions became visible");
+    await fetch("/stage/2");
+    await until(
+        () =>
+            find("#column-review").textContent.includes("夹具会话 1") &&
+            find("#column-blocked").textContent.includes("夹具会话 3"),
+        "transitioned sessions did not reach visible columns",
+        160,
+    );
+    requireInBrowser(hidden() && count().includes("显示 3 /"), "poll reset hidden state or count");
+}
+
+async function checkVisibilityPersistence(frame, { find }, hidden) {
+    const oldToggle = find("#in-progress-visibility");
+    frame.contentWindow.location.reload();
+    await until(
+        () => find("#in-progress-visibility") !== oldToggle && hidden() && find("#column-review"),
+        "reload lost hidden state",
+    );
+    const replacement = frame.cloneNode();
+    frame.replaceWith(replacement);
+    const reopened = pageControls(replacement).find;
+    const toggle = await until(
+        () => reopened("#column-review") && reopened("#in-progress-visibility"),
+        "reopened board did not mount",
+    );
+    requireInBrowser(toggle.textContent === "显示进行中", "reopen lost hidden state");
+    toggle.focus();
+    toggle.click();
+    const column = reopened("#column-in_progress");
+    requireInBrowser(
+        replacement.contentDocument.activeElement === toggle &&
+            column.querySelectorAll(".card").length === 1 &&
+            column.textContent.includes("夹具会话 4"),
+        "restore lost focus or showed stale placement",
+    );
+    toggle.click();
+    replacement.src = "/blocked-storage";
+    await until(
+        () => reopened("#column-in_progress") && reopened("#in-progress-visibility") !== toggle,
+        "default visibility was not restored with storage blocked",
+    );
+    reopened("#in-progress-visibility").click();
+    requireInBrowser(!reopened("#column-in_progress"), "storage failure prevented toggle");
+    reopened("#in-progress-visibility").click();
+    requireInBrowser(reopened("#column-in_progress"), "storage failure prevented restore");
+}
+
+async function visibilityFixture() {
+    const frame = document.querySelector("iframe");
+    const result = document.querySelector("output");
+    frame.src = "/board";
+    const controls = pageControls(frame);
+    const { find, drag, title } = controls;
+    const hidden = () => find("#in-progress-visibility")?.textContent === "显示进行中";
+    try {
+        const running = await until(() => find("#column-in_progress"), "default column missing");
+        const width = find("#column-review").offsetWidth;
+        const toggle = find("#in-progress-visibility");
+        drag(title(), "dragstart");
+        toggle.click();
+        requireInBrowser(find("#column-in_progress") === running, "toggle interrupted a drag");
+        drag(title(), "dragend");
+        toggle.click();
+        requireInBrowser(
+            hidden() &&
+                !find("#column-in_progress") &&
+                !find('#jump [data-state="in_progress"]') &&
+                find("#column-review").offsetWidth > width,
+            "hiding did not remove the column and jump or free space",
+        );
+        frame.style.width = "360px";
+        const bounds = toggle.getBoundingClientRect();
+        requireInBrowser(
+            bounds.left >= 0 && bounds.right <= 360,
+            "toggle is outside narrow viewport",
+        );
+        await checkHiddenActivity(controls, hidden);
+        await checkVisibilityPersistence(frame, controls, hidden);
+        result.textContent = "passed";
+    } catch (error) {
+        result.textContent = error.message;
+    }
+}
+
+test("standalone board hides the running column while session snapshots and local preference keep updating", async (context) => {
+    const assets = new URL("../dist/board-assets/", import.meta.url);
+    const [board, script] = await Promise.all([
+        readFile(new URL("index.html", assets), "utf8"),
+        readFile(new URL("board.js", assets)),
+    ]);
+    const blockedStorage = board.replace(
+        '<script src="/board.js"',
+        '<script>Storage.prototype.getItem = Storage.prototype.setItem = () => { throw new Error("blocked"); }</script><script src="/board.js"',
+    );
+    const source = [
+        requireInBrowser,
+        sleep,
+        until,
+        pageControls,
+        checkHiddenActivity,
+        checkVisibilityPersistence,
+        visibilityFixture,
+    ].join("\n");
+    const fixture = `<!doctype html><meta charset="utf-8"><output>waiting</output>
+<iframe style="width:1200px;height:720px;border:0"></iframe><script>${source}\nvisibilityFixture()</script>`;
+    let stage = 0;
+    const writes = [];
+    const files = {
+        "/": ["text/html; charset=utf-8", fixture],
+        "/board": ["text/html; charset=utf-8", board],
+        "/blocked-storage": ["text/html; charset=utf-8", blockedStorage],
+        "/board.js": ["text/javascript", script],
+    };
+    const server = createServer((request, response) => {
+        if (request.method !== "GET") writes.push(request.url);
+        if (Object.hasOwn(files, request.url)) {
+            const [type, content] = files[request.url];
+            return response.setHeader("Content-Type", type).end(content);
+        }
+        if (request.url === "/api/sessions")
+            return response
+                .setHeader("Content-Type", "application/json")
+                .end(JSON.stringify(visibilitySnapshot(stage)));
+        if (request.url === "/stage/1" || request.url === "/stage/2") {
+            stage = Number(request.url.at(-1));
+            return response.end();
+        }
+        return response.writeHead(404).end();
+    });
+    await runBrowserFixture(context, server, 16_000);
+    assert.deepEqual(writes, []);
+});
 
 test("dragging the card title suppresses preview and navigation without disabling nearby controls", (context) =>
     check(context, "navigation"));

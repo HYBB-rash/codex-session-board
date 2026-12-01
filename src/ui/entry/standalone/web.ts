@@ -31,4 +31,4 @@ const transport: BoardRequest = async (path, body) => {
     return value;
 };
 
-startBoard(transport, setupPwa());
+startBoard(transport, { install: setupPwa(), canHideInProgress: true });

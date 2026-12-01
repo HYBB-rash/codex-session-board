@@ -54,6 +54,14 @@
         </div>
         <div class="scope-row">
             <nav class="jump" id="jump" aria-label="跳转到状态列"></nav>
+            <button
+                v-if="canHideInProgress"
+                id="in-progress-visibility"
+                class="quiet"
+                type="button"
+                aria-controls="board-viewport">
+                隐藏进行中
+            </button>
             <div id="filter-scope"></div>
         </div>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
@@ -65,7 +73,7 @@
             <section
                 class="board-viewport"
                 id="board-viewport"
-                aria-label="横向滚动查看全部状态列"></section>
+                aria-label="横向滚动查看状态列"></section>
         </div>
         <div id="reply-preview"></div>
         <details class="board-help">
@@ -165,7 +173,8 @@ const props = defineProps<{
     snapshot?: BoardSnapshot;
     close?: () => void;
     conversation?: BoardConversation;
-    install?: BoardInstall;
+    install?: BoardInstall | undefined;
+    canHideInProgress?: boolean;
 }>();
 const page = useTemplateRef("page");
 let unmount: (() => void) | undefined;
