@@ -47,6 +47,15 @@ function boardHost(frame, result, scope) {
             : undefined;
     let session = { ...initialCard(), canDefer, canArchive: true };
     let nextUpdate;
+    let columnSorts;
+    let nextSort;
+    const older = {
+        ...session,
+        id: "00000000-0000-4000-8000-000000000002",
+        threadId: "00000000-0000-4000-8000-000000000002",
+        title: "较早更新",
+        updatedAt: 100,
+    };
     const calls = [];
     const snapshot = () => ({
         states: {
@@ -55,7 +64,8 @@ function boardHost(frame, result, scope) {
             deferred: "待处理",
             blocked: "已阻塞",
         },
-        sessions: [session],
+        sessions: scope === "sorting" ? [{ ...session, updatedAt: 200 }, older] : [session],
+        columnSorts,
         archivedSessions: session.archived ? [session] : [],
         health: { connected: true, nativeVerified: true, unsupportedRemoteHosts },
         projectCatalog: { loaded: true, items: [] },
@@ -68,6 +78,14 @@ function boardHost(frame, result, scope) {
     };
     const previewReply = { turnId: "fixture-turn", html: "<p>完整回复</p>", inProgress: false };
     const operations = {
+        async board_sort({ state, field, direction, version }) {
+            const rejected = await nextSort;
+            if (rejected)
+                return { isError: true, content: [{ type: "text", text: "排序保存失败" }] };
+            const preference = { field, direction, version: version + 1 };
+            columnSorts = { ...columnSorts, [state]: preference };
+            return { content: [], structuredContent: { ok: true, state, preference } };
+        },
         board_preview_reply: () => ({ content: [], _meta: { previewReply } }),
         board_open: () => ({ content: [], structuredContent: { ok: true } }),
         async board_archive() {
@@ -125,6 +143,11 @@ function boardHost(frame, result, scope) {
         holdUpdate() {
             const { promise, resolve } = Promise.withResolvers();
             nextUpdate = promise;
+            return resolve;
+        },
+        holdSort() {
+            const { promise, resolve } = Promise.withResolvers();
+            nextSort = promise;
             return resolve;
         },
         sideChat(activity) {
@@ -495,6 +518,59 @@ async function checkSideChat({ find }, { calls, sideChat }) {
     requireInBrowser(!archive.disabled, "archive was disabled after the side-chat status cleared");
 }
 
+async function checkSortMenuFocus(child, menu, current, next) {
+    current.addEventListener("focusout", (event) => event.stopPropagation(), { once: true });
+    current.blur();
+    current.dispatchEvent(new child.FocusEvent("focusout", { bubbles: true, relatedTarget: next }));
+    await sleep(0);
+    requireInBrowser(
+        menu.matches(":popover-open"),
+        "focus transfer inside the sort menu closed it",
+    );
+}
+
+async function checkColumnSort({ child, find }, { calls, holdSort }) {
+    const trigger = find("#column-review .column-sort");
+    const menu = find("#sort-review");
+    const option = (direction) => menu.querySelector(`[data-direction="${direction}"]`);
+    const firstTitle = () =>
+        find('#column-review article.card button[data-action="preview"]')?.textContent.trim();
+    const expectOrder = (direction, first) => {
+        requireInBrowser(trigger.value === direction, "sort trigger shows the wrong direction");
+        requireInBrowser(
+            menu.querySelector('[aria-checked="true"]') === option(direction),
+            "sort menu checked the wrong direction",
+        );
+        requireInBrowser(firstTitle() === first, "first card is in the wrong order");
+    };
+
+    expectOrder("desc", "验收会话");
+    const acceptSort = holdSort();
+    trigger.click();
+    await checkSortMenuFocus(child, menu, option("desc"), option("asc"));
+    option("asc").click();
+    await until(() => calls.length === 1, "ascending sort was not sent");
+    expectOrder("asc", "较早更新");
+    requireInBrowser(trigger.disabled, "another sort is allowed while saving");
+    acceptSort(false);
+    await until(() => !trigger.disabled, "ascending sort did not settle");
+    expectOrder("asc", "较早更新");
+
+    const rejectSort = holdSort();
+    trigger.click();
+    option("desc").click();
+    await until(() => calls.length === 2, "descending sort was not sent");
+    requireInBrowser(calls[1].args.version === 1, "sort lost the confirmed version");
+    expectOrder("desc", "验收会话");
+    rejectSort(true);
+    await until(() => !trigger.disabled, "rejected sort did not settle");
+    expectOrder("asc", "较早更新");
+    requireInBrowser(
+        find("#feedback").textContent === "排序保存失败",
+        "sort failure was not shown",
+    );
+}
+
 async function fixture(scope) {
     const result = document.querySelector("output");
     const frame = document.querySelector("iframe");
@@ -509,6 +585,11 @@ async function fixture(scope) {
             style.display === "flex" && style.getPropertyValue("--bg"),
             "offline board styles are absent",
         );
+        if (scope === "sorting") {
+            await checkColumnSort(controls, host);
+            result.textContent = "passed";
+            return;
+        }
         if (scope === "archive" || scope === "side-chat") {
             await (scope === "archive" ? checkArchive : checkSideChat)(controls, host);
             result.textContent = "passed";
@@ -554,6 +635,8 @@ async function check(context, scope) {
         checkArchive,
         checkCardProperties,
         checkSideChat,
+        checkSortMenuFocus,
+        checkColumnSort,
         fixture,
     ].join("\n");
     const html = `<!doctype html><meta charset="utf-8"><title>Board interaction fixture</title>
@@ -599,3 +682,5 @@ test("a card stays put while archiving, then can be found, opened and restored i
     check(context, "archive"));
 test("side-chat status expands without opening or moving the main card and clears when idle", (context) =>
     check(context, "side-chat"));
+test("column sorting keeps intra-menu focus and reorders before saving, then rolls back on rejection", (context) =>
+    check(context, "sorting"));

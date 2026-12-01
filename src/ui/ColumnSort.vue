@@ -103,9 +103,12 @@ function close() {
     trigger.value?.focus({ preventScroll: true });
 }
 
-function focusOut() {
+function focusOut(event: FocusEvent) {
+    const next = event.relatedTarget;
+    if (next instanceof Node && (menu.value?.contains(next) || next === trigger.value)) return;
     queueMicrotask(() => {
-        if (expanded.value && !menu.value?.contains(active() ?? null) && active() !== trigger.value)
+        const current = active();
+        if (expanded.value && !menu.value?.contains(current ?? null) && current !== trigger.value)
             menu.value?.hidePopover();
     });
 }

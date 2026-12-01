@@ -66,10 +66,12 @@ interface SortResult {
 export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
     return async (state, preference) => {
         if (!ports.canChange()) return;
-        let changed = false;
+        const previous = ports.snapshot().columnSorts ?? {};
         ports.setSaving(true);
         ports.invalidateSnapshot();
+        ports.snapshot().columnSorts = { ...previous, [state]: preference };
         try {
+            ports.render(state);
             const result = (await ports.request("/api/column-sort", {
                 state,
                 ...preference,
@@ -86,15 +88,16 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
             )
                 throw new Error("排序回执无法确认，请刷新核对。");
             const data = ports.snapshot();
-            data.columnSorts = { ...data.columnSorts, [state]: saved };
-            changed = true;
+            data.columnSorts = { ...previous, [state]: saved };
             const order = saved.direction === "asc" ? "旧的在前" : "新的在前";
             ports.announce(`${data.states[state]}已按更新时间${order}排列。`);
         } catch (error) {
+            ports.snapshot().columnSorts = previous;
             ports.announce(error instanceof Error ? error.message : String(error), true);
         } finally {
+            ports.invalidateSnapshot();
             ports.setSaving(false);
-            ports.render(changed ? state : null);
+            ports.render(null);
             void ports.load();
         }
     };
