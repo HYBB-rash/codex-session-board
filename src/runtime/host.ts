@@ -1039,18 +1039,17 @@ export function startUiHost(options: UiHostOptions): UiHost {
         watch();
     }
     document.addEventListener("click", (event) => handleClick(host, event), true);
-    const keydown = (event: KeyboardEvent): void => dismissOnEscape(host, event, false);
-    const cardKeydown = (event: KeyboardEvent): void => dismissOnEscape(host, event, true);
-    window.addEventListener("keydown", keydown);
-    window.addEventListener("keydown", cardKeydown, true);
-    const resize = (): void => render(host);
+    const events = new AbortController();
+    const { signal } = events;
+    for (const capture of [false, true]) {
+        const dismiss = (event: KeyboardEvent) => dismissOnEscape(host, event, capture);
+        window.addEventListener("keydown", dismiss, { capture, signal });
+    }
+    window.addEventListener("resize", () => render(host), { signal });
     const stopWatching = (): void => {
-        window.removeEventListener("keydown", keydown);
-        window.removeEventListener("keydown", cardKeydown, true);
-        window.removeEventListener("resize", resize);
+        events.abort();
         stop(host, observer);
     };
-    window.addEventListener("resize", resize);
     window.addEventListener("pagehide", stopWatching, { once: true });
     options.subscribe((payload) => {
         try {
