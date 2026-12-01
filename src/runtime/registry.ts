@@ -1,14 +1,9 @@
-export interface SidebarPageContent {
-    title: string;
-    body: string;
-}
+import type { SidebarItemInput } from "./api.js";
 
-export interface SidebarItemRegistration {
-    id: string;
-    title: string;
-    route: string;
+export type { SidebarPageContent } from "./api.js";
+
+export interface SidebarItemRegistration extends Omit<SidebarItemInput, "icon"> {
     icon: string | null;
-    page: SidebarPageContent;
 }
 
 export interface OwnedSidebarItem extends SidebarItemRegistration {
@@ -22,7 +17,7 @@ export interface UiState {
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-function isFields<T extends object>(value: unknown): value is T {
+export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -33,58 +28,37 @@ function requiredString(value: unknown, label: string): string {
     return value;
 }
 
-interface RawSidebarPage {
-    title: unknown;
-    body: unknown;
-}
-
-interface RawSidebarItem {
-    id: unknown;
-    title: unknown;
-    route: unknown;
-    icon?: unknown;
-    page: unknown;
-}
-
-interface RawUiState {
-    items: unknown;
-    autoOpen?: unknown;
-}
-
 export function sidebarItem(value: unknown): SidebarItemRegistration {
-    if (!isFields<RawSidebarItem>(value)) throw new Error("sidebar item must be an object");
-    const id = requiredString(value.id, "id");
+    if (!isRecord(value)) throw new Error("sidebar item must be an object");
+    const { id: rawId, title: rawTitle, route: rawRoute, icon, page } = value;
+    const id = requiredString(rawId, "id");
     if (!ID_PATTERN.test(id)) throw new Error(`sidebar item id is invalid: ${id}`);
-    const title = requiredString(value.title, "title");
-    const route = requiredString(value.route, "route");
+    const title = requiredString(rawTitle, "title");
+    const route = requiredString(rawRoute, "route");
     if (!route.startsWith("/") || route.startsWith("//") || /\s/.test(route)) {
         throw new Error(`sidebar item route is invalid: ${route}`);
     }
-    if (value.icon !== undefined && typeof value.icon !== "string") {
+    if (icon !== undefined && typeof icon !== "string") {
         throw new Error("sidebar item icon must be a string");
     }
-    if (!isFields<RawSidebarPage>(value.page))
-        throw new Error("sidebar item page must be an object");
+    if (!isRecord(page)) throw new Error("sidebar item page must be an object");
+    const { title: pageTitle, body } = page;
     return {
         id,
         title,
         route,
-        icon: typeof value.icon === "string" ? value.icon : null,
+        icon: icon ?? null,
         page: {
-            title: requiredString(value.page.title, "title"),
-            body: requiredString(value.page.body, "body"),
+            title: requiredString(pageTitle, "title"),
+            body: requiredString(body, "body"),
         },
     };
 }
 
 export function parseUiPayload(value: unknown): UiState {
-    if (!isFields<RawUiState>(value) || !Array.isArray(value.items)) {
-        throw new Error("ui state is incomplete");
-    }
-    return {
-        items: value.items.map((item) => sidebarItem(item)),
-        autoOpen: value.autoOpen === true,
-    };
+    const { items, autoOpen } = isRecord(value) ? value : {};
+    if (!Array.isArray(items)) throw new Error("ui state is incomplete");
+    return { items: items.map(sidebarItem), autoOpen: autoOpen === true };
 }
 
 export type SidebarRegistry = ReturnType<typeof createSidebarRegistry>;

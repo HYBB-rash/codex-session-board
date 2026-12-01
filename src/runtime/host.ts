@@ -97,10 +97,6 @@ function isHtmlElement(value: EventTarget | Node | null | undefined): value is H
     return isElement(value) && "style" in value;
 }
 
-function proof(host: HostState, stage: string, extra: Record<string, unknown> = {}): void {
-    host.options.proof(stage, extra);
-}
-
 function shellFacts(host: HostState): Record<string, unknown> {
     return {
         rail: document.querySelectorAll(RAIL).length,
@@ -113,7 +109,7 @@ function shellFacts(host: HostState): Record<string, unknown> {
 }
 
 function reportFailure(host: HostState, error: unknown): void {
-    proof(host, "ui-items-failed", {
+    host.options.proof("ui-items-failed", {
         error: error instanceof Error ? error.message : String(error),
     });
 }
@@ -133,6 +129,10 @@ function visible(element: Element): boolean {
     );
 }
 
+function firstVisible(selector: string, root: ParentNode = document) {
+    return [...root.querySelectorAll(selector)].find(visible);
+}
+
 function chooseMount(): Mount | null {
     const labeled = [...document.querySelectorAll(DESTINATION)].find((element) => {
         return (
@@ -144,9 +144,9 @@ function chooseMount(): Mount | null {
     });
     if (labeled?.parentElement)
         return { parent: labeled.parentElement, sample: labeled, kind: "row" };
-    const rail = [...document.querySelectorAll(RAIL)].find(visible);
+    const rail = firstVisible(RAIL);
     if (isHtmlElement(rail)) {
-        const sample = [...rail.querySelectorAll(DESTINATION)].find(visible) ?? null;
+        const sample = firstVisible(DESTINATION, rail) ?? null;
         return { parent: rail, sample, kind: "rail" };
     }
     return null;
@@ -264,7 +264,7 @@ function contentBox(): DOMRect | null {
 function nativeTitlebar(): HTMLElement | null {
     const surface = document.querySelector(ACTIVE_MAIN);
     const frame = surface?.closest("[data-app-shell-frame]") ?? document;
-    const header = [...frame.querySelectorAll(TITLEBAR)].find(visible);
+    const header = firstVisible(TITLEBAR, frame);
     return surface && isHtmlElement(header) && !surface.contains(header) ? header : null;
 }
 
@@ -292,7 +292,7 @@ function rectangleStyle({ left, top, width, height }: DOMRect): Record<string, s
 
 function conversationTabs() {
     const surface = document.querySelector(ACTIVE_MAIN);
-    const pane = surface && [...surface.querySelectorAll(RIGHT_PANE)].find(visible);
+    const pane = surface && firstVisible(RIGHT_PANE, surface);
     if (isHtmlElement(pane)) {
         return {
             extraWidth: 420,
@@ -584,7 +584,7 @@ async function waitForConversation(
     const selector = draft ? DRAFT_COMPOSER : CONVERSATION_CONTENT;
     while (host.conversation === conversation) {
         const surface = document.querySelector(ACTIVE_MAIN);
-        const content = surface && [...surface.querySelectorAll(selector)].find(visible);
+        const content = surface && firstVisible(selector, surface);
         if (isHtmlElement(surface) && isHtmlElement(content)) return draft ? content : surface;
         if (performance.now() >= deadline) throw new Error("等待 Codex 会话加载超时。");
         await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
@@ -704,7 +704,7 @@ function openPage(host: HostState, item: SidebarItemRegistration): void {
     if (!host.unmount) panel.append(pageContent(host, item));
     place(host);
     const box = contentBox();
-    proof(host, "page-rendered", {
+    host.options.proof("page-rendered", {
         id: item.id,
         route: item.route,
         left: box?.x ?? null,
@@ -727,7 +727,7 @@ function closePage(host: HostState): void {
     host.panel = null;
     for (const button of document.querySelectorAll(`[${ITEM}]`))
         button.removeAttribute("aria-current");
-    if (wasOpen) proof(host, "page-closed", shellFacts(host));
+    if (wasOpen) host.options.proof("page-closed", shellFacts(host));
 }
 
 function handleClick(host: HostState, event: MouseEvent): void {
@@ -745,12 +745,12 @@ function removeAllItems(): void {
 function reportMissing(host: HostState): void {
     if (host.sawMount) {
         host.sawMount = false;
-        proof(host, "sidebar-removed", shellFacts(host));
+        host.options.proof("sidebar-removed", shellFacts(host));
         return;
     }
     if (host.reportedMissing) return;
     host.reportedMissing = true;
-    proof(host, "shell-observed", shellFacts(host));
+    host.options.proof("shell-observed", shellFacts(host));
 }
 
 function pruneItems(host: HostState, mount: Mount): void {
@@ -767,7 +767,7 @@ function pruneItems(host: HostState, mount: Mount): void {
 function reportMounted(host: HostState, mount: Mount): void {
     if (host.sawMount || host.items.length === 0) return;
     host.sawMount = true;
-    proof(host, "sidebar-mounted", {
+    host.options.proof("sidebar-mounted", {
         kind: mount.kind,
         sampleClass: mount.sample?.className ?? "",
         ...shellFacts(host),
@@ -787,12 +787,11 @@ function render(host: HostState): void {
         if (mount == null) {
             removeAllItems();
             reportMissing(host);
-            place(host);
-            return;
+        } else {
+            pruneItems(host, mount);
+            for (const item of host.items) ensureItem(host, item, mount);
+            reportMounted(host, mount);
         }
-        pruneItems(host, mount);
-        for (const item of host.items) ensureItem(host, item, mount);
-        reportMounted(host, mount);
         place(host);
     } finally {
         host.applying = false;
@@ -801,7 +800,7 @@ function render(host: HostState): void {
 
 function placeTasks(host: HostState): void {
     if (!host.options.mountTasks) return;
-    const scroll = [...document.querySelectorAll(SIDEBAR_SCROLL)].find(visible);
+    const scroll = firstVisible(SIDEBAR_SCROLL);
     if (!scroll) return;
     if (!host.tasks) {
         const container = document.createElement("section");
@@ -854,7 +853,7 @@ function stop(host: HostState, observer: MutationObserver): void {
     closePage(host);
     host.tasks?.unmount?.();
     host.tasks?.container.remove();
-    for (const node of document.querySelectorAll(`[${ITEM}]`)) node.remove();
+    removeAllItems();
 }
 
 export function startUiHost(options: UiHostOptions): UiHost {
@@ -903,7 +902,8 @@ export function startUiHost(options: UiHostOptions): UiHost {
         (error: unknown) => reportFailure(host, error),
     );
     window.setTimeout(() => {
-        if (!host.sawMount) proof(host, "shell-observed", { delayed: true, ...shellFacts(host) });
+        if (!host.sawMount)
+            host.options.proof("shell-observed", { delayed: true, ...shellFacts(host) });
     }, 4000);
     return { stop: stopWatching };
 }

@@ -53,6 +53,7 @@ export function createBoardStorage(directory: string) {
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
     const titleEpochFile = path.join(directory, "title-activation.json");
     const legacy = createLegacyBoardRuntime(directory);
+    const importedCards = (account: string) => legacy.forAccount(account)?.board.cards;
 
     function ledger(account: string, value?: unknown): unknown {
         const imported = legacy.forAccount(account)?.ledger;
@@ -92,7 +93,7 @@ export function createBoardStorage(directory: string) {
     function phaseIntent(value: unknown): unknown {
         if (!isRevision<PhaseIntent>(value) || typeof value.phaseKey !== "string")
             throw new Error("Invalid board phase intent");
-        return records.preparePhase(value, legacy.forAccount(value.account)?.board.cards);
+        return records.preparePhase(value, importedCards(value.account));
     }
 
     function record(value: unknown): unknown {
@@ -103,7 +104,7 @@ export function createBoardStorage(directory: string) {
             value.record.version !== value.expected + 1
         )
             throw new Error("Invalid board record");
-        records.write(value, legacy.forAccount(value.account)?.board.cards);
+        records.write(value, importedCards(value.account));
         return null;
     }
 
@@ -113,7 +114,7 @@ export function createBoardStorage(directory: string) {
             (value.failure !== undefined && typeof value.failure !== "string")
         )
             throw new Error("Invalid board title result");
-        return records.settleTitle(value, legacy.forAccount(value.account)?.board.cards);
+        return records.settleTitle(value, importedCards(value.account));
     }
 
     return {
