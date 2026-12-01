@@ -74,8 +74,7 @@ export function createBoardTodos(ports: TodoPorts) {
         catalog,
         filters: { state },
     } = browse;
-    const pending = new Set<string>();
-    const refreshing = new Set<string>();
+    const launches = new Map<string, "running" | "awaitingSnapshot">();
     const deleting = new Map<string, PendingDeletion>();
     let opening = false;
 
@@ -136,7 +135,7 @@ export function createBoardTodos(ports: TodoPorts) {
 
     function editable(card: TodoCard) {
         const key = cardKey(card);
-        return !pending.has(key) && !deleting.has(key) && todoEditable(card.status);
+        return !launches.has(key) && !deleting.has(key) && todoEditable(card.status);
     }
 
     function actionBlock(card: TodoCard) {
@@ -165,7 +164,7 @@ export function createBoardTodos(ports: TodoPorts) {
                         ...preview(card),
                         key,
                         status:
-                            pending.has(key) && todoEditable(card.status)
+                            launches.has(key) && todoEditable(card.status)
                                 ? "starting"
                                 : card.status,
                         project,
@@ -203,7 +202,7 @@ export function createBoardTodos(ports: TodoPorts) {
         if (!editable(card) || actionBlock(card) || opening) return;
         const { id, hostId, revision } = card;
         const key = cardKey(card);
-        pending.add(key);
+        launches.set(key, "running");
         ports.invalidateSnapshot();
         ports.announce("");
         ports.render();
@@ -212,7 +211,7 @@ export function createBoardTodos(ports: TodoPorts) {
         } catch (cause) {
             ports.announce(errorMessage(cause), true);
         } finally {
-            refreshing.add(key);
+            launches.set(key, "awaitingSnapshot");
             ports.invalidateSnapshot();
             await ports.load();
         }
@@ -264,8 +263,7 @@ export function createBoardTodos(ports: TodoPorts) {
     }
 
     function update() {
-        for (const key of refreshing) pending.delete(key);
-        refreshing.clear();
+        for (const [key, phase] of launches) if (phase === "awaitingSnapshot") launches.delete(key);
         for (const deletion of deleting.values()) void confirmDeletion(deletion);
     }
 
