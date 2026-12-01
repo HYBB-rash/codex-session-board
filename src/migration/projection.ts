@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { SortPreference } from "../extensions/archive.js";
 import { accountKey, encodeCardId, hostId } from "../extensions/desktop/connection.js";
+import type { BoardMode } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/records.js";
 import { databaseName } from "./database.js";
 import { readRegular } from "./files.js";
@@ -44,16 +45,7 @@ interface LegacyTurn {
     hasFinal?: unknown;
 }
 
-export interface LegacyPreferences {
-    mode: "four" | "five" | "legacy";
-    syncTitles: boolean;
-    nativeSections: boolean;
-    pollSeconds: number;
-    runtimePollSeconds: number;
-    pageSize: number;
-    maxPages: number;
-    historyPerPoll: number;
-}
+export type LegacyPreferences = ReturnType<typeof readPreferences>;
 
 export interface LegacyImportDatabase {
     sourceHostId: string;
@@ -162,9 +154,11 @@ function readPreferences({
     page_size,
     max_pages,
     history_per_poll,
-}: OldConfig): LegacyPreferences {
+}: OldConfig) {
+    const mode: BoardMode =
+        legacy_mode === true ? "legacy" : four_columns === true ? "four" : "five";
     return {
-        mode: legacy_mode === true ? "legacy" : four_columns === true ? "four" : "five",
+        mode,
         nativeSections: native_sections === true,
         syncTitles: sync_titles !== false,
         pollSeconds: positive(poll_seconds) ?? 30,

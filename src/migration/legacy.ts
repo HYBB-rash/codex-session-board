@@ -90,12 +90,10 @@ async function copyDatabase(
     return true;
 }
 
-function copySidecar(from: string, to: string, relative: string, files: FileReceipt[]) {
-    const source = join(from, relative);
-    if (!regularFile(source)) return;
-    const target = join(to, relative);
-    writePrivate(target, readRegular(source));
-    files.push({ name: relative, sha256: digest(target) });
+function writeReceiptFile(stage: string, name: string, contents: Buffer, files: FileReceipt[]) {
+    const target = join(stage, name);
+    writePrivate(target, contents);
+    files.push({ name, sha256: digest(target) });
 }
 
 async function copyHosts(
@@ -119,7 +117,9 @@ async function copyHosts(
         mkdirSync(join(destination, relative), { mode: 0o700 });
         await copyDatabase(source, destination, join(relative, databaseName), files);
         for (const sidecar of sourceSidecars) {
-            copySidecar(source, destination, join(relative, sidecar), files);
+            const name = join(relative, sidecar);
+            const path = join(source, name);
+            if (regularFile(path)) writeReceiptFile(destination, name, readRegular(path), files);
         }
         names.push(host.name);
     }
@@ -128,9 +128,7 @@ async function copyHosts(
 
 async function prepare(source: Source, stage: string): Promise<LegacyMigrationReceipt> {
     const files: FileReceipt[] = [];
-    const config = join(stage, configName);
-    writePrivate(config, source.config);
-    files.push({ name: configName, sha256: digest(config) });
+    writeReceiptFile(stage, configName, source.config, files);
     const mainDatabase = await copyDatabase(source.data, stage, databaseName, files);
     const remoteHosts = await copyHosts(source.data, stage, files);
     const receipt: LegacyMigrationReceipt = {
