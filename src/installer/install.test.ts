@@ -4,8 +4,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
-import { createArchive, patchEntry, sha256File } from "./asar.js";
+import { patchEntry, sha256File } from "./asar.js";
 import { LINK_NAME, PATCH_VERSION } from "./constants.js";
+import { createArchive } from "./test-support/archive.js";
 
 const load = createRequire(__filename);
 const fsModule = load("node:fs") as typeof fs;

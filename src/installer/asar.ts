@@ -33,11 +33,6 @@ export interface Archive {
     dataStart: number;
 }
 
-export interface ArchiveFile {
-    path: string;
-    data: Buffer | string;
-}
-
 export interface PatchResult {
     changed: boolean;
     bytes: Buffer;
@@ -123,6 +118,15 @@ export function openArchive(archivePath: string): Archive {
     }
 }
 
+export function withArchive<Result>(archivePath: string, read: (archive: Archive) => Result) {
+    const archive = openArchive(archivePath);
+    try {
+        return read(archive);
+    } finally {
+        fs.closeSync(archive.fd);
+    }
+}
+
 export function lookup(header: AsarDirectoryNode, entryPath: string): AsarNode | null {
     const parts = entryPath.split("/").filter(Boolean);
     let node: AsarNode = header;
@@ -161,38 +165,6 @@ export function sha256ArchiveHeader(filePath: string): string {
     } finally {
         fs.closeSync(file);
     }
-}
-
-export function createArchive(filePath: string, files: readonly ArchiveFile[]): void {
-    let data = Buffer.alloc(0);
-    const root: AsarDirectoryNode = { files: {} };
-    for (const file of files) {
-        const bytes = Buffer.from(file.data);
-        const parts = file.path.split("/");
-        const name = parts.at(-1);
-        if (name === undefined) throw new Error(`asar file path is empty: ${file.path}`);
-        let directory = root;
-        for (const part of parts.slice(0, -1)) {
-            const existing = directory.files[part];
-            if (existing === undefined) {
-                const created: AsarDirectoryNode = { files: {} };
-                directory.files[part] = created;
-                directory = created;
-                continue;
-            }
-            if (!("files" in existing))
-                throw new Error(`asar path is not a directory: ${file.path}`);
-            directory = existing;
-        }
-        directory.files[name] = {
-            offset: String(data.length),
-            size: bytes.length,
-            integrity: integrityFor(bytes),
-        };
-        data = Buffer.concat([data, bytes]);
-    }
-    const header = encodeHeader(root);
-    fs.writeFileSync(filePath, Buffer.concat([header, data]));
 }
 
 export function patchEntry(
@@ -256,24 +228,16 @@ function writePatchedArchive(archive: Archive, archivePath: string, changed: Pat
 }
 
 export function patchEntries(archivePath: string, transforms: readonly EntryTransform[]) {
-    const archive = openArchive(archivePath);
-    try {
+    return withArchive(archivePath, (archive) => {
         const results = patchArchiveEntries(archive, transforms);
         const changed = results.filter((result) => result.changed);
         if (changed.length) writePatchedArchive(archive, archivePath, changed);
         return results;
-    } finally {
-        fs.closeSync(archive.fd);
-    }
+    });
 }
 
 export function entryIncludes(archivePath: string, entryPath: string, needle: Buffer): boolean {
-    const archive = openArchive(archivePath);
-    try {
-        return readEntry(archive, entryPath).includes(needle);
-    } finally {
-        fs.closeSync(archive.fd);
-    }
+    return withArchive(archivePath, (archive) => readEntry(archive, entryPath).includes(needle));
 }
 
 export function listAsarFiles(resourcesDir: string): string[] {

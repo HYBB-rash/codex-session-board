@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
-import { createArchive, sha256File } from "../asar.js";
+import { sha256File } from "../asar.js";
+import { createArchive } from "../test-support/archive.js";
 
 const executable = path.join("Contents", "MacOS", "Fixture");
 const archive = path.join("Contents", "Resources", "app.asar");
