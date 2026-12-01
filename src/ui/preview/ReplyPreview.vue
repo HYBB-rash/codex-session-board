@@ -25,7 +25,7 @@
         id="reply-body"
         ref="body"
         aria-label="助手回复正文"
-        :aria-busy="Boolean(reading?.busy)">
+        :aria-busy="Boolean(reading && reading.turnId === undefined && !reading.error)">
         <div id="reply-text" v-html="reading?.html || ''"></div>
     </section>
     <footer class="reply-actions">
@@ -52,8 +52,6 @@ interface Reading {
     observedTurnId: string | undefined;
     turnId?: string | null;
     html: string;
-    busy: boolean;
-    ready: boolean;
     status: string;
     action: string;
     error: boolean;
@@ -82,7 +80,7 @@ function update(sessions: PreviewSession[]) {
 function checkNewReply(current: Reading) {
     const latest = current.session.previewTurnId;
     if (
-        current.ready &&
+        current.turnId !== undefined &&
         latest &&
         latest !== current.turnId &&
         latest !== current.observedTurnId
@@ -112,8 +110,6 @@ async function open(session: PreviewSession, focus = false) {
         session,
         observedTurnId: session.previewTurnId,
         html: "",
-        busy: true,
-        ready: false,
         status: "正在读取回复…",
         action: "",
         error: false,
@@ -131,7 +127,6 @@ async function open(session: PreviewSession, focus = false) {
         if (!validReply(result)) throw new Error("读取结果无效");
         current.turnId = result.turnId;
         current.html = result.html || "";
-        current.ready = true;
         current.status = !result.turnId
             ? "还没有完整回复"
             : result.inProgress
@@ -143,8 +138,6 @@ async function open(session: PreviewSession, focus = false) {
         current.status = "读取回复失败。请重试或进入原会话核对。";
         current.action = "重试读取";
         current.error = true;
-    } finally {
-        if (reading.value === current) current.busy = false;
     }
 }
 function close(restoreFocus = false) {
