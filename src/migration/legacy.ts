@@ -204,19 +204,14 @@ function validReceipt(value: unknown): value is LegacyMigrationReceipt {
     )
         return false;
     const hosts = new Set(entry.remoteHosts);
-    if (hosts.size !== entry.remoteHosts.length) return false;
-    const names = new Set<string>();
-    for (const file of entry.files) {
-        if (
-            !file ||
-            !allowedReceiptFile(file.name, hosts) ||
-            !isSha256(file.sha256) ||
-            names.has(file.name)
-        )
-            return false;
-        names.add(file.name);
-    }
-    return names.has(configName) && names.has(databaseName) === entry.mainDatabase;
+    const names = new Set(entry.files.map((file) => file?.name));
+    return (
+        hosts.size === entry.remoteHosts.length &&
+        names.size === entry.files.length &&
+        names.has(configName) &&
+        names.has(databaseName) === entry.mainDatabase &&
+        entry.files.every((file) => allowedReceiptFile(file?.name, hosts) && isSha256(file.sha256))
+    );
 }
 
 export function readLegacyMigration(destination: string): LegacyMigration {
@@ -245,18 +240,18 @@ function assertManagedDirectory(migration: LegacyMigration): void {
     const root = dirname(migration.directory);
     if (readdirSync(root).some((entry) => entry !== snapshotName))
         throw new Error("迁移目录含有额外文件");
-    const allowed = new Set(migration.receipt.files.map(({ name }) => name));
-    allowed.add(receiptName);
+    const { files, remoteHosts } = migration.receipt;
+    const allowed = new Set([receiptName, ...files.map(({ name }) => name)]);
+    const hostPaths = remoteHosts.map((host) => join(hostsDirectory, host));
+    const directories = new Set([hostsDirectory, ...hostPaths]);
     const check = (relativeName: string): void => {
         const absolute = join(migration.directory, relativeName);
         for (const child of readdirSync(absolute)) {
             const name = join(relativeName, child);
             if (allowed.has(name)) continue;
-            const host =
-                relativeName === hostsDirectory && migration.receipt.remoteHosts.includes(child);
-            if ((name === hostsDirectory || host) && directory(join(migration.directory, name)))
-                check(name);
-            else throw new Error(`迁移目录含有额外文件：${name}`);
+            if (!directories.has(name) || !directory(join(migration.directory, name)))
+                throw new Error(`迁移目录含有额外文件：${name}`);
+            check(name);
         }
     };
     check("");
