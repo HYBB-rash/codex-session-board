@@ -98,9 +98,12 @@ details[open] > .task-disclosure::after {
 
 .task-view select:hover,
 .tasks .task-disclosure:hover,
-.tasks .task-row:focus-within,
 .tasks .task-row:hover {
     background: var(--task-hover);
+}
+
+.tasks .task-row:has(> [aria-current="page"]) {
+    background: var(--color-background-secondary-ghost-hover, var(--task-hover));
 }
 
 .tasks :is(summary, button):focus-visible,

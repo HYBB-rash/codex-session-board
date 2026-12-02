@@ -35,6 +35,7 @@
                         type="button"
                         data-side-chat-focus
                         :data-task-id="card.id"
+                        :aria-current="currentTaskId === card.id ? 'page' : undefined"
                         :draggable="canStart(card)"
                         :disabled="!card.canOpen"
                         :title="card.title"
@@ -60,8 +61,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { errorText } from "../../../error-text";
+import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { visibleStates } from "../../../extensions/placement";
 import type { BoardService } from "../../../extensions/service";
 import { confirmedSessionState, type EditorPorts, stateEdit } from "../../edit/edits";
@@ -71,8 +73,9 @@ import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { groupSessionColumns } from "../../sorting";
 
-const { board, setEnhancerVisible } = defineProps<{
+const { board, mainConversation, setEnhancerVisible } = defineProps<{
     board: BoardService;
+    mainConversation: Readonly<Ref<MainConversation | null>>;
     setEnhancerVisible: (visible: boolean) => void;
 }>();
 const model = shallowRef<ReturnType<BoardService["snapshot"]>>();
@@ -109,6 +112,15 @@ const groups = computed(() => {
     return unplaced.length
         ? [...columns, { state: "", label: "未归列会话", sessions: unplaced }]
         : columns;
+});
+
+const currentTaskId = computed(() => {
+    const target = mainConversation.value;
+    const snapshot = model.value;
+    if (!target || !snapshot || target.accountScope !== snapshot.accountScope) return;
+    return snapshot.sessions.find((card) =>
+        !card.archived && card.hostId === target.hostId && card.threadId === target.threadId,
+    )?.id;
 });
 
 async function open(id: string) {
