@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, publishFile } from "../installer/system-files.js";
 import { pendingPhaseRecord, settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
-import { type BoardLedger, emptyLedger } from "./ledger.js";
+import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
 import type { ProjectJournal } from "./project-management-types.js";
 
@@ -161,6 +161,21 @@ function changedLedger(ledger: BoardLedger, seed: BoardLedger): BoardLedger {
     };
 }
 
+function applyLedgerWrite({ expected, next }: LedgerWrite, current: BoardLedger) {
+    const { columnSorts: oldSorts, ...oldRecovery } = expected;
+    const { columnSorts: newSorts, ...newRecovery } = next;
+    const { columnSorts, ...recovery } = current;
+    const writesSorts = !isDeepStrictEqual(oldSorts, newSorts);
+    const writesRecovery = !isDeepStrictEqual(oldRecovery, newRecovery);
+    if (writesSorts && !isDeepStrictEqual(oldSorts, columnSorts)) return undefined;
+    if ((writesRecovery || !writesSorts) && !isDeepStrictEqual(oldRecovery, recovery))
+        return undefined;
+    return {
+        ...(writesRecovery ? newRecovery : recovery),
+        columnSorts: writesSorts ? newSorts : columnSorts,
+    };
+}
+
 export function createBoardLedgers(file: string) {
     function load(account: string, imported = emptyLedger()): BoardLedger {
         const saved = readRecord<BoardLedger>(file)[account];
@@ -183,11 +198,30 @@ export function createBoardLedgers(file: string) {
         };
     }
 
-    function save(account: string, ledger: BoardLedger, imported = emptyLedger()): void {
-        atomicWrite(file, {
-            ...readRecord<BoardLedger>(file),
-            [account]: changedLedger(ledger, imported),
-        });
+    function save(
+        account: string,
+        update: LedgerWrite,
+        seed?: () => BoardLedger | undefined,
+    ): LedgerReceipt {
+        mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+        const lock = `${file}.lock.sqlite`;
+        allowErrno(() => closeSync(openSync(lock, "wx", 0o600)), "EEXIST");
+        const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+        const database = new sqlite.DatabaseSync(lock);
+        try {
+            database.exec("PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE");
+            const imported = seed?.() ?? emptyLedger();
+            const current = load(account, imported);
+            const next = applyLedgerWrite(update, current);
+            if (!next) return { committed: false, ledger: current };
+            atomicWrite(file, {
+                ...readRecord<BoardLedger>(file),
+                [account]: changedLedger(next, imported),
+            });
+            return { committed: true, ledger: load(account, imported) };
+        } finally {
+            database.close();
+        }
     }
 
     return { load, save };

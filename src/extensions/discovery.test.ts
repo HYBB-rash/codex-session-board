@@ -184,9 +184,10 @@ function fixture(testContext: TestContext, maxPages = 3) {
         settleTitle: async () => assert.fail("Discovery must not rename a card"),
         preparePhase: async () => assert.fail("History must not prepare a native move"),
         loadLedger: async (account) => ledgers.get(account) ?? emptyLedger(),
-        writeLedger: async (account, ledger) => {
+        writeLedger: async (account, { next: ledger }) => {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");
             ledgers.set(account, ledger);
+            return { committed: true, ledger };
         },
         async projectJournal(account, value) {
             if (value) {

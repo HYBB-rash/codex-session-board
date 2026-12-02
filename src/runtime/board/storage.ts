@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { BoardLedger } from "../../extensions/ledger.js";
+import type { BoardLedger, LedgerWrite } from "../../extensions/ledger.js";
 import type { ProjectJournal } from "../../extensions/project-management-types.js";
 import {
     createBoardLedgers,
@@ -33,6 +34,12 @@ function readJson(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
 }
 
+function isLedger(value: unknown): value is BoardLedger {
+    return (
+        isFields<BoardLedger>(value) && Array.isArray(value.batches) && isFields(value.columnSorts)
+    );
+}
+
 function byAccount(handle: (account: string, value?: unknown) => unknown) {
     return (account: unknown, value?: unknown) => {
         if (typeof account !== "string") throw new Error("enhancer IPC rejected");
@@ -59,16 +66,21 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
     const importedCards = (account: string) => legacy.forAccount(account)?.board.cards;
 
     function ledger(account: string, value?: unknown): unknown {
-        const imported = legacy.forAccount(account)?.ledger;
-        if (value === undefined) return ledgers.load(account, imported);
-        if (
-            !isFields<BoardLedger>(value) ||
-            !Array.isArray(value.batches) ||
-            !isFields(value.columnSorts)
-        )
+        const imported = () => legacy.forAccount(account)?.ledger;
+        if (value === undefined) return ledgers.load(account, imported());
+        if (!isFields<LedgerWrite>(value) || !isLedger(value.expected) || !isLedger(value.next))
             throw new Error("Invalid board ledger");
-        ledgers.save(account, value, imported);
-        return null;
+        if (require.main !== module && !process.getBuiltinModule("node:sqlite"))
+            return JSON.parse(
+                execFileSync(process.execPath, ["--experimental-sqlite", __filename, directory], {
+                    input: JSON.stringify([account, value]),
+                    encoding: "utf8",
+                    maxBuffer: Infinity,
+                    windowsHide: true,
+                    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+                }),
+            ) as unknown;
+        return ledgers.save(account, value, imported);
     }
 
     function config(account: string): unknown {
@@ -134,4 +146,11 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
         }),
     };
     return new Map(Object.entries(channels).map(([name, run]) => [`codex-enhancer:${name}`, run]));
+}
+
+if (require.main === module) {
+    const [account, update] = JSON.parse(fs.readFileSync(0, "utf8")) as [string, LedgerWrite];
+    const channels = boardStorageChannels(process.argv[2] as string, "official");
+    const ledger = channels.get("codex-enhancer:board-ledger");
+    process.stdout.write(JSON.stringify(ledger?.(account, update)));
 }

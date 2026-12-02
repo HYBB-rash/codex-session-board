@@ -59,7 +59,13 @@ import {
     unresolvedDrafts,
 } from "./drafts.js";
 import { sha256Hex } from "./encoding.js";
-import { type BoardLedger, createLedgerTransactions, emptyLedger } from "./ledger.js";
+import {
+    type BoardLedger,
+    createLedgerTransactions,
+    emptyLedger,
+    type LedgerReceipt,
+    type LedgerWrite,
+} from "./ledger.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
     type BoardState,
@@ -124,7 +130,7 @@ interface BoardPorts {
     preparePhase(update: PhaseIntent): Promise<boolean>;
     settleTitle(resolution: TitleResolution): Promise<boolean>;
     loadLedger(account: string): Promise<BoardLedger>;
-    writeLedger(account: string, ledger: BoardLedger): Promise<void>;
+    writeLedger(account: string, update: LedgerWrite): Promise<LedgerReceipt>;
     projectJournal?(account: string, value?: ProjectJournal): Promise<unknown>;
     settings(account: string): Promise<BoardSettings>;
     titleEpoch(account: string): Promise<number>;
@@ -2458,12 +2464,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         publishThread(hostId, actual);
     }
 
-    async function writeLedger(next: BoardLedger): Promise<void> {
+    async function writeLedger(next: BoardLedger, expected: BoardLedger): Promise<void> {
         const context = await freshContext();
         const account = accountKey(context);
-        await ports.writeLedger(account, next);
+        const receipt = await ports.writeLedger(account, { expected, next });
         requireAccount(account);
-        runtime.ledger = next;
+        runtime.ledger = receipt.ledger;
+        if (!receipt.committed) throw new Error("看板账本已变更，请重试");
     }
 
     function sortColumn(requested: SortPreference & { state: string }) {

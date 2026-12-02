@@ -24,6 +24,7 @@ import {
 } from "../extensions/desktop/connection.js";
 import { createBoardLedgers, createBoardRecords } from "../extensions/records.js";
 import { type BoardService, createBoardService } from "../extensions/service.js";
+import { boardStorageChannels } from "../runtime/board/storage.js";
 import {
     migrateLegacyBoard,
     readLegacyMigration,
@@ -581,21 +582,27 @@ function editMigrated(
     records.write(update, seed.board.cards);
     assert.throws(() => records.write(update, seed.board.cards), /已更新/);
     const existing = ledgers.load(storedAccount, seed.ledger);
-    ledgers.save(
-        storedAccount,
-        {
-            ...existing,
-            pendingDrafts: (existing.pendingDrafts ?? []).map((draft) => ({
-                ...draft,
-                ...(draft.project === "default" ? { stage: "abandoned" } : {}),
-            })),
-            columnSorts: {
-                ...existing.columnSorts,
-                to_archive: { field: "updated_at", direction: "asc", version: 5 },
-            },
-        },
-        seed.ledger,
+    const channel = boardStorageChannels(runtime.directory, "official").get(
+        "codex-enhancer:board-ledger",
     );
+    assert.ok(channel);
+    const next = {
+        ...existing,
+        pendingDrafts: (existing.pendingDrafts ?? []).map((draft) => ({
+            ...draft,
+            ...(draft.project === "default" ? { stage: "abandoned" } : {}),
+        })),
+        columnSorts: {
+            ...existing.columnSorts,
+            to_archive: { field: "updated_at", direction: "asc", version: 5 },
+        },
+    };
+    assert.throws(() => channel(storedAccount, next), /Invalid board ledger/);
+    const write = { expected: existing, next };
+    const receipt = channel(storedAccount, write);
+    const ledger = ledgers.load(storedAccount, seed.ledger);
+    assert.deepEqual(receipt, { committed: true, ledger });
+    assert.deepEqual(channel(storedAccount, write), { committed: false, ledger });
 }
 
 test("runtime overlays explicitly bound records, preferences and batches without overwriting saved state", async () => {

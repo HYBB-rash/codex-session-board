@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createDesktopConnection } from "../dist/extensions/desktop/connection.js";
-import { createBoardLedgers, createBoardRecords } from "../dist/extensions/records.js";
+import { createBoardRecords } from "../dist/extensions/records.js";
 import { createBoardService } from "../dist/extensions/service.js";
 import { defaults } from "../dist/extensions/settings.js";
+import { boardStorageChannels } from "../dist/runtime/board/storage.js";
 
 const threadId = "00000000-0000-4000-8000-000000000001";
 const host = "local";
-const identity = { accountId: "acceptance-account", userId: "acceptance-user" };
-const account = JSON.stringify([identity.accountId, identity.userId]);
 const section = (state) => `section-${state}`;
 const replica = (state) => `local-section-${state}`;
 
@@ -57,6 +56,8 @@ function observation(phase, clock) {
 }
 
 export function createBoardFixture(directory, states, hooks = {}) {
+    const identity = { accountId: "acceptance-account", userId: hooks.userId ?? "acceptance-user" };
+    const account = JSON.stringify([identity.accountId, identity.userId]);
     const sections = states.map(([state, label]) => ({
         id: section(state),
         name: label,
@@ -76,7 +77,9 @@ export function createBoardFixture(directory, states, hooks = {}) {
 
     function reopen() {
         const records = createBoardRecords(recordsFile);
-        const ledgers = createBoardLedgers(ledgerFile);
+        const ledger = boardStorageChannels(directory, hooks.surface ?? "desktop").get(
+            "codex-enhancer:board-ledger",
+        );
         const desktop = createDesktopConnection({
             bootstrap: () => ({ catalogHostIds: [host] }),
             send: async (request) => interceptTransport(request, desktop, transport),
@@ -86,8 +89,8 @@ export function createBoardFixture(directory, states, hooks = {}) {
             load: async (key) => ({ records: records.account(key), legacyCachedCards: [] }),
             save: async (update) => records.write(update),
             preparePhase: async (update) => records.preparePhase(update),
-            loadLedger: async (key) => ledgers.load(key),
-            writeLedger: async (key, ledger) => ledgers.save(key, ledger),
+            loadLedger: async (key) => ledger(key),
+            writeLedger: async (key, update) => ledger(key, update),
             settings: async () => ({ ...defaults, mode: "legacy" }),
             closePage: () => assert.fail("模型路径意外关闭看板"),
             authority: (key) => assert.equal(key, account),

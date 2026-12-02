@@ -16,10 +16,20 @@ export function emptyLedger(): BoardLedger {
     return { batches: [], columnSorts: {} };
 }
 
+export interface LedgerWrite {
+    expected: BoardLedger;
+    next: BoardLedger;
+}
+
+export interface LedgerReceipt {
+    committed: boolean;
+    ledger: BoardLedger;
+}
+
 export function createLedgerTransactions(
     scope: () => string,
     read: () => BoardLedger,
-    write: (next: BoardLedger) => Promise<void>,
+    write: (next: BoardLedger, expected: BoardLedger) => Promise<void>,
 ) {
     const enqueue = serialQueue();
 
@@ -36,8 +46,9 @@ export function createLedgerTransactions(
         const requireScope = captureScope();
         return enqueue(async () => {
             requireScope();
-            const { next, result } = transform(read());
-            await write(next);
+            const expected = read();
+            const { next, result } = transform(expected);
+            await write(next, expected);
             requireScope();
             return result;
         });

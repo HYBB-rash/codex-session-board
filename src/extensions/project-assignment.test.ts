@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { boardStorageChannels } from "../runtime/board/storage.js";
 import {
     createDesktopConnection,
     type DesktopConnection,
@@ -14,7 +15,7 @@ import {
 } from "./desktop/connection.js";
 import { matchesLocalProjectRoot } from "./desktop/main.js";
 import type { DesktopCommand } from "./desktop/world.js";
-import { type BoardLedger, emptyLedger } from "./ledger.js";
+import { type BoardLedger, emptyLedger, type LedgerReceipt } from "./ledger.js";
 import { type BoardService, createBoardService } from "./service.js";
 import { defaults } from "./settings.js";
 
@@ -147,7 +148,10 @@ function transportFixture(
     return { desktop, writes, readIds, rootChecked: rootChecked.promise };
 }
 
-function assignmentFixture({ desktop, writes, readIds } = transportFixture()) {
+function assignmentFixture(
+    { desktop, writes, readIds } = transportFixture(),
+    ledger?: Pick<Parameters<typeof createBoardService>[1], "loadLedger" | "writeLedger">,
+) {
     const service = createBoardService(desktop, {
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         save: async () => assert.fail("Assignment must not change card records"),
@@ -155,6 +159,7 @@ function assignmentFixture({ desktop, writes, readIds } = transportFixture()) {
         preparePhase: async () => assert.fail("Assignment must not advance a phase"),
         loadLedger: async () => emptyLedger(),
         writeLedger: async () => assert.fail("Assignment must not change archive data"),
+        ...ledger,
         settings: async () => defaults,
         titleEpoch: async () => assert.fail("Assignment must not enable title synchronization"),
         closePage: () => assert.fail("The board must stay open"),
@@ -164,6 +169,99 @@ function assignmentFixture({ desktop, writes, readIds } = transportFixture()) {
     });
     return { service, writes, readIds };
 }
+
+async function sharedServices(
+    context: import("node:test").TestContext,
+    onOpen?: () => Promise<void>,
+) {
+    const directory = await mkdtemp(join(tmpdir(), "board-shared-ledger-"));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    const opened: string[] = [];
+    const open = async (surface: "desktop" | "official") => {
+        const channel = boardStorageChannels(directory, surface).get("codex-enhancer:board-ledger");
+        assert.ok(channel);
+        const transport = transportFixture(async (command) => {
+            opened.push(command.projectId ?? "");
+            await onOpen?.();
+            return "composer";
+        });
+        const { service } = assignmentFixture(transport, {
+            loadLedger: async (account) => channel(account) as BoardLedger,
+            writeLedger: async (account, update) => channel(account, update) as LedgerReceipt,
+        });
+        await service.refresh();
+        return service;
+    };
+    return { first: await open("desktop"), second: await open("official"), open, opened };
+}
+
+function sort(service: BoardService, state: string, version = 0) {
+    return service.request("/api/column-sort", {
+        state,
+        version,
+        field: "updated_at",
+        direction: "asc",
+    });
+}
+
+async function retryConflict(operation: () => Promise<unknown>) {
+    try {
+        await operation();
+    } catch (error) {
+        assert.match(String(error), /账本已变更/);
+        await operation();
+    }
+}
+
+test("two services retain different column sorts on disk after a stale writer retries", async (context) => {
+    const { first, second, open } = await sharedServices(context);
+    await sort(first, "review");
+    await retryConflict(() => sort(second, "blocked"));
+    const sorts = (await open("desktop")).snapshot().columnSorts;
+    assert.deepEqual(
+        ["review", "blocked"].map((state) => sorts[state]?.version),
+        [1, 1],
+    );
+});
+
+test("two services racing one column version have one winner and can write the next version", async (context) => {
+    const { first, second, open } = await sharedServices(context);
+    const attempts = await Promise.allSettled([sort(first, "review"), sort(second, "review")]);
+    assert.equal(attempts.filter(({ status }) => status === "fulfilled").length, 1);
+    const loser = attempts[0]?.status === "rejected" ? first : second;
+    await assert.rejects(sort(loser, "review"), /排序已变更/);
+    await sort(loser, "review", 1);
+    const state = "review";
+    assert.equal((await open("official")).snapshot().columnSorts[state]?.version, 2);
+});
+
+test("draft registration and sorting from separate services survive reopen without duplicate navigation", async (context) => {
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const { first, second, open, opened } = await sharedServices(context, async () => {
+        entered.resolve();
+        await release.promise;
+    });
+    const target = first.snapshot().projectCatalog.items.find(({ hostId }) => hostId === remote);
+    assert.ok(target);
+    const input = { projectId: target.id, operationId: crypto.randomUUID() };
+    const opening = first.createBesideBoard(input, () => {});
+    await entered.promise;
+    const state = "review";
+    try {
+        await retryConflict(() => sort(second, state));
+    } finally {
+        release.resolve();
+    }
+    assert.equal((await opening).ok, true);
+    const reopened = await open("official");
+    assert.equal(reopened.snapshot().columnSorts[state]?.version, 1);
+    assert.equal((await reopened.createBesideBoard(input, () => {})).ok, true);
+    assert.deepEqual(opened, [project.id]);
+});
 
 test("project assignment verifies a lost native acknowledgment and rejects the wrong host", async () => {
     const original = Reflect.get(globalThis, "window");
@@ -282,12 +380,13 @@ function draftFixture(beforeWrite?: (next: BoardLedger) => Promise<void>) {
         settleTitle: async () => assert.fail("New input page must not change titles"),
         preparePhase: async () => assert.fail("New input page must not advance a phase"),
         loadLedger: async () => ledger,
-        async writeLedger(_account, next) {
+        async writeLedger(_account, { next }) {
             if (beforeWrite) await beforeWrite(next);
             ledger = next;
             const stage = ledger.pendingDrafts?.[0]?.stage;
             assert.ok(stage);
             stages.push(stage);
+            return { committed: true, ledger };
         },
         settings: async () => defaults,
         titleEpoch: async () => assert.fail("New input page must not enable title synchronization"),
