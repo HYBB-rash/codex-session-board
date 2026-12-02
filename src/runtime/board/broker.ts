@@ -71,7 +71,9 @@ export function createBoardBroker() {
             if (result.error !== undefined) job.reject(new Error(result.error));
             else job.resolve(result.value);
         });
-        handleBoard(ipcMain, "board-update", (_event, start) => boardUpdateStatus(start === true));
+        handleBoard(ipcMain, "codex-enhancer:board-update", (_event, start) =>
+            boardUpdateStatus(start === true),
+        );
     }
 
     async function listen(

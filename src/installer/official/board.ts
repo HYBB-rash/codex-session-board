@@ -36,12 +36,7 @@ export interface BridgeRequest {
     args: unknown[];
 }
 
-function officialStorage() {
-    const { official } = boardStorageChannels(path.join(stateDir, "session-board"));
-    return new Map(Object.entries(official).map(([name, run]) => [`codex-enhancer:${name}`, run]));
-}
-
-type OfficialStorage = ReturnType<typeof officialStorage>;
+type OfficialStorage = ReturnType<typeof boardStorageChannels>;
 
 const item = boardSidebarItem();
 
@@ -232,7 +227,7 @@ async function attachOnce(appPid: number, storage: OfficialStorage) {
 async function runOfficialBoard(): Promise<void> {
     const launch = readLaunch();
     if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
-    const storage = officialStorage();
+    const storage = boardStorageChannels(path.join(stateDir, "session-board"), "official");
     let stopping = false;
     process.once("SIGTERM", () => {
         stopping = true;

@@ -50,7 +50,7 @@ function cardCache(file: string, error: string) {
     });
 }
 
-export function boardStorageChannels(directory: string) {
+export function boardStorageChannels(directory: string, surface: "desktop" | "official") {
     const records = createBoardRecords(path.join(directory, "records.json"));
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
@@ -120,7 +120,7 @@ export function boardStorageChannels(directory: string) {
         return records.settleTitle(value, importedCards(value.account));
     }
 
-    const shared = {
+    const channels = {
         "task-cache": cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
         "board-ledger": byAccount(ledger),
         "board-config": byAccount(config),
@@ -128,13 +128,10 @@ export function boardStorageChannels(directory: string) {
         "board-phase-intent": phaseIntent,
         "board-records": record,
         "board-title-result": titleResult,
-    };
-    return {
-        official: shared,
-        desktop: {
-            ...shared,
+        ...(surface === "desktop" && {
             "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
             "board-project-journal": byAccount(projectJournal),
-        },
+        }),
     };
+    return new Map(Object.entries(channels).map(([name, run]) => [`codex-enhancer:${name}`, run]));
 }

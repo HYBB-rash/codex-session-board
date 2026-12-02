@@ -24,10 +24,10 @@ export function boardFrame(event: Pick<IpcMainInvokeEvent, "senderFrame">): bool
 
 export function handleBoard(
     ipc: IpcMain,
-    operation: string,
+    channel: string,
     run: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
 ) {
-    ipc.handle(`codex-enhancer:${operation}`, (event, ...args) => {
+    ipc.handle(channel, (event, ...args) => {
         if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
         return run(event, ...args);
     });

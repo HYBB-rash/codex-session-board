@@ -74,20 +74,24 @@ test("ipc accepts only the top-level app frame", () => {
 test("board storage bridges share account data and keep their channel permissions", (context) => {
     const directory = mkdtempSync(join(tmpdir(), "enhancer-board-storage-"));
     context.after(() => rmSync(directory, { recursive: true, force: true }));
-    const { desktop, official } = boardStorageChannels(directory);
+    const desktop = boardStorageChannels(directory, "desktop");
+    const official = boardStorageChannels(directory, "official");
+    const desktopCache = desktop.get("codex-enhancer:task-cache");
+    const officialCache = official.get("codex-enhancer:task-cache");
+    assert.ok(desktopCache && officialCache);
     const account = '["account","user"]';
     const otherAccount = '["other","user"]';
     const cards = [{ id: "board-card" }];
 
-    desktop["task-cache"](account, cards);
-    assert.deepEqual(official["task-cache"](account), cards);
-    assert.deepEqual(official["task-cache"](otherAccount), []);
-    assert.throws(() => desktop["task-cache"](null), /enhancer IPC rejected/);
-    assert.throws(() => official["task-cache"](null), /enhancer IPC rejected/);
-    assert.equal(Object.hasOwn(official, "todo-cache"), false);
-    assert.equal(Object.hasOwn(official, "board-project-journal"), false);
-    assert.deepEqual(desktop["todo-cache"](account), []);
-    assert.deepEqual(desktop["board-project-journal"](account), {
+    desktopCache(account, cards);
+    assert.deepEqual(officialCache(account), cards);
+    assert.deepEqual(officialCache(otherAccount), []);
+    assert.throws(() => desktopCache(null), /enhancer IPC rejected/);
+    assert.throws(() => officialCache(null), /enhancer IPC rejected/);
+    assert.equal(official.has("codex-enhancer:todo-cache"), false);
+    assert.equal(official.has("codex-enhancer:board-project-journal"), false);
+    assert.deepEqual(desktop.get("codex-enhancer:todo-cache")?.(account), []);
+    assert.deepEqual(desktop.get("codex-enhancer:board-project-journal")?.(account), {
         revision: 0,
         bindings: [],
         intents: [],

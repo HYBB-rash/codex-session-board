@@ -226,9 +226,9 @@ function registerIpc(
         if (!trustedSender(event)) throw new Error("enhancer IPC rejected");
         return uiPayload(registry);
     });
-    handleBoard(ipcMain, "board-desktop", boardDesktopRequest);
-    const { desktop: storage } = boardStorageChannels(path.join(stateDir, "session-board"));
-    for (const [channel, handle] of Object.entries(storage))
+    handleBoard(ipcMain, "codex-enhancer:board-desktop", boardDesktopRequest);
+    const storage = boardStorageChannels(path.join(stateDir, "session-board"), "desktop");
+    for (const [channel, handle] of storage)
         handleBoard(ipcMain, channel, (_event, first, second) => handle(first, second));
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
         captureProof(event, payload, BrowserWindow);
