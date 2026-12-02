@@ -32,6 +32,11 @@ function desktop(serviceTier: string | null | undefined) {
                             serviceTiers: [{ id: "priority", name: "Fast" }],
                             supportedReasoningEfforts: [{ reasoningEffort: "low" }],
                         },
+                        {
+                            model: "other",
+                            serviceTiers: [],
+                            supportedReasoningEfforts: [{ reasoningEffort: "high" }],
+                        },
                     ],
                 };
             assert.equal(method, "thread/start");
@@ -77,7 +82,7 @@ test("TODO applies explicit standard twice and uses the checked model and editor
         current.connection,
         ready.threadParams,
     );
-    const turn = ready.turnParams(actual.model, actual.effort);
+    const turn = ready.turnParams(actual);
     assert.equal(turn.serviceTier, "default");
     assert.ok("collaborationMode" in turn);
     assert.deepEqual(turn.collaborationMode, {
@@ -93,7 +98,7 @@ test("TODO follow omits speed and old inherited effort in both ordinary requests
         current.connection,
         ready.threadParams,
     );
-    const turn = ready.turnParams(actual.model, actual.effort);
+    const turn = ready.turnParams(actual);
     for (const params of [turn, ready.threadParams]) {
         assert.equal(Object.hasOwn(params, "serviceTier"), false);
         assert.equal(Object.hasOwn(params, "effort"), false);
@@ -105,13 +110,61 @@ test("TODO follow omits speed and old inherited effort in both ordinary requests
         serviceTier: "priority",
     });
     assert.equal(explicit.threadParams.allowProviderModelFallback, false);
-    const ordinary = explicit.turnParams("sol", "medium");
+    const ordinary = explicit.turnParams({
+        model: "sol",
+        effort: "medium",
+        serviceTier: "priority",
+    });
     assert.ok("effort" in ordinary);
     assert.equal(ordinary.effort, "low");
     assert.equal(ordinary.serviceTier, "priority");
     await assert.rejects(
         prepare({ mode: "plan", model: "sol", serviceTier: "default", effort: "xhigh" }),
         /推理强度 xhigh/,
+    );
+});
+
+test("validate the actual host-selected model before sending either kind of first turn", async () => {
+    for (const mode of ["default", "plan"] as const) {
+        const ready = await prepare({
+            mode,
+            model: null,
+            serviceTier: "default",
+            effort: "low",
+            explicitEffort: true,
+        });
+        assert.throws(
+            () => ready.turnParams({ model: "other", effort: "high", serviceTier: "default" }),
+            (error) => {
+                assert.match(String(error), /推理强度 low.*尚未发送/);
+                assert.deepEqual(mismatchActual(error), { model: "other", serviceTier: "default" });
+                return true;
+            },
+        );
+        assert.throws(
+            () => ready.turnParams({ model: null, serviceTier: "default" }),
+            /未回报实际模型/,
+        );
+    }
+    const noOverride = await prepare({
+        mode: "plan",
+        model: null,
+        serviceTier: null,
+        effort: null,
+    });
+    assert.throws(
+        () => noOverride.turnParams({ model: null, serviceTier: null }),
+        /未回报实际模型/,
+    );
+    const changed = await prepare({
+        mode: "default",
+        model: null,
+        effort: null,
+        serviceTier: "priority",
+    });
+    assert.throws(
+        () => changed.turnParams({ model: "other", serviceTier: "priority" }),
+        /速度快速.*尚未发送/,
     );
 });
 

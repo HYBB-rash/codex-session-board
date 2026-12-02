@@ -536,7 +536,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             ready.threadParams,
             current.scope,
         );
-        const params = ready.turnParams(thread.model, thread.effort);
+        const params = ready.turnParams(thread);
         return {
             actual: { model: thread.model, serviceTier: thread.serviceTier },
             cwd: phase.cwd,

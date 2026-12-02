@@ -9,6 +9,7 @@ import {
     readTodoRunOptions,
     rememberUnverifiedSpeed,
     selectionIssue,
+    type TodoRunOptions,
     todoSpeedName,
 } from "./selection.js";
 import type { TodoStore, TodoStoreTarget } from "./store.js";
@@ -193,6 +194,7 @@ async function verifySelection(
     const options = await readTodoRunOptions(desktop, connection, cwd, accountScope);
     const issue = selectionIssue(options, selection, effort);
     if (issue) throw new Error(issue);
+    return options;
 }
 
 function nativeApproval(value: unknown): Approval | undefined {
@@ -283,6 +285,26 @@ export async function provisionTodoWorktree(
     return reply.worktreeWorkspaceRoot;
 }
 
+function verifyActualModel(
+    thread: TodoSelection,
+    mode: TodoSettings["mode"],
+    effort: string | null,
+    serviceTier: string | null,
+    options: TodoRunOptions | undefined,
+) {
+    if (!thread.model && (mode === "plan" || effort || serviceTier))
+        throw settingsMismatch("主机未回报实际模型，无法核对首轮设置，首条消息尚未发送", undefined);
+    if (!options || !thread.model) return;
+    const issue = selectionIssue(options, { model: thread.model, serviceTier }, effort);
+    if (issue)
+        throw settingsMismatch(
+            `${issue}，首条消息尚未发送`,
+            thread.serviceTier
+                ? { model: thread.model, serviceTier: thread.serviceTier }
+                : undefined,
+        );
+}
+
 export async function prepareTodoExecution(
     desktop: DesktopConnection,
     store: TodoStore,
@@ -294,7 +316,7 @@ export async function prepareTodoExecution(
     const { model, mode, permission, serviceTier = null } = record.input.settings;
     const effort = todoEffort(record.input.settings);
     const speed = serviceTier ? { serviceTier } : {};
-    const [input, overrides] = await Promise.all([
+    const [input, overrides, options] = await Promise.all([
         firstInput(desktop, store, current, record, cwd),
         permissions(desktop, connection, cwd, permission),
         verifySelection(desktop, connection, cwd, { model, serviceTier }, effort, current.scope),
@@ -307,14 +329,15 @@ export async function prepareTodoExecution(
             ...speed,
             ...overrides,
         },
-        turnParams(actualModel: string | null, actualEffort?: string | null) {
+        turnParams(thread: TodoSelection & { effort?: string | null | undefined }) {
+            verifyActualModel(thread, mode, effort, serviceTier, options);
             const collaborationMode =
                 mode === "plan"
                     ? {
                           mode,
                           settings: {
-                              model: actualModel,
-                              reasoning_effort: effort ?? actualEffort ?? null,
+                              model: thread.model,
+                              reasoning_effort: effort ?? thread.effort ?? null,
                               developer_instructions: null,
                           },
                       }
