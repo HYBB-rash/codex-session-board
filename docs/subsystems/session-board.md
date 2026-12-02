@@ -30,7 +30,9 @@ The [sort preference](../../src/extensions/column-sort.ts) defines accepted valu
 
 The [priority journal](../../src/extensions/priority.ts) lives in the account's private directory on the owning host. Clearing a priority writes a new revision, and cards with no record are unset. Writes check the priority revision and use the operation ID to verify retries. Task contents, notes, state, and update times stay intact. A session resolves its priority through the durable TODO handoff on the same host. Confirmed handoffs share the TODO record, while independent sessions have their own records.
 
-On desktop, the bottom-right [priority menu](../../src/ui/priority.tsx) is available on manageable sessions and draft or retryable TODOs. TODOs awaiting launch confirmation or placement and cards with offline or unconfirmed ownership display the available label. The standalone web and MCP boards can display and sort priorities. Each entry point defaults to priority sorting off and remembers the choice across ordinary refreshes. With priority sorting on, both TODOs and sessions are grouped as high, medium, low, then unset. Each group follows its column's time direction. [Column sorting](../../src/ui/sorting.ts)
+On desktop, the [priority field](../../src/ui/priority.tsx) opens an anchored menu from the card's properties when the current snapshot carries a write revision. Unset editable cards invite a selection. Cards without write access display the priority or unset as text, including on the standalone web and MCP boards. A session's priority write access comes from its host and thread binding. TODO writes also require an available draft or retryable TODO.
+
+Each entry point defaults to priority sorting off and remembers the choice across ordinary refreshes. With priority sorting on, both TODOs and sessions are grouped as high, medium, low, then unset. Each group follows its column's time direction. [Column sorting](../../src/ui/sorting.ts)
 
 ## Session cards and placement
 
