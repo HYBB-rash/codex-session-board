@@ -50,6 +50,8 @@
 
 [项目管理服务](../../src/extensions/project-management.ts)经当前窗口更新原生项目目录和目标 App Server，读回后才确认完成。看板按账号保留原生项目 ID、目标项目 ID 和待核对操作。SSH 和 Remote Control 交叉读回同一项目与成员会话后复用看板身份。仅有 Remote Control 时可以读取及关联原生入口，远端项目写入需要同源 SSH。远端删除只在原 ID 确认消失后同步移除仍匹配的原生入口。
 
+[看板服务](../../src/extensions/service.ts)用同一个目录确认结果选择路由、标记项目缓存和校验新建会话。确认要求当前连接已成功读回目录。
+
 项目管理默认关闭。使用隔离配置验收时，在看板状态目录的 `session-board/config.json` 设置 `"projectManagement": true`。回退时将该值设为 `false`，保留 `session-board/project-journal.json` 供后续核对。正式发布须完成两种连接及原生入口的现场验收。
 
 ## TODO 启动校验

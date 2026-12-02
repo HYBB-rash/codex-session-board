@@ -50,6 +50,8 @@ When the user dismisses a native overlay, the host can return focus to the card,
 
 The [project management service](../../src/extensions/project-management.ts) updates the native catalog and target App Server through the current window and confirms changes by reading them back. The board stores native and target project IDs and unconfirmed operations per account. SSH and Remote Control share a board identity after both return the same project and a member thread. Remote Control alone can read and link native entries, while remote project writes require SSH to the same data source. The board mirrors external deletion once the original target ID is confirmed absent and the linked native entry still matches.
 
+The [board service](../../src/extensions/service.ts) uses the same catalog confirmation for route selection, cached project labels and new sessions. It requires a successful catalog read on the current connection.
+
 Project management is disabled by default. For isolated acceptance, set `"projectManagement": true` in `session-board/config.json` under the board state directory. To roll back, set it to `false` and retain `session-board/project-journal.json` for reconciliation. Release requires live acceptance of both connection types and native entries.
 
 ## TODO launch validation
