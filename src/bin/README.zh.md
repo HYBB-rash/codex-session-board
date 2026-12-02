@@ -6,6 +6,8 @@
 
 [`codex-enhancer`](codex-enhancer.ts) 将安装、启动和运行时版本切换交给[安装器](../installer/README.zh.md)。其中的 `task-migration` 和 `archive-migration` 走另一条路径，通过兼容服务调用当前桌面，实际应用更改需要当前预览返回的确认值。[`codex-session-board migrate`](codex-session-board.ts) 将旧 SQLite 数据导入私有快照。这些命令各有自己的恢复方式。[旧数据导入](../migration/README.zh.md) · [用户命令](../../README.md)
 
+Fedora CLI 的路由登记定义命令是否要求 `--in-place` 以及参数数量。官方启动器的用法提示取自同一份子命令登记，只有调用看板服务的子命令才加载该服务。
+
 ## 复用或停止服务
 
 跨窗口、宿主与账号的边界见[桌面请求契约](../../docs/subsystems/desktop-requests.zh.md#instance-account)。

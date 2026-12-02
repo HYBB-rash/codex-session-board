@@ -6,6 +6,8 @@ English | [中文](README.zh.md)
 
 [`codex-enhancer`](codex-enhancer.ts) dispatches installation, launch and runtime version changes to the [installer](../installer/README.md). Its `task-migration` and `archive-migration` commands take a different path. They call the current desktop through the compatibility service; applying changes requires the confirmation returned by the current preview. [`codex-session-board migrate`](codex-session-board.ts) imports legacy SQLite data into a private snapshot. These commands have different recovery procedures. [Legacy import](../migration/README.md) · [User commands](../../README.md)
 
+The Fedora CLI routes declare which commands require `--in-place` and how many arguments they accept. Official launcher routes supply the subcommand names shown in usage and load the board service only for commands that call it.
+
 ## Reuse or stop a service
 
 For window, host and account boundaries, see the [desktop request contract](../../docs/subsystems/desktop-requests.md#instance-account).
