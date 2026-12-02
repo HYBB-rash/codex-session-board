@@ -357,8 +357,9 @@ export function createProjectManagement(ports: ProjectPorts) {
         journal: ProjectJournal,
         intent: ProjectIntent,
         host: ProjectHost,
+        native: NativeProjectValue | null,
+        target: ProjectValue | null,
     ) {
-        const { targetAfter: target, nativeAfter: native } = intent;
         const key = target ? host.key(target.id) : intent.key;
         const nativeHost = native?.hostId ?? intent.nativeBefore?.hostId;
         const bindings = journal.bindings.filter(
@@ -368,7 +369,8 @@ export function createProjectManagement(ports: ProjectPorts) {
         );
         if (!host.local && target && native) bindings.push({ key, target, native });
         const done = { state: "applied", projectId: key } as const;
-        await saveIntent(scope, { ...journal, bindings }, { ...intent, done });
+        const completed = { ...intent, nativeAfter: native, targetAfter: target, done };
+        await saveIntent(scope, { ...journal, bindings }, completed);
         return done;
     }
 
@@ -637,7 +639,7 @@ export function createProjectManagement(ports: ProjectPorts) {
             intent = { ...intent, nativeAttempted: true, nativeAfter };
             journal = await saveIntent(scope, journal, intent);
             const targetAfter = await confirmTarget(host, intent);
-            return await settle(scope, journal, { ...intent, targetAfter }, host);
+            return await settle(scope, journal, intent, host, nativeAfter, targetAfter);
         } catch (error) {
             const conflict = isProjectConflict(error, intent);
             const result = {
@@ -665,12 +667,7 @@ export function createProjectManagement(ports: ProjectPorts) {
         const native = await observeNative(intent, desired);
         const actual = await observeTarget(host, intent);
         if (matchesProject(native, desired) && matchesProject(actual, intent.after)) {
-            await settle(
-                scope,
-                journal,
-                { ...intent, nativeAfter: native, targetAfter: actual },
-                host,
-            );
+            await settle(scope, journal, intent, host, native, actual);
         } else if (
             host.local &&
             intent.action === "remove" &&
