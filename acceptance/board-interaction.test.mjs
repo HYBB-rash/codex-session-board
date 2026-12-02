@@ -1984,7 +1984,7 @@ async function desktopPriorityFixture(mount) {
     });
 }
 
-async function desktopPriorityCheck(context) {
+async function desktopBoardCheck(context, fixture, helpers, budget) {
     const built = await build({
         configFile: fileURLToPath(
             new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
@@ -2004,18 +2004,13 @@ async function desktopPriorityCheck(context) {
         until,
         sleep,
         isolatedWebHost,
-        priorityFixtureCards,
-        readOnlyPriority,
-        openPriority,
-        editDesktopPriority,
-        checkPriorityRetry,
-        checkRevokedPriority,
-        desktopPriorityFixture,
+        ...helpers,
+        fixture,
     ].join("\n");
     const html = `<!doctype html><meta charset="utf-8"><output>waiting</output><main></main>
 <script type="module">
 ${source}
-import("/desktop-board.js").then(({ mountEnhancerBoard }) => desktopPriorityFixture(mountEnhancerBoard)).then(
+import("/desktop-board.js").then((board) => ${fixture.name}(board.mountEnhancerBoard, board.connectRecentResults)).then(
     () => document.querySelector("output").textContent = "passed",
     (cause) => document.querySelector("output").textContent = cause.message,
 );
@@ -2027,13 +2022,291 @@ import("/desktop-board.js").then(({ mountEnhancerBoard }) => desktopPriorityFixt
             return response.setHeader("Content-Type", "text/javascript").end(script);
         return response.writeHead(404).end();
     });
-    await runBrowserFixture(context, server);
+    await runBrowserFixture(context, server, budget);
 }
 
-test(
-    "desktop session and TODO card priority controls support focus, failure and retry",
-    desktopPriorityCheck,
-);
+test("desktop session and TODO card priority controls support focus, failure and retry", (context) =>
+    desktopBoardCheck(context, desktopPriorityFixture, [
+        priorityFixtureCards,
+        readOnlyPriority,
+        openPriority,
+        editDesktopPriority,
+        checkPriorityRetry,
+        checkRevokedPriority,
+    ]));
+
+function recentFixture(mount, connect) {
+    const scope = { value: "first" };
+    const receipts = [];
+    const writes = [];
+    let observer = new AbortController();
+    let notify;
+    let enabled = true;
+    const primary = { ...initialCard(), title: "迟到确认", canArchive: true };
+    const rejected = { ...primary, id: "second", title: "宿主拒绝" };
+    const sessions = [primary, rejected];
+    const request = async (path) =>
+        path === "/api/sessions"
+            ? {
+                  accountScope: scope.value,
+                  recentResults: enabled,
+                  states: { review: "待审阅" },
+                  sessions,
+                  archivedSessions: sessions.filter(({ archived }) => archived),
+                  health: { connected: true },
+                  projectCatalog: { loaded: true, items: [] },
+              }
+            : {};
+    const board = {
+        accountScope: () => scope.value,
+        watchRecentArchive(listener) {
+            notify = () => listener(enabled ? scope.value : undefined);
+            notify();
+            return () => {};
+        },
+        requestRecentArchive(path, body) {
+            if (path === "/api/archive-batches")
+                return Promise.resolve({ batches: receipts.slice() });
+            const write = { path, body, ...Promise.withResolvers() };
+            writes.push(write);
+            return write.promise;
+        },
+    };
+    let recent = connect(board, observer.signal);
+    const reconnect = () => {
+        observer.abort();
+        observer = new AbortController();
+        recent = connect(board, observer.signal);
+    };
+    const panel = document.querySelector("main");
+    const open = () => mount(panel, request, () => {}, { open() {}, close() {} }, recent);
+    const receipt = (write, status, message) => ({
+        id: write.body.attemptId,
+        items: [{ id: write.body.id, status, message }],
+    });
+    const account = (value, usePilot = true) => {
+        scope.value = value;
+        enabled = usePilot;
+        notify();
+    };
+    return {
+        primary,
+        rejected,
+        sessions,
+        receipts,
+        writes,
+        notify: () => notify(),
+        reconnect,
+        open,
+        receipt,
+        account,
+        find: (selector) => panel.firstElementChild?.shadowRoot.querySelector(selector),
+    };
+}
+
+async function archivedWhileClosed(host, close) {
+    const { find, primary, receipts, notify, receipt, writes } = host;
+    const start = await until(
+        () => find(`[data-id="${primary.id}"] [data-action="archive"]`),
+        "local archive missing",
+    );
+    start.click();
+    start.click();
+    const live = await until(() => writes[0], "archive request missing");
+    live.resolve({ item: { id: primary.id, status: "pending" } });
+    requireInBrowser(
+        writes.length === 1 && !find(".recent-row"),
+        "pending shown or submitted twice",
+    );
+    close();
+    host.reconnect();
+    receipts.push(receipt(live, "verified"));
+    primary.archived = true;
+    primary.canRestore = true;
+    notify();
+    await sleep(120);
+    notify();
+    const reopen = host.open();
+    (await until(() => find("#recent-results-open"), "recent entry missing after reopen")).click();
+    await until(
+        () => find(".recent-row")?.textContent.includes(primary.title),
+        "late result missing",
+    );
+    requireInBrowser(
+        !find(".recent-bubble") && !find(".recent-row + .recent-row"),
+        "late result replayed or appeared more than once",
+    );
+    find(".recent-row button").click();
+    await until(() => find(".archive-history[open]"), "archive receipt action failed");
+    await until(
+        () =>
+            find(".archive-history[open]").getRootNode().activeElement?.closest("[data-archive-id]")
+                ?.dataset.archiveId === primary.id,
+        "wrong archived session focused",
+    );
+    return reopen;
+}
+
+async function pilotRestore(host) {
+    const { find, primary, writes } = host;
+    const row = `[data-archive-id="${primary.id}"]`;
+    const restore = find(`${row} button:last-child`);
+    restore.click();
+    writes[1].resolve({ restored: false, message: "明确拒绝恢复" });
+    const feedback = () => find(".archive-feedback")?.textContent;
+    await until(() => feedback()?.includes("明确拒绝恢复"), "restore rejection missing inline");
+    requireInBrowser(
+        !find(".recent-bubble") && !find("#feedback").textContent,
+        "inline restore rejection also appeared outside the dialog",
+    );
+    restore.click();
+    Object.assign(primary, { archived: false, archiveRestorePending: true });
+    writes[2].resolve({ restored: true, message: "已回活动目录，原分区无法写入" });
+    await until(() => feedback()?.includes("尚未归位"), "partial result missing");
+    find(".archive-history").close();
+    find("#recent-results-open").click();
+    const action = await until(
+        () => find(".recent-row button"),
+        "partial result missing from list",
+    );
+    action.click();
+    const selector = `[data-id="${primary.id}"]`;
+    await until(
+        () => find(`${selector} .card-title`)?.matches(":focus"),
+        "restore card not focused",
+    );
+    find(`${selector} .card-actions button:last-child`).click();
+    primary.archiveRestorePending = false;
+    writes[3].resolve({ restored: true });
+    await until(
+        () => find(".recent-bubble")?.textContent.includes("会话已恢复"),
+        "finish bubble missing",
+    );
+    find(".recent-bubble .quiet").click();
+    find("#recent-results-open").click();
+    requireInBrowser(
+        !find("#recent-results-list").textContent.includes("尚未归位"),
+        "finishing restore left an obsolete partial result",
+    );
+    find("#recent-results-list").hidePopover();
+}
+
+async function pilotArchiveOrdering(host) {
+    const { find, rejected, primary, writes, receipts, receipt, notify, account } = host;
+    find(`[data-id="${rejected.id}"] [data-action="archive"]`).click();
+    receipts.push(receipt(writes[4], "rejected", "出现更新的输入"));
+    notify();
+    await until(
+        () => find(".recent-bubble")?.textContent.includes("出现更新的输入"),
+        "read-first rejection missing",
+    );
+    writes[4].resolve({ item: receipts.at(-1).items[0] });
+    find(`[data-id="${primary.id}"] [data-action="archive"]`).click();
+    primary.archived = true;
+    writes[5].resolve({ item: { id: primary.id, status: "archived" } });
+    await until(
+        () => find(".recent-bubble")?.textContent.includes(primary.title),
+        "new result did not replace the bubble",
+    );
+    const trigger = find("#recent-results-open").getBoundingClientRect();
+    const bubble = find(".recent-bubble").getBoundingClientRect();
+    requireInBrowser(
+        bubble.top >= trigger.bottom && Math.abs(bubble.right - trigger.right) < 12,
+        "bubble is not positioned beneath the recent results control",
+    );
+    await checkBubbleLifetime(host);
+    find("#recent-results-open").click();
+    requireInBrowser(
+        find("#recent-results-list").textContent.match(/出现更新的输入/gu)?.length === 1,
+        "read-first receipt and direct response were both recorded",
+    );
+    find("#recent-results-list").hidePopover();
+    find(`[data-id="${rejected.id}"] [data-action="archive"]`).click();
+    account("second");
+    writes[6].resolve({ item: { id: rejected.id, status: "rejected" } });
+    account("first");
+    await sleep(120);
+    find("#recent-results-open").click();
+    requireInBrowser(!find(".recent-row"), "account switch allowed a stale result back in");
+    find("#recent-results-list").hidePopover();
+}
+
+async function checkBubbleLifetime({ find }) {
+    find(".recent-bubble .quiet").focus();
+    await sleep(7100);
+    requireInBrowser(find(".recent-bubble"), "success bubble expired while focused");
+    find("#recent-results-open").focus();
+    await until(
+        () => !find(".recent-bubble"),
+        "success bubble did not expire after focus left",
+        200,
+    );
+}
+
+async function pilotHistoryLimit(host) {
+    const { find, rejected, writes, account } = host;
+    const archive = () => find(`[data-id="${rejected.id}"] [data-action="archive"]:enabled`);
+    (await until(archive, "archive unavailable for retry check")).click();
+    const lost = writes.at(-1);
+    lost.reject(new Error("连接暂不可用"));
+    await until(
+        () => find(".card")?.textContent.includes("可用「刷新」核对"),
+        "lost receipt guidance missing",
+    );
+    find("#refresh").click();
+    const retry = await until(
+        () => writes.at(-1) !== lost && writes.at(-1),
+        "refresh did not reconcile lost request",
+    );
+    requireInBrowser(
+        retry.body.attemptId === lost.body.attemptId,
+        "refresh issued a new archive attempt",
+    );
+    retry.resolve({ item: { id: rejected.id, status: "rejected", message: "将被移出的结果" } });
+    for (let index = 1; index <= 20; index++) {
+        (await until(archive, "archive did not re-enable after verified refusal")).click();
+        writes
+            .at(-1)
+            .resolve({ item: { id: rejected.id, status: "rejected", message: `结果 ${index}` } });
+    }
+    await until(
+        () => find(".recent-row")?.textContent.includes("结果 20"),
+        "latest result not retained",
+    );
+    find("#recent-results-open").click();
+    const list = find("#recent-results-list");
+    requireInBrowser(
+        list.querySelectorAll(".recent-row").length === 20 &&
+            !list.textContent.includes("将被移出的结果"),
+        "result history did not enforce the capacity",
+    );
+    account("first", false);
+    await until(() => !find("#recent-results-open"), "rollback did not remove recent results");
+}
+
+async function desktopRecentFixture(mount, connect) {
+    const host = recentFixture(mount, connect);
+    const close = await archivedWhileClosed(host, host.open());
+    await pilotRestore(host);
+    await pilotArchiveOrdering(host);
+    await pilotHistoryLimit(host);
+    close();
+}
+
+test("desktop recent results reconcile, deduplicate and stay with the originating account", (context) =>
+    desktopBoardCheck(
+        context,
+        desktopRecentFixture,
+        [
+            recentFixture,
+            archivedWhileClosed,
+            pilotRestore,
+            pilotArchiveOrdering,
+            checkBubbleLifetime,
+            pilotHistoryLimit,
+        ],
+        22000,
+    ));
 test("standalone web displays unset and confirmed priorities without write controls", (context) =>
     isolatedWebCheck(context, standalonePriorityIsReadOnly));
 
