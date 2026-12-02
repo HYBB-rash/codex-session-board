@@ -5,7 +5,8 @@
         :key="session.id"
         :session="session"
         :model="model"
-        :dependencies="dependencies"/>
+        :dependencies="dependencies"
+        @click="openFromCard(session, $event)"/>
 </Teleport>
 <Teleport :to="layout.jump">
     <button v-if="model.todo" type="button" data-state="todo" @click="layout.jumpTo('todo')">
@@ -101,7 +102,8 @@
                 :key="session.id"
                 :session="session"
                 :model="model"
-                :dependencies="dependencies"/>
+                :dependencies="dependencies"
+                @click="openFromCard(session, $event)"/>
             <div
                 v-if="!column.sessions.length"
                 class="empty-column">
@@ -119,6 +121,7 @@ import ColumnSort from "./ColumnSort.vue";
 import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";
 import type { createBoardLayout } from "./layout";
+import type { BoardSession } from "./session";
 import TodoCard from "./todo-card";
 
 const props = defineProps<{
@@ -126,6 +129,18 @@ const props = defineProps<{
     dependencies: BoardControls;
     layout: ReturnType<typeof createBoardLayout>;
 }>();
+
+function openFromCard(session: BoardSession, event: MouseEvent) {
+    const { model, dependencies } = props;
+    if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
+    const origin = event.currentTarget as HTMLElement;
+    const control = event.target.closest(
+        "button,a,input,select,textarea,details,[popover],.side-chat-activity",
+    );
+    const title = control?.matches("button.card-title") === true;
+    if (title || !origin.contains(control))
+        dependencies.openCard(session, title && event.detail === 0, origin);
+}
 
 function createTodo(event: MouseEvent) {
     props.dependencies.createTodo(event.currentTarget as HTMLButtonElement);

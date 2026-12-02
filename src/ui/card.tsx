@@ -1,4 +1,3 @@
-import { defineComponent, onBeforeUnmount, onMounted, type PropType, shallowRef } from "vue";
 import type { BoardControls, BoardModel } from "./columns";
 import { PriorityMenu, PriorityTag } from "./priority";
 import type { BoardSession } from "./session";
@@ -6,12 +5,12 @@ import { CardNote, CardProject } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
 
 type CardActions = ReturnType<BoardControls["actions"]>;
-type SessionCardActions = {
+interface SessionCardProps {
     session: BoardSession;
     model: BoardModel;
     dependencies: BoardControls;
-    actions: CardActions;
-};
+}
+type SessionCardActions = SessionCardProps & { actions: CardActions };
 
 function CardNotices({ session, actions }: { session: BoardSession; actions: CardActions }) {
     const titleSync = session.titleSyncError
@@ -138,59 +137,35 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
     );
 }
 
-export default defineComponent({
-    props: {
-        session: { type: Object as PropType<BoardSession>, required: true },
-        model: { type: Object as PropType<BoardModel>, required: true },
-        dependencies: { type: Object as PropType<BoardControls>, required: true },
-    },
-    setup(props) {
-        const article = shallowRef<HTMLElement>();
-        function openFromCard(event: MouseEvent) {
-            const { session, model, dependencies } = props;
-            if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
-            const origin = event.currentTarget as HTMLElement;
-            const control = event.target.closest(
-                "button,a,input,select,textarea,details,[popover],.side-chat-activity",
-            );
-            const title = control?.matches("button.card-title") === true;
-            if (title || !origin.contains(control))
-                dependencies.openCard(session, title && event.detail === 0, origin);
-        }
-        onMounted(() => article.value?.addEventListener("click", openFromCard));
-        onBeforeUnmount(() => article.value?.removeEventListener("click", openFromCard));
-
-        return () => {
-            const { session, dependencies } = props;
-            const actions = dependencies.actions(session);
-            return (
-                <article
-                    ref={article}
-                    class={[
-                        "card board-surface",
-                        {
-                            offline: session.canOpen === false,
-                            "drag-source": dependencies.drag.source?.id === session.id,
-                        },
-                    ]}
-                    data-id={session.id}
-                    data-side-chat-host=""
-                    aria-label={session.title}
-                    draggable={actions.canAdjust}
-                    onDragstart={(event) => dependencies.drag.start(session, event)}
-                    onDragend={dependencies.drag.cancel}>
-                    <CardTitle {...props} actions={actions} />
-                    <div class="card-properties">
-                        <CardProject project={dependencies.project(session)} />
-                        <PriorityTag priority={session.priority} />
-                        {session.sideChatActivity && (
-                            <SideChatActivity activity={session.sideChatActivity} />
-                        )}
-                    </div>
-                    <CardStatus session={session} actions={actions} />
-                    <CardFooter {...props} actions={actions} />
-                </article>
-            );
-        };
-    },
-});
+export default function SessionCard(props: SessionCardProps) {
+    const { session, dependencies } = props;
+    const actions = dependencies.actions(session);
+    return (
+        <article
+            class={[
+                "card board-surface",
+                {
+                    offline: session.canOpen === false,
+                    "drag-source": dependencies.drag.source?.id === session.id,
+                },
+            ]}
+            data-id={session.id}
+            data-side-chat-host=""
+            aria-label={session.title}
+            draggable={actions.canAdjust}
+            onDragstart={(event) => dependencies.drag.start(session, event)}
+            onDragend={dependencies.drag.cancel}>
+            <CardTitle {...props} actions={actions} />
+            <div class="card-properties">
+                <CardProject project={dependencies.project(session)} />
+                <PriorityTag priority={session.priority} />
+                {session.sideChatActivity && (
+                    <SideChatActivity activity={session.sideChatActivity} />
+                )}
+            </div>
+            <CardStatus session={session} actions={actions} />
+            <CardFooter {...props} actions={actions} />
+        </article>
+    );
+}
+SessionCard.props = ["session", "model", "dependencies"];

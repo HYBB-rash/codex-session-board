@@ -1,4 +1,3 @@
-import { defineComponent, type PropType } from "vue";
 import { todoEditable } from "../extensions/todo/types.js";
 import type { BoardControls } from "./columns";
 import { PriorityMenu, PriorityTag } from "./priority";
@@ -56,69 +55,58 @@ function TodoDelete({ card, remove }: { card: TodoPresentation; remove(): void }
     );
 }
 
-export default defineComponent({
-    props: {
-        card: { type: Object as PropType<TodoPresentation>, required: true },
-        edit: {
-            type: Function as PropType<(card: TodoPresentation, origin: HTMLElement) => void>,
-            required: true,
-        },
-        run: { type: Function as PropType<(card: TodoPresentation) => void>, required: true },
-        remove: { type: Function as PropType<(card: TodoPresentation) => void>, required: true },
-        savePriority: {
-            type: Function as PropType<BoardControls["savePriority"] | null>,
-            required: true,
-        },
-    },
-    setup(props) {
-        function edit(event: MouseEvent) {
-            const button = event.currentTarget as HTMLButtonElement;
-            const origin = button.closest<HTMLElement>(".todo-card") ?? button;
-            props.edit(props.card, origin);
-        }
+interface TodoCardProps {
+    card: TodoPresentation;
+    edit(card: TodoPresentation, origin: HTMLElement): void;
+    run(card: TodoPresentation): void;
+    remove(card: TodoPresentation): void;
+    savePriority: BoardControls["savePriority"] | null;
+}
 
-        return () => {
-            const { card } = props;
-            const editable = todoEditable(card.status);
-            const message = card.offline ? card.unavailable : card.message;
-            return (
-                <article
-                    class={["card board-surface", "todo-card", { offline: card.offline }]}
-                    data-id={card.key}
-                    data-todo-id={card.id}
-                    data-todo-host={card.hostId}
-                    data-todo-status={card.status}
-                    aria-label={card.title}
-                    aria-busy={card.status === "starting" || card.deleting}>
-                    <button
-                        type="button"
-                        class="card-title title"
-                        data-action="todo-edit"
-                        title={card.unavailable || "编辑 TODO"}
-                        disabled={!editable || card.deleting || Boolean(card.unavailable)}
-                        onClick={edit}>
-                        {card.title}
-                    </button>
-                    {card.excerpt && (
-                        <p class="card-note muted-caption todo-preview">{card.excerpt}</p>
-                    )}
-                    <div class="card-properties">
-                        <CardProject project={card.project} />
-                        <PriorityTag priority={card.priority} />
-                    </div>
-                    <div class="card-footer wrap-row">
-                        {card.attachmentCount > 0 && (
-                            <span class="todo-attachments">{card.attachmentCount} 个附件</span>
-                        )}
-                        <TodoRun card={card} run={() => props.run(card)} />
-                        <TodoDelete card={card} remove={() => props.remove(card)} />
-                        {props.savePriority && editable && !card.deleting && !card.unavailable && (
-                            <PriorityMenu card={card} kind="todo" save={props.savePriority} />
-                        )}
-                    </div>
-                    {message && <p class="todo-message">{message}</p>}
-                </article>
-            );
-        };
-    },
-});
+function editFromTitle({ card, edit }: TodoCardProps, event: MouseEvent) {
+    const button = event.currentTarget as HTMLButtonElement;
+    edit(card, button.closest<HTMLElement>(".todo-card") ?? button);
+}
+
+export default function TodoCard(props: TodoCardProps) {
+    const { card, run, remove, savePriority } = props;
+    const editable = todoEditable(card.status);
+    const message = card.offline ? card.unavailable : card.message;
+    return (
+        <article
+            class={["card board-surface", "todo-card", { offline: card.offline }]}
+            data-id={card.key}
+            data-todo-id={card.id}
+            data-todo-host={card.hostId}
+            data-todo-status={card.status}
+            aria-label={card.title}
+            aria-busy={card.status === "starting" || card.deleting}>
+            <button
+                type="button"
+                class="card-title title"
+                data-action="todo-edit"
+                title={card.unavailable || "编辑 TODO"}
+                disabled={!editable || card.deleting || Boolean(card.unavailable)}
+                onClick={(event) => editFromTitle(props, event)}>
+                {card.title}
+            </button>
+            {card.excerpt && <p class="card-note muted-caption todo-preview">{card.excerpt}</p>}
+            <div class="card-properties">
+                <CardProject project={card.project} />
+                <PriorityTag priority={card.priority} />
+            </div>
+            <div class="card-footer wrap-row">
+                {card.attachmentCount > 0 && (
+                    <span class="todo-attachments">{card.attachmentCount} 个附件</span>
+                )}
+                <TodoRun card={card} run={() => run(card)} />
+                <TodoDelete card={card} remove={() => remove(card)} />
+                {savePriority && editable && !card.deleting && !card.unavailable && (
+                    <PriorityMenu card={card} kind="todo" save={savePriority} />
+                )}
+            </div>
+            {message && <p class="todo-message">{message}</p>}
+        </article>
+    );
+}
+TodoCard.props = ["card", "edit", "run", "remove", "savePriority"];

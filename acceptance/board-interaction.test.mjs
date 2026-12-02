@@ -1414,6 +1414,48 @@ async function todoProjectMatches(host) {
     );
 }
 
+async function cardBindings(host) {
+    const find = (selector) => document.querySelector(selector);
+    const title = await until(() => find('[data-action="preview"]'), "session card missing");
+    const card = title.closest(".card");
+    card.querySelector(".project-tag summary").click();
+    await sleep(30);
+    requireInBrowser(!host.previewReads.length, "a protected click read the session");
+    title.focus();
+    card.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    const preview = await until(() => host.previewReads[0], "background click did not read");
+    requireInBrowser(
+        host.previewReads.length === 1 && document.activeElement === title,
+        "the pointer read duplicated the request or stole focus",
+    );
+    preview.resolve({ turnId: null, html: null, inProgress: false });
+    find("#reply-close").click();
+    await until(() => find("#reply-reader").hidden, "preview did not close");
+    title.click();
+    await until(
+        () => document.activeElement === find("#reply-close") && host.previewReads.length === 2,
+        "keyboard click did not move focus into the preview",
+    );
+    host.previewReads[1].resolve({ turnId: null, html: null, inProgress: false });
+    find("#reply-close").click();
+
+    const original = window.fetch;
+    let edited;
+    window.fetch = (path, options) => {
+        if (path !== "/api/todo/open") return original(path, options);
+        edited = JSON.parse(options.body);
+        return Promise.resolve(Response.json({ ok: true }));
+    };
+    find('[data-action="todo-edit"]').click();
+    const request = await until(() => edited, "TODO title did not open its draft");
+    requireInBrowser(
+        request.id === host.todo.id &&
+            request.hostId === host.todo.hostId &&
+            request.revision === host.todo.revision,
+        "TODO title changed the draft identity",
+    );
+}
+
 async function isolatedWebCheck(context, scenario) {
     const assets = new URL("../dist/board-assets/", import.meta.url);
     const [board, script, worker] = await Promise.all([
@@ -1458,3 +1500,5 @@ test("remote TODO labels and project filters preserve raw and nullable project k
     isolatedWebCheck(context, todoProjectMatches));
 test("the board opens across hosts and defaults new sessions to the local workspace", (context) =>
     isolatedWebCheck(context, boardDefaults));
+test("card background, keyboard title and TODO title retain their separate actions", (context) =>
+    isolatedWebCheck(context, cardBindings));
