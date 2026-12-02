@@ -5,8 +5,21 @@ import {
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
+import {
+    readTodoRunOptions,
+    rememberUnverifiedSpeed,
+    selectionIssue,
+    todoSpeedName,
+} from "./selection.js";
 import type { TodoStore, TodoStoreTarget } from "./store.js";
-import type { ComposerDocument, TodoRecord, TodoSettings, WorktreeCheckout } from "./types.js";
+import {
+    type ComposerDocument,
+    type TodoRecord,
+    type TodoSelection,
+    type TodoSettings,
+    todoEffort,
+    type WorktreeCheckout,
+} from "./types.js";
 
 type FirstInput =
     | { type: "text"; text: string; text_elements: [] }
@@ -168,22 +181,18 @@ async function firstInput(
     return input;
 }
 
-async function verifyModel(
+async function verifySelection(
     desktop: DesktopConnection,
     connection: HostConnection,
-    model: string | null,
+    cwd: string,
+    selection: TodoSelection,
+    effort: string | null,
+    accountScope: string,
 ) {
-    if (!model) return;
-    let cursor: string | null = null;
-    do {
-        const page = (await desktop.request(connection, "model/list", { cursor, limit: 100 })) as {
-            data?: { model: string }[];
-            nextCursor?: string | null;
-        };
-        if (page.data?.some((entry) => entry.model === model)) return;
-        cursor = page.nextCursor ?? null;
-    } while (cursor !== null);
-    throw new Error("所选模型在目标主机不可用");
+    if (!selection.model && !selection.serviceTier && !effort) return;
+    const options = await readTodoRunOptions(desktop, connection, cwd, accountScope);
+    const issue = selectionIssue(options, selection, effort);
+    if (issue) throw new Error(issue);
 }
 
 function nativeApproval(value: unknown): Approval | undefined {
@@ -282,18 +291,20 @@ export async function prepareTodoExecution(
     cwd: string,
 ) {
     const { connection } = current;
-    const { model, mode, permission } = record.input.settings;
-    const effort = model ? record.input.settings.effort : null;
+    const { model, mode, permission, serviceTier = null } = record.input.settings;
+    const effort = todoEffort(record.input.settings);
+    const speed = serviceTier ? { serviceTier } : {};
     const [input, overrides] = await Promise.all([
         firstInput(desktop, store, current, record, cwd),
         permissions(desktop, connection, cwd, permission),
-        verifyModel(desktop, connection, model),
+        verifySelection(desktop, connection, cwd, { model, serviceTier }, effort, current.scope),
     ]);
     return {
         threadParams: {
             cwd,
             projectId: record.target.projectId,
             ...(model ? { model, allowProviderModelFallback: false } : {}),
+            ...speed,
             ...overrides,
         },
         turnParams(actualModel: string | null, actualEffort?: string | null) {
@@ -310,6 +321,7 @@ export async function prepareTodoExecution(
                     : undefined;
             return {
                 input,
+                ...speed,
                 ...turnPermissions(overrides, cwd),
                 ...(collaborationMode ? { collaborationMode } : effort ? { effort } : {}),
             };
@@ -317,22 +329,57 @@ export async function prepareTodoExecution(
     };
 }
 
+function settingsMismatch(message: string, actual: TodoSelection | undefined) {
+    return Object.assign(new Error(message), { name: "TodoThreadSettingsMismatch", actual });
+}
+
+export function mismatchActual(error: unknown): TodoSelection | undefined {
+    if (error instanceof Error && error.name === "TodoThreadSettingsMismatch")
+        return (error as ReturnType<typeof settingsMismatch>).actual;
+    return undefined;
+}
+
 export async function startTodoThread(
     desktop: DesktopConnection,
     connection: HostConnection,
     params: Awaited<ReturnType<typeof prepareTodoExecution>>["threadParams"],
+    accountScope = "",
 ) {
     const reply = (await desktop.request(connection, "thread/start", params)) as {
         thread?: Thread;
         model?: string;
+        serviceTier?: string | null;
         reasoningEffort?: string;
     } | null;
+    desktop.assertCurrent(connection);
     if (
         !isThreadId(reply?.thread?.id) ||
         reply.thread.cwd !== params.cwd ||
-        reply.thread.projectId !== params.projectId ||
-        (params.model && reply.model !== params.model)
+        reply.thread.projectId !== params.projectId
     )
         throw new Error("Codex 新会话的主机、项目、目录或模型回执不一致");
-    return { threadId: reply.thread.id, model: reply.model ?? null, effort: reply.reasoningEffort };
+    const model = typeof reply.model === "string" && reply.model ? reply.model : null;
+    const serviceTier =
+        typeof reply.serviceTier === "string" && reply.serviceTier ? reply.serviceTier : null;
+    const actual = model && serviceTier ? { model, serviceTier } : undefined;
+    if (params.model && model !== params.model)
+        throw settingsMismatch(
+            `已选模型 ${params.model}，主机返回 ${model ?? "未知"}，首条消息尚未发送`,
+            actual,
+        );
+    if (params.serviceTier && serviceTier !== params.serviceTier) {
+        rememberUnverifiedSpeed(
+            desktop,
+            connection,
+            accountScope,
+            model,
+            params.serviceTier,
+            !Object.hasOwn(reply, "serviceTier"),
+        );
+        throw settingsMismatch(
+            `已选速度${todoSpeedName(params.serviceTier)}，主机返回${serviceTier ? todoSpeedName(serviceTier) : "未指定档位"}，首条消息尚未发送`,
+            actual,
+        );
+    }
+    return { threadId: reply.thread.id, model, serviceTier, effort: reply.reasoningEffort };
 }
