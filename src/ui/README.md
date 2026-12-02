@@ -26,7 +26,7 @@ The [browser regression](../../acceptance/board-interaction.test.mjs) `session p
 
 ## Previews, native routes and focus
 
-[Session columns](SessionColumns.vue) route clicks on session cards. Titles remain keyboard entry points, and nested controls retain their actions.
+[Columns](SessionColumns.vue) share counts, jumps and sorting. Only session columns accept drops. Titles support keyboard navigation. Nested controls handle their actions.
 
 The [reply preview](preview/ReplyPreview.vue) ties each receipt to the opening that requested it and derives the displayed status from that receipt. Closing and reopening the same card starts another read. A late receipt cannot replace the text currently being read. The newer-reply action remains available if a later snapshot reports the older turn. The [board controller](controller.ts) manages session navigation and allows only one open request at a time. A failed request leaves the preview open for retry. When closing a preview requires focus restoration, it looks up the current visible, enabled title by card ID and falls back to the host filter. The [window host](../runtime/host.ts) owns routing and focus for a native desktop overlay.
 
