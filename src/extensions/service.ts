@@ -788,8 +788,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function publishSnapshot() {
-        if (!runtime.listeners.size || !runtime.context) return;
         for (const listener of runtime.listeners) listener();
+    }
+
+    function recentArchiveScope() {
+        return runtime.settings.recentResults && runtime.context
+            ? (runtime.accountScope ?? undefined)
+            : undefined;
     }
 
     async function readBoard(): Promise<void> {
@@ -801,6 +806,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             runtime.accountScope = null;
             sideChats.clear();
             ports.authority(undefined);
+            publishSnapshot();
         }
         const settings = await ports.settings(account);
         const titleStartedAt = settings.syncTitles ? await ports.titleEpoch(account) : undefined;
@@ -1635,6 +1641,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return {
             accountScope: requiredScope(),
             hostTaskState: hostTasks(),
+            recentResults: runtime.settings.recentResults === true,
             states,
             sessions: boardSessions,
             todoSupported: todos.available(),
@@ -2711,6 +2718,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return destination && (!receipt.sectionVersion || card.state === state) ? state : "review";
     }
 
+    function restoreRefused(message: string) {
+        return Object.assign(new Error(message), { restoreRefused: true });
+    }
+
     async function activeArchiveDirectory(connection: HostConnection) {
         const active = await listedThreads(connection, false);
         desktop.assertCurrent(connection);
@@ -2734,7 +2745,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } catch (error) {
             if (definiteArchiveFailure(error)) {
                 await archiveRestoreIntent(id, intent);
-                throw error;
+                throw restoreRefused(errorText(error));
             }
             failure = { error };
         }
@@ -2781,7 +2792,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !canWrite(runtime.settings, card.threadId) ||
             (hostTasks() && !canEditHostTasks(runtime.hosts.get(card.hostId)))
         )
-            throw new Error("此会话当前只读，无法恢复");
+            throw restoreRefused("此会话当前只读，无法恢复");
         const intent = runtime.ledger.archiveRestores?.[id] ?? {
             state: restoreState(card, archivedReceipt(card), context),
         };
@@ -2807,8 +2818,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function requestArchive(path: string, body: object | undefined) {
+    async function requestArchive(path: string, body: object | undefined, scope?: string) {
         await freshContext();
+        if (scope !== undefined && scope !== requiredScope()) throw new Error("Codex 账号已变更");
         const args = body as
             | (Partial<ArchiveTarget> & { attemptId?: string; batchId?: unknown })
             | undefined;
@@ -3372,12 +3384,38 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         taskChanged,
         subscribe(listener: (value: ReturnType<typeof snapshot>) => void) {
             signal?.throwIfAborted();
-            const update = () => listener(snapshot());
+            const update = () => {
+                if (runtime.context) listener(snapshot());
+            };
+            runtime.listeners.add(update);
+            update();
+            return () => runtime.listeners.delete(update);
+        },
+        snapshot,
+        accountScope: () => (runtime.context ? (runtime.accountScope ?? undefined) : undefined),
+        watchRecentArchive(listener: (scope: string | undefined) => void) {
+            const update = () => listener(recentArchiveScope());
             runtime.listeners.add(update);
             if (runtime.context) update();
             return () => runtime.listeners.delete(update);
         },
-        snapshot,
+        async requestRecentArchive(path: string, body: object | undefined, scope: string) {
+            const context = requiredContext();
+            let result: unknown;
+            try {
+                result = await requestArchive(path, body, scope);
+            } catch (error) {
+                if (
+                    path !== "/api/archive-restore" ||
+                    !(error instanceof Error && "restoreRefused" in error)
+                )
+                    throw error;
+                result = { restored: false, message: error.message };
+            }
+            await freshContext(context);
+            if (scope !== requiredScope()) throw new Error("Codex 账号已变更");
+            return result;
+        },
         openTodo: async (body: object | undefined) => {
             if (!body) throw new Error("缺少 TODO 编辑参数");
             return todos.open(body as TodoOpenRequest);

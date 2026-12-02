@@ -4,6 +4,7 @@ export interface BoardSettings {
     mode: BoardMode;
     taskState?: "host" | "migration";
     projectManagement?: boolean;
+    recentResults?: boolean;
     syncTitles: boolean;
     pageSize: number;
     maxPages: number;
@@ -27,6 +28,7 @@ const accepts = {
     historyPerPoll: positiveInteger,
     taskState: (value: unknown) => value === undefined || value === "host" || value === "migration",
     projectManagement: (value: unknown) => value === undefined || typeof value === "boolean",
+    recentResults: (value: unknown) => value === undefined || typeof value === "boolean",
     writableThreadIds: (value: unknown) =>
         value === undefined ||
         (Array.isArray(value) &&
