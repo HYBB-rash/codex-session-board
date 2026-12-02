@@ -23,12 +23,6 @@ export interface BoardService {
     created?: string;
 }
 
-export interface BoardStatus {
-    service: BoardService | null;
-    running: boolean;
-    injected: boolean;
-}
-
 export interface BridgeRequest {
     id: number;
     method: "send" | "invoke";
@@ -47,19 +41,10 @@ const {
     read: readBoard,
     write: writeBoard,
     clear: clearBoard,
-} = officialReceipt("board.json", (text): BoardService | null => {
-    const value = JSON.parse(text) as Partial<BoardService>;
-    if (
-        typeof value.pid !== "number" ||
-        !Number.isSafeInteger(value.pid) ||
-        value.pid <= 0 ||
-        typeof value.appPid !== "number" ||
-        typeof value.port !== "number" ||
-        typeof value.startedAt !== "string"
-    )
-        return null;
-    return value as BoardService;
-});
+} = officialReceipt<BoardService>(
+    "board.json",
+    ({ appPid, port }) => typeof appPid === "number" && typeof port === "number",
+);
 
 function boardRunning(service: BoardService): boolean {
     if (!isRunning(service.pid)) return false;
@@ -287,7 +272,7 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
     return service;
 }
 
-export async function boardStatus(): Promise<BoardStatus> {
+export async function boardStatus() {
     const service = readBoard();
     const running = service !== null && boardRunning(service);
     if (!running) return { service, running, injected: false };

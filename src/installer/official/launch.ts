@@ -30,27 +30,39 @@ export interface OfficialLaunch {
     created?: string;
 }
 
-export interface OfficialStatus {
-    launch: OfficialLaunch | null;
-    running: boolean;
-    port: number | null;
-    target: boolean;
-}
-
 const directory = path.join(stateDir, "official");
 const logPath = path.join(logs, "official.log");
 const targetUrl = "app://-/index.html";
 
-export function officialReceipt<Value>(name: string, parse: (text: string) => Value | null) {
+function optionalRead<Value>(read: () => Value | null): Value | null {
+    try {
+        return read();
+    } catch {
+        return null;
+    }
+}
+
+export function officialReceipt<Value extends { pid: number; startedAt: string }>(
+    name: string,
+    valid: (value: Partial<Value>) => boolean,
+) {
     const file = path.join(directory, name);
-    return {
-        read() {
-            try {
-                return parse(readFileSync(file, "utf8"));
-            } catch {
+    const parse = (read: () => string) =>
+        optionalRead(() => {
+            const value = JSON.parse(read()) as Partial<Value> | null;
+            if (
+                typeof value?.pid !== "number" ||
+                !Number.isSafeInteger(value.pid) ||
+                value.pid <= 0 ||
+                typeof value.startedAt !== "string" ||
+                !valid(value)
+            )
                 return null;
-            }
-        },
+            return value as Value;
+        });
+    return {
+        parse: (text: string) => parse(() => text),
+        read: () => parse(() => readFileSync(file, "utf8")),
         write(value: Value) {
             mkdirSync(directory, { recursive: true, mode: 0o700 });
             writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
@@ -88,35 +100,18 @@ export function parsePort(value: string): number | null {
 }
 
 export function readPort(dataDir: string): number | null {
-    try {
-        return parsePort(readFileSync(path.join(dataDir, "DevToolsActivePort"), "utf8"));
-    } catch {
-        return null;
-    }
+    return optionalRead(() =>
+        parsePort(readFileSync(path.join(dataDir, "DevToolsActivePort"), "utf8")),
+    );
 }
 
-export function parseLaunch(value: string): OfficialLaunch | null {
-    try {
-        const launch = JSON.parse(value) as Partial<OfficialLaunch>;
-        if (
-            typeof launch.appDir !== "string" ||
-            typeof launch.binary !== "string" ||
-            typeof launch.pid !== "number" ||
-            !Number.isSafeInteger(launch.pid) ||
-            launch.pid <= 0 ||
-            typeof launch.dataDir !== "string" ||
-            typeof launch.startedAt !== "string" ||
-            (launch.created !== undefined && typeof launch.created !== "string")
-        )
-            return null;
-        return launch as OfficialLaunch;
-    } catch {
-        return null;
-    }
-}
-
-const launchReceipt = officialReceipt("launch.json", parseLaunch);
-export const { read: readLaunch } = launchReceipt;
+const launchReceipt = officialReceipt<OfficialLaunch>(
+    "launch.json",
+    ({ appDir, binary, dataDir, created }) =>
+        [appDir, binary, dataDir].every((value) => typeof value === "string") &&
+        (created === undefined || typeof created === "string"),
+);
+export const { parse: parseLaunch, read: readLaunch } = launchReceipt;
 const { write: writeLaunch, clear: clearLaunch } = launchReceipt;
 
 export function isRunning(pid: number): boolean {
@@ -338,7 +333,7 @@ export async function probeOfficial(expectedPid?: number) {
     return { launch, running, port, page: await findCodexPage(port) };
 }
 
-export async function officialStatus(): Promise<OfficialStatus> {
+export async function officialStatus() {
     const { launch, running, port, page } = await probeOfficial();
     return { launch, running, port, target: page !== null };
 }
