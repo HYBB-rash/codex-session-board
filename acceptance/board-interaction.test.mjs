@@ -1125,6 +1125,10 @@ function isolatedWebHost() {
         preview: "运行测试",
         revision: 3,
         sequence: 4,
+        accountScope: "f".repeat(64),
+        storeId: "fixture-store",
+        selection: { model: null, serviceTier: null },
+        effort: "high",
         attachmentCount: 0,
         status: "draft",
         updatedAt: 10,
@@ -1159,6 +1163,22 @@ function isolatedWebHost() {
             previewReads.push(request);
             return request.promise;
         },
+        "/api/todo/options": () => ({
+            defaults: { model: "sol", serviceTier: "priority" },
+            models: [
+                {
+                    id: "sol",
+                    name: "Sol",
+                    efforts: ["high"],
+                    speeds: [
+                        { id: "priority", name: "快速" },
+                        { id: "default", name: "标准" },
+                    ],
+                },
+                { id: "astra", name: "Astra", efforts: ["low"], speeds: [] },
+            ],
+            warning: null,
+        }),
         "/api/todo/run": (body) => {
             requireInBrowser(
                 body.id === todo.id &&
@@ -1167,6 +1187,7 @@ function isolatedWebHost() {
                 "incorrect TODO run target",
             );
             const request = Promise.withResolvers();
+            request.body = body;
             runs.push(request);
             return request.promise;
         },
@@ -1409,7 +1430,7 @@ async function todoRunLifecycle(host) {
     const row = () => document.querySelector('[data-todo-id="todo-1"]');
     const button = () => row()?.querySelector('[data-action="todo-run"]');
     const starting = () => row()?.dataset.todoStatus === "starting" && button()?.disabled;
-    (await until(button, "missing draft TODO")).click();
+    (await until(() => button() && !button().disabled && button(), "missing draft TODO")).click();
     const run = await until(() => host.runs[0], "missing run request");
     requireInBrowser(starting(), "starting TODO remained actionable");
     host.card.title = "无关刷新";
@@ -1437,6 +1458,7 @@ async function todoRunLifecycle(host) {
     );
     host.failSnapshots(false);
     host.todo.status = "retry";
+    host.todo.sequence++;
     document.querySelector("#refresh").click();
     await until(
         () => row()?.dataset.todoStatus === "retry" && !button().disabled,
@@ -1450,6 +1472,87 @@ async function todoRunLifecycle(host) {
         () => row()?.dataset.todoStatus === "checking" && !button(),
         "readback did not replace the local starting state",
     );
+}
+
+async function todoCardSettings(host) {
+    const card = () => document.querySelector('[data-todo-id="todo-1"]');
+    const button = (action) => card().querySelector(`[data-action="todo-${action}"]`);
+    const choose = async (field, name) => {
+        button(field).click();
+        const option = await until(
+            () =>
+                [...card().querySelectorAll(':popover-open [role="menuitemradio"]')].find(
+                    (entry) => entry.textContent === name,
+                ),
+            `missing ${name}`,
+        );
+        option.click();
+        await until(() => !card().querySelector(":popover-open"), "picker remained open");
+    };
+    await until(() => card() && !button("run").disabled, "settings unavailable");
+    for (const width of [365, 260]) {
+        card().style.width = `${width}px`;
+        const field = button("speed").getBoundingClientRect();
+        const run = button("run").getBoundingClientRect();
+        requireInBrowser(
+            width > 295
+                ? run.left >= field.right && run.top === field.top
+                : run.top >= field.bottom,
+            `unexpected settings layout at ${width}px`,
+        );
+        if (width === 260) await choose("speed", "跟随主机 · 快速");
+        await choose("model", "Astra");
+        requireInBrowser(
+            button("run").disabled && card().textContent.includes("high"),
+            "invalid effort allowed",
+        );
+        await choose("model", "Sol");
+        await choose("speed", "标准");
+        requireInBrowser(
+            host.runs.length === 0 && button("speed").textContent.includes("标准"),
+            "choice submitted immediately",
+        );
+    }
+    button("speed").focus();
+    button("speed").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    );
+    await until(() => card().querySelector(":popover-open"), "keyboard did not open menu");
+    requireInBrowser(
+        document.activeElement.textContent === "标准",
+        "selected speed did not receive focus",
+    );
+    document.activeElement.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    requireInBrowser(document.activeElement === button("speed"), "focus did not return to picker");
+    document.querySelector("#refresh").click();
+    await until(
+        () => button("speed").title.includes("跟随主机") && button("speed").title.includes("快速"),
+        "refresh retained the local draft",
+    );
+    await choose("speed", "标准");
+    button("run").click();
+    const sent = await until(() => host.runs[0], "run omitted selection");
+    requireInBrowser(
+        sent.body.selection.serviceTier === "default" && sent.body.selection.model === null,
+        "run confused follow and standard",
+    );
+    requireInBrowser(
+        sent.body.sequence === host.todo.sequence &&
+            sent.body.storeId === host.todo.storeId &&
+            Boolean(sent.body.operation),
+        "run omitted version or operation",
+    );
+    sent.reject(new Error("receipt lost"));
+    await until(() => !button("run").disabled, "run stayed locked after readback");
+    button("run").click();
+    const replay = await until(() => host.runs[1], "missing run replay");
+    requireInBrowser(
+        JSON.stringify(replay.body) === JSON.stringify(sent.body),
+        "replay changed the original request",
+    );
+    replay.resolve({ ok: true });
 }
 
 async function todoProjectMatches(host) {
@@ -1675,6 +1778,54 @@ test("PWA installation consumes each browser install event once", (context) =>
     isolatedWebCheck(context, installLifecycle));
 test("TODO launch remains locked through unrelated and failed snapshots until readback", (context) =>
     isolatedWebCheck(context, todoRunLifecycle));
+test("TODO card model and speed are temporary until run, including on narrow cards", (context) =>
+    isolatedWebCheck(context, todoCardSettings));
+
+async function todoSettingsReadback(host) {
+    const card = () => document.querySelector('[data-todo-id="todo-1"]');
+    const control = (id) => card().querySelector(`[data-action="todo-${id}"]`);
+    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    await until(() => card() && !control("speed").disabled, "speed not loaded");
+    control("speed").click();
+    [...card().querySelectorAll(":popover-open button")]
+        .find((item) => item.textContent === "标准")
+        .click();
+    host.todo.offline = true;
+    refresh();
+    await until(
+        () => card().classList.contains("offline") && control("run").disabled,
+        "offline card enabled",
+    );
+    requireInBrowser(control("speed").textContent.includes("标准"), "offline discarded draft");
+    host.todo.offline = false;
+    refresh();
+    await until(() => !control("speed").disabled && !control("run").disabled, "reconnect failed");
+    requireInBrowser(control("speed").textContent.includes("标准"), "reconnect discarded draft");
+    Object.assign(host.todo, {
+        sequence: host.todo.sequence + 1,
+        revision: host.todo.revision + 1,
+        selection: { model: "retired", serviceTier: null },
+    });
+    refresh();
+    await until(
+        () =>
+            control("model").textContent.includes("retired") &&
+            card().textContent.includes("不可用"),
+        "unavailable saved model lost",
+    );
+    requireInBrowser(
+        control("run").disabled && control("speed").title.includes("跟随主机"),
+        "new card version kept stale draft",
+    );
+    control("model").click();
+    [...card().querySelectorAll(":popover-open button")]
+        .find((item) => item.textContent === "Sol")
+        .click();
+    await until(() => !control("run").disabled, "valid replacement failed to recover");
+}
+
+test("TODO choices survive disconnection and stale edits retain unavailable saved values", (context) =>
+    isolatedWebCheck(context, todoSettingsReadback));
 
 test("remote TODO labels and project filters preserve raw and nullable project keys", (context) =>
     isolatedWebCheck(context, todoProjectMatches));
