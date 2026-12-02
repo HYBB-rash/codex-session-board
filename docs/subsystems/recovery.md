@@ -10,7 +10,7 @@ Each service [queues](../../src/extensions/ledger.ts) drafts, sorting and archiv
 
 The shared [import delta check](../../src/extensions/records.ts) keys archives by batch ID and drafts by project and request IDs.
 
-The [board service](../../src/extensions/service.ts) assigns the next card revision. The [runtime storage adapter](../../src/runtime/board/storage.ts) isolates local data by account and user. Local edits check the expected revision and publish the record and change together. The [host journal](../../src/extensions/task-store.ts) publishes by hard link in the owning host's private directory. It selects the highest valid sequence for revisions and archive claims. Revision contenders read back the winning operation ID. Both paths recheck the account before updating memory. Offline cards retain the last observation. Codex's directories confirm active and archived status. [Local records](../../src/extensions/records.ts) · [Legacy import and rollback](../../src/migration/README.md)
+The [service](../../src/extensions/service.ts) assigns card revisions. [Local storage](../../src/runtime/board/storage.ts) isolates accounts and users, checks revisions and publishes records with their changes. The [host journal](../../src/extensions/task-store.ts) uses private hard links and the highest valid sequence for revisions and archive claims. Cards, TODOs and priorities share JSON readback and validate their own records. Contenders read the winning operation ID. Both paths recheck accounts before updating memory. Offline cards retain their last observation. Native directories confirm active or archived status. [Legacy import and rollback](../../src/migration/README.md)
 
 ## Archive and reconcile
 

@@ -10,7 +10,7 @@
 
 归档和草稿共用[导入差异检查](../../src/extensions/records.ts)，分别以批次 ID 和项目与请求 ID 组合匹配。
 
-[看板服务](../../src/extensions/service.ts)分配卡片的新版本。[运行时存储适配器](../../src/runtime/board/storage.ts)按账号和用户隔离本地数据。本地编辑核对预期版本，同时发布记录和变更条目。[主机台账](../../src/extensions/task-store.ts)通过所属主机私有目录中的硬链接发布，并为台账版本和归档认领选取最大的有效序号。争用同一版本的写入方读回先提交者的操作 ID。两条路径都在更新内存记录前复核账号。离线卡片保留上次观测，会话处于活动还是归档状态，以 Codex 原生目录读回为准。[本地记录](../../src/extensions/records.ts) · [旧数据导入与回退](../../src/migration/README.zh.md)
+[看板服务](../../src/extensions/service.ts)分配卡片版本。[本地存储](../../src/runtime/board/storage.ts)按账号和用户隔离，核对版本并同时发布记录和变更。[主机台账](../../src/extensions/task-store.ts)通过私有目录内的硬链接发布，为版本和归档认领选取最大的有效序号。卡片、TODO 和优先级共用 JSON 读回，各自验证记录。写入争用方读回先提交者的操作 ID。两条路径都在更新内存前复核账号。离线卡片保留上次观测。会话的活动或归档状态以原生目录为准。[旧数据导入与回退](../../src/migration/README.zh.md)
 
 ## 归档与核对
 
