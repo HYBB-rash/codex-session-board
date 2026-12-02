@@ -261,6 +261,7 @@ export function createArchive(ports: ArchivePorts) {
                 return rejectItem(batch, item, "pending", error);
             message = String(error);
         }
+        requireScope();
         const archivedAt = message === undefined ? Date.now() / 1000 : undefined;
         const pending = await set(batch, item, "pending", "pending", message, archivedAt);
         return confirmSubmission(batch, pending.item, requireScope, archivedAt !== undefined);

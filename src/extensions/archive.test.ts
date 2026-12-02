@@ -231,6 +231,18 @@ test("a lost native receipt after an account switch leaves the registered item p
     assert.deepEqual(fixture.checked, []);
 });
 
+test("a successful native archive receipt cannot update a pending item after an account switch", async () => {
+    const fixture = harness(undefined, async () => fixture.changeScope());
+    const archive = fixture.create();
+    await assert.rejects(archive.single(item("sent")), /账号已变更/);
+    const [batch] = archive.batches();
+    assert.equal(batch?.items[0]?.status, "pending");
+    assert.equal(batch?.items[0]?.archivedAt, undefined);
+    assert.equal(batch?.finishedAt, null);
+    assert.equal(fixture.writes(), 1);
+    assert.deepEqual(fixture.checked, []);
+});
+
 test("an archive attempt keeps its original target and can be replayed without sending again", async () => {
     const fixture = harness();
     const original = fixture.create();
