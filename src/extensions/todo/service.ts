@@ -123,9 +123,9 @@ function checkInput(input: TodoInput, target: TodoDestination) {
     if (!input.text.trim() && !input.attachments.length) throw new Error("请输入要保存的 TODO");
 }
 
-function worktreeRoot(current: TodoStoreTarget, record: TodoRecord, operation: string) {
+function worktreeRoot(current: TodoStoreTarget, record: TodoRecord) {
     const home = current.directory.slice(0, current.directory.lastIndexOf("/"));
-    return `${home}/worktrees/todo-${record.id}-${operation}`;
+    return `${home}/worktrees/todo-${record.id}-${record.operation}`;
 }
 
 function worktreeBinding(phase: TodoPhase) {
@@ -466,7 +466,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             expiresAt: Date.now() + claimLifetimeMs,
             ...(record.input.settings.worktree
                 ? {
-                      worktreeRoot: worktreeRoot(current, record, operation),
+                      worktreeRoot: worktreeRoot(current, record),
                       ...worktree,
                   }
                 : {}),

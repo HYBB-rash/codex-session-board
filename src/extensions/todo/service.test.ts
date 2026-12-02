@@ -128,6 +128,7 @@ function fixture(options?: FixtureOptions) {
     const desktop = {
         async navigate(command: { kind: string; worktreesRoot: string }) {
             if (command.kind !== "todo-worktree") return true;
+            assert.match(command.worktreesRoot, /^\/codex\/worktrees\/todo-[\da-f-]+$/);
             provisions++;
             const workspace = `${command.worktreesRoot}/checkout`;
             if (options?.skillEnabled !== undefined)
