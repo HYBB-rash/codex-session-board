@@ -12,6 +12,6 @@
 
 `codex-session-board serve` 查找已经运行的服务。发现超时且凭证对应的进程仍存活时，CLI 报告不可用并保留状态目录，避免两个实例争用目录。见[回归](../compat/entrypoints.test.ts) `an unreachable live host keeps its state directory and cannot be replaced`。`scan` 读取快照，`check-sections` 还要求本机原生目录给出有效且唯一的栏目绑定。离线快照不能确认这些绑定。[命令分派](codex-session-board.ts) · [服务发现](../compat/client.ts)
 
-`connectBoard` 在复用前核对运行中的构建与配置。构建或配置已过期的原实例，仍可在核实身份后停止。`stopBoard` 等待该实例结束服务，Codex 桌面继续运行。把凭证复制到另一个数据目录，不能取得停止原服务的权限。[服务身份测试](../compat/service/identity.test.ts) · [CLI 测试](../compat/entrypoints.test.ts)，包括 `a client bound to a stopped instance cannot close its replacement`。
+`connectBoard` 在复用前核对构建与配置。过期服务仍可在核实身份后停止。`stopBoard` 等待活动凭证不再指向该实例，Codex 桌面继续运行。把凭证复制到另一个数据目录，不能取得停止原服务的权限。[服务身份测试](../compat/service/identity.test.ts) · [CLI 测试](../compat/entrypoints.test.ts)，包括 `a client bound to a stopped instance cannot close its replacement`。
 
 `mcp` 通过同一本地客户端处理 stdio 请求。CLI 端到端夹具覆盖 stdio 协商、读取随包页面和被拒绝的保存。[验收清单](../../acceptance/candidate-map.json)列出了仍需在已安装桌面上核对的行为。
