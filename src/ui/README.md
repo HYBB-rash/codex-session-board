@@ -10,7 +10,7 @@ The controller rejects stale reads by generation and shares one Promise per gene
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
-The [shared stylesheet](page.css) defines toolbar spacing, separators, list resets, row alignment and long-text wrapping across the board, dialogs and task sidebar.
+The [shared stylesheet](page.css) defines spacing, separators, list resets, line wrapping, visibility and interaction outlines across the board, dialogs and task sidebar.
 
 New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
 
