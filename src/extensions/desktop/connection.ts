@@ -210,10 +210,6 @@ const projectDiscoveryMethods: ReadonlySet<NativeMethod> = new Set([
     "thread/turns/list",
 ]);
 
-export function cardId(ref: ThreadRef): string {
-    return encodeCardId(ref.hostId, ref.threadId);
-}
-
 export function cardThread(id: string): ThreadRef {
     if (isThreadId(id)) return { hostId: localHostId, threadId: id };
     if (!id.startsWith("[")) throw new Error("看板会话 ID 无效");
@@ -221,10 +217,8 @@ export function cardThread(id: string): ThreadRef {
     if (Array.isArray(pair) && pair.length === 2) {
         const [host, thread] = pair;
         const target = typeof host === "string" ? hostId(host) : null;
-        if (target && isThreadId(thread)) {
-            const reference = { hostId: target, threadId: thread };
-            if (cardId(reference) === id) return reference;
-        }
+        if (target && isThreadId(thread) && encodeCardId(target, thread) === id)
+            return { hostId: target, threadId: thread };
     }
     throw new Error("看板会话 ID 无效");
 }

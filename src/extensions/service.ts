@@ -27,10 +27,10 @@ import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migr
 import { nextColumnSort, type SortPreference, supportsColumnSort } from "./column-sort.js";
 import {
     accountKey,
-    cardId,
     cardThread,
     cursorPages,
     type DesktopConnection,
+    encodeCardId,
     type HostConnection,
     type HostId,
     type HostProject,
@@ -576,7 +576,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function taskPlacement(context: SidebarContext, hostId: HostId, thread: Thread): Placement {
         if (!hostTasks()) return placement(context, hostId, thread);
-        const id = cardId({ hostId, threadId: thread.id });
+        const id = encodeCardId(hostId, thread.id);
         const host = runtime.hosts.get(hostId);
         return {
             sectionId: null,
@@ -891,7 +891,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         account: string,
     ) {
         for (const thread of [...host.active.values(), ...host.archived.values()]) {
-            const id = cardId({ hostId: store.connection.hostId, threadId: thread.id });
+            const id = encodeCardId(store.connection.hostId, thread.id);
             const version = versions.get(thread.id)?.sequence;
             if (version === undefined || version <= (runtime.records[id]?.version ?? 0)) continue;
             const record = await taskStore.read(store, thread.id, version);
@@ -1160,8 +1160,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host.active.forEach((thread) => {
             if (!host.currentActive.has(thread.id) || !canWrite(runtime.settings, thread.id))
                 return;
-            const record =
-                runtime.records[cardId({ hostId: connection.hostId, threadId: thread.id })];
+            const record = runtime.records[encodeCardId(connection.hostId, thread.id)];
             const recent =
                 realtime.length + history.length < 12 &&
                 thread.updatedAt >= runtime.observationSince - 3;
@@ -1192,9 +1191,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
         candidates: Thread[],
     ): Promise<void> {
+        const { hostId } = connection;
         const sequence = (thread: Thread) =>
-            runtime.historyReads.get(cardId({ hostId: connection.hostId, threadId: thread.id }))
-                ?.sequence ?? 0;
+            runtime.historyReads.get(encodeCardId(hostId, thread.id))?.sequence ?? 0;
         candidates.sort((left, right) => sequence(left) - sequence(right));
         const deadline = performance.now() + historyPollBudgetMs;
         for (const thread of candidates.slice(0, runtime.settings.historyPerPoll)) {
@@ -1208,8 +1207,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             }
         }
         const errors = [...host.currentActive].filter(
-            (threadId) =>
-                runtime.historyReads.get(cardId({ hostId: connection.hostId, threadId }))?.error,
+            (threadId) => runtime.historyReads.get(encodeCardId(hostId, threadId))?.error,
         ).length;
         if (errors) host.historyError = `${errors} 个会话的历史暂不可读`;
     }
@@ -1220,7 +1218,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
         historyTimeout?: number,
     ): Promise<void> {
-        const id = cardId({ hostId: connection.hostId, threadId: thread.id });
+        const id = encodeCardId(connection.hostId, thread.id);
         if (runtime.editing.has(id)) {
             if (historyTimeout === undefined) notice(connection.hostId, thread.id);
             return;
@@ -1318,7 +1316,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const current = await desktop.read(connection, thread.id, false);
         if (placement(context, connection.hostId, current).version !== position.version)
             return false;
-        const id = cardId({ hostId: connection.hostId, threadId: thread.id });
+        const id = encodeCardId(connection.hostId, thread.id);
         await verifyConnection(connection, context);
         const account = accountKey(context);
         if (!(await ports.preparePhase({ account, id, expected, phaseKey: phase.key })))
@@ -1352,7 +1350,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         archived = false,
         route = hostId,
     ): Card {
-        const id = cardId({ hostId, threadId: thread.id });
+        const id = encodeCardId(hostId, thread.id);
         const record = runtime.records[id] ?? emptyRecord;
         const position = taskPlacement(context, hostId, thread);
         const state = taskState(context, thread, position, record);
@@ -1500,7 +1498,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function cachedLegacyCard(cached: LegacyCachedCard, states: Record<string, string>): Card {
         const { hostId, threadId, title, cwd, updatedAt, archived, followUp } = cached;
-        const id = cardId({ hostId, threadId });
+        const id = encodeCardId(hostId, threadId);
         const record =
             (hostTasks() ? runtime.migrationRecords[id] : runtime.records[id]) ?? emptyRecord;
         const fallback = runtime.settings.mode === "four" ? null : "unknown";
@@ -1660,7 +1658,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             });
         }
         const cached = runtime.legacyCachedCards
-            .filter((card) => !discovered.has(cardId(card)) && !hostManagementError(card.hostId))
+            .filter(
+                ({ hostId, threadId }) =>
+                    !discovered.has(encodeCardId(hostId, threadId)) && !hostManagementError(hostId),
+            )
             .map((card) => cachedLegacyCard(card, states));
         const hidden = todos.hiddenThreads();
         return [...discovered.values(), ...cached].filter(({ id }) => !hidden.has(id));
@@ -1987,7 +1988,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function pendingTitle(hostId: HostId, threadId: ThreadId) {
         if (!runtime.settings.syncTitles || !canWrite(runtime.settings, threadId)) return;
-        const id = cardId({ hostId, threadId });
+        const id = encodeCardId(hostId, threadId);
         const record = runtime.records[id];
         if (!record?.title || runtime.editing.has(id)) return;
         const account = accountKey(requiredContext());
@@ -2244,7 +2245,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         threadId: ThreadId,
     ) {
         if (!hostTasks()) return;
-        const id = cardId({ hostId: connection.hostId, threadId });
+        const id = encodeCardId(connection.hostId, threadId);
         const target = currentTaskTarget(connection);
         if (!(await taskStore.heads(target)).versions.has(threadId))
             await commitRecord(owner, id, 0, { ...emptyRecord, state: "in_progress" });
@@ -2575,9 +2576,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function reconcileArchiveDirectory(connection: HostConnection, host: HostSnapshot) {
         const confirmed = new Set(
-            [...host.currentArchived].map((threadId) =>
-                cardId({ hostId: connection.hostId, threadId }),
-            ),
+            [...host.currentArchived].map((threadId) => encodeCardId(connection.hostId, threadId)),
         );
         await archive.reconcile(confirmed);
         if (!host.tasks) return;
@@ -2713,7 +2712,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return thread.section?.name === labels[state]
                 ? thread
                 : moveCard(state, connection, context, thread);
-        const id = cardId({ hostId, threadId: thread.id });
+        const id = encodeCardId(hostId, thread.id);
         const record = runtime.records[id] ?? emptyRecord;
         if (record.state === state) return thread;
         if (record.state && record.state !== "review") return thread;
@@ -2813,7 +2812,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archiveMoveDecision(context: SidebarContext, hostId: HostId, thread: Thread) {
-        const id = cardId({ hostId, threadId: thread.id });
+        const id = encodeCardId(hostId, thread.id);
         const state = migratedState(runtime.records[id]?.state);
         return archiveMigrationDecision(
             context,
@@ -2850,7 +2849,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
     ) {
         const { hostId } = connection;
-        const id = cardId({ hostId, threadId: thread.id });
+        const id = encodeCardId(hostId, thread.id);
         const before = await desktop.read(connection, thread.id, false);
         const fresh = await freshContext(context);
         const decision = archiveMoveDecision(fresh, hostId, before);
@@ -2909,7 +2908,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
     ) {
         const { hostId } = connection;
-        const id = cardId({ hostId, threadId: thread.id });
+        const id = encodeCardId(hostId, thread.id);
         if (
             runtime.editing.has(id) ||
             archiveMoveDecision(context, hostId, thread).action === "unchanged"
@@ -2937,7 +2936,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const active = await activeArchiveDirectory(connection);
             const candidates = [...active.values()]
                 .flatMap((thread) => {
-                    const id = cardId({ hostId, threadId: thread.id });
+                    const id = encodeCardId(hostId, thread.id);
                     const decision = archiveMoveDecision(context, hostId, thread);
                     if (decision.action === "unchanged") return [];
                     return [{ id, title: thread.name ?? thread.preview, ...decision }];
@@ -2964,7 +2963,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return [
             ...new Map(
                 cards.map((card) => {
-                    const id = cardId(card);
+                    const id = encodeCardId(card.hostId, card.threadId);
                     return [id, { id, title: card.title }];
                 }),
             ).values(),
@@ -3084,7 +3083,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function migrationCandidate(context: SidebarContext, hostId: HostId, thread: Thread) {
-        const id = cardId({ hostId, threadId: thread.id });
+        const id = encodeCardId(hostId, thread.id);
         const previous = runtime.migrationRecords[id] ?? emptyRecord;
         const position = placement(context, hostId, thread);
         const state = presentState(context, position, "four");

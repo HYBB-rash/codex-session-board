@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import {
-    cardId,
     type DesktopConnection,
+    encodeCardId,
     type HostConnection,
     type HostId,
     localHostId,
@@ -286,7 +286,7 @@ async function assertHandoff(
     const key = JSON.stringify([request.hostId, request.id]);
     assert.equal(
         await until(() => service.handoffs()[key]),
-        cardId({ hostId: request.hostId, threadId: thread.id }),
+        encodeCardId(request.hostId, thread.id),
     );
     assert.equal(
         service.cards().some(({ id }) => id === request.id),

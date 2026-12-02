@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import {
-    cardId,
     createDesktopConnection,
     type DesktopConnection,
+    encodeCardId,
     hostId,
     localHostId,
     type ThreadId,
@@ -171,7 +171,7 @@ test("project assignment verifies a lost native acknowledgment and rejects the w
     try {
         const { service, writes } = assignmentFixture();
         await service.refresh();
-        const id = cardId({ hostId: remote, threadId });
+        const id = encodeCardId(remote, threadId);
         const target = service
             .snapshot()
             .projectCatalog.items.find(({ hostId }) => hostId === remote);

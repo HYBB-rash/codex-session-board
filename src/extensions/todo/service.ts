@@ -1,7 +1,6 @@
 import { errorText } from "../../error-text.js";
 import { withInFlight } from "../../runtime/requests.js";
 import {
-    cardId,
     type DesktopConnection,
     type HostConnection,
     type HostId,
@@ -10,7 +9,7 @@ import {
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
-import { isUuid, uuidPattern } from "../desktop/identity.js";
+import { encodeCardId, isUuid, uuidPattern } from "../desktop/identity.js";
 import type { PriorityFields } from "../priority-types.js";
 import {
     prepareTodoExecution,
@@ -84,7 +83,7 @@ function toCache(record: TodoRecord, running: boolean) {
             ...(phase.kind === "retry" ? { message: phase.message } : {}),
         },
         ...("threadId" in phase
-            ? { pendingThread: cardId({ hostId: target.hostId, threadId: phase.threadId }) }
+            ? { pendingThread: encodeCardId(target.hostId, phase.threadId) }
             : {}),
     };
 }
@@ -651,7 +650,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             Object.fromEntries(
                 [...records].flatMap(([key, { phase, target }]) =>
                     phase.kind === "complete" && !phase.deleted
-                        ? [[key, cardId({ hostId: target.hostId, threadId: phase.threadId })]]
+                        ? [[key, encodeCardId(target.hostId, phase.threadId)]]
                         : [],
                 ),
             ),
