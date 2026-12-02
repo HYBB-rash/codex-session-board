@@ -1,11 +1,10 @@
-import { shallowRef } from "vue";
 import { errorText } from "../../error-text.js";
 import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive.js";
-import type { BoardSnapshot, BoardWritePorts } from "../controller";
+import type { BoardWritePorts } from "../controller";
 import { type BoardSession, sessionRevision } from "../session";
 import type { ProjectTag } from "../shared/card/details";
 
-interface ArchivePorts extends Omit<BoardWritePorts, "snapshot"> {
+interface ArchivePorts extends BoardWritePorts {
     request(path: string, body?: object): Promise<unknown>;
     project(session: BoardSession): ProjectTag;
     date(timestamp?: number): string;
@@ -16,12 +15,11 @@ interface ArchivePorts extends Omit<BoardWritePorts, "snapshot"> {
 type ArchiveOutcome = Pick<ArchiveItem, "status" | "message">;
 
 export function createBoardArchive(ports: ArchivePorts) {
-    const rows = shallowRef<BoardSession[]>([]);
     const submitting = new Set<string>();
     const uncertain = new Map<string, { attemptId: string; message: string }>();
     let readingReceipts = false;
     const history = {
-        sessions: () => rows.value,
+        sessions: () => ports.snapshot().archivedSessions ?? [],
         project: (session: BoardSession) => ports.project(session).label,
         date: ports.date,
         read: (id: string) => ports.request("/api/archive-read", { id }),
@@ -129,12 +127,11 @@ export function createBoardArchive(ports: ArchivePorts) {
         });
     }
 
-    function updateBoard(next: BoardSnapshot) {
-        rows.value = next.archivedSessions ?? [];
-        for (const { id, archivePending, archived } of next.sessions)
+    function update() {
+        for (const { id, archivePending, archived } of ports.snapshot().sessions)
             if (archivePending || archived) uncertain.delete(id);
         void reconcileLostReceipts();
     }
 
-    return { cardActions, submitCard, restorePlacement, updateBoard, history };
+    return { cardActions, submitCard, restorePlacement, update, history };
 }

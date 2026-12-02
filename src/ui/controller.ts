@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { ref, shallowRef } from "vue";
 import { errorText } from "../error-text.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { PriorityEdit } from "../extensions/priority-types.js";
@@ -83,15 +83,15 @@ export function startBoardPage(
 ) {
     const lifetime = new AbortController();
     const rootNode = root.getRootNode() as ShadowRoot | Document;
-    let data: BoardSnapshot = {
+    const empty: BoardSnapshot = {
         states: {},
         sessions: [],
         health: {},
         projectCatalog: { loaded: false, items: [] },
     };
+    const accepted = shallowRef<BoardSnapshot>();
     const saving = ref<true | string>();
     const creating = ref(false);
-    let loaded = initial !== undefined;
     let generation = 0;
     let readError: string | null = null;
     let reading: { generation: number; promise: Promise<void> } | undefined;
@@ -103,7 +103,7 @@ export function startBoardPage(
         return element as Element;
     }
 
-    const snapshot = () => data;
+    const snapshot = () => accepted.value ?? empty;
     const savingNow = () => saving.value !== undefined;
     const creatingNow = () => creating.value;
     const setSaving = (value?: true | string) => {
@@ -114,7 +114,7 @@ export function startBoardPage(
     const dragActive = (): boolean => Boolean(board.drag.source);
     const movingId = () => (typeof saving.value === "string" ? saving.value : undefined);
     const savingWithoutMove = () => savingNow() && !movingId();
-    const sessionById = (id: string) => data.sessions.find((row) => row.id === id);
+    const sessionById = (id: string) => snapshot().sessions.find((row) => row.id === id);
     const sessionActionBlocked = (id: string) =>
         board.drag.suppressesClick || savingWithoutMove() || movingId() === id;
     const request: BoardRequest = async (path, body, origin) => {
@@ -146,7 +146,7 @@ export function startBoardPage(
     }
 
     async function savePriority(edit: Omit<PriorityEdit, "accountScope">) {
-        const accountScope = data.accountScope;
+        const { accountScope } = snapshot();
         if (!accountScope || !openConversation || filtersLocked()) return false;
         try {
             await request("/api/priority", { ...edit, accountScope });
@@ -257,6 +257,7 @@ export function startBoardPage(
     };
 
     function boardModel(unread: boolean): BoardModel {
+        const data = snapshot();
         const { visible } = browse.filters.view;
         const sorted = prioritySort.enabled();
         const { columns, unplaced } = groupSessionColumns(
@@ -282,7 +283,7 @@ export function startBoardPage(
 
     const render = (resetState: string | null = null) => {
         if (lifetime.signal.aborted || dragActive() || editorOpen()) return;
-        browse.filters.update(data, hiddenColumn());
+        browse.filters.update(snapshot(), hiddenColumn());
         const reading = health.read();
         board.update(boardModel(reading.unread), resetState);
         health.render(reading);
@@ -301,13 +302,12 @@ export function startBoardPage(
         try {
             const next = (await request("/api/sessions")) as BoardSnapshot;
             if (requested !== generation || lifetime.signal.aborted) return;
-            const { accountScope } = data;
+            const { accountScope } = snapshot();
             const accountChanged =
                 accountScope !== undefined &&
                 next.accountScope !== undefined &&
                 accountScope !== next.accountScope;
             if (readsLocked() && !accountChanged) return;
-            loaded = true;
             readError = null;
             if (accountChanged) replaceAccount(next);
             else applySnapshot(next);
@@ -361,9 +361,8 @@ export function startBoardPage(
     const dialog = { ...page, dialogClosed, locked: filtersLocked, saving: savingNow };
 
     function applySnapshot(next: BoardSnapshot) {
-        data = next;
-        archive.updateBoard(next);
-        nativeConnections.value = next.health.nativeConnections === true;
+        accepted.value = next;
+        archive.update();
         preview()?.update(next.sessions);
         newTarget.update(next);
         todos.update();
@@ -405,12 +404,12 @@ export function startBoardPage(
         selectedHostLabel: () => browse.filters.view.hostLabel,
         catalog: browse.catalog,
         date,
-        readState: () => ({ error: readError, loaded }),
+        readState: () => ({ error: readError, loaded: accepted.value !== undefined }),
     });
-    const nativeConnections = ref(false);
+    const nativeConnections = () => snapshot().health.nativeConnections === true;
     let openingConnectionSettings = false;
     async function openConnectionSettings() {
-        if (openingConnectionSettings || filtersLocked() || !nativeConnections.value) return;
+        if (openingConnectionSettings || filtersLocked() || !nativeConnections()) return;
         openingConnectionSettings = true;
         try {
             const result = (await request("/api/ssh-setup", { action: "status" })) as {
@@ -442,8 +441,9 @@ export function startBoardPage(
         browse,
         locked: filtersLocked,
         deleted({ id, hostId }) {
+            const data = snapshot();
             if (data.todos)
-                data = {
+                accepted.value = {
                     ...data,
                     todos: data.todos.filter((card) => card.id !== id || card.hostId !== hostId),
                 };
@@ -470,14 +470,14 @@ export function startBoardPage(
         byId("assignment-project"),
         {
             ...dialog,
-            projects: () => data.projectCatalog.items,
+            projects: () => snapshot().projectCatalog.items,
             projectLabel: browse.catalog.projectLabel,
             setSaving,
         },
     );
     const board = mountColumns();
     const pluginUpdate = createPluginUpdate(request);
-    browse.filters.update(data);
+    browse.filters.update(snapshot());
     const poll = window.setInterval(load, 4000);
     window.addEventListener(
         "beforeunload",
@@ -504,7 +504,7 @@ export function startBoardPage(
         prioritySort,
         inProgressHidden,
         pluginUpdate,
-        sshSettings: { available: () => nativeConnections.value, open: openConnectionSettings },
+        sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
         preview: {
             dependencies: {
