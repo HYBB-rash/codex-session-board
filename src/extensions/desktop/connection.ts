@@ -424,6 +424,14 @@ export function createDesktopConnection(transport: DesktopTransport) {
         return toProjectValue(value);
     }
 
+    async function writeProject(
+        connection: HostConnection,
+        method: "project/create" | "project/update",
+        fields: () => object,
+    ) {
+        return projectValue(await request(connection, method, fields()));
+    }
+
     async function probeProjectWrite(connection: HostConnection, probe: ProjectWriteProbe) {
         try {
             await request(connection, probe.method, {});
@@ -470,32 +478,22 @@ export function createDesktopConnection(transport: DesktopTransport) {
                 throw error;
             }
         },
-        async create(
-            connection: HostConnection,
-            project: ProjectChange,
-            idempotencyKey: string,
-        ): Promise<ProjectValue> {
-            return projectValue(
-                await request(connection, "project/create", {
-                    name: project.name,
-                    roots: project.roots.map((path) => ({ path })),
-                    idempotencyKey,
-                }),
-            );
+        create(connection: HostConnection, project: ProjectChange, idempotencyKey: string) {
+            return writeProject(connection, "project/create", () => ({
+                name: project.name,
+                roots: project.roots.map((path) => ({ path })),
+                idempotencyKey,
+            }));
         },
-        async update(
-            connection: HostConnection,
-            projectId: string,
-            fields: Partial<ProjectChange>,
-        ) {
-            const { name, roots } = fields;
-            return projectValue(
-                await request(connection, "project/update", {
+        update(connection: HostConnection, projectId: string, fields: Partial<ProjectChange>) {
+            return writeProject(connection, "project/update", () => {
+                const { name, roots } = fields;
+                return {
                     projectId,
                     ...(name !== undefined && { name }),
                     ...(roots && { roots: roots.map((path) => ({ path })) }),
-                }),
-            );
+                };
+            });
         },
         async remove(connection: HostConnection, projectId: string): Promise<void> {
             await request(connection, "project/delete", { projectId });
