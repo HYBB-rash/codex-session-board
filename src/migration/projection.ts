@@ -34,8 +34,6 @@ export interface LegacyImportDatabase {
     sourceHostId: string;
     hostId: string;
     settings: Record<string, string>;
-    projects: OldRow[];
-    titleUpdates: OldRow[];
     archiveBatches: OldRow[];
     archiveItems: OldRow[];
 }
@@ -139,7 +137,6 @@ const tables = [
     "remote_sessions",
     "changes",
     "settings",
-    "remote_projects",
     "title_updates",
     "archive_batches",
     "archive_batch_items",
@@ -313,18 +310,12 @@ function readBoundDatabase(
     history = database.changeHistory(),
 ) {
     const settings = readSettings(database);
-    const titleUpdates = database.rows("title_updates");
-    const titleJobs = new Map(
-        titleUpdates.flatMap((row) => {
-            const { thread_id } = row;
-            return typeof thread_id === "string" ? ([[thread_id, row]] as const) : [];
-        }),
-    );
+    const titleJobs = new Map<string, OldRow>();
+    for (const { thread_id: id, ...job } of database.rows("title_updates"))
+        if (typeof id === "string") titleJobs.set(id, job);
     board.databases.push({
         ...scope,
         settings,
-        projects: database.rows("remote_projects"),
-        titleUpdates,
         archiveBatches: database.rows("archive_batches"),
         archiveItems: database.rows("archive_batch_items"),
     });

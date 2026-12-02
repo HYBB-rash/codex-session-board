@@ -65,12 +65,19 @@ function itemFrom(
 }
 
 export function projectLedger(board: MigratedBoard, binding: LegacyAccountBinding): BoardLedger {
-    const batches = board.databases.flatMap((database) =>
-        database.archiveBatches.flatMap(({ id, created_at, finished_at }) => {
+    const batches = board.databases.flatMap((database) => {
+        const byBatch = new Map<string, OldRow[]>();
+        for (const item of database.archiveItems) {
+            const { batch_id: id } = item;
+            if (typeof id !== "string") continue;
+            const items = byBatch.get(id);
+            if (items) items.push(item);
+            else byBatch.set(id, [item]);
+        }
+        return database.archiveBatches.flatMap(({ id, created_at, finished_at }) => {
             if (typeof id !== "string" || typeof created_at !== "number") return [];
-            const items = database.archiveItems
-                .filter(({ batch_id }) => batch_id === id)
-                .sort(({ position: left }, { position: right }) => Number(left) - Number(right))
+            const items = (byBatch.get(id) ?? [])
+                .toSorted(({ position: left }, { position: right }) => Number(left) - Number(right))
                 .flatMap((item) => itemFrom(item, database, binding) ?? []);
             if (items.length === 0) return [];
             return [
@@ -84,8 +91,8 @@ export function projectLedger(board: MigratedBoard, binding: LegacyAccountBindin
                     items,
                 },
             ];
-        }),
-    );
+        });
+    });
     return {
         batches: batches.sort((left, right) => right.createdAt - left.createdAt),
         columnSorts: board.columnSorts,

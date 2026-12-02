@@ -93,6 +93,9 @@ function seed(database: DatabaseSync, host: string): void {
         .prepare("INSERT INTO title_updates VALUES (?, 12, 'to_archive', 10, ?)")
         .run(threadId, `${host} title retry`);
     database
+        .prepare("INSERT INTO remote_projects VALUES (?, ?)")
+        .run("backup-only", JSON.stringify({ host, name: "Historical project" }));
+    database
         .prepare("INSERT INTO settings VALUES (?, ?)")
         .run("column_sort:to_archive", '{"field":"updated_at","direction":"desc","version":4}');
     database
@@ -305,9 +308,7 @@ test("projection retains revisions, pending work, and same thread IDs per explic
         });
         assert.deepEqual(board.unboundHostDirectories, [remoteDirectory(sourceOffline)]);
         const state = board.databases.find((entry) => entry.hostId === installedRemote);
-        const { error } = state?.titleUpdates[0] ?? { error: undefined };
         const { status } = state?.archiveItems[0] ?? { status: undefined };
-        assert.equal(error, `${sourceRemote} title retry`);
         assert.equal(status, "pending");
         assert.equal(state?.settings["draft_pending:default"], "request");
         assert.ok(state?.settings["native_draft_v1:request"]?.includes("prepared"));
