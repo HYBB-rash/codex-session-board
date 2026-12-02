@@ -177,8 +177,7 @@ function applyLedgerWrite({ expected, next }: LedgerWrite, current: BoardLedger)
 }
 
 export function createBoardLedgers(file: string) {
-    function load(account: string, imported = emptyLedger()): BoardLedger {
-        const saved = readRecord<BoardLedger>(file)[account];
+    function effectiveLedger(saved: BoardLedger | undefined, imported: BoardLedger): BoardLedger {
         if (!saved) return imported;
         const originals = new Map(imported.batches.map((batch) => [batch.id, batch]));
         for (const batch of saved.batches) {
@@ -198,6 +197,10 @@ export function createBoardLedgers(file: string) {
         };
     }
 
+    function load(account: string, imported = emptyLedger()) {
+        return effectiveLedger(readRecord<BoardLedger>(file)[account], imported);
+    }
+
     function save(
         account: string,
         update: LedgerWrite,
@@ -211,13 +214,11 @@ export function createBoardLedgers(file: string) {
         try {
             database.exec("PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE");
             const imported = seed?.() ?? emptyLedger();
-            const current = load(account, imported);
+            const accounts = readRecord<BoardLedger>(file);
+            const current = effectiveLedger(accounts[account], imported);
             const next = applyLedgerWrite(update, current);
             if (!next) return { committed: false, ledger: current };
-            atomicWrite(file, {
-                ...readRecord<BoardLedger>(file),
-                [account]: changedLedger(next, imported),
-            });
+            atomicWrite(file, { ...accounts, [account]: changedLedger(next, imported) });
             return { committed: true, ledger: load(account, imported) };
         } finally {
             database.close();
