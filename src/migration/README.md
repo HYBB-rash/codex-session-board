@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Snapshot and publish
 
-The [migration CLI](../bin/codex-session-board.ts) snapshots the configured SQLite database and available host databases, including committed WAL data. Each database has its own backup point. For a hot rollback journal, recovery locks the source and uses a private copy. The importer publishes the configuration, databases, supported sidecars and receipt together into an unused destination, after all backups succeed. [Snapshot coordinator](legacy.ts) · [SQLite backup](database.ts)
+The [CLI](../bin/codex-session-board.ts) snapshots the main and available host SQLite databases separately, including committed WAL data. Hot rollback journal recovery locks the source and uses a private copy. After all backups succeed, it publishes configuration, databases, supported sidecars and receipt together to an unused destination. [Snapshot coordinator](legacy.ts) · [SQLite backup](database.ts)
 
 [Path resolution](files.ts) walks to the nearest existing parent when a path is missing. Permission failures propagate.
 
@@ -14,7 +14,7 @@ The [migration CLI](../bin/codex-session-board.ts) snapshots the configured SQLi
 
 The [runtime](runtime.ts) reads the import only for the explicitly bound account and user. [Projection](projection.ts) requires one-to-one source and destination host mappings. Unbound databases stay in the snapshot. Historical session keys can contain non-UUID text. A remote record becomes a displayable cached card only after its host and thread ID pass native identity checks. The [ledger projection](ledger.ts) imports archive receipts, sorts and pending drafts. Saved records and explicit configuration take precedence over imported values.
 
-Card projection reads input revisions and selected states from the corresponding SQLite columns for sessions and remote cache rows. The snapshot retains source configuration for board mode, title sync and scan limits.
+Card projection reads input revisions and selected states from their SQLite columns. Title jobs require matching card versions. The ledger groups archive rows by batch before sorting positions. The snapshot retains the old project table and source configuration. Draft settings supply project aliases.
 
 ## Roll back and verify
 
