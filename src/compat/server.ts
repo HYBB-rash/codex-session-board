@@ -221,15 +221,13 @@ async function respondControl(
         return true;
     }
     const migration = migrationRequest(path);
-    if (!migration || request.method !== (migration.action === "preview" ? "GET" : "POST"))
-        return false;
-    if (migration.action === "preview") {
-        json(response, 200, await runtime.options.request(path));
-        return true;
-    }
-    const input = (await body(request, 1024)) as { confirm?: unknown } | null;
-    if (typeof input?.confirm !== "string") throw new RequestError(400, "缺少已核对的迁移确认值");
-    json(response, 200, await runtime.options.request(path, { confirm: input.confirm }));
+    if (!migration || request.method !== migration.method) return false;
+    const input = migration.method === "POST" ? await body(request, 1024) : null;
+    const confirm = (input as { confirm?: unknown } | null)?.confirm;
+    if (migration.method === "POST" && typeof confirm !== "string")
+        throw new RequestError(400, "缺少已核对的迁移确认值");
+    const args: [input?: { confirm: string }] = typeof confirm === "string" ? [{ confirm }] : [];
+    json(response, 200, await runtime.options.request(path, ...args));
     return true;
 }
 

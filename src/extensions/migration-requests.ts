@@ -8,8 +8,8 @@ const migrations = {
 
 export type MigrationRequest = (typeof migrations)[keyof typeof migrations];
 
-export function migrationRequest(path: string): MigrationRequest | undefined {
-    return Object.hasOwn(migrations, path)
-        ? migrations[path as keyof typeof migrations]
-        : undefined;
+export function migrationRequest(path: string) {
+    if (!Object.hasOwn(migrations, path)) return;
+    const route = migrations[path as keyof typeof migrations];
+    return { ...route, method: route.action === "preview" ? "GET" : "POST" } as const;
 }

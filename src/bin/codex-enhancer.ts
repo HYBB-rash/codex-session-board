@@ -162,7 +162,7 @@ async function runMigration(command: "task-migration" | "archive-migration") {
     if (
         !migration ||
         extra ||
-        (action === "preview" ? confirm : !/^[\da-f]{64}$/.test(confirm ?? ""))
+        (migration.method === "GET" ? confirm : !/^[\da-f]{64}$/.test(confirm ?? ""))
     )
         throw new Error(
             `用法：codex-enhancer ${command} preview 或 ${command} ${
@@ -171,10 +171,7 @@ async function runMigration(command: "task-migration" | "archive-migration") {
         );
     const { connectBoard } = await import("../compat/client.js");
     const board = await connectBoard(stateDir);
-    const result = await board.request(
-        path,
-        migration.action === "preview" ? undefined : { confirm },
-    );
+    const result = await board.request(path, migration.method === "GET" ? undefined : { confirm });
     console.log(JSON.stringify(result, null, 2));
 }
 
