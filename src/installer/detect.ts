@@ -57,11 +57,8 @@ function jsonFields<Fields extends object>(json: string): Fields | null {
         : null;
 }
 
-function readJson<Fields extends object>(filePath: string): Fields | null {
-    return jsonFields<Fields>(fs.readFileSync(filePath, "utf8"));
-}
-
-function optionalString(value: unknown): string | null {
+export function readAppMetadata(file: string, field: "version" | "runtimeName") {
+    const value = jsonFields<Record<string, unknown>>(fs.readFileSync(file, "utf8"))?.[field];
     return typeof value === "string" ? value : null;
 }
 
@@ -203,18 +200,17 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
     if (!fs.existsSync(metadataPath) || !fs.existsSync(owlPath) || !fs.existsSync(versionPath)) {
         throw new Error(`Codex metadata is incomplete in ${located.appDir}`);
     }
-    const metadata = readJson<{ version?: unknown }>(metadataPath);
-    const owl = readJson<{ runtimeName?: unknown }>(owlPath);
+    const codexVersion = readAppMetadata(metadataPath, "version");
+    const runtimeType = readAppMetadata(owlPath, "runtimeName");
     const startup = findStartupArchive(located.appDir, located.resourcesDir);
-    const codexVersion = metadata?.version;
-    if (typeof codexVersion !== "string") throw new Error(`version is missing in ${metadataPath}`);
+    if (codexVersion === null) throw new Error(`version is missing in ${metadataPath}`);
     return {
         appDir: located.appDir,
         platform: "linux",
         binary: located.binary,
         codexVersion,
         chromiumVersion: fs.readFileSync(versionPath, "utf8").trim(),
-        runtimeType: optionalString(owl?.runtimeName),
+        runtimeType,
         rpm: commandOutput("rpm", ["-q", "codex-desktop"]),
         fuses: readFuses(located.binary),
         archive: startup,
@@ -224,7 +220,7 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
 function detectMac(located: SystemApp): Detection {
     const archive = findStartupArchive(located.appDir, located.resourcesDir);
     const owl = path.join(located.resourcesDir, "owl-electron-app.json");
-    const metadata = fs.existsSync(owl) ? readJson<{ runtimeName?: unknown }>(owl) : null;
+    const runtimeType = fs.existsSync(owl) ? readAppMetadata(owl, "runtimeName") : null;
     return {
         appDir: located.appDir,
         platform: "darwin",
@@ -234,7 +230,7 @@ function detectMac(located: SystemApp): Detection {
             "CFBundleShortVersionString",
         ).trim(),
         chromiumVersion: "unknown",
-        runtimeType: optionalString(metadata?.runtimeName) ?? "electron",
+        runtimeType: runtimeType ?? "electron",
         rpm: null,
         fuses: readFuses(located.binary),
         archive,

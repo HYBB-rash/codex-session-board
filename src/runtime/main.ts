@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import type { App, BrowserWindow, IpcMain, IpcMainEvent, Session, WebContents } from "electron";
 import { boardDesktopRequest } from "../extensions/desktop/main.js";
+import { readAppMetadata } from "../installer/detect.js";
 import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js";
 import { runningVersion } from "../installer/release/store.js";
 import { processLog } from "../installer/system-files.js";
@@ -33,19 +34,12 @@ const screenshotNames: ReadonlyMap<unknown, string> = new Map([
     ["page-closed", "page-closed.png"],
 ]);
 
-function readJson(filePath: string): unknown {
-    return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
-}
-
 function readAppInfo(app: App) {
     const resources = process.resourcesPath;
     const owlPath = path.join(resources, "owl-electron-app.json");
-    const owlJson = fs.existsSync(owlPath) ? readJson(owlPath) : null;
-    const { runtimeName } = isRecord(owlJson) ? owlJson : { runtimeName: undefined };
+    const runtimeName = fs.existsSync(owlPath) ? readAppMetadata(owlPath, "runtimeName") : null;
     const electronVersion = process.versions.electron ?? null;
-    const runtimeType =
-        (typeof runtimeName === "string" && runtimeName) ||
-        (electronVersion ? "electron" : "unknown");
+    const runtimeType = runtimeName || (electronVersion ? "electron" : "unknown");
     let codexVersion: string;
     let chromiumVersion: string;
     if (process.platform === "darwin") {
@@ -53,10 +47,9 @@ function readAppInfo(app: App) {
         chromiumVersion = process.versions.chrome ?? "unknown";
     } else {
         const metadataPath = path.join(resources, "linux-package-metadata.json");
-        const metadata = readJson(metadataPath);
-        const { version } = isRecord(metadata) ? metadata : { version: undefined };
+        const version = readAppMetadata(metadataPath, "version");
         chromiumVersion = fs.readFileSync(path.join(resources, "..", "version"), "utf8").trim();
-        if (typeof version !== "string") throw new Error(`version is missing in ${metadataPath}`);
+        if (version === null) throw new Error(`version is missing in ${metadataPath}`);
         codexVersion = version;
     }
     return { codexVersion, runtimeType, chromiumVersion, electronVersion };
