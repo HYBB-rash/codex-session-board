@@ -2,8 +2,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { IpcMainInvokeEvent } from "electron";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
-import { hostId as parseHostId } from "./connection.js";
-import { type DesktopAccount, isUuid, uuidPattern } from "./identity.js";
+import { type DesktopAccount, isUuid, hostId as parseHostId, uuidPattern } from "./identity.js";
 import { desktopWorldSource } from "./world-source.js";
 
 function rootsMatch(roots: unknown, matches?: (path: string) => boolean): roots is string[] {
@@ -21,6 +20,15 @@ function parseNewTarget(projectId: unknown, roots: unknown, error: string) {
 
 function validThreadId(value: unknown): value is string {
     return typeof value === "string" && /^[\da-f-]{36}$/i.test(value);
+}
+
+function validHostId(value: unknown): value is string {
+    return typeof value === "string" && parseHostId(value) !== null;
+}
+
+function parseAccount(accountId: unknown, userId: unknown, error: string): DesktopAccount {
+    if (typeof accountId !== "string" || typeof userId !== "string") throw new Error(error);
+    return { accountId, userId };
 }
 
 function absolutePath(value: unknown): value is string {
@@ -145,23 +153,15 @@ function parseConversationWatch(id: unknown, value: unknown) {
     if (!validThreadId(id) || typeof value !== "object" || value === null)
         throw new Error("Invalid conversation watch");
     const { accountId, userId, hostId, threadId } = value as DesktopFields;
-    if (
-        typeof accountId !== "string" ||
-        typeof userId !== "string" ||
-        typeof hostId !== "string" ||
-        !parseHostId(hostId) ||
-        !validThreadId(threadId)
-    )
-        throw new Error("Invalid conversation watch target");
-    const target = { accountId, userId, hostId, threadId };
-    return { kind: "watch-conversation" as const, id, target };
+    const error = "Invalid conversation watch target";
+    const account = parseAccount(accountId, userId, error);
+    if (!validHostId(hostId) || !validThreadId(threadId)) throw new Error(error);
+    return { kind: "watch-conversation" as const, id, target: { ...account, hostId, threadId } };
 }
 
 function parseAuthenticatedCommand(command: DesktopFields) {
     const { kind, accountId, userId, hostId, threadId, from, to, projectId, roots } = command;
-    if (typeof accountId !== "string" || typeof userId !== "string")
-        throw new Error("Invalid board account");
-    const account = { accountId, userId };
+    const account = parseAccount(accountId, userId, "Invalid board account");
     switch (kind) {
         case "settings":
             return { kind: "settings" as const, ...account };
@@ -172,7 +172,7 @@ function parseAuthenticatedCommand(command: DesktopFields) {
             return { kind: "draft" as const, ...account, draftId };
         }
     }
-    if (typeof hostId !== "string" || !parseHostId(hostId)) throw new Error("Invalid board host");
+    if (!validHostId(hostId)) throw new Error("Invalid board host");
     const owner = { ...account, hostId };
     switch (kind) {
         case "data-home":
