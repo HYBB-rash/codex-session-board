@@ -14,7 +14,7 @@ Failed installs restore the stock archive. Failed upgrades restore the previous 
 
 The RPM and the installer can both replace the startup archive. `withRpmLock` coordinates them. The receipt records the transaction phase, and `archivePosition` compares the observed file with the recorded proofs, including file metadata. A crash can occur on either side of a rename. When replacing a native patch, retain both acceptable patched proofs until the new archive is committed. Uninstall restores the verified original when the registered patch is present, keeps a verified stock RPM replacement, and stops on an unknown archive so the recovery material survives. [Installation and removal](in-place/index.ts) · [Archive transaction](in-place/archive.ts) · [Interruption and RPM replacement tests](in-place/archive.test.ts)
 
-Receipt lookup, release locks and first-boot cleanup share [error handling](system-files.ts) with caller-selected codes. ASAR copying and hashing share buffered reads.
+Receipt lookup, release locks and first-boot cleanup share [error handling](system-files.ts). Fedora guards share process scanning. Copies ignore their watcher, and in-place checks protected executables. ASAR copying and hashing share buffered reads.
 
 ## Switching the board runtime
 
