@@ -11,6 +11,7 @@ import { type CatalogProject, type createBoardBrowse, hostValue } from "./browse
 import type { BoardRequest, BoardWritePorts } from "./controller";
 import type { ProjectTag } from "./shared/card/details";
 import { groupByPriority } from "./sorting";
+import { createTodoRunSettings, type TodoRunSettings } from "./todo-run-settings";
 
 export interface TodoPresentation extends TodoCard {
     key: string;
@@ -19,6 +20,7 @@ export interface TodoPresentation extends TodoCard {
     project: ProjectTag;
     unavailable: string;
     deleting: boolean;
+    runSettings: TodoRunSettings | undefined;
 }
 
 export interface TodoColumnModel {
@@ -65,6 +67,7 @@ export function createBoardTodos(ports: TodoPorts) {
         filters: { state },
     } = browse;
     const launches = new Map<string, "running" | "awaitingSnapshot">();
+    const settings = createTodoRunSettings(ports.request, ports.render);
     const deleting = new Map<string, PendingDeletion>();
     let opening = false;
 
@@ -157,6 +160,9 @@ export function createBoardTodos(ports: TodoPorts) {
                         project,
                         unavailable: actionBlock(card),
                         deleting: deleting.has(key),
+                        runSettings: todoEditable(card.status)
+                            ? settings.view(card, !actionBlock(card))
+                            : undefined,
                     },
                 ];
             }),
@@ -193,12 +199,13 @@ export function createBoardTodos(ports: TodoPorts) {
 
     async function run(card: TodoCard) {
         if (!editable(card) || actionBlock(card) || opening) return;
-        const { id, hostId, revision } = card;
+        const request = settings.submission(card);
+        if (!request) return;
         const key = cardKey(card);
         launches.set(key, "running");
         showPendingWrite();
         try {
-            await ports.request("/api/todo/run", { id, hostId, revision });
+            await ports.request("/api/todo/run", request);
         } catch (cause) {
             ports.announce(errorText(cause), true);
         } finally {
@@ -243,10 +250,22 @@ export function createBoardTodos(ports: TodoPorts) {
     }
 
     function update() {
+        if (settings.update(snapshot().todos ?? [], hostConnected))
+            ports.announce("TODO 已更新，请复核最新运行设置", true);
         for (const [key, phase] of launches) if (phase === "awaitingSnapshot") launches.delete(key);
         for (const deletion of deleting.values())
             if (deletion.readbackError !== undefined) void submitDeletion(deletion);
     }
 
-    return { model, create, edit, run, remove, update, hostConnected, canCreateProject };
+    return {
+        model,
+        create,
+        edit,
+        run,
+        remove,
+        update,
+        reset: settings.reset,
+        hostConnected,
+        canCreateProject,
+    };
 }

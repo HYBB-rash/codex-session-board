@@ -647,10 +647,70 @@ dialog {
     font-size: 12px;
     overflow-wrap: anywhere;
 }
-.todo-run,
+.todo-card {
+    container-type: inline-size;
+}
+.card-footer.todo-launch-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 6px;
+}
+.todo-field,
+.todo-picker-value {
+    min-width: 0;
+}
+.todo-field-label {
+    display: block;
+    margin: 0 0 4px 1px;
+    color: var(--muted);
+    font-size: 11px;
+}
+.todo-picker {
+    width: 100%;
+    height: 29px;
+    justify-content: space-between;
+    gap: 3px;
+    padding: 3px 8px;
+    font-size: 12px;
+}
+.todo-picker-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.todo-options {
+    width: 205px;
+}
+.todo-options .sort-option {
+    justify-content: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.todo-secondary {
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 5px;
+}
 .todo-status,
-.todo-card .priority-entry {
+.todo-secondary .todo-delete {
     margin-inline-start: auto;
+}
+@container (max-width: 295px) {
+    .card-footer.todo-launch-grid {
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    }
+    .todo-launch-grid .todo-run {
+        grid-column: 2;
+        grid-row: 2;
+        justify-self: end;
+    }
+    .todo-launch-grid .todo-secondary {
+        grid-column: 1;
+        grid-row: 2;
+    }
+    .todo-secondary .todo-delete {
+        margin-inline-start: 0;
+    }
 }
 .todo-attachments,
 .todo-status,

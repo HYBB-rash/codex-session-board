@@ -335,6 +335,8 @@ export function startBoardPage(
     };
 
     async function requestRefresh() {
+        todos.reset();
+        render();
         try {
             await request("/api/refresh", {});
             await reload();
