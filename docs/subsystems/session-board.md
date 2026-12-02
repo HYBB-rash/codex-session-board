@@ -22,7 +22,7 @@ Task, TODO, and priority journals share [host file naming, readback, and publica
 
 ## Column sorting
 
-The [sort preference](../../src/extensions/column-sort.ts) owns the field, directions and initial revision used by public requests, legacy projection and the page. The menu captures the revision when opened. Only one of two requests with the same column and revision can succeed. The host must compare revisions at the head of the account ledger write queue or both writes could pass. Import separately checks for a nonnegative integer revision and preserves extra fields on valid rows. [Menu](../../src/ui/ColumnSort.vue) · [Concurrent writes and reopen](../../acceptance/public-operations.test.mjs) · [Legacy regression](../../src/migration/legacy.test.ts)
+The [sort preference](../../src/extensions/column-sort.ts) owns the field, directions and initial revision used by public requests, legacy projection and the page. The menu captures the revision on opening. One board service compares revisions at the head of its account queue, so only one of two requests for the same column and revision succeeds. The [concurrency and reopen regression](../../acceptance/public-operations.test.mjs) writes a temporary ledger through one service. Each window creates a separate service and memory snapshot. This test does not cover competing instances sharing one `ledger.json`. Import checks for a nonnegative integer revision and preserves extra fields on valid rows. [Menu](../../src/ui/ColumnSort.vue) · [Legacy regression](../../src/migration/legacy.test.ts)
 
 ## Priority
 

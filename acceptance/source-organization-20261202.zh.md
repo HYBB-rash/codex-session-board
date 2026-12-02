@@ -66,3 +66,9 @@
 最后一笔报告提交后，从完整 Git 提交重新构建；最终提交号、各条命令、退出码和原始日志散列以[最终机器回执](</home/herman/Documents/Codex/2026-12-02/source-organization/final/verification.json>)为准。[逐批提交和分类统计](</home/herman/Documents/Codex/2026-12-02/source-organization/final/batches.tsv>) · [逐文件行数](</home/herman/Documents/Codex/2026-12-02/source-organization/final/changes.tsv>) · [其他任务的提交](</home/herman/Documents/Codex/2026-12-02/source-organization/final/other-commits.tsv>) · [批次证据与依赖图](</home/herman/Documents/Codex/2026-12-02/source-organization/final/batches.zip>) · [实际安装包](</home/herman/Documents/Codex/2026-12-02/source-organization/final/archives>)
 
 上一阶段的七批文档均已核对为本地 `main` 的祖先，原始回执及后来在同一提交补做的干净回归分别列在[维护阶段回执](maintenance-receipt-20261202.zh.md)。更早的架构审查、干净打包复现和已知现场缺口另见[前期架构回执](architecture-receipt-20261202.zh.md)。
+
+## 最终回执复核
+
+原始 `verification.json` 的 `commit` 与 `mainAtFinish` 均为 `46680dea8bb18819711de118b7adeef087cd85d9`。复核时逐项重算 70 个文件的 SHA-256，核验批次包中 219 个条目的 CRC，并确认 18 笔提交均为该提交的祖先。原始回执 SHA-256 为 `74a52c2cb27ac2ef4eef316a602e872f1ca86e90a751c4ae0e45cc3e26a2f5cf`，`batches.zip` 为 `3497fddc560464ef9e4bec974ed21d8554028c80d98b7780f3ce5072dffafeab`。[原始机器回执](</home/herman/Documents/Codex/2026-12-02/source-organization/final/verification.json>) · [原始日志目录](</home/herman/Documents/Codex/2026-12-02/source-organization/final>)
+
+最终空目录构建的 16 组命令均退出 0。回归 225 项通过、3 项按平台跳过，浏览器与公共操作 28 项通过，冻结模型 11 项通过。正式发布门槛自身退出 2，自动项 80 项通过，14 条需求与 4 组安装待现场凭证。原始日志记录了当时的行为，当前复核只验证文件、结果与 Git 对象的对应关系。`37b975d0` 的预验和更早阶段的补验分别保留原提交归属。
