@@ -22,6 +22,8 @@ App Server 请求发往具体宿主。会话 ID 可以在不同主机重复，`r
 
 同一文档替换或停止 preload、触发 `pagehide` 或启动中途失败时，该实例释放 DOM 和 IPC 监听、计时器、UI 订阅及在途等待，并向当前连接请求撤销自己的文件观察。旧回调不能再发布结果，已经发出的写入仍可能完成。[打包入口回归](../../acceptance/verify-preload-reentry.cjs)
 
+「全部任务」观察当前窗口的活动主区。加载结束后，已显示的会话实例提供宿主与会话标识。账号变更会清空选中态，停用旧会话和在途的账号读取。卸载侧栏时停止观察。[主会话观察](../../src/extensions/desktop/main-conversation.ts)
+
 官方桥接将回复绑定到发起请求的连接。重连取消旧等待，即使新连接复用请求号，迟到回复也不能将它结清。[桥接清理](../../src/installer/official/shim.test.ts) · [同文档重连](../../acceptance/verify-official-preload-reconnect.cjs) · [窗口复用决策](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。真实双窗口错投仍待现场验证。
 
 <a id="instance-account"></a>

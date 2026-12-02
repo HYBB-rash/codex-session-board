@@ -22,6 +22,8 @@ Sidebar moves, side-chat relations and data-directory reads check the host conne
 
 Replacing or stopping a document preload, hiding the page or failing during setup releases its DOM and IPC listeners, timers, UI subscriptions and pending waits. The renderer requests removal of its file watches on the current connection. Late callbacks cannot publish through a retired instance. A dispatched write may still complete. [Packaged preload regression](../../acceptance/verify-preload-reentry.cjs)
 
+All Tasks observes the window’s active main conversation. When loading ends, the rendered instance supplies both identifiers. Account changes clear the value and retire the prior view and pending account reads. Unmounting stops observation. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
+
 Official replies belong to the attachment that sent the request. Reconnect cancels old waits even when the next attachment reuses a request number. [Bridge teardown](../../src/installer/official/shim.test.ts) · [Same-document reconnect](../../acceptance/verify-official-preload-reconnect.cjs) · [Window reuse](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md). Real two-window misdelivery still needs field evidence.
 
 <a id="instance-account"></a>
