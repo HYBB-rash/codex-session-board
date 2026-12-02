@@ -10,7 +10,7 @@ A read can outlive an edit, refresh or page unmount. The controller rejects old 
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
-The [shared picker](connection/new/target.ts) chooses new-session and TODO locations. New-session recovery reuses the original operation or request ID.
+New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
 
 The [project panel](projects/ProjectManager.vue) restores focus when returning from menus and forms.
 
