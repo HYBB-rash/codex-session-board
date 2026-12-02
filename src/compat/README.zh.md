@@ -16,4 +16,4 @@
 
 [服务实例与看板账号](../../docs/subsystems/desktop-requests.zh.md#instance-account)分别由[客户端凭证核验](client.ts)和 `dispatch` 的异步返回检查落实。端口可被替代进程复用。核对[服务凭证](service/receipt.ts)、[实例测试](service/identity.test.ts)和[账号切换回归](entrypoints.test.ts) `a pending offline response cannot fall back to the previous account's snapshot`。
 
-桌面不可用时，只有快照操作可以读取[离线缓存](cache.ts)，且账号必须匹配。缓存中的活动和已归档卡片都为只读，过期的侧边会话活动会被移除。预览和写入仍需要桌面。`offline account-specific snapshots never reissue writes or previews` 验证了这些区别。[公开操作夹具](../../acceptance/public-operations.test.mjs)通过两种传输验证共享状态，当前候选的桌面实测范围及缺口见[验收清单](../../acceptance/candidate-map.json)。
+桌面不可用时，只有快照操作可以读取[离线缓存](cache.ts)，且账号必须匹配。缓存中的活动和已归档卡片共用看板的[只读权限和目录确认字段](../extensions/placement.ts)，过期的侧边会话活动会被移除。预览和写入仍需要桌面。`offline account-specific snapshots never reissue writes or previews` 验证了这些区别。[公开操作夹具](../../acceptance/public-operations.test.mjs)通过两种传输验证共享状态，当前候选的桌面实测范围及缺口见[验收清单](../../acceptance/candidate-map.json)。
