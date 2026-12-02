@@ -6,7 +6,7 @@
 
 [安装 CLI](../bin/codex-enhancer.ts) 默认把 `install` 和 `uninstall` 交给副本安装器，指定 `--in-place` 时进入 Fedora 原地安装器。用户命令和支持的构建见[部署指南](../../README.md)。
 
-失败后应恢复到本次操作前的副本。首次安装失败时恢复原始归档。已有补丁升级失败时，恢复之前的补丁归档、加载器链接和安装凭证，让旧安装继续可用。卸载前先核对备份摘要和当前目标，未知目标可能来自其他更新。macOS 还要核对签名应用包，因为单独恢复 ASAR 无法恢复原应用签名。[安装与恢复](install.ts) · [卸载](restore.ts) · [应用包恢复](mac/copy.ts) · [失败与重试测试](install.test.ts) · [macOS 签名测试](mac/copy-signature.test.ts)
+首次安装失败时恢复原始归档。已有补丁升级失败时，恢复之前的补丁归档、加载器链接和安装凭证。卸载核对备份摘要和当前目标，仅替换已登记的补丁。macOS 副本设置和完整性更新共用 [plist 操作](mac/plist.ts)，恢复时核对 ASAR 和应用包签名。[安装与恢复](install.ts) · [卸载](restore.ts) · [应用包恢复](mac/copy.ts) · [失败与重试测试](install.test.ts) · [macOS 签名测试](mac/copy-signature.test.ts)
 
 ## 恢复 Fedora 原地安装
 

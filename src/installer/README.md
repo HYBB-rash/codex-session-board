@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 The [CLI](../bin/codex-enhancer.ts) installs and removes copies by default. `--in-place` selects Fedora. [Commands and supported builds](../../README.md)
 
-First-install failure restores the original archive. Failed upgrades restore the previous patched archive, loader link and receipt. Uninstall verifies the backup checksum and current target before replacement; an unknown target may belong to another update. On macOS, recovery also verifies the signed bundle because restoring the ASAR alone cannot restore its signature. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
+First-install failure restores the original archive. Failed upgrades restore the previous patch, loader link and receipt. Uninstall checks the backup digest and target before replacing a known patch. On macOS, copy setup and integrity updates share [plist operations](mac/plist.ts). Recovery verifies the bundle signature as well as the ASAR. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
 
 ## Recovering a Fedora system installation
 
