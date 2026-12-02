@@ -734,6 +734,56 @@ test("a receipt without a turn identity waits for readback without resending", a
     assert.equal(state.attempts.length, 1);
 });
 
+test("lost claim readback leaves the original click read-only even after the claim expires", async () => {
+    const state = fixture({ acknowledge: true });
+    const { service, request } = await saveDraft(state);
+    const claimPath = `/codex/enhancer-todos-v1-${scope}/${request.id}.2.json`;
+    const read = state.desktop.taskFiles.read;
+    state.desktop.taskFiles.read = (connection, path) => {
+        if (path === claimPath) throw new Error("claim readback lost");
+        return read(connection, path);
+    };
+    await assert.rejects(service.run(request), /claim readback lost/);
+    state.desktop.taskFiles.read = read;
+    const claim: TodoRecord = JSON.parse(state.files.get(claimPath) ?? "null");
+    assert.equal(claim.phase.kind, "preparing");
+    assert.equal((await service.run(request)).status, "preparing");
+    claim.phase.expiresAt = Date.now() - 1;
+    state.files.set(claimPath, JSON.stringify(claim));
+    const restarted = state.window();
+    await restarted.refresh(owner, [hostId]);
+    await until(() => restarted.cards().find(({ status }) => status === "retry"));
+    assert.equal((await restarted.run(request)).status, "retry");
+    assert.equal(state.runDirectories.length, 0);
+    await restarted.run(runRequest(restarted));
+    await assertHandoff(restarted, request);
+    assert.equal(state.attempts.length, 1);
+});
+
+test("an SSH first turn with a lost receipt is placed only after locating its message on a later page", async () => {
+    const state = fixture({ host: remoteHost });
+    const { service, request } = await saveDraft(state);
+    await service.run(request);
+    const card = await until(() => service.cards().find(({ status }) => status === "checking"));
+    const readTurns = state.desktop.turns;
+    const cursors: (string | null | undefined)[] = [];
+    state.desktop.turns = async (connection, id, view, cursor) => {
+        assert.equal(connection.hostId, remoteHost);
+        assert.equal(id, thread.id);
+        cursors.push(cursor);
+        const page = await readTurns(connection, id, view, cursor);
+        if (cursor !== null) return page;
+        return { data: [], nextCursor: "second" };
+    };
+    state.accept();
+    const restarted = state.window();
+    await restarted.refresh(owner, [remoteHost]);
+    await assertHandoff(restarted, card);
+    assert.deepEqual(cursors, [null, "second"]);
+    assert.equal(state.attempts.length, 1);
+    assert.equal(state.placements(), 1);
+});
+
 test("retry retains the verified native worktree across a service restart", async () => {
     const state = fixture({ rejectFirstSend: true });
     const first = state.window();
