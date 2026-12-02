@@ -10,7 +10,7 @@ Each service [queues](../../src/extensions/ledger.ts) drafts, sorting and archiv
 
 The shared [import delta check](../../src/extensions/records.ts) keys archives by batch ID and drafts by project and request IDs.
 
-The [service](../../src/extensions/service.ts) assigns card revisions. [Local storage](../../src/runtime/board/storage.ts) isolates accounts and users, checks revisions and publishes records with their changes. The [host journal](../../src/extensions/task-store.ts) uses private hard links and the highest valid sequence for revisions and archive claims. Cards, TODOs and priorities share JSON readback and validate their own records. Contenders read the winning operation ID. Both paths recheck accounts before updating memory. Offline cards retain their last observation. Native directories confirm active or archived status. [Legacy import and rollback](../../src/migration/README.md)
+The [service](../../src/extensions/service.ts) assigns card revisions. [Local storage](../../src/runtime/board/storage.ts) isolates accounts and users, checks revisions and publishes records with their changes. The [host journal](../../src/extensions/task-store.ts) uses private hard links and the highest valid sequence for revisions and archive claims. Cards, TODOs and priorities share JSON readback and validate their own records. Contenders read the winning operation ID. Both paths recheck accounts before updating memory. The session cache retains the last confirmed directory result. A confirmed active thread clears its archived cache entry. [Legacy import and rollback](../../src/migration/README.md)
 
 ## Archive and reconcile
 
