@@ -61,7 +61,7 @@ function keepPending(entry: Collector, result: Scan) {
         if (previous?.error !== supersededReason) continue;
         result.facts.set(id, previous);
         const parents = entry.scan.parents.get(id);
-        if (parents && !result.parents.has(id)) result.parents.set(id, parents);
+        if (parents !== undefined && !result.parents.has(id)) result.parents.set(id, parents);
     }
 }
 

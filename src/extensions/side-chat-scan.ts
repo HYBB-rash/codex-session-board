@@ -52,7 +52,7 @@ interface Fact {
 
 export interface Scan {
     facts: Map<ThreadId, Fact>;
-    parents: Map<ThreadId, ReadonlySet<ThreadId>>;
+    parents: Map<ThreadId, ThreadId | null>;
     completeAt: number | null;
     directoryError?: string | undefined;
 }
@@ -109,15 +109,12 @@ function threadReader(
     };
 }
 
-function mergeLinks(
-    previous: ReadonlyMap<ThreadId, ReadonlySet<ThreadId>>,
-    links: readonly SideChatLink[],
-): Map<ThreadId, ReadonlySet<ThreadId>> {
-    const parents = new Map<ThreadId, Set<ThreadId>>();
+function mergeLinks(previous: Scan["parents"], links: readonly SideChatLink[]): Scan["parents"] {
+    const parents: Scan["parents"] = new Map();
     for (const { parentThreadId, childThreadId } of links) {
-        const values = parents.get(childThreadId) ?? new Set<ThreadId>();
-        values.add(parentThreadId);
-        parents.set(childThreadId, values);
+        const existing = parents.get(childThreadId);
+        if (existing !== parentThreadId)
+            parents.set(childThreadId, existing === undefined ? parentThreadId : null);
     }
     return new Map([...previous, ...parents]);
 }
@@ -166,9 +163,8 @@ function parentOf(
     thread: Thread | undefined,
     parents: Scan["parents"],
 ): ThreadId | null | undefined {
-    const native = parents.get(id);
-    if (native && native.size > 1) return undefined;
-    const [registered] = native ?? [];
+    const registered = parents.get(id);
+    if (registered === null) return undefined;
     const attached = thread?.attachedToThreadId;
     if (registered && attached && registered !== attached) return undefined;
     if (thread?.ephemeral === true || !thread) return registered;
@@ -240,13 +236,11 @@ async function readFacts(
     read: ReadThread,
     relationError: string | undefined,
 ) {
-    const queue = [...ids]
-        .filter((id) => !settings.roots.has(id))
-        .sort()
-        .entries();
+    const queuedIds = [...ids].filter((id) => !settings.roots.has(id));
+    const queue = queuedIds.sort().values();
     const facts = new Map<ThreadId, Fact>();
     async function worker() {
-        for (const [, id] of queue)
+        for (const id of queue)
             facts.set(
                 id,
                 await readFact(id, settings, parents, previous.get(id), read, relationError),
