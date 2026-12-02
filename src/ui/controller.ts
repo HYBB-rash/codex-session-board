@@ -314,6 +314,7 @@ export function startBoardPage(
 
     function reportReadError(cause: unknown) {
         readError = errorText(cause);
+        render();
     }
 
     async function readSnapshot(requested: number) {
@@ -332,7 +333,6 @@ export function startBoardPage(
         } catch (cause) {
             if (requested !== generation || readsLocked()) return;
             reportReadError(cause);
-            render();
         }
     }
 
@@ -360,7 +360,6 @@ export function startBoardPage(
             await reload();
         } catch (cause) {
             reportReadError(cause);
-            render();
         }
     }
 

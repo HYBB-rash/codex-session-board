@@ -1,4 +1,5 @@
 import type { BoardSession } from "../session";
+import { tryBrowserStorage } from "../shared/browser-storage";
 
 const transientNotes = new Map<string, string>();
 
@@ -7,33 +8,33 @@ function draftKey(card: BoardSession) {
     return `card-note:${JSON.stringify(card.accountScope ? [card.accountScope, ...key] : key)}`;
 }
 
+function legacyDraftKey({ accountScope, remote, id }: BoardSession) {
+    return !accountScope && (!remote || id.startsWith("remote:")) ? `failed-note:${id}` : undefined;
+}
+
 export function writeDraft(card: BoardSession, value: string | null) {
     const key = draftKey(card);
     if (value === null) transientNotes.delete(key);
     else transientNotes.set(key, value);
-    try {
+    const stored = tryBrowserStorage(() => {
         if (value === null) sessionStorage.removeItem(key);
         else sessionStorage.setItem(key, value);
-        if (!card.accountScope && (!card.remote || card.id.startsWith("remote:")))
-            sessionStorage.removeItem(`failed-note:${card.id}`);
+        const legacyKey = legacyDraftKey(card);
+        if (legacyKey) sessionStorage.removeItem(legacyKey);
         return true;
-    } catch {
-        return false;
-    }
+    });
+    return stored ?? false;
 }
 
 export function readDraft(card: BoardSession) {
     const key = draftKey(card);
-    const transient = transientNotes.get(key);
-    if (transient !== undefined) return transient;
-    try {
-        const stored = sessionStorage.getItem(key);
-        if (stored !== null || card.accountScope || (card.remote && !card.id.startsWith("remote:")))
-            return stored;
-        const legacy = sessionStorage.getItem(`failed-note:${card.id}`);
+    const stored = () => {
+        const value = sessionStorage.getItem(key);
+        if (value !== null) return value;
+        const legacyKey = legacyDraftKey(card);
+        const legacy = legacyKey ? sessionStorage.getItem(legacyKey) : null;
         if (legacy !== null) writeDraft(card, legacy);
         return legacy;
-    } catch {
-        return null;
-    }
+    };
+    return transientNotes.get(key) ?? tryBrowserStorage(stored) ?? null;
 }
