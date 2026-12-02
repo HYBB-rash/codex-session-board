@@ -14,6 +14,7 @@ import { readSettings } from "../extensions/settings.js";
 import type { CachedTodo } from "../extensions/todo/service.js";
 import type { LoadedBoardRecords } from "../migration/runtime.js";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
+import { cardSelector } from "../ui/session.js";
 import type { BoardRelayRequest } from "./board/broker.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
 import { startUiHost } from "./host.js";
@@ -127,15 +128,6 @@ function relay(board: BoardService): void {
     });
 }
 
-function cardTrigger(panel: HTMLElement, id: string): HTMLElement | null {
-    const root = panel.firstElementChild?.shadowRoot;
-    return (
-        root?.querySelector<HTMLElement>(
-            `.card[data-id="${CSS.escape(id)}"] [data-action="open-conversation"]`,
-        ) ?? null
-    );
-}
-
 function desktopBoard(mountBoard: MountBoard, mountTasks: MountTasks) {
     const desktop = createDesktopConnection({
         bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
@@ -184,7 +176,10 @@ function desktopBoard(mountBoard: MountBoard, mountTasks: MountTasks) {
                         openConversation(
                             {
                                 openCard: () => board.openBesideBoard(id),
-                                findCardTrigger: () => cardTrigger(panel, id),
+                                findCardTrigger: () =>
+                                    panel.firstElementChild?.shadowRoot?.querySelector<HTMLElement>(
+                                        `${cardSelector(id)} [data-action="open-conversation"]`,
+                                    ) ?? null,
                             },
                             origin,
                         ),

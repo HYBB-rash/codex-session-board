@@ -34,3 +34,7 @@ export interface BoardSession
 export function sessionRevision({ id, version, inputVersion, sectionVersion }: BoardSession) {
     return { id, version, inputVersion, sectionVersion };
 }
+
+export function cardSelector(id: string) {
+    return `.card[data-id="${CSS.escape(id)}"]`;
+}

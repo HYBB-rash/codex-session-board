@@ -1,4 +1,5 @@
 import type { BoardModel } from "./columns";
+import { cardSelector } from "./session";
 
 export interface BoardElements {
     viewport: HTMLElement;
@@ -30,9 +31,7 @@ function captureScroll(cards: HTMLElement) {
     return (next: HTMLElement) => {
         next.scrollTop = top;
         if (!id) return;
-        const anchor = [...next.querySelectorAll<HTMLElement>(".card")].find(
-            (card) => card.getAttribute("data-id") === id,
-        );
+        const anchor = next.querySelector(cardSelector(id));
         if (anchor)
             next.scrollTop +=
                 anchor.getBoundingClientRect().top - next.getBoundingClientRect().top - offset;
@@ -110,7 +109,7 @@ function showTodoHandoff(
     { session, origin, copy }: ReturnType<typeof captureTodoHandoffs>[number],
 ) {
     const destination = viewport.querySelector<HTMLElement>(
-        `.column:not(.todo) .card[data-id="${CSS.escape(session)}"]`,
+        `.column:not(.todo) ${cardSelector(session)}`,
     );
     const board = viewport.closest(".board-page");
     if (!board || !destination) return;

@@ -1487,6 +1487,47 @@ async function isolatedWebCheck(context, scenario) {
     await runBrowserFixture(context, server, 12000);
 }
 
+async function cardFocusUsesRemoteIdentity(host) {
+    const find = (selector) => document.querySelector(selector);
+    const id = JSON.stringify(['remote-ssh:fixture "[x]\\路径"', host.card.id]);
+    Object.assign(host.card, { id, hostId: "remote-ssh:fixture", remote: true });
+    const title = () => {
+        const card = [...document.querySelectorAll(".card")].find((row) => row.dataset.id === id);
+        return card?.querySelector(".card-title");
+    };
+    (await until(() => find("#refresh"), "missing refresh")).click();
+    (await until(title, "missing encoded card ID")).click();
+    await until(
+        () => document.activeElement === find("#reply-close"),
+        "preview did not take focus",
+    );
+    find("#reply-close").click();
+    await until(() => document.activeElement === title(), "preview did not focus the encoded card");
+
+    const adjust = title().closest(".card").querySelector('[data-action="adjust"]');
+    adjust.click();
+    await until(
+        () => find("#editor[open]")?.contains(document.activeElement),
+        "edit did not take focus",
+    );
+    find("#cancel").click();
+    await until(() => document.activeElement === adjust, "editor did not focus the encoded card");
+
+    title().click();
+    await until(() => document.activeElement === find("#reply-close"), "preview did not reopen");
+    host.sessions.splice(0);
+    find("#refresh").click();
+    await until(() => !title(), "refresh did not remove the card");
+    find("#reply-close").click();
+    await until(
+        () => document.activeElement === find("#host-filter"),
+        "preview lost fallback focus",
+    );
+}
+
+test("card focus finds encoded host IDs and falls back to the host picker for a removed card", (context) =>
+    isolatedWebCheck(context, cardFocusUsesRemoteIdentity));
+
 test("preview accepts an empty reply, retries failures and ignores closed requests", (context) =>
     isolatedWebCheck(context, previewLifecycle));
 test("preview keeps the newer reply offer after a stale snapshot and gates session navigation", (context) =>

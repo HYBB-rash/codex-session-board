@@ -45,7 +45,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } from "vue";
 import type { previewReply } from "../../extensions/preview.js";
-import { type PreviewSession, sessionDate } from "../session";
+import { cardSelector, type PreviewSession, sessionDate } from "../session";
 
 interface PreviewDependencies {
     read(id: string): Promise<unknown>;
@@ -146,8 +146,8 @@ function close(restoreFocus = false) {
         document.activeElement === document.body;
     reading.value = undefined;
     if (!restore) return;
-    const title = [...props.root.querySelectorAll<HTMLButtonElement>(".card-title")].find(
-        (node) => node.closest(".card")?.getAttribute("data-id") === current.session.id,
+    const title = props.root.querySelector<HTMLButtonElement>(
+        `${cardSelector(current.session.id)} .card-title`,
     );
     const target =
         title && !title.disabled && title.checkVisibility()

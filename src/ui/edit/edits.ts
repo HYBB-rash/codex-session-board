@@ -1,6 +1,6 @@
 import type { BoardService } from "../../extensions/service.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
-import { type BoardSession, sessionRevision } from "../session";
+import { type BoardSession, cardSelector, sessionRevision } from "../session";
 import type SessionEditor from "./SessionEditor.vue";
 
 export interface EditorPorts {
@@ -103,13 +103,10 @@ export function createBoardEdits(
         closed(session) {
             ports.render();
             void ports.load();
-            const surface = root.getRootNode() as ShadowRoot | Document;
-            const row = Array.from(surface.querySelectorAll<HTMLElement>(".card")).find(
-                (node) => node.getAttribute("data-id") === session.id,
-            );
-            const button = row?.querySelector<HTMLButtonElement>(
-                '[data-action="adjust"]:not(:disabled)',
-            );
+            const surface = root.getRootNode() as ParentNode;
+            const button = surface
+                .querySelector(cardSelector(session.id))
+                ?.querySelector<HTMLButtonElement>('[data-action="adjust"]:not(:disabled)');
             (button || fallback()).focus({ preventScroll: true });
         },
     };
