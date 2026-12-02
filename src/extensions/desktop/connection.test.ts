@@ -134,7 +134,7 @@ test("native discovery and title calls use the existing connection with specific
     await desktop.turns(connection, thread, "summary");
     assert.deepEqual(methods.splice(0), ["thread/list", "project/list", "thread/turns/list"]);
     await desktop.read(connection, thread, false);
-    await desktop.rename(connection, thread, "name");
+    await desktop.writeThread(connection, "thread/name/set", { threadId: thread, name: "name" });
     assert.deepEqual(methods, ["thread/read", "thread/name/set"]);
 });
 

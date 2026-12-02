@@ -1976,7 +1976,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const position = placement(context, connection.hostId, before);
         if (!position.managed || presentState(context, position, runtime.settings.mode) !== state)
             return before;
-        await desktop.rename(connection, threadId, title, remainingTitleTime(deadline));
+        const fields = { threadId, name: title };
+        const timeout = remainingTitleTime(deadline);
+        await desktop.writeThread(connection, "thread/name/set", fields, timeout);
         const after = await desktop.read(connection, threadId, false, remainingTitleTime(deadline));
         await freshContext(owner);
         if (after.name !== title) throw new Error("Codex 尚未读回更新后的标题");
@@ -2443,8 +2445,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         let actual = before;
         if (before.projectId !== projectId) {
+            const fields = { threadId: before.id, projectId };
             const failure = await desktop
-                .assignProject(connection, before.id, projectId)
+                .writeThread(connection, "thread/metadata/update", fields)
                 .catch((error: unknown) => error);
             actual = await desktop.read(connection, before.id, false);
             if (actual.projectId !== projectId || actual.cwd !== before.cwd)
@@ -2548,7 +2551,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             requireAccount(accountKey(context));
             desktop.assertCurrent(connection);
             submitStarted = true;
-            await desktop.setArchived(connection, card.threadId, true);
+            await desktop.writeThread(connection, "thread/archive", { threadId: card.threadId });
             await freshContext(context);
         } catch (error) {
             if (submitStarted && !definiteArchiveFailure(error)) throw error;
@@ -2685,7 +2688,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await archiveRestoreIntent(id, { ...intent, sent: true });
         let failure: { error: unknown } | undefined;
         try {
-            await desktop.setArchived(connection, threadId, false);
+            await desktop.writeThread(connection, "thread/unarchive", { threadId });
         } catch (error) {
             if (definiteArchiveFailure(error)) {
                 await archiveRestoreIntent(id, intent);

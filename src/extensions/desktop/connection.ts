@@ -145,9 +145,14 @@ const projectWriteProbes = {
     remove: { method: "project/delete", field: "projectId" },
 } as const;
 type ProjectWriteProbe = (typeof projectWriteProbes)[keyof typeof projectWriteProbes];
+type ThreadWriteFields = {
+    "thread/name/set": { threadId: ThreadId; name: string };
+    "thread/metadata/update": { threadId: ThreadId; projectId: string };
+} & Record<"thread/archive" | "thread/unarchive", { threadId: ThreadId }>;
 type NativeMethod =
     | PageMethod
     | ProjectWriteProbe["method"]
+    | keyof ThreadWriteFields
     | "project/read"
     | "thread/read"
     | "thread/start"
@@ -155,10 +160,6 @@ type NativeMethod =
     | "model/list"
     | "skills/list"
     | "permissionProfile/list"
-    | "thread/name/set"
-    | "thread/metadata/update"
-    | "thread/archive"
-    | "thread/unarchive"
     | "fs/readDirectory"
     | "fs/getMetadata"
     | "fs/readFile"
@@ -698,29 +699,13 @@ export function createDesktopConnection(transport: DesktopTransport) {
                 timeoutMs,
             );
         },
-        async rename(
+        async writeThread<Method extends keyof ThreadWriteFields>(
             connection: HostConnection,
-            threadId: ThreadId,
-            name: string,
+            method: Method,
+            fields: ThreadWriteFields[Method],
             timeoutMs?: number,
         ): Promise<void> {
-            await request(connection, "thread/name/set", { threadId, name }, timeoutMs);
-        },
-        async assignProject(
-            connection: HostConnection,
-            threadId: ThreadId,
-            projectId: string,
-        ): Promise<void> {
-            await request(connection, "thread/metadata/update", { threadId, projectId });
-        },
-        async setArchived(
-            connection: HostConnection,
-            threadId: ThreadId,
-            archived: boolean,
-        ): Promise<void> {
-            await request(connection, archived ? "thread/archive" : "thread/unarchive", {
-                threadId,
-            });
+            await request(connection, method, fields, timeoutMs);
         },
         async read(
             connection: HostConnection,
