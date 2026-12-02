@@ -11,7 +11,7 @@ import {
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { findSystemApp } from "../detect.js";
+import { findSystemApp, matchingMacPids } from "../detect.js";
 import { logs, stateDir } from "../paths.js";
 import {
     locateWindows,
@@ -185,16 +185,6 @@ export function bundleBinary(appDir: string): string {
     return path.join(appDir, "Contents", "MacOS", executable ?? path.basename(appDir, ".app"));
 }
 
-function runningInstances(binary: string): number[] {
-    const text = execFileSync("/bin/ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
-    const pids: number[] = [];
-    for (const line of text.split("\n")) {
-        const match = /^\s*(\d+)\s+(.+)$/.exec(line);
-        if (match?.[2] === binary) pids.push(Number(match[1]));
-    }
-    return pids;
-}
-
 interface LaunchOptions {
     appDir?: string;
     dataDir?: string;
@@ -279,7 +269,8 @@ async function reusableLaunch(
         (await findCodexPage(readPort(previous.dataDir)))
     )
         return previous;
-    if (runningInstances(binary).length > 0)
+    const processes = execFileSync("/bin/ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
+    if (matchingMacPids(processes, (program) => program === binary).length > 0)
         throw new Error("Codex 已在运行但没有调试端口，请先完全退出 Codex 再启动");
     return null;
 }

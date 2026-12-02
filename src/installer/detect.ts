@@ -73,6 +73,13 @@ function commandOutput(command: string, args: string[]): string | null {
     }
 }
 
+export function matchingMacPids(listing: string, matches: (program: string) => boolean): string[] {
+    return listing.split("\n").flatMap((line) => {
+        const [, pid, program] = /^\s*(\d+)\s+(.+)$/.exec(line) ?? [];
+        return pid && program && matches(program) ? [pid] : [];
+    });
+}
+
 function resolveLauncher(launcherPath: string): string {
     const resolved = fs.realpathSync(launcherPath);
     const text = fs.readFileSync(resolved, "utf8");

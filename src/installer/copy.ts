@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256ArchiveHeader, sha256File } from "./asar.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, LINK_NAME } from "./constants.js";
-import { type Detection, findSystemApp } from "./detect.js";
+import { type Detection, findSystemApp, matchingMacPids } from "./detect.js";
 import { sha256 } from "./file-hash.js";
 import { inPlaceTransaction, readInPlaceInstallation } from "./in-place/receipt.js";
 import { assertSystemPath } from "./in-place/target.js";
@@ -121,12 +121,9 @@ function macCopyPids(testApp: string): string[] {
     const canonical = resolvedExisting(testApp);
     const alias = canonical.replace(/^\/private(?=\/(?:tmp|var|etc)\/)/, "");
     const prefixes = [testApp, canonical, alias].map((directory) => `${directory}/`);
-    return processes.split("\n").flatMap((line) => {
-        const match = /^\s*(\d+)\s+(.*)$/.exec(line);
-        return match?.[1] && prefixes.some((prefix) => match[2]?.startsWith(prefix))
-            ? [match[1]]
-            : [];
-    });
+    return matchingMacPids(processes, (program) =>
+        prefixes.some((prefix) => program.startsWith(prefix)),
+    );
 }
 
 export function assertTestCopyStopped(testApp = paths.testApp): void {
