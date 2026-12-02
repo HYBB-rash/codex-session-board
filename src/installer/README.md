@@ -26,7 +26,7 @@ The SHA-256 digest of `release.json` identifies a release in the store. The veri
 
 ## Attaching to the official window
 
-`official start` launches or reuses the registered process and attaches the board to the Codex app page. Launch and board receipts share JSON loading, PID and start-time checks, with separate field requirements. The CDP handshake always releases its listeners and closes an undelivered loopback socket on error or timeout. The delivered connection owns the socket and cancels pending calls on close. Windows attachment checks process identity and exclusive ownership of the IPv4 loopback listener. [Launch and receipts](official/launch.ts) · [Handshake](official/attach.ts) · [Handshake tests](official/launch.test.ts) · [Windows ownership tests](official/windows.test.ts)
+`official start` attaches the board to a new or registered Codex process. macOS copy and launch guards share process-list parsing and check bundle prefixes and executable paths, respectively. Launch and service receipts share JSON, PID and start-time validation. CDP releases handshake listeners and closes undelivered sockets on failure. Delivered connections cancel pending calls on close. Windows checks process identity and exclusive IPv4 loopback listener ownership. [Launch and receipts](official/launch.ts) · [Handshake](official/attach.ts) · [Handshake tests](official/launch.test.ts) · [Windows ownership tests](official/windows.test.ts)
 
 `official check` and the board portion of `official status` close the connection even if inspection fails.
 
