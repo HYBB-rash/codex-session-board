@@ -36,7 +36,10 @@ function request(
     );
 }
 
-function ipcRenderer(): import("electron").IpcRenderer {
+type ShimRenderer = Pick<import("electron").IpcRenderer, "send" | "sendSync" | "invoke"> &
+    Record<"on" | "removeListener", () => undefined>;
+
+function ipcRenderer(): ShimRenderer {
     return {
         send(channel: string, ...args: unknown[]): void {
             void request("send", channel, args).catch(() => undefined);

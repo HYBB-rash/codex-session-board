@@ -1,6 +1,6 @@
 {
     "name": "codex-enhancer",
-    "version": "0.3.154",
+    "version": "0.3.155",
     "private": true,
     "description": "Proof of concept that loads an external runtime into a test copy of Codex Desktop and mounts an extension page in the official window.",
     "bin": {
@@ -29,6 +29,7 @@
         "@types/node": "^26.6.9",
         "@vitejs/plugin-vue": "^6.0.11",
         "@vitejs/plugin-vue-jsx": "^5.1.6",
+        "electron": "45.5.0",
         "esbuild": "^0.28.2",
         "eslint": "^10.15.0",
         "eslint-plugin-vue": "^10.12.1",

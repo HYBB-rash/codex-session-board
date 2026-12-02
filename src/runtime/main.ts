@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
-import type { App, IpcMain, IpcMainEvent, Session, WebContents } from "electron";
+import type { App, BrowserWindow, IpcMain, IpcMainEvent, Session, WebContents } from "electron";
 import { boardDesktopRequest } from "../extensions/desktop/main.js";
 import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js";
 import { runningVersion } from "../installer/release/store.js";
@@ -180,14 +180,14 @@ function watchContents(app: App, appContents: Set<WebContents>, publish: () => v
     });
 }
 
-function rejectionDetail(event: IpcMainEvent): Record<string, unknown> {
+function rejectionDetail(event: Pick<IpcMainEvent, "senderFrame">): Record<string, unknown> {
     const frame = event.senderFrame;
     const parent =
         frame == null ? "missing-frame" : frame.parent === null ? "null" : typeof frame.parent;
     return { url: frame?.url ?? null, parent };
 }
 
-function trustedSender(event: IpcMainEvent): boolean {
+function trustedSender(event: Pick<IpcMainEvent, "senderFrame">): boolean {
     if (trustedAppFrame(event.senderFrame)) return true;
     log("ipc-rejected", rejectionDetail(event));
     return false;
@@ -203,7 +203,9 @@ function captureProof(
     log("renderer-proof", detail ?? { payload: String(payload) });
     if (inPlaceRuntime) return;
     const { stage } = detail ?? { stage: undefined };
-    const contents = event.sender;
+    const contents = event.sender as WebContents & {
+        getOwnerBrowserWindow?(): BrowserWindow | null;
+    };
     const bounds =
         contents.getOwnerBrowserWindow?.()?.getBounds() ||
         BrowserWindow.fromWebContents(contents)?.getBounds();

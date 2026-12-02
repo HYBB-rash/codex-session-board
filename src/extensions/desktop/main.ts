@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import type { IpcMainEvent } from "electron";
+import type { IpcMainInvokeEvent } from "electron";
 import type { NativeProjectRegistryRequest, ProjectChange } from "../project-management-types.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import { hostId as parseHostId } from "./connection.js";
@@ -222,7 +222,7 @@ export type DesktopNavigation = Exclude<
     { kind: "context" | "move" | "project-registry" | "data-home" | "side-chat-links" }
 >;
 
-export function boardDesktopRequest(event: IpcMainEvent, value: unknown): Promise<unknown> {
+export function boardDesktopRequest(event: IpcMainInvokeEvent, value: unknown): Promise<unknown> {
     const command = parseDesktopCommand(value);
     if (command.kind === "local-project-root")
         return matchesLocalProjectRoot(command.cwd, command.roots);
