@@ -10,7 +10,7 @@
 
 空列提示、连接摘要和已打开的连接详情共用一份[连接状态](health/banner.tsx)。
 
-[共用样式](page.css)为看板、弹窗和任务侧栏定义间距、分隔线、列表重置、换行、显隐和交互描边。
+[共用样式](page.css)供看板和任务侧栏使用。看板组件局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记，以便加载到 Shadow DOM。
 
 新会话与 TODO 共用[项目查找](connection/new/target.ts)。核对新建会话时沿用原操作 ID 或请求 ID。
 

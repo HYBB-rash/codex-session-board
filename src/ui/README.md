@@ -10,7 +10,7 @@ The controller rejects stale reads by generation and shares one Promise per gene
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
-The [shared stylesheet](page.css) defines spacing, separators, list resets, line wrapping, visibility and interaction outlines across the board, dialogs and task sidebar.
+[Shared CSS](page.css) serves the board and sidebar. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx) for Shadow DOM.
 
 New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
 
