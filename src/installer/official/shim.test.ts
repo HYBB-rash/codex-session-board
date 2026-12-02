@@ -8,7 +8,12 @@ import { createContext, Script } from "node:vm";
 test("replacing the official bridge retires pending calls and the old renderer", async () => {
     const calls: number[] = [];
     const released: string[] = [];
-    const owned = { stop: () => released.push("owned") };
+    const owned = {
+        stop() {
+            released.push("owned");
+            first.send("fixture:release-watch");
+        },
+    };
     const other = { stop: () => released.push("other") };
     const page = Object.assign(new EventTarget(), {
         __officialBridgeSend: (packet: string) => calls.push(JSON.parse(packet).id),
@@ -38,7 +43,7 @@ test("replacing the official bridge retires pending calls and the old renderer",
         assert.equal(getEventListeners(page, "pagehide").length, 2);
         await rejected;
         await assert.rejects(first.invoke("fixture:write"));
-        assert.equal(calls.length, 1);
+        assert.deepEqual(calls, [1, 2]);
         const next = second.invoke("fixture:read");
         const id = calls.at(-1);
         assert.ok(id);
@@ -50,7 +55,7 @@ test("replacing the official bridge retires pending calls and the old renderer",
         assert.deepEqual(released, ["owned"]);
         assert.deepEqual(getEventListeners(page, "pagehide"), [hostListener]);
         await assert.rejects(second.invoke("fixture:read"));
-        assert.equal(calls.length, 2);
+        assert.equal(calls.length, 3);
     } finally {
         page.dispatchEvent(new Event("pagehide"));
     }

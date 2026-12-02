@@ -62,14 +62,19 @@ function ipcRenderer(): ShimRenderer {
 function stop(): void {
     if (window.__officialBridgeStop !== stop) return;
     window.removeEventListener("pagehide", stop);
-    delete window.__officialBridgeStop;
-    pending.cancel("官方窗口已关闭");
-    window.__officialBridgeInstalled = false;
-    delete window.__officialBridgeReply;
-    delete window.__officialRequire;
     const host = window.__officialBridgeHost;
     delete window.__officialBridgeHost;
-    if (host && host === window.__codexEnhancerHost) host.stop();
+    try {
+        if (host && host === window.__codexEnhancerHost) host.stop();
+    } finally {
+        pending.cancel("官方窗口已关闭");
+        if (window.__officialBridgeStop === stop) {
+            delete window.__officialBridgeStop;
+            window.__officialBridgeInstalled = false;
+            delete window.__officialBridgeReply;
+            delete window.__officialRequire;
+        }
+    }
 }
 
 function install(): void {
