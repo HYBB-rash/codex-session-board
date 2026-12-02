@@ -15,6 +15,8 @@
 
 安装器、迁移命令和本地服务共用[独占私有文件写入](../src/installer/system-files.ts)，用于迁移文件与回执暂存。
 
+兼容桥、运行时和安装器共用[对象结构检查](../src/object.ts)。各读取入口校验各自格式要求的字段。
+
 ## 验证
 
 构建、类型检查、lint 和单元测试使用根目录的 npm 脚本。[验收入口](../acceptance/README.md)覆盖冻结模型对照和桌面实测。[发布门槛](../acceptance/release-gate.md)定义交付需要的候选证据。

@@ -15,6 +15,8 @@ The installer CLI, local HTTP service and board runtime share the [migration ope
 
 The installer, migration commands and local service use the same [exclusive private file writer](../src/installer/system-files.ts) for migration files and receipt staging.
 
+The compatibility bridge, runtime and installer share a [record shape check](../src/object.ts). Each reader validates the fields required by its own format.
+
 ## Verification
 
 Use the root npm scripts for build, type checks, lint, and unit tests. [Acceptance](../acceptance/README.md) covers comparison with the frozen model and live desktop evidence. The [release gate](../acceptance/release-gate.md) defines the candidate evidence required for delivery.
