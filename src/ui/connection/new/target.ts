@@ -82,14 +82,18 @@ export function createBoardNewTarget(
         view.hint = pickerHint(projects, view.available, view.todo);
     }
 
-    function openSelectedProject(value: string, origin?: HTMLElement) {
-        const project = hostProjects(scope.host).find(
-            (candidate) => `project:${candidate.id}` === value,
+    function selectedProject(host: string, id: string, forTodo = false) {
+        return hostProjects(host).find(
+            (item) => item.id === id && (!forTodo || ports.todo.canCreateProject(item)),
         );
-        if (!project) ports.announce("项目暂不可用，请刷新后重新选择。", true);
-        else if (origin && !ports.todo.canCreateProject(project))
-            ports.announce("项目暂不支持新建 TODO，请核对目标主机。", true);
-        else openDraft(project.id, project.hostId ?? "local", origin);
+    }
+
+    function openSelectedProject(origin?: HTMLElement) {
+        const item = selectedProject(scope.host, scope.project.slice("project:".length));
+        if (!item) return ports.announce("项目暂不可用，请刷新后重新选择。", true);
+        if (origin && !ports.todo.canCreateProject(item))
+            return ports.announce("项目暂不支持新建 TODO，请核对目标主机。", true);
+        openDraft(item.id, item.hostId ?? "local", origin);
     }
 
     function openDraft(projectId: string | null, selectedHost: string, origin?: HTMLElement) {
@@ -121,14 +125,9 @@ export function createBoardNewTarget(
             ports.announce(removedHost, true);
             return;
         }
-        if (!scope.search && scope.project.startsWith("project:")) {
-            openSelectedProject(scope.project, origin);
-            return;
-        }
-        if (scope.host === "local") {
-            openDraft(null, "local", origin);
-            return;
-        }
+        if (!scope.search && scope.project.startsWith("project:"))
+            return openSelectedProject(origin);
+        if (scope.host === "local") return openDraft(null, "local", origin);
         void showPicker(availableHosts(scope.host, Boolean(origin)), origin);
     }
 
@@ -150,13 +149,7 @@ export function createBoardNewTarget(
         if (!dialog.open || !view.available || !project.reportValidity()) return;
         const selected = project.value;
         if (!selected && host.value !== "local") return;
-        if (
-            selected &&
-            !hostProjects(host.value).some(
-                (item) =>
-                    item.id === selected && (!todoOrigin || ports.todo.canCreateProject(item)),
-            )
-        )
+        if (selected && !selectedProject(host.value, selected, Boolean(todoOrigin)))
             return ports.announce("项目暂不可用，请刷新后重新选择。", true);
         const origin = todoOrigin;
         todoOrigin = undefined;
