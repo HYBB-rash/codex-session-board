@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Snapshot and publish
 
-`codex-session-board migrate` starts in the [public CLI](../bin/codex-session-board.ts). It snapshots the configured SQLite database and each available host database, including committed WAL data. Each database has its own backup point. For a hot rollback journal, recovery runs on a private copy after locking the source. The importer stages the configuration, databases, supported host sidecars and receipt before publishing a snapshot into a previously unused destination. A failed database backup leaves no published snapshot. [Snapshot coordinator](legacy.ts) · [SQLite backup](database.ts)
+The [migration CLI](../bin/codex-session-board.ts) snapshots the configured SQLite database and available host databases, including committed WAL data. Each database has its own backup point. For a hot rollback journal, recovery locks the source and uses a private copy. The importer publishes the configuration, databases, supported sidecars and receipt together into an unused destination, after all backups succeed. [Snapshot coordinator](legacy.ts) · [SQLite backup](database.ts)
 
 [Path resolution](files.ts) walks to the nearest existing parent when a path is missing. Permission failures propagate.
 
@@ -14,7 +14,7 @@ English | [中文](README.zh.md)
 
 The [runtime](runtime.ts) reads the import only for the explicitly bound account and user. [Projection](projection.ts) requires one-to-one source and destination host mappings. Unbound databases stay in the snapshot. Historical session keys can contain non-UUID text. A remote record becomes a displayable cached card only after its host and thread ID pass native identity checks. The [ledger projection](ledger.ts) imports archive receipts, sorts and pending drafts. Saved records and explicit configuration take precedence over imported values.
 
-The snapshot retains the source configuration. Runtime settings import the board mode, title sync and scan limits.
+Card projection reads input revisions and selected states from the corresponding SQLite columns for sessions and remote cache rows. The snapshot retains source configuration for board mode, title sync and scan limits.
 
 ## Roll back and verify
 
