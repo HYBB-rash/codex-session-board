@@ -1933,23 +1933,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             runtime.records[id] = record;
     }
 
-    async function commitHostRecord(
-        id: string,
-        expected: number,
-        record: CardRecord,
-        account: string,
-    ) {
+    async function commitHostRecord(id: string, record: CardRecord, account: string) {
         const { hostId, threadId } = cardThread(id);
         const target = currentTaskTarget(desktop.capture(hostId));
-        const saved = { ...record, state: record.state ?? null };
-        if (saved.version !== expected + 1) throw new Error("任务提交版本无效");
+        record.state ??= null;
+        if (Number.isNaN(record.version)) throw new Error("任务提交版本无效");
         try {
-            await taskStore.write(target, threadId, saved);
+            await taskStore.write(target, threadId, record);
         } catch (error) {
             if (isTaskConflict(error)) void refresh().catch(() => undefined);
             throw error;
         }
-        rememberRecord(account, id, saved, true);
+        rememberRecord(account, id, record, true);
         publishSnapshot();
     }
 
@@ -1963,7 +1958,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await freshContext(context);
         const account = accountKey(context);
         const record = { ...draft, version: expected + 1 };
-        if (hostTasks()) return commitHostRecord(id, expected, record, account);
+        if (hostTasks()) return commitHostRecord(id, record, account);
         await ports.save({ account, id, expected, record, ...(change ? { change } : {}) });
         rememberRecord(account, id, record);
     }
