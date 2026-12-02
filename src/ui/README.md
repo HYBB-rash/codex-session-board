@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 The [desktop board](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) open reply previews. All share the [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). The [task sidebar](entry/desktop/TaskSidebar.vue) subscribes separately. [Card actions and placement](../../docs/subsystems/session-board.md)
 
-A read can outlive an edit, refresh or page unmount. The controller rejects old snapshots by generation and shares one Promise between concurrent reads of the same generation. Same-account refreshes can wait during editing. When both snapshots carry account scopes and those scopes differ, the [mount entry](mount.tsx) recreates the page for the new account so old dialogs and receipts cannot act on it.
+The controller rejects stale reads by generation and shares one Promise per generation. Same-account refreshes can wait during editing. Archive history and SSH availability read the accepted snapshot. When both snapshots carry different account scopes, the [mount entry](mount.tsx) recreates the page so old dialogs and receipts cannot act on the new account.
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
