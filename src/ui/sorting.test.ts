@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BoardSession } from "./session";
-import { groupByPriority, groupSessionColumns } from "./sorting";
+import { groupSessionColumns } from "./sorting";
 
 const sample = [
     ["Z", 20, "high"],
@@ -39,7 +39,4 @@ test("priority sorting preserves the time direction and tie rules for every grou
     };
     assert.deepEqual(order(true), ["A Z B C D E", "B A Z C D E", "A Z B C D E"]);
     assert.deepEqual(order(false), ["E A Z C B D", "D B C A Z E", "E A Z C B D"]);
-    const todoOrder = () => sessions(null).sort((left, right) => right.updatedAt - left.updatedAt);
-    assert.equal(ids(groupByPriority(todoOrder(), true)), "Z A B C D E");
-    assert.equal(ids(groupByPriority(todoOrder(), false)), "E Z A C B D");
 });

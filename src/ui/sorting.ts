@@ -1,5 +1,9 @@
 import { errorText } from "../error-text.js";
-import { defaultColumnSort, type SortPreference } from "../extensions/column-sort.js";
+import {
+    defaultColumnSort,
+    type SortPreference,
+    todoSortColumn,
+} from "../extensions/column-sort.js";
 import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
 import type { BoardSnapshot, BoardWritePorts } from "./controller";
 import type { BoardSession } from "./session";
@@ -18,7 +22,9 @@ function validTime(value: number) {
     return Number.isFinite(value) && value > 0 && value <= 8640000000000;
 }
 
-function compareUpdatedAt(first: BoardSession, second: BoardSession, direction: Direction) {
+type SortableCard = PriorityFields & Pick<BoardSession, "id" | "updatedAt">;
+
+function compareUpdatedAt(first: SortableCard, second: SortableCard, direction: Direction) {
     const left = validTime(first.updatedAt),
         right = validTime(second.updatedAt);
     if (left !== right) return left ? -1 : 1;
@@ -32,10 +38,17 @@ function compareUpdatedAt(first: BoardSession, second: BoardSession, direction: 
 const priorityRank = ({ priority }: PriorityFields) =>
     priority ? priorityLevels.indexOf(priority) : priorityLevels.length;
 
-export function groupByPriority<Card extends PriorityFields>(cards: Card[], enabled: boolean) {
-    return enabled
-        ? cards.sort((first, second) => priorityRank(first) - priorityRank(second))
-        : cards;
+export function sortColumnCards<Card extends SortableCard>(
+    cards: Card[],
+    { field, direction }: SortPreference,
+    prioritySort: boolean,
+) {
+    if (field !== "updated_at") throw new Error("不支持的排序字段，请刷新看板。");
+    return cards.sort(
+        (first, second) =>
+            (prioritySort ? priorityRank(first) - priorityRank(second) : 0) ||
+            compareUpdatedAt(first, second, direction),
+    );
 }
 
 export function groupSessionColumns(
@@ -46,14 +59,8 @@ export function groupSessionColumns(
 ) {
     function ordered(state: string | null) {
         const preference = (state && columnSorts?.[state]) || { ...defaultColumnSort };
-        if (preference.field !== "updated_at") throw new Error("不支持的排序字段，请刷新看板。");
         const rows = sessions.filter((session) => session.state === state);
-        rows.sort(
-            (first, second) =>
-                (prioritySort ? priorityRank(first) - priorityRank(second) : 0) ||
-                compareUpdatedAt(first, second, preference.direction),
-        );
-        return { sessions: rows, preference };
+        return { sessions: sortColumnCards(rows, preference, prioritySort), preference };
     }
     return {
         columns: Object.entries(states).map(([state, label]) => ({
@@ -104,7 +111,8 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
             const data = ports.snapshot();
             data.columnSorts = { ...previous, [state]: saved };
             const order = saved.direction === "asc" ? "旧的在前" : "新的在前";
-            ports.announce(`${data.states[state]}已按更新时间${order}排列。`);
+            const label = state === todoSortColumn ? "TODO" : data.states[state];
+            ports.announce(`${label}已按更新时间${order}排列。`);
         } catch (error) {
             ports.snapshot().columnSorts = previous;
             ports.announce(errorText(error), true);

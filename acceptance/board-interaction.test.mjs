@@ -110,6 +110,24 @@ function projectManagementFixture() {
     };
 }
 
+function todoSortFixture(refreshed) {
+    return [
+        ["high-new", 40, "high"],
+        ["high-old", refreshed ? 45 : 10, "high"],
+        ["medium", 30, "medium"],
+        ["low", 20, "low"],
+        ["unset", 50],
+    ].map(([id, updatedAt, priority]) => ({
+        id,
+        updatedAt,
+        priority,
+        hostId: "local",
+        preview: id,
+        status: "checking",
+        attachmentCount: 0,
+    }));
+}
+
 function boardHost(frame, result, scope) {
     const canDefer = scope !== "missing-deferred";
     const unsupportedRemoteHosts =
@@ -126,6 +144,7 @@ function boardHost(frame, result, scope) {
     let nextUpdate;
     let columnSorts;
     let nextSort;
+    let refreshed = false;
     const older = {
         ...session,
         id: "00000000-0000-4000-8000-000000000002",
@@ -143,13 +162,19 @@ function boardHost(frame, result, scope) {
         },
         sessions: scope === "sorting" ? [{ ...session, updatedAt: 200 }, older] : [session],
         columnSorts,
+        ...(scope === "todo-sorting"
+            ? { todos: todoSortFixture(refreshed), todoSupported: true }
+            : {}),
         archivedSessions: session.archived ? [session] : [],
         health: { connected: true, nativeVerified: true, unsupportedRemoteHosts },
         projectCatalog: { loaded: true, items: [] },
     });
     const background = {
         board_snapshot: snapshot,
-        board_refresh: snapshot,
+        board_refresh: () => {
+            refreshed = true;
+            return snapshot();
+        },
         board_plugin_update_status: () => ({ available: false }),
         board_archive_batches: () => ({ batches: [] }),
     };
@@ -763,6 +788,59 @@ async function checkColumnSort({ child, find }, { calls, holdSort }) {
     );
 }
 
+function orderedTodos(child) {
+    return Array.from(
+        child.document.querySelectorAll("[data-todo-id]"),
+        (card) => card.dataset.todoId,
+    ).join(" ");
+}
+
+async function checkTodoSort({ child, find }, { calls }) {
+    const trigger = () => find('button[aria-controls="sort-todo"]');
+    const newest = "unset high-new medium low high-old";
+    const oldest = "high-old low medium high-new unset";
+    const priorityOldest = "high-old high-new medium low unset";
+    const priorityNewest = "high-new high-old medium low unset";
+    const priority = () => find("#priority-sort");
+    async function choose(direction, expected) {
+        await until(() => !trigger().disabled, "TODO sort menu stayed disabled");
+        trigger().click();
+        find(`#sort-todo [data-direction="${direction}"]`).click();
+        await until(
+            () => orderedTodos(child) === expected && trigger().value === direction,
+            "TODO order did not change",
+        );
+        await until(() => !trigger().disabled, "TODO sort did not finish saving");
+        const save = calls.findLast(({ name }) => name === "board_sort");
+        requireInBrowser(
+            save?.args.state === "todo" && save.args.direction === direction,
+            "the TODO direction was not saved to its own column",
+        );
+    }
+    requireInBrowser(orderedTodos(child) === newest, "TODO did not default to newest first");
+    await choose("asc", oldest);
+    priority().click();
+    await until(() => orderedTodos(child) === priorityOldest, "TODO priority ignored oldest first");
+    await choose("desc", priorityNewest);
+    await choose("asc", priorityOldest);
+    requireInBrowser(
+        find('button[aria-controls="sort-review"]').value === "desc",
+        "review direction changed",
+    );
+    find("#refresh").click();
+    await until(() => orderedTodos(child) === priorityNewest, "board refresh lost the TODO order");
+    const original = child.document;
+    child.location.reload();
+    await until(
+        () =>
+            child.document !== original &&
+            trigger()?.value === "asc" &&
+            priority()?.getAttribute("aria-pressed") === "true" &&
+            orderedTodos(child) === priorityNewest,
+        "reopening lost the TODO sort preferences",
+    );
+}
+
 async function fixture(scope) {
     const result = document.querySelector("output");
     const frame = document.querySelector("iframe");
@@ -778,13 +856,14 @@ async function fixture(scope) {
             style.display === "flex" && style.getPropertyValue("--bg"),
             "offline board styles are absent",
         );
-        if (scope === "project-management") {
-            await checkProjectManagement(controls, host);
-            result.textContent = "passed";
-            return;
-        }
-        if (scope === "sorting" || scope === "mcp-preview") {
-            await (scope === "sorting" ? checkColumnSort : checkMcpPreview)(controls, host);
+        const directCheck = {
+            "project-management": checkProjectManagement,
+            "mcp-preview": checkMcpPreview,
+            sorting: checkColumnSort,
+            "todo-sorting": checkTodoSort,
+        }[scope];
+        if (directCheck) {
+            await directCheck(controls, host);
             result.textContent = "passed";
             return;
         }
@@ -817,6 +896,7 @@ async function check(context, scope) {
     const source = [
         initialCard,
         projectManagementFixture,
+        todoSortFixture,
         boardHost,
         messageHandler,
         requireInBrowser,
@@ -839,6 +919,8 @@ async function check(context, scope) {
         checkSortMenuFocus,
         checkScopedBoardStyles,
         checkColumnSort,
+        orderedTodos,
+        checkTodoSort,
         fixture,
     ].join("\n");
     const html = `<!doctype html><meta charset="utf-8"><title>Board interaction fixture</title>
@@ -1140,6 +1222,8 @@ test("project removal requires confirmation and resumes the same pending operati
     check(context, "project-management"));
 test("column sorting keeps intra-menu focus and reorders before saving, then rolls back on rejection", (context) =>
     check(context, "sorting"));
+test("TODO column sorting combines time and priority and retains both preferences after refresh", (context) =>
+    check(context, "todo-sorting"));
 
 function isolatedWebHost() {
     const card = initialCard();

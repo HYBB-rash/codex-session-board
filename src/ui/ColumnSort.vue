@@ -5,7 +5,9 @@
     class="column-sort"
     v-bind="triggerBindings(`sort-${state}`, open, columnKeyboard)"
     :aria-label="`${label}排序，按更新时间${labels[preference.direction]}`"
-    title="按会话更新时间排列；点击选择顺序，拖入本列后也遵循此顺序"
+    :title="state === todoSortColumn
+        ? '按 TODO 更新时间排列；点击选择顺序'
+        : '按会话更新时间排列；点击选择顺序，拖入本列后也遵循此顺序'"
     :value="preference.direction"
     :disabled="disabled || submitting">
     <span class="sort-label">更新 {{ preference.direction === "asc" ? "↑" : "↓" }}</span><span class="sort-caret" aria-hidden="true">▾</span>
@@ -22,6 +24,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef, withKeys, withModifiers } from "vue";
+import { todoSortColumn } from "../extensions/column-sort.js";
 import { RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
 import type { Direction, SortMenuProps } from "./sorting";
 

@@ -9,7 +9,7 @@
         @click="openFromCard(session, $event)"/>
 </Teleport>
 <Teleport :to="layout.jump">
-    <button v-if="model.todo" type="button" data-state="todo" @click="layout.jumpTo('todo')">
+    <button v-if="model.todo" type="button" :data-state="todoSortColumn" @click="layout.jumpTo(todoSortColumn)">
         TODO {{ model.todo.cards.length }}
     </button>
     <template v-for="column in model.columns" :key="column.state">
@@ -31,13 +31,20 @@
         v-if="model.todo"
         id="column-todo"
         class="column todo"
-        data-state="todo"
+        :data-state="todoSortColumn"
         aria-label="TODO">
         <div class="column-heading">
             <h2>TODO</h2>
             <span class="column-count" :aria-label="`${model.todo.cards.length} 条 TODO`">
                 {{ model.todo.cards.length }}
             </span>
+            <ColumnSort
+                :state="todoSortColumn"
+                label="TODO"
+                :preference="model.todo.preference"
+                :disabled="model.busy"
+                :can-change="dependencies.canSort"
+                :save="dependencies.saveSort"/>
         </div>
         <div class="cards">
             <button
@@ -121,6 +128,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { todoSortColumn } from "../extensions/column-sort.js";
 import ColumnSort from "./ColumnSort.vue";
 import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";

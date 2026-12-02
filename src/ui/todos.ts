@@ -1,4 +1,9 @@
 import { errorText } from "../error-text.js";
+import {
+    defaultColumnSort,
+    type SortPreference,
+    todoSortColumn,
+} from "../extensions/column-sort.js";
 import { projectKey } from "../extensions/project-identity.js";
 import type { TodoCard } from "../extensions/todo/service.js";
 import {
@@ -10,7 +15,7 @@ import {
 import { type CatalogProject, type createBoardBrowse, hostValue } from "./browse/scope";
 import type { BoardRequest, BoardWritePorts } from "./controller";
 import type { ProjectTag } from "./shared/card/details";
-import { groupByPriority } from "./sorting";
+import { sortColumnCards } from "./sorting";
 import { createTodoRunSettings, type TodoRunSettings } from "./todo-run-settings";
 
 export interface TodoPresentation extends TodoCard {
@@ -25,6 +30,7 @@ export interface TodoPresentation extends TodoCard {
 
 export interface TodoColumnModel {
     cards: TodoPresentation[];
+    preference: SortPreference;
     unavailable: string;
     handoffs: Record<string, string>;
 }
@@ -136,15 +142,17 @@ export function createBoardTodos(ports: TodoPorts) {
     }
 
     function model(prioritySort = false): TodoColumnModel | undefined {
-        const { todos, todoSupported, todoHandoffs } = snapshot();
+        const { todos, todoSupported, todoHandoffs, columnSorts } = snapshot();
         if (todoSupported === undefined && !todos?.length) return;
         const visible = new Map((todos ?? []).map((card) => [cardKey(card), card]));
         for (const [key, { card }] of deleting) if (!visible.has(key)) visible.set(key, card);
-        const cards = [...visible.values()].sort((left, right) => right.updatedAt - left.updatedAt);
+        const preference = columnSorts?.[todoSortColumn] ?? defaultColumnSort;
+        const cards = sortColumnCards([...visible.values()], preference, prioritySort);
         return {
+            preference,
             unavailable: availability(),
             handoffs: todoHandoffs ?? {},
-            cards: groupByPriority(cards, prioritySort).flatMap((card) => {
+            cards: cards.flatMap((card) => {
                 const project = projectFor(card);
                 if (!matches(card, project)) return [];
                 const key = cardKey(card);
