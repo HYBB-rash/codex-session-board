@@ -10,7 +10,7 @@ interface FilterOption {
     hostId?: string | undefined;
 }
 
-const histories = [
+const histories: FilterOption[] = [
     { value: "active", label: "活动" },
     { value: "cached", label: "历史缓存" },
 ];
@@ -23,20 +23,6 @@ function projectCatalogUnavailable(
     if (local) return projectCatalog.error || !projectCatalog.loaded;
     if (remote) return remote.error || remote.cached || !remote.complete;
     return health.remoteError;
-}
-
-function FilterOptions({ items }: { items: FilterOption[] }) {
-    return (
-        <>{items.map((item) => (
-            <option
-                key={item.value}
-                value={item.value}
-                title={item.path}
-                data-host-id={item.hostId}>
-                {item.label}
-            </option>
-        ))}</>
-    );
 }
 
 export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePorts, "snapshot">) {
@@ -201,51 +187,43 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
     }
 
     const menus = {
-        host: { label: "选择主机", options: () => view.hosts },
-        project: { label: "选择项目", options: () => view.projects },
-        history: { label: "选择会话范围", options: () => histories },
+        host: { name: "主机", label: "选择主机", options: () => view.hosts },
+        project: { name: "项目", label: "选择项目", options: () => view.projects },
+        history: { name: "会话", label: "选择会话范围", options: () => histories },
     };
 
     function FilterMenu({ field }: { field: keyof typeof menus }) {
         const project = field === "project";
-        const { label, options } = menus[field];
+        const Wrapper = project ? "div" : "label";
+        const id = `${field}-filter`;
+        const { name, label, options } = menus[field];
         return (
-            <select
-                id={`${field}-filter`}
-                aria-label={label}
-                ref={project ? projectMenu : undefined}
-                hidden={project && state.search}
-                value={state[field]}
-                disabled={view.locked || (project && view.projectUnavailable)}
-                onChange={(event) => select(field, event)}>
-                <FilterOptions items={options()} />
-            </select>
-        );
-    }
-
-    function FilterMenus() {
-        return (
-            <>
-                <label class="filter-field" for="host-filter">
-                    主机
-                    <FilterMenu field="host" />
-                </label>
-                <div class="filter-field">
-                    <span>项目</span>
-                    <FilterMenu field="project" />
-                </div>
-                <label class="filter-field" for="history-filter">
-                    会话
-                    <FilterMenu field="history" />
-                </label>
-            </>
+            <Wrapper class="filter-field" for={project ? undefined : id}>
+                {project ? <span>{name}</span> : name}
+                <select
+                    id={id}
+                    aria-label={label}
+                    ref={project ? projectMenu : undefined}
+                    hidden={project && state.search}
+                    value={state[field]}
+                    disabled={view.locked || (project && view.projectUnavailable)}
+                    onChange={(event) => select(field, event)}>
+                    {options().map(({ value, label, path, hostId }) => (
+                        <option key={value} value={value} title={path} data-host-id={hostId}>
+                            {label}
+                        </option>
+                    ))}
+                </select>
+            </Wrapper>
         );
     }
 
     function BoardFilters() {
         return (
             <>
-                <FilterMenus />
+                <FilterMenu field="host" />
+                <FilterMenu field="project" />
+                <FilterMenu field="history" />
                 <input
                     id="search"
                     type="search"
