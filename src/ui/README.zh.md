@@ -6,7 +6,7 @@
 
 [桌面入口](entry/desktop/mount.ts)将看板挂到窗口的 Shadow DOM，并支持打开原生会话。[网页](entry/standalone/web.ts)和 [MCP 页面](entry/standalone/mcp.ts)点卡片可预览回复。三者共用[挂载代码](mount.tsx)、[页面](BoardPage.vue)和[控制器](controller.ts)。[桌面任务侧栏](entry/desktop/TaskSidebar.vue)单独订阅。卡片操作和落位见[看板契约](../../docs/subsystems/session-board.zh.md)。
 
-控制器同代并发读取共用一个 Promise，并拒收旧快照。编辑期间可以暂缓同账号刷新。归档历史和 SSH 可用性读取已接纳快照。若已知的新旧账号范围不同，[挂载入口](mount.tsx)重建页面，隔离旧对话框和回执。
+控制器同代并发读取共用一个 Promise，并拒收旧快照。快照读取和手动刷新失败共用错误提示。编辑期间可以暂缓同账号刷新。归档历史和 SSH 可用性读取已接纳快照。若已知的新旧账号范围不同，[挂载入口](mount.tsx)重建页面，隔离旧对话框和回执。
 
 空列提示、连接摘要和已打开的连接详情共用一份[连接状态](health/banner.tsx)。
 
@@ -20,7 +20,7 @@
 
 ## 编辑草稿
 
-[编辑器](edit/SessionEditor.vue)为看板和桌面任务侧栏生成保存请求。保存前捕获本次编辑对象，防止旧回执清除后续草稿。重新核对更新状态和版本，保留已改的备注和搁置原因。保存成功清除备注草稿。取消时恢复打开时的草稿，或恢复保存失败时 `retainFailedNote` 保留的值。[草稿存储](edit/drafts.ts)以宿主、会话和可用的账号范围作为备注键。浏览器存储不可用时保留内存副本。 [编辑确认规则](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
+看板和桌面任务侧栏共用[编辑器](edit/SessionEditor.vue)。保存前捕获本次编辑对象，防止旧回执清除后续草稿。重新核对更新状态和版本，保留已改的备注和搁置原因。保存成功清除草稿。取消时恢复打开时的草稿，或恢复保存失败时保留的值。[草稿键](edit/drafts.ts)包含宿主、会话和可用的账号范围。读取和清理旧键共用同一适用条件。浏览器存储不可用时保留内存副本。 [编辑确认规则](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement follows confirmed data and keeps save internals off the board` 覆盖旧保存回执和已编辑备注。它未验证两个账号使用相同宿主、会话 ID 时，一端保存失败并恰好切换账号的完整交错。
 

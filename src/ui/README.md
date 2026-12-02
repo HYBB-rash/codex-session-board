@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 [Desktop](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) preview replies. All share [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). The [task sidebar](entry/desktop/TaskSidebar.vue) subscribes separately. [Card actions and placement](../../docs/subsystems/session-board.md)
 
-The controller shares one Promise per read generation and rejects stale results. Editing can defer same-account refreshes. Archive history and SSH availability use the accepted snapshot. When defined account scopes differ, [mount](mount.tsx) recreates the page to isolate old dialogs and receipts.
+The controller shares one Promise per read generation and rejects stale results. Read and refresh failures share an indicator. Editing can defer same-account refreshes. Archive history and SSH availability use the accepted snapshot. When known account scopes differ, [remounting](mount.tsx) isolates old dialogs and receipts.
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
@@ -20,7 +20,7 @@ The [project panel](projects/ProjectManager.vue) discards reads after close and 
 
 ## Edit drafts
 
-The [editor](edit/SessionEditor.vue) builds save requests for the board and task sidebar. Capturing the edit before saving protects later drafts from old receipts. Rechecking updates the state and revision while retaining edited notes and deferral reasons. Success clears the note draft. Cancel restores the draft from open or the value retained by `retainFailedNote` after a failed save. [Draft storage](edit/drafts.ts) keys notes by host, conversation and account scope when available. The in-memory copy works when browser storage is unavailable. [Edit confirmation](../../docs/subsystems/board-edits.md) · [Record recovery](../../docs/subsystems/recovery.md)
+The board and task sidebar share the [editor](edit/SessionEditor.vue). Capturing the edit before saving protects later drafts from old receipts. Rechecking updates state and revision while retaining edited notes and deferral reasons. Success clears the draft. Cancel restores the opening draft or the value retained after a failed save. [Draft keys](edit/drafts.ts) include host, conversation and, when available, account scope. One eligibility rule governs reading and clearing legacy keys. Memory backs unavailable browser storage. [Edit confirmation](../../docs/subsystems/board-edits.md) · [Record recovery](../../docs/subsystems/recovery.md)
 
 The [browser regression](../../acceptance/board-interaction.test.mjs) `session placement follows confirmed data and keeps save internals off the board` covers stale receipts and edited notes. A failed save during a switch between accounts sharing host and conversation IDs still needs coverage.
 
