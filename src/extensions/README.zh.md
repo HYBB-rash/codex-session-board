@@ -10,7 +10,7 @@
 
 `turnInput` 只使用轮次及已加载的用户消息 ID，并先排序。未加载的消息列表、输出文本和仅有轮次 ID 都不能证明新输入，否则普通刷新就会使表单过期。核对[轮次投影](activity.ts)、[服务](service.ts)和[冻结模型适配器](../../acceptance/typescript-adapter.mjs)的 `input_ids_ignore_order_and_assistant_updates`。
 
-改动记录发布、归档认领、重放或恢复前，读[看板记录与恢复](../../docs/subsystems/recovery.zh.md)。旧库投影另见[迁移模块](../migration/README.zh.md)。
+写入、归档认领、重放及恢复见[看板记录与恢复](../../docs/subsystems/recovery.zh.md)，旧库投影见[迁移模块](../migration/README.zh.md)。归档迁移预览保留账本顺序，离线时同 ID 的任务缓存卡片优先于旧库缓存卡片。
 
 [配置读取器](settings.ts)按同一份清单校验和返回支持的字段，旧配置中已退役的选项不会生效。
 
