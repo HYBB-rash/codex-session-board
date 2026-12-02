@@ -10,7 +10,7 @@
 
 [看板契约](../../docs/subsystems/session-board.zh.md)规定实时会话操作由当前桌面执行。HTTP 和 MCP 共用[操作定义](operation-registry.ts)和[参数校验](operations.ts)。随包操作清单与运行时不一致时不能启动。旧版 MCP 模式用同一份筛选结果决定哪些工具可见、哪些可以调用。[MCP 分派](mcp.ts) · [传输层回归](entrypoints.test.ts)
 
-[HTTP 服务](server.ts)在分派前核对回环地址、Host 和请求来源。浏览器发出 POST 需要当前请求令牌。停止服务和访问迁移接口需要私有凭证中的客户端 bearer 令牌，迁移预览也受此限制。浏览器请求令牌不能授予这些权限。公开的 `/api/info` 省略进程和服务身份详情，已认证客户端可以取得这些字段。[来源与写入验收](../../acceptance/public-operations.test.mjs) · [迁移权限回归](entrypoints.test.ts)
+[HTTP 服务](server.ts)在分派前核对回环地址、Host 和请求来源。浏览器发出 POST 需要当前请求令牌。私有凭证中的客户端 bearer 令牌通过核对后，同一分派入口处理停止服务和所有迁移操作，包括预览。公开的 `/api/info` 省略进程和服务身份详情，已认证客户端可以取得这些字段。[来源与写入验收](../../acceptance/public-operations.test.mjs) · [迁移权限回归](entrypoints.test.ts)
 
 ## 核对实例与账号
 
