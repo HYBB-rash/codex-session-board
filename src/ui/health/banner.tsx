@@ -1,12 +1,10 @@
 import { Fragment, render as renderVue, shallowReactive } from "vue";
 import type { BoardWritePorts } from "../controller";
-import type { HealthReport } from "./report";
+import { type HealthReport, type HealthSources, healthReports } from "./report";
 
-interface HealthPorts extends Pick<BoardWritePorts, "announce" | "load"> {
-    reports(): HealthReport[];
+interface HealthPorts extends HealthSources, Pick<BoardWritePorts, "announce" | "load"> {
     selectedHost(): string;
     readState(): { error: string | null; loaded: boolean };
-    date(value: number): string;
     request(path: "/api/connect" | "/api/refresh", body: object): Promise<unknown>;
 }
 
@@ -63,15 +61,7 @@ export function createBoardHealth(
         }
     }
 
-    function HostDetails({
-        host,
-        initiallyOpen,
-        oldRecord,
-    }: {
-        host: HealthReport;
-        initiallyOpen: boolean;
-        oldRecord: string;
-    }) {
+    function HostRow({ host, prefix }: { host: HealthReport; prefix: string }) {
         const { hostId, key } = host;
         const diagnostics = `diagnostics:${key}`;
         const errorText = host.diagnostics.map(([label, error]) => `${label}：${error}`).join("\n");
@@ -79,13 +69,8 @@ export function createBoardHealth(
             ? `上次成功读取：${ports.date(host.lastRead)}`
             : "缓存时间未提供，不能确认资料是否最新。";
         return (
-            <details
-                class="health-host"
-                data-key={key}
-                ref={(element) => {
-                    if (initiallyOpen && element instanceof HTMLDetailsElement) element.open = true;
-                }}>
-                <summary data-focus={key}>{`${host.label}：${oldRecord}${host.status}`}</summary>
+            <details class="health-host" data-key={key}>
+                <summary data-focus={key}>{`${host.label}：${prefix}${host.status}`}</summary>
                 {!host.unsupported && (
                     <>
                         <p>{host.effects.join("\n")}</p>
@@ -112,31 +97,39 @@ export function createBoardHealth(
         );
     }
 
-    function renderDetails(reports = ports.reports()) {
+    function read() {
         const selectedHost = ports.selectedHost();
+        const readState = ports.readState();
+        const reports = healthReports(ports, selectedHost, readState.error);
+        const unread =
+            !ports.catalog.hostSessions(selectedHost).length &&
+            reports.some(
+                ({ key, lastRead }) =>
+                    (selectedHost === "all" || key === selectedHost) && !lastRead,
+            );
+        return { selectedHost, reports, readState, unread };
+    }
+
+    function renderDetails({ selectedHost, reports, readState }: ReturnType<typeof read>) {
         const first = !list.children.length;
         const root = list.getRootNode() as ShadowRoot | Document;
         const active = root.activeElement;
         const focus = active?.getAttribute("data-focus");
         const focusedHost = active?.closest(".health-host")?.getAttribute("data-key");
-        const oldRecord = ports.readState().error ? "上次记录 · " : "";
+        const prefix = readState.error ? "上次记录 · " : "";
         const sorted = reports.toSorted(
             (first, second) =>
                 Number(second.key === selectedHost) - Number(first.key === selectedHost),
         );
-        const rows = sorted.map((host) => {
-            const selected =
-                host.key === selectedHost || (selectedHost === "all" && host.attention);
-            return (
-                <HostDetails
-                    key={host.key}
-                    host={host}
-                    oldRecord={oldRecord}
-                    initiallyOpen={first && selected}
-                />
-            );
-        });
+        const rows = sorted.map((host) => <HostRow key={host.key} host={host} prefix={prefix} />);
         renderVue(<Fragment>{rows}</Fragment>, list);
+        if (first)
+            sorted.forEach((host, index) => {
+                const section = list.children[index];
+                if (section instanceof HTMLDetailsElement)
+                    section.open =
+                        host.key === selectedHost || (selectedHost === "all" && host.attention);
+            });
         if (!focus || active === root.activeElement) return;
         const targets = [...list.querySelectorAll<HTMLElement>("[data-focus]")];
         (
@@ -145,11 +138,9 @@ export function createBoardHealth(
         )?.focus({ preventScroll: true });
     }
 
-    function render() {
-        const selectedHost = ports.selectedHost();
-        const reports = ports.reports(),
-            current = reports.find((host) => host.key === selectedHost);
-        const readState = ports.readState();
+    function render(reading = read()) {
+        const { selectedHost, reports, readState } = reading;
+        const current = reports.find((host) => host.key === selectedHost);
         const others = reports.filter(
             (host) =>
                 host.key !== selectedHost &&
@@ -167,18 +158,19 @@ export function createBoardHealth(
         const managementNotices = unsupportedNotices(reports);
         view.message = [`${summary}${otherHosts}${readError}`, ...managementNotices].join(" · ");
         view.tone = attention ? "error" : ready ? "ready" : "";
-        if (detail.open) renderDetails(reports);
+        if (detail.open) renderDetails(reading);
     }
 
     function openDetails() {
-        const selectedHost = ports.selectedHost();
+        const reading = read();
+        const { selectedHost } = reading;
         if (list.getAttribute("data-scope") !== selectedHost) renderVue(null, list);
         list.setAttribute("data-scope", selectedHost);
-        renderDetails();
+        renderDetails(reading);
         detail.showModal();
     }
 
-    return { render, view, openDetails, recheck };
+    return { read, render, view, openDetails, recheck };
 }
 
 function unsupportedNotices(reports: HealthReport[]) {

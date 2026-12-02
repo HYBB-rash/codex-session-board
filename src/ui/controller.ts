@@ -10,7 +10,7 @@ import { createBoardNewTarget } from "./connection/new/target";
 import { createProjectAssignment } from "./connection/project-assignment";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
 import { createBoardHealth } from "./health/banner";
-import { type BoardHealth, createBoardHealthReports } from "./health/report";
+import type { BoardHealth } from "./health/report";
 import { createPluginUpdate } from "./plugin-update";
 import type ReplyPreview from "./preview/ReplyPreview.vue";
 import { type BoardSession, sessionDate as date } from "./session";
@@ -256,17 +256,7 @@ export function startBoardPage(
         if (!lifetime.signal.aborted) browse.filters.updateLock();
     };
 
-    function unread() {
-        const selectedHost = browse.filters.state.host;
-        return (
-            !browse.catalog.hostSessions(selectedHost).length &&
-            reports().some(
-                (host) => (selectedHost === "all" || host.key === selectedHost) && !host.lastRead,
-            )
-        );
-    }
-
-    function boardModel(): BoardModel {
+    function boardModel(unread: boolean): BoardModel {
         const { visible } = browse.filters.view;
         const sorted = prioritySort.enabled();
         const { columns, unplaced } = groupSessionColumns(
@@ -278,7 +268,7 @@ export function startBoardPage(
         const hidden = hiddenColumn();
         return {
             columns: columns.filter(({ state }) => state !== hidden),
-            unread: unread(),
+            unread,
             unplaced,
             legacyMode: data.legacyMode === true,
             busy: busy(),
@@ -293,8 +283,9 @@ export function startBoardPage(
     const render = (resetState: string | null = null) => {
         if (lifetime.signal.aborted || dragActive() || editorOpen()) return;
         browse.filters.update(data, hiddenColumn());
-        board.update(boardModel(), resetState);
-        health.render();
+        const reading = health.read();
+        board.update(boardModel(reading.unread), resetState);
+        health.render(reading);
     };
     const readsLocked = () => savingNow() || filtersLocked();
 
@@ -408,20 +399,13 @@ export function startBoardPage(
         locked: filtersLocked,
         changed: render,
     });
-    const reports = createBoardHealthReports({
-        snapshot,
+    const health = createBoardHealth(byId("health-details"), byId("health-detail-list"), {
+        ...page,
         selectedHost: () => browse.filters.state.host,
         selectedHostLabel: () => browse.filters.view.hostLabel,
         catalog: browse.catalog,
         date,
-        readError: () => readError,
-    });
-    const health = createBoardHealth(byId("health-details"), byId("health-detail-list"), {
-        ...page,
-        reports,
-        selectedHost: () => browse.filters.state.host,
         readState: () => ({ error: readError, loaded }),
-        date,
     });
     const nativeConnections = ref(false);
     let openingConnectionSettings = false;

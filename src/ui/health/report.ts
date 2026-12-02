@@ -52,12 +52,10 @@ export interface HealthReport {
     unsupported?: boolean;
 }
 
-interface HealthSources {
+export interface HealthSources {
     snapshot(): BoardSnapshot;
-    selectedHost(): string;
     selectedHostLabel(): string;
     catalog: BoardCatalog;
-    readError(): string | null;
     date(value?: number | null): string;
 }
 
@@ -288,9 +286,12 @@ function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
     };
 }
 
-function healthReports(sources: HealthSources) {
+export function healthReports(
+    sources: HealthSources,
+    selectedHost: string,
+    readError: string | null,
+) {
     const { remoteError, remoteCacheErrors, unsupportedRemoteHosts } = sources.snapshot().health;
-    const selectedHost = sources.selectedHost();
     const reports = sources.catalog.hostOptions().map((host) => hostHealth(host, sources));
     for (const { hostId, hostLabel, reason } of unsupportedRemoteHosts ?? []) {
         reports.push({
@@ -306,7 +307,7 @@ function healthReports(sources: HealthSources) {
     const global = diagnosticsFrom([
         ["远程项目读取", remoteError],
         ["远程缓存读取", remoteCacheErrors?.length ? JSON.stringify(remoteCacheErrors) : null],
-        ["看板服务", sources.readError()],
+        ["看板服务", readError],
     ]);
     if (global.length)
         reports.push({
@@ -327,8 +328,4 @@ function healthReports(sources: HealthSources) {
             attention: true,
         });
     return reports;
-}
-
-export function createBoardHealthReports(sources: HealthSources) {
-    return () => healthReports(sources);
 }
