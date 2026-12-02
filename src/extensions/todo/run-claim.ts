@@ -1,11 +1,11 @@
 import { isUuid } from "../desktop/identity.js";
 import type { TodoStore, TodoStoreTarget } from "./store.js";
 import {
+    sameSelection,
     savedSelection,
     type TodoRecord,
     type TodoRunRequest,
     type TodoRunVersion,
-    type TodoSelection,
     todoEditable,
     todoEffort,
 } from "./types.js";
@@ -27,9 +27,6 @@ export function checkRunVersion(request: TodoRunVersion, current: TodoStoreTarge
     )
         throw new Error(stale);
 }
-
-const sameSelection = (left: TodoSelection, right: TodoSelection) =>
-    left.model === right.model && left.serviceTier === right.serviceTier;
 
 export async function runBasis(
     store: TodoStore,

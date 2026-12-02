@@ -8,6 +8,7 @@ import {
 import type { TodoCard } from "../extensions/todo/service.js";
 import {
     newRunOperation,
+    sameSelection,
     type TodoRunRequest,
     type TodoRunVersion,
     type TodoSelection,
@@ -120,10 +121,7 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
         if (!state.options || selectionIssue(state.options, state.selection, card.effort ?? null))
             return;
         const previous = state.attempted?.selection;
-        if (
-            previous?.model !== state.selection.model ||
-            previous.serviceTier !== state.selection.serviceTier
-        )
+        if (!previous || !sameSelection(previous, state.selection))
             state.attempted = {
                 ...state.version,
                 selection: state.selection,
