@@ -192,6 +192,10 @@ export interface DesktopTransport {
     sidebar(command: DesktopRequest): Promise<unknown>;
 }
 
+type HostSidebarCommand<
+    Command = Extract<DesktopRequest, { kind: "side-chat-links" | "data-home" | "move" }>,
+> = Command extends DesktopRequest ? Omit<Command, "hostId"> : never;
+
 export function hostManagementError(host: HostId): string | undefined {
     if (host === localHostId || isSshHost(host)) return;
     if (isRemoteControl(host))
@@ -340,6 +344,21 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         const state = connectedHost(connection.hostId, projectDiscovery);
         if (state.epoch !== connection.epoch) throw new Error("Codex 连接已变更，请刷新后重试");
         return state;
+    }
+
+    async function hostSidebar<Value>(
+        connection: HostConnection,
+        command: HostSidebarCommand,
+        readback: (reply: unknown) => Value,
+        timeout = nativeRequestTimeoutMs,
+    ) {
+        currentHost(connection);
+        const request = sidebar({ ...command, hostId: connection.hostId });
+        const reply = await (command.kind === "side-chat-links"
+            ? withTimeout(request, timeout, "Codex 侧边会话关系读取超时")
+            : request);
+        currentHost(connection);
+        return readback(reply);
     }
 
     function setConnection(key: HostId, connected: boolean, catalog?: boolean): void {
@@ -518,24 +537,13 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         },
     };
 
-    async function sideChatLinks(
+    function sideChatLinks(
         connection: HostConnection,
         { accountId, userId }: SidebarContext,
-        timeoutMs = nativeRequestTimeoutMs,
+        timeoutMs?: number,
     ): Promise<SideChatLinks> {
-        currentHost(connection);
-        const result = await withTimeout(
-            sidebar({
-                kind: "side-chat-links",
-                hostId: connection.hostId,
-                accountId,
-                userId,
-            }),
-            timeoutMs,
-            "Codex 侧边会话关系读取超时",
-        );
-        currentHost(connection);
-        return sideChatLinkReply(result);
+        const command = { kind: "side-chat-links", accountId, userId } as const;
+        return hostSidebar(connection, command, sideChatLinkReply, timeoutMs);
     }
 
     async function taskCommand(
@@ -614,23 +622,15 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         },
     };
 
-    async function move(
+    function move(
         connection: HostConnection,
-        identity: Pick<SidebarContext, "accountId" | "userId">,
+        identity: DesktopAccount,
         threadId: ThreadId,
         from: LogicalSectionId | null,
         to: LogicalSectionId,
     ): Promise<void> {
-        currentHost(connection);
-        await sidebar({
-            kind: "move",
-            ...identity,
-            hostId: connection.hostId,
-            threadId,
-            from,
-            to,
-        });
-        currentHost(connection);
+        const command = { kind: "move", ...identity, threadId, from, to } as const;
+        return hostSidebar(connection, command, () => undefined);
     }
 
     return {
@@ -750,20 +750,12 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             return (await sidebar({ kind: "context" })) as SidebarContext;
         },
         sideChatLinks,
-        async dataHome(
-            connection: HostConnection,
-            identity: Pick<SidebarContext, "accountId" | "userId">,
-        ): Promise<string> {
-            currentHost(connection);
-            const home = await sidebar({
-                kind: "data-home",
-                hostId: connection.hostId,
-                ...identity,
+        dataHome(connection: HostConnection, identity: DesktopAccount): Promise<string> {
+            return hostSidebar(connection, { kind: "data-home", ...identity }, (home) => {
+                if (typeof home !== "string" || !home.startsWith("/") || home.includes("\0"))
+                    throw new Error("目标主机的 Codex 数据目录无效");
+                return home.replace(/\/+$/, "");
             });
-            currentHost(connection);
-            if (typeof home !== "string" || !home.startsWith("/") || home.includes("\0"))
-                throw new Error("目标主机的 Codex 数据目录无效");
-            return home.replace(/\/+$/, "");
         },
         taskCommand,
         taskFiles,
