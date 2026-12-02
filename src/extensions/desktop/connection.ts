@@ -315,12 +315,8 @@ export function createDesktopConnection(transport: DesktopTransport) {
         return state;
     }
 
-    function capture(key: HostId): HostConnection {
-        return { hostId: key, epoch: connectedHost(key).epoch };
-    }
-
-    function captureProjectHost(key: HostId): HostConnection {
-        return { hostId: key, epoch: connectedHost(key, true).epoch };
+    function captureHost(key: HostId, projectDiscovery: boolean): HostConnection {
+        return { hostId: key, epoch: connectedHost(key, projectDiscovery).epoch };
     }
 
     function currentHost(connection: HostConnection, projectDiscovery = true) {
@@ -639,8 +635,8 @@ export function createDesktopConnection(transport: DesktopTransport) {
                     : [];
             });
         },
-        capture,
-        captureProjectHost,
+        capture: (key: HostId) => captureHost(key, false),
+        captureProjectHost: (key: HostId) => captureHost(key, true),
         assertCurrent(connection: HostConnection): void {
             currentHost(connection);
         },
