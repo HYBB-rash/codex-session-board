@@ -10,7 +10,7 @@ A read can outlive an edit, refresh or page unmount. The controller rejects old 
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
-The [shared stylesheet](page.css) defines toolbar spacing and long-text wrapping for the board, project panel and archive history.
+The [shared stylesheet](page.css) defines board toolbar spacing, list resets, row alignment and long-text wrapping for the board, dialogs and task sidebar.
 
 New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
 
