@@ -6,11 +6,11 @@ English | [中文](recovery.zh.md)
 
 <a id="ledger-writes"></a>
 
-Each service [queues](../../src/extensions/ledger.ts) drafts, sorting and archives together. Capture the account on enqueue and recheck before and after writing. Read at execution so prior edits survive. [Interleaving test](../../src/extensions/project-assignment.test.ts) · [Queue ownership](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md)
+Each service [queues](../../src/extensions/ledger.ts) account writes. Desktop and official processes share [storage](../../src/runtime/board/storage.ts). A sibling SQLite writer lock serializes reading, checking and replacing `ledger.json` across accounts. Compare sort and recovery sections against current disk and import data under lock. Disjoint sections merge. Conflicts return current state for retry. Timeout fails; process exit releases the lock. [Process regression](../../acceptance/shared-ledger.test.mjs) · [Queue rationale](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md)
 
 The shared [import delta check](../../src/extensions/records.ts) keys archives by batch ID and drafts by project and request IDs.
 
-The [service](../../src/extensions/service.ts) assigns card revisions. [Local storage](../../src/runtime/board/storage.ts) isolates accounts and users, checks revisions and publishes records with their changes. The [host journal](../../src/extensions/task-store.ts) uses private hard links and the highest valid sequence for revisions and archive claims. Cards, TODOs and priorities share JSON readback and validate their own records. Contenders read the winning operation ID. Both paths recheck accounts before updating memory. The session cache retains the last confirmed directory result. A confirmed active thread clears its archived cache entry. [Legacy import and rollback](../../src/migration/README.md)
+The [service](../../src/extensions/service.ts) assigns card revisions. [Local storage](../../src/runtime/board/storage.ts) checks revisions and publishes records and changes per account/user. [Host journals](../../src/extensions/task-store.ts) use private hard links and the highest valid sequence for revisions and archive claims. Cards, TODOs and priorities share JSON readback with separate validation. Contenders read the winner’s operation ID. Both paths recheck accounts before updating memory. Session caches retain confirmed directory results; confirmed activity clears archived entries. [Import and rollback](../../src/migration/README.md)
 
 ## Archive and reconcile
 

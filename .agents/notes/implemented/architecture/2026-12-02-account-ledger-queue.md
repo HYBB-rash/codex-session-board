@@ -18,4 +18,4 @@ Separate queues for drafts, sorting and archives admit simultaneous transformati
 
 ## Consequences
 
-A new operation updating this ledger uses the existing writer. This decision concerns one service instance. Cross-device host journals have their own publication and conflict rules.
+A new operation uses the existing writer. This queue orders one service only. Cooperating processes also arbitrate at the [ledger file](../../../../docs/subsystems/recovery.md#ledger-writes). Cross-device host journals retain their own publication and conflict rules.

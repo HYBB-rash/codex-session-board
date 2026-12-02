@@ -22,7 +22,7 @@
 
 ## 栏目排序
 
-[排序偏好](../../src/extensions/column-sort.ts)定义公开请求、旧库投影和页面共用的字段、方向及初始版本。菜单打开时固定提交版本。同一个看板服务在其账号队列的队首比较版本，同一列的两个同版本请求只能成功一个。[并发写入及重开](../../acceptance/public-operations.test.mjs)通过同一个服务写入临时账本。各窗口独立创建服务及内存副本，多个实例共写同一 `ledger.json` 的冲突未由该测试覆盖。旧库另行验证非负整数版本，保留合法行上的额外字段。[菜单](../../src/ui/ColumnSort.vue) · [旧库回归](../../src/migration/legacy.test.ts)
+[排序偏好](../../src/extensions/column-sort.ts)定义公开请求、旧库投影和页面共用的值域与初始版本。菜单提交打开时的版本。多个当前版本的服务共用同一持久化文件和账号时，同一列的两个同版本请求至多成功一个。不同列共享排序表，也可能发生显式冲突；服务接收最新账本，原列版本仍有效时可以重试。写入边界见[账本契约](recovery.zh.md#ledger-writes)。[单服务及重开](../../acceptance/public-operations.test.mjs) · [独立服务和草稿](../../src/extensions/project-assignment.test.ts) · [独立进程](../../acceptance/shared-ledger.test.mjs) · [旧库回归](../../src/migration/legacy.test.ts)
 
 ## 优先级
 

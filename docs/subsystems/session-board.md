@@ -22,7 +22,7 @@ Task, TODO, and priority journals share [host file naming, readback, and publica
 
 ## Column sorting
 
-The [sort preference](../../src/extensions/column-sort.ts) owns the field, directions and initial revision used by public requests, legacy projection and the page. The menu captures the revision on opening. One board service compares revisions at the head of its account queue, so only one of two requests for the same column and revision succeeds. The [concurrency and reopen regression](../../acceptance/public-operations.test.mjs) writes a temporary ledger through one service. Each window creates a separate service and memory snapshot. This test does not cover competing instances sharing one `ledger.json`. Import checks for a nonnegative integer revision and preserves extra fields on valid rows. [Menu](../../src/ui/ColumnSort.vue) · [Legacy regression](../../src/migration/legacy.test.ts)
+The [sort preference](../../src/extensions/column-sort.ts) defines accepted values and the initial revision for public requests, import and the page. The menu submits its opening revision. Across current services sharing one ledger file and account, at most one request wins for the same column and revision. Different columns share a sort map and can conflict explicitly. The service takes the latest ledger and can retry if its column revision still matches. See [ledger writes](recovery.md#ledger-writes). [One service and reopen](../../acceptance/public-operations.test.mjs) · [Independent services and drafts](../../src/extensions/project-assignment.test.ts) · [Independent processes](../../acceptance/shared-ledger.test.mjs) · [Legacy regression](../../src/migration/legacy.test.ts)
 
 ## Priority
 

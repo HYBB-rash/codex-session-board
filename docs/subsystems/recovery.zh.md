@@ -6,7 +6,7 @@
 
 <a id="ledger-writes"></a>
 
-每个看板服务将草稿登记、列排序和归档放入同一[账本写入队列](../../src/extensions/ledger.ts)。入队时固定账号，写入前后复核。排到队首才读取，保留此前的改动。[并发草稿与排序](../../src/extensions/project-assignment.test.ts) · [保留一条队列的理由](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.zh.md)
+服务内按[队列](../../src/extensions/ledger.ts)固定账号和提交顺序。桌面主进程和官方窗口服务共用[持久化写入](../../src/runtime/board/storage.ts)：同一 `ledger.json` 用相邻 SQLite 写锁串行化全文件的读、校验与替换，含不同账号。锁内读入旧库和磁盘现值，分别比较排序表和恢复记录；不同部分合并，同一部分冲突返回现值供调用者重试。锁超时返回失败，进程退出释放锁。已发送的原生操作仍按下文读回。[独立进程及重开](../../acceptance/shared-ledger.test.mjs) · [服务内队列取舍](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.zh.md)
 
 归档和草稿共用[导入差异检查](../../src/extensions/records.ts)，分别以批次 ID 和项目与请求 ID 组合匹配。
 
