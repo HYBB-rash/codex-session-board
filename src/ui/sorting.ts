@@ -38,34 +38,31 @@ export function groupByPriority<Card extends PriorityFields>(cards: Card[], enab
         : cards;
 }
 
-function sortColumn(
-    state: string | null,
-    sessions: BoardSession[],
-    saved?: Record<string, SortPreference>,
-) {
-    const preference = (state && saved?.[state]) || { ...defaultColumnSort };
-    if (preference.field !== "updated_at") throw new Error("不支持的排序字段，请刷新看板。");
-    sessions.sort((first, second) => compareUpdatedAt(first, second, preference.direction));
-    return { sessions, preference };
-}
-
 export function groupSessionColumns(
     { states, columnSorts }: Pick<BoardSnapshot, "states" | "columnSorts">,
     sessions: BoardSession[],
     includeUnplaced: boolean,
     prioritySort = false,
 ) {
-    const sessionsIn = (state: string | null) =>
-        sessions.filter((session) => session.state === state);
-    const columns = Object.entries(states).map(([state, label]) => ({
-        state,
-        label,
-        ...sortColumn(state, sessionsIn(state), columnSorts),
-    }));
-    const unplaced = includeUnplaced ? sortColumn(null, sessionsIn(null)).sessions : [];
-    for (const column of columns) groupByPriority(column.sessions, prioritySort);
-    groupByPriority(unplaced, prioritySort);
-    return { columns, unplaced };
+    function ordered(state: string | null) {
+        const preference = (state && columnSorts?.[state]) || { ...defaultColumnSort };
+        if (preference.field !== "updated_at") throw new Error("不支持的排序字段，请刷新看板。");
+        const rows = sessions.filter((session) => session.state === state);
+        rows.sort(
+            (first, second) =>
+                (prioritySort ? priorityRank(first) - priorityRank(second) : 0) ||
+                compareUpdatedAt(first, second, preference.direction),
+        );
+        return { sessions: rows, preference };
+    }
+    return {
+        columns: Object.entries(states).map(([state, label]) => ({
+            state,
+            label,
+            ...ordered(state),
+        })),
+        unplaced: includeUnplaced ? ordered(null).sessions : [],
+    };
 }
 
 interface SortPorts extends Omit<BoardWritePorts, "busy"> {
