@@ -8,6 +8,8 @@
 
 宿主扫描一次遍历可写会话，分配到实时观察或历史补读。只有前十二条可写会话能仅凭近期更新进入实时观察。收到变化通知或尚待核对的会话各有独立条件。 [扫描回归](discovery.test.ts)
 
+[侧边会话扫描](side-chat-scan.ts)共用父会话查找。读回失败且原生目录未登记关系时，只有仍可见的旧根会话可以沿用。
+
 卡片可用性、原生会话跳转、链接和优先级修改共用当前连接的目录查询。看板先列活跃卡片，随后跳过已列过同一 ID 的归档卡片。Remote Control 可以提供已确认的读取路由，SSH 链接和任务修改仍须各自核对权限。
 
 [`turnInput`](activity.ts)要求已加载并排序的用户消息 ID 及其轮次，避免普通刷新使编辑过期。核对[冻结模型适配器](../../acceptance/typescript-adapter.mjs)的 `input_ids_ignore_order_and_assistant_updates`。
