@@ -3,7 +3,7 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { encodeTurnInput } from "../extensions/activity.js";
 import { type SortPreference, supportsColumnSort } from "../extensions/column-sort.js";
 import { accountKey, encodeCardId, hostId } from "../extensions/desktop/identity.js";
-import type { BoardMode } from "../extensions/placement.js";
+import { type BoardMode, migratedState } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/records.js";
 import { sha256 } from "../installer/file-hash.js";
 import { databaseName } from "./database.js";
@@ -117,22 +117,20 @@ function cardEvidence(row: OldRow, turn: LegacyTurn | null, selectionUsers: unkn
     };
 }
 
-function readPreferences({
-    legacy_mode,
-    four_columns,
-    sync_titles,
-    page_size,
-    max_pages,
-    history_per_poll,
-}: OldConfig) {
+function readPreferences(config: OldConfig) {
+    const setting = (name: string) => config[name];
     const mode: BoardMode =
-        legacy_mode === true ? "legacy" : four_columns === true ? "four" : "five";
+        setting("legacy_mode") === true
+            ? "legacy"
+            : setting("four_columns") === true
+              ? "four"
+              : "five";
     return {
         mode,
-        syncTitles: sync_titles !== false,
-        pageSize: positive(page_size) ?? 100,
-        maxPages: positive(max_pages) ?? 100,
-        historyPerPoll: positive(history_per_poll) ?? 20,
+        syncTitles: setting("sync_titles") !== false,
+        pageSize: positive(setting("page_size")) ?? 100,
+        maxPages: positive(setting("max_pages")) ?? 100,
+        historyPerPoll: positive(setting("history_per_poll")) ?? 20,
     };
 }
 
@@ -186,60 +184,16 @@ function readLegacyTables(database: DatabaseSync, relative: string) {
     return { rows, changeHistory };
 }
 
-function savedPlacement(
-    row: OldRow,
-    remoteCache: boolean,
-    version: number,
-    selectionUsers: unknown,
-) {
-    const {
-        state: cacheState,
-        selected_state,
-        selection_turn,
-        automatic_state,
-        native_state,
-        native_section,
-        native_revision,
-    } = row;
-    const selection = state(remoteCache ? cacheState : selected_state);
-    const manual = remoteCache ? version > 0 : selection !== null;
-    return {
-        manual,
-        selectedState: manual ? selection : null,
-        selectionTurn: text(selection_turn),
-        selectionUsers: Array.isArray(selectionUsers)
-            ? selectionUsers.filter((item): item is string => typeof item === "string")
-            : [],
-        automaticState: state(automatic_state),
-        nativeState: state(native_state),
-        nativeSection: text(native_section ?? native_revision),
-    };
-}
-
 function representCard(scope: Scope, row: OldRow, threadId: string, remoteCache: boolean) {
-    const {
-        version: rawVersion,
-        automatic_reason,
-        runtime_key,
-        runtime_pending_key,
-        title,
-        cwd,
-        updated_at,
-        note,
-        input_version,
-        input_revision,
-        needs_review,
-        archived,
-        project_id,
-        turn_json,
-        selection_users,
-    } = row;
-    const version = count(rawVersion);
-    const reason = text(automatic_reason);
-    const phaseKey = text(runtime_key);
-    const pendingPhaseKey = text(runtime_pending_key);
-    const turn = json(turn_json) as LegacyTurn | null;
-    const selectionUsers = json(selection_users);
+    const column = (name: string) => row[name];
+    const version = count(column("version"));
+    const reason = text(column("automatic_reason"));
+    const phaseKey = text(column("runtime_key"));
+    const pendingPhaseKey = text(column("runtime_pending_key"));
+    const turn = json(column("turn_json")) as LegacyTurn | null;
+    const selectionUsers = json(column("selection_users"));
+    const selection = state(column(remoteCache ? "state" : "selected_state"));
+    const manual = remoteCache ? version > 0 : selection !== null;
     return {
         ...scope,
         ...cardEvidence(row, turn, selectionUsers),
@@ -247,18 +201,26 @@ function representCard(scope: Scope, row: OldRow, threadId: string, remoteCache:
         ...(phaseKey ? { phaseKey } : {}),
         ...(pendingPhaseKey ? { pendingPhaseKey } : {}),
         threadId,
-        displayTitle: text(title) ?? "",
-        cwd: text(cwd) ?? "",
-        updatedAt: count(updated_at),
-        note: text(note) ?? "",
+        displayTitle: text(column("title")) ?? "",
+        cwd: text(column("cwd")) ?? "",
+        updatedAt: count(column("updated_at")),
+        note: text(column("note")) ?? "",
         version,
-        inputVersion: count(remoteCache ? input_version : input_revision),
-        ...savedPlacement(row, remoteCache, version, selectionUsers),
+        inputVersion: count(column(remoteCache ? "input_version" : "input_revision")),
+        manual,
+        selectedState: manual ? selection : null,
+        selectionTurn: text(column("selection_turn")),
+        selectionUsers: Array.isArray(selectionUsers)
+            ? selectionUsers.filter((item): item is string => typeof item === "string")
+            : [],
+        automaticState: state(column("automatic_state")),
+        nativeState: state(column("native_state")),
+        nativeSection: text(column("native_section") ?? column("native_revision")),
         runtimeKey: phaseKey,
         runtimePendingKey: pendingPhaseKey,
-        followUp: needs_review === 1,
-        archived: archived === 1,
-        oldProjectId: text(project_id),
+        followUp: column("needs_review") === 1,
+        archived: column("archived") === 1,
+        oldProjectId: text(column("project_id")),
     };
 }
 
@@ -376,7 +338,7 @@ function readBoundDatabase(
         if (jobState && version === record.version) {
             const error = text(rawError);
             record.title = {
-                state: jobState === "to_archive" ? "review" : jobState,
+                state: migratedState(jobState),
                 ...(error ? { error } : {}),
             };
         }
