@@ -137,14 +137,6 @@ export function createArchive(ports: ArchivePorts) {
         });
     }
 
-    function finish(id: string) {
-        return replace((old) => {
-            const batch = requireBatch(id);
-            const next = { ...batch, finishedAt: batch.finishedAt ?? Date.now() / 1000 };
-            return replaceBatch(old, next);
-        });
-    }
-
     function set(
         id: string,
         item: ArchiveItem,
@@ -195,24 +187,24 @@ export function createArchive(ports: ArchivePorts) {
         }));
     }
 
-    async function checkPendingItem(batch: string, item: ArchiveItem, requireScope: () => void) {
-        let archived: boolean;
+    async function readArchived(item: ArchiveItem, requireScope: () => void) {
         try {
-            archived = await ports.isArchived(item.id);
-        } catch (error) {
+            return await ports.isArchived(item.id);
+        } finally {
             requireScope();
-            if (error instanceof ArchiveReadUnavailable) return;
-            throw error;
         }
-        requireScope();
-        if (archived) await set(batch, item, "pending", "verified");
     }
 
     async function check(id: string): Promise<ArchiveBatch> {
         const requireScope = captureScope();
         for (const item of requireBatch(id).items) {
             if (item.status !== "pending" || submitted.has(item.id)) continue;
-            await checkPendingItem(id, item, requireScope);
+            const archived = await readArchived(item, requireScope).catch((error: unknown) => {
+                if (error instanceof ArchiveReadUnavailable) return false;
+                throw error;
+            });
+            requireScope();
+            if (archived) await set(id, item, "pending", "verified");
         }
         requireScope();
         return requireBatch(id);
@@ -225,26 +217,27 @@ export function createArchive(ports: ArchivePorts) {
         const requireScope = captureScope();
         const existing = batches().find(({ id }) => id === attemptId);
         if (existing && !existing.single) throw new Error("归档操作编号已使用");
-        const batch = await register(attemptId, candidate);
-        const registered = batch.items[0] as ArchiveItem;
+        const registration = await register(attemptId, candidate);
+        const registered = registration.items[0] as ArchiveItem;
         requireScope();
-        if (existing || batch.finishedAt !== null) return registered;
-        const item = await submit(batch.id, registered);
-        requireScope();
-        await finish(batch.id);
-        return item;
-    }
-
-    async function submit(batchId: string, registered: ArchiveItem): Promise<ArchiveItem> {
-        const batch = requireBatch(batchId);
+        if (existing || registration.finishedAt !== null) return registered;
+        const batch = requireBatch(attemptId);
         const item = batch.items.find(({ id }) => id === registered.id);
         if (!item || !sameCardRevision(item, registered))
             throw new Error("归档请求版本与批次登记不符");
-        if (item.status !== "awaiting") return item;
-        if (batch.finishedAt !== null || submitted.has(item.id) || pendingItem(item.id)) {
-            throw new Error("这条会话已有归档记录，请先核对");
+        let result = item;
+        if (item.status === "awaiting") {
+            if (batch.finishedAt !== null || submitted.has(item.id) || pendingItem(item.id))
+                throw new Error("这条会话已有归档记录，请先核对");
+            result = await withInFlight(submitted, item.id, () => submitItem(attemptId, item));
         }
-        return withInFlight(submitted, item.id, () => submitItem(batchId, item));
+        requireScope();
+        await replace((old) => {
+            const current = requireBatch(attemptId);
+            const next = { ...current, finishedAt: current.finishedAt ?? Date.now() / 1000 };
+            return replaceBatch(old, next);
+        });
+        return result;
     }
 
     async function submitItem(batch: string, item: ArchiveItem): Promise<ArchiveItem> {
@@ -290,7 +283,7 @@ export function createArchive(ports: ArchivePorts) {
     ) {
         try {
             requireScope();
-            const archived = await ports.isArchived(item.id);
+            const archived = await readArchived(item, requireScope);
             requireScope();
             if (archived)
                 return (await set(batch, item, "pending", acknowledged ? "archived" : "verified"))

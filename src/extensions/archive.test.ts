@@ -173,6 +173,26 @@ test("a native archive check still stops on an account authority failure", async
     );
 });
 
+test("a successful archive readback cannot write after the account changes", async () => {
+    for (const replay of [false, true]) {
+        const id = crypto.randomUUID();
+        const candidate = item("archived");
+        const fixture = harness(
+            undefined,
+            async () => {},
+            () => fixture.changeScope(),
+        );
+        fixture.archived.add(candidate.id);
+        const archive = fixture.create();
+        if (replay) fixture.loadBatch(id, [{ ...candidate, status: "pending" }]);
+        const result = replay ? archive.check(id) : archive.single(candidate, id);
+        await assert.rejects(result, /账号已变更/);
+        assert.deepEqual(fixture.checked, [candidate.id]);
+        assert.equal(archive.batches()[0]?.items[0]?.status, "pending");
+        assert.equal(fixture.writes(), replay ? 0 : 1);
+    }
+});
+
 test("a definite archive failure allows a new click while replaying the old click stays read-only", async () => {
     const fixture = harness();
     const original = fixture.create();
