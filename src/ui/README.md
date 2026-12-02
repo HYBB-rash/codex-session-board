@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Page entry and account changes
 
-[Desktop](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) preview replies. All share [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). The [task sidebar](entry/desktop/TaskSidebar.vue) subscribes separately. [Card actions and placement](../../docs/subsystems/session-board.md)
+[Desktop](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) preview replies. All share [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). All Tasks highlights the [main conversation](../../docs/subsystems/desktop-requests.md). [Card placement](../../docs/subsystems/session-board.md)
 
 The controller coalesces same-generation reads, rejects stale results, and reports read and refresh failures together. Editing can defer same-account refreshes. Archive history and SSH availability use the accepted snapshot. [Remounting](mount.tsx) isolates dialogs and receipts across known account scopes.
 

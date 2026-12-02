@@ -4,7 +4,7 @@
 
 ## 页面入口和账号切换
 
-[桌面入口](entry/desktop/mount.ts)将看板挂到窗口的 Shadow DOM，并支持打开原生会话。[网页](entry/standalone/web.ts)和 [MCP 页面](entry/standalone/mcp.ts)点卡片可预览回复。三者共用[挂载代码](mount.tsx)、[页面](BoardPage.vue)和[控制器](controller.ts)。[桌面任务侧栏](entry/desktop/TaskSidebar.vue)单独订阅。卡片操作和落位见[看板契约](../../docs/subsystems/session-board.zh.md)。
+[桌面入口](entry/desktop/mount.ts)将看板挂到窗口的 Shadow DOM，并支持打开原生会话。[网页](entry/standalone/web.ts)和 [MCP 页面](entry/standalone/mcp.ts)点卡片可预览回复。三者共用[挂载代码](mount.tsx)、[页面](BoardPage.vue)和[控制器](controller.ts)。「全部任务」高亮[当前主会话](../../docs/subsystems/desktop-requests.zh.md)。卡片操作和落位见[看板契约](../../docs/subsystems/session-board.zh.md)。
 
 控制器同代并发读取共用一个 Promise，并拒收旧快照。快照读取和手动刷新失败共用错误提示。编辑期间可以暂缓同账号刷新。归档历史和 SSH 可用性读取已接纳快照。若已知的新旧账号范围不同，[挂载入口](mount.tsx)重建页面，隔离旧对话框和回执。
 
