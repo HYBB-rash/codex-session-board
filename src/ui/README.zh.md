@@ -10,6 +10,8 @@
 
 空列提示、连接摘要和已打开的连接详情共用一份[连接状态](health/banner.tsx)。
 
+[共用样式](page.css)定义看板、项目面板和归档历史的工具区间距与长文本换行。
+
 新会话与 TODO 共用[项目查找](connection/new/target.ts)。核对新建会话时沿用原操作 ID 或请求 ID。
 
 [项目面板](projects/ProjectManager.vue)从菜单和表单返回列表时还原焦点。
