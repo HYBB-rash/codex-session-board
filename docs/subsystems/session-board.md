@@ -66,7 +66,7 @@ The [project management service](../../src/extensions/project-management.ts) upd
 
 The [board service](../../src/extensions/service.ts) uses the same catalog confirmation for route selection, cached project labels and new sessions. It requires a successful catalog read on the current connection.
 
-On success, both direct submission and background reconciliation store the native and target receipts in the same completed journal entry.
+Direct submission and background reconciliation store both receipts in one completed journal entry. A native path match or a local target name-and-path match must be unique when no project ID is known.
 
 Project management is disabled by default. For isolated acceptance, set `"projectManagement": true` in `session-board/config.json` under the board state directory. To roll back, set it to `false` and retain `session-board/project-journal.json` for reconciliation. Release requires live acceptance of both connection types and native entries.
 
