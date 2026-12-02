@@ -20,26 +20,33 @@ import { reportCliFailure } from "./report-cli-failure.js";
 
 const command = process.argv[2];
 
-async function runInPlace(): Promise<void> {
+type InPlaceInstaller = typeof import("../installer/in-place/index.js");
+type InPlaceRoute = [
+    argumentCount: 3 | 4 | 5,
+    run: (installer: InPlaceInstaller, candidate?: string) => unknown,
+];
+
+function switchInPlaceRelease(installer: InPlaceInstaller, candidate?: string) {
+    return `看板版本 ${installer.adjustInPlaceRelease(candidate)}。请从原图标重启 Codex。`;
+}
+
+const inPlaceRoutes = new Map<string, InPlaceRoute>([
+    ["in-place-check", [3, (installer) => installer.runInPlaceCheck()]],
+    ["purge-in-place-data", [3, (installer) => ({ removed: installer.purgeInPlaceData() })]],
+    ["install", [4, (installer) => installer.installInPlace(dirname(outputDir))]],
+    ["uninstall", [4, (installer) => installer.uninstallInPlace()]],
+    ["status", [4, (installer) => installer.inPlaceStatus()]],
+    ["update", [5, switchInPlaceRelease]],
+    ["rollback", [4, switchInPlaceRelease]],
+]);
+
+async function runInPlace([argumentCount, run]: InPlaceRoute): Promise<void> {
     const installer = await import("../installer/in-place/index.js");
     const candidate = process.argv[4];
-    const standalone = command === "in-place-check" || command === "purge-in-place-data";
-    const expectedLength = standalone ? 3 : command === "update" ? 5 : 4;
-    if (process.argv.length !== expectedLength) throw new Error("原地安装命令参数无效");
-    if (command === "in-place-check")
-        console.log(JSON.stringify(await installer.runInPlaceCheck()));
-    else if (command === "purge-in-place-data")
-        console.log(JSON.stringify({ removed: installer.purgeInPlaceData() }));
-    else if (command === "install")
-        console.log(JSON.stringify(installer.installInPlace(dirname(outputDir))));
-    else if (command === "uninstall") console.log(JSON.stringify(installer.uninstallInPlace()));
-    else if (command === "status") console.log(JSON.stringify(installer.inPlaceStatus()));
-    else {
-        if (command === "update" && !candidate) throw new Error("请提供已解压的新版看板目录");
-        console.log(
-            `看板版本 ${installer.adjustInPlaceRelease(candidate)}。请从原图标重启 Codex。`,
-        );
-    }
+    if (process.argv.length !== argumentCount) throw new Error("原地安装命令参数无效");
+    if (argumentCount === 5 && !candidate) throw new Error("请提供已解压的新版看板目录");
+    const result = await run(installer, candidate);
+    console.log(typeof result === "string" ? result : JSON.stringify(result));
 }
 
 function officialFlags(rest: readonly string[]): Map<string, string> {
@@ -111,45 +118,40 @@ function launcherOptions(rest: readonly string[]) {
     return { destination, startArgs: options.argv };
 }
 
-async function officialResult(action: string, rest: readonly string[]) {
-    switch (action) {
-        case "launch":
-            return launchOfficial(officialLaunchOptions(rest).launch);
-        case "start": {
-            const launch = await launchOfficial(officialLaunchOptions(rest).launch);
-            const { startOfficialBoard } = await import("../installer/official/board.js");
-            return { launch, service: await startOfficialBoard(launch.pid) };
-        }
-        case "serve": {
-            const { serveOfficialBoard } = await import("../installer/official/board.js");
-            return serveOfficialBoard();
-        }
-        case "install-launcher": {
-            const { installLauncher } = await import("../installer/official/launcher.js");
-            return installLauncher(launcherOptions(rest));
-        }
-        case "stop": {
-            const { stopOfficialBoard } = await import("../installer/official/board.js");
-            const board = await stopOfficialBoard();
-            return { stopped: { board, app: await stopOfficial() } };
-        }
-        case "status": {
-            const { boardStatus } = await import("../installer/official/board.js");
-            return { app: await officialStatus(), board: await boardStatus() };
-        }
-        case "check":
-            return officialCheck();
-    }
-    throw new Error(
-        "用法：codex-enhancer official launch|start|serve|install-launcher|status|stop|check",
-    );
-}
+const officialBoard = () => import("../installer/official/board.js");
+const startOfficialApp = (args: readonly string[]) =>
+    launchOfficial(officialLaunchOptions(args).launch);
+const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
+    launch: startOfficialApp,
+    async start(args) {
+        const launch = await startOfficialApp(args);
+        const { startOfficialBoard } = await officialBoard();
+        return { launch, service: await startOfficialBoard(launch.pid) };
+    },
+    serve: async () => (await officialBoard()).serveOfficialBoard(),
+    async "install-launcher"(args) {
+        const { installLauncher } = await import("../installer/official/launcher.js");
+        return installLauncher(launcherOptions(args));
+    },
+    async status() {
+        const { boardStatus } = await officialBoard();
+        return { app: await officialStatus(), board: await boardStatus() };
+    },
+    async stop() {
+        const board = await (await officialBoard()).stopOfficialBoard();
+        return { stopped: { board, app: await stopOfficial() } };
+    },
+    check: officialCheck,
+};
+const officialUsage = Object.keys(officialRoutes).join("|");
 
 async function runOfficial(args: readonly string[]): Promise<void> {
     if (process.platform !== "darwin" && process.platform !== "win32")
         throw new Error("官方 Codex 启动器仅支持 macOS 和 Windows");
     const [action = "status", ...rest] = args;
-    const result = await officialResult(action, rest);
+    const run = Object.hasOwn(officialRoutes, action) && officialRoutes[action];
+    if (!run) throw new Error(`用法：codex-enhancer official ${officialUsage}`);
+    const result = await run(rest);
     if (result !== undefined)
         console.log(JSON.stringify(result, null, action === "stop" ? undefined : 2));
 }
@@ -228,16 +230,11 @@ const commands: Record<string, () => void | Promise<void>> = {
 };
 
 async function main() {
-    if (
-        command === "in-place-check" ||
-        command === "purge-in-place-data" ||
-        (["install", "uninstall", "status", "update", "rollback"].includes(command ?? "") &&
-            process.argv[3] === "--in-place")
-    )
-        return runInPlace();
+    const route = command && inPlaceRoutes.get(command);
+    if (route && (route[0] === 3 || process.argv[3] === "--in-place")) return runInPlace(route);
     if (command && Object.hasOwn(commands, command)) return commands[command]?.();
     console.log(
-        "Usage: codex-enhancer detect|install [--in-place]|uninstall [--in-place]|purge-in-place-data|status [--in-place]|launch|official <launch|start|serve|install-launcher|status|stop|check>|update [--in-place] <directory>|rollback [--in-place]|package <version> <output> [platform]",
+        `Usage: codex-enhancer detect|install [--in-place]|uninstall [--in-place]|purge-in-place-data|status [--in-place]|launch|official <${officialUsage}>|update [--in-place] <directory>|rollback [--in-place]|package <version> <output> [platform]`,
     );
     console.log(
         "       codex-enhancer archive-migration preview | archive-migration apply|rollback <token>",
