@@ -18,6 +18,6 @@ Card projection reads input revisions and selected states from their SQLite colu
 
 ## Roll back and verify
 
-Rollback checks the migration ID, file digests and directory contents, then moves the import into a retained backup directory. Imported history drops out of runtime reads. Changes written to the local board since import remain. The [migration regressions](legacy.test.ts) exercise concurrent publication, a corrupt remote database, committed and uncommitted WAL data, non-UUID keys and rollback after new manual edits.
+Rollback checks the migration ID, unique receipt paths, file digests and directory contents before moving the import into a retained backup. Imported history disappears from runtime reads. Later local changes remain. [Migration regressions](legacy.test.ts) cover concurrent publication, corrupt remote databases, committed and uncommitted WAL data, non-UUID keys and rollback after manual edits.
 
 For commands and binding configuration, use the [installation guide](../../README.md). `task-migration` transfers eligible records to a host journal and reports individual successes and pending items. `archive-migration` moves active conversations from the old archive section into review. Both run against the current desktop through the [board service](../extensions/service.ts). Their preview and recovery rules are in the [host migration guide](../../docs/session-board-host-tasks.md) and the [installation guide](../../README.md).
