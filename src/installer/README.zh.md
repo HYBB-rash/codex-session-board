@@ -10,9 +10,11 @@
 
 ## 恢复 Fedora 原地安装
 
-[安装路径](paths.ts)将发行库存放在系统安装根目录下，用户状态使用绝对路径 `XDG_STATE_HOME`，缺省、空值或相对路径回退到 `~/.local/state`。定位目录发生在事务恢复前。[路径回归](paths.test.ts)
+[安装路径](paths.ts)在事务恢复前解析系统发行库根目录及绝对路径 `XDG_STATE_HOME`，用户状态默认使用 `~/.local/state`。 [路径回归](paths.test.ts)
 
 RPM 和安装器都能替换启动归档，`withRpmLock` 用锁协调两者。凭证记录事务阶段，`archivePosition` 将当前文件及其元数据与已登记的证明比对。进程可能在重命名前或重命名后中断。更新原生补丁时，在新归档提交前保留两份可接受的补丁证明。卸载时，当前归档仍匹配已登记补丁就恢复经过核验的原件。若 RPM 已经换入可确认的原版归档就保留该归档。归档来源不明则停止并保留恢复材料。[安装与卸载](in-place/index.ts) · [归档事务](in-place/archive.ts) · [中断与 RPM 替换测试](in-place/archive.test.ts)
+
+凭证查询、发行版锁及首次启动清理向[共用系统错误处理函数](system-files.ts)传入各自可处理的错误码。
 
 ## 切换看板运行时
 

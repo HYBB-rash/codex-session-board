@@ -10,9 +10,11 @@ First-install failure restores the original archive. Failed upgrades restore the
 
 ## Recovering a Fedora system installation
 
-[Installation paths](paths.ts) places releases under the system root and user state under an absolute `XDG_STATE_HOME`, falling back to `~/.local/state`. Path lookup precedes transaction recovery. [Path tests](paths.test.ts)
+[Installation paths](paths.ts) resolves the system release root and absolute `XDG_STATE_HOME` before recovery, defaulting user state to `~/.local/state`. [Path tests](paths.test.ts)
 
 The RPM and the installer can both replace the startup archive. `withRpmLock` coordinates them. The receipt records the transaction phase, and `archivePosition` compares the observed file with the recorded proofs, including file metadata. A crash can occur on either side of a rename. When replacing a native patch, retain both acceptable patched proofs until the new archive is committed. Uninstall restores the verified original when the registered patch is present, keeps a verified stock RPM replacement, and stops on an unknown archive so the recovery material survives. [Installation and removal](in-place/index.ts) · [Archive transaction](in-place/archive.ts) · [Interruption and RPM replacement tests](in-place/archive.test.ts)
+
+Receipt lookup, release locks and first-boot cleanup pass their own codes to the [shared system error handler](system-files.ts).
 
 ## Switching the board runtime
 
