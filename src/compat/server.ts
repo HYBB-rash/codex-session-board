@@ -153,25 +153,24 @@ async function dispatch(
     const argument = argumentsFor(operation, payload);
     const account = runtime.options.cacheAccount?.();
     let result: unknown;
+    let offline: HostUnavailableError | undefined;
     try {
         result = await runtime.options.request(operation.path, argument);
     } catch (error) {
         if (!(error instanceof HostUnavailableError)) throw error;
-        if (account !== runtime.options.cacheAccount?.())
-            throw new RequestError(409, "Codex 账号已变更，请重新读取看板");
-        const cached =
-            operation.action === "Snapshot" && readCache(runtime.options.stateDir, account);
-        if (cached) return cached;
-        throw new RequestError(503, error.message);
+        offline = error;
     }
     if (account !== runtime.options.cacheAccount?.())
         throw new RequestError(409, "Codex 账号已变更，请重新读取看板");
-    if (operation.action === "Snapshot") {
-        persist(runtime, account, result);
-        const view = result as { todoSupported?: boolean } | null;
-        if (view && typeof view.todoSupported === "boolean")
-            return { ...view, todoSupported: false };
+    if (offline && operation.action === "Snapshot") {
+        const cached = readCache(runtime.options.stateDir, account);
+        if (cached) return cached;
     }
+    if (offline) throw new RequestError(503, offline.message);
+    if (operation.action !== "Snapshot") return result;
+    persist(runtime, account, result);
+    const view = result as { todoSupported?: boolean } | null;
+    if (view && typeof view.todoSupported === "boolean") return { ...view, todoSupported: false };
     return result;
 }
 
