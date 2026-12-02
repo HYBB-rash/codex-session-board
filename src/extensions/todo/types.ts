@@ -39,6 +39,9 @@ export interface TodoSelection {
     serviceTier: string | null;
 }
 
+export const sameSelection = (left: TodoSelection, right: TodoSelection) =>
+    left.model === right.model && left.serviceTier === right.serviceTier;
+
 export interface TodoSettings {
     model: string | null;
     serviceTier?: string | null;

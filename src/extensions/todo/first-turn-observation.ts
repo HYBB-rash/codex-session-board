@@ -1,6 +1,6 @@
 import { isRecord } from "../../runtime/registry.js";
 import type { HostConnection } from "../desktop/connection.js";
-import type { TodoSelection } from "./types.js";
+import { sameSelection, type TodoSelection } from "./types.js";
 
 interface Observation {
     selection?: TodoSelection;
@@ -15,9 +15,10 @@ function setting(state: Observation, raw: unknown) {
         return;
     }
     const previous = state.selection;
-    if (previous?.model === model && previous.serviceTier === serviceTier) return;
+    const selection = { model, serviceTier };
+    if (previous && sameSelection(previous, selection)) return;
     if (previous || state.started) state.ambiguous = true;
-    else state.selection = { model, serviceTier };
+    else state.selection = selection;
 }
 
 function observedTurn(state: Observation, raw: unknown, started: boolean) {
