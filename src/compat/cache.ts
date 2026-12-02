@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { migratedState } from "../extensions/placement.js";
+import { cachedCardAccess, cachedCardPresence, migratedState } from "../extensions/placement.js";
 import { replacePrivateJson } from "../extensions/records.js";
 import { emptySideChatActivity } from "../extensions/side-chat.js";
 import { object } from "./operations.js";
@@ -10,14 +10,11 @@ function offlineCard(session: object) {
         ...session,
         state: migratedState(object<"state">(session)?.state),
         sideChatActivity: emptySideChatActivity,
-        readOnly: true,
-        canOpen: false,
-        canArchive: false,
+        ...cachedCardAccess,
         canRestore: false,
         archiveChecking: false,
         archiveReason: "Codex 窗口离线",
-        catalogCurrent: false,
-        presence: "cachedUnknown",
+        ...cachedCardPresence,
     };
 }
 

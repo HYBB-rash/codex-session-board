@@ -63,6 +63,8 @@ import { type MigrationRequest, migrationRequest } from "./migration-requests.js
 import {
     type BoardState,
     type CardRevision,
+    cachedCardAccess,
+    cachedCardPresence,
     labels,
     migratedState,
     oldArchiveSection,
@@ -226,14 +228,11 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     taskStateConfirmedAt?: number;
 }
 
-const cachedCardAccess = {
-    readOnly: true,
-    canOpen: false,
-    canArchive: false,
+const offlineCardAccess = {
+    ...cachedCardAccess,
     archiveReason: "主机离线或会话目录暂不可核对",
-    catalogCurrent: false,
-    presence: "cachedUnknown",
-} as const;
+    ...cachedCardPresence,
+};
 const titleRpcBudgetMs = 3000;
 const titleRetryDelayMs = 30000;
 const historyPollBudgetMs = 3000;
@@ -1468,7 +1467,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archiveBlocked(thread: Thread, live: boolean, editable: boolean) {
-        if (!live) return cachedCardAccess.archiveReason;
+        if (!live) return offlineCardAccess.archiveReason;
         if (!editable) return "此会话当前只读";
         return runtimeArchiveBlock(thread.status);
     }
@@ -1534,7 +1533,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             sideChatActivity: emptySideChatActivity,
             sectionVersion: null,
             remote: true,
-            ...cachedCardAccess,
+            ...offlineCardAccess,
             archived,
             followUp,
             ...archiveProgress(id, cached),
@@ -1679,7 +1678,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ...card,
                 state: migratedState(card.state),
                 canRestore: false,
-                ...cachedCardAccess,
+                ...offlineCardAccess,
                 ...archiveProgress(card.id, card),
             });
         }

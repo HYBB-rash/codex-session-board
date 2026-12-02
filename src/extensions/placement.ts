@@ -14,6 +14,9 @@ export type BoardState = keyof typeof labels;
 export type BoardMode = "four" | "five" | "legacy";
 export const oldArchiveSection = "待归档";
 
+export const cachedCardAccess = { readOnly: true, canOpen: false, canArchive: false } as const;
+export const cachedCardPresence = { catalogCurrent: false, presence: "cachedUnknown" } as const;
+
 export function migratedState<T>(state: T): Exclude<T, "to_archive"> | "review" {
     return state === "to_archive" ? "review" : (state as Exclude<T, "to_archive">);
 }
