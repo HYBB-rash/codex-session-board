@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 [CLI](../bin/codex-enhancer.ts) uses `--in-place` for Fedora. Copy receipt creation and parsing share metadata fields. [Deployment guide](../../README.md)
 
-First-install failure restores the original archive. Changed stock archives under the same version use digest-named backups. Failed upgrades restore the previous patch, loader link and receipt. Uninstall checks the backup digest and target before replacing a known patch. macOS verifies the source signature before creating or reusing stock backups. Copy setup and integrity updates share [plist operations](mac/plist.ts). Recovery verifies both the bundle signature and ASAR. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
+First-install failure restores the original archive. Changed archives under the same version use digest-named backups. Failed upgrades restore the previous patch, loader link and receipt. Patch upgrades and uninstall share the backup digest check. Uninstall verifies the target before replacement. macOS verifies the source signature before creating or reusing stock backups. Copy setup and integrity updates share [plist operations](mac/plist.ts). Recovery verifies the bundle signature and ASAR. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
 
 ## Recovering a Fedora system installation
 
