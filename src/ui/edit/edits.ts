@@ -4,12 +4,7 @@ import { type BoardSession, sessionRevision } from "../session";
 import type SessionEditor from "./SessionEditor.vue";
 
 export interface EditorPorts {
-    save(
-        session: BoardSession,
-        state: string | null,
-        note: string,
-        deferReason?: string,
-    ): Promise<void>;
+    save(session: BoardSession, edit: ReturnType<typeof stateEdit>): Promise<void>;
     refresh(session: BoardSession): Promise<BoardSession>;
     closed(session: BoardSession): void;
 }
@@ -78,27 +73,22 @@ export function createBoardEdits(
     openEditor: OpenEditor,
     ports: EditsPorts,
 ) {
-    async function save(
-        session: BoardSession,
-        state: string | null,
-        note?: string,
-        deferReason?: string,
-    ) {
+    async function save(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
         ports.setSaving(session.id);
         try {
             ports.announce("");
             ports.render();
-            await persist(ports, session, stateEdit(session, state, note, deferReason));
+            await persist(ports, session, edit);
         } finally {
             ports.setSaving();
             ports.render();
         }
     }
     const editor: EditorPorts = {
-        async save(session, state, note, deferReason) {
+        async save(session, edit) {
             if (ports.busy()) throw new Error("已有操作正在执行，请稍后保存。");
             try {
-                await save(session, state, note, deferReason);
+                await save(session, edit);
             } catch (error) {
                 throw new Error("本次修改需要重新核对。", { cause: error });
             }
@@ -138,7 +128,7 @@ export function createBoardEdits(
         async move(session: BoardSession, state: string) {
             if (!ports.canAdjust(session)) return;
             try {
-                await save(session, state);
+                await save(session, stateEdit(session, state));
             } catch {
                 return;
             } finally {

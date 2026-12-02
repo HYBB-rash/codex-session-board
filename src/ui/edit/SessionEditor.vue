@@ -64,7 +64,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from "vue";
 import type { BoardSession } from "../session";
 import { readDraft, writeDraft } from "./drafts";
-import type { EditorPorts } from "./edits";
+import { type EditorPorts, stateEdit } from "./edits";
 
 const dialog = ref<HTMLDialogElement>();
 type Edit = { card: BoardSession; ports: EditorPorts };
@@ -174,7 +174,8 @@ async function submit(action: "save" | "refresh") {
             applyLatest(edit, await ports.refresh(card));
             return;
         }
-        await ports.save(card, state.value === "auto" ? null : state.value, note.value, reason);
+        const request = stateEdit(card, state.value === "auto" ? null : state.value, note.value, reason);
+        await ports.save(card, request);
         if (active.value !== edit) return;
         writeDraft(card, null);
         dismiss();

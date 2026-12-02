@@ -59,7 +59,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { BoardService } from "../../../extensions/service";
-import { type EditorPorts, stateEdit } from "../../edit/edits";
+import type { EditorPorts } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
 import type { BoardSession } from "../../session";
 import { tryBrowserStorage } from "../../shared/browser-storage";
@@ -117,8 +117,8 @@ function cachedLabel(card: BoardSession) {
 }
 
 const editorPorts: EditorPorts = {
-    async save(card, state, note, deferReason) {
-        await board.request("/api/state", stateEdit(card, state, note, deferReason));
+    async save(_card, edit) {
+        await board.request("/api/state", edit);
     },
     async refresh(card) {
         await board.refresh();
