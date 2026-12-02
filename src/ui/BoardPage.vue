@@ -32,8 +32,9 @@
                     更新
                 </button>
                 <span id="archive-history" style="display: contents;">
-                    <ArchiveHistory v-if="board" v-bind="board.archiveHistory" />
+                    <ArchiveHistory v-if="board" ref="archiveHistory" v-bind="board.archiveHistory" />
                 </span>
+                <RecentResults v-if="recent" :key="recent.scope" :account="recent" :open-result="openResult" />
                 <button
                     id="ssh-settings"
                     class="quiet"
@@ -222,8 +223,10 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
+import RecentResults from "./archive/RecentResults.vue";
+import type { RecentResult } from "./archive/recent-results";
 import { type BoardRequest, type BoardSnapshot, startBoardPage } from "./controller";
 import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardPageOptions } from "./mount";
@@ -243,6 +246,18 @@ const preview = useTemplateRef("preview");
 const projectManager = useTemplateRef("projectManager");
 const recovery = useTemplateRef<HTMLDialogElement>("recovery");
 const board = shallowRef<ReturnType<typeof startBoardPage>>();
+const archiveHistory = useTemplateRef("archiveHistory");
+const recent = computed(() => board.value?.recent());
+
+async function openResult(result: RecentResult) {
+    const { id } = result.target;
+    if (result.kind === "archived") {
+        await archiveHistory.value?.showSession(id);
+    } else if (!(await board.value?.locateResult(id))) {
+        if (result.kind === "restore-rejected") await archiveHistory.value?.showSession(id);
+        else board.value?.announce("当前看板没有此会话，或无法修改筛选。可刷新后再定位。", true);
+    }
+}
 
 function closeDialog(event: MouseEvent) {
     (event.currentTarget as HTMLButtonElement).closest("dialog")?.close();
@@ -259,6 +274,7 @@ onMounted(() => {
         props.snapshot,
         props.conversation?.open,
         props.entry,
+        props.desktopResults,
     );
 });
 onBeforeUnmount(() => {

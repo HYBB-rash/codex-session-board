@@ -1,9 +1,10 @@
-import { ref, shallowRef } from "vue";
+import { nextTick, ref, shallowRef, watch } from "vue";
 import { errorText } from "../error-text.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/service.js";
 import { createBoardArchive } from "./archive/controls";
+import type { DesktopResults } from "./archive/pilot";
 import { type CatalogProject, createBoardBrowse, type HostIdentity } from "./browse/scope";
 import { type BoardModel, mountBoard } from "./columns";
 import { createBoardNewTarget } from "./connection/new/target";
@@ -13,7 +14,7 @@ import { createBoardHealth } from "./health/banner";
 import type { BoardHealth } from "./health/report";
 import { createPluginUpdate } from "./plugin-update";
 import type ReplyPreview from "./preview/ReplyPreview.vue";
-import { type BoardSession, sessionDate as date } from "./session";
+import { type BoardSession, cardSelector, sessionDate as date } from "./session";
 import { createSessionLinkCopy } from "./session-link";
 import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns } from "./sorting";
@@ -21,6 +22,7 @@ import { createBoardTodos } from "./todos";
 
 export interface BoardSnapshot {
     accountScope?: string;
+    recentResults?: boolean;
     states: Record<string, string>;
     sessions: BoardSession[];
     archivedSessions?: BoardSession[];
@@ -81,6 +83,7 @@ export function startBoardPage(
     initial?: BoardSnapshot,
     openConversation?: BoardConversation["open"],
     entry = openConversation ? "desktop" : "web",
+    desktopResults?: DesktopResults,
 ) {
     const lifetime = new AbortController();
     const rootNode = root.getRootNode() as ShadowRoot | Document;
@@ -136,12 +139,12 @@ export function startBoardPage(
         let enabled =
             Boolean(button) && tryBrowserStorage(() => localStorage.getItem(key)) === "true";
         if (button) display(button, enabled);
-        function toggle() {
+        function toggle(persist = true) {
             if (!button || filtersLocked()) return;
             enabled = !enabled;
             display(button, enabled);
             render();
-            tryBrowserStorage(() => localStorage.setItem(key, String(enabled)));
+            if (persist) tryBrowserStorage(() => localStorage.setItem(key, String(enabled)));
         }
         return { enabled: () => enabled, toggle };
     }
@@ -358,6 +361,7 @@ export function startBoardPage(
         try {
             await request("/api/refresh", {});
             await reload();
+            await desktopResults?.retryLost();
         } catch (cause) {
             reportReadError(cause);
         }
@@ -389,6 +393,8 @@ export function startBoardPage(
     }
 
     const unmount = () => {
+        stopResults?.();
+        unmountResults?.();
         lifetime.abort();
         invalidateSnapshot();
         window.clearInterval(poll);
@@ -448,6 +454,7 @@ export function startBoardPage(
         date,
         dragActive,
         editorOpen,
+        ...(desktopResults && { desktopResults }),
     });
     const edits = createBoardEdits(root, () => byId("host-filter"), openEditor, {
         ...page,
@@ -495,6 +502,23 @@ export function startBoardPage(
     );
     const sessionLinks = entry === "mcp" ? undefined : createSessionLinkCopy(root, lifetime.signal);
     const board = mountColumns();
+    const unmountResults = desktopResults?.mount(
+        () =>
+            root.isConnected &&
+            !document.hidden &&
+            document.hasFocus() &&
+            !root.querySelector("dialog[open], #recent-results-list:popover-open"),
+    );
+    const recent = () => {
+        const account = desktopResults?.active.value;
+        return account?.scope === snapshot().accountScope ? account : undefined;
+    };
+    const stopResults =
+        desktopResults &&
+        watch(
+            () => recent()?.entries.value,
+            () => render(),
+        );
     const pluginUpdate = createPluginUpdate(request);
     browse.filters.update(snapshot());
     const poll = window.setInterval(load, 4000);
@@ -511,6 +535,29 @@ export function startBoardPage(
     if (initial) applySnapshot(initial);
     else void load();
 
+    async function locateResult(id: string) {
+        const session = sessionById(id);
+        if (!session || session.archived) return false;
+        const find = () => root.querySelector<HTMLElement>(`${cardSelector(id)} .card-title`);
+        const revealInProgress = session.state === "in_progress" && inProgressHidden.enabled();
+        if (!find() || revealInProgress) {
+            if (filtersLocked()) return false;
+            browse.filters.showActiveSession();
+            if (revealInProgress) inProgressHidden.toggle(false);
+        }
+        await nextTick();
+        return focusResultCard(find());
+    }
+
+    function focusResultCard(title: HTMLElement | null) {
+        if (!title?.isConnected || lifetime.signal.aborted) return false;
+        const unplaced = title.closest<HTMLDetailsElement>("details.unplaced");
+        if (unplaced) unplaced.open = true;
+        title.focus({ preventScroll: true });
+        title.scrollIntoView({ block: "nearest", inline: "nearest" });
+        return true;
+    }
+
     return {
         unmount,
         requestRefresh,
@@ -525,6 +572,9 @@ export function startBoardPage(
         pluginUpdate,
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
+        recent,
+        locateResult,
+        announce,
         preview: {
             dependencies: {
                 read: (id: string) => request("/api/preview-reply", { id }),

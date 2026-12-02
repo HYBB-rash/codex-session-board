@@ -7,7 +7,7 @@
         <h2 id="archive-history-title">{{ reading?.session.title ?? "已归档会话" }}</h2>
         <button type="button" class="quiet" data-side-chat-fallback @click="dialog?.close()">关闭</button>
     </header>
-    <p v-if="message" class="feedback" role="status">{{ message }}</p>
+    <p class="feedback archive-feedback" role="status">{{ message }}</p>
     <template v-if="reading">
         <button type="button" class="quiet" data-side-chat-fallback @click="back">返回已归档会话</button>
         <SideChatActivity v-if="selectedActivity" :activity="selectedActivity" />
@@ -41,7 +41,7 @@
                     <button type="button" class="row-action" data-side-chat-focus :disabled="!session.canOpen" @click="open(session)">
                         打开
                     </button>
-                    <button type="button" class="row-action" :disabled="!session.canRestore || restoring.has(session.id)" @click="restoreArchive(session.id)">
+                    <button type="button" class="row-action" :disabled="!session.canRestore || restoring.has(session.id)" @click="restoreArchive(session)">
                         {{ restoring.has(session.id) ? "恢复中…" : "恢复" }}
                     </button>
                 </div>
@@ -52,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef } from "vue";
+import { computed, nextTick, reactive, ref, shallowRef } from "vue";
 import { withInFlight } from "../../runtime/requests.js";
 import type { BoardSession } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
@@ -67,7 +67,7 @@ const props = defineProps<{
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
     read(id: string): Promise<unknown>;
-    restore(id: string): Promise<string | undefined>;
+    restore(session: BoardSession, inline: () => boolean): Promise<string | undefined>;
 }>();
 type Reading = { session: BoardSession; turns?: HistoryTurn[]; loading: boolean };
 const dialog = ref<HTMLDialogElement>();
@@ -75,6 +75,7 @@ const query = ref("");
 const reading = shallowRef<Reading>();
 const message = ref("");
 const restoring = reactive(new Set<string>());
+let visit = 0;
 
 const selectedActivity = computed(() => props.sessions().find((session) =>
     session.id === reading.value?.session.id && session.accountScope === reading.value?.session.accountScope,
@@ -89,6 +90,7 @@ const matches = computed(() => {
 });
 
 function back() {
+    visit++;
     reading.value = undefined;
     message.value = "";
 }
@@ -108,10 +110,32 @@ async function open(session: BoardSession) {
     }
 }
 
-async function restoreArchive(id: string) {
+async function restoreArchive(session: BoardSession) {
+    const { id } = session;
     if (restoring.has(id)) return;
+    const opened = visit;
+    const inline = () => visit === opened && dialog.value?.open === true;
+    message.value = "";
     await withInFlight(restoring, id, async () => {
-        message.value = (await props.restore(id)) ?? "会话已恢复";
+        const result = await props.restore(session, inline);
+        if (inline() && result) message.value = result;
     });
 }
+
+async function showSession(id: string) {
+    back();
+    query.value = "";
+    dialog.value?.showModal();
+    await nextTick();
+    const row = [...(dialog.value?.querySelectorAll<HTMLElement>("[data-archive-id]") ?? [])]
+        .find((item) => item.getAttribute("data-archive-id") === id);
+    row?.querySelector<HTMLElement>("button:enabled")?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+    if (!row) {
+        message.value = "当前归档列表中没有此会话。";
+        dialog.value?.querySelector("input")?.focus();
+    }
+}
+
+defineExpose({ showSession });
 </script>

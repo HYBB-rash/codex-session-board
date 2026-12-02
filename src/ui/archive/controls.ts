@@ -3,6 +3,7 @@ import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive.js";
 import type { BoardWritePorts } from "../controller";
 import { type BoardSession, sessionRevision } from "../session";
 import type { ProjectTag } from "../shared/card/details";
+import type { DesktopResults } from "./pilot";
 
 interface ArchivePorts extends BoardWritePorts {
     request(path: string, body?: object): Promise<unknown>;
@@ -10,6 +11,7 @@ interface ArchivePorts extends BoardWritePorts {
     date(timestamp?: number): string;
     dragActive(): boolean;
     editorOpen(): boolean;
+    desktopResults?: DesktopResults;
 }
 
 type ArchiveOutcome = Pick<ArchiveItem, "status" | "message">;
@@ -23,22 +25,48 @@ export function createBoardArchive(ports: ArchivePorts) {
         project: (session: BoardSession) => ports.project(session).label,
         date: ports.date,
         read: (id: string) => ports.request("/api/archive-read", { id }),
-        restore: restorePlacement,
+        restore: (session: BoardSession, inline: () => boolean) => restore(session, inline),
     };
+
+    const usesPilot = (session: BoardSession) =>
+        ports.snapshot().recentResults === true && session.hostId === "local" && !session.remote;
+
+    function pilotFor(session: BoardSession) {
+        const pilot = ports.desktopResults;
+        const account = pilot?.active.value;
+        if (
+            !ports.desktopResults ||
+            !usesPilot(session) ||
+            !account ||
+            account.scope !== ports.snapshot().accountScope ||
+            !pilot?.owns(account)
+        )
+            return;
+        return { pilot, account };
+    }
 
     function cardActions(session: BoardSession) {
         const readOnly = session.readOnly !== false;
-        const spinning = submitting.has(session.id) || session.archiveChecking === true;
-        const receipt = uncertain.get(session.id);
+        const account = pilotFor(session)?.account;
+        const spinning =
+            submitting.has(session.id) ||
+            account?.restoring.has(session.id) ||
+            session.archiveChecking === true;
+        const receipt = uncertain.get(session.id) ?? account?.archives.get(session.id);
         const archiveMessage = spinning ? undefined : (session.archiveMessage ?? receipt?.message);
         const pending = spinning || session.archivePending === true || receipt !== undefined;
         const available = !ports.busy() && !pending;
+        const connectedPilot = !ports.desktopResults || !usesPilot(session) || account;
         return {
             readOnly,
             spinning,
             archiveMessage,
             canAdjust: !readOnly && available,
-            canSubmit: available && !session.archiveRestorePending && session.canArchive === true,
+            canSubmit:
+                Boolean(connectedPilot) &&
+                available &&
+                !session.archiveRestorePending &&
+                session.canArchive === true,
         };
     }
 
@@ -64,15 +92,28 @@ export function createBoardArchive(ports: ArchivePorts) {
     async function archive(session: BoardSession, attemptId: string) {
         const { id, ...revision } = sessionRevision(session);
         const { updatedAt, archiveTurnId, archiveInputKey } = session;
-        try {
-            const { item } = (await ports.request("/api/archive", {
-                id,
+        const body = {
+            id,
+            attemptId,
+            ...revision,
+            updatedAt,
+            ...(archiveTurnId !== undefined && { turnId: archiveTurnId }),
+            ...(archiveInputKey !== undefined && { inputKey: archiveInputKey }),
+        };
+        const pilot = pilotFor(session);
+        if (pilot) {
+            const { title, hostLabel } = session;
+            return pilot.pilot.archive(pilot.account, {
+                target: { id, title, hostLabel },
                 attemptId,
-                ...revision,
-                updatedAt,
-                ...(archiveTurnId !== undefined && { turnId: archiveTurnId }),
-                ...(archiveInputKey !== undefined && { inputKey: archiveInputKey }),
-            })) as { item?: ArchiveOutcome };
+                body,
+            });
+        }
+        if (ports.desktopResults && usesPilot(session)) return;
+        try {
+            const { item } = (await ports.request("/api/archive", body)) as {
+                item?: ArchiveOutcome;
+            };
             if (item?.status === "archived" || item?.status === "verified")
                 ports.announce("已归档会话");
             else announceRejection(item);
@@ -111,20 +152,40 @@ export function createBoardArchive(ports: ArchivePorts) {
         }
     }
 
-    function restorePlacement(id: string) {
-        return whileSubmitting(id, async () => {
-            try {
-                const result = (await ports.request("/api/archive-restore", { id })) as {
-                    message?: string;
-                };
-                ports.announce(result.message ?? "会话已恢复", Boolean(result.message));
-                return result.message;
-            } catch (error) {
-                const reason = errorText(error);
-                ports.announce(reason, true);
-                return reason;
-            }
-        });
+    function restorePlacement(id: string): Promise<string | undefined> | undefined {
+        const session = ports.snapshot().sessions.find((session) => session.id === id);
+        return session ? restore(session) : undefined;
+    }
+
+    function restore(session: BoardSession, inline: () => boolean = () => false) {
+        const { id, title, hostLabel } = session;
+        const pilot = pilotFor(session);
+        if (pilot)
+            return whileSubmitting(id, async () => {
+                const message = await pilot.pilot.restore(
+                    pilot.account,
+                    { id, title, hostLabel },
+                    inline,
+                );
+                if (message && !inline()) ports.announce(message, true);
+                return message;
+            });
+        if (ports.desktopResults && usesPilot(session)) return Promise.resolve(undefined);
+        return whileSubmitting(id, () => restoreLegacy(id));
+    }
+
+    async function restoreLegacy(id: string) {
+        try {
+            const result = (await ports.request("/api/archive-restore", { id })) as {
+                message?: string;
+            };
+            ports.announce(result.message ?? "会话已恢复", Boolean(result.message));
+            return result.message ?? "会话已恢复";
+        } catch (error) {
+            const reason = errorText(error);
+            ports.announce(reason, true);
+            return reason;
+        }
     }
 
     function update() {

@@ -89,6 +89,7 @@ const saving = shallowRef<BoardSession>();
 const deferring = ref(false);
 const taskStates = visibleStates("four");
 let stop: (() => void) | undefined;
+let opening = 0;
 
 watch(view, (mode) => tryBrowserStorage(() => localStorage.setItem(viewKey, mode)));
 watch(
@@ -111,11 +112,14 @@ const groups = computed(() => {
 });
 
 async function open(id: string) {
+    const scope = model.value?.accountScope;
+    const attempt = ++opening;
     message.value = "";
     try {
         await board.request("/api/open", { id });
     } catch (error) {
-        message.value = errorText(error);
+        if (scope && board.accountScope() === scope && attempt === opening && showEnhancer.value)
+            message.value = errorText(error);
     }
 }
 
@@ -242,6 +246,7 @@ const editorPorts: EditorPorts = {
 onMounted(() => {
     stop = board.subscribe((snapshot) => {
         if (model.value && model.value.accountScope !== snapshot.accountScope) {
+            opening++;
             endDrag();
             deferring.value = false;
             saving.value = undefined;
@@ -251,6 +256,7 @@ onMounted(() => {
     });
 });
 onUnmounted(() => {
+    opening++;
     stop?.();
 });
 </script>

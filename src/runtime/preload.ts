@@ -13,6 +13,7 @@ import { type BoardService, type Card, createBoardService } from "../extensions/
 import { readSettings } from "../extensions/settings.js";
 import type { CachedTodo } from "../extensions/todo/service.js";
 import type { LoadedBoardRecords } from "../migration/runtime.js";
+import type { DesktopResults } from "../ui/archive/pilot";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { cardSelector } from "../ui/session.js";
 import type { BoardRelayRequest } from "./board/broker.js";
@@ -29,9 +30,11 @@ export type MountBoard = (
     request: BoardRequest,
     close: () => void,
     conversation: BoardConversation,
+    recent?: DesktopResults,
 ) => () => void;
 
 export type MountTasks = (container: HTMLElement, board: BoardService) => () => void;
+export type ConnectResults = (board: BoardService, signal: AbortSignal) => DesktopResults;
 
 const sideChatNotification = /^(turn\/(started|completed)|thread\/status\/changed)$/;
 const boardNotification = /^(thread\/(archived|unarchived)|item\/completed)$/;
@@ -171,6 +174,7 @@ function relay(board: BoardService, signal: AbortSignal): void {
 function desktopBoard(
     mountBoard: MountBoard,
     mountTasks: MountTasks,
+    connectResults: ConnectResults,
     signal: AbortSignal,
     stop: () => void,
 ) {
@@ -184,6 +188,7 @@ function desktopBoard(
     );
     let closePage: (() => void) | undefined;
     const board = connectBoard(desktop, () => closePage?.(), signal);
+    const recent = connectResults(board, signal);
     relay(board, signal);
     observeDesktop(desktop, board, signal);
     return startUiHost({
@@ -238,6 +243,7 @@ function desktopBoard(
                             ),
                         close: closeConversation,
                     },
+                    recent,
                 );
                 return () => {
                     closePage = undefined;
@@ -253,7 +259,11 @@ function desktopBoard(
     });
 }
 
-export function start(mountBoard: MountBoard, mountTasks: MountTasks): void {
+export function start(
+    mountBoard: MountBoard,
+    mountTasks: MountTasks,
+    connectResults: ConnectResults,
+): void {
     proof("preload-entered", { protocol: location.protocol, top: window.top === window });
     if (!isNativeDesktopWindow()) return;
     const lifetime = new AbortController();
@@ -271,7 +281,7 @@ export function start(mountBoard: MountBoard, mountTasks: MountTasks): void {
     try {
         window.__codexEnhancerHost?.stop();
         window.__codexEnhancerHost = host;
-        ui = desktopBoard(mountBoard, mountTasks, lifetime.signal, host.stop);
+        ui = desktopBoard(mountBoard, mountTasks, connectResults, lifetime.signal, host.stop);
         if (lifetime.signal.aborted) ui.stop();
     } catch (error) {
         host.stop();

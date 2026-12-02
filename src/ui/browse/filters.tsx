@@ -251,5 +251,16 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
         );
     }
 
-    return { component: BoardFilters, state, view, update, updateLock };
+    function showActiveSession() {
+        Object.assign(state, {
+            host: "all",
+            project: "all",
+            history: "active",
+            search: false,
+            query: "",
+        });
+        ports.changed();
+    }
+
+    return { component: BoardFilters, state, view, update, updateLock, showActiveSession };
 }

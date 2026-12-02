@@ -1,15 +1,49 @@
-import type { MountBoard } from "../../../runtime/preload";
+import type { ConnectResults, MountBoard } from "../../../runtime/preload";
+import { bindDesktopResults } from "../../archive/pilot";
+import { createWindowResults, type WindowResults } from "../../archive/recent-results";
 import { mountBoardPage } from "../../mount";
 
-export const mountEnhancerBoard: MountBoard = (panel, request, close, conversation) => {
+declare global {
+    interface Window {
+        __codexEnhancerRecentResults?: WindowResults;
+    }
+}
+
+export const mountEnhancerBoard: MountBoard = (
+    panel,
+    request,
+    close,
+    conversation,
+    desktopResults,
+) => {
     const container = document.createElement("div");
     container.style.height = "100%";
     container.style.setProperty("--board-height", "100%");
     const root = container.attachShadow({ mode: "open" });
     panel.append(container);
-    const unmount = mountBoardPage(root, request, { close, conversation });
+    const unmount = mountBoardPage(root, request, {
+        close,
+        conversation,
+        ...(desktopResults && { desktopResults }),
+    });
     return () => {
         unmount();
         container.remove();
     };
+};
+
+export const connectRecentResults: ConnectResults = (board, signal) => {
+    window.__codexEnhancerRecentResults ??= createWindowResults();
+    const results = window.__codexEnhancerRecentResults;
+    const pilot = bindDesktopResults(results, {
+        request: board.requestRecentArchive,
+        owns: (account) => !signal.aborted && board.accountScope() === account,
+    });
+    const unsubscribe = board.watchRecentArchive((scope) => {
+        if (scope) results.select(scope);
+        else results.active.value = undefined;
+        void pilot.reconcile();
+    });
+    signal.addEventListener("abort", unsubscribe, { once: true });
+    return pilot;
 };

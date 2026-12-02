@@ -1,4 +1,5 @@
 import { render } from "vue";
+import type { DesktopResults } from "./archive/pilot";
 import BoardPage from "./BoardPage.vue";
 import ColumnSort from "./ColumnSort.vue";
 import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controller";
@@ -20,6 +21,7 @@ export interface BoardPageOptions {
     conversation?: BoardConversation;
     install?: BoardInstall | undefined;
     entry?: "mcp";
+    desktopResults?: DesktopResults;
 }
 
 export function mountBoardPage(
