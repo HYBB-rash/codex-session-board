@@ -144,6 +144,9 @@ function parseDesktopCommand(value: unknown) {
             return parseLocalProjectRoot(cwd, roots);
         case "watch-conversation":
             return parseConversationWatch(id, target);
+        case "watch-main-conversation":
+            if (!isUuid(id)) throw new Error("Invalid main conversation watch");
+            return { kind: "watch-main-conversation" as const, id };
         default:
             return parseAuthenticatedCommand(command);
     }

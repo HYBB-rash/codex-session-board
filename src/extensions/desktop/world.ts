@@ -8,8 +8,9 @@ import type {
 import type { TodoComposerBinding } from "../todo/types.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import { type ConversationRouter, watchConversationRoute } from "./conversation-route.js";
-import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
+import { accountKey, type DesktopAccount, hostId, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopCommand } from "./main.js";
+import { mainWatchAnchor, watchMainConversation } from "./main-conversation.js";
 
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
@@ -52,7 +53,11 @@ interface Fiber {
     return?: Fiber;
     type?: unknown;
     memoizedState?: Hook;
-    memoizedProps?: { value?: { router?: DesktopRouter } };
+    memoizedProps?: {
+        value?: { router?: DesktopRouter };
+        conversationId?: unknown;
+        hostId?: unknown;
+    };
 }
 
 interface DesktopRouter extends ConversationRouter {
@@ -183,13 +188,25 @@ interface ConversationHostModule {
     sb?: DesktopAtom<unknown>;
 }
 
-function shellFibers(): Fiber | undefined {
-    const shell = document.querySelector("[data-app-shell-workspace]");
-    const key = shell && Object.keys(shell).find((name) => name.startsWith("__reactFiber$"));
-    return shell && key ? (Reflect.get(shell, key) as Fiber | undefined) : undefined;
+function elementFiber(element: Element | null): Fiber | undefined {
+    const key = element && Object.keys(element).find((name) => name.startsWith("__reactFiber$"));
+    return element && key ? (Reflect.get(element, key) as Fiber | undefined) : undefined;
 }
 
-function appScope(): DesktopScope {
+function shellFibers() {
+    return elementFiber(document.querySelector("[data-app-shell-workspace]"));
+}
+
+function renderedHost(marker: Element, threadId: ThreadId) {
+    for (let current = elementFiber(marker); current; current = current.return) {
+        const props = current.memoizedProps;
+        if (props?.conversationId === threadId && typeof props.hostId === "string")
+            return hostId(props.hostId);
+    }
+    return null;
+}
+
+function shellScope() {
     for (let current = shellFibers(); current; current = current.return) {
         if (typeof current.type !== "function") continue;
         for (let hook = current.memoizedState; hook; hook = hook.next) {
@@ -202,7 +219,13 @@ function appScope(): DesktopScope {
                 return scope;
         }
     }
-    throw new Error("Codex desktop application context is unavailable");
+    return undefined;
+}
+
+function appScope(): DesktopScope {
+    const scope = shellScope();
+    if (!scope) throw new Error("Codex desktop application context is unavailable");
+    return scope;
 }
 
 function desktopRouter(): DesktopRouter {
@@ -649,7 +672,7 @@ function remoteHostNames(modules: DesktopModules, scope: DesktopScope): Record<s
     );
 }
 
-function desktopAccount(modules: DesktopModules, scope: DesktopScope) {
+function desktopAccountAtoms(modules: DesktopModules) {
     const auth: AuthModule = exported(modules, [
         "chatGptAuthenticatedAccountId$:()=>",
         "chatGptAuthenticatedUserId$:()=>",
@@ -657,10 +680,56 @@ function desktopAccount(modules: DesktopModules, scope: DesktopScope) {
     const account = auth.chatGptAuthenticatedAccountId$;
     const user = auth.chatGptAuthenticatedUserId$;
     if (!account || !user) throw new Error("Codex account capabilities are unavailable");
+    return { account, user };
+}
+
+function readDesktopAccount(
+    scope: Pick<DesktopScope, "get">,
+    { account, user }: ReturnType<typeof desktopAccountAtoms>,
+) {
     const accountId = scope.get(account);
     const userId = scope.get(user);
-    if (!accountId || !userId) throw new Error("Codex sign-in is required");
-    return { accountId, userId };
+    return accountId && userId ? { accountId, userId } : undefined;
+}
+
+function desktopAccount(modules: DesktopModules, scope: DesktopScope) {
+    const account = readDesktopAccount(scope, desktopAccountAtoms(modules));
+    if (!account) throw new Error("Codex sign-in is required");
+    return account;
+}
+
+function watchMain(modules: DesktopModules, id: string) {
+    const anchor = document.querySelector(`[${mainWatchAnchor}="${id}"]`);
+    if (!anchor) return false;
+    const atoms = desktopAccountAtoms(modules);
+    let owner: DesktopScope | undefined;
+    let refresh: (() => void) | undefined;
+    let detach: (() => void) | undefined;
+    return watchMainConversation(
+        anchor,
+        desktopRouter(),
+        renderedHost,
+        () => {
+            const scope = shellScope();
+            if (scope !== owner) {
+                detach?.();
+                owner = scope;
+                detach = scope?.watch?.((reader) => {
+                    readDesktopAccount(reader, atoms);
+                    queueMicrotask(() => refresh?.());
+                });
+            }
+            const account = scope && detach ? readDesktopAccount(scope, atoms) : undefined;
+            return account ? accountKey(account) : undefined;
+        },
+        (update) => {
+            refresh = update;
+            return () => {
+                refresh = undefined;
+                detach?.();
+            };
+        },
+    );
 }
 
 function sidebarContext(modules: DesktopModules, scope: DesktopScope) {
@@ -772,6 +841,7 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     if (command.kind === "todo-native-status") return todoNative() !== undefined;
     if (command.kind === "todo-native-close") return todoNative()?.disarm(command.id);
     const modules = await loadedModules();
+    if (command.kind === "watch-main-conversation") return watchMain(modules, command.id);
     const scope = appScope();
     const account = desktopAccount(modules, scope);
     if (command.kind === "context")

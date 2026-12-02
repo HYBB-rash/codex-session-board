@@ -7,6 +7,7 @@ import {
     type DesktopConnection,
     isThreadId,
 } from "../extensions/desktop/connection.js";
+import { mainWatchAnchor, stopMainWatch } from "../extensions/desktop/main-conversation.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
@@ -174,6 +175,19 @@ function relay(board: BoardService, signal: AbortSignal): void {
     });
 }
 
+function bindMainWatch(container: HTMLElement, desktop: DesktopConnection) {
+    const id = crypto.randomUUID();
+    container.setAttribute(mainWatchAnchor, id);
+    void desktop.navigate({ kind: "watch-main-conversation", id }).catch((error: unknown) => {
+        if (container.hasAttribute(mainWatchAnchor))
+            proof("main-conversation-watch-unavailable", { error: errorText(error) });
+    });
+    return () => {
+        container.removeAttribute(mainWatchAnchor);
+        container.dispatchEvent(new Event(stopMainWatch));
+    };
+}
+
 function desktopBoard(
     mountBoard: MountBoard,
     mountTasks: MountTasks,
@@ -203,7 +217,14 @@ function desktopBoard(
         proof,
         watchConversation: (target, id) =>
             desktop.navigate({ kind: "watch-conversation", target, id }),
-        mountTasks: (container) => mountTasks(container, board),
+        mountTasks(container) {
+            const unmount = mountTasks(container, board);
+            const stopWatch = bindMainWatch(container, desktop);
+            return () => {
+                stopWatch();
+                unmount();
+            };
+        },
         mountPage(id, panel, close, closeConversation, openConversation) {
             if (id !== "session-board") return;
             closePage = close;
