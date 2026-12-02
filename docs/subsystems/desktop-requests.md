@@ -18,6 +18,8 @@ Project creation and editing share receipt validation. Reads map project-not-fou
 
 `setConnection` advances its epoch when a connection or catalog membership changes, cancelling that host's requests. `assertCurrent` rejects old handles. The same host name, thread and revision may recur after an account switch. Check the account and window separately. Timeout ends the wait; read back potentially submitted writes under the [recovery contract](recovery.md). [Connection regression](../../src/extensions/desktop/connection.test.ts) · [Account-switch regressions](../../src/extensions/discovery.test.ts)
 
+Sidebar moves, side-chat relations and data-directory reads check the host connection both before dispatch and after reply. The side-chat read has its own wait limit.
+
 Replacing or stopping a document preload, hiding the page or failing during setup releases its DOM and IPC listeners, timers, UI subscriptions and pending waits. The renderer requests removal of its file watches on the current connection. Late callbacks cannot publish through a retired instance. A dispatched write may still complete. [Packaged preload regression](../../acceptance/verify-preload-reentry.cjs)
 
 Official replies belong to the attachment that sent the request. Reconnect cancels old waits even when the next attachment reuses a request number. [Bridge teardown](../../src/installer/official/shim.test.ts) · [Same-document reconnect](../../acceptance/verify-official-preload-reconnect.cjs) · [Window reuse](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md). Real two-window misdelivery still needs field evidence.

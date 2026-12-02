@@ -18,6 +18,8 @@ App Server 请求发往具体宿主。会话 ID 可以在不同主机重复，`r
 
 主机名相同不能证明连接仍是发起操作时的连接。`setConnection` 在连接或目录成员关系改变时更新代次并取消该主机的在途请求。`assertCurrent` 拒绝旧句柄。账号和窗口身份仍须分别核对，否则切换账号后旧操作可能碰到相同会话、相同修订号。超时表示调用方停止等待；若写入可能已提交，应按[恢复契约](recovery.zh.md)读回。[连接测试](../../src/extensions/desktop/connection.test.ts) `a disconnected catalog host retires pending reads and prior connection epochs` · [切换账号的服务回归](../../src/extensions/discovery.test.ts)
 
+侧栏移卡、侧边会话关系和数据目录读取均在发送前和回执后核对宿主连接。侧边会话关系读取另有等待上限。
+
 同一文档替换或停止 preload、触发 `pagehide` 或启动中途失败时，该实例释放 DOM 和 IPC 监听、计时器、UI 订阅及在途等待，并向当前连接请求撤销自己的文件观察。旧回调不能再发布结果，已经发出的写入仍可能完成。[打包入口回归](../../acceptance/verify-preload-reentry.cjs)
 
 官方桥接将回复绑定到发起请求的连接。重连取消旧等待，即使新连接复用请求号，迟到回复也不能将它结清。[桥接清理](../../src/installer/official/shim.test.ts) · [同文档重连](../../acceptance/verify-official-preload-reconnect.cjs) · [窗口复用决策](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。真实双窗口错投仍待现场验证。
