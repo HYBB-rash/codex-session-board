@@ -2922,18 +2922,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function archiveMigrationHostPreview(hostId: HostId, context: SidebarContext) {
-        const old = archive
-            .batches()
-            .flatMap(({ items }) => items)
-            .filter(({ id }) => cardThread(id).hostId === hostId);
-        const ids = (status: ArchiveItem["status"]) => [
-            ...new Set(old.filter((item) => item.status === status).map(({ id }) => id)),
-        ];
-        const pending = ids("pending");
-        const unsubmitted = ids("awaiting");
+        const receipts = { pending: new Set<string>(), awaiting: new Set<string>() };
+        for (const { id, status } of archive.batches().flatMap(({ items }) => items)) {
+            if (cardThread(id).hostId !== hostId) continue;
+            if (status === "pending" || status === "awaiting") receipts[status].add(id);
+        }
+        const pending = [...receipts.pending];
+        const unsubmitted = [...receipts.awaiting];
         try {
-            const connection = desktop.capture(hostId);
-            const active = await activeArchiveDirectory(connection);
+            const active = await activeArchiveDirectory(desktop.capture(hostId));
             const candidates = [...active.values()]
                 .flatMap((thread) => {
                     const id = encodeCardId(hostId, thread.id);
@@ -2956,18 +2953,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function cachedArchiveMigrationCards(hostId: HostId) {
-        const all = [...runtime.legacyCachedCards, ...runtime.taskCache.values()];
-        const cards = all.filter(
-            (card) => card.hostId === hostId && !card.archived && card.legacyArchivePlacement,
-        );
-        return [
-            ...new Map(
-                cards.map((card) => {
-                    const id = encodeCardId(card.hostId, card.threadId);
-                    return [id, { id, title: card.title }];
-                }),
-            ).values(),
-        ].sort((left, right) => left.id.localeCompare(right.id));
+        const cards = new Map<string, { id: string; title: string }>();
+        for (const card of [...runtime.legacyCachedCards, ...runtime.taskCache.values()]) {
+            if (card.hostId !== hostId || card.archived || !card.legacyArchivePlacement) continue;
+            const id = encodeCardId(hostId, card.threadId);
+            cards.set(id, { id, title: card.title });
+        }
+        return [...cards.values()].sort((left, right) => left.id.localeCompare(right.id));
     }
 
     async function archiveMigrationPreview() {
