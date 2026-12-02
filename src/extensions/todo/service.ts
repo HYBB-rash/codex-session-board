@@ -20,6 +20,7 @@ import {
 } from "./execution.js";
 import { createTodoStore, type TodoStoreTarget } from "./store.js";
 import {
+    cardSelection,
     type TodoComposerBinding,
     type TodoDeleteRequest,
     type TodoDeleteResult,
@@ -29,6 +30,7 @@ import {
     type TodoRecord,
     type TodoTarget,
     todoEditable,
+    todoEffort,
 } from "./types.js";
 
 export type TodoCard = NonNullable<ReturnType<typeof toCache>>["card"] &
@@ -59,7 +61,7 @@ const editable = (record: TodoRecord) => todoEditable(record.phase.kind);
 const hostKey = (host: string, id: string) => JSON.stringify([host, id]);
 const claimLifetimeMs = 5 * 60 * 1000;
 
-function toCache(record: TodoRecord, running: boolean) {
+function toCache(record: TodoRecord, running: boolean, accountScope: string) {
     const { phase, input, target } = record;
     if (phase.kind === "complete") return null;
     const status =
@@ -76,6 +78,10 @@ function toCache(record: TodoRecord, running: boolean) {
             cwd: target.cwd,
             revision: record.revision,
             sequence: record.sequence,
+            accountScope,
+            storeId: target.storeId,
+            selection: cardSelection(record),
+            effort: todoEffort(input.settings),
             preview: input.text,
             attachmentCount: input.attachments.length,
             updatedAt: record.updatedAt,
@@ -150,7 +156,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         const key = hostKey(record.target.hostId, record.id);
         if ((records.get(key)?.sequence ?? 0) > record.sequence) return;
         records.set(key, record);
-        const view = toCache(record, running.has(workKey(account, record)));
+        const view = toCache(record, running.has(workKey(account, record)), account);
         if (view) cached.set(key, view);
         else cached.delete(key);
     }
@@ -385,7 +391,14 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                 projectId: target.projectId,
                 cwd,
             },
-            input: { ...input, attachments },
+            input: {
+                ...input,
+                settings: {
+                    ...input.settings,
+                    serviceTier: latest?.input.settings.serviceTier ?? null,
+                },
+                attachments,
+            },
             phase: { kind: "draft" },
         });
         track(current.scope, actual);

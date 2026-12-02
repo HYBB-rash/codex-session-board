@@ -66,6 +66,7 @@ interface Session {
     restoring: boolean;
     ready: boolean;
     explicitModel: boolean;
+    explicitEffort: boolean;
     settled: boolean;
     mode: TodoSettings["mode"];
     permission?: NativePermission;
@@ -162,6 +163,8 @@ function createTodoNativeBridge() {
             binding,
             settled: false,
             explicitModel: Boolean(binding.input?.settings.model),
+            explicitEffort:
+                binding.input?.settings.explicitEffort ?? Boolean(binding.input?.settings.model),
             restoring: false,
             ready: false,
             mode: binding.input?.settings.mode ?? "default",
@@ -217,20 +220,27 @@ function createTodoNativeBridge() {
         restoreAttachments(native, input?.attachments ?? []);
     }
 
+    async function restoreSettings(
+        native: NativeComposer,
+        input: TodoInput,
+        explicitEffort: boolean,
+    ) {
+        native.restoreMode(input.settings.mode);
+        native.restoreWorktree(input.settings.worktree);
+        native.restorePermission(input.settings.permission);
+        const { model, effort } = input.settings;
+        const restoreModel = model ?? (explicitEffort ? native.read().settings.model : null);
+        if (restoreModel && (await native.restoreModel(restoreModel, effort)) === false)
+            throw new Error("所选模型在目标主机不可用");
+    }
+
     async function hydrate(session: Session, native: NativeComposer) {
         if (session.restoring || session.ready || !native.settingsReady) return;
         session.restoring = true;
         try {
             const input = session.binding.input;
             resetInput(native, input);
-            if (input) {
-                native.restoreMode(input.settings.mode);
-                native.restoreWorktree(input.settings.worktree);
-                native.restorePermission(input.settings.permission);
-                const { model, effort } = input.settings;
-                if (model && (await native.restoreModel(model, effort)) === false)
-                    throw new Error("所选模型在目标主机不可用");
-            }
+            if (input) await restoreSettings(native, input, session.explicitEffort);
             session.ready = true;
             decorate(session);
         } catch (failure) {
@@ -333,6 +343,7 @@ function createTodoNativeBridge() {
         if (session.explicitModel && !input.settings.model)
             throw new Error("所选模型在目标主机不可用");
         if (!session.explicitModel) input.settings.model = null;
+        input.settings.explicitEffort = session.explicitEffort && Boolean(input.settings.effort);
         if (input.settings.worktree && session.environment !== undefined)
             input.settings.worktree.environmentConfigPath = session.environment;
         return { ...input, attachments };
@@ -412,7 +423,10 @@ function createTodoNativeBridge() {
         const session = active;
         if (!session || !rooted(session.native)) return options;
         if (!isDraft) return null;
-        if (options?.persistAsDefault !== false) session.explicitModel = true;
+        if (options?.persistAsDefault !== false) {
+            session.explicitModel = true;
+            session.explicitEffort = true;
+        }
         return { ...options, persistAsDefault: false };
     }
 

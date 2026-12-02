@@ -34,9 +34,16 @@ export interface TodoAttachment extends Pick<TodoAttachmentInput, "id" | "name" 
     byteLength: number;
 }
 
+export interface TodoSelection {
+    model: string | null;
+    serviceTier: string | null;
+}
+
 export interface TodoSettings {
     model: string | null;
+    serviceTier?: string | null;
     effort: string | null;
+    explicitEffort?: boolean;
     mode: "default" | "plan";
     permission: {
         mode: string;
@@ -104,6 +111,28 @@ export interface TodoRecord {
     target: TodoTarget;
     input: SavedTodoInput;
     phase: TodoPhase;
+    lastRun?: {
+        operation: string;
+        revision: number;
+        selection: TodoSelection;
+        actual?: TodoSelection;
+        source?: "thread" | "turn";
+    };
+}
+
+export const todoEffort = (settings: TodoSettings) =>
+    (settings.explicitEffort ?? Boolean(settings.model)) ? settings.effort : null;
+
+export function savedSelection(settings: TodoSettings): TodoSelection {
+    return { model: settings.model ?? null, serviceTier: settings.serviceTier ?? null };
+}
+
+export function cardSelection(record: TodoRecord): TodoSelection {
+    if (record.phase.kind === "retry" && record.lastRun) {
+        const { actual, selection } = record.lastRun;
+        return actual?.model && actual.serviceTier ? actual : selection;
+    }
+    return savedSelection(record.input.settings);
 }
 
 export interface TodoOpenRequest {
@@ -116,6 +145,17 @@ export interface TodoOpenRequest {
 export interface TodoDeleteRequest extends Pick<TodoRecord, "id" | "revision" | "sequence"> {
     hostId: HostId;
     operation: string;
+}
+
+export interface TodoRunVersion extends Pick<TodoRecord, "id" | "revision" | "sequence"> {
+    hostId: HostId;
+    accountScope: string;
+    storeId: string;
+}
+
+export interface TodoRunRequest extends TodoRunVersion {
+    operation: string;
+    selection: TodoSelection;
 }
 
 export type TodoDeleteResult =
