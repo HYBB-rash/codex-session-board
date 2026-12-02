@@ -1,20 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
-import vue from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import { defineConfig } from "vite";
+import { boardVue } from "../vue.mjs";
 
 export default defineConfig({
-    plugins: [
-        vue({
-            script: {
-                fs: {
-                    fileExists: existsSync,
-                    readFile: (path) => (existsSync(path) ? readFileSync(path, "utf8") : undefined),
-                },
-            },
-        }),
-        vueJsx(),
-    ],
+    plugins: [boardVue(), vueJsx()],
     build: {
         target: "es2022",
         outDir: "dist/runtime",

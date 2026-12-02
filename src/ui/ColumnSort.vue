@@ -92,3 +92,10 @@ async function choose(direction: Direction) {
     }
 }
 </script>
+
+<style scoped>
+.column-sort {
+    padding: 3px 6px;
+    font-size: 11px;
+}
+</style>

@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
-import vue from "@vitejs/plugin-vue";
+import { readFileSync } from "node:fs";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import { build } from "esbuild";
 import { defineConfig, type Plugin, build as viteBuild } from "vite";
 import { operationMetadata } from "../../../compat/operation-registry.js";
+import { boardVue } from "../vue.mjs";
 
 const packageInfo = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
 const version = JSON.stringify(packageInfo.version);
@@ -69,19 +69,7 @@ function settings(name: string, entry: string, write: boolean) {
             __VUE_OPTIONS_API__: false,
             "process.env.NODE_ENV": JSON.stringify("production"),
         },
-        plugins: [
-            vue({
-                script: {
-                    fs: {
-                        fileExists: existsSync,
-                        readFile: (path) =>
-                            existsSync(path) ? readFileSync(path, "utf8") : undefined,
-                    },
-                },
-            }),
-            vueJsx(),
-            ...(write ? [standaloneAssets()] : []),
-        ],
+        plugins: [boardVue(), vueJsx(), ...(write ? [standaloneAssets()] : [])],
         build: {
             write,
             target: "es2022",

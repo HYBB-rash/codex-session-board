@@ -256,3 +256,14 @@ onBeforeUnmount(() => {
     board.value?.unmount();
 });
 </script>
+
+<style scoped>
+.page-header {
+    margin: 0 0 16px;
+}
+h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0;
+}
+</style>

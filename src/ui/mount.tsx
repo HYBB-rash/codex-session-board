@@ -1,8 +1,19 @@
 import { render } from "vue";
 import BoardPage from "./BoardPage.vue";
+import ColumnSort from "./ColumnSort.vue";
 import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controller";
 import type { BoardInstall } from "./install";
-import styles from "./page.css?inline";
+import sharedStyles from "./page.css?inline";
+
+function componentStyles(component: object) {
+    return (component as { styles: string[] }).styles;
+}
+
+const boardStyles = [
+    sharedStyles,
+    ...componentStyles(BoardPage),
+    ...componentStyles(ColumnSort),
+].join("\n");
 
 export interface BoardPageOptions {
     close?: () => void;
@@ -17,7 +28,7 @@ export function mountBoardPage(
     options: BoardPageOptions = {},
 ) {
     const stylesElement = document.createElement("style");
-    stylesElement.textContent = styles;
+    stylesElement.textContent = boardStyles;
     const container = document.createElement("div");
     container.style.display = "contents";
     root.append(stylesElement, container);

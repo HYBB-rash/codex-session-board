@@ -121,14 +121,6 @@ button.primary:hover {
 .toolbar {
     gap: 12px;
 }
-.page-header {
-    margin: 0 0 16px;
-}
-h1 {
-    font-size: 20px;
-    font-weight: 600;
-    margin: 0;
-}
 :is(.header-actions, .filters, .filter-field),
 .project-manager-bar label {
     gap: 8px;
@@ -518,10 +510,6 @@ dialog h2 {
     padding: 1px 6px;
     text-align: center;
     font-variant-numeric: tabular-nums;
-}
-.column-sort {
-    padding: 3px 6px;
-    font-size: 11px;
 }
 .sort-caret {
     margin-left: 4px;

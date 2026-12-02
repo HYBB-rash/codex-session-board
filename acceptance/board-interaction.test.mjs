@@ -696,7 +696,32 @@ async function checkSortMenuFocus(child, menu, current, next) {
     );
 }
 
+function checkScopedBoardStyles({ child, find }) {
+    const cases = [
+        [".page-header", "marginBottom", "16px"],
+        [".page-header h1", "fontSize", "20px"],
+        ["#column-review .column-sort", "padding", "3px 6px"],
+    ];
+    for (const [selector, property, expected] of cases) {
+        const element = find(selector);
+        requireInBrowser(
+            child.getComputedStyle(element)[property] === expected,
+            `${selector} style is absent`,
+        );
+        const copy = element.cloneNode(false);
+        const scopeAttributes = copy
+            .getAttributeNames()
+            .filter((name) => name.startsWith("data-v-"));
+        for (const attribute of scopeAttributes) copy.removeAttribute(attribute);
+        element.after(copy);
+        const copiedStyle = child.getComputedStyle(copy)[property];
+        copy.remove();
+        requireInBrowser(copiedStyle !== expected, `${selector} style escaped its scope`);
+    }
+}
+
 async function checkColumnSort({ child, find }, { calls, holdSort }) {
+    checkScopedBoardStyles({ child, find });
     const trigger = find("#column-review .column-sort");
     const menu = find("#sort-review");
     const option = (direction) => menu.querySelector(`[data-direction="${direction}"]`);
@@ -812,6 +837,7 @@ async function check(context, scope) {
         checkSideChat,
         checkProjectManagement,
         checkSortMenuFocus,
+        checkScopedBoardStyles,
         checkColumnSort,
         fixture,
     ].join("\n");
@@ -1007,6 +1033,7 @@ async function visibilityFixture() {
     const hidden = () => find("#in-progress-visibility")?.textContent === "显示进行中";
     try {
         const running = await until(() => find("#column-in_progress"), "default column missing");
+        checkScopedBoardStyles(controls);
         requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
         const width = find("#column-review").offsetWidth;
         const toggle = find("#in-progress-visibility");
@@ -1048,6 +1075,7 @@ function visibilityFixturePage() {
         checkFilteredCounts,
         checkVisibilityPersistence,
         checkNarrowVisibility,
+        checkScopedBoardStyles,
         visibilityFixture,
     ].join("\n");
     return `<!doctype html><meta charset="utf-8"><output>waiting</output>
