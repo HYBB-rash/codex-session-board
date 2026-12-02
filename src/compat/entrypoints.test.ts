@@ -47,6 +47,7 @@ const argumentsByAction: Record<string, object> = {
     Snapshot: {},
     Update: state,
     Sort: { state: "review", field: "updated_at", direction: "desc", version: 2 },
+    ReplySortScope: { client: "board", accountScope: "test-account", ids: '["thread"]' },
     Archive: { ...byId, version: 2, inputVersion: 3, updatedAt: 10, attemptId: "attempt" },
     ArchiveBatches: {},
     ArchiveRead: byId,
