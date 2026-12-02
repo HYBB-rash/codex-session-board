@@ -63,7 +63,7 @@ function fixture(context: TestContext) {
         { path: "main.js", data: Buffer.from("void 0;\n") },
     ]);
     const compiled = path.join(root, "dist", "installer");
-    fs.cpSync(__dirname, compiled, { recursive: true });
+    fs.cpSync(path.dirname(__dirname), path.dirname(compiled), { recursive: true });
     const installer = load(path.join(compiled, "install.js")) as typeof import("./install.js");
     const uninstaller = load(path.join(compiled, "restore.js")) as typeof import("./restore.js");
     mockMacSigning(context, compiled);

@@ -28,6 +28,9 @@ export interface TodoAttachmentInput {
     path?: string;
 }
 
+const maxBytes = 24 * 1024 * 1024;
+export const todoAttachmentLimit = { bytes: maxBytes, base64: Math.ceil(maxBytes / 3) * 4 };
+
 export interface TodoAttachment extends Pick<TodoAttachmentInput, "id" | "name" | "kind"> {
     mime: string;
     digest: string;

@@ -1,9 +1,10 @@
-import type {
-    ComposerDocument,
-    TodoAttachmentInput,
-    TodoComposerBinding,
-    TodoInput,
-    TodoSettings,
+import {
+    type ComposerDocument,
+    type TodoAttachmentInput,
+    type TodoComposerBinding,
+    type TodoInput,
+    type TodoSettings,
+    todoAttachmentLimit,
 } from "../extensions/todo/types.js";
 
 type Binding = TodoComposerBinding & { accountId: string; userId: string };
@@ -78,14 +79,14 @@ interface Session {
     observer?: MutationObserver;
 }
 
-function createTodoNativeBridge() {
+function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
     const bridgeKey = "__codexEnhancerTodoNative";
     if (Object.hasOwn(window, bridgeKey)) return;
     let active: Session | undefined;
     const permissionListeners = new Set<() => void>();
     const fileUri = "codex-enhancer-todo:";
-    const maxAttachmentBytes = 24 * 1024 * 1024;
-    const maxAttachmentBase64 = Math.ceil(maxAttachmentBytes / 3) * 4;
+    const unreadable = "附件不可读取，请重新附加";
+    const defaultMime = "application/octet-stream";
 
     function matching(id?: string) {
         return active?.binding.id === id ? active : undefined;
@@ -278,55 +279,51 @@ function createTodoNativeBridge() {
         });
     }
 
-    async function bytes(blob: Blob) {
-        if (blob.size > maxAttachmentBytes) throw new Error("附件超过 24 MiB");
-        return new Promise<string>((resolve, reject) => {
+    async function blobData(blob: Blob, image = false) {
+        if (blob.size > limit.bytes) throw new Error("附件超过 24 MiB");
+        const url = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
-            reader.onerror = () => reject(new Error("附件不可读取，请重新附加"));
+            reader.onerror = () => reject(new Error(unreadable));
             reader.onload = () => resolve(String(reader.result));
             reader.readAsDataURL(blob);
         });
+        return dataParts(url, image);
     }
 
-    function dataParts(url: string) {
+    function dataParts(url: string, image: boolean) {
+        if (image && !url.startsWith("data:image/")) throw new Error(unreadable);
         const result = /^data:([^;,]*);base64,([a-zA-Z0-9+/]*={0,2})$/.exec(url);
-        if (result?.[2] === undefined) throw new Error("附件不可读取，请重新附加");
-        if (result[2].length > maxAttachmentBase64) throw new Error("附件超过 24 MiB");
-        return { mime: result[1] || "application/octet-stream", dataBase64: result[2] };
+        if (result?.[2] === undefined) throw new Error(unreadable);
+        if (result[2].length > limit.base64) throw new Error("附件超过 24 MiB");
+        return { mime: result[1] || defaultMime, dataBase64: result[2] };
+    }
+
+    function attachmentIdentity(kind: TodoAttachmentInput["kind"], name: string, id?: string) {
+        return { kind, name, ...(id ? { id } : {}) };
     }
 
     async function imageInput(image: NativeImage): Promise<TodoAttachmentInput> {
-        const url = image.src.startsWith("blob:")
-            ? await bytes(await (await fetch(image.src)).blob())
-            : image.src;
-        if (!url.startsWith("data:image/")) throw new Error("附件不可读取，请重新附加");
-        return {
-            kind: "image",
-            name: image.filename ?? "image.png",
-            ...(image.id ? { id: image.id } : {}),
-            ...dataParts(url),
-        };
+        const data = image.src.startsWith("blob:")
+            ? await blobData(await (await fetch(image.src)).blob(), true)
+            : dataParts(image.src, true);
+        return { ...attachmentIdentity("image", image.filename ?? "image.png", image.id), ...data };
     }
 
-    async function fileData(entry: NativeFile): Promise<{ dataBase64?: string; mime?: string }> {
-        if (entry.file) return dataParts(await bytes(entry.file));
-        return entry.dataBase64 === undefined
-            ? {}
-            : { dataBase64: entry.dataBase64, mime: entry.mediaType ?? "application/octet-stream" };
+    async function fileContents({ file, dataBase64, mediaType }: NativeFile, path?: string) {
+        if (file) return blobData(file);
+        if (dataBase64 !== undefined) return { dataBase64, mime: mediaType ?? defaultMime };
+        if (!path) throw new Error(unreadable);
+        return {};
     }
 
     async function fileInput(entry: NativeFile): Promise<TodoAttachmentInput> {
         const nativePath = entry.fsPath ?? entry.path;
         const path = nativePath?.startsWith(fileUri) ? undefined : nativePath;
         const name = entry.name || entry.label || entry.file?.name || path?.split(/[/\\]/).at(-1);
-        if (!name) throw new Error("附件不可读取，请重新附加");
-        const data = await fileData(entry);
-        if (data.dataBase64 === undefined && !path) throw new Error("附件不可读取，请重新附加");
+        if (!name) throw new Error(unreadable);
         return {
-            kind: "file",
-            name,
-            ...(entry.id ? { id: entry.id } : {}),
-            ...data,
+            ...attachmentIdentity("file", name, entry.id),
+            ...(await fileContents(entry, path)),
             ...(path ? { path } : {}),
         };
     }
@@ -339,7 +336,7 @@ function createTodoNativeBridge() {
             (total, attachment) => total + (attachment.dataBase64?.length ?? 0),
             0,
         );
-        if (encodedSize > maxAttachmentBase64) throw new Error("附件总大小超过 24 MiB");
+        if (encodedSize > limit.base64) throw new Error("附件总大小超过 24 MiB");
         if (session.explicitModel && !input.settings.model)
             throw new Error("所选模型在目标主机不可用");
         if (!session.explicitModel) input.settings.model = null;
@@ -474,7 +471,7 @@ function createTodoNativeBridge() {
             try {
                 const staged = await Promise.all(
                     [...(chooser.files ?? [])].map(async (file) => ({
-                        ...dataParts(await bytes(file)),
+                        ...(await blobData(file)),
                         file,
                         label: file.name,
                         path: `${fileUri}${crypto.randomUUID()}`,
@@ -541,5 +538,5 @@ function createTodoNativeBridge() {
 }
 
 export function todoNativeBootSource() {
-    return `;(${createTodoNativeBridge.toString()})();\n`;
+    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)});\n`;
 }

@@ -8,8 +8,7 @@ import {
     journalVersions,
 } from "../task-store.js";
 import type { TodoAttachment, TodoAttachmentInput, TodoRecord } from "./types.js";
-
-const maxAttachmentBytes = 24 * 1024 * 1024;
+import { todoAttachmentLimit } from "./types.js";
 
 export type TodoStore = ReturnType<typeof createTodoStore>;
 export type TodoStoreTarget = HostStoreTarget;
@@ -33,8 +32,7 @@ function decode(record: TodoRecord | null, sequence: number, target: TodoStoreTa
 }
 
 async function checksum(dataBase64: string) {
-    if (dataBase64.length > Math.ceil(maxAttachmentBytes / 3) * 4)
-        throw new Error("附件超过 24 MiB");
+    if (dataBase64.length > todoAttachmentLimit.base64) throw new Error("附件超过 24 MiB");
     const bytes = base64Bytes(dataBase64);
     return { digest: await sha256Hex(bytes), byteLength: bytes.byteLength };
 }
