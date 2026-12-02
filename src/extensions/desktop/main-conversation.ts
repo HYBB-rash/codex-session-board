@@ -26,6 +26,10 @@ function visible(element: Element) {
     );
 }
 
+function activeMainSurface() {
+    return [...document.querySelectorAll(mainSurface)].find(visible) ?? null;
+}
+
 function readMainConversation(
     surface: Element | null,
     resolveHost: ResolveHost,
@@ -111,9 +115,9 @@ export function trackMainConversation(
 }
 
 function observeMainSurface(refresh: () => void) {
-    let surface = document.querySelector(mainSurface);
+    let surface = activeMainSurface();
     const observer = new MutationObserver((records) => {
-        const current = document.querySelector(mainSurface);
+        const current = activeMainSurface();
         if (
             current === surface &&
             !records.some(({ target }) => current?.contains(target) || target.contains(current))
@@ -148,7 +152,7 @@ export function watchMainConversation(
     const events = new AbortController();
     const tracker = trackMainConversation(
         readAccount,
-        () => readMainConversation(document.querySelector(mainSurface), resolveHost),
+        () => readMainConversation(activeMainSurface(), resolveHost),
         (current) => {
             if (!current) anchor.removeAttribute(mainConversationValue);
             else {
