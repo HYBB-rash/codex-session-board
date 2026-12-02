@@ -1,6 +1,7 @@
 import { constants, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { sha256File } from "../installer/file-hash.js";
+import { allowErrno } from "../installer/system-files.js";
 
 export function inspect(path: string) {
     const stat = lstatSync(path, { throwIfNoEntry: false });
@@ -21,24 +22,17 @@ export function canonicalLeaf(path: string): string {
     const absolute = resolve(path);
     const parent = dirname(absolute);
     if (absolute === parent) return absolute;
-    try {
-        return join(realpathSync(parent), basename(absolute));
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        return join(canonicalLeaf(parent), basename(absolute));
-    }
+    const canonical = allowErrno(() => realpathSync(parent), "ENOENT");
+    return join(canonical ? canonical.value : canonicalLeaf(parent), basename(absolute));
 }
 
 export function canonicalSource(path: string): string {
     const absolute = resolve(path);
-    try {
-        return realpathSync(absolute);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        const supplied = canonicalLeaf(absolute);
-        inspect(supplied);
-        return supplied;
-    }
+    const canonical = allowErrno(() => realpathSync(absolute), "ENOENT");
+    if (canonical) return canonical.value;
+    const supplied = canonicalLeaf(absolute);
+    inspect(supplied);
+    return supplied;
 }
 
 export function assertAbsent(path: string): void {

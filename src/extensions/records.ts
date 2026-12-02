@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { publishFile } from "../installer/system-files.js";
+import { allowErrno, publishFile } from "../installer/system-files.js";
 import { pendingPhaseRecord, settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger } from "./ledger.js";
@@ -61,12 +61,8 @@ export interface PhaseIntent extends RecordRevision {
 }
 
 function readRecord<T>(file: string): Record<string, T> {
-    try {
-        return JSON.parse(readFileSync(file, "utf8")) as Record<string, T>;
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        return {};
-    }
+    const contents = allowErrno(() => readFileSync(file, "utf8"), "ENOENT");
+    return contents ? (JSON.parse(contents.value) as Record<string, T>) : {};
 }
 
 export function createCardCache<Entry>(file: string) {
@@ -281,11 +277,7 @@ export function replacePrivateJson(target: string, value: unknown): void {
     try {
         publishFile(file, target, JSON.stringify(value), 0o600);
     } catch (error) {
-        try {
-            unlinkSync(file);
-        } catch (cleanup) {
-            if ((cleanup as NodeJS.ErrnoException).code !== "ENOENT") throw cleanup;
-        }
+        allowErrno(() => unlinkSync(file), "ENOENT");
         throw error;
     }
 }
