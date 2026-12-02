@@ -18,7 +18,7 @@ App Server 层的请求发往具体宿主。相同会话 ID 可以存在于不�
 
 主机名相同不能证明连接仍是发起操作时的连接。`setConnection` 在连接或目录成员关系改变时更新代次并取消该主机的在途请求。`assertCurrent` 拒绝旧句柄。账号和窗口身份仍须分别核对，否则切换账号后旧操作可能碰到相同会话、相同修订号。超时表示调用方停止等待；若写入可能已提交，应按[恢复契约](recovery.zh.md)读回。[连接测试](../../src/extensions/desktop/connection.test.ts) `a disconnected catalog host retires pending reads and prior connection epochs` · [切换账号的服务回归](../../src/extensions/discovery.test.ts)
 
-复用当前窗口的原因和被放弃的独立 SSH 方案见[决策记录](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。窗口所有者测试使用通用请求表，真实双窗口错投待现场验证。上一轮在官方窗口同一文档重载后观察到两份监听和轮询，见[复现回执索引](../../acceptance/architecture-receipt-20261202.zh.md)。维护时不能假定重连只保留一次订阅。
+官方桥接将回复绑定到发起请求的连接。替换桥接时取消本地等待、停用旧渲染入口，迟到的旧回复不能结清新连接复用的请求号。[桥接回归](../../src/installer/official/shim.test.ts) · [窗口复用决策](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。真实双窗口错投待现场验证。preload 监听和轮询重复有独立的[历史复现](../../acceptance/architecture-receipt-20261202.zh.md)。
 
 <a id="instance-account"></a>
 
