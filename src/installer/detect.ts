@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { listAsarFiles, lookup, readEntry, withArchive } from "./asar.js";
-import { extractPlist } from "./mac/plist.js";
+import { bundlePlist, extractPlist } from "./mac/plist.js";
 import { withFileDescriptor } from "./system-files.js";
 
 const FUSE_SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
@@ -120,7 +120,7 @@ function findMacApp(): SystemApp {
 export function locateApp(appDir: string): SystemApp {
     if (process.platform === "darwin" || appDir.endsWith(".app")) {
         const contents = path.join(appDir, "Contents");
-        const name = extractPlist(path.join(contents, "Info.plist"), "CFBundleExecutable").trim();
+        const name = extractPlist(bundlePlist(appDir), "CFBundleExecutable").trim();
         if (!name || name !== path.basename(name) || name === "..")
             throw new Error("invalid app bundle executable");
         const binary = path.join(contents, "MacOS", name);
@@ -226,16 +226,14 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
 
 function detectMac(located: SystemApp): Detection {
     const archive = findStartupArchive(located.appDir, located.resourcesDir);
+    const plist = bundlePlist(located.appDir);
     const owl = path.join(located.resourcesDir, "owl-electron-app.json");
     const runtimeType = fs.existsSync(owl) ? readAppMetadata(owl, "runtimeName") : null;
     return {
         appDir: located.appDir,
         platform: "darwin",
         binary: located.binary,
-        codexVersion: extractPlist(
-            path.join(located.appDir, "Contents", "Info.plist"),
-            "CFBundleShortVersionString",
-        ).trim(),
+        codexVersion: extractPlist(plist, "CFBundleShortVersionString").trim(),
         chromiumVersion: "unknown",
         runtimeType: runtimeType ?? "electron",
         rpm: null,

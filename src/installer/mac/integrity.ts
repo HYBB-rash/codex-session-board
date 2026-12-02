@@ -1,11 +1,11 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256ArchiveHeader } from "../asar.js";
 import { type Detection, readFuses } from "../detect.js";
+import { isSha256 } from "../file-hash.js";
 import { readExactBytes, withFileDescriptor } from "../system-files.js";
-import { extractPlist } from "./plist.js";
+import { bundlePlist, extractPlist, replacePlistString } from "./plist.js";
 
 export const sentinel = Buffer.from("AGbevlPCksUGKNL8TSn7wGmJEuJsXb2A");
 const slotLength = sentinel.length + 2 + 32;
@@ -68,8 +68,7 @@ function validEntry(entry: unknown): entry is IntegrityEntry {
         "algorithm" in entry &&
         entry.algorithm === "SHA256" &&
         "hash" in entry &&
-        typeof entry.hash === "string" &&
-        /^[a-f0-9]{64}$/.test(entry.hash)
+        isSha256(entry.hash)
     );
 }
 
@@ -160,7 +159,7 @@ export function verifyEmbeddedIntegrity(copy: Detection, binary: string): Embedd
     if (!fuses || !required.every((name) => fuses[name])) {
         throw new Error("the Codex ASAR integrity fuses must remain enabled");
     }
-    const plist = path.join(copy.appDir, "Contents/Info.plist");
+    const plist = bundlePlist(copy.appDir);
     const { archivePath, relativeArchive } = copy.archive;
     if (fs.realpathSync(plist) !== plist || fs.realpathSync(archivePath) !== archivePath) {
         throw new Error("ASAR integrity metadata must reside inside the app bundle");
@@ -178,13 +177,7 @@ export function verifyEmbeddedIntegrity(copy: Detection, binary: string): Embedd
 export function updateEmbeddedIntegrity(copy: Detection, integrity: EmbeddedIntegrity): void {
     const key = integrity.key.replaceAll(".", "\\.");
     const hash = sha256ArchiveHeader(copy.archive.archivePath);
-    execFileSync("/usr/bin/plutil", [
-        "-replace",
-        `ElectronAsarIntegrity.${key}.hash`,
-        "-string",
-        hash,
-        integrity.plist,
-    ]);
+    replacePlistString(integrity.plist, `ElectronAsarIntegrity.${key}.hash`, hash);
     const digest = integrityDigest(readIntegrity(integrity.plist));
     withFileDescriptor(integrity.binary, "r+", (file) => {
         const offset = assertFrameworkDigest(file, integrity.digest);

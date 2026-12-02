@@ -8,7 +8,7 @@ import { type Detection, findSystemApp, matchingMacPids } from "./detect.js";
 import { sha256 } from "./file-hash.js";
 import { inPlaceTransaction, readInPlaceInstallation } from "./in-place/receipt.js";
 import { assertSystemPath } from "./in-place/target.js";
-import { extractPlist } from "./mac/plist.js";
+import { bundlePlist, extractPlist, replacePlistString } from "./mac/plist.js";
 import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
 import { withTemporaryDirectorySync, writePrivateFile } from "./system-files.js";
@@ -136,10 +136,6 @@ export function linkFile(resourcesDirectory: string): string {
     return path.resolve(resourcesDirectory, process.platform === "darwin" ? "." : "..", LINK_NAME);
 }
 
-function bundlePlist(copy: string): string {
-    return path.join(copy, "Contents", "Info.plist");
-}
-
 function copyBundleIdentifier(): string {
     return `com.codex-enhancer.copy.${sha256(resolvedExisting(paths.testApp)).slice(0, 24)}`;
 }
@@ -151,13 +147,7 @@ export function hasIsolatedMacBundleIdentifier(bundle: string): boolean {
 }
 
 export function setIsolatedMacBundleIdentifier(bundle: string): void {
-    execFileSync("/usr/bin/plutil", [
-        "-replace",
-        "CFBundleIdentifier",
-        "-string",
-        copyBundleIdentifier(),
-        bundlePlist(bundle),
-    ]);
+    replacePlistString(bundlePlist(bundle), "CFBundleIdentifier", copyBundleIdentifier());
 }
 
 function updateIntegrity(plist: string, relativeArchive: string, digest: string): void {

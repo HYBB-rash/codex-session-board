@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { findSystemApp, matchingMacPids } from "../detect.js";
+import { bundlePlist } from "../mac/plist.js";
 import { logs, stateDir } from "../paths.js";
 import {
     locateWindows,
@@ -176,7 +177,7 @@ export async function findCodexPage(port: number | null): Promise<ReturnType<typ
 }
 
 export function bundleBinary(appDir: string): string {
-    const plistPath = path.join(appDir, "Contents", "Info.plist");
+    const plistPath = bundlePlist(appDir);
     const executable = existsSync(plistPath)
         ? /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(
               readFileSync(plistPath, "utf8"),
