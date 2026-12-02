@@ -16,6 +16,8 @@
 
 写入、归档认领、重放及恢复见[看板记录与恢复](../../docs/subsystems/recovery.zh.md)，旧库投影见[迁移模块](../migration/README.zh.md)。归档迁移预览保留账本顺序，离线时同 ID 的任务缓存卡片优先于旧库缓存卡片。
 
+[原生 TODO 编辑器](../installer/todo-native-bridge.ts)在选取和保存附件时共用解码。编辑器和[宿主台账](todo/store.ts)共用大小限制，并在各自边界校验附件。
+
 [配置读取器](settings.ts)按同一份清单校验和返回支持的字段，旧配置中已退役的选项不会生效。
 
 回执分派和连接失效见[桌面请求与连接归属](../../docs/subsystems/desktop-requests.zh.md)。
