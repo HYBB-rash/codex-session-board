@@ -6,7 +6,7 @@ English | [中文](desktop-requests.zh.md)
 
 Live operations from HTTP, CLI and MCP reach a desktop window through `createBoardBroker`. In the Electron relay only the receiving `WebContents` may settle a request. Another window presenting its ID must leave the original window able to reply. `pendingRequests.take` checks the window before removal. Destroying a window cancels only its requests. [Window relay](../../src/runtime/board/broker.ts) · [Pending requests and timeouts](../../src/runtime/requests.ts) · [Ownership and expiry tests](../../src/runtime/requests.test.ts)
 
-The return type of [main process IPC validation](../../src/extensions/desktop/main.ts) defines native project, conversation and composer commands. The [native window](../../src/extensions/desktop/world.ts) and [connection adapter](../../src/extensions/desktop/connection.ts) share sidebar section fields. `besideBoard` defaults to `false` before forwarding. The preload and official-window bridge share [error text formatting](../../src/error-text.ts).
+[IPC parser results](../../src/extensions/desktop/main.ts) define native commands. Authenticated commands and conversation watches share account and host validation. The [native window](../../src/extensions/desktop/world.ts) and [connection adapter](../../src/extensions/desktop/connection.ts) share sidebar section fields. `besideBoard` defaults to `false` before forwarding. The preload and official-window bridge share [error text formatting](../../src/error-text.ts).
 
 [Board storage](../../src/runtime/board/storage.ts) supplies the complete IPC channel names to both transports. Electron alone registers the TODO cache and project journal channels.
 
