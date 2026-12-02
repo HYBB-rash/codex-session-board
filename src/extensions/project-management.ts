@@ -140,7 +140,6 @@ function itemActions(
     if (native === "pending") return ["continue"];
     if (native !== "linked")
         return !host.local && project.roots.length && capabilities?.canCreate ? ["link"] : [];
-    if (!host.writable) return [];
     return projectWriteActions.filter((action): action is Exclude<ProjectWriteAction, "create"> => {
         if (action === "create" || !supported.has(action)) return false;
         if (action === "remove") return capabilities?.canRemove === true;
@@ -406,9 +405,7 @@ export function createProjectManagement(ports: ProjectPorts) {
                 id: host.id,
                 label: host.label,
                 canCreate:
-                    writableHost(host) &&
-                    writes.has("create") &&
-                    native?.capabilities.get(host.id)?.canCreate === true,
+                    writes.has("create") && native?.capabilities.get(host.id)?.canCreate === true,
                 ...(!host.writable && { reason: "项目写入需要连接到同一数据源的 SSH" }),
                 ...(!host.local &&
                     host.writable &&

@@ -238,6 +238,8 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     assert.equal(service.snapshot().sessions.length, 1);
     assert.equal(project.id, card.projectId);
     assert.equal(card.hostId, remoteName);
+    assert.equal(project.cached, false);
+    assert.equal(project.canCreate, true);
 
     native.hosts = [localHostId, controlHost];
     await service.refresh();
@@ -246,6 +248,10 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     assert.equal(fallback?.projectId, card.projectId);
     assert.equal(fallback?.readOnly, true);
     assert.equal(fallback?.canArchive, false);
+    const [controlProject] = service.snapshot().projectCatalog.items;
+    assert.equal(controlProject?.id, project.id);
+    assert.equal(controlProject?.cached, false);
+    assert.equal(controlProject?.canCreate, false);
     assert.equal(
         ((await service.request("/api/projects")) as ManagedProjects).hosts.find(
             ({ id }) => id === controlHost,
@@ -258,6 +264,17 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     native.hosts = [localHostId, remoteName, controlHost];
     await service.refresh();
     assert.equal((await service.openBesideBoard(card.id)).hostId, remoteName);
+
+    native.projects = (host) => {
+        if (host !== localHostId) throw new Error("project directory unavailable");
+        return [];
+    };
+    await service.refresh();
+    const [cached] = service.snapshot().projectCatalog.items;
+    assert.equal(cached?.id, project.id);
+    assert.equal(cached?.cached, true);
+    assert.equal(cached?.canCreate, false);
+    await assert.rejects(service.request("/api/new", { projectId: project.id }), /仅有缓存/);
 });
 
 function deferred<Value>() {

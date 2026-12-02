@@ -667,6 +667,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return isCurrentConnection(desktop, host?.connection);
     }
 
+    function currentProjectConnection(host?: HostSnapshot) {
+        return host?.projectRead && isLive(host) ? host.connection : undefined;
+    }
+
     function captureProjectRoute(value: string) {
         const host = nativeHostId(value);
         if (!host) throw new Error("无效的项目主机");
@@ -695,7 +699,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function projectRouteRank(route: HostId, data: HostSnapshot) {
-        return (data.projectRead && isLive(data) ? 2 : 0) + (isRemoteControl(route) ? 0 : 1);
+        return (currentProjectConnection(data) ? 2 : 0) + (isRemoteControl(route) ? 0 : 1);
     }
 
     function projectHosts(): ProjectHost[] {
@@ -1040,14 +1044,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function projectEvidence(context: SidebarContext): Promise<ProjectIdentityEvidence[]> {
         const routes = [...runtime.hosts].flatMap(([hostId, host]) => {
-            const { connection } = host;
-            if (
-                hostId === localHostId ||
-                !host.projectRead ||
-                !isCurrentConnection(desktop, connection)
-            )
-                return [];
-            return [{ hostId, host, connection }];
+            const connection = hostId !== localHostId && currentProjectConnection(host);
+            return connection ? [{ hostId, host, connection }] : [];
         });
         if (!routes.some(({ hostId }) => isRemoteControl(hostId))) return [];
         return Promise.all(
@@ -1650,7 +1648,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 items: projectCatalog(),
                 remoteHosts,
                 error: local?.projectError,
-                cached: local?.projectRead !== true || !isLive(local),
+                cached: !currentProjectConnection(local),
             },
             fourColumns: runtime.settings.mode === "four",
             legacyMode: runtime.settings.mode === "legacy",
@@ -1718,19 +1716,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function projectCatalog() {
-        return [...projectRoutes()].flatMap(([hostId, [route, host]]) =>
-            [...host.projects.values()].map((project) => ({
+        return [...projectRoutes()].flatMap(([hostId, [route, host]]) => {
+            const cached = !currentProjectConnection(host);
+            return [...host.projects.values()].map((project) => ({
                 id: projectKey(hostId, project.id),
                 hostId,
                 hostLabel: hostLabel(hostId),
                 remote: hostId !== "local",
                 label: project.name,
                 paths: project.roots.map(({ path }) => path),
-                cached: host.projectRead !== true || !isLive(host),
-                canCreate: !hostManagementError(route) && host.projectRead === true && isLive(host),
+                cached,
+                canCreate: !cached && !hostManagementError(route),
                 ...(hostId === "local" ? {} : { origin: "targetServer" }),
-            })),
-        );
+            }));
+        });
     }
 
     function target(id: string) {
@@ -2197,7 +2196,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 (row) => projectKey(hostId, row.id) === id,
             );
             if (!project) continue;
-            if (!host.projectRead || !isLive(host)) throw new Error("项目当前仅有缓存，请重新发现");
+            if (!currentProjectConnection(host)) throw new Error("项目当前仅有缓存，请重新发现");
             return { hostId, project };
         }
         throw new Error("项目已变更，请刷新后选择");
