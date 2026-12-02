@@ -52,6 +52,8 @@
 
 [看板服务](../../src/extensions/service.ts)用同一个目录确认结果选择路由、标记项目缓存和校验新建会话。确认要求当前连接已成功读回目录。
 
+主动提交和后台核对成功时，都将原生目录与目标主机的回执写入同一条完成记录。
+
 项目管理默认关闭。使用隔离配置验收时，在看板状态目录的 `session-board/config.json` 设置 `"projectManagement": true`。回退时将该值设为 `false`，保留 `session-board/project-journal.json` 供后续核对。正式发布须完成两种连接及原生入口的现场验收。
 
 ## TODO 启动校验
