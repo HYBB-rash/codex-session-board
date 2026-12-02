@@ -22,13 +22,15 @@ Task, TODO, and priority journals share [host file naming, readback, and publica
 
 ## Column sorting
 
+The TODO column uses its own sort direction in the account ledger. It defaults to newest first and can switch to oldest first using the TODO's recorded update time. A priority edit keeps that timestamp. The [board test](../../acceptance/board-interaction.test.mjs) verifies that refresh and reopening preserve the direction and the priority display preference.
+
 The [sort preference](../../src/extensions/column-sort.ts) defines accepted values and the initial revision for public requests, import and the page. The menu submits its opening revision. Across current services sharing one ledger file and account, at most one request wins for the same column and revision. Different columns share a sort map and can conflict explicitly. The service takes the latest ledger and can retry if its column revision still matches. See [ledger writes](recovery.md#ledger-writes). [One service and reopen](../../acceptance/public-operations.test.mjs) · [Independent services and drafts](../../src/extensions/project-assignment.test.ts) · [Independent processes](../../acceptance/shared-ledger.test.mjs) · [Legacy regression](../../src/migration/legacy.test.ts)
 
 ## Priority
 
 The [priority journal](../../src/extensions/priority.ts) lives in the account's private directory on the owning host. Clearing a priority writes a new revision, and cards with no record are unset. Writes check the priority revision and use the operation ID to verify retries. Task contents, notes, state, and update times stay intact. A session resolves its priority through the durable TODO handoff on the same host. Confirmed handoffs share the TODO record, while independent sessions have their own records.
 
-On desktop, the bottom-right [priority menu](../../src/ui/priority.tsx) is available on manageable sessions and draft or retryable TODOs. TODOs awaiting launch confirmation or placement and cards with offline or unconfirmed ownership display the available label. The standalone web and MCP boards can display and sort priorities. Each entry point defaults to priority sorting off and remembers the choice across ordinary refreshes. With sorting on, the session comparator orders high, medium, low, then unset and uses the existing time order within each group. [Column sorting](../../src/ui/sorting.ts)
+On desktop, the bottom-right [priority menu](../../src/ui/priority.tsx) is available on manageable sessions and draft or retryable TODOs. TODOs awaiting launch confirmation or placement and cards with offline or unconfirmed ownership display the available label. The standalone web and MCP boards can display and sort priorities. Each entry point defaults to priority sorting off and remembers the choice across ordinary refreshes. With priority sorting on, both TODOs and sessions are grouped as high, medium, low, then unset. Each group follows its column's time direction. [Column sorting](../../src/ui/sorting.ts)
 
 ## Session cards and placement
 
