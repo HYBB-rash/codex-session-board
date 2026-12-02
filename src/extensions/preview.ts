@@ -23,11 +23,11 @@ markdown.validateLink = (input) => {
     }
 };
 
-function signature(turn: Turn | undefined): string {
+export function turnHead(turn: Turn | undefined): string {
     return JSON.stringify(turn ? [turn.id, turn.status] : null);
 }
 
-function verifiedTurn({ data, nextCursor }: { data: Turn[]; nextCursor: string | null }) {
+export function verifiedTurn({ data, nextCursor }: { data: Turn[]; nextCursor: string | null }) {
     const [turn] = data;
     if (data.length > 1 || (!turn && nextCursor !== null)) throw new Error("轮次分页无效");
     if (!turn) return;
@@ -72,7 +72,7 @@ export async function previewReply(
         }
         const check = verifiedTurn(await desktop.turns(connection, id, "notLoaded"));
         const after = await threadRunning(desktop, connection, id);
-        if (signature(latest) === signature(check) && running === after) {
+        if (turnHead(latest) === turnHead(check) && running === after) {
             const inProgress = after || latest?.status === "inProgress";
             return { turnId: answer?.turnId ?? null, html: answer?.html ?? null, inProgress };
         }
