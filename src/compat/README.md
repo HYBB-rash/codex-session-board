@@ -10,7 +10,7 @@ The server sends preview and archive bodies only in [app-private MCP fields](mcp
 
 The [board contract](../../docs/subsystems/session-board.md) identifies the desktop as the owner of live session operations. HTTP and MCP use the same [operation definitions](operation-registry.ts) and [argument validation](operations.ts). A packaged operation list that disagrees with the runtime prevents startup. In legacy MCP mode the same filtered list determines which tools can be advertised and called. [MCP dispatcher](mcp.ts) · [Transport regression tests](entrypoints.test.ts)
 
-The [HTTP server](server.ts) checks loopback, Host and origin. Browser and CLI share [JSON request encoding](http-request.ts). Browser POST uses a current request token. Stop and migration, including preview, require the private receipt's bearer token. Authenticated clients get process and service identity fields from `/api/info`. [Origin and write acceptance](../../acceptance/public-operations.test.mjs) · [Migration authorization test](entrypoints.test.ts)
+The [HTTP server](server.ts) checks loopback, Host and origin. Browser and CLI share [JSON request encoding](http-request.ts). Browser POST uses a current request token. HTTP and CLI use the same [migration route methods](../extensions/migration-requests.ts). Stop and migration, including preview, require the private receipt's bearer token. Authenticated clients get process and service identity fields from `/api/info`. [Origin and write acceptance](../../acceptance/public-operations.test.mjs) · [Migration authorization test](entrypoints.test.ts)
 
 ## Verify the instance, then the account
 
