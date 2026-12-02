@@ -12,4 +12,6 @@
 
 改动记录发布、归档认领、重放或恢复前，读[看板记录与恢复](../../docs/subsystems/recovery.zh.md)。旧库投影另见[迁移模块](../migration/README.zh.md)。
 
+[配置读取器](settings.ts)按同一份清单校验和返回支持的字段，旧配置中已退役的选项不会生效。
+
 修改 `desktop/connection.ts` 的回执分派或连接失效逻辑前，读[桌面请求与连接归属](../../docs/subsystems/desktop-requests.zh.md)。

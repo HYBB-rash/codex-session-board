@@ -12,4 +12,6 @@ The host scan assigns writable sessions to immediate observation or history in o
 
 For record publication, archive claims, replay or restore, read [board records and recovery](../../docs/subsystems/recovery.md). See the [migration module](../migration/README.md) for legacy projections.
 
+The [settings reader](settings.ts) uses one list to validate and return supported fields so obsolete saved options stay inactive.
+
 Before changing reply dispatch or connection invalidation in `desktop/connection.ts`, read [desktop requests and connection ownership](../../docs/subsystems/desktop-requests.md).
