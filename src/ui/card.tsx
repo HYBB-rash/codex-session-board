@@ -1,5 +1,5 @@
 import type { BoardControls, BoardModel } from "./columns";
-import { PriorityMenu, PriorityTag } from "./priority";
+import { PriorityField } from "./priority";
 import type { BoardSession } from "./session";
 import { CardNote, CardProject } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
@@ -97,9 +97,6 @@ function CardFooter({ session, model, dependencies, actions }: SessionCardAction
                         完成恢复
                     </button>
                 )}
-                {dependencies.nativeConversation && session.hostId && session.threadId && (
-                    <PriorityMenu card={session} kind="session" save={dependencies.savePriority} />
-                )}
             </div>
         </div>
     );
@@ -188,7 +185,11 @@ export default function SessionCard(props: SessionCardProps) {
             <CardTitle {...props} actions={actions} />
             <div class="card-properties">
                 <CardProject project={dependencies.project(session)} />
-                <PriorityTag priority={session.priority} />
+                <PriorityField
+                    card={session}
+                    kind="session"
+                    save={dependencies.nativeConversation ? dependencies.savePriority : null}
+                />
                 {session.sideChatActivity && (
                     <SideChatActivity activity={session.sideChatActivity} />
                 )}

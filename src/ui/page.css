@@ -898,6 +898,20 @@ dialog {
     color: var(--muted);
     font-weight: 600;
 }
+.priority-tag:not([data-priority]) {
+    font-weight: 400;
+}
+.priority-entry:not([data-priority]) {
+    border-style: dashed;
+    background: transparent;
+    color: var(--blue);
+}
+.priority-entry:is(:hover, [aria-expanded="true"]) {
+    border-color: currentColor;
+}
+.priority-entry[aria-disabled="true"] {
+    cursor: wait;
+}
 .priority-tag[data-priority="high"] {
     color: light-dark(#825000, #f3c780);
     background: light-dark(#fff2da, #433119);
@@ -959,7 +973,6 @@ dialog {
 button.quiet:hover,
 .jump button:hover,
 #priority-sort[aria-pressed="true"],
-.priority-entry[aria-expanded="true"],
 .column-sort[aria-expanded="true"],
 .row-action:hover {
     background: var(--subtle);

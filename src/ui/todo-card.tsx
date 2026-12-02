@@ -1,6 +1,6 @@
 import { todoEditable } from "../extensions/todo/types.js";
 import type { BoardControls } from "./columns";
-import { PriorityMenu, PriorityTag } from "./priority";
+import { PriorityField } from "./priority";
 import { CardProject } from "./shared/card/details";
 import { TodoRunPicker } from "./todo-run-picker";
 import type { TodoPresentation } from "./todos";
@@ -73,6 +73,7 @@ function editFromTitle({ card, edit }: TodoCardProps, event: MouseEvent) {
 export default function TodoCard(props: TodoCardProps) {
     const { card, run, remove, savePriority } = props;
     const editable = todoEditable(card.status);
+    const canEdit = editable && !card.deleting && !card.unavailable;
     const settings = editable && !card.deleting ? card.runSettings : undefined;
     const message = card.offline ? card.unavailable : card.message;
     const hint = settings?.issue ?? settings?.warning;
@@ -90,14 +91,14 @@ export default function TodoCard(props: TodoCardProps) {
                 class="card-title title"
                 data-action="todo-edit"
                 title={card.unavailable || "编辑 TODO"}
-                disabled={!editable || card.deleting || Boolean(card.unavailable)}
+                disabled={!canEdit}
                 onClick={(event) => editFromTitle(props, event)}>
                 {card.title}
             </button>
             {card.excerpt && <p class="card-note muted-caption todo-preview">{card.excerpt}</p>}
             <div class="card-properties">
                 <CardProject project={card.project} />
-                <PriorityTag priority={card.priority} />
+                <PriorityField card={card} kind="todo" save={canEdit ? savePriority : null} />
             </div>
             <div class={["card-footer", settings ? "todo-launch-grid" : "wrap-row"]}>
                 {settings && (
@@ -120,9 +121,6 @@ export default function TodoCard(props: TodoCardProps) {
                         <span class="todo-attachments">{card.attachmentCount} 个附件</span>
                     )}
                     <TodoDelete card={card} remove={() => remove(card)} />
-                    {savePriority && editable && !card.deleting && !card.unavailable && (
-                        <PriorityMenu card={card} kind="todo" save={savePriority} />
-                    )}
                 </div>
             </div>
             {message && <p class="todo-message">{message}</p>}
