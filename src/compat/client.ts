@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { jsonRequest } from "./http-request.js";
 import type { BoardRequest } from "./operations.js";
 import { object } from "./operations.js";
 import { HostUnavailableError } from "./server.js";
@@ -31,11 +32,7 @@ async function fetchLocal(path: string, receipt: Receipt, body?: object): Promis
     let response: Response;
     try {
         response = await fetch(url, {
-            method: body === undefined ? "GET" : "POST",
-            headers:
-                body === undefined ? headers : { ...headers, "Content-Type": "application/json" },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-            redirect: "error",
+            ...jsonRequest(body, headers),
             signal: AbortSignal.timeout(45000),
         });
     } catch (error) {
