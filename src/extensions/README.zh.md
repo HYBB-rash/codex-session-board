@@ -4,7 +4,7 @@
 
 ## 从事件到卡片
 
-从 `createBoardService` 的 `observeThread` 跟踪后台扫描，从 `updateSession` 跟踪人工保存。改动其中一条路径前，先读[输入、阶段与标题契约](../../docs/subsystems/board-edits.zh.md)。页面提交和宿主存储都会受影响。
+从 `observeThread` 跟踪后台扫描，从 `updateSession` 跟踪人工保存。改动其中一条路径前，先读[输入、阶段与标题契约](../../docs/subsystems/board-edits.zh.md)。保存回执与快照使用同一条已确认路由规则生成会话链接。
 
 宿主扫描一次遍历可写会话，分配到实时观察或历史补读。只有前十二条可写会话能仅凭近期更新进入实时观察。收到变化通知或尚待核对的会话各有独立条件。 [扫描回归](discovery.test.ts)
 

@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## From event to card
 
-Follow `observeThread` in `createBoardService` for background scans and `updateSession` for manual saves. Read the [input, phase and title contract](../../docs/subsystems/board-edits.md) before changing either path. Both page submissions and host storage depend on it.
+Follow `observeThread` for background scans and `updateSession` for manual saves. Read the [input, phase and title contract](../../docs/subsystems/board-edits.md) before changing either path. Save receipts and snapshots use the same confirmed-route rule for session links.
 
 The host scan assigns writable sessions to immediate observation or history in one pass. Only the first twelve writable sessions can qualify by recency alone. Dirty or pending sessions have their own criteria. [Scan regression](discovery.test.ts)
 
