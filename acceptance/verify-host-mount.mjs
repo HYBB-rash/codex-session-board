@@ -513,17 +513,22 @@ const fixture = `<!doctype html>
     titlebar.removeAttribute("aria-hidden");
     toggleLayout.click();
     const floatingTop = content.scrollHeight - content.clientHeight - 12;
+    content.style.overflowAnchor = "none";
     content.scrollTop = floatingTop;
     toggleLayout.click();
+    await settle();
     if (!openPage.inert || content.scrollTop >= floatingTop)
       throw new Error("the expanded viewport did not clamp the test scroll position");
     toggleLayout.click();
+    await settle();
     if (openPage.inert || content.scrollTop !== floatingTop)
       throw new Error("restoring the floating layout lost the near-end reading position");
     toggleLayout.click();
+    await settle();
     content.scrollTop -= 150;
     const newReadingTop = content.scrollTop;
     toggleLayout.click();
+    await settle();
     if (content.scrollTop !== newReadingTop)
       throw new Error("restoring the floating layout replaced the new reading position");
     const refreshedCard = card.cloneNode(true);

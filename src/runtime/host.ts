@@ -300,7 +300,6 @@ function bindTitlebar(conversation: ConversationOverlay, surface: Element | null
         titlebar?.setAttribute(CONVERSATION_TITLEBAR, "");
         conversation.titlebar = titlebar;
     }
-    return titlebar;
 }
 
 function centerInBoard(box: DOMRect, extraWidth: number) {
@@ -324,10 +323,12 @@ function conversationSummary(titlebar: HTMLElement | null): SummaryPlacement | n
     return expanded == null && trigger?.getAttribute("aria-pressed") === "true" ? "inline" : null;
 }
 
-function placeConversation(box: DOMRect, panel: HTMLElement, conversation: ConversationOverlay) {
-    const { loading } = conversation;
-    const surface = loading ? null : document.querySelector(ACTIVE_MAIN);
-    const titlebar = conversation.titlebar;
+function placeConversation(
+    box: DOMRect,
+    panel: HTMLElement,
+    { loading, titlebar, style }: ConversationOverlay,
+    surface: Element | null,
+) {
     const headerHeight = titlebar?.getBoundingClientRect().height ?? 0;
     const pane = surface && firstVisible(RIGHT_PANE, surface);
     const hasTabs = isHtmlElement(pane);
@@ -344,20 +345,18 @@ function placeConversation(box: DOMRect, panel: HTMLElement, conversation: Conve
     const radius = Math.min(16, viewport.height / 2, viewport.width / 2);
     const titlebarHeight = Math.min(headerHeight, Math.max(0, viewport.height - 1));
     const rules =
-        floatingConversationRules(viewport, opening, box, titlebarHeight, radius) +
+        floatingConversationRules(viewport, opening, titlebarHeight, radius) +
         centeredConversationRules(viewport, titlebarHeight, hasTabs, splitWidth, summary);
-    if (conversation.style.textContent !== rules) conversation.style.textContent = rules;
+    if (style.textContent !== rules) style.textContent = rules;
     panel.style.clipPath = conversationClip(box, opening, radius);
 }
 
 function floatingConversationRules(
     viewport: DOMRect,
     opening: DOMRect,
-    box: DOMRect,
     titlebarHeight: number,
     radius: number,
 ) {
-    const { left, top, bottom, right } = opening;
     const panelCorner = titlebarHeight ? 0 : radius;
     return `
         ${ACTIVE_MAIN}, ${FLOATING_TITLEBAR} {
@@ -389,7 +388,7 @@ function floatingConversationRules(
         [${SCRIM}]::before {
             content: "";
             position: absolute;
-            inset: ${top}px ${box.width - right}px ${box.height - bottom}px ${left}px;
+            inset: ${opening.top}px ${opening.left}px;
             border-radius: ${radius}px;
             box-shadow: 0 8px 30px light-dark(#252b3a48, #0009);
         }
@@ -499,15 +498,13 @@ function place(host: HostState): void {
     element.style.height = box ? `${box.height}px` : "auto";
     const conversation = host.conversation;
     if (conversation) {
-        bindTitlebar(
-            conversation,
-            box && !conversation.loading ? document.querySelector(ACTIVE_MAIN) : null,
-        );
+        const surface = box && !conversation.loading ? document.querySelector(ACTIVE_MAIN) : null;
+        bindTitlebar(conversation, surface);
         if (!placeConversationActions(host, conversation)) return;
-    }
-    if (box && conversation && !conversation.expanded) {
-        placeConversation(box, element, conversation);
-        return;
+        if (box && !conversation.expanded) {
+            placeConversation(box, element, conversation, surface);
+            return;
+        }
     }
     if (conversation?.style.textContent) conversation.style.textContent = "";
     element.style.clipPath = "";
