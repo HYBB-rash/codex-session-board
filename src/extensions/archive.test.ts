@@ -27,7 +27,7 @@ function harness(
             ledger: createLedgerTransactions(
                 () => scope,
                 () => ledger,
-                async (next) => {
+                async ({ next }) => {
                     ledger = JSON.parse(JSON.stringify(next)) as BoardLedger;
                 },
             ),

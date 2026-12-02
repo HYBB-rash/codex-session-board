@@ -2481,10 +2481,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         publishThread(hostId, actual);
     }
 
-    async function writeLedger(next: BoardLedger, expected: BoardLedger): Promise<void> {
+    async function writeLedger(update: LedgerWrite): Promise<void> {
         const context = await freshContext();
         const account = accountKey(context);
-        const receipt = await ports.writeLedger(account, { expected, next });
+        const receipt = await ports.writeLedger(account, update);
         requireAccount(account);
         runtime.ledger = receipt.ledger;
         if (!receipt.committed) throw new Error("看板账本已变更，请重试");

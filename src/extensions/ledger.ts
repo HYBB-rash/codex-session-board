@@ -29,7 +29,7 @@ export interface LedgerReceipt {
 export function createLedgerTransactions(
     scope: () => string,
     read: () => BoardLedger,
-    write: (next: BoardLedger, expected: BoardLedger) => Promise<void>,
+    write: (update: LedgerWrite) => Promise<void>,
 ) {
     const enqueue = serialQueue();
 
@@ -48,7 +48,7 @@ export function createLedgerTransactions(
             requireScope();
             const expected = read();
             const { next, result } = transform(expected);
-            await write(next, expected);
+            await write({ expected, next });
             requireScope();
             return result;
         });
