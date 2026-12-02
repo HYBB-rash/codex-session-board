@@ -29,8 +29,7 @@ interface CardState {
     saved: TodoSelection;
     selection: TodoSelection;
     edited?: boolean;
-    options?: TodoRunOptions;
-    reading?: Promise<void>;
+    optionRead?: { result?: TodoRunOptions };
     attempted?: TodoRunRequest;
 }
 
@@ -71,32 +70,32 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
     }
 
     function load(state: CardState, key: string) {
-        if (state.reading) return;
-        const reading = request("/api/todo/options", state.version)
+        const read: NonNullable<CardState["optionRead"]> = {};
+        void request("/api/todo/options", state.version)
             .then((options) => options as TodoRunOptions)
             .catch((error: unknown) => ({
                 ...unknown,
                 warning: `${errorText(error)}，请刷新或跟随主机`,
             }))
             .then((options) => {
-                if (states.get(key) !== state || state.reading !== reading) return;
-                delete state.reading;
-                state.options = options;
+                if (states.get(key) !== state || state.optionRead !== read) return;
+                read.result = options;
                 render();
             });
-        state.reading = reading;
+        state.optionRead = read;
     }
 
     function view(card: TodoCard, online: boolean) {
         const key = versionKey(card);
         const state = stateFor(card);
         const bound = Boolean(card.accountScope && card.storeId);
-        if (bound && online && !state.options) load(state, key);
-        const options = state.options ?? unknown;
+        if (bound && online && !state.optionRead) load(state, key);
+        const result = state.optionRead?.result;
+        const options = result ?? unknown;
         const selection = state.selection;
         const issue = !bound
             ? "请重连目标主机并刷新 TODO"
-            : !state.options
+            : !result
               ? "正在读取目标主机的运行设置"
               : selectionIssue(options, selection, card.effort ?? null);
         return {
@@ -106,7 +105,7 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
             warning: options.warning,
             label: (field: Field) => fieldValue(options, selection, field) ?? "跟随主机",
             items: (field: Field) => choices(options, selection, field),
-            disabled: !bound || !online || !state.options,
+            disabled: !bound || !online || !result,
             choose(field: Field, value: string | null) {
                 if (states.get(key) !== state || !online || selection[field] === value) return;
                 state.selection = { ...state.selection, [field]: value };
@@ -118,8 +117,8 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
 
     function submission(card: TodoCard) {
         const state = stateFor(card);
-        if (!state.options || selectionIssue(state.options, state.selection, card.effort ?? null))
-            return;
+        const options = state.optionRead?.result;
+        if (!options || selectionIssue(options, state.selection, card.effort ?? null)) return;
         const previous = state.attempted?.selection;
         if (!previous || !sameSelection(previous, state.selection))
             state.attempted = {
@@ -140,8 +139,7 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
                 states.delete(key);
                 staleDraft ||= Boolean(state.edited);
             } else if (card.offline || !connected(card.hostId)) {
-                delete state.options;
-                delete state.reading;
+                delete state.optionRead;
             }
         }
         return staleDraft;
@@ -152,8 +150,7 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
             if (!state.attempted) states.delete(key);
             else {
                 state.selection = state.saved;
-                delete state.options;
-                delete state.reading;
+                delete state.optionRead;
                 state.edited = false;
             }
         }
