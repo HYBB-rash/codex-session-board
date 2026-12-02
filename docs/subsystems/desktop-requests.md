@@ -12,6 +12,8 @@ The return type of [main process IPC validation](../../src/extensions/desktop/ma
 
 An App Server request targets a particular host. Two hosts can have the same thread ID. When `receiveReply` finds a mismatched host it fails the call. Foreign data cannot become a result. The two transports handle mismatches differently. Preserve each caller's behavior when changing the shared request table. [Desktop connection](../../src/extensions/desktop/connection.ts) · [Test](../../src/extensions/desktop/connection.test.ts) `identical thread IDs on different hosts require matching native response hosts`
 
+Project creation and updates share receipt validation in the desktop adapter. Project reads convert the specific project-not-found error to `null`.
+
 ## Reconnection and write outcomes
 
 A matching host name cannot establish that a connection is still the one on which work started. `setConnection` advances its epoch when connection or catalog membership changes and cancels that host's in-flight requests. `assertCurrent` rejects stale handles. Account and window ownership require separate checks. After an account switch an old request may encounter the same thread and revision. A timeout ends the caller's wait. For potentially submitted writes follow the [recovery contract](recovery.md) to read back the result. [Connection test](../../src/extensions/desktop/connection.test.ts) `a disconnected catalog host retires pending reads and prior connection epochs` · [Account-switch service regressions](../../src/extensions/discovery.test.ts)

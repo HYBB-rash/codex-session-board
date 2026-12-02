@@ -12,6 +12,8 @@ HTTP、CLI 和 MCP 的实时操作最终经 `createBoardBroker` 交给一个桌�
 
 App Server 层的请求发往具体宿主。相同会话 ID 可以存在于不同主机。`receiveReply` 若发现宿主不匹配，会以错误结束该调用；异宿主数据不能成为结果。两个传输层对错配回执的处置不同，维护共享请求表时须保留各自调用方的语义。[桌面连接](../../src/extensions/desktop/connection.ts) · [测试](../../src/extensions/desktop/connection.test.ts) `identical thread IDs on different hosts require matching native response hosts`
 
+桌面适配器对新建和更新项目使用同一回执校验。读取项目时，适配器将特定的项目不存在错误转换为 `null`。
+
 ## 重连与写入结果
 
 主机名相同不能证明连接仍是发起操作时的连接。`setConnection` 在连接或目录成员关系改变时更新代次并取消该主机的在途请求。`assertCurrent` 拒绝旧句柄。账号和窗口身份仍须分别核对，否则切换账号后旧操作可能碰到相同会话、相同修订号。超时表示调用方停止等待；若写入可能已提交，应按[恢复契约](recovery.zh.md)读回。[连接测试](../../src/extensions/desktop/connection.test.ts) `a disconnected catalog host retires pending reads and prior connection epochs` · [切换账号的服务回归](../../src/extensions/discovery.test.ts)
