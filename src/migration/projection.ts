@@ -120,10 +120,7 @@ function cardEvidence(row: OldRow, turn: LegacyTurn | null, selectionUsers: unkn
 function readPreferences({
     legacy_mode,
     four_columns,
-    native_sections,
     sync_titles,
-    poll_seconds,
-    runtime_poll_seconds,
     page_size,
     max_pages,
     history_per_poll,
@@ -132,10 +129,7 @@ function readPreferences({
         legacy_mode === true ? "legacy" : four_columns === true ? "four" : "five";
     return {
         mode,
-        nativeSections: native_sections === true,
         syncTitles: sync_titles !== false,
-        pollSeconds: positive(poll_seconds) ?? 30,
-        runtimePollSeconds: positive(runtime_poll_seconds) ?? 2,
         pageSize: positive(page_size) ?? 100,
         maxPages: positive(max_pages) ?? 100,
         historyPerPoll: positive(history_per_poll) ?? 20,
