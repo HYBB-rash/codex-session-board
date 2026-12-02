@@ -74,7 +74,8 @@ export function createTodoStore(desktop: DesktopConnection) {
         );
     }
 
-    async function commit(current: TodoStoreTarget, next: TodoRecord) {
+    async function publishNext(current: TodoStoreTarget, draft: TodoRecord) {
+        const next = { ...draft, sequence: draft.sequence + 1 };
         const { id, sequence } = next;
         const name = journalFileName(id, sequence);
         const value = await journal.publish(current, name, JSON.stringify(next));
@@ -113,5 +114,5 @@ export function createTodoStore(desktop: DesktopConnection) {
         );
     }
 
-    return { target, latest, list, commit, saveAttachment, readAttachments };
+    return { target, latest, list, publishNext, saveAttachment, readAttachments };
 }

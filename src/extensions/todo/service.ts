@@ -214,12 +214,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         const account = current.scope;
         if (scope !== account) throw new Error("Codex 账号已变更");
         const operation = crypto.randomUUID();
-        const actual = await store.commit(current, {
-            ...record,
-            operation,
-            sequence: record.sequence + 1,
-            phase,
-        });
+        const actual = await store.publishNext(current, { ...record, operation, phase });
         track(account, actual);
         ports.changed();
         return actual.operation === operation ? actual : undefined;
@@ -262,10 +257,9 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         if (record.revision !== request.revision) return { status: "rejected", message: changed };
         if (!editable(record))
             return { status: "rejected", message: "只有草稿或可重试运行的 TODO 可以删除" };
-        const actual = await store.commit(current, {
+        const actual = await store.publishNext(current, {
             ...record,
             operation: request.operation,
-            sequence: record.sequence + 1,
             revision: record.revision + 1,
             updatedAt: Date.now() / 1000,
             phase: { kind: "complete", deleted: true, threadId: "" },
@@ -380,9 +374,9 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             ),
         );
         await ports.fresh(owner);
-        const actual = await store.commit(current, {
+        const actual = await store.publishNext(current, {
             id,
-            sequence: (latest?.sequence ?? 0) + 1,
+            sequence: latest?.sequence ?? 0,
             revision: (latest?.revision ?? 0) + 1,
             operation,
             updatedAt: Date.now() / 1000,
