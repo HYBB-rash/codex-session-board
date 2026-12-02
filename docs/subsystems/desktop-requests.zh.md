@@ -8,6 +8,8 @@ HTTP、CLI 和 MCP 的实时操作最终经 `createBoardBroker` 交给一个桌�
 
 [主进程 IPC 校验](../../src/extensions/desktop/main.ts)的返回类型定义原生项目、会话观察和输入页命令。[原生窗口](../../src/extensions/desktop/world.ts)和[连接适配器](../../src/extensions/desktop/connection.ts)共用侧栏分区字段。`besideBoard` 在转发前默认为 `false`。预加载和官方窗口桥接复用[错误文本格式化](../../src/error-text.ts)。
 
+[看板存储](../../src/runtime/board/storage.ts)为两种传输提供完整的 IPC 通道名。TODO 缓存和项目台账通道仅在 Electron 注册。
+
 App Server 层的请求发往具体宿主。相同会话 ID 可以存在于不同主机。`receiveReply` 若发现宿主不匹配，会以错误结束该调用；异宿主数据不能成为结果。两个传输层对错配回执的处置不同，维护共享请求表时须保留各自调用方的语义。[桌面连接](../../src/extensions/desktop/connection.ts) · [测试](../../src/extensions/desktop/connection.test.ts) `identical thread IDs on different hosts require matching native response hosts`
 
 ## 重连与写入结果
