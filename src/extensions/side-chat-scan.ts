@@ -175,13 +175,12 @@ function parentOf(
 
 async function resolveRoot(
     id: ThreadId,
-    thread: Thread | undefined,
+    parent: ThreadId | null | undefined,
     roots: ReadonlySet<ThreadId>,
     parents: Scan["parents"],
     read: ReadThread,
 ): Promise<ThreadId | undefined> {
     const path = new Set([id]);
-    let parent = parentOf(id, thread, parents);
     while (parent && !path.has(parent)) {
         if (roots.has(parent)) return parent;
         path.add(parent);
@@ -204,7 +203,7 @@ async function readFact(
     if ("error" in result) {
         const saved = previous?.root;
         const known = saved && settings.roots.has(saved) && !parents.has(id) ? saved : undefined;
-        const root = await resolveRoot(id, undefined, settings.roots, parents, read);
+        const root = await resolveRoot(id, parents.get(id), settings.roots, parents, read);
         return { ...result, root: root ?? known };
     }
     const { thread, at } = result;
@@ -212,7 +211,7 @@ async function readFact(
     const state = readState(thread.status);
     const parent = parentOf(id, thread, parents);
     if (parent === null) return { at, root: null };
-    const root = await resolveRoot(id, thread, settings.roots, parents, read);
+    const root = await resolveRoot(id, parent, settings.roots, parents, read);
     if (state === null) return { root, at };
     if (state === undefined) return { root, at, error: pendingReason };
     if (!root)
