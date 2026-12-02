@@ -57,6 +57,12 @@
     color: var(--task-muted);
 }
 
+.task-group[data-drop-target] {
+    border-radius: var(--task-radius);
+    outline: 2px solid var(--color-token-text-link-foreground, Highlight);
+    outline-offset: -2px;
+}
+
 .task-disclosure::after {
     content: "";
     width: 6px;
@@ -118,25 +124,11 @@ details[open] > .task-disclosure::after {
     opacity: 1;
 }
 
-.task-edit {
-    flex: 0 0 26px;
-    height: 26px;
-    padding: 0;
-    color: var(--task-muted);
-}
-
-.tasks .task-edit:hover {
-    background: var(--task-hover);
-    color: inherit;
-}
-
-.task-edit span {
-    font-size: 16px;
-    line-height: 1;
+.task-title[draggable="true"] {
+    cursor: grab;
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .task-row:not(:hover, :focus-within) .task-edit,
     .task-group[open] > .task-disclosure:not(:hover, :focus-visible)::after {
         opacity: 0;
     }
@@ -173,4 +165,12 @@ details[open] > .task-disclosure::after {
     padding: 4px var(--task-inset);
     color: var(--task-muted);
     font-size: var(--text-xs, 0.75rem);
+}
+
+.task-error {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    color: var(--color-token-text-error, light-dark(#b42318, #f0a298));
+    background: var(--color-token-bg-primary, Canvas);
 }

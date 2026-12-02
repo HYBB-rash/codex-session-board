@@ -7,6 +7,7 @@
     </select>
 </label>
 <div v-if="model?.hostTaskState" v-show="showEnhancer" :key="model.accountScope" class="tasks">
+    <p v-if="message" class="task-hint task-error" role="alert">{{ message }}</p>
     <p
         v-for="host in model.health.unsupportedRemoteHosts"
         :key="host.hostId"
@@ -14,7 +15,16 @@
         role="status">
         {{ host.hostLabel }} · {{ host.reason }}
     </p>
-    <details v-for="group in groups" :key="group.state" class="task-group" :open="group.state !== ''">
+    <details
+        v-for="group in groups"
+        :key="group.state"
+        class="task-group"
+        :open="group.state !== ''"
+        :data-task-state="group.state"
+        :data-drop-target="destination === group.state || undefined"
+        @dragover="dragOver(group.state, $event)"
+        @dragleave="dragLeave(group.state, $event)"
+        @drop="drop(group.state, $event)">
         <summary class="task-disclosure">{{ group.label }}</summary>
         <p v-if="!group.sessions.length" class="task-hint">暂无任务</p>
         <ul v-else class="task-list">
@@ -24,8 +34,12 @@
                         class="task-title"
                         type="button"
                         data-side-chat-focus
+                        :data-task-id="card.id"
+                        :draggable="canStart(card)"
                         :disabled="!card.canOpen"
                         :title="card.title"
+                        @dragstart="startDrag(card, $event)"
+                        @dragend="endDrag()"
                         @click="open(card.id)">
                         {{ card.title }}
                     </button>
@@ -35,31 +49,22 @@
                         role="img"
                         :title="card.hostLabel || '远程主机'"
                         :aria-label="card.hostLabel || '远程主机'"></span>
-                    <button
-                        v-if="!card.readOnly"
-                        class="task-edit"
-                        type="button"
-                        title="调整任务"
-                        :data-task-edit="card.id"
-                        :aria-label="`调整 ${card.title}`"
-                        @click="edit(card, $event)">
-                        <span aria-hidden="true">⋯</span>
-                    </button>
                 </div>
                 <SideChatActivity v-if="card.sideChatActivity" :activity="card.sideChatActivity" />
                 <p v-if="card.presence === 'cachedUnknown'" class="task-hint">{{ cachedLabel(card) }}</p>
             </li>
         </ul>
     </details>
-    <p v-if="message" class="task-hint" role="alert">{{ message }}</p>
 </div>
-<div class="task-editor"><SessionEditor ref="editor" /></div>
+<div class="task-editor"><SessionEditor :key="model?.accountScope ?? ''" ref="editor" /></div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { errorText } from "../../../error-text";
+import { visibleStates } from "../../../extensions/placement";
 import type { BoardService } from "../../../extensions/service";
-import type { EditorPorts } from "../../edit/edits";
+import { confirmedSessionState, type EditorPorts, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
 import type { BoardSession } from "../../session";
 import { tryBrowserStorage } from "../../shared/browser-storage";
@@ -78,11 +83,22 @@ const showEnhancer = computed(() => model.value?.hostTaskState === true && view.
 const message = ref("");
 const editor = useTemplateRef("editor");
 const viewSelector = useTemplateRef("viewSelector");
-let trigger: HTMLElement | undefined;
+const dragged = shallowRef<BoardSession>();
+const destination = ref<string>();
+const saving = shallowRef<BoardSession>();
+const deferring = ref(false);
+const taskStates = visibleStates("four");
 let stop: (() => void) | undefined;
 
 watch(view, (mode) => tryBrowserStorage(() => localStorage.setItem(viewKey, mode)));
-watch(showEnhancer, setEnhancerVisible, { flush: "post" });
+watch(
+    showEnhancer,
+    (visible) => {
+        if (!visible) endDrag();
+        setEnhancerVisible(visible);
+    },
+    { flush: "post" },
+);
 
 const groups = computed(() => {
     const snapshot = model.value;
@@ -99,15 +115,104 @@ async function open(id: string) {
     try {
         await board.request("/api/open", { id });
     } catch (error) {
-        message.value = error instanceof Error ? error.message : String(error);
+        message.value = errorText(error);
     }
 }
 
-function edit(card: BoardSession, event: MouseEvent) {
-    const snapshot = model.value;
-    if (!snapshot) return;
-    trigger = event.currentTarget as HTMLElement;
-    void editor.value?.open(card, snapshot.states, editorPorts);
+function writable(card: BoardSession) {
+    return !card.readOnly && !card.remote && !card.archived;
+}
+
+function canStart(card: BoardSession) {
+    return writable(card) && !saving.value && !deferring.value;
+}
+
+function startDrag(card: BoardSession, event: DragEvent) {
+    if (!canStart(card) || !event.dataTransfer) {
+        event.preventDefault();
+        return;
+    }
+    message.value = "";
+    dragged.value = card;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("application/x-codex-enhancer-task", card.id);
+}
+
+function endDrag() {
+    dragged.value = undefined;
+    destination.value = undefined;
+}
+
+function accepts(card: BoardSession, state: string) {
+    return (
+        Object.hasOwn(taskStates, state) &&
+        state !== card.state &&
+        (state !== "deferred" || card.canDefer !== false)
+    );
+}
+
+function dragOver(state: string, event: DragEvent) {
+    const card = dragged.value;
+    if (!card || !event.dataTransfer) return;
+    destination.value = accepts(card, state) ? state : undefined;
+    if (!destination.value) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+}
+
+function dragLeave(state: string, event: DragEvent) {
+    if (
+        destination.value === state &&
+        !(event.currentTarget as Element).contains(event.relatedTarget as Node | null)
+    )
+        destination.value = undefined;
+}
+
+function drop(state: string, event: DragEvent) {
+    const card = dragged.value;
+    if (!card) return;
+    event.preventDefault();
+    endDrag();
+    if (!accepts(card, state) || !canStart(card)) return;
+    if (state === "deferred") {
+        if (!editor.value) return;
+        deferring.value = true;
+        void editor.value.open(card, taskStates, editorPorts, { fixedState: state });
+        return;
+    }
+    void save(card, stateEdit(card, state)).catch((error) => {
+        if (!sameAccount(card)) return;
+        message.value = errorText(error);
+        void board.refresh().catch(() => undefined);
+    });
+}
+
+function sameAccount(card: BoardSession) {
+    return model.value?.accountScope === card.accountScope;
+}
+
+function sidebarElement<ElementType extends HTMLElement>(selector: string) {
+    const root = viewSelector.value?.getRootNode();
+    return root instanceof ShadowRoot ? root.querySelector<ElementType>(selector) : undefined;
+}
+
+async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
+    if (!sameAccount(card) || saving.value) throw new Error("当前无法保存，请刷新后重试。");
+    saving.value = card;
+    try {
+        const receipt = await board.request("/api/state", edit);
+        const confirmed = confirmedSessionState(board.snapshot(), card, receipt);
+        if (confirmed.state !== edit.state)
+            throw new Error("未能确认任务已移入目标分区，请刷新核对。");
+        await nextTick();
+        if (!sameAccount(card)) return;
+        const group = sidebarElement<HTMLDetailsElement>(
+            `[data-task-state="${CSS.escape(confirmed.state ?? "")}"]`,
+        );
+        if (group) group.open = true;
+    } finally {
+        if (saving.value === card) saving.value = undefined;
+    }
 }
 
 function cachedLabel(card: BoardSession) {
@@ -117,26 +222,29 @@ function cachedLabel(card: BoardSession) {
 }
 
 const editorPorts: EditorPorts = {
-    async save(_card, edit) {
-        await board.request("/api/state", edit);
-    },
+    save,
     async refresh(card) {
         await board.refresh();
         const next = board.snapshot().sessions.find(({ id, accountScope }) =>
             id === card.id && accountScope === card.accountScope,
         );
-        if (!next || next.readOnly) throw new Error("这条会话暂不可修改，请检查主机连接");
+        if (!next || !writable(next)) throw new Error("这条会话暂不可修改，请检查主机连接");
         return next;
     },
-    closed() {
-        if (trigger) (trigger.isConnected ? trigger : viewSelector.value)?.focus();
+    closed(card) {
+        deferring.value = false;
+        if (!sameAccount(card)) return;
+        const title = sidebarElement<HTMLButtonElement>(`[data-task-id="${CSS.escape(card.id)}"]`);
+        (title?.closest("details[open]") ? title : viewSelector.value)?.focus();
     },
 };
 
 onMounted(() => {
     stop = board.subscribe((snapshot) => {
-        if (model.value?.accountScope && model.value.accountScope !== snapshot.accountScope) {
-            editor.value?.close();
+        if (model.value && model.value.accountScope !== snapshot.accountScope) {
+            endDrag();
+            deferring.value = false;
+            saving.value = undefined;
             message.value = "";
         }
         model.value = snapshot;

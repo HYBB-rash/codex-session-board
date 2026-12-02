@@ -36,16 +36,14 @@ function matchesCard(session: BoardSession) {
         (row.threadId || row.id) === (session.threadId || session.id);
 }
 
-async function persist(
-    ports: EditsPorts,
+export function confirmedSessionState(
+    data: Pick<BoardSnapshot, "sessions" | "states">,
     session: BoardSession,
-    edit: ReturnType<typeof stateEdit>,
+    receipt: unknown,
 ) {
-    ports.invalidateSnapshot();
     const { version, inputVersion } = session;
-    const result = (await ports.request("/api/state", edit)) as StateResult | null;
+    const result = receipt as StateResult | null;
     const confirmed = result?.session;
-    const data = ports.snapshot();
     const matches = matchesCard(session);
     if (
         result?.ok !== true ||
@@ -64,7 +62,7 @@ async function persist(
         confirmed.inputVersion < Math.max(inputVersion, current?.inputVersion ?? 0)
     )
         throw new Error("收到旧保存回执，请重新核对当前卡片。");
-    data.sessions = data.sessions.map((row) => (matches(row) ? confirmed : row));
+    return confirmed;
 }
 
 export function createBoardEdits(
@@ -78,7 +76,12 @@ export function createBoardEdits(
         try {
             ports.announce("");
             ports.render();
-            await persist(ports, session, edit);
+            ports.invalidateSnapshot();
+            const receipt = await ports.request("/api/state", edit);
+            const data = ports.snapshot();
+            const confirmed = confirmedSessionState(data, session, receipt);
+            const matches = matchesCard(session);
+            data.sessions = data.sessions.map((row) => (matches(row) ? confirmed : row));
         } finally {
             ports.setSaving();
             ports.render();

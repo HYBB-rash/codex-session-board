@@ -8,12 +8,13 @@
     @cancel.prevent="cancel"
     @close="closed">
     <form id="edit-form" @submit.prevent="submit('save')">
-        <h2 id="editor-heading">调整工作状态</h2>
+        <h2 id="editor-heading">{{ active?.fixedState ? "移入待处理" : "调整工作状态" }}</h2>
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
-        <label for="state">状态</label>
+        <label v-if="!active?.fixedState" for="state">状态</label>
         <select
+            v-if="!active?.fixedState"
             id="state"
             :value="state"
             required
@@ -67,7 +68,7 @@ import { readDraft, writeDraft } from "./drafts";
 import { type EditorPorts, stateEdit } from "./edits";
 
 const dialog = ref<HTMLDialogElement>();
-type Edit = { card: BoardSession; ports: EditorPorts };
+type Edit = { card: BoardSession; ports: EditorPorts; fixedState: "deferred" | undefined };
 const active = shallowRef<Edit>();
 const session = computed(() => active.value?.card);
 const states = shallowRef<Record<string, string>>({});
@@ -85,15 +86,16 @@ async function open(
     card: BoardSession,
     options: Record<string, string>,
     ports: EditorPorts,
-    target?: string,
+    target?: string | { fixedState: "deferred" },
 ) {
     if (active.value || !dialog.value) return;
-    active.value = { card, ports };
+    const fixedState = typeof target === "object" ? target.fixedState : undefined;
+    active.value = { card, ports, fixedState };
     states.value = options;
     retained = readDraft(card);
     editedNote.value = retained ?? undefined;
     editedDeferReason.value = undefined;
-    state.value = target || card.state || "";
+    state.value = (typeof target === "string" ? target : fixedState) || card.state || "";
     failed.value = false;
     notice.value = retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。";
     dialog.value.showModal();
@@ -152,7 +154,7 @@ function retainFailedNote(card: BoardSession) {
 function applyLatest(edit: Edit, latest: BoardSession) {
     if (active.value !== edit) return;
     active.value = { ...edit, card: latest };
-    state.value = latest.state || "";
+    state.value = edit.fixedState || latest.state || "";
     failed.value = false;
     notice.value =
         editedNote.value === undefined
