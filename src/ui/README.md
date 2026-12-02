@@ -8,6 +8,8 @@ The [desktop entry](entry/desktop/mount.ts) mounts the board in the current wind
 
 A read can outlive an edit, refresh or page unmount. The controller rejects old snapshots by generation and shares one Promise between concurrent reads of the same generation. Same-account refreshes can wait during editing. When both snapshots carry account scopes and those scopes differ, the [mount entry](mount.tsx) recreates the page for the new account so old dialogs and receipts cannot act on it.
 
+The [location picker](connection/new/target.ts) shares location choices with TODO and owns new-session recovery. Retrying reuses the original operation or request ID.
+
 ## Edit drafts
 
 The [editor](edit/SessionEditor.vue) captures the edit before saving. A late success cannot clear the next edit's draft. Rereading the card can update its state and revision while retaining an edited note and deferral reason. A successful save clears the note draft. Cancel restores the last retained value. Initially this is the draft at open. After a failed save `retainFailedNote` can make the edited note the new retained value. Only the note enters [draft storage](edit/drafts.ts), keyed by host, conversation and account scope when available. An in-memory copy keeps input accessible when browser storage is unavailable. See [edit confirmation](../../docs/subsystems/board-edits.md) and [record recovery](../../docs/subsystems/recovery.md) for the service rules.
