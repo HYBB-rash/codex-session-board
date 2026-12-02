@@ -51,6 +51,7 @@ import {
     type Turn,
     toProjectValue,
 } from "./desktop/connection.js";
+import { type SessionLink, sessionLinkUrl } from "./desktop/session-link.js";
 import {
     type DraftInput,
     type DraftRecord,
@@ -218,6 +219,7 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     remote: boolean;
     ordinary: boolean;
     canOpen: boolean;
+    sessionLink?: SessionLink;
     readOnly: boolean;
     presence: "present" | "cachedUnknown";
     catalogCurrent: boolean;
@@ -1605,7 +1607,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function snapshot() {
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
-        const boardSessions = visibleSessions(states);
+        const boardSessions = visibleSessions(states).map(withSessionLink);
         const history = archiveHistory(runtime.ledger.batches);
         const remoteIds = new Set([
             ...runtime.hosts.keys(),
@@ -1661,6 +1663,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ({ source }) => source === "legacy",
             ),
         };
+    }
+
+    function withSessionLink(card: Card): Card {
+        const url = sessionLinkUrl(card.hostId, card.threadId);
+        if (!url || card.archived) return card;
+        const host = runtime.hosts.get(card.hostId);
+        if (card.canOpen && host?.currentActive.has(card.threadId) && isLive(host))
+            return { ...card, sessionLink: { url } };
+        const unavailable =
+            card.hostId !== localHostId && !desktop.connected(card.hostId)
+                ? "disconnected"
+                : "unconfirmed";
+        return { ...card, sessionLink: { unavailable } };
     }
 
     function visibleSessions(states = visibleStates(runtime.settings.mode)): Card[] {

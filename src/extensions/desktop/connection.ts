@@ -638,6 +638,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             synchronizeCatalog();
             return [...hosts.keys()].filter((key) => !hostManagementError(key));
         },
+        connected: (key: HostId) => hosts.get(key)?.connected === true,
         projectDiscoveryHosts(): HostId[] {
             synchronizeCatalog();
             return [...hosts].flatMap(([key, state]) =>

@@ -239,6 +239,9 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     assert.equal(service.snapshot().sessions.length, 1);
     assert.equal(project.id, card.projectId);
     assert.equal(card.hostId, remoteName);
+    assert.deepEqual(card.sessionLink, {
+        url: `codex://threads/${first}?${new URLSearchParams({ hostId: remoteName })}`,
+    });
     assert.equal(project.cached, false);
     assert.equal(project.canCreate, true);
 
@@ -249,6 +252,7 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     assert.equal(fallback?.projectId, card.projectId);
     assert.equal(fallback?.readOnly, true);
     assert.equal(fallback?.canArchive, false);
+    assert.deepEqual(fallback?.sessionLink, { unavailable: "disconnected" });
     const [controlProject] = service.snapshot().projectCatalog.items;
     assert.equal(controlProject?.id, project.id);
     assert.equal(controlProject?.cached, false);
@@ -265,6 +269,7 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     native.hosts = [localHostId, remoteName, controlHost];
     await service.refresh();
     assert.equal((await service.openBesideBoard(card.id)).hostId, remoteName);
+    assert.deepEqual(service.snapshot().sessions[0]?.sessionLink, card.sessionLink);
 
     native.projects = (host) => {
         if (host !== localHostId) throw new Error("project directory unavailable");
@@ -1928,6 +1933,7 @@ test("remote cache survives removal, a failed scan, reconnect, and a confirmed a
     broken = true;
     await service.refresh();
     assert.equal(remoteCard()?.presence, "cachedUnknown");
+    assert.deepEqual(remoteCard()?.sessionLink, { unavailable: "unconfirmed" });
     assert.throws(() => desktop.assertCurrent(old), /连接已变更/);
     broken = false;
     await service.refresh();
@@ -1937,4 +1943,5 @@ test("remote cache survives removal, a failed scan, reconnect, and a confirmed a
     assert.equal(remoteCard()?.archived, true);
     assert.equal(remoteCard()?.canOpen, true);
     assert.equal(remoteCard()?.readOnly, true);
+    assert.equal(remoteCard()?.sessionLink, undefined);
 });
