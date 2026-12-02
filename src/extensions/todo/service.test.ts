@@ -87,6 +87,7 @@ const attachedDraft: TodoInput = {
 
 interface FixtureOptions {
     host?: HostId;
+    fresh?(expected?: SidebarContext): Promise<SidebarContext>;
     acknowledge?: boolean;
     incompleteReceipt?: boolean;
     rejectFirstSend?: boolean;
@@ -239,7 +240,7 @@ function fixture(options?: FixtureOptions) {
     function window() {
         const service = createTodoService(desktop, {
             scope: () => scope,
-            fresh: async () => owner,
+            fresh: options?.fresh ?? (async () => owner),
             target: () => target,
             verify: async () => target,
             async place() {
@@ -855,6 +856,39 @@ test("a confirmed deletion survives a new window and rejects stale edits and run
     await assert.rejects(edit.save(input, crypto.randomUUID()), /已在另一端更新/);
     await assert.rejects(restarted.run(request), /已在另一端更新/);
 });
+
+for (const failure of ["account changed", "connection changed"]) {
+    test(`TODO rejects old readbacks after the ${failure}`, async () => {
+        let armed = false;
+        let staleConnection = false;
+        const state = fixture({
+            async fresh(expected) {
+                if (armed && expected) {
+                    assert.equal(expected, owner);
+                    if (failure === "account changed") throw new Error(failure);
+                    staleConnection = true;
+                }
+                return owner;
+            },
+        });
+        state.desktop.assertCurrent = () => {
+            if (!staleConnection) return;
+            staleConnection = false;
+            throw new Error(failure);
+        };
+        const { service, request } = await saveDraft(state);
+        const removal = { ...request, operation: crypto.randomUUID() };
+        const originalFiles = new Map(state.files);
+        const expectedError = { message: failure };
+        armed = true;
+        await assert.rejects(service.runOptions(request), expectedError);
+        await assert.rejects(service.run(request), expectedError);
+        await assert.rejects(service.deletionStatus(removal), expectedError);
+        assert.deepEqual(await service.remove(removal), { status: "rejected", message: failure });
+        assert.deepEqual(state.files, originalFiles);
+        assert.equal(state.attempts.length, 0);
+    });
+}
 
 test("the host rejects deleting a checking TODO and can still place its original turn", async () => {
     const state = fixture();

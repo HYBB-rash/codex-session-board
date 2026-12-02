@@ -201,7 +201,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         if (supported) online.set(host, found.current.connection.epoch);
         for (const record of found.records) {
             track(account, record);
-            if (supported) queueRecovery(owner, found.current, record);
+            queueRecovery(owner, found.current, record);
         }
         return found;
     }
@@ -238,6 +238,15 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         return { owner, current };
     }
 
+    async function assertCurrent(owner: SidebarContext, { connection }: TodoStoreTarget) {
+        await ports.fresh(owner);
+        desktop.assertCurrent(connection);
+    }
+
+    function reportPending(stage: string, id: string) {
+        return (error: unknown) => ports.proof(stage, { id, error: errorText(error) });
+    }
+
     async function changedPhase(current: TodoStoreTarget, record: TodoRecord, phase: TodoPhase) {
         const account = current.scope;
         if (scope !== account) throw new Error("Codex 账号已变更");
@@ -272,8 +281,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             throw new Error("TODO 删除请求无效");
         const { current, owner } = await checkedTarget(request);
         const record = await store.latest(current, request.id);
-        await ports.fresh(owner);
-        desktop.assertCurrent(current.connection);
+        await assertCurrent(owner, current);
         return { current, record };
     }
 
@@ -443,8 +451,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             directory,
             current.scope,
         );
-        await ports.fresh(owner);
-        desktop.assertCurrent(current.connection);
+        await assertCurrent(owner, current);
         return options;
     }
 
@@ -452,37 +459,29 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         if (!supported) throw new Error(unavailable);
         const { current, owner } = await checkedTarget(request);
         const basis = await runBasis(store, current, request);
-        await ports.fresh(owner);
-        desktop.assertCurrent(current.connection);
+        await assertCurrent(owner, current);
         if (!basis.ready) return { ok: true, status: basis.status };
         const record = submittedRecord(basis.ready, request);
         const { operation } = request;
-        const key = workKey(current.scope, record);
         const worktree = worktreeBinding(record.phase);
         const claim = await changedPhase(current, record, {
             kind: "preparing",
             operation,
             cwd: worktree.worktreeCheckout?.cwd ?? record.target.cwd,
             expiresAt: Date.now() + claimLifetimeMs,
-            ...(record.input.settings.worktree
-                ? {
-                      worktreeRoot: worktreeRoot(current, record),
-                      ...worktree,
-                  }
-                : {}),
+            ...(record.input.settings.worktree && {
+                worktreeRoot: worktreeRoot(current, record),
+                ...worktree,
+            }),
         });
         if (!claim) {
             const observed = await runBasis(store, current, request);
             return { ok: true, status: observed.status };
         }
+        const key = workKey(current.scope, record);
         running.add(key);
         void launch(owner, current, claim)
-            .catch((error: unknown) =>
-                ports.proof("todo-launch-state-unconfirmed", {
-                    id: record.id,
-                    error: errorText(error),
-                }),
-            )
+            .catch(reportPending("todo-launch-state-unconfirmed", record.id))
             .finally(() => {
                 running.delete(key);
                 const latest = records.get(hostKey(record.target.hostId, record.id));
@@ -676,9 +675,9 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     }
 
     function queueRecovery(owner: SidebarContext, current: TodoStoreTarget, record: TodoRecord) {
+        if (!supported) return;
         const key = workKey(current.scope, record);
         if (
-            !supported ||
             editable(record) ||
             record.phase.kind === "complete" ||
             running.has(key) ||
@@ -687,8 +686,8 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             return;
         if (record.phase.kind === "preparing" && record.phase.expiresAt >= Date.now()) return;
         void withInFlight(recovering, key, () =>
-            reconcile(owner, current, record).catch((error: unknown) =>
-                ports.proof("todo-reconcile-pending", { id: record.id, error: errorText(error) }),
+            reconcile(owner, current, record).catch(
+                reportPending("todo-reconcile-pending", record.id),
             ),
         );
     }

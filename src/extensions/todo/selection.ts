@@ -1,5 +1,5 @@
 import { isRecord } from "../../runtime/registry.js";
-import type { DesktopConnection, HostConnection } from "../desktop/connection.js";
+import { cursorPages, type DesktopConnection, type HostConnection } from "../desktop/connection.js";
 import type { TodoSelection } from "./types.js";
 
 export type { TodoSelection } from "./types.js";
@@ -125,9 +125,8 @@ function catalogModel(row: Record<string, unknown>, policy: SpeedPolicy | null):
 
 async function readCatalog(desktop: DesktopConnection, connection: HostConnection) {
     const rows: Record<string, unknown>[] = [];
-    const seen = new Set<string>();
-    let cursor: string | null = null;
-    do {
+    const incomplete = "目标主机的模型目录不完整";
+    const pages = cursorPages(async (cursor) => {
         const page = await desktop.request(connection, "model/list", {
             cursor,
             limit: 100,
@@ -138,13 +137,11 @@ async function readCatalog(desktop: DesktopConnection, connection: HostConnectio
             throw new Error("目标主机的模型目录无效");
         const visible = data.filter(({ hidden }) => hidden !== true);
         if (visible.some(({ model }) => !name(model))) throw new Error("目标主机的模型信息无效");
-        rows.push(...visible);
-        if (nextCursor === null) break;
         const next = name(nextCursor);
-        if (!next || seen.has(next)) throw new Error("目标主机的模型目录不完整");
-        seen.add(next);
-        cursor = next;
-    } while (cursor);
+        if (nextCursor !== null && !next) throw new Error(incomplete);
+        return { data: visible, nextCursor: next };
+    }, incomplete);
+    for await (const { data } of pages) rows.push(...data);
     return rows;
 }
 
