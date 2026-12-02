@@ -64,6 +64,8 @@ Before creating a thread, the [TODO launch service](../../src/extensions/todo/se
 
 When the first send definitively fails, the user can retry. If the receipt is lost or lacks a turn ID, the TODO waits for confirmation. After a restart, it still checks for the original message on the owning host before placing the thread on the board.
 
+Model and speed identify a [run selection](../../src/extensions/todo/types.ts). UI retries, host replay and first-turn observation compare both values. Each still checks its own card version, operation ID or turn. Disconnection invalidates the options read and preserves the card's draft selection. A delayed response cannot replace options read after reconnection. [Late-response regression](../../src/ui/todo-run-settings.test.ts)
+
 ## TODO deletion
 
 The [TODO service](../../src/extensions/todo/service.ts) rereads the latest record on its owning host before deleting a draft or retryable TODO. Deletion, edits, and launch claims compete for the next sequence assigned by the [TODO journal](../../src/extensions/todo/store.ts). After a lost acknowledgment, the board reads the owning host to confirm the deletion before removing the card. Deletion writes a terminal marker for the TODO and leaves its native thread, worktree, and shared attachments under their existing owners. Older clients recognize the terminal phase and hide the card on readback.
