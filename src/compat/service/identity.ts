@@ -8,6 +8,7 @@ import {
     verifyRelease,
 } from "../../installer/release/manifest.js";
 import { activeRelease } from "../../installer/release/store.js";
+import { allowErrno } from "../../installer/system-files.js";
 import { assetsDirectory, object } from "../operations.js";
 
 const defaultPort = 18767;
@@ -33,15 +34,13 @@ function orderedObject(_key: string, value: unknown): unknown {
 }
 
 function readBoardConfig(directory: string) {
-    try {
+    const result = allowErrno(() => {
         const value: unknown = JSON.parse(readFileSync(join(directory, "config.json"), "utf8"));
         const config = object<"port">(value);
         if (!config) throw new Error("看板配置必须为 JSON 对象");
         return config;
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-        throw error;
-    }
+    }, "ENOENT");
+    return result?.value ?? {};
 }
 
 export function serviceConfiguration(directory: string): { port: number; digest: string } {

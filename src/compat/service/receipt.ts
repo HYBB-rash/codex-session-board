@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { linkSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { allowErrno } from "../../installer/system-files.js";
 import { readServiceIdentity, type ServiceIdentity } from "./identity.js";
 import { readPrivateJson } from "./private-file.js";
 import { processStartIdentity, processStartTime } from "./process.js";
@@ -60,18 +61,8 @@ export function releaseReceipt(stateDir: string, receipt: Receipt): void {
     if (readReceipt(stateDir)?.instance === receipt.instance) unlinkSync(pathFor(stateDir));
 }
 
-function processAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
-        throw error;
-    }
-}
-
 function hasLiveOwner({ receipt, modifiedAt }: ReceiptFile): boolean {
-    if (!processAlive(receipt.pid)) return false;
+    if (!allowErrno(() => process.kill(receipt.pid, 0), "ESRCH")) return false;
     if (receipt.processStart !== undefined) {
         const current = processStartIdentity(receipt.pid);
         return current === null || current === receipt.processStart;

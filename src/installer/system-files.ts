@@ -1,6 +1,15 @@
 import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 
+export function allowErrno<Result>(action: () => Result, ...codes: string[]) {
+    try {
+        return { value: action() };
+    } catch (error) {
+        if (!codes.includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+        return null;
+    }
+}
+
 export function processLog(file: string) {
     return (event: string, detail: object = {}): void => {
         fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });

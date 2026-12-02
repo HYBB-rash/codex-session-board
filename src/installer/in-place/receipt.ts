@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_RECEIPT, IN_PLACE_ROOT } from "../constants.js";
 import { isSha256 } from "../file-hash.js";
+import { allowErrno } from "../system-files.js";
 import type { ArchiveProof, ArchiveTransaction } from "./archive.js";
 import { assertSystemPath, type FileProof } from "./target.js";
 
@@ -40,12 +41,7 @@ function isMetadata(value: unknown): value is FileProof {
 
 export function readInPlaceInstallation(): InPlaceInstallation | null {
     const receipt = path.join(IN_PLACE_ROOT, IN_PLACE_RECEIPT);
-    try {
-        assertSystemPath(receipt, false);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw error;
-    }
+    if (!allowErrno(() => assertSystemPath(receipt, false), "ENOENT")) return null;
     const value: unknown = JSON.parse(fs.readFileSync(receipt, "utf8"));
     const installation = value as Partial<
         OriginalInstallation & ArchiveProof & { phase: unknown }

@@ -17,6 +17,7 @@ import { isSha256, sha256File } from "../file-hash.js";
 import { assertSystemPath } from "../in-place/target.js";
 import { inPlaceReleaseStore, inPlaceRuntime, outputDir, stateDir } from "../paths.js";
 import {
+    allowErrno,
     publishFile,
     setSystemReleasePermissions,
     withTemporaryDirectorySync,
@@ -106,15 +107,6 @@ function stageRelease(packageRoot: string, store: string, id: string): void {
         publishRelease(packageRoot, temporary, destination, system ? "system" : "private", id);
     } finally {
         rmSync(temporary, { recursive: true, force: true });
-    }
-}
-
-function allowErrno<Result>(action: () => Result, ...codes: string[]): { value: Result } | null {
-    try {
-        return { value: action() };
-    } catch (error) {
-        if (!codes.includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-        return null;
     }
 }
 

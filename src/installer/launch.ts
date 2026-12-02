@@ -15,7 +15,7 @@ import {
 } from "./install.js";
 import { verifyBundleState } from "./mac/copy.js";
 import * as paths from "./paths.js";
-import { withFileDescriptor } from "./system-files.js";
+import { allowErrno, withFileDescriptor } from "./system-files.js";
 
 function deploymentId(): string {
     return createHash("sha256").update(paths.stateDir).digest("hex").slice(0, 12);
@@ -141,11 +141,7 @@ async function restoreFailedBoot(state: InstallState): Promise<void> {
 
 function terminateFirstBoot(pid: number | undefined) {
     if (pid === undefined) return;
-    try {
-        process.kill(-pid, "SIGTERM");
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-    }
+    allowErrno(() => process.kill(-pid, "SIGTERM"), "ESRCH");
 }
 
 async function confirmFirstBoot(
