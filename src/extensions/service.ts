@@ -1627,17 +1627,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             todos: todos.cards().map((card) => todoPriority(card, true)),
             todoHandoffs: todos.handoffs(),
             archivedSessions: boardSessions.flatMap((card) => {
-                if (!card.archived) return [];
-                const receipt = history.get(card.id);
-                return receipt
-                    ? [
-                          {
-                              ...card,
-                              archivedAt: receipt.archivedAt,
-                              checkedAt: receipt.checkedAt,
-                          },
-                      ]
-                    : [];
+                const receipt = card.archived ? history.get(card.id) : undefined;
+                if (!receipt) return [];
+                const { archivedAt, checkedAt } = receipt;
+                return [{ ...card, archivedAt, checkedAt }];
             }),
             health: {
                 ...health(localHostId, local),
@@ -2640,7 +2633,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function archivedReceipt(card: Card) {
-        const receipt = card.archived && archiveHistory(archive.batches()).get(card.id);
+        const receipt = card.archived && archive.confirmedItem(card.id);
         if (!receipt) throw new Error("当前目录未确认该插件归档");
         return receipt;
     }

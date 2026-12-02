@@ -82,14 +82,14 @@ function rejectedStatus(error: unknown): "newInput" | "rejected" {
     return error instanceof NewInputError ? "newInput" : "rejected";
 }
 
+const confirmedArchive = ({ status }: ArchiveItem) =>
+    status === "archived" || status === "verified";
+
 export function archiveHistory(batches: ArchiveBatch[]) {
     const history = new Map<string, ArchiveItem>();
-    for (const { items } of batches) {
-        for (const item of items) {
-            if (!history.has(item.id) && (item.status === "archived" || item.status === "verified"))
-                history.set(item.id, item);
-        }
-    }
+    for (const { items } of batches)
+        for (const item of items)
+            if (!history.has(item.id) && confirmedArchive(item)) history.set(item.id, item);
     return history;
 }
 
@@ -164,13 +164,16 @@ export function createArchive(ports: ArchivePorts) {
         });
     }
 
-    function pendingItem(id: string) {
+    function matchingItem(matches: (item: ArchiveItem) => boolean) {
         for (const { items } of batches()) {
-            const pending = items.find((item) => item.id === id && item.status === "pending");
-            if (pending) return pending;
+            const match = items.find(matches);
+            if (match) return match;
         }
         return undefined;
     }
+
+    const pendingItem = (id: string) =>
+        matchingItem((item) => item.id === id && item.status === "pending");
 
     function reconcile(ids: ReadonlySet<string>) {
         const applies = (item: ArchiveItem) =>
@@ -299,6 +302,8 @@ export function createArchive(ports: ArchivePorts) {
     return {
         batches,
         pendingItem,
+        confirmedItem: (id: string) =>
+            matchingItem((item) => item.id === id && confirmedArchive(item)),
         reconcile,
         check,
         single,
