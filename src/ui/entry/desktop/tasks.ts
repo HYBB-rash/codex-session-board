@@ -36,10 +36,19 @@ export const mountTaskSidebar: MountTasks = (container, board) => {
             container.toggleAttribute(enhancerView, visible);
         },
     });
-    app.mount(mount);
-    return () => {
-        app.unmount();
-        container.removeAttribute(enhancerView);
-        nativeStyles.remove();
+    const unmount = () => {
+        try {
+            app.unmount();
+        } finally {
+            container.removeAttribute(enhancerView);
+            nativeStyles.remove();
+        }
     };
+    try {
+        app.mount(mount);
+        return unmount;
+    } catch (error) {
+        unmount();
+        throw error;
+    }
 };

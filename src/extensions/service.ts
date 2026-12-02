@@ -1,6 +1,6 @@
 import { errorText } from "../error-text.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
-import { withInFlight, withTimeout } from "../runtime/requests.js";
+import { afterDelay, whileActive, withInFlight, withTimeout } from "../runtime/requests.js";
 import {
     emptyRecord,
     finalAnswer,
@@ -125,6 +125,7 @@ import {
 } from "./todo/types.js";
 
 interface BoardPorts {
+    signal?: AbortSignal;
     load(account: string): Promise<LoadedBoardRecords>;
     save(update: RecordWrite): Promise<void>;
     preparePhase(update: PhaseIntent): Promise<boolean>;
@@ -494,6 +495,7 @@ function unavailableCard(id: string): string {
 export type BoardService = ReturnType<typeof createBoardService>;
 
 export function createBoardService(desktop: DesktopConnection, ports: BoardPorts) {
+    const { signal } = ports;
     const runtime = {
         hosts: new Map<HostId, HostSnapshot>(),
         context: undefined as SidebarContext | undefined,
@@ -568,6 +570,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             },
         publishSnapshot,
         (detail) => ports.proof("board-side-chat-coverage", detail),
+    );
+    signal?.addEventListener(
+        "abort",
+        () => {
+            runtime.listeners.clear();
+            sideChats.clear();
+        },
+        { once: true },
     );
 
     function hostTasks() {
@@ -748,6 +758,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function refresh(): Promise<void> {
+        signal?.throwIfAborted();
         runtime.refreshing ??= readBoard()
             .then(() => publishSnapshot())
             .catch((error: unknown) => {
@@ -1530,6 +1541,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function requiredContext(): SidebarContext {
+        signal?.throwIfAborted();
         if (!runtime.context) throw new Error("看板尚未读取当前账号");
         return runtime.context;
     }
@@ -2366,7 +2378,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             )
                 return;
             if ((await desktop.turns(connection, threadId, "summary")).data.length) return before;
-            await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+            await whileActive(
+                signal,
+                () => new Promise<void>((resolve) => afterDelay(signal, 250, resolve)),
+            );
         }
         throw new Error("尚未读到新会话的首条消息");
     }
@@ -3195,6 +3210,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function request(path: string, body?: object, account?: string): Promise<unknown> {
+        signal?.throwIfAborted();
         if (account !== undefined) requireAccount(account);
         if (path === "/api/priority" && account === undefined) return editPriority(body);
         if (path.startsWith("/api/todo/")) return requestTodo(path, body);
@@ -3333,6 +3349,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         notice,
         taskChanged,
         subscribe(listener: (value: ReturnType<typeof snapshot>) => void) {
+            signal?.throwIfAborted();
             const update = () => listener(snapshot());
             runtime.listeners.add(update);
             if (runtime.context) update();

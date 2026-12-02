@@ -344,6 +344,8 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         const previous = hosts.get(key);
         const present = catalog ?? previous?.catalog ?? false;
         if (previous?.connected === connected && previous.catalog === present) return;
+        for (const [watchId, connection] of watches)
+            if (connection.hostId === key) watches.delete(watchId);
         hosts.set(key, hostState((previous?.epoch ?? 0) + 1, connected, present));
         requests.cancel("Codex 连接已变更", (host) => host === key);
     }

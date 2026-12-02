@@ -8,6 +8,7 @@ import {
 } from "../extensions/desktop/conversation-route.js";
 import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
+import { afterDelay, whileActive } from "./requests.js";
 
 export interface UiHost {
     stop(): void;
@@ -22,8 +23,9 @@ export type OpenConversation = (
 ) => Promise<boolean>;
 
 export interface UiHostOptions {
+    onPageHide?(): void;
     fetchState(): Promise<unknown>;
-    subscribe(listener: (payload: unknown) => void): void;
+    subscribe(listener: (payload: unknown) => void, signal: AbortSignal): void;
     proof(stage: string, extra?: Record<string, unknown>): void;
     watchConversation?(target: ConversationTarget, id: string): Promise<unknown>;
     mountTasks?(container: HTMLElement): (() => void) | undefined;
@@ -104,6 +106,7 @@ interface ConversationOverlay {
 }
 
 interface HostState {
+    signal: AbortSignal;
     options: UiHostOptions;
     items: SidebarItemRegistration[];
     autoOpen: boolean;
@@ -221,12 +224,16 @@ function itemButton(
     label.textContent = item.title;
     if (mount.kind === "rail") label.className = "sr-only";
     button.append(glyph, label);
-    button.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (host.activeId === item.id) closePage(host);
-        else openPage(host, item);
-    });
+    button.addEventListener(
+        "click",
+        (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (host.activeId === item.id) closePage(host);
+            else openPage(host, item);
+        },
+        { signal: host.signal },
+    );
     return button;
 }
 
@@ -599,8 +606,10 @@ function watchCardRoute(
             observer.observe(scrim, { attributes: true, attributeFilter: [routeStatus] });
             syncCardRoute(host, conversation);
         },
-        (error: unknown) =>
-            host.options.proof("conversation-watch-unavailable", { error: String(error) }),
+        (error: unknown) => {
+            if (host.conversation === conversation)
+                host.options.proof("conversation-watch-unavailable", { error: String(error) });
+        },
     );
 }
 
@@ -712,7 +721,10 @@ async function waitForConversation(
         const content = surface && firstVisible(selector, surface);
         if (isHtmlElement(surface) && isHtmlElement(content)) return draft ? content : surface;
         if (performance.now() >= deadline) throw new Error("等待 Codex 会话加载超时。");
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
+        await whileActive(
+            host.signal,
+            () => new Promise<void>((resolve) => afterDelay(host.signal, 50, resolve)),
+        );
     }
     return null;
 }
@@ -835,6 +847,7 @@ function markActiveItem(id: string): void {
 }
 
 function openPage(host: HostState, item: SidebarItemRegistration): void {
+    if (host.signal.aborted) return;
     host.activeId = item.id;
     if (host.panel == null) {
         host.panel = document.createElement("section");
@@ -848,7 +861,9 @@ function openPage(host: HostState, item: SidebarItemRegistration): void {
     host.unmount = host.options.mountPage?.(
         item.id,
         panel,
-        () => closePage(host),
+        () => {
+            if (host.panel === panel) closePage(host);
+        },
         () => {
             if (host.panel === panel) closeConversation(host, true);
         },
@@ -874,16 +889,22 @@ function openPage(host: HostState, item: SidebarItemRegistration): void {
 }
 
 function closePage(host: HostState): void {
-    const wasOpen = host.panel != null || host.activeId != null;
+    if (host.panel == null && host.activeId == null) return;
     host.activeId = null;
-    closeConversation(host);
-    host.unmount?.();
-    host.unmount = undefined;
-    host.panel?.remove();
-    host.panel = null;
-    for (const button of document.querySelectorAll(`[${ITEM}]`))
-        button.removeAttribute("aria-current");
-    if (wasOpen) host.options.proof("page-closed", shellFacts(host));
+    try {
+        closeConversation(host);
+    } finally {
+        try {
+            host.unmount?.();
+        } finally {
+            host.unmount = undefined;
+            host.panel?.remove();
+            host.panel = null;
+            for (const button of document.querySelectorAll(`[${ITEM}]`))
+                button.removeAttribute("aria-current");
+        }
+    }
+    if (!host.signal.aborted) host.options.proof("page-closed", shellFacts(host));
 }
 
 function handleClick(host: HostState, event: MouseEvent): void {
@@ -923,11 +944,11 @@ function reportMounted(host: HostState, mount: Mount): void {
     if (!host.autoOpen || host.autoOpened) return;
     host.autoOpened = true;
     const item = host.items[0];
-    if (item != null) window.setTimeout(() => openPage(host, item), 1200);
+    if (item != null) afterDelay(host.signal, 1200, () => openPage(host, item));
 }
 
 function render(host: HostState): void {
-    if (host.applying) return;
+    if (host.applying || host.signal.aborted) return;
     host.applying = true;
     try {
         placeTasks(host);
@@ -966,7 +987,7 @@ function apply(host: HostState, payload: unknown): void {
 
 function watchShell(host: HostState, observer: MutationObserver): void {
     const root = document.documentElement;
-    if (!isHtmlElement(root)) return;
+    if (host.signal.aborted || !isHtmlElement(root)) return;
     observer.observe(root, {
         childList: true,
         subtree: true,
@@ -1000,14 +1021,23 @@ function shellChanged(mutation: MutationRecord): boolean {
 
 function stop(host: HostState, observer: MutationObserver): void {
     observer.disconnect();
-    closePage(host);
-    host.tasks?.unmount?.();
-    host.tasks?.container.remove();
-    pruneItems(host);
+    try {
+        closePage(host);
+    } finally {
+        try {
+            host.tasks?.unmount?.();
+        } finally {
+            host.tasks?.container.remove();
+            pruneItems(host);
+        }
+    }
 }
 
 export function startUiHost(options: UiHostOptions): UiHost {
+    const events = new AbortController();
+    const { signal } = events;
     const host: HostState = {
+        signal,
         options,
         items: [],
         autoOpen: false,
@@ -1023,39 +1053,50 @@ export function startUiHost(options: UiHostOptions): UiHost {
     const observer = new MutationObserver((mutations) => {
         if (mutations.some(shellChanged)) render(host);
     });
-    const watch = (): void => watchShell(host, observer);
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", watch, { once: true });
-    } else {
-        watch();
-    }
-    document.addEventListener("click", (event) => handleClick(host, event), true);
-    const events = new AbortController();
-    const { signal } = events;
-    for (const capture of [false, true]) {
-        const dismiss = (event: KeyboardEvent) => dismissOnEscape(host, event, capture);
-        window.addEventListener("keydown", dismiss, { capture, signal });
-    }
-    window.addEventListener("resize", () => render(host), { signal });
     const stopWatching = (): void => {
+        if (signal.aborted) return;
         events.abort();
         stop(host, observer);
     };
-    window.addEventListener("pagehide", stopWatching, { once: true });
-    options.subscribe((payload) => {
+    function receive(payload: unknown) {
+        if (signal.aborted) return;
         try {
             apply(host, payload);
         } catch (error) {
             reportFailure(host, error);
         }
-    });
-    options.fetchState().then(
-        (payload) => apply(host, payload),
-        (error: unknown) => reportFailure(host, error),
-    );
-    window.setTimeout(() => {
-        if (!host.sawMount)
-            host.options.proof("shell-observed", { delayed: true, ...shellFacts(host) });
-    }, 4000);
+    }
+    try {
+        const watch = (): void => watchShell(host, observer);
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", watch, { once: true, signal });
+        } else {
+            watch();
+        }
+        document.addEventListener("click", (event) => handleClick(host, event), {
+            capture: true,
+            signal,
+        });
+        for (const capture of [false, true]) {
+            const dismiss = (event: KeyboardEvent) => dismissOnEscape(host, event, capture);
+            window.addEventListener("keydown", dismiss, { capture, signal });
+        }
+        window.addEventListener("resize", () => render(host), { signal });
+        window.addEventListener("pagehide", options.onPageHide ?? stopWatching, {
+            once: true,
+            signal,
+        });
+        options.subscribe(receive, signal);
+        options.fetchState().then(receive, (error: unknown) => {
+            if (!signal.aborted) reportFailure(host, error);
+        });
+        afterDelay(signal, 4000, () => {
+            if (!host.sawMount)
+                host.options.proof("shell-observed", { delayed: true, ...shellFacts(host) });
+        });
+    } catch (error) {
+        stopWatching();
+        throw error;
+    }
     return { stop: stopWatching };
 }

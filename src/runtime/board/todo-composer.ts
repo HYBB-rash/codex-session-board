@@ -31,15 +31,15 @@ export function bindTodoComposer(
     report: (stage: string, detail: Record<string, unknown>) => void,
 ) {
     let active: Awaited<ReturnType<BoardService["openTodo"]>> | undefined;
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
 
     function release(id: string) {
         if (active?.binding.id !== id) return;
         active = undefined;
-        void desktop
-            .navigate({ kind: "todo-native-close", id })
-            .catch((error: unknown) =>
-                report("todo-composer-close-failed", { error: String(error) }),
-            );
+        void desktop.navigate({ kind: "todo-native-close", id }).catch((error: unknown) => {
+            if (!signal.aborted) report("todo-composer-close-failed", { error: String(error) });
+        });
     }
 
     async function save(value: Submission, draft: NonNullable<typeof active>) {
@@ -50,6 +50,7 @@ export function bindTodoComposer(
         } catch (failure) {
             error = failure instanceof Error ? failure.message : String(failure);
         }
+        if (signal.aborted) return;
         const acknowledged = !window.dispatchEvent(
             new CustomEvent("codex-enhancer:todo-result", {
                 detail: JSON.stringify({ id, requestId, error }),
@@ -67,11 +68,13 @@ export function bindTodoComposer(
         if (value && active?.binding.id === value.id) void save(value, active);
     }
 
-    window.addEventListener("codex-enhancer:todo-submit", receive);
+    window.addEventListener("codex-enhancer:todo-submit", receive, { signal });
     return {
         async open(body?: object, origin?: HTMLElement) {
+            signal.throwIfAborted();
             if (active) throw new Error("请先关闭当前 TODO");
             const draft = await board.openTodo(body);
+            signal.throwIfAborted();
             const { id } = draft.binding;
             active = draft;
             try {
@@ -82,6 +85,7 @@ export function bindTodoComposer(
                     }))
                 )
                     throw new Error("TODO 输入栏未能打开");
+                signal.throwIfAborted();
                 return { ok: true };
             } catch (error) {
                 release(id);
@@ -89,8 +93,8 @@ export function bindTodoComposer(
             }
         },
         stop() {
+            lifetime.abort();
             if (active) release(active.binding.id);
-            window.removeEventListener("codex-enhancer:todo-submit", receive);
         },
     };
 }

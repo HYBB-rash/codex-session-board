@@ -25,6 +25,20 @@ export async function whileActive<Value>(
     }
 }
 
+export function afterDelay(
+    signal: AbortSignal | undefined,
+    milliseconds: number,
+    work: () => void,
+) {
+    signal?.throwIfAborted();
+    const cancel = () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => {
+        signal?.removeEventListener("abort", cancel);
+        if (!signal?.aborted) work();
+    }, milliseconds);
+    signal?.addEventListener("abort", cancel, { once: true });
+}
+
 export async function withTimeout<Value>(
     work: Promise<Value>,
     milliseconds: number,

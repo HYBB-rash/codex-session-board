@@ -580,6 +580,7 @@ const fixture = `<!doctype html>
 const modules = [
     "./host.js",
     "./registry.js",
+    "./requests.js",
     "./conversation-actions.js",
     "../extensions/desktop/conversation-route.js",
 ];
