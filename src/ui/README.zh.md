@@ -12,7 +12,7 @@
 
 [共用样式](page.css)供看板和任务侧栏使用。看板组件局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记，以便加载到 Shadow DOM。
 
-栏目排序、优先级和 TODO 设置共用[菜单选项标记与定位](shared/positioned-menu.tsx)。各控件仍负责自己的选择和保存规则。
+栏目排序、优先级和 TODO 共用[菜单标记与定位](shared/positioned-menu.tsx)。[TODO 设置](todo-run-settings.ts)一起生成标签和选项。各控件负责自己的写入规则。
 
 新会话与 TODO 共用[项目查找](connection/new/target.ts)。核对新建会话时沿用原操作 ID 或请求 ID。
 

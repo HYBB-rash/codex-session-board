@@ -12,7 +12,7 @@ One [health reading](health/banner.tsx) updates empty-column hints, the connecti
 
 [Shared CSS](page.css) serves the board and sidebar. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx) for Shadow DOM.
 
-Column sort, priority and TODO settings share [choice markup and positioning](shared/positioned-menu.tsx). Each control owns its selection and save rules.
+Sort, priority and TODO share [menu markup and positioning](shared/positioned-menu.tsx). [TODO settings](todo-run-settings.ts) project labels and choices together. Each control owns writes.
 
 New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
 
