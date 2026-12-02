@@ -249,7 +249,8 @@ async function respond(runtime: Runtime, request: IncomingMessage, response: Ser
         (item) => item.path === path && item.method === request.method,
     );
     if (!operation) throw new RequestError(404, "接口不存在");
-    const payload = operation.method === "POST" ? await body(request, 12000) : {};
+    const limit = operation.action === "ReplySortScope" ? 2000000 : 12000;
+    const payload = operation.method === "POST" ? await body(request, limit) : {};
     json(
         response,
         operation.action === "Refresh" ? 202 : 200,

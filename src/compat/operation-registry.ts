@@ -109,6 +109,20 @@ const definitions: Record<string, Definition> = {
     Snapshot: ["GET", "/api/sessions", "读取会话状态"],
     Update: ["POST", "/api/state", "确认工作状态", editCard],
     Sort: ["POST", "/api/column-sort", "设置栏目排序", sortColumn],
+    ReplySortScope: [
+        "POST",
+        "/api/reply-sort-scope",
+        "登记看板当前筛选中的更新排序会话",
+        fields(
+            {
+                client: { ...text, maxLength: 64 },
+                accountScope: { ...text, maxLength: 64 },
+                ids: { ...text, maxLength: 1800000 },
+            },
+            ["client", "accountScope", "ids"],
+        ),
+        true,
+    ],
     Archive: ["POST", "/api/archive", "归档一条会话", archiveCard],
     ArchiveBatches: ["GET", "/api/archive-batches", "读取归档结果"],
     ArchiveRead: ["POST", "/api/archive-read", "读取已归档会话", byId, true],

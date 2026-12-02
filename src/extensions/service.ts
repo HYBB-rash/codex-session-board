@@ -114,6 +114,7 @@ import type {
     RecordWrite,
     TitleResolution,
 } from "./records.js";
+import { createReplySort } from "./reply-sort.js";
 import { type BoardSettings, defaults } from "./settings.js";
 import {
     createSideChatObserver,
@@ -216,6 +217,7 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     cwd: string;
     projectId: string | null;
     createdAt?: number | null;
+    recentReplyAt?: number | null;
     updatedAt: number;
     state: BoardState | null;
     sideChatActivity: SideChatActivity;
@@ -523,6 +525,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         observationSince: Date.now() / 1000,
         runtimeDirty: new Map<HostId, { epoch: number; ids: Set<ThreadId> }>(),
         historyReads: new Map<string, HistoryRead>(),
+        replySort: createReplySort(desktop),
         historySequence: 0,
         titleInFlight: new Set<string>(),
         nextTitleAttempt: new Map<string, { version: number; at: number }>(),
@@ -844,6 +847,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         sideChats.clear();
         runtime.runtimeDirty.clear();
         runtime.historyReads.clear();
+        runtime.replySort = createReplySort(desktop);
         runtime.nextTitleAttempt.clear();
         runtime.migrationRecords = records;
         runtime.records = shared ? {} : records;
@@ -1021,7 +1025,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             refreshProjects(connection, host),
             !host.taskError && runtime.settings.taskState !== "migration"
                 ? observeHost(connection, host, context)
-                : undefined,
+                : readHistory(connection, host, context, []),
         ]);
     }
 
@@ -1174,6 +1178,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (sideChat) sideChats.notice(connection, threadId);
     }
 
+    function replyNotice(hostId: HostId, threadId: ThreadId) {
+        if (!runtime.settings.recentReplySort || hostManagementError(hostId)) return;
+        const connection = runtime.hosts.get(hostId)?.connection;
+        if (connection) runtime.replySort.invalidate(connection, threadId);
+    }
+
     function taskChanged(hostId: HostId, watchId: string, paths: string[]) {
         return (
             hostTasks() &&
@@ -1224,6 +1234,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await readHistory(connection, host, context, history);
     }
 
+    function replyThreads(host: HostSnapshot) {
+        return [...host.currentActive].flatMap((id) => {
+            const thread = host.active.get(id);
+            return thread && mainReplyThread(thread) ? [thread] : [];
+        });
+    }
+
     async function readHistory(
         connection: HostConnection,
         host: HostSnapshot,
@@ -1235,9 +1252,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             runtime.historyReads.get(encodeCardId(hostId, thread.id))?.sequence ?? 0;
         candidates.sort((left, right) => sequence(left) - sequence(right));
         const deadline = performance.now() + historyPollBudgetMs;
-        for (const thread of candidates.slice(0, runtime.settings.historyPerPoll)) {
-            const timeout = Math.floor(deadline - performance.now());
-            if (timeout < 1) break;
+        const budget = historyBudget(runtime.settings.historyPerPoll, deadline);
+        if (runtime.settings.recentReplySort) {
+            const reserve = candidates.length ? Math.floor(runtime.settings.historyPerPoll / 4) : 0;
+            const replyBudget = historyBudget(runtime.settings.historyPerPoll - reserve, deadline);
+            await runtime.replySort.refresh(connection, replyThreads(host), () =>
+                replyBudget() === undefined ? undefined : budget(),
+            );
+        }
+        for (const thread of candidates) {
+            const timeout = budget();
+            if (timeout === undefined) break;
             try {
                 desktop.assertCurrent(connection);
                 await observeThread(connection, thread, context, timeout);
@@ -1626,7 +1651,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function snapshot() {
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
-        const boardSessions = visibleSessions(states).map(withSessionLink);
+        const boardSessions = visibleSessions(states).map(snapshotSession);
         const history = archiveHistory(runtime.ledger.batches);
         const remoteIds = new Set([
             ...runtime.hosts.keys(),
@@ -1677,12 +1702,30 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 cached: !currentProjectConnection(local),
             },
             fourColumns: runtime.settings.mode === "four",
+            recentReplySort: runtime.settings.recentReplySort === true,
             legacyMode: runtime.settings.mode === "legacy",
-            columnSorts: boardColumnSorts(runtime.ledger.columnSorts),
+            columnSorts: currentColumnSorts(),
             pendingDrafts: unresolvedDrafts(runtime.ledger).filter(
                 ({ source }) => source === "legacy",
             ),
         };
+    }
+
+    function snapshotSession(card: Card): Card {
+        const linked = withSessionLink(card);
+        if (!runtime.settings.recentReplySort || card.archived) return linked;
+        const thread = runtime.hosts.get(card.hostId)?.active.get(card.threadId);
+        if (thread && !mainReplyThread(thread)) return { ...linked, recentReplyAt: null };
+        const recentReplyAt = runtime.replySort.time(card.id);
+        return recentReplyAt === undefined ? linked : { ...linked, recentReplyAt };
+    }
+
+    function currentColumnSorts() {
+        const { columnSorts, recentReplyColumns } = runtime.ledger;
+        return boardColumnSorts(
+            columnSorts,
+            runtime.settings.recentReplySort ? recentReplyColumns : undefined,
+        );
     }
 
     function withSessionLink(card: Card): Card {
@@ -2524,17 +2567,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (state === todoSortColumn && requested.field !== "updated_at") ||
             (state !== todoSortColumn &&
                 !Object.hasOwn(visibleStates(runtime.settings.mode), state)) ||
+            (requested.field === "recent_reply_at" && !runtime.settings.recentReplySort) ||
             !supportsColumnSort(requested.field, requested.direction)
         )
             throw new Error("排序不合法");
         return ledger.change((old) => {
             const preference = nextColumnSort(requested, old.columnSorts[state]);
-            const stored =
-                preference.field === "created_at"
-                    ? { ...preference, field: "updated_at" as const }
-                    : preference;
+            const stored = { ...preference, field: "updated_at" as const };
+            const recent = { ...old.recentReplyColumns };
+            if (runtime.settings.recentReplySort && state !== todoSortColumn) {
+                if (preference.field === "recent_reply_at") recent[state] = true;
+                else delete recent[state];
+            }
             return {
-                next: { ...old, columnSorts: { ...old.columnSorts, [state]: stored } },
+                next: {
+                    ...old,
+                    columnSorts: { ...old.columnSorts, [state]: stored },
+                    ...(Object.keys(recent).length || old.recentReplyColumns
+                        ? { recentReplyColumns: recent }
+                        : {}),
+                },
                 result: { ok: true, state, preference },
             };
         });
@@ -3219,7 +3271,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 .filter((id) => !reviewed.has(id))
                 .sort(),
             oldArchiveBatches: oldArchiveEvidence(),
-            columnSorts: boardColumnSorts(runtime.ledger.columnSorts),
+            columnSorts: currentColumnSorts(),
         };
         const token = await sha256Hex(JSON.stringify(preview));
         if (confirm === undefined) return { ...preview, token };
@@ -3266,6 +3318,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             case "/api/sessions":
             case "/api/refresh":
                 return refreshSnapshot(account);
+            case "/api/reply-sort-scope":
+                return setReplySortScope(body);
             case "/api/new":
                 return create((body as DraftInput | undefined) ?? {});
             case "/api/connect":
@@ -3280,6 +3334,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             default:
                 return requestSessionAction(path, body);
         }
+    }
+
+    function setReplySortScope(body?: object) {
+        const { client, ids, accountScope } = (body ?? {}) as Record<string, unknown>;
+        if (accountScope !== runtime.accountScope || typeof client !== "string" || !client)
+            throw new Error("看板账号已变更");
+        const values: unknown = typeof ids === "string" ? JSON.parse(ids) : null;
+        if (
+            !Array.isArray(values) ||
+            values.length > 20000 ||
+            !values.every((id) => typeof id === "string")
+        )
+            throw new Error("看板会话范围无效");
+        if (runtime.settings.recentReplySort) runtime.replySort.scope(client, values);
+        return { ok: true };
     }
 
     async function requestSessionAction(path: string, body?: object) {
@@ -3388,6 +3457,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         sideChatConnectionChanged,
         projectChanged,
         todoNotice: todos.notice,
+        replyNotice,
         notice,
         taskChanged,
         subscribe(listener: (value: ReturnType<typeof snapshot>) => void) {
@@ -3434,4 +3504,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         createBesideBoard: (body: object | undefined, showDraft: ShowDraft) =>
             create((body ?? {}) as DraftInput, showDraft),
     };
+}
+
+function historyBudget(limit: number, deadline: number) {
+    let remaining = limit;
+    return () => {
+        const timeout = Math.floor(deadline - performance.now());
+        if (remaining <= 0 || timeout < 1) return undefined;
+        remaining--;
+        return timeout;
+    };
+}
+
+function mainReplyThread(thread: Thread) {
+    return !thread.attachedToThreadId && !thread.parentThreadId;
 }

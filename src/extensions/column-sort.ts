@@ -1,5 +1,5 @@
 export const columnSortValues = {
-    field: ["updated_at", "created_at"],
+    field: ["updated_at", "created_at", "recent_reply_at"],
     direction: ["asc", "desc"],
 } as const;
 export const todoSortColumn = "todo";
@@ -22,11 +22,18 @@ export function sessionColumnSort(preference: SortPreference = defaultSessionSor
     return preference.field === "updated_at" ? { ...preference, field: "created_at" } : preference;
 }
 
-export function boardColumnSorts(sorts: Record<string, SortPreference>) {
+export function boardColumnSorts(
+    sorts: Record<string, SortPreference>,
+    recent: Record<string, true> = {},
+) {
     return Object.fromEntries(
         Object.entries(sorts).map(([column, preference]) => [
             column,
-            column === todoSortColumn ? preference : sessionColumnSort(preference),
+            column === todoSortColumn
+                ? preference
+                : sessionColumnSort(
+                      recent[column] ? { ...preference, field: "recent_reply_at" } : preference,
+                  ),
         ]),
     );
 }

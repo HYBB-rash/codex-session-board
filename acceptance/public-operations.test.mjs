@@ -338,6 +338,81 @@ test("same-version column sorts share a ledger revision across concurrent writes
     });
 });
 
+test("recent reply sorting is scoped, responds to completion, and preserves rollback preferences", async (context) => {
+    const directory = isolated(context);
+    const settings = { recentReplySort: true };
+    let completedAt = 1100;
+    const board = createBoardFixture(directory, Object.entries(labels), {
+        settings,
+        transport(packet, desktop, forward) {
+            const { hostId, request } = packet;
+            if (request.method !== "thread/turns/list") return forward(packet, desktop);
+            const turn = {
+                id: `reply-${completedAt}`,
+                status: "completed",
+                itemsView: request.params.itemsView,
+                completedAt,
+                items: [{ id: "final", type: "agentMessage", phase: "final_answer", text: "回复" }],
+            };
+            desktop.receive({
+                type: "mcp-response",
+                hostId,
+                message: { id: request.id, result: { data: [turn], nextCursor: null } },
+            });
+        },
+    });
+    await board.step("running", 1000);
+    const server = await startBoardServer({
+        stateDir: directory,
+        port: 0,
+        request: (route, body) => board.service.request(route, body),
+        cacheAccount: () => "acceptance-account",
+    });
+    context.after(() => server.close());
+    const { request } = await connectBoard(directory);
+    const { id, threadId, accountScope, hostId } = board.card();
+    const sort = (field, version, direction = "asc") =>
+        request("/api/column-sort", { state: "review", field, direction, version });
+    await sort("updated_at", 0);
+    await sort("recent_reply_at", 1);
+    assert.equal(board.card().recentReplyAt, undefined);
+    await request("/api/reply-sort-scope", {
+        client: "acceptance",
+        accountScope,
+        ids: JSON.stringify([id]),
+    });
+    await request("/api/refresh", {});
+    assert.equal(board.card().recentReplyAt, 1100);
+    completedAt = 1200;
+    board.service.replyNotice(hostId, threadId);
+    await request("/api/refresh", {});
+    assert.equal(board.card().recentReplyAt, 1200);
+    assert.equal(board.card().createdAt, 1000);
+    await assert.rejects(
+        request("/api/column-sort", {
+            state: "todo",
+            field: "recent_reply_at",
+            direction: "asc",
+            version: 0,
+        }),
+        /排序不合法/,
+    );
+    settings.recentReplySort = false;
+    await board.step("restart");
+    const gated = await request("/api/sessions");
+    assert.equal(gated.recentReplySort, false);
+    assert.equal(gated.columnSorts.review.field, "created_at");
+    await sort("created_at", 2, "desc");
+    settings.recentReplySort = true;
+    await board.step("restart");
+    const reopened = await request("/api/sessions");
+    assert.deepEqual(reopened.columnSorts.review, {
+        field: "recent_reply_at",
+        direction: "desc",
+        version: 3,
+    });
+});
+
 test("MCP saves use the live state and input revisions across HTTP", async (context) => {
     const { board, client, mcpUpdate } = await liveBoard(context);
     const stale = board.edit("blocked", "stale");

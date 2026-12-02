@@ -38,6 +38,8 @@ export type ConnectResults = (board: BoardService, signal: AbortSignal) => Deskt
 
 const sideChatNotification = /^(turn\/(started|completed)|thread\/status\/changed)$/;
 const boardNotification = /^(thread\/(archived|unarchived)|item\/completed)$/;
+const replyNotification =
+    /^(turn\/completed|thread\/(reverted|archived|unarchived)|codex\/event\/thread_rolled_back)$/;
 type NativeNotification = NonNullable<ReturnType<DesktopConnection["receive"]>>;
 
 function refreshObservedBoard(board: BoardService, signal: AbortSignal) {
@@ -64,6 +66,7 @@ function notifyBoard(board: BoardService, packet: NativeNotification, signal: Ab
     )
         board.todoNotice(host, method, params);
     const sideChat = sideChatNotification.test(method);
+    if (replyNotification.test(method)) board.replyNotice(host, params.threadId);
     if (sideChat || boardNotification.test(method)) board.notice(host, params.threadId, sideChat);
 }
 

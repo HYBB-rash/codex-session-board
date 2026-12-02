@@ -6,6 +6,7 @@ import type { DraftRecord } from "./drafts.js";
 export interface BoardLedger {
     batches: ArchiveBatch[];
     columnSorts: Record<string, SortPreference>;
+    recentReplyColumns?: Record<string, true>;
     pendingDrafts?: DraftRecord[];
     archiveMigrationEnabled?: boolean;
     archiveMoves?: Record<string, ArchiveMove>;

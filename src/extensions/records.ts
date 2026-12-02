@@ -154,6 +154,7 @@ function changedLedger(ledger: BoardLedger, seed: BoardLedger): BoardLedger {
                 ([state, sort]) => !isDeepStrictEqual(seed.columnSorts[state], sort),
             ),
         ),
+        ...(ledger.recentReplyColumns && { recentReplyColumns: ledger.recentReplyColumns }),
         ...(ledger.pendingDrafts && {
             pendingDrafts: changedRows(ledger.pendingDrafts, seed.pendingDrafts ?? [], draftKey),
         }),
@@ -162,17 +163,26 @@ function changedLedger(ledger: BoardLedger, seed: BoardLedger): BoardLedger {
 }
 
 function applyLedgerWrite({ expected, next }: LedgerWrite, current: BoardLedger) {
-    const { columnSorts: oldSorts, ...oldRecovery } = expected;
-    const { columnSorts: newSorts, ...newRecovery } = next;
-    const { columnSorts, ...recovery } = current;
-    const writesSorts = !isDeepStrictEqual(oldSorts, newSorts);
+    const { columnSorts: oldSorts, recentReplyColumns: oldReplyColumns, ...oldRecovery } = expected;
+    const { columnSorts: newSorts, recentReplyColumns: newReplyColumns, ...newRecovery } = next;
+    const { columnSorts, recentReplyColumns, ...recovery } = current;
+    const writesSorts =
+        !isDeepStrictEqual(oldSorts, newSorts) ||
+        !isDeepStrictEqual(oldReplyColumns, newReplyColumns);
     const writesRecovery = !isDeepStrictEqual(oldRecovery, newRecovery);
-    if (writesSorts && !isDeepStrictEqual(oldSorts, columnSorts)) return undefined;
+    if (
+        writesSorts &&
+        (!isDeepStrictEqual(oldSorts, columnSorts) ||
+            !isDeepStrictEqual(oldReplyColumns, recentReplyColumns))
+    )
+        return undefined;
     if ((writesRecovery || !writesSorts) && !isDeepStrictEqual(oldRecovery, recovery))
         return undefined;
+    const replyColumns = writesSorts ? newReplyColumns : recentReplyColumns;
     return {
         ...(writesRecovery ? newRecovery : recovery),
         columnSorts: writesSorts ? newSorts : columnSorts,
+        ...(replyColumns && { recentReplyColumns: replyColumns }),
     };
 }
 
@@ -190,6 +200,7 @@ export function createBoardLedgers(file: string) {
                 (left, right) => right.createdAt - left.createdAt,
             ),
             columnSorts: { ...imported.columnSorts, ...saved.columnSorts },
+            ...(saved.recentReplyColumns && { recentReplyColumns: saved.recentReplyColumns }),
             ...archiveLedgerSettings(saved),
             ...((imported.pendingDrafts || saved.pendingDrafts) && {
                 pendingDrafts: mergeDrafts(imported.pendingDrafts, saved.pendingDrafts),
