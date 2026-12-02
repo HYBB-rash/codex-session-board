@@ -6,7 +6,9 @@ English | [中文](recovery.zh.md)
 
 <a id="ledger-writes"></a>
 
-Drafts, sorting and archives share one [ledger queue](../../src/extensions/ledger.ts) per service. Capture the account on enqueue, read at execution, and recheck the account before and after writing. Early reads can overwrite other changes. [Interleaving test](../../src/extensions/project-assignment.test.ts) · [Queue ownership](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md)
+Each service [queues](../../src/extensions/ledger.ts) drafts, sorting and archives together. Capture the account on enqueue and recheck before and after writing. Read at execution so prior edits survive. [Interleaving test](../../src/extensions/project-assignment.test.ts) · [Queue ownership](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md)
+
+The shared [import delta check](../../src/extensions/records.ts) keys archives by batch ID and drafts by project and request IDs.
 
 The [board service](../../src/extensions/service.ts) assigns the next card revision. The [runtime storage adapter](../../src/runtime/board/storage.ts) isolates local data by account and user. Local edits check the expected revision and publish the record and change together. The [host journal](../../src/extensions/task-store.ts) publishes by hard link in the owning host's private directory. It selects the highest valid sequence for revisions and archive claims. Revision contenders read back the winning operation ID. Both paths recheck the account before updating memory. Offline cards retain the last observation. Codex's directories confirm active and archived status. [Local records](../../src/extensions/records.ts) · [Legacy import and rollback](../../src/migration/README.md)
 
