@@ -4,7 +4,7 @@
 
 ## 按请求路径查找
 
-修改原生会话浮层时，从[窗口宿主](host.ts)核对[导航与关闭后的焦点](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
+[窗口宿主](host.ts)以同一个居中矩形定位原生会话浮层、遮罩阴影和看板裁剪区域。修改浮层时核对[导航与关闭后的焦点](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
 
 主进程在[运行时入口](main.ts)接入 Electron，`createBoardBroker` 将公开操作交给窗口，[预加载入口](preload.ts)连接桌面和看板服务。调整请求号、超时、窗口切换或重连前，读[桌面请求与连接归属](../../docs/subsystems/desktop-requests.zh.md)。调整存储适配器、丢回执重试或恢复时，读[看板记录与恢复](../../docs/subsystems/recovery.zh.md)。
 
