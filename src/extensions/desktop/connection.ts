@@ -158,6 +158,8 @@ type NativeMethod =
     | "thread/start"
     | "turn/start"
     | "model/list"
+    | "config/read"
+    | "configRequirements/read"
     | "skills/list"
     | "permissionProfile/list"
     | "fs/readDirectory"
