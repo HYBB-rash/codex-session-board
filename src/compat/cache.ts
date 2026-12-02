@@ -5,10 +5,14 @@ import { emptySideChatActivity } from "../extensions/side-chat.js";
 import { object } from "./operations.js";
 import { readPrivateJson } from "./service/private-file.js";
 
-function offlineCard(session: object) {
+function offlineCard(row: unknown, requireIdentity = false) {
+    const card = object<"id" | "title" | "state">(row);
+    if (!card) return null;
+    if (requireIdentity && (typeof card.id !== "string" || typeof card.title !== "string"))
+        return null;
     return {
-        ...session,
-        state: migratedState(object<"state">(session)?.state),
+        ...card,
+        state: migratedState(card.state),
         sideChatActivity: emptySideChatActivity,
         ...cachedCardAccess,
         canRestore: false,
@@ -24,17 +28,9 @@ function readOnlySnapshot(value: unknown, capturedAt: number) {
     const { sessions, health, archivedSessions, todoSupported } = current;
     const states = object<"to_archive">(current.states);
     const projectCatalog = object(current.projectCatalog);
-    if (
-        !states ||
-        !Array.isArray(sessions) ||
-        !sessions.every((session) => {
-            const card = object<"id" | "title">(session);
-            return card && typeof card.id === "string" && typeof card.title === "string";
-        }) ||
-        !object(health) ||
-        !projectCatalog
-    )
-        return null;
+    if (!states || !Array.isArray(sessions) || !object(health) || !projectCatalog) return null;
+    const cards = sessions.map((row) => offlineCard(row, true));
+    if (cards.includes(null)) return null;
     const { to_archive: _archive, ...visibleStates } = states;
     return {
         ...current,
@@ -51,13 +47,10 @@ function readOnlySnapshot(value: unknown, capturedAt: number) {
             capturedAt,
         },
         projectCatalog: { ...projectCatalog, cached: true, pending: false },
-        sessions: sessions.map(offlineCard),
+        sessions: cards,
         ...(typeof todoSupported === "boolean" && { todoSupported: false }),
         archivedSessions: Array.isArray(archivedSessions)
-            ? archivedSessions.flatMap((row: unknown) => {
-                  const session = object(row);
-                  return session ? [offlineCard(session)] : [];
-              })
+            ? archivedSessions.map((row) => offlineCard(row)).filter((card) => card !== null)
             : archivedSessions,
         offline: true,
     };
