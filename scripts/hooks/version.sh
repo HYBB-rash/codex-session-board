@@ -55,9 +55,16 @@ base="$(git rev-parse --verify HEAD 2>/dev/null || printf unborn)"
 manifest="$(git show "$base:package.json" 2>/dev/null || git show :package.json)"
 next="$(node -e '
     const { version } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-    const parts = /^(\d+\.\d+)\.(\d+)$/.exec(version);
+    const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
     if (!parts) throw new Error(`Expected a stable package version, got ${version}`);
-    console.log(`${parts[1]}.${BigInt(parts[2]) + 1n}`);
+    const [major, minor, patch] = parts.slice(1).map(BigInt);
+    if (patch < 99n) {
+        console.log(`${major}.${minor}.${patch + 1n}`);
+    } else if (minor < 9n) {
+        console.log(`${major}.${minor + 1n}.0`);
+    } else {
+        console.log(`${major + 1n}.0.0`);
+    }
 ' <<< "$manifest")"
 npm --prefix "$temp" version "$next" --allow-same-version --no-git-tag-version --ignore-scripts
 
