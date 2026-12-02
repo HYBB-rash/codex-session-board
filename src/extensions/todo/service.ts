@@ -12,12 +12,15 @@ import {
 import { encodeCardId, isUuid, uuidPattern } from "../desktop/identity.js";
 import type { PriorityFields } from "../priority-types.js";
 import {
+    mismatchActual,
     prepareTodoExecution,
     projectDirectory,
     provisionTodoWorktree,
     startTodoThread,
     verifyTodoWorktree,
 } from "./execution.js";
+import { checkRunVersion, runBasis, submittedRecord } from "./run-claim.js";
+import { readTodoRunOptions } from "./selection.js";
 import { createTodoStore, type TodoStoreTarget } from "./store.js";
 import {
     cardSelection,
@@ -28,6 +31,9 @@ import {
     type TodoOpenRequest,
     type TodoPhase,
     type TodoRecord,
+    type TodoRunRequest,
+    type TodoRunVersion,
+    type TodoSelection,
     type TodoTarget,
     todoEditable,
     todoEffort,
@@ -129,6 +135,15 @@ function worktreeBinding(phase: TodoPhase) {
 
 function retryPhase(phase: TodoPhase, message: string): TodoPhase {
     return { kind: "retry", message, ...worktreeBinding(phase) };
+}
+
+function observedSettings(
+    record: TodoRecord,
+    actual: TodoSelection | undefined,
+    source: "thread" | "turn",
+) {
+    if (!record.lastRun || !actual) return record;
+    return { ...record, lastRun: { ...record.lastRun, actual, source } };
 }
 
 export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) {
@@ -407,47 +422,66 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         ports.changed();
     }
 
-    async function run(request: TodoOpenRequest) {
+    async function runOptions(request: TodoRunVersion) {
+        const { current, owner } = await checkedTarget(request);
+        checkRunVersion(request, current);
+        const record = await requireDraft(current, request);
+        if (record.sequence !== request.sequence) throw new Error(changed);
+        await ports.verify(record.target, current.connection);
+        const directory = worktreeBinding(record.phase).worktreeCheckout?.cwd ?? record.target.cwd;
+        const options = await readTodoRunOptions(
+            desktop,
+            current.connection,
+            directory,
+            current.scope,
+        );
+        await ports.fresh(owner);
+        desktop.assertCurrent(current.connection);
+        return options;
+    }
+
+    async function run(request: TodoRunRequest) {
         if (!supported) throw new Error(unavailable);
         const { current, owner } = await checkedTarget(request);
-        const record = await requireDraft(current, request);
-        const operation = crypto.randomUUID();
+        const basis = await runBasis(store, current, request);
+        await ports.fresh(owner);
+        desktop.assertCurrent(current.connection);
+        if (!basis.ready) return { ok: true, status: basis.status };
+        const record = submittedRecord(basis.ready, request);
+        const { operation } = request;
         const key = workKey(current.scope, record);
         const worktree = worktreeBinding(record.phase);
-        if (running.has(key)) throw new Error("这条 TODO 已开始启动，请刷新后查看");
-        running.add(key);
-        try {
-            const claim = await changedPhase(current, record, {
-                kind: "preparing",
-                operation,
-                cwd: worktree.worktreeCheckout?.cwd ?? record.target.cwd,
-                expiresAt: Date.now() + claimLifetimeMs,
-                ...(record.input.settings.worktree
-                    ? {
-                          worktreeRoot: worktreeRoot(current, record, operation),
-                          ...worktree,
-                      }
-                    : {}),
-            });
-            if (!claim) throw new Error(changed);
-            void launch(owner, current, claim)
-                .catch((error: unknown) =>
-                    ports.proof("todo-launch-state-unconfirmed", {
-                        id: record.id,
-                        error: errorText(error),
-                    }),
-                )
-                .finally(() => {
-                    running.delete(key);
-                    const latest = records.get(hostKey(record.target.hostId, record.id));
-                    if (latest) track(current.scope, latest);
-                    ports.changed();
-                });
-            return { ok: true };
-        } catch (error) {
-            running.delete(key);
-            throw error;
+        const claim = await changedPhase(current, record, {
+            kind: "preparing",
+            operation,
+            cwd: worktree.worktreeCheckout?.cwd ?? record.target.cwd,
+            expiresAt: Date.now() + claimLifetimeMs,
+            ...(record.input.settings.worktree
+                ? {
+                      worktreeRoot: worktreeRoot(current, record, operation),
+                      ...worktree,
+                  }
+                : {}),
+        });
+        if (!claim) {
+            const observed = await runBasis(store, current, request);
+            return { ok: true, status: observed.status };
         }
+        running.add(key);
+        void launch(owner, current, claim)
+            .catch((error: unknown) =>
+                ports.proof("todo-launch-state-unconfirmed", {
+                    id: record.id,
+                    error: errorText(error),
+                }),
+            )
+            .finally(() => {
+                running.delete(key);
+                const latest = records.get(hostKey(record.target.hostId, record.id));
+                if (latest) track(current.scope, latest);
+                ports.changed();
+            });
+        return { ok: true, status: "preparing" };
     }
 
     async function prepareWorkspace(
@@ -488,9 +522,15 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         const { connection } = current;
         const ready = await prepareTodoExecution(desktop, store, current, claim, phase.cwd);
         await ports.fresh(owner);
-        const thread = await startTodoThread(desktop, connection, ready.threadParams);
+        const thread = await startTodoThread(
+            desktop,
+            connection,
+            ready.threadParams,
+            current.scope,
+        );
         const params = ready.turnParams(thread.model, thread.effort);
         return {
+            actual: { model: thread.model, serviceTier: thread.serviceTier },
             cwd: phase.cwd,
             params,
             threadId: thread.threadId,
@@ -510,12 +550,17 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             await ports.fresh(owner);
         } catch (error) {
             await ports.fresh(owner);
-            await changedPhase(current, prepared, retryPhase(prepared.phase, errorText(error)));
+            const failed = observedSettings(prepared, mismatchActual(error), "thread");
+            await changedPhase(current, failed, retryPhase(prepared.phase, errorText(error)));
             return;
         }
-        const { params, ...intent } = binding;
+        const { params, actual, ...intent } = binding;
         const phase = { ...intent, kind: "sending" as const, messageId: crypto.randomUUID() };
-        const sending = await changedPhase(current, prepared, phase);
+        const sending = await changedPhase(
+            current,
+            observedSettings(prepared, actual, "thread"),
+            phase,
+        );
         if (!sending) return;
         await sendFirstTurn(owner, current, sending, phase, params);
     }
@@ -546,7 +591,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         }
         if (scope !== current.scope) return;
         const turnId = (reply as { turn?: { id: unknown } } | null)?.turn?.id;
-        if (typeof turnId === "string")
+        if (typeof turnId === "string" && turnId.trim())
             await placeAcceptedTurn(owner, current, sending, phase, turnId);
         else await changedPhase(current, sending, { ...phase, kind: "checking" });
     }
@@ -647,6 +692,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             ),
         open,
         run,
+        runOptions,
         remove,
         deletionStatus,
         check,

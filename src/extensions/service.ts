@@ -120,6 +120,8 @@ import {
     type TodoDeleteRequest,
     type TodoOpenRequest,
     type TodoRecord,
+    type TodoRunRequest,
+    type TodoRunVersion,
     type TodoTarget,
     todoEditable,
 } from "./todo/types.js";
@@ -3317,7 +3319,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (path === "/api/todo/delete-status")
             return todos.deletionStatus(body as TodoDeleteRequest);
         const input = body as TodoOpenRequest;
-        if (path === "/api/todo/run") return todos.run(input);
+        if (path === "/api/todo/options") return todos.runOptions(body as TodoRunVersion);
+        if (path === "/api/todo/run") return todos.run(body as TodoRunRequest);
         if (path === "/api/todo/reconcile") return todos.check(input);
         throw new Error(unsupportedOperation);
     }

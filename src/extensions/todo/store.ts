@@ -104,5 +104,13 @@ export function createTodoStore(desktop: DesktopConnection) {
         );
     }
 
-    return { target, latest, list, publishNext, saveAttachment, readAttachments };
+    return {
+        target,
+        latest,
+        version: journal.revision,
+        list,
+        publishNext,
+        saveAttachment,
+        readAttachments,
+    };
 }

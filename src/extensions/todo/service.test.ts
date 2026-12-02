@@ -270,13 +270,29 @@ async function until<T>(read: () => T | undefined): Promise<T> {
     throw new Error("TODO state did not settle");
 }
 
+function runRequest(service: ReturnType<typeof createTodoService>) {
+    const card = service.cards()[0];
+    assert.ok(card);
+    const { id, hostId, revision, sequence, storeId, accountScope, selection } = card;
+    return {
+        id,
+        hostId,
+        revision,
+        sequence,
+        storeId,
+        accountScope,
+        selection,
+        operation: crypto.randomUUID(),
+    };
+}
+
 async function saveDraft(state: ReturnType<typeof fixture>, value = referenceDraft) {
     const service = state.window();
     const { target } = state;
     await service.refresh(owner, [target.hostId]);
     const draft = await service.open(target);
     await draft.save({ ...value, hostId: target.hostId }, crypto.randomUUID());
-    return { service, request: { id: draft.binding.id, hostId: target.hostId, revision: 1 } };
+    return { service, request: runRequest(service) };
 }
 
 async function assertHandoff(
@@ -417,7 +433,7 @@ test("a draft previously blocked by a file reference can retry without editing",
     assert.equal(card.status, "retry");
     assert.equal(card.message, message);
 
-    await restarted.run(request);
+    await restarted.run(runRequest(restarted));
     await assertHandoff(restarted, request);
 
     assert.deepEqual(state.binaryReads, []);
@@ -579,14 +595,17 @@ test("one window claims a saved revision and an ambiguous receipt recovers the o
     const draft = await first.open({ ...destination, hostId });
     await draft.save(input, crypto.randomUUID());
     assert.equal(state.attempts.length, 0);
-    const request = { id: draft.binding.id, hostId, revision: 1 };
+    const request = runRequest(first);
 
-    const claims = await Promise.allSettled([first.run(request), second.run(request)]);
-    assert.equal(claims.filter(({ status }) => status === "fulfilled").length, 1);
-    const observed = claims[0]?.status === "fulfilled" ? first : second;
+    await Promise.all([first.run(request), second.run(request)]);
+    const observed = await until(() =>
+        [first, second].find((service) =>
+            service.cards().some(({ status }) => status === "checking"),
+        ),
+    );
     await until(() => observed.cards().find(({ status }) => status === "checking"));
     assert.equal(state.attempts.length, 1);
-    await assert.rejects(observed.run(request), /已开始启动/);
+    assert.equal((await observed.run(request)).status, "checking");
 
     const restarted = state.window();
     await restarted.refresh(owner, [hostId]);
@@ -605,14 +624,16 @@ test("an unsent request can retry and a placement failure only retries placement
     await first.refresh(owner, [hostId]);
     const draft = await first.open({ ...destination, hostId });
     await draft.save(input, crypto.randomUUID());
-    const request = { id: draft.binding.id, hostId, revision: 1 };
+    const request = runRequest(first);
 
     await first.run(request);
     const failed = await until(() => first.cards().find(({ status }) => status === "retry"));
     assert.equal(failed.preview, input.text);
     assert.equal(state.placements(), 0);
 
-    await first.run(request);
+    assert.equal((await first.run(request)).status, "retry");
+    assert.equal(state.attempts.length, 1);
+    await first.run(runRequest(first));
     await until(() => first.cards().find(({ status }) => status === "placing"));
     assert.equal(state.attempts.length, 2);
     assert.equal(state.placements(), 1);
@@ -660,13 +681,13 @@ test("retry retains the verified native worktree across a service restart", asyn
         },
         crypto.randomUUID(),
     );
-    const request = { id: draft.binding.id, hostId, revision: 1 };
+    const request = runRequest(first);
     await first.run(request);
     await until(() => first.cards().find(({ status }) => status === "retry"));
 
     const restarted = state.window();
     await restarted.refresh(owner, [hostId]);
-    await restarted.run(request);
+    await restarted.run(runRequest(restarted));
     await until(() => Object.values(restarted.handoffs())[0]);
     assert.equal(state.provisions(), 1);
     assert.equal(state.runDirectories.length, 2);
@@ -682,7 +703,7 @@ test("an edit replaces the same draft and prevents stale saves and runs", async 
     const draft = await writer.open({ hostId });
     await draft.save(input, crypto.randomUUID());
 
-    const request = { id: draft.binding.id, hostId, revision: 1 };
+    const request = runRequest(writer);
     const [edit, stale] = await Promise.all([writer.open(request), other.open(request)]);
     const text = "Updated before running";
     await edit.save({ ...input, text, persisted: text }, crypto.randomUUID());
