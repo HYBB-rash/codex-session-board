@@ -797,7 +797,7 @@ function orderedTodos(child) {
     ).join(" ");
 }
 
-async function checkTodoSort({ child, find }, { calls }) {
+async function checkTodoSort({ child, find, drag, title, transfer }, { calls, current }) {
     const trigger = () => find('button[aria-controls="sort-todo"]');
     const newest = "unset high-new medium low high-old";
     const oldest = "high-old low medium high-new unset";
@@ -819,6 +819,18 @@ async function checkTodoSort({ child, find }, { calls }) {
             "the TODO direction was not saved to its own column",
         );
     }
+    const todo = find("#column-todo");
+    const heading = todo.querySelector(".column-heading");
+    const session = title();
+    requireInBrowser(find("#board > .column") === todo, "TODO was not the first column");
+    requireInBrowser(
+        heading.querySelector(".column-count").getAttribute("aria-label") === "5 条 TODO",
+        "the TODO count has an incorrect accessible label",
+    );
+    drag(session, "dragstart");
+    requireInBrowser(transfer.getData("text/plain") === current().id, "card drag did not start");
+    requireInBrowser(drag(heading, "dragover") && drag(heading, "drop"), "TODO accepted a card");
+    drag(session, "dragend");
     requireInBrowser(orderedTodos(child) === newest, "TODO did not default to newest first");
     await choose("asc", oldest);
     priority().click();
