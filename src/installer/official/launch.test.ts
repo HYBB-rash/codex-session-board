@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
+import { runInNewContext } from "node:vm";
 import extension from "../../extensions/extension.js";
 import { createSidebarRegistry } from "../../runtime/registry.js";
 import { connect } from "./attach.js";
@@ -261,15 +262,30 @@ test("the official sidebar returns the entry registered by the ordinary extensio
         });
         const data = JSON.stringify({ method: "Runtime.bindingCalled", params: { name, payload } });
         socket.emit(new MessageEvent("message", { data }));
-        const prefix = "window.__officialBridgeReply?.(1, true, ";
         const reply = await context.waitFor(() => {
-            const value = socket.calls.find(({ params }) => params?.expression?.startsWith(prefix))
-                ?.params?.expression;
+            const value = socket.calls.find(({ params }) =>
+                params?.expression?.includes("&& window.__officialBridgeReply?.(1, true, "),
+            )?.params?.expression;
             assert.ok(value);
             return value;
         });
         const items = registeredBoardItems();
-        assert.deepEqual(JSON.parse(reply.slice(prefix.length, -1)), { items, autoOpen: false });
+        const deliver = context.mock.fn();
+        const send = () => {};
+        const page = {
+            [name]: send,
+            __officialBridgeSend: () => {},
+            __officialBridgeReply: deliver,
+        };
+        runInNewContext(reply, { window: page });
+        assert.equal(deliver.mock.callCount(), 0);
+        page.__officialBridgeSend = send;
+        runInNewContext(reply, { window: page });
+        assert.deepEqual(JSON.parse(JSON.stringify(deliver.mock.calls[0]?.arguments)), [
+            1,
+            true,
+            { items, autoOpen: false },
+        ]);
     } finally {
         for (const {
             arguments: [signal, stop],
@@ -278,8 +294,12 @@ test("the official sidebar returns the entry registered by the ordinary extensio
             process.removeListener(signal, stop);
             stop();
         }
-        socket.emit(new Event("close"));
         await service;
+        assert.ok(
+            socket.calls.some(({ params }) =>
+                params?.expression?.endsWith("&& window.__officialBridgeStop?.()"),
+            ),
+        );
     }
 });
 

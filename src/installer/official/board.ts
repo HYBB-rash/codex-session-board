@@ -55,11 +55,21 @@ function boardRunning(service: BoardService): boolean {
     );
 }
 
-function bridgeReply(connection: CdpConnection, id: number, ok: boolean, value: unknown): void {
+function ownsBridge(binding: string): string {
+    return `window.__officialBridgeSend && window.__officialBridgeSend === window[${JSON.stringify(binding)}]`;
+}
+
+function bridgeReply(
+    connection: CdpConnection,
+    binding: string,
+    id: number,
+    ok: boolean,
+    value: unknown,
+): void {
     const payload = JSON.stringify(value ?? null);
     void evaluate(
         connection,
-        `window.__officialBridgeReply?.(${id}, ${ok}, ${payload})`,
+        `${ownsBridge(binding)} && window.__officialBridgeReply?.(${JSON.stringify(id)}, ${ok}, ${payload})`,
         5000,
     ).catch((error: unknown) => logBoard("bridge-reply-failed", { error: String(error) }));
 }
@@ -114,30 +124,32 @@ function receive(
     if (request.method === "send") {
         if (request.channel === "codex-enhancer:proof")
             logBoard("proof", { value: request.args[0] });
-        bridgeReply(connection, request.id, true, null);
+        bridgeReply(connection, binding, request.id, true, null);
         return;
     }
     void invoke(connection, storage, request.channel, request.args).then(
-        (result) => bridgeReply(connection, request.id, true, result),
-        (error: unknown) => bridgeReply(connection, request.id, false, errorText(error)),
+        (result) => bridgeReply(connection, binding, request.id, true, result),
+        (error: unknown) => bridgeReply(connection, binding, request.id, false, errorText(error)),
     );
 }
 
-async function inject(connection: CdpConnection, storage: OfficialStorage): Promise<void> {
+async function inject(
+    connection: CdpConnection,
+    storage: OfficialStorage,
+    binding: string,
+): Promise<void> {
     await connection.call("Runtime.enable");
     await connection.call("Page.enable");
-    const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
     const added = await connection.call("Runtime.addBinding", { name: binding });
     if (added.error) throw new Error(added.error.message ?? "无法建立看板桥接");
     connection.onEvent((method, params) => {
         if (method === "Runtime.bindingCalled") receive(connection, storage, binding, params);
     });
     const shim = readFileSync(path.join(outputDir, "official", "inject.js"), "utf8");
-    await evaluate(connection, shim, 10000);
     await evaluate(
         connection,
-        `window.__officialBridgeSend = window[${JSON.stringify(binding)}]; true`,
-        5000,
+        `window.__officialBridgeSend = window[${JSON.stringify(binding)}];\n${shim}`,
+        10000,
     );
     const installed = await evaluate<boolean>(
         connection,
@@ -147,7 +159,9 @@ async function inject(connection: CdpConnection, storage: OfficialStorage): Prom
     await evaluate(
         connection,
         `(async () => {
-            window.__officialBootstrap = await window.electronBridge.getInitialSidebarBootstrap();
+            const bootstrap = await window.electronBridge.getInitialSidebarBootstrap();
+            if (!(${ownsBridge(binding)})) throw new Error("看板桥接已更换");
+            window.__officialBootstrap = bootstrap;
             return true;
         })()`,
         20000,
@@ -156,13 +170,15 @@ async function inject(connection: CdpConnection, storage: OfficialStorage): Prom
     await evaluate(
         connection,
         `(() => {
+            if (!(${ownsBridge(binding)})) throw new Error("看板桥接已更换");
             const module = { exports: {} };
             (function (require, module, exports) {\n${preload}\n})(window.__officialRequire, module, module.exports);
+            window.__officialBridgeHost = window.__codexEnhancerHost;
             return true;
         })()`,
         30000,
     );
-    const mounted = `Boolean(document.querySelector('[data-codex-enhancer-item="session-board"]'))`;
+    const mounted = `Boolean(${ownsBridge(binding)} && document.querySelector('[data-codex-enhancer-item="session-board"]'))`;
     const ready = await pollOfficial(
         10000,
         async () => (await evaluate<boolean>(connection, mounted, 5000)) || undefined,
@@ -170,11 +186,17 @@ async function inject(connection: CdpConnection, storage: OfficialStorage): Prom
     if (!ready) throw new Error("会话看板入口没有出现在原生侧栏");
 }
 
-function waitForDisconnect(connection: CdpConnection, appPid: number): Promise<void> {
+function waitForDisconnect(
+    connection: CdpConnection,
+    appPid: number,
+    signal: AbortSignal,
+): Promise<void> {
+    if (signal.aborted) return Promise.resolve();
     return new Promise((resolve) => {
         const finish = (): void => {
             clearInterval(timer);
             offEvent();
+            signal.removeEventListener("abort", finish);
             resolve();
         };
         const offEvent = connection.onEvent((method) => {
@@ -185,15 +207,17 @@ function waitForDisconnect(connection: CdpConnection, appPid: number): Promise<v
         const timer = setInterval(() => {
             if (!isRunning(appPid)) finish();
         }, 2000);
+        signal.addEventListener("abort", finish, { once: true });
     });
 }
 
-async function attachOnce(appPid: number, storage: OfficialStorage) {
+async function attachOnce(appPid: number, storage: OfficialStorage, signal: AbortSignal) {
     const created = process.platform === "win32" ? windowsProcessCreated(process.pid) : null;
     if (process.platform === "win32" && !created) throw new Error("无法确认看板服务进程");
     const attached = await attachOfficial(appPid);
+    const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
     try {
-        await inject(attached.connection, storage);
+        await inject(attached.connection, storage, binding);
         writeBoard({
             pid: process.pid,
             appPid,
@@ -202,8 +226,13 @@ async function attachOnce(appPid: number, storage: OfficialStorage) {
             ...(created ? { created } : {}),
         });
         logBoard("board-injected", { pid: process.pid, appPid, port: attached.port });
-        await waitForDisconnect(attached.connection, appPid);
+        await waitForDisconnect(attached.connection, appPid, signal);
     } finally {
+        await evaluate(
+            attached.connection,
+            `${ownsBridge(binding)} && window.__officialBridgeStop?.()`,
+            1000,
+        ).catch(() => undefined);
         attached.connection.close();
         if (readBoard()?.pid === process.pid) clearBoard();
     }
@@ -213,25 +242,27 @@ async function runOfficialBoard(): Promise<void> {
     const launch = readLaunch();
     if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
     const storage = boardStorageChannels(path.join(stateDir, "session-board"), "official");
-    let stopping = false;
-    process.once("SIGTERM", () => {
-        stopping = true;
-    });
-    process.once("SIGINT", () => {
-        stopping = true;
-    });
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    process.once("SIGTERM", stop);
+    process.once("SIGINT", stop);
     let failures = 0;
-    while (!stopping && isRunning(launch.pid)) {
-        try {
-            await attachOnce(launch.pid, storage);
-            failures = 0;
-        } catch (error) {
-            failures++;
-            logBoard("board-attach-failed", { error: errorText(error), failures });
-            if (failures >= 5) throw error;
-            await delay(2000);
+    try {
+        while (!controller.signal.aborted && isRunning(launch.pid)) {
+            try {
+                await attachOnce(launch.pid, storage, controller.signal);
+                failures = 0;
+            } catch (error) {
+                failures++;
+                logBoard("board-attach-failed", { error: errorText(error), failures });
+                if (failures >= 5) throw error;
+                await delay(2000);
+            }
+            if (!controller.signal.aborted && isRunning(launch.pid)) await delay(1000);
         }
-        if (!stopping && isRunning(launch.pid)) await delay(1000);
+    } finally {
+        process.removeListener("SIGINT", stop);
+        process.removeListener("SIGTERM", stop);
     }
     logBoard("board-stopped", { pid: process.pid });
 }

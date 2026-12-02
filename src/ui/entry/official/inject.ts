@@ -8,11 +8,14 @@ declare global {
         __officialBootstrap?: unknown;
         __officialRequire?: (name: string) => unknown;
         __officialBridgeReply?: (id: number, ok: boolean, value: unknown) => void;
+        __officialBridgeStop?: () => void;
+        __officialBridgeHost?: Window["__codexEnhancerHost"];
     }
 }
 
 const requestTimeoutMs = 60000;
 const pending = pendingRequests<number, unknown>();
+const binding = window.__officialBridgeSend;
 let sequence = 0;
 
 const scope = window as unknown as {
@@ -28,11 +31,11 @@ function request(
     channel: string,
     args: unknown[],
 ): Promise<unknown> {
-    const send = window.__officialBridgeSend;
-    if (!send) return Promise.reject(new Error("看板桥接尚未连接"));
+    if (!binding || window.__officialBridgeStop !== stop)
+        return Promise.reject(new Error("看板桥接尚未连接"));
     const id = ++sequence;
     return pending.request(id, undefined, requestTimeoutMs, `看板请求超时：${channel}`, () =>
-        send(JSON.stringify({ id, method, channel, args } satisfies BridgeRequest)),
+        binding(JSON.stringify({ id, method, channel, args } satisfies BridgeRequest)),
     );
 }
 
@@ -56,7 +59,22 @@ function ipcRenderer(): ShimRenderer {
     };
 }
 
+function stop(): void {
+    if (window.__officialBridgeStop !== stop) return;
+    window.removeEventListener("pagehide", stop);
+    delete window.__officialBridgeStop;
+    pending.cancel("官方窗口已关闭");
+    window.__officialBridgeInstalled = false;
+    delete window.__officialBridgeReply;
+    delete window.__officialRequire;
+    const host = window.__officialBridgeHost;
+    delete window.__officialBridgeHost;
+    if (host && host === window.__codexEnhancerHost) host.stop();
+}
+
 function install(): void {
+    window.__officialBridgeStop?.();
+    window.__officialBridgeStop = stop;
     window.__officialBridgeInstalled = true;
     window.__officialBridgeReply = (id, ok, value) => {
         const job = pending.take(id);
@@ -68,14 +86,7 @@ function install(): void {
         if (name === "electron") return { ipcRenderer: ipcRenderer() };
         throw new Error(`官方窗口不支持模块 ${name}`);
     };
-    window.addEventListener(
-        "pagehide",
-        () => {
-            pending.cancel("官方窗口已关闭");
-            window.__officialBridgeInstalled = false;
-        },
-        { once: true },
-    );
+    window.addEventListener("pagehide", stop, { once: true });
 }
 
 install();
