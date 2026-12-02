@@ -56,7 +56,7 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         if (
             !dependencies.actions(session).canAdjust ||
             dependencies.editorOpen() ||
-            (event.target as Element).closest(".card-actions") ||
+            (event.target as Element).closest(".card-actions, .session-link-icon") ||
             !event.dataTransfer
         ) {
             event.preventDefault();

@@ -118,6 +118,16 @@
     <div id="project-manager-slot">
         <ProjectManager v-if="board" ref="projectManager" :ports="board.projects" />
     </div>
+    <div v-if="entry !== 'mcp'" id="session-link-status" role="status" aria-live="polite"></div>
+    <dialog v-if="entry !== 'mcp'" id="session-link-copy"
+            aria-labelledby="session-link-title" aria-describedby="session-link-help">
+        <h2 id="session-link-title">无法写入剪贴板</h2>
+        <p id="session-link-help">链接已选中，可按 Ctrl+C 或 ⌘+C 手动复制。</p>
+        <textarea aria-label="会话链接" readonly rows="2"></textarea>
+        <form method="dialog" class="dialog-actions">
+            <button type="submit">关闭</button>
+        </form>
+    </dialog>
     <dialog id="health-details" aria-labelledby="health-details-title">
         <h2 id="health-details-title">连接与会话读取</h2>
         <p class="reason">

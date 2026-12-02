@@ -20,6 +20,7 @@ export interface BoardModel {
     selectedId: string | undefined;
     savingSessionId: string | undefined;
     todo: TodoColumnModel | undefined;
+    sessionLinksStale?: boolean;
 }
 
 export interface BoardDependencies {
@@ -31,6 +32,8 @@ export interface BoardDependencies {
     actions: ReturnType<typeof createBoardArchive>["cardActions"];
     canAssign: (session: BoardSession) => boolean;
     nativeConversation: boolean;
+    copySessionLink?: (id: string) => void;
+    sessionLinkCopied?: (id: string, url: string) => boolean;
     openCard: (session: BoardSession, focus?: boolean, origin?: HTMLElement) => void;
     edit: (id: string, state?: string, session?: BoardSession) => void;
     assign: (session: BoardSession) => void;

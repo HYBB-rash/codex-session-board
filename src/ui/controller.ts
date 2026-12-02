@@ -14,6 +14,7 @@ import type { BoardHealth } from "./health/report";
 import { createPluginUpdate } from "./plugin-update";
 import type ReplyPreview from "./preview/ReplyPreview.vue";
 import { type BoardSession, sessionDate as date } from "./session";
+import { createSessionLinkCopy } from "./session-link";
 import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns } from "./sorting";
 import { createBoardTodos } from "./todos";
@@ -190,6 +191,11 @@ export function startBoardPage(
         else window.open(url, "_blank", "noopener,noreferrer");
     }
 
+    function currentSessionLink(id: string) {
+        const link = sessionById(id)?.sessionLink;
+        return !readError && link && "url" in link ? link.url : undefined;
+    }
+
     function mountColumns(): ReturnType<typeof mountBoard> {
         const saveSort = createColumnSortSave({
             ...page,
@@ -211,6 +217,17 @@ export function startBoardPage(
                 saveSort,
                 canAssign: assignment.canAssign,
                 nativeConversation: openConversation !== undefined,
+                ...(sessionLinks && {
+                    copySessionLink(id) {
+                        const url = currentSessionLink(id);
+                        if (url)
+                            void sessionLinks.copy(id, url, () => currentSessionLink(id) === url);
+                    },
+                    sessionLinkCopied(id, url) {
+                        const copied = sessionLinks.copied.value;
+                        return copied?.id === id && copied.url === url;
+                    },
+                }),
                 openCard(session, focus, origin) {
                     if (!openConversation) {
                         void preview()?.open(sessionById(session.id) ?? session, focus);
@@ -278,6 +295,7 @@ export function startBoardPage(
             },
             savingSessionId: movingId(),
             todo: todos.model(sorted),
+            sessionLinksStale: readError !== null,
         };
     }
 
@@ -342,7 +360,7 @@ export function startBoardPage(
             await reload();
         } catch (cause) {
             reportReadError(cause);
-            if (!lifetime.signal.aborted) health.render();
+            render();
         }
     }
 
@@ -476,6 +494,7 @@ export function startBoardPage(
             setSaving,
         },
     );
+    const sessionLinks = entry === "mcp" ? undefined : createSessionLinkCopy(root, lifetime.signal);
     const board = mountColumns();
     const pluginUpdate = createPluginUpdate(request);
     browse.filters.update(snapshot());

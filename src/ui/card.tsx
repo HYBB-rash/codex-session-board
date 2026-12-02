@@ -105,6 +105,35 @@ function CardFooter({ session, model, dependencies, actions }: SessionCardAction
     );
 }
 
+function CardSessionLink({ session, model, dependencies }: SessionCardProps) {
+    const { sessionLink } = session;
+    if (!dependencies.copySessionLink || !sessionLink) return null;
+    const url = "url" in sessionLink && !model.sessionLinksStale ? sessionLink.url : undefined;
+    const title = url ? "复制会话链接" : "会话暂不可打开";
+    const tooltip =
+        "unavailable" in sessionLink && sessionLink.unavailable === "disconnected"
+            ? "远程主机已断线"
+            : title;
+    return (
+        <button
+            type="button"
+            class="quiet session-link-icon"
+            data-action="copy-session-link"
+            aria-label={tooltip}
+            title={tooltip}
+            disabled={!url}
+            draggable={true}
+            onClick={() => dependencies.copySessionLink?.(session.id)}>
+            <span class="session-link-chain" aria-hidden="true"></span>
+            {url && dependencies.sessionLinkCopied?.(session.id, url) && (
+                <span class="session-link-feedback" aria-hidden="true">
+                    已复制
+                </span>
+            )}
+        </button>
+    );
+}
+
 function CardTitle({ session, model, dependencies, actions }: SessionCardActions) {
     const preview = !dependencies.nativeConversation;
     const archiveLabel = actions.spinning ? "正在归档会话" : "归档会话";
@@ -121,6 +150,7 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
                 aria-expanded={preview ? model.selectedId === session.id : undefined}>
                 {session.title}
             </button>
+            <CardSessionLink session={session} model={model} dependencies={dependencies} />
             <button
                 type="button"
                 class={["quiet", "archive-check", { spinning: actions.spinning }]}

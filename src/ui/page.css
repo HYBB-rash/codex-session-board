@@ -221,10 +221,61 @@ dialog textarea,
     flex: 1;
     min-width: 0;
 }
-.archive-check {
+.archive-check,
+.session-link-icon {
     flex: 0 0 28px;
     height: 28px;
     padding: 0;
+}
+.session-link-icon {
+    position: relative;
+}
+.session-link-chain {
+    position: relative;
+    display: inline-block;
+    width: 15px;
+    height: 13px;
+    transform: rotate(-42deg);
+}
+.session-link-chain::before,
+.session-link-chain::after {
+    position: absolute;
+    top: 4px;
+    width: 9px;
+    height: 6px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    content: "";
+}
+.session-link-chain::before {
+    left: 0;
+}
+.session-link-chain::after {
+    right: 0;
+}
+.session-link-feedback {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 1;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 2px 7px;
+    background: var(--bg);
+    color: var(--ink);
+    white-space: nowrap;
+    pointer-events: none;
+}
+#session-link-copy textarea {
+    width: 100%;
+    resize: vertical;
+}
+#session-link-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
 }
 .archive-check.spinning span {
     height: 14px;

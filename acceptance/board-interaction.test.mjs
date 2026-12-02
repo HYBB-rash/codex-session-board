@@ -1174,6 +1174,7 @@ function isolatedWebHost() {
             if (snapshotFailure) throw new Error("snapshot unavailable");
             return {
                 states: { review: "待审阅" },
+                fourColumns: sessions.some(({ state }) => state === null),
                 sessions,
                 health: { connected: true },
                 projectCatalog: { loaded: true, items: projects },
@@ -1861,3 +1862,91 @@ test("the board opens across hosts and defaults new sessions to the local worksp
     isolatedWebCheck(context, boardDefaults));
 test("card background, keyboard title and TODO title retain their separate actions", (context) =>
     isolatedWebCheck(context, cardBindings));
+
+async function sessionLinkCopiesWithoutOpeningCard(host) {
+    const localUrl = `codex://threads/${host.card.threadId}`;
+    const remoteId = "remote-ssh:fixture";
+    const remoteUrl = `${localUrl}?${new URLSearchParams({ hostId: remoteId })}`;
+    const remote = {
+        ...host.card,
+        id: JSON.stringify([remoteId, host.card.threadId]),
+        hostId: remoteId,
+        remote: true,
+        state: null,
+        sessionLink: { unavailable: "disconnected" },
+    };
+    host.card.sessionLink = { url: localUrl };
+    host.sessions.push(remote);
+    const written = [];
+    Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+            async writeText(url) {
+                if (url === remoteUrl) throw new DOMException("Denied", "NotAllowedError");
+                written.push(url);
+            },
+        },
+    });
+    const find = (selector) => document.querySelector(selector);
+    const localCopy = () => find('#column-review [data-action="copy-session-link"]');
+    const remoteCopy = () => find('#unplaced-cards [data-action="copy-session-link"]');
+    find("#refresh").click();
+    await until(() => localCopy() && remoteCopy(), "copy controls did not render");
+    find("#unplaced").open = true;
+    requireInBrowser(
+        localCopy().nextElementSibling.dataset.action === "archive",
+        "copy icon does not precede archive",
+    );
+    requireInBrowser(
+        remoteCopy().disabled && remoteCopy().title === "远程主机已断线",
+        "offline copy control is not disabled",
+    );
+    const drag = new DragEvent("dragstart", {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer: new DataTransfer(),
+    });
+    requireInBrowser(!localCopy().dispatchEvent(drag), "copy icon allowed a board drag");
+    remoteCopy().click();
+    localCopy().click();
+    await until(
+        () => localCopy().textContent.includes("已复制"),
+        "missing successful copy feedback",
+    );
+    requireInBrowser(
+        written.length === 1 && written[0] === localUrl,
+        "clipboard did not receive the local link exactly once",
+    );
+
+    remote.sessionLink = { url: remoteUrl };
+    find("#refresh").click();
+    await until(() => !remoteCopy().disabled, "copy control did not recover");
+    remoteCopy().focus();
+    remoteCopy().click();
+    const dialog = find("#session-link-copy");
+    const field = await until(
+        () => dialog.open && dialog.querySelector("textarea"),
+        "missing clipboard fallback",
+    );
+    requireInBrowser(
+        field.value === remoteUrl &&
+            field.selectionStart === 0 &&
+            field.selectionEnd === remoteUrl.length,
+        "remote link is not fully selected",
+    );
+    dialog.close();
+    await until(() => document.activeElement === remoteCopy(), "copy control did not regain focus");
+    requireInBrowser(
+        host.previewReads.length === 0 && host.sessions.length === 2,
+        "copy changed or opened a card",
+    );
+    host.failSnapshots(true);
+    find("#refresh").click();
+    await until(
+        () => localCopy().disabled && remoteCopy().disabled,
+        "stale links remained enabled",
+    );
+}
+
+test("session links copy independently of card actions and offer a selected fallback", (context) =>
+    isolatedWebCheck(context, sessionLinkCopiesWithoutOpeningCard));
