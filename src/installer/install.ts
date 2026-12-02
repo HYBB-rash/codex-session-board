@@ -396,36 +396,33 @@ function installLegacy(source: Detection): InstallResult {
     }
 }
 
-function backUpOfficialBundle(source: Detection, codeHash: string): string {
+function backUpOfficialBundle(source: Detection, destination: string, codeHash: string): void {
     if (!hasBundle(paths.backupDir)) fs.mkdirSync(paths.backupDir, { mode: 0o700 });
-    const destination = officialBackup(codeHash);
-    const savedArchive = path.join(destination, source.archive.relativeArchive);
-    if (hasBundle(destination)) {
-        if (verifyOfficialCopy(destination, savedArchive) !== codeHash) {
-            throw new Error("official macOS backup does not match the source signature");
-        }
-        return savedArchive;
-    }
-    const candidate = path.join(macWorkspace, "stock.app");
-    dittoBundle(source.appDir, candidate);
+    const reused = hasBundle(destination);
+    const candidate = reused ? destination : path.join(macWorkspace, "stock.app");
+    if (!reused) dittoBundle(source.appDir, candidate);
     const archive = path.join(candidate, source.archive.relativeArchive);
     if (verifyOfficialCopy(candidate, archive) !== codeHash) {
-        throw new Error("source signature changed while copying the official app");
+        const message = reused
+            ? "official macOS backup does not match the source signature"
+            : "source signature changed while copying the official app";
+        throw new Error(message);
     }
-    fs.renameSync(candidate, destination);
-    return savedArchive;
+    if (!reused) fs.renameSync(candidate, destination);
 }
 
 function stageEmbeddedPatch(source: Detection, framework: string): InstallState {
     const codeHash = verifyOfficialCopy(source.appDir, source.archive.archivePath);
     verifyEmbeddedIntegrity(source, framework);
     assertUnpatched(source);
-    const backupPath = backUpOfficialBundle(source, codeHash);
-    dittoBundle(officialBackup(codeHash), macCandidate);
+    const backup = officialBackup(codeHash);
+    backUpOfficialBundle(source, backup, codeHash);
+    dittoBundle(backup, macCandidate);
     const copy = detect(macCandidate);
     const binary = embeddedFramework(copy.appDir);
     if (!binary) throw new Error("verified macOS stock backup lost its framework digest");
     const integrity = verifyEmbeddedIntegrity(copy, binary);
+    const backupPath = path.join(backup, source.archive.relativeArchive);
     const originalSha256 = sha256File(backupPath);
     if (!patchStartupEntry(copy, backupPath, originalSha256))
         throw new Error("the signed source already contains an Enhancer loader");
@@ -448,6 +445,11 @@ function withMacWorkspace<Result>(work: () => Result): Result {
     }
 }
 
+function unchangedEmbeddedMac(source: Detection, state: InstallState): InstallResult {
+    activateInitialRelease();
+    return { action: "unchanged", state, source, copy: detect(paths.testApp) };
+}
+
 function installEmbeddedMac(
     source: Detection,
     previous: InstallState | null,
@@ -457,10 +459,8 @@ function installEmbeddedMac(
     if (targetExists) {
         if (!previous?.mac) throw new Error("existing macOS app copy has no signed bundle receipt");
         verifyBundleState(paths.testApp, previous);
-        if (previous.status === "installed" && hasIsolatedMacBundleIdentifier(paths.testApp)) {
-            activateInitialRelease();
-            return { action: "unchanged", state: previous, source, copy: detect(paths.testApp) };
-        }
+        if (previous.status === "installed" && hasIsolatedMacBundleIdentifier(paths.testApp))
+            return unchangedEmbeddedMac(source, previous);
     }
     activateInitialRelease();
     return withMacWorkspace(() => {
@@ -488,8 +488,7 @@ export function install(): InstallResult {
                 throw new Error("embedded ASAR copy must be restored against a supported source");
             }
             verifyBundleState(paths.testApp, previous);
-            activateInitialRelease();
-            return { action: "unchanged", state: previous, source, copy: detect(paths.testApp) };
+            return unchangedEmbeddedMac(source, previous);
         }
         return installLegacy(source);
     });
