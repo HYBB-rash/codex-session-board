@@ -62,55 +62,32 @@ function expectString(value: unknown, label: string): string {
     return value;
 }
 
-function expectNullableString(value: unknown, label: string): string | null {
-    return value === null ? null : expectString(value, label);
-}
-
 function optionalString(value: unknown, label: string): string | undefined {
     return value === undefined ? undefined : expectString(value, label);
 }
 
-function stringFields<Field extends string>(
-    value: unknown,
-    label: string,
-    ...names: Field[]
-): Record<Field, string> {
+const nullableFields = ["rpm", "runtimeType"] as const;
+const versions = ["codexVersion", "runtimeType", "chromiumVersion"] as const;
+const sourceFields = ["path", ...versions, "rpm"] as const;
+const appFields = [...versions, "archive", "entry"] as const;
+
+function stringFields<Field extends string>(value: unknown, label: string, ...names: Field[]) {
     const fields = expectFields(value, label);
     return Object.fromEntries(
-        names.map((name) => [name, expectString(fields[name], `${label}.${name}`)]),
-    ) as Record<Field, string>;
-}
-
-function readVersion(fields: Record<string, unknown>, label: string) {
-    const { codexVersion, runtimeType, chromiumVersion } = fields;
-    return {
-        codexVersion: expectString(codexVersion, `${label}.codexVersion`),
-        runtimeType: expectNullableString(runtimeType, `${label}.runtimeType`),
-        chromiumVersion: expectString(chromiumVersion, `${label}.chromiumVersion`),
-    };
-}
-
-function readSource(value: unknown) {
-    const source = expectFields(value, "source");
-    const { path: sourcePath, rpm } = source;
-    return {
-        path: expectString(sourcePath, "source.path"),
-        ...readVersion(source, "source"),
-        rpm: expectNullableString(rpm, "source.rpm"),
-    };
-}
-
-function readApp(value: unknown) {
-    const app = expectFields(value, "app");
-    return { ...readVersion(app, "app"), ...stringFields(app, "app", "archive", "entry") };
+        names.map((name) => [
+            name,
+            fields[name] === null && nullableFields.some((field) => field === name)
+                ? null
+                : expectString(fields[name], `${label}.${name}`),
+        ]),
+    ) as { [Name in Field]: Name extends (typeof nullableFields)[number] ? string | null : string };
 }
 
 function readMac(value: unknown) {
     if (value === undefined) return;
-    const receipt = expectFields(value, "mac");
+    const receipt = expectFields(value, "mac") as { bootedAt?: unknown };
     const hashes = stringFields(receipt, "mac", "originalCodeHash", "patchedCodeHash");
-    const { bootedAt: rawBoot } = receipt;
-    const bootedAt = optionalString(rawBoot, "mac.bootedAt");
+    const bootedAt = optionalString(receipt.bootedAt, "mac.bootedAt");
     return { ...hashes, ...(bootedAt === undefined ? {} : { bootedAt }) };
 }
 
@@ -133,9 +110,9 @@ function parseState(value: unknown) {
         status,
         patchVersion: expectString(patchVersion, "patchVersion"),
         installedAt: expectString(installedAt, "installedAt"),
-        source: readSource(source),
+        source: stringFields(source, "source", ...sourceFields),
         target: { kind, path: expectString(targetPath, "target.path") },
-        app: readApp(app),
+        app: stringFields(app, "app", ...appFields),
         files: { archive: stringFields(archive, "files.archive", ...archiveFields) },
         backup: stringFields(backupFields, "backup", "archive"),
         loader: stringFields(loaderFields, "loader", "sentinel", "link", "runtime"),
@@ -327,9 +304,9 @@ function buildState(
         status: "installed",
         patchVersion: PATCH_VERSION,
         installedAt: new Date().toISOString(),
-        source: readSource({ ...source, path: source.appDir }),
+        source: stringFields({ ...source, path: source.appDir }, "source", ...sourceFields),
         target: { kind: "test-copy", path: paths.testApp },
-        app: readApp({ ...copy, archive: relativeArchive, entry: main }),
+        app: stringFields({ ...copy, archive: relativeArchive, entry: main }, "app", ...appFields),
         files: {
             archive: {
                 path: path.join(relativeArchive),
