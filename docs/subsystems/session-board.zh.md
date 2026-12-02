@@ -22,6 +22,8 @@
 
 ## 栏目排序
 
+会话列默认按创建时间从新到旧排列。会话所属主机提供 `Thread.createdAt`，单位为 Unix 秒。冷打开有时会推进目录里的 `Thread.updatedAt`，卡片仍按创建时间排列。偏好按账号和列保存，项目和主机筛选共用。旧会话列的 `updated_at` 读取为创建时间，保留方向和版本。创建时间偏好在账本沿用旧字段名，旧版仍可读取方向和版本。缺失时间始终排在有时间的卡片之后，同秒或都缺失时按带主机身份的稳定卡片 ID 升序排列。启用优先级后，先按优先级分组。
+
 TODO 列在账号账本中独立保存排序方向。默认新更新的在前，也可按 TODO 记录的更新时间切换为旧的在前。调整优先级会保留该时间。[看板验收](../../acceptance/board-interaction.test.mjs)覆盖刷新和重开后保留时间方向与优先级显示偏好。
 
 [排序偏好](../../src/extensions/column-sort.ts)定义公开请求、旧库投影和页面共用的值域与初始版本。菜单提交打开时的版本。多个当前版本的服务共用同一持久化文件和账号时，同一列的两个同版本请求至多成功一个。不同列共享排序表，也可能发生显式冲突；服务接收最新账本，原列版本仍有效时可以重试。写入边界见[账本契约](recovery.zh.md#ledger-writes)。[单服务及重开](../../acceptance/public-operations.test.mjs) · [独立服务和草稿](../../src/extensions/project-assignment.test.ts) · [独立进程](../../acceptance/shared-ledger.test.mjs) · [旧库回归](../../src/migration/legacy.test.ts)
