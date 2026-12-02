@@ -58,6 +58,7 @@ import {
     stageDraft,
     unresolvedDrafts,
 } from "./drafts.js";
+import { sha256Hex } from "./encoding.js";
 import { type BoardLedger, createLedgerTransactions, emptyLedger } from "./ledger.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
@@ -248,13 +249,6 @@ const newHostSnapshot = (
     projects: previous?.projects ?? new Map(),
     ...(tasks && { tasks }),
 });
-async function scopeDigest(account: string): Promise<string> {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(account));
-    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
-        "",
-    );
-}
-
 function sectionScopeSuffix(scope: string): string {
     return `,${JSON.stringify(scope)}]`;
 }
@@ -801,7 +795,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             await Promise.all([
                 ports.load(account),
                 ports.loadLedger(account),
-                scopeDigest(account),
+                sha256Hex(account),
                 ports.loadTaskCache?.(account).catch(taskCacheFailed),
                 ports.loadTodoCache?.(account).catch(todoCacheFailed),
             ]);
@@ -3009,7 +3003,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...report,
             hosts: report.hosts.map(({ error: _diagnostic, ...host }) => host),
         };
-        return { ...report, token: await scopeDigest(JSON.stringify(consent)) };
+        return { ...report, token: await sha256Hex(JSON.stringify(consent)) };
     }
 
     async function rollbackArchiveMoves(context: SidebarContext) {
@@ -3178,7 +3172,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             oldArchiveBatches: oldArchiveEvidence(),
             columnSorts: runtime.ledger.columnSorts,
         };
-        const token = await scopeDigest(JSON.stringify(preview));
+        const token = await sha256Hex(JSON.stringify(preview));
         if (confirm === undefined) return { ...preview, token };
         if (confirm !== token) throw new Error("迁移清单已变更，请重新预览");
         return applyMigration(context, report, token);

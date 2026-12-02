@@ -1,5 +1,6 @@
 import type { DesktopConnection } from "../desktop/connection.js";
 import { uuidPattern } from "../desktop/identity.js";
+import { base64Bytes, sha256Hex } from "../encoding.js";
 import {
     cacheHostTarget,
     createHostStore,
@@ -36,12 +37,8 @@ function decode(text: string, target: TodoStoreTarget, id: string, sequence: num
 async function checksum(dataBase64: string) {
     if (dataBase64.length > Math.ceil(maxAttachmentBytes / 3) * 4)
         throw new Error("附件超过 24 MiB");
-    const bytes = Uint8Array.from(atob(dataBase64), (byte) => byte.charCodeAt(0));
-    const sum = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    return {
-        digest: [...sum].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
-        byteLength: bytes.byteLength,
-    };
+    const bytes = base64Bytes(dataBase64);
+    return { digest: await sha256Hex(bytes), byteLength: bytes.byteLength };
 }
 
 function attachmentName(attachment: TodoAttachment) {

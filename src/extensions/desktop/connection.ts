@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { pendingRequests, withTimeout } from "../../runtime/requests.js";
+import { base64Bytes } from "../encoding.js";
 import type {
     NativeProjectRegistryRequest,
     ProjectChange,
@@ -568,11 +569,8 @@ export function createDesktopConnection(transport: DesktopTransport) {
             return reply.entries;
         },
         async read(connection: HostConnection, path: string): Promise<string> {
-            return new TextDecoder("utf-8", { fatal: true }).decode(
-                Uint8Array.from(atob(await readFileBase64(connection, path)), (byte) =>
-                    byte.charCodeAt(0),
-                ),
-            );
+            const bytes = base64Bytes(await readFileBase64(connection, path));
+            return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         },
         write(connection: HostConnection, path: string, text: string) {
             const bytes = new TextEncoder().encode(text);
