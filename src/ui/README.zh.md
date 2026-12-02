@@ -6,11 +6,13 @@
 
 [桌面入口](entry/desktop/mount.ts)将看板挂到窗口的 Shadow DOM，并支持打开原生会话。[网页](entry/standalone/web.ts)和 [MCP 页面](entry/standalone/mcp.ts)点卡片可预览回复。三者共用[挂载代码](mount.tsx)、[页面](BoardPage.vue)和[控制器](controller.ts)。[桌面任务侧栏](entry/desktop/TaskSidebar.vue)单独订阅。卡片操作和落位见[看板契约](../../docs/subsystems/session-board.zh.md)。
 
-控制器以读取代次拒收旧快照，同代并发读取共用一个 Promise。编辑期间可以暂缓同账号刷新。归档历史和 SSH 可用性读取同一份已接纳快照。若新旧快照都带账号范围且两者不同，[挂载入口](mount.tsx)重建页面，防止旧对话框和回执作用于新账号。
+控制器同代并发读取共用一个 Promise，并拒收旧快照。编辑期间可以暂缓同账号刷新。归档历史和 SSH 可用性读取已接纳快照。若已知的新旧账号范围不同，[挂载入口](mount.tsx)重建页面，隔离旧对话框和回执。
 
 空列提示、连接摘要和已打开的连接详情共用一份[连接状态](health/banner.tsx)。
 
 [共用样式](page.css)供看板和任务侧栏使用。看板组件局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记，以便加载到 Shadow DOM。
+
+栏目排序、优先级和 TODO 设置共用[菜单选项标记与定位](shared/positioned-menu.tsx)。各控件仍负责自己的选择和保存规则。
 
 新会话与 TODO 共用[项目查找](connection/new/target.ts)。核对新建会话时沿用原操作 ID 或请求 ID。
 

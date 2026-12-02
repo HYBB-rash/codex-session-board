@@ -4,13 +4,15 @@ English | [中文](README.zh.md)
 
 ## Page entry and account changes
 
-The [desktop board](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) open reply previews. All share the [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). The [task sidebar](entry/desktop/TaskSidebar.vue) subscribes separately. [Card actions and placement](../../docs/subsystems/session-board.md)
+[Desktop](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) preview replies. All share [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). The [task sidebar](entry/desktop/TaskSidebar.vue) subscribes separately. [Card actions and placement](../../docs/subsystems/session-board.md)
 
-The controller rejects stale reads by generation and shares one Promise per generation. Same-account refreshes can wait during editing. Archive history and SSH availability read the accepted snapshot. When both snapshots carry different account scopes, the [mount entry](mount.tsx) recreates the page so old dialogs and receipts cannot act on the new account.
+The controller shares one Promise per read generation and rejects stale results. Editing can defer same-account refreshes. Archive history and SSH availability use the accepted snapshot. When defined account scopes differ, [mount](mount.tsx) recreates the page to isolate old dialogs and receipts.
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
 [Shared CSS](page.css) serves the board and sidebar. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx) for Shadow DOM.
+
+Column sort, priority and TODO settings share [choice markup and positioning](shared/positioned-menu.tsx). Each control owns its selection and save rules.
 
 New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
 
