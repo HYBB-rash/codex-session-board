@@ -32,6 +32,8 @@ The [priority journal](../../src/extensions/priority.ts) lives in the account's 
 
 On desktop, the [priority field](../../src/ui/priority.tsx) opens an anchored menu from the card's properties when the current snapshot carries a write revision. Unset editable cards invite a selection. Cards without write access display the priority or unset as text, including on the standalone web and MCP boards. A session's priority write access comes from its host and thread binding. TODO writes also require an available draft or retryable TODO.
 
+The card shows the last confirmed priority while a write is pending. When a write fails and the refreshed board has yet to confirm the selected value, the card announces the failure beside the field so the user can retry in place.
+
 Each entry point defaults to priority sorting off and remembers the choice across ordinary refreshes. With priority sorting on, both TODOs and sessions are grouped as high, medium, low, then unset. Each group follows its column's time direction. [Column sorting](../../src/ui/sorting.ts)
 
 ## Session cards and placement
