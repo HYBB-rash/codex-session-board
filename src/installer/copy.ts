@@ -11,7 +11,7 @@ import { assertSystemPath } from "./in-place/target.js";
 import { bundlePlist, bundlePlistPath, extractPlist, replacePlistString } from "./mac/plist.js";
 import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
-import { withTemporaryDirectorySync, writePrivateFile } from "./system-files.js";
+import { linuxAppPids, withTemporaryDirectorySync, writePrivateFile } from "./system-files.js";
 import { hasStartupLoader } from "./todo-native.js";
 
 export function copyFile(source: string, destination: string): void {
@@ -102,20 +102,6 @@ export function ensureTestCopy(source: Detection): void {
     });
 }
 
-function linuxCopyPids(testApp: string): string[] {
-    const reaper = path.join(testApp, ".codex-linux", "node-repl-reaper.sh");
-    return fs.readdirSync("/proc").filter((entry) => {
-        if (!/^\d+$/.test(entry) || entry === String(process.pid)) return false;
-        try {
-            const args = fs.readFileSync(`/proc/${entry}/cmdline`, "utf8").split("\0");
-            if (args[1] === reaper && args[2] === testApp && args[3] === "watch") return false;
-            return args.some((argument) => argument.startsWith(`${testApp}/`));
-        } catch {
-            return false;
-        }
-    });
-}
-
 function macCopyPids(testApp: string): string[] {
     const processes = execFileSync("/bin/ps", ["-ax", "-o", "pid=,comm="], { encoding: "utf8" });
     const canonical = resolvedExisting(testApp);
@@ -127,7 +113,8 @@ function macCopyPids(testApp: string): string[] {
 }
 
 export function assertTestCopyStopped(testApp = paths.testApp): void {
-    const pids = process.platform === "darwin" ? macCopyPids(testApp) : linuxCopyPids(testApp);
+    const pids =
+        process.platform === "darwin" ? macCopyPids(testApp) : linuxAppPids(testApp, "copy");
     if (pids.length > 0)
         throw new Error(`quit the Enhancer copy before changing it (pids ${pids.join(", ")})`);
 }

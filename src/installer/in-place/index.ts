@@ -6,7 +6,7 @@ import { sha256 } from "../file-hash.js";
 import { inPlaceReleaseStore, inPlaceUserDirectory } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
 import { activeRelease, selectRelease } from "../release/store.js";
-import { syncPath } from "../system-files.js";
+import { linuxAppPids, syncPath } from "../system-files.js";
 import {
     type ArchiveTransaction,
     archivePosition,
@@ -49,23 +49,7 @@ function refreshWatchers(enabled: boolean): void {
 }
 
 function assertStopped(): void {
-    const running = fs.readdirSync("/proc").filter((entry) => {
-        if (!/^\d+$/.test(entry)) return false;
-        try {
-            const program = fs.readlinkSync(`/proc/${entry}/exe`).replace(/ \(deleted\)$/, "");
-            if (program.startsWith(`${IN_PLACE_APP}/`)) return true;
-            const argv = fs.readFileSync(`/proc/${entry}/cmdline`, "utf8").split("\0");
-            return argv.includes(path.join(IN_PLACE_APP, "start.sh"));
-        } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
-            if (code === "EACCES" || code === "EPERM") {
-                const argv = fs.readFileSync(`/proc/${entry}/cmdline`, "utf8").split("\0");
-                return argv.some((word) => word.startsWith(`${IN_PLACE_APP}/`));
-            }
-            if (code !== "ENOENT" && code !== "ESRCH") throw error;
-            return false;
-        }
-    });
+    const running = linuxAppPids(IN_PLACE_APP, "system");
     if (running.length) throw new Error(`请先退出原 Codex 客户端，仍有进程 ${running.join(", ")}`);
 }
 

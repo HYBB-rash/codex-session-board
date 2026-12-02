@@ -10,6 +10,31 @@ export function allowErrno<Result>(action: () => Result, ...codes: string[]) {
     }
 }
 
+export function linuxAppPids(app: string, installation: "copy" | "system"): string[] {
+    const copy = installation === "copy";
+    const launcher = join(app, "start.sh");
+    const reaper = join(app, ".codex-linux", "node-repl-reaper.sh");
+    const inApp = (value: string) => value.startsWith(`${app}/`);
+    const copyRunning = (args: string[]) =>
+        !(args[1] === reaper && args[2] === app && args[3] === "watch") && args.some(inApp);
+    const pids = fs.readdirSync("/proc").filter((pid) => /^\d+$/.test(pid));
+    const candidates = copy ? pids.filter((pid) => pid !== String(process.pid)) : pids;
+    return candidates.filter((pid) => {
+        const directory = `/proc/${pid}`;
+        const argv = () => fs.readFileSync(`${directory}/cmdline`, "utf8").split("\0");
+        try {
+            if (copy) return copyRunning(argv());
+            return inApp(fs.readlinkSync(`${directory}/exe`)) || argv().includes(launcher);
+        } catch (error) {
+            if (copy) return false;
+            const errno = (error as NodeJS.ErrnoException).code ?? "";
+            if (["EACCES", "EPERM"].includes(errno)) return argv().some(inApp);
+            if (!["ENOENT", "ESRCH"].includes(errno)) throw error;
+            return false;
+        }
+    });
+}
+
 export function processLog(file: string) {
     return (event: string, detail: object = {}): void => {
         fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
