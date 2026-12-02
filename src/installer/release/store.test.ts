@@ -21,7 +21,7 @@ import {
     verifyRelease,
     versionManifest,
 } from "./manifest.js";
-import { activateRelease, activeRelease, rollbackRelease } from "./store.js";
+import { activeRelease, selectRelease } from "./store.js";
 
 const load = createRequire(__filename);
 
@@ -58,13 +58,13 @@ test("activation and rollback retain data and the previous immutable release", (
     const releases = path.join(directory, "state", "releases");
     const first = fixture(directory, "0.3.0");
     const second = fixture(directory, "0.3.1");
-    assert.equal(activateRelease(first, releases).version, "0.3.0");
-    assert.equal(activateRelease(second, releases).version, "0.3.1");
+    assert.equal(selectRelease(first, releases).version, "0.3.0");
+    assert.equal(selectRelease(second, releases).version, "0.3.1");
     rmSync(second, { recursive: true });
     assert.equal(activeRelease(releases)?.version, "0.3.1");
-    assert.equal(rollbackRelease(releases).version, "0.3.0");
+    assert.equal(selectRelease(null, releases).version, "0.3.0");
     assert.equal(activeRelease(releases)?.version, "0.3.0");
-    assert.equal(rollbackRelease(releases).version, "0.3.1");
+    assert.equal(selectRelease(null, releases).version, "0.3.1");
 });
 
 test("invalid candidate leaves selection available for the next attempt", (context) => {
@@ -75,10 +75,10 @@ test("invalid candidate leaves selection available for the next attempt", (conte
     const corrupt = path.join(directory, "corrupt");
     cpSync(second, corrupt, { recursive: true });
     writeFileSync(path.join(corrupt, "dist", "runtime", "main.js"), "tampered");
-    activateRelease(first, releases);
-    assert.throws(() => activateRelease(corrupt, releases), /SHA-256/);
+    selectRelease(first, releases);
+    assert.throws(() => selectRelease(corrupt, releases), /SHA-256/);
     assert.equal(activeRelease(releases)?.version, "0.3.0");
-    assert.equal(activateRelease(second, releases).version, "0.3.1");
+    assert.equal(selectRelease(second, releases).version, "0.3.1");
 });
 
 test("release identity is rechecked before reusing an already staged release", (context) => {
@@ -86,14 +86,14 @@ test("release identity is rechecked before reusing an already staged release", (
     const releases = path.join(directory, "releases");
     const first = fixture(directory, "0.3.0");
     const second = fixture(directory, "0.3.1");
-    activateRelease(first, releases);
-    activateRelease(second, releases);
-    rollbackRelease(releases);
+    selectRelease(first, releases);
+    selectRelease(second, releases);
+    selectRelease(null, releases);
     const id = sha256File(path.join(second, releaseManifestName));
     const staged = path.join(releases, id, releaseManifestName);
     writeFileSync(staged, `${readFileSync(staged, "utf8")}\n`);
-    assert.throws(() => activateRelease(second, releases), /manifest does not match its identity/);
-    assert.throws(() => rollbackRelease(releases), /manifest does not match its identity/);
+    assert.throws(() => selectRelease(second, releases), /manifest does not match its identity/);
+    assert.throws(() => selectRelease(null, releases), /manifest does not match its identity/);
     assert.equal(activeRelease(releases)?.version, "0.3.0");
 });
 
@@ -156,20 +156,20 @@ test("in-place activation and rollback reject copy-only releases before switchin
     writeFileSync(pointerFile, pointer);
 
     assert.equal(activeRelease(store)?.version, "0.3.24");
-    assert.throws(() => activateRelease(legacy, store), /in-place installation protocol/);
+    assert.throws(() => selectRelease(legacy, store), /in-place installation protocol/);
     assert.equal(readFileSync(pointerFile, "utf8"), pointer);
-    assert.throws(() => rollbackRelease(store), /in-place installation protocol/);
+    assert.throws(() => selectRelease(null, store), /in-place installation protocol/);
     assert.equal(readFileSync(pointerFile, "utf8"), pointer);
     assert.equal(stageCheck.mock.callCount(), 0);
 
-    assert.equal(activateRelease(second, store).version, "0.3.25");
+    assert.equal(selectRelease(second, store).version, "0.3.25");
     assert.equal(activeRelease(store)?.version, "0.3.25");
-    assert.equal(rollbackRelease(store).version, "0.3.24");
+    assert.equal(selectRelease(null, store).version, "0.3.24");
     assert.equal(activeRelease(store)?.version, "0.3.24");
 
     writeFileSync(pointerFile, JSON.stringify({ current: previous, previous: null }));
     assert.throws(() => activeRelease(store), /in-place installation protocol/);
-    assert.equal(activateRelease(first, store).version, "0.3.24");
+    assert.equal(selectRelease(first, store).version, "0.3.24");
     assert.equal(activeRelease(store)?.version, "0.3.24");
 });
 
@@ -181,8 +181,8 @@ test("a live update owner prevents concurrent changes and a departed owner can b
     mkdirSync(lock, { recursive: true });
     const present = path.join(lock, `${process.pid}-1234`);
     writeFileSync(present, "");
-    assert.throws(() => activateRelease(candidate, releases), /update or rollback is in progress/);
+    assert.throws(() => selectRelease(candidate, releases), /update or rollback is in progress/);
     rmSync(present);
     writeFileSync(path.join(lock, "2147483647-1234"), "");
-    assert.equal(activateRelease(candidate, releases).version, "0.3.0");
+    assert.equal(selectRelease(candidate, releases).version, "0.3.0");
 });

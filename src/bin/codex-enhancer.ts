@@ -13,7 +13,7 @@ import {
 import { outputDir, stateDir } from "../installer/paths.js";
 import { releasePlatform, releasePlatforms } from "../installer/release/manifest.js";
 import { packageRelease } from "../installer/release/package.js";
-import { activateRelease, activeRelease, rollbackRelease } from "../installer/release/store.js";
+import { activeRelease, selectRelease } from "../installer/release/store.js";
 import { restore } from "../installer/restore.js";
 import { formatStatus, status } from "../installer/status.js";
 import { reportCliFailure } from "./report-cli-failure.js";
@@ -179,7 +179,7 @@ async function runMigration(command: "task-migration" | "archive-migration") {
 }
 
 function switchCopyRelease(candidate?: string) {
-    const release = candidate ? activateRelease(candidate) : rollbackRelease();
+    const release = selectRelease(candidate || null);
     console.log(`board release: ${release.version}`);
     console.log("Restart the Enhancer copy to load this release.");
 }

@@ -94,20 +94,23 @@ export function publishRelease(
     renameSync(stage, target);
 }
 
-function stageRelease(packageRoot: string, store: string, id: string): void {
+function stageRelease(packageRoot: string, store: string) {
+    const manifest = verifyStoreRelease(store, packageRoot);
+    const id = sha256File(releaseManifestPath(packageRoot));
     const destination = path.join(store, id);
     const system = store === inPlaceReleaseStore();
     if (existsSync(destination)) {
         if (system) assertSystemPath(releaseManifestPath(destination), false);
         verifyStoreRelease(store, destination, id);
-        return;
+    } else {
+        const temporary = path.join(store, `stage-${randomUUID()}`);
+        try {
+            publishRelease(packageRoot, temporary, destination, system ? "system" : "private", id);
+        } finally {
+            rmSync(temporary, { recursive: true, force: true });
+        }
     }
-    const temporary = path.join(store, `stage-${randomUUID()}`);
-    try {
-        publishRelease(packageRoot, temporary, destination, system ? "system" : "private", id);
-    } finally {
-        rmSync(temporary, { recursive: true, force: true });
-    }
+    return { manifest, id };
 }
 
 function removeLock(lock: string, owner: string): void {
@@ -150,34 +153,23 @@ export function withDirectoryLock<Result>(
     }
 }
 
-function changeRelease<Result>(store: string, change: () => Result): Result {
-    mkdirSync(store, { recursive: true, mode: store === inPlaceReleaseStore() ? 0o755 : 0o700 });
-    return withDirectoryLock(path.join(store, ".activating"), change, "update or rollback");
-}
-
-export function activateRelease(packageRoot: string, store = releaseStore()): ReleaseManifest {
-    return changeRelease(store, () => {
-        const manifest = verifyStoreRelease(store, packageRoot);
-        const id = sha256File(releaseManifestPath(packageRoot));
-        stageRelease(packageRoot, store, id);
-        const previous = releasePointer(store)?.current ?? null;
-        if (previous !== id) writePointer(store, { current: id, previous });
-        return manifest;
-    });
-}
-
 function storedRelease(store: string, id: string): ReleaseManifest {
     return verifyStoreRelease(store, path.join(store, id), id);
 }
 
-export function rollbackRelease(store = releaseStore()): ReleaseManifest {
-    return changeRelease(store, () => {
+export function selectRelease(candidate: string | null, store = releaseStore()): ReleaseManifest {
+    const change = () => {
+        const staged = candidate === null ? null : stageRelease(candidate, store);
         const pointer = releasePointer(store);
-        if (!pointer?.previous) throw new Error("no earlier board release is installed");
-        const manifest = storedRelease(store, pointer.previous);
-        writePointer(store, { current: pointer.previous, previous: pointer.current });
+        const current = staged?.id ?? pointer?.previous;
+        if (!current) throw new Error("no earlier board release is installed");
+        const manifest = staged?.manifest ?? storedRelease(store, current);
+        const previous = pointer?.current ?? null;
+        if (!staged || previous !== current) writePointer(store, { current, previous });
         return manifest;
-    });
+    };
+    mkdirSync(store, { recursive: true, mode: store === inPlaceReleaseStore() ? 0o755 : 0o700 });
+    return withDirectoryLock(path.join(store, ".activating"), change, "update or rollback");
 }
 
 export function activeRelease(store = releaseStore()): ReleaseManifest | null {
@@ -211,7 +203,7 @@ function updateStatus(start: boolean): UpdateStatus {
     const candidate = readReleaseManifest(manifest);
     if (candidate.platform !== releasePlatform())
         throw new Error(`update candidate is for ${candidate.platform}`);
-    if (start) activateRelease(packageRoot);
+    if (start) selectRelease(packageRoot);
     const active = releasePointer(releaseStore())?.current;
     const target = sha256File(manifest);
     const result = { available: true, version: candidate.version, runningVersion: running };

@@ -11,7 +11,7 @@ import {
     releasePlatform,
     versionManifest,
 } from "../../installer/release/manifest.js";
-import { activateRelease } from "../../installer/release/store.js";
+import { selectRelease } from "../../installer/release/store.js";
 import { assetsDirectory } from "../operations.js";
 import { startBoardServer } from "../server.js";
 import { readReceipt, writeReceipt } from "./receipt.js";
@@ -40,7 +40,7 @@ function activateFixture(directory: string, store: string, changed: boolean) {
     writeFileSync(join(runtime, "board-assets", "version.txt"), `${version}\n`);
     const manifest = join(directory, releaseManifestName);
     writeFileSync(manifest, JSON.stringify(versionManifest(runtime, version, releasePlatform())));
-    activateRelease(directory, store);
+    selectRelease(directory, store);
     const server = join(store, sha256File(manifest), "dist", "compat", "server.js");
     const runtimeModule = require(server) as Pick<
         typeof import("../server.js"),

@@ -36,7 +36,7 @@ import {
 } from "./mac/integrity.js";
 import { signEmbeddedCopy, verifyOfficialCopy } from "./mac/signing.js";
 import * as paths from "./paths.js";
-import { activateRelease } from "./release/store.js";
+import { selectRelease } from "./release/store.js";
 import { publishFile } from "./system-files.js";
 import { hasStartupLoader, patchStartupArchive } from "./todo-native.js";
 
@@ -353,7 +353,7 @@ function activateInitialRelease(): void {
         fs.existsSync(manifest) &&
         !fs.existsSync(path.join(paths.stateDir, "releases", "active.json"))
     ) {
-        activateRelease(paths.root);
+        selectRelease(paths.root);
     }
 }
 

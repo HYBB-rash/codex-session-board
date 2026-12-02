@@ -5,7 +5,7 @@ import { IN_PLACE_APP, IN_PLACE_ROOT, inPlaceLoader } from "../constants.js";
 import { sha256 } from "../file-hash.js";
 import { inPlaceReleaseStore, inPlaceUserDirectory } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
-import { activateRelease, activeRelease, rollbackRelease } from "../release/store.js";
+import { activeRelease, selectRelease } from "../release/store.js";
 import { syncPath } from "../system-files.js";
 import {
     type ArchiveTransaction,
@@ -234,7 +234,7 @@ export function installInPlace(packageRoot: string): {
                 writeInstallationReceipt(transaction.receipt, installation);
             }
             installControl(packageRoot);
-            activateRelease(packageRoot, inPlaceReleaseStore());
+            selectRelease(packageRoot, inPlaceReleaseStore());
             configureWatcher(true);
             commitArchive(transaction, installation, assertStopped);
             writeInstallationReceipt(transaction.receipt, { ...installation, phase: "installed" });
@@ -295,7 +295,7 @@ export function adjustInPlaceRelease(candidate?: string): string {
             if (archivePosition(transaction, installation) !== "patched")
                 throw new Error("当前 Codex 的原地安装记录无法核对");
             const store = inPlaceReleaseStore();
-            if (!candidate) return rollbackRelease(store).version;
+            if (!candidate) return selectRelease(null, store).version;
             verifyRelease(candidate, "in-place");
             upgradeNativeArchive(transaction, installation, inPlaceLoader(), () => {
                 assertStopped();
@@ -312,7 +312,7 @@ export function adjustInPlaceRelease(candidate?: string): string {
                 );
                 assertStopped();
             });
-            return activateRelease(candidate, store).version;
+            return selectRelease(candidate, store).version;
         },
         { requiresStopped: false },
     );
