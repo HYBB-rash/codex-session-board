@@ -6,6 +6,8 @@
 
 `codex-session-board migrate` 从[公开 CLI](../bin/codex-session-board.ts)进入，分别备份配置指定的 SQLite 主库与可用的主机分库，含各库已提交的 WAL 数据。不同数据库各有自己的备份时点。遇到热回滚日志时，先锁定源文件，再在私有副本上恢复。导入器备齐配置、数据库、受支持的主机附属文件与迁移回执后，才向尚未占用的目标目录发布快照。任一数据库备份失败都不会发布半份快照。[快照协调](legacy.ts) · [SQLite 备份](database.ts)
 
+[路径解析](files.ts)遇到缺失路径时逐层查找最近的现有父目录。权限错误会传回调用方。
+
 ## 绑定与投影
 
 [身份编码](../extensions/desktop/identity.ts)可在没有桌面连接时使用。保留原键才能找回旧卡及历史；项目键和所属主机由[项目身份](../extensions/project-identity.ts)解释，旧项目别名仍由[草稿投影](drafts.ts)处理。

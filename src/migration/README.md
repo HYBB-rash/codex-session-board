@@ -6,6 +6,8 @@ English | [中文](README.zh.md)
 
 `codex-session-board migrate` starts in the [public CLI](../bin/codex-session-board.ts). It snapshots the configured SQLite database and each available host database, including committed WAL data. Each database has its own backup point. For a hot rollback journal, recovery runs on a private copy after locking the source. The importer stages the configuration, databases, supported host sidecars and receipt before publishing a snapshot into a previously unused destination. A failed database backup leaves no published snapshot. [Snapshot coordinator](legacy.ts) · [SQLite backup](database.ts)
 
+[Path resolution](files.ts) walks to the nearest existing parent when a path is missing. Permission failures propagate.
+
 ## Bind and project
 
 [Identity encoding](../extensions/desktop/identity.ts) works without a desktop connection. Preserving keys keeps old cards and history addressable. [Project identity](../extensions/project-identity.ts) interprets current project keys and their owners. [Draft projection](drafts.ts) resolves historical aliases.
