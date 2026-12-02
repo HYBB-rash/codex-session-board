@@ -12,7 +12,7 @@ HTTP、CLI 和 MCP 的实时操作最终经 `createBoardBroker` 交给一个桌�
 
 App Server 层的请求发往具体宿主。相同会话 ID 可以存在于不同主机。`receiveReply` 若发现宿主不匹配，会以错误结束该调用；异宿主数据不能成为结果。两个传输层对错配回执的处置不同，维护共享请求表时须保留各自调用方的语义。[桌面连接](../../src/extensions/desktop/connection.ts) · [测试](../../src/extensions/desktop/connection.test.ts) `identical thread IDs on different hosts require matching native response hosts`
 
-桌面适配器对新建和更新项目使用同一回执校验。读取项目时，适配器将特定的项目不存在错误转换为 `null`。
+新建和更新项目共用回执校验。读取项目时，特定的项目不存在错误转换为 `null`。线程写入共用类型化入口，各操作按自己的规则读回确认。
 
 ## 重连与写入结果
 

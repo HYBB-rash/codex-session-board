@@ -12,7 +12,7 @@ Live operations from HTTP, CLI and MCP reach a desktop window through `createBoa
 
 An App Server request targets a particular host. Two hosts can have the same thread ID. When `receiveReply` finds a mismatched host it fails the call. Foreign data cannot become a result. The two transports handle mismatches differently. Preserve each caller's behavior when changing the shared request table. [Desktop connection](../../src/extensions/desktop/connection.ts) · [Test](../../src/extensions/desktop/connection.test.ts) `identical thread IDs on different hosts require matching native response hosts`
 
-Project creation and updates share receipt validation in the desktop adapter. Project reads convert the specific project-not-found error to `null`.
+Project creation and editing share receipt validation. Reads map project-not-found to `null`. Thread writes share typed dispatch and keep operation-specific readback.
 
 ## Reconnection and write outcomes
 
