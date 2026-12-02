@@ -207,6 +207,7 @@ export function createBoardTodos(ports: TodoPorts) {
         try {
             await ports.request("/api/todo/run", request);
         } catch (cause) {
+            settings.invalidateOptions(card);
             ports.announce(errorText(cause), true);
         } finally {
             launches.set(key, "awaitingSnapshot");

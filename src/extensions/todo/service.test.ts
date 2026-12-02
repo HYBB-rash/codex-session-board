@@ -341,6 +341,20 @@ async function priorityWindow(
     };
 }
 
+test("a cached TODO exposes the epoch of its current online host without changing its revision", async () => {
+    const state = fixture();
+    const { service, request } = await saveDraft(state, input);
+    const card = () => service.cards()[0];
+    assert.equal(card()?.connectionEpoch, 0);
+    await service.refresh(owner, []);
+    assert.equal(card()?.offline, true);
+    assert.equal(card()?.connectionEpoch, undefined);
+    state.desktop.capture = (hostId) => ({ hostId, epoch: 7 });
+    await service.refresh(owner, [request.hostId]);
+    assert.equal(card()?.connectionEpoch, 7);
+    assert.equal(card()?.revision, request.revision);
+});
+
 test("priority follows a durable TODO handoff and clearing keeps its revision", async () => {
     const state = fixture({ acknowledge: true });
     const { service, request } = await saveDraft(state, input);

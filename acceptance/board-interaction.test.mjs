@@ -1127,6 +1127,7 @@ function isolatedWebHost() {
         sequence: 4,
         accountScope: "f".repeat(64),
         storeId: "fixture-store",
+        connectionEpoch: 1,
         selection: { model: null, serviceTier: null },
         effort: "high",
         attachmentCount: 0,
@@ -1135,8 +1136,21 @@ function isolatedWebHost() {
     };
     const projects = [];
     const todos = [todo];
+    const account = { scope: todo.accountScope };
     const previewReads = [];
     const runs = [];
+    const speeds = [
+        { id: "priority", name: "快速" },
+        { id: "default", name: "标准" },
+    ];
+    const runOptions = {
+        defaults: { model: "sol", serviceTier: "priority" },
+        models: [
+            { id: "sol", name: "Sol", efforts: ["high"], speeds, defaultServiceTier: "priority" },
+            { id: "astra", name: "Astra", efforts: ["low"], speeds, defaultServiceTier: "default" },
+        ],
+        warning: null,
+    };
     let snapshotFailure = false;
     const routes = {
         "/api/info": () => ({ requestToken: "fixture" }),
@@ -1145,6 +1159,7 @@ function isolatedWebHost() {
         "/api/sessions": () => {
             if (snapshotFailure) throw new Error("snapshot unavailable");
             return {
+                accountScope: account.scope,
                 states: { review: "待审阅" },
                 sessions,
                 health: { connected: true },
@@ -1163,22 +1178,7 @@ function isolatedWebHost() {
             previewReads.push(request);
             return request.promise;
         },
-        "/api/todo/options": () => ({
-            defaults: { model: "sol", serviceTier: "priority" },
-            models: [
-                {
-                    id: "sol",
-                    name: "Sol",
-                    efforts: ["high"],
-                    speeds: [
-                        { id: "priority", name: "快速" },
-                        { id: "default", name: "标准" },
-                    ],
-                },
-                { id: "astra", name: "Astra", efforts: ["low"], speeds: [] },
-            ],
-            warning: null,
-        }),
+        "/api/todo/options": () => runOptions,
         "/api/todo/run": (body) => {
             requireInBrowser(
                 body.id === todo.id &&
@@ -1200,6 +1200,7 @@ function isolatedWebHost() {
     };
     return {
         card,
+        account,
         sessions,
         newSessions,
         todo,
@@ -1207,6 +1208,7 @@ function isolatedWebHost() {
         todos,
         previewReads,
         runs,
+        runOptions,
         failSnapshots(failing) {
             snapshotFailure = failing;
         },
@@ -1503,6 +1505,10 @@ async function todoCardSettings(host) {
         if (width === 260) await choose("speed", "跟随主机 · 快速");
         await choose("model", "Astra");
         requireInBrowser(
+            button("speed").title.includes("跟随主机") && button("speed").title.includes("标准"),
+            "inherited speed described the previous model",
+        );
+        requireInBrowser(
             button("run").disabled && card().textContent.includes("high"),
             "invalid effort allowed",
         );
@@ -1546,6 +1552,12 @@ async function todoCardSettings(host) {
     );
     sent.reject(new Error("receipt lost"));
     await until(() => !button("run").disabled, "run stayed locked after readback");
+    host.todo.preview = "复核原请求";
+    document.querySelector("#refresh").click();
+    await until(
+        () => card().textContent.includes(host.todo.preview) && !button("run").disabled,
+        "refresh after lost reply did not settle",
+    );
     button("run").click();
     const replay = await until(() => host.runs[1], "missing run replay");
     requireInBrowser(
@@ -1801,6 +1813,14 @@ async function todoSettingsReadback(host) {
     refresh();
     await until(() => !control("speed").disabled && !control("run").disabled, "reconnect failed");
     requireInBrowser(control("speed").textContent.includes("标准"), "reconnect discarded draft");
+    host.todo.connectionEpoch++;
+    host.runOptions.models[0].speeds = [{ id: "priority", name: "快速" }];
+    refresh();
+    await until(
+        () => control("run").disabled && card().textContent.includes("改选速度"),
+        "new connection reused the previous connection's capabilities",
+    );
+    requireInBrowser(control("speed").textContent.includes("标准"), "blocked speed disappeared");
     Object.assign(host.todo, {
         sequence: host.todo.sequence + 1,
         revision: host.todo.revision + 1,
@@ -1822,10 +1842,65 @@ async function todoSettingsReadback(host) {
         .find((item) => item.textContent === "Sol")
         .click();
     await until(() => !control("run").disabled, "valid replacement failed to recover");
+    control("speed").click();
+    [...card().querySelectorAll(":popover-open button")]
+        .find((item) => item.textContent === "快速")
+        .click();
+    control("run").click();
+    const run = await until(() => host.runs[0], "run not sent");
+    host.runOptions.models[0].speeds = [];
+    run.reject(new Error("配置已更新"));
+    await until(
+        () => control("run").disabled && card().textContent.includes("改选速度"),
+        "run rejected but outdated policy still allowed the same selection",
+    );
 }
 
 test("TODO choices survive disconnection and stale edits retain unavailable saved values", (context) =>
     isolatedWebCheck(context, todoSettingsReadback));
+
+async function todoSettingsOwnership(host) {
+    const card = () => document.querySelector('[data-todo-id="todo-1"]');
+    const control = (id) => card()?.querySelector(`[data-action="todo-${id}"]`);
+    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    await until(() => control("speed") && !control("speed").disabled, "missing account card");
+    const { accountScope, storeId } = host.todo;
+    delete host.todo.accountScope;
+    delete host.todo.storeId;
+    refresh();
+    await until(
+        () => control("run").disabled && card().textContent.includes("刷新 TODO"),
+        "unbound legacy cached card could run",
+    );
+    Object.assign(host.todo, { accountScope, storeId });
+    refresh();
+    await until(() => !control("run").disabled, "bound snapshot did not restore legacy card");
+    control("speed").click();
+    [...card().querySelectorAll(":popover-open button")]
+        .find((item) => item.textContent === "标准")
+        .click();
+    await until(
+        () =>
+            !control("speed").title.includes("跟随主机") && control("speed").title.includes("标准"),
+        "old account selection did not settle",
+    );
+    host.account.scope = host.todo.accountScope = "a".repeat(64);
+    refresh();
+    await until(
+        () => control("speed")?.title.includes("跟随主机") && !control("run").disabled,
+        "another account inherited a local selection for the same TODO",
+    );
+    control("run").click();
+    const sent = await until(() => host.runs[0], "missing new account run");
+    requireInBrowser(
+        sent.body.accountScope === host.account.scope && sent.body.selection.serviceTier === null,
+        "new account submitted old selections or ownership",
+    );
+    sent.resolve({ ok: true });
+}
+
+test("legacy cached TODOs require a bound snapshot and account switches discard window selections", (context) =>
+    isolatedWebCheck(context, todoSettingsOwnership));
 
 test("remote TODO labels and project filters preserve raw and nullable project keys", (context) =>
     isolatedWebCheck(context, todoProjectMatches));

@@ -11,6 +11,10 @@ import {
 const connection = { hostId: localHostId, epoch: 4 };
 const root = "/source";
 const tree = "/worktrees/checkout";
+const directoryConfigs = new Map([
+    [root, { model: "sol", service_tier: "priority" }],
+    [tree, { model: "base", service_tier: "default" }],
+]);
 const row = {
     model: "sol",
     displayName: "Sol",
@@ -18,7 +22,7 @@ const row = {
         { id: "priority", name: "Fast" },
         { id: "ultrafast", name: "Ultrafast" },
     ],
-    defaultServiceTier: null,
+    defaultServiceTier: "priority",
     supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }],
 };
 
@@ -28,19 +32,19 @@ function host(requirements: unknown, incomplete = false) {
         async request(current: unknown, method: string, params: { cwd?: string; cursor?: string }) {
             assert.equal(current, connection);
             if (method === "config/read")
-                return {
-                    config:
-                        params.cwd === tree
-                            ? { model: "base", service_tier: "default" }
-                            : { model: "sol", service_tier: "priority" },
-                };
+                return { config: directoryConfigs.get(params.cwd ?? "") ?? { model: "base" } };
             if (method === "configRequirements/read") return requirements;
             assert.equal(method, "model/list");
             return params.cursor
                 ? { data: [row], nextCursor: incomplete ? "more" : null }
                 : {
                       data: [
-                          { ...row, model: "base", serviceTiers: [] },
+                          {
+                              ...row,
+                              model: "base",
+                              serviceTiers: [],
+                              defaultServiceTier: "default",
+                          },
                           { ...row, model: "secret", hidden: true },
                       ],
                       nextCursor: "more",
@@ -80,6 +84,17 @@ test("host pages, working directory defaults and independent speed policies cons
             fast ? ["default"] : [],
         );
     }
+});
+
+test("each model inherits a supported directory speed or its own model default", async () => {
+    const desktop = host({ requirements: null });
+    const tiers = async (cwd: string) =>
+        (await readTodoRunOptions(desktop, connection, cwd)).models.map(
+            (model) => model.defaultServiceTier,
+        );
+    assert.deepEqual(await tiers(root), [null, "priority"]);
+    assert.deepEqual(await tiers(tree), ["default", "default"]);
+    assert.deepEqual(await tiers("/unconfigured"), ["default", "priority"]);
 });
 
 test("incomplete catalogs and unknown or legacy policies permit only verifiable selections", async () => {
