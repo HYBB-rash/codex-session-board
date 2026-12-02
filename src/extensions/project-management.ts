@@ -1,5 +1,6 @@
 import { errorText } from "../error-text.js";
 import { serialQueue } from "../runtime/requests.js";
+import { normalizedPath } from "./project-identity.js";
 import {
     type ManagedProject,
     type ManagedProjects,
@@ -62,10 +63,6 @@ function isProjectConflict(error: unknown, intent: ProjectIntent) {
         error.name === "ProjectConflict" ||
         (error.name === "ProjectConsentCancelled" && intent.action !== "mirror")
     );
-}
-
-function normalizedPath(path: string) {
-    return path.replace(/\/+$/, "") || "/";
 }
 
 function sameRoots(left: string[], right: string[]) {
@@ -303,15 +300,9 @@ function needsNativeConsent(intent: ProjectIntent, previous: NativeProjectValue)
     return desired !== null && !sameRoots(desired.roots, previous.roots);
 }
 
-function repeatResult(intent: ProjectIntent) {
-    return (
-        intent.done ??
-        ({ state: "pending", message: "已有操作待核对", projectId: intent.key } as const)
-    );
-}
-
-function canContinue(input: ProjectSubmission, intent: ProjectIntent) {
-    return input.action === "continue" && !intent.done;
+function existingResult({ done, key }: ProjectIntent, retry: boolean) {
+    if (done || retry) return done;
+    return { state: "pending", message: "已有操作待核对", projectId: key } as const;
 }
 
 function selectedNative(
@@ -333,13 +324,12 @@ function selectedNative(
 }
 
 export function desiredNativeProject(intent: ProjectIntent): ProjectChange | null {
-    if (!intent.after || intent.hostId === "local" || intent.after.roots.length === 1)
-        return intent.after;
-    const existing = intent.nativeBefore?.roots;
-    const root =
-        existing?.find((value) => intent.after?.roots.some((next) => sameRoots([next], [value]))) ??
-        intent.after.roots[0];
-    return root ? { name: intent.after.name, roots: [root] } : null;
+    const { after, hostId, nativeBefore } = intent;
+    if (!after || hostId === "local" || after.roots.length === 1) return after;
+    const includesRoot = (value: string) =>
+        after.roots.some((root) => normalizedPath(root) === normalizedPath(value));
+    const root = nativeBefore?.roots.find(includesRoot) ?? after.roots[0];
+    return root ? { name: after.name, roots: [root] } : null;
 }
 
 export function createProjectManagement(ports: ProjectPorts) {
@@ -557,16 +547,16 @@ export function createProjectManagement(ports: ProjectPorts) {
             );
     }
 
-    async function observeNative(intent: ProjectIntent, desired = desiredNativeProject(intent)) {
+    async function observeNative(intent: ProjectIntent, desired: ProjectChange | null) {
         const native = (await ports.native.catalog()).entries;
         const previous = intent.nativeAfter ?? intent.nativeBefore;
         if (previous) return findNative(native, previous) ?? null;
-        const candidates = native.filter(
+        const [match, duplicate] = native.filter(
             ({ hostId, roots }) =>
                 hostId === intent.hostId && desired && sameRoots(roots, desired.roots),
         );
-        if (candidates.length > 1) throw projectError("原生目录出现多个相同路径的项目");
-        return candidates[0] ?? null;
+        if (duplicate) throw projectError("原生目录出现多个相同路径的项目");
+        return match ?? null;
     }
 
     async function confirmNative(intent: ProjectIntent) {
@@ -589,9 +579,11 @@ export function createProjectManagement(ports: ProjectPorts) {
         if (id) return ports.target.read(host.id, id);
         if (!host.local || !intent.after) return null;
         const listed = await ports.target.list(host.id);
-        const matches = listed.filter((project) => matchesProject(project, intent.after));
-        if (matches.length > 1) throw projectError("目标主机出现多个同名同目录项目");
-        return matches[0] ?? null;
+        const [match, duplicate] = listed.filter((project) =>
+            matchesProject(project, intent.after),
+        );
+        if (duplicate) throw projectError("目标主机出现多个同名同目录项目");
+        return match ?? null;
     }
 
     async function confirmTarget(host: ProjectHost, intent: ProjectIntent) {
@@ -682,7 +674,6 @@ export function createProjectManagement(ports: ProjectPorts) {
                 { ...intent, nativeAfter: native, targetAfter: actual },
                 host,
             );
-            ports.changed();
         } else if (
             host.local &&
             intent.action === "remove" &&
@@ -692,8 +683,8 @@ export function createProjectManagement(ports: ProjectPorts) {
         ) {
             const done = { state: "conflict", message: "已在 Codex 原生目录撤销移除" } as const;
             await saveIntent(scope, journal, { ...intent, done });
-            ports.changed();
-        }
+        } else return;
+        ports.changed();
     }
 
     async function submit(input: ProjectSubmission) {
@@ -704,9 +695,10 @@ export function createProjectManagement(ports: ProjectPorts) {
         let journal = await ports.load(scope);
         const previous = journal.intents.find(({ id }) => id === input.operationId);
         if (previous)
-            return canContinue(input, previous)
-                ? apply(scope, journal, previous)
-                : repeatResult(previous);
+            return (
+                existingResult(previous, input.action === "continue") ??
+                apply(scope, journal, previous)
+            );
         if (input.action === "continue") throw projectError("操作已变更，请刷新");
         const native = await ports.native.catalog();
         const intent =

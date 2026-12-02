@@ -45,9 +45,13 @@ export interface ProjectRouteAlias {
     codexHome?: string;
 }
 
+export function normalizedPath(path: string) {
+    return path.replace(/\/+$/, "") || "/";
+}
+
 function dataHome(evidence: ProjectIdentityEvidence | undefined): string | undefined {
     const path = evidence?.codexHome;
-    return path?.startsWith("/") ? path.replace(/\/+$/, "") || "/" : undefined;
+    return path?.startsWith("/") ? normalizedPath(path) : undefined;
 }
 
 function sharedRoute(control: ProjectIdentityEvidence, ssh: ProjectIdentityEvidence) {
