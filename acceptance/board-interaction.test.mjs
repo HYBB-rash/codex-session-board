@@ -168,7 +168,7 @@ function boardHost(frame, result, scope) {
         sessions:
             scope === "reply-sorting"
                 ? sortCards.map((card, index) => ({ ...card, recentReplyAt: replyTimes[index] }))
-                : scope === "sorting"
+                : scope === "sorting" || scope === "open-creation-order"
                   ? sortCards
                   : [session],
         columnSorts,
@@ -204,7 +204,10 @@ function boardHost(frame, result, scope) {
             return { content: [], structuredContent: { ok: true, state, preference } };
         },
         board_preview_reply: () => ({ content: [], _meta: { previewReply } }),
-        board_open: () => ({ content: [], structuredContent: { ok: true } }),
+        board_open: ({ id }) => {
+            if (id === older.id) older.updatedAt = (older.updatedAt ?? 0) + 500;
+            return { content: [], structuredContent: { ok: true } };
+        },
         async board_archive() {
             await sleep(350);
             session = { ...session, archived: true, canRestore: true };
@@ -805,11 +808,15 @@ async function checkColumnSort({ child, find }, { calls, holdSort }) {
     );
 }
 
-async function checkReplySort({ find }, { calls, setReplyTimes }) {
+function replySortControls(find) {
     const trigger = () => find("#column-review .column-sort");
     const first = () =>
         find('#column-review article.card button[data-action="preview"]').textContent.trim();
     const date = () => find("#column-review article.card time").title;
+    const refresh = () => {
+        find("#refresh").click();
+        return until(() => !find("#refresh").disabled, "refresh did not settle");
+    };
     async function choose(label) {
         await until(() => !trigger().disabled, "sort save did not settle");
         trigger().click();
@@ -818,6 +825,11 @@ async function checkReplySort({ find }, { calls, setReplyTimes }) {
         );
         option.click();
     }
+    return { trigger, first, date, refresh, choose };
+}
+
+async function checkReplySort({ find }, { calls, setReplyTimes }) {
+    const { trigger, first, date, refresh, choose } = replySortControls(find);
     await choose("旧的在前");
     await until(() => first() === "较早更新", "creation order did not update");
     await choose("最近对话更新");
@@ -832,20 +844,19 @@ async function checkReplySort({ find }, { calls, setReplyTimes }) {
         "partial history moved a card",
     );
     setReplyTimes([70, 90]);
-    find("#refresh").click();
+    await refresh();
     await until(
         () => first() === "验收会话" && date().startsWith("最近对话更新"),
         "confirmed history did not take over",
     );
     setReplyTimes([undefined, 40]);
-    find("#refresh").click();
-    await until(() => !find("#refresh").disabled, "partial refresh did not settle");
+    await refresh();
     requireInBrowser(
         first() === "验收会话" && date().startsWith("最近对话更新"),
         "partial refresh discarded confirmed order",
     );
     setReplyTimes([null, 90]);
-    find("#refresh").click();
+    await refresh();
     await until(
         () => first() === "较早更新" && date().startsWith("最近对话更新"),
         "missing reply did not sort last",
@@ -853,6 +864,43 @@ async function checkReplySort({ find }, { calls, setReplyTimes }) {
     await choose("新的在前");
     await until(() => trigger().value === "desc", "descending reply order did not settle");
     requireInBrowser(first() === "较早更新", "descending order moved a missing date first");
+    setReplyTimes([110, 90]);
+    await refresh();
+    await until(() => first() === "验收会话", "completed reply did not move to the front");
+    await choose("创建时间");
+    setReplyTimes([110, 130]);
+    await refresh();
+    requireInBrowser(first() === "验收会话", "completed reply moved a creation-ordered card");
+}
+
+async function checkOpenKeepsCreationOrder({ child, find, pointerClick }, { calls }) {
+    const trigger = () => find("#column-review .column-sort");
+    const cards = () =>
+        Array.from(child.document.querySelectorAll('#column-review button[data-action="preview"]'));
+    for (const [direction, position] of [
+        ["desc", 1],
+        ["asc", 0],
+    ]) {
+        if (trigger().value !== direction) {
+            trigger().click();
+            find(`#sort-review [data-direction="${direction}"]`).click();
+            await until(() => trigger().value === direction && !trigger().disabled, "sort failed");
+        }
+        const older = cards()[position];
+        requireInBrowser(older.textContent.trim() === "较早更新", "wrong initial order");
+        pointerClick(older);
+        await until(() => find("#reply-text")?.textContent === "完整回复", "preview did not open");
+        const beforeOpen = calls.length;
+        find("#reply-open").click();
+        await until(() => calls[beforeOpen]?.name === "board_open", "session did not open");
+        await until(() => find("#reply-reader").hidden, "preview did not close");
+        find("#refresh").click();
+        await until(() => !find("#refresh").disabled, "refresh did not settle");
+        requireInBrowser(
+            cards()[position].textContent.trim() === "较早更新",
+            "opening moved the card",
+        );
+    }
 }
 
 function orderedTodos(child) {
@@ -940,6 +988,7 @@ async function fixture(scope) {
             "mcp-preview": checkMcpPreview,
             sorting: checkColumnSort,
             "reply-sorting": checkReplySort,
+            "open-creation-order": checkOpenKeepsCreationOrder,
             "todo-sorting": checkTodoSort,
         }[scope];
         if (directCheck) {
@@ -999,7 +1048,9 @@ async function check(context, scope) {
         checkSortMenuFocus,
         checkScopedBoardStyles,
         checkColumnSort,
+        replySortControls,
         checkReplySort,
+        checkOpenKeepsCreationOrder,
         orderedTodos,
         checkTodoSort,
         fixture,
@@ -1305,6 +1356,8 @@ test("column sorting keeps intra-menu focus and reorders before saving, then rol
     check(context, "sorting"));
 test("reply sorting keeps creation order until the whole column has been confirmed", (context) =>
     check(context, "reply-sorting"));
+test("opening an old session preserves its position in both creation sort directions", (context) =>
+    check(context, "open-creation-order"));
 test("TODO column sorting combines time and priority and retains both preferences after refresh", (context) =>
     check(context, "todo-sorting"));
 
