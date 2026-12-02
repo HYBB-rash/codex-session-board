@@ -2,6 +2,16 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
+if (( EUID == 0 )); then
+    printf '%s\n' '请用普通用户执行 npm run install:in-place。修改系统文件时脚本会调用 sudo。' >&2
+    exit 1
+fi
+
+if [[ ! -r node_modules/electron/electron.d.ts ]]; then
+    printf '%s\n' '缺少 Electron 构建依赖。请先用普通用户执行 npm ci --include=dev，再重试。' >&2
+    exit 1
+fi
+
 system_node=/usr/bin/node
 version="$("$system_node" -p 'require("./package.json").version')-local.$(date -u +%Y%m%d%H%M%S%N)"
 candidate_dir="$(mktemp -d)"
