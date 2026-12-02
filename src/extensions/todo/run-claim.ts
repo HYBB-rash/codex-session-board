@@ -38,8 +38,13 @@ export async function runBasis(
 ) {
     checkRunVersion(request, current);
     const { operation, revision, sequence, selection } = request;
+    const prefix = `${sequence}.`;
+    const bound =
+        typeof operation === "string" &&
+        operation.startsWith(prefix) &&
+        isUuid(operation.slice(prefix.length));
     if (
-        !isUuid(operation) ||
+        !(bound || isUuid(operation)) ||
         !selectedValue(selection?.model) ||
         !selectedValue(selection?.serviceTier)
     )
@@ -47,7 +52,7 @@ export async function runBasis(
     const latest = await store.latest(current, request.id);
     if (!latest || latest.sequence < sequence) throw new Error(stale);
     if (latest.sequence === sequence) {
-        if (latest.revision !== revision || !todoEditable(latest.phase.kind))
+        if (!bound || latest.revision !== revision || !todoEditable(latest.phase.kind))
             throw new Error(stale);
         return { ready: latest };
     }

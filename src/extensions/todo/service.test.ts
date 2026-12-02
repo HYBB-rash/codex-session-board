@@ -14,7 +14,7 @@ import {
 import { createPriorities } from "../priority.js";
 import type { Priority, PriorityEdit } from "../priority-types.js";
 import { createTodoService } from "./service.js";
-import type { TodoInput, TodoRecord } from "./types.js";
+import { newRunOperation, type TodoInput, type TodoRecord } from "./types.js";
 
 const scope = "a".repeat(64);
 const owner: SidebarContext = { accountId: "test", userId: "test", sections: [] };
@@ -90,9 +90,19 @@ interface FixtureOptions {
     acknowledge?: boolean;
     incompleteReceipt?: boolean;
     rejectFirstSend?: boolean;
+    threadSpeed?: string;
     failFirstPlacement?: boolean;
     skillEnabled?: boolean;
 }
+
+const hostOptions: Record<string, unknown> = {
+    "config/read": { config: { model: "model" } },
+    "configRequirements/read": { requirements: null },
+    "model/list": {
+        data: [{ model: "model", serviceTiers: [{ id: "priority", name: "Fast" }] }],
+        nextCursor: null,
+    },
+};
 
 function fixture(options?: FixtureOptions) {
     const target = { ...destination, hostId: options?.host ?? hostId };
@@ -174,10 +184,11 @@ function fixture(options?: FixtureOptions) {
         ) {
             assert.equal(connection.hostId, target.hostId);
             requests.push({ method, params });
+            if (Object.hasOwn(hostOptions, method)) return hostOptions[method];
             if (method === "thread/start") {
                 runDirectories.push(params.cwd);
                 liveThread = { ...thread, cwd: params.cwd };
-                return { thread: liveThread, model: "model" };
+                return { thread: liveThread, model: "model", serviceTier: options?.threadSpeed };
             }
             if (method === "skills/list") {
                 assert.notEqual(options?.skillEnabled, undefined);
@@ -282,7 +293,7 @@ function runRequest(service: ReturnType<typeof createTodoService>) {
         storeId,
         accountScope,
         selection,
-        operation: crypto.randomUUID(),
+        operation: newRunOperation(sequence),
     };
 }
 
@@ -633,6 +644,7 @@ test("an unsent request can retry and a placement failure only retries placement
 
     assert.equal((await first.run(request)).status, "retry");
     assert.equal(state.attempts.length, 1);
+    await assert.rejects(first.run({ ...runRequest(first), operation: request.operation }));
     await first.run(runRequest(first));
     await until(() => first.cards().find(({ status }) => status === "placing"));
     assert.equal(state.attempts.length, 2);
@@ -644,6 +656,51 @@ test("an unsent request can retry and a placement failure only retries placement
     assert.equal(restarted.cards().length, 0);
     assert.equal(state.placements(), 2);
     assert.equal(state.attempts.length, 2);
+    assert.equal((await restarted.run(request)).status, "submitted");
+    assert.equal(state.runDirectories.length, 2);
+});
+
+test("two windows submitting different selections publish one immutable claim", async () => {
+    const state = fixture({ threadSpeed: "default" });
+    const { service, request } = await saveDraft(state, input);
+    const other = state.window();
+    await other.refresh(owner, [hostId]);
+    const explicit = {
+        ...runRequest(other),
+        selection: { model: "model", serviceTier: "default" },
+    };
+    await Promise.all([service.run(request), other.run(explicit)]);
+    await until(() => state.attempts.length || undefined);
+    const journal = `/codex/enhancer-todos-v1-${scope}/${request.id}.2.json`;
+    const claim: TodoRecord = JSON.parse(state.files.get(journal) ?? "null");
+    const winner = claim.lastRun?.operation === explicit.operation ? explicit : request;
+    assert.deepEqual(claim.lastRun?.selection, winner.selection);
+    assert.equal(claim.revision, winner === explicit ? 2 : 1);
+    assert.equal(claim.phase.kind, "preparing");
+    await assert.rejects(
+        other.run({ ...winner, selection: { model: null, serviceTier: "priority" } }),
+    );
+    assert.equal(state.runDirectories.length, 1);
+    assert.equal(state.attempts.length, 1);
+});
+
+test("retry restores a complete host pair or the submitted pair, and edits retain explicit standard", async () => {
+    for (const threadSpeed of ["priority", undefined]) {
+        const state = fixture(threadSpeed ? { threadSpeed } : {});
+        const { service, request } = await saveDraft(state, input);
+        const selection = { model: null, serviceTier: "default" };
+        await service.run({ ...request, selection });
+        const retry = await until(() => service.cards().find(({ status }) => status === "retry"));
+        assert.deepEqual(
+            retry.selection,
+            threadSpeed ? { model: "model", serviceTier: threadSpeed } : selection,
+        );
+        assert.equal(state.attempts.length, 0);
+        const editor = await service.open(retry);
+        await editor.save(input, crypto.randomUUID());
+        assert.deepEqual(service.cards()[0]?.selection, selection);
+        assert.equal((await service.run({ ...request, selection })).status, "submitted");
+    }
 });
 
 test("a receipt without a turn identity waits for readback without resending", async () => {

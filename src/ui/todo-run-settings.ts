@@ -6,7 +6,12 @@ import {
     todoSpeedName,
 } from "../extensions/todo/selection.js";
 import type { TodoCard } from "../extensions/todo/service.js";
-import type { TodoRunRequest, TodoRunVersion, TodoSelection } from "../extensions/todo/types.js";
+import {
+    newRunOperation,
+    type TodoRunRequest,
+    type TodoRunVersion,
+    type TodoSelection,
+} from "../extensions/todo/types.js";
 import type { BoardRequest } from "./controller";
 
 const follow: TodoSelection = { model: null, serviceTier: null };
@@ -122,7 +127,7 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
             state.attempted = {
                 ...state.version,
                 selection: state.selection,
-                operation: crypto.randomUUID(),
+                operation: newRunOperation(state.version.sequence),
             };
         state.edited = false;
         return state.attempted;

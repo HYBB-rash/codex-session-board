@@ -158,6 +158,8 @@ export interface TodoRunRequest extends TodoRunVersion {
     selection: TodoSelection;
 }
 
+export const newRunOperation = (sequence: number) => `${sequence}.${crypto.randomUUID()}`;
+
 export type TodoDeleteResult =
     | { status: "deleted" }
     | { status: "rejected"; message: string }
