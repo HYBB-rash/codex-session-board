@@ -17,7 +17,8 @@ import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { cardSelector } from "../ui/session.js";
 import type { BoardRelayRequest } from "./board/broker.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
-import { startUiHost } from "./host.js";
+import { startUiHost, type UiHost } from "./host.js";
+import { whileActive } from "./requests.js";
 
 function proof(stage: string, extra: Record<string, unknown> = {}): void {
     ipcRenderer.send("codex-enhancer:proof", { stage, href: location.href, ...extra });
@@ -36,13 +37,13 @@ const sideChatNotification = /^(turn\/(started|completed)|thread\/status\/change
 const boardNotification = /^(thread\/(archived|unarchived)|item\/completed)$/;
 type NativeNotification = NonNullable<ReturnType<DesktopConnection["receive"]>>;
 
-function refreshObservedBoard(board: BoardService) {
-    void board
-        .refresh()
-        .catch((error: unknown) => proof("board-observation-failed", { error: String(error) }));
+function refreshObservedBoard(board: BoardService, signal: AbortSignal) {
+    void board.refresh().catch((error: unknown) => {
+        if (!signal.aborted) proof("board-observation-failed", { error: String(error) });
+    });
 }
 
-function notifyBoard(board: BoardService, packet: NativeNotification) {
+function notifyBoard(board: BoardService, packet: NativeNotification, signal: AbortSignal) {
     const { hostId: host, method, params } = packet;
     if (method === "project/changed") board.projectChanged(host);
     if (
@@ -51,49 +52,76 @@ function notifyBoard(board: BoardService, packet: NativeNotification) {
         Array.isArray(params.changedPaths) &&
         board.taskChanged(host, params.watchId, params.changedPaths)
     )
-        refreshObservedBoard(board);
+        refreshObservedBoard(board, signal);
     if (!isThreadId(params?.threadId) || typeof method !== "string") return;
     const sideChat = sideChatNotification.test(method);
     if (sideChat || boardNotification.test(method)) board.notice(host, params.threadId, sideChat);
 }
 
-function observeDesktop(desktop: DesktopConnection, board: BoardService): void {
+function listen(signal: AbortSignal, channel: string, receive: (data: unknown) => void) {
+    const listener = (_event: unknown, data: unknown) => {
+        if (!signal.aborted) receive(data);
+    };
+    signal.throwIfAborted();
+    signal.addEventListener("abort", () => ipcRenderer.removeListener(channel, listener), {
+        once: true,
+    });
+    ipcRenderer.on(channel, listener);
+}
+
+function observeDesktop(
+    desktop: DesktopConnection,
+    board: BoardService,
+    signal: AbortSignal,
+): void {
     const receive = (data: unknown) => {
         const packet = desktop.receive(data);
         if (!packet) return;
         if (packet.type === "codex-app-server-connection-changed")
             board.sideChatConnectionChanged(packet.hostId, packet.state === "connected");
-        if (packet.type === "mcp-notification") notifyBoard(board, packet);
+        if (packet.type === "mcp-notification") notifyBoard(board, packet, signal);
     };
-    window.addEventListener("message", ({ data, origin, source }) => {
-        if (source === window && origin === location.origin) receive(data);
-    });
-    const nativeChannel = "codex_desktop:message-for-view";
-    const receiveNative = (_event: unknown, data: unknown) => receive(data);
-    ipcRenderer.on(nativeChannel, receiveNative);
-    const timer = window.setInterval(() => {
-        if (document.querySelector("[data-app-shell-workspace]")) refreshObservedBoard(board);
-    }, 4000);
     window.addEventListener(
-        "pagehide",
+        "message",
+        ({ data, origin, source }) => {
+            if (source === window && origin === location.origin) receive(data);
+        },
+        { signal },
+    );
+    listen(signal, "codex_desktop:message-for-view", receive);
+    const timer = window.setInterval(() => {
+        if (!signal.aborted && document.querySelector("[data-app-shell-workspace]"))
+            refreshObservedBoard(board, signal);
+    }, 4000);
+    signal.addEventListener("abort", () => window.clearInterval(timer), { once: true });
+}
+
+function connectBoard(
+    desktop: DesktopConnection,
+    closePage: () => void,
+    signal: AbortSignal,
+): BoardService {
+    function boardCall<Value = unknown>(operation: string, ...args: unknown[]) {
+        return whileActive(
+            signal,
+            () => ipcRenderer.invoke(`codex-enhancer:${operation}`, ...args) as Promise<Value>,
+        );
+    }
+
+    async function boardWrite(operation: string, ...args: unknown[]): Promise<void> {
+        await boardCall(operation, ...args);
+    }
+    let published: string | undefined;
+    signal.addEventListener(
+        "abort",
         () => {
-            window.clearInterval(timer);
-            ipcRenderer.removeListener(nativeChannel, receiveNative);
+            if (published !== undefined)
+                ipcRenderer.send("codex-enhancer:board-authority", undefined);
         },
         { once: true },
     );
-}
-
-function boardCall<Value = unknown>(operation: string, ...args: unknown[]): Promise<Value> {
-    return ipcRenderer.invoke(`codex-enhancer:${operation}`, ...args) as Promise<Value>;
-}
-
-async function boardWrite(operation: string, ...args: unknown[]): Promise<void> {
-    await boardCall(operation, ...args);
-}
-
-function connectBoard(desktop: DesktopConnection, closePage: () => void): BoardService {
     return createBoardService(desktop, {
+        signal,
         load: (account) => boardCall<LoadedBoardRecords>("board-records", account),
         loadTaskCache: (account) => boardCall<Card[]>("task-cache", account),
         saveTaskCache: (account, cards) => boardWrite("task-cache", account, cards),
@@ -110,38 +138,53 @@ function connectBoard(desktop: DesktopConnection, closePage: () => void): BoardS
         titleEpoch: (account) => boardCall<number>("board-title-epoch", account),
         closePage,
         authority(account) {
+            if (signal.aborted) return;
+            published = account;
             ipcRenderer.send("codex-enhancer:board-authority", account);
         },
         updateStatus: (start) => boardCall("board-update", start),
-        proof,
+        proof(stage, detail) {
+            if (!signal.aborted) proof(stage, detail);
+        },
     });
 }
 
-function relay(board: BoardService): void {
-    ipcRenderer.on("codex-enhancer:board-relay", (_event, value) => {
+function relay(board: BoardService, signal: AbortSignal): void {
+    listen(signal, "codex-enhancer:board-relay", (value) => {
         const { id, path, body, account } = value as BoardRelayRequest;
+        const reply = (result: object) => {
+            if (!signal.aborted) ipcRenderer.send("codex-enhancer:board-result", { id, ...result });
+        };
         void board.request(path, body, account).then(
-            (result) => ipcRenderer.send("codex-enhancer:board-result", { id, value: result }),
-            (error: unknown) =>
-                ipcRenderer.send("codex-enhancer:board-result", { id, error: errorText(error) }),
+            (result) => reply({ value: result }),
+            (error: unknown) => reply({ error: errorText(error) }),
         );
     });
 }
 
-function desktopBoard(mountBoard: MountBoard, mountTasks: MountTasks) {
-    const desktop = createDesktopConnection({
-        bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
-        send: (packet) => ipcRenderer.invoke("codex_desktop:message-from-view", packet),
-        sidebar: (command) => ipcRenderer.invoke("codex-enhancer:board-desktop", command),
-    });
+function desktopBoard(
+    mountBoard: MountBoard,
+    mountTasks: MountTasks,
+    signal: AbortSignal,
+    stop: () => void,
+) {
+    const desktop = createDesktopConnection(
+        {
+            bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
+            send: (packet) => ipcRenderer.invoke("codex_desktop:message-from-view", packet),
+            sidebar: (command) => ipcRenderer.invoke("codex-enhancer:board-desktop", command),
+        },
+        signal,
+    );
     let closePage: (() => void) | undefined;
-    const board = connectBoard(desktop, () => closePage?.());
-    relay(board);
-    observeDesktop(desktop, board);
+    const board = connectBoard(desktop, () => closePage?.(), signal);
+    relay(board, signal);
+    observeDesktop(desktop, board, signal);
     return startUiHost({
+        onPageHide: stop,
         fetchState: () => ipcRenderer.invoke("codex-enhancer:ui-items"),
-        subscribe(listener) {
-            ipcRenderer.on("codex-enhancer:ui-items", (_event, payload) => listener(payload));
+        subscribe(listener, uiSignal) {
+            listen(uiSignal, "codex-enhancer:ui-items", listener);
         },
         proof,
         watchConversation: (target, id) =>
@@ -157,40 +200,49 @@ function desktopBoard(mountBoard: MountBoard, mountTasks: MountTasks) {
                 openConversation,
                 proof,
             );
-            const unmount = mountBoard(
-                panel,
-                (path, body, origin) => {
-                    if (path === "/api/new") {
-                        const root = panel.firstElementChild?.shadowRoot;
-                        const trigger = origin ?? root?.getElementById("new-session") ?? undefined;
-                        return board.createBesideBoard(body, async () => {
-                            await openConversation(async () => {}, trigger, { draft: true });
-                        });
-                    }
-                    if (path === "/api/todo/open") return todo.open(body, origin);
-                    return board.request(path, body);
-                },
-                close,
-                {
-                    open: (id, origin) =>
-                        openConversation(
-                            {
-                                openCard: () => board.openBesideBoard(id),
-                                findCardTrigger: () =>
-                                    panel.firstElementChild?.shadowRoot?.querySelector<HTMLElement>(
-                                        `${cardSelector(id)} [data-action="open-conversation"]`,
-                                    ) ?? null,
-                            },
-                            origin,
-                        ),
-                    close: closeConversation,
-                },
-            );
-            return () => {
+            try {
+                const unmount = mountBoard(
+                    panel,
+                    (path, body, origin) => {
+                        if (path === "/api/new") {
+                            const root = panel.firstElementChild?.shadowRoot;
+                            const trigger =
+                                origin ?? root?.getElementById("new-session") ?? undefined;
+                            return board.createBesideBoard(body, async () => {
+                                await openConversation(async () => {}, trigger, {
+                                    draft: true,
+                                });
+                            });
+                        }
+                        if (path === "/api/todo/open") return todo.open(body, origin);
+                        return board.request(path, body);
+                    },
+                    close,
+                    {
+                        open: (id, origin) =>
+                            openConversation(
+                                {
+                                    openCard: () => board.openBesideBoard(id),
+                                    findCardTrigger: () =>
+                                        panel.firstElementChild?.shadowRoot?.querySelector<HTMLElement>(
+                                            `${cardSelector(id)} [data-action="open-conversation"]`,
+                                        ) ?? null,
+                                },
+                                origin,
+                            ),
+                        close: closeConversation,
+                    },
+                );
+                return () => {
+                    closePage = undefined;
+                    todo.stop();
+                    unmount();
+                };
+            } catch (error) {
                 closePage = undefined;
                 todo.stop();
-                unmount();
-            };
+                throw error;
+            }
         },
     });
 }
@@ -198,10 +250,25 @@ function desktopBoard(mountBoard: MountBoard, mountTasks: MountTasks) {
 export function start(mountBoard: MountBoard, mountTasks: MountTasks): void {
     proof("preload-entered", { protocol: location.protocol, top: window.top === window });
     if (!isNativeDesktopWindow()) return;
+    const lifetime = new AbortController();
+    let ui: UiHost | undefined;
+    const host = {
+        stop() {
+            try {
+                ui?.stop();
+            } finally {
+                lifetime.abort();
+                if (window.__codexEnhancerHost === host) delete window.__codexEnhancerHost;
+            }
+        },
+    };
     try {
         window.__codexEnhancerHost?.stop();
-        window.__codexEnhancerHost = desktopBoard(mountBoard, mountTasks);
+        window.__codexEnhancerHost = host;
+        ui = desktopBoard(mountBoard, mountTasks, lifetime.signal, host.stop);
+        if (lifetime.signal.aborted) ui.stop();
     } catch (error) {
+        host.stop();
         proof("preload-failed", {
             error: error instanceof Error ? (error.stack ?? error.message) : String(error),
         });
@@ -210,6 +277,6 @@ export function start(mountBoard: MountBoard, mountTasks: MountTasks): void {
 
 declare global {
     interface Window {
-        __codexEnhancerHost?: ReturnType<typeof desktopBoard>;
+        __codexEnhancerHost?: UiHost;
     }
 }
