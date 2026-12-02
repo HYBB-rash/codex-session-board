@@ -14,7 +14,7 @@ First-install failure restores the original archive. Failed upgrades restore the
 
 The RPM and the installer can both replace the startup archive. `withRpmLock` coordinates them. The receipt records the transaction phase, and `archivePosition` compares the observed file with the recorded proofs, including file metadata. A crash can occur on either side of a rename. When replacing a native patch, retain both acceptable patched proofs until the new archive is committed. Uninstall restores the verified original when the registered patch is present, keeps a verified stock RPM replacement, and stops on an unknown archive so the recovery material survives. [Installation and removal](in-place/index.ts) · [Archive transaction](in-place/archive.ts) · [Interruption and RPM replacement tests](in-place/archive.test.ts)
 
-Receipt lookup, release locks and first-boot cleanup pass their own codes to the [shared system error handler](system-files.ts).
+Receipt lookup, release locks and first-boot cleanup share [error handling](system-files.ts) with caller-selected codes. ASAR copying and hashing share buffered reads.
 
 ## Switching the board runtime
 
@@ -28,7 +28,7 @@ The SHA-256 digest of `release.json` identifies a release in the store. The veri
 
 `official start` launches or reuses the registered process and attaches the board to the Codex app page. The CDP handshake owns its loopback WebSocket until it delivers a connection. An error or timeout closes the undelivered socket. Every outcome releases the handshake listeners. After success the connection owns the socket and cancels pending calls on close. The regression `handshake cleanup releases listeners and closes only undelivered sockets` checks this handoff. Windows attachment also verifies process identity and exclusive ownership of the IPv4 loopback listener. [Launch and target selection](official/launch.ts) · [Handshake](official/attach.ts) · [Handshake tests](official/launch.test.ts) · [Windows ownership tests](official/windows.test.ts)
 
-`official check` and the board portion of `official status` close their connection when the inspection ends, including when it fails.
+`official check` and the board portion of `official status` close the connection even if inspection fails.
 
 ## Limits of the evidence
 
