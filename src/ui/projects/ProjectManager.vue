@@ -70,7 +70,7 @@
                 先核对原有操作，只补做尚未完成的步骤。
             </p>
             <div class="dialog-actions">
-                <button type="button" :disabled="busy" data-project-cancel @click="back">取消</button>
+                <button type="button" :disabled="busy" data-project-cancel @click="showList('discard')">取消</button>
                 <button
                     type="submit"
                     :class="action === 'remove' ? 'primary project-remove' : 'primary'"
@@ -83,7 +83,7 @@
             <div class="project-manager-bar wrap-row">
                 <label>
                     主机
-                    <select v-model="selected" :disabled="busy || !catalog.hosts.length" @change="chooseHost">
+                    <select v-model="selected" :disabled="busy || !catalog.hosts.length" @change="resetStage">
                         <option v-for="entry in catalog.hosts" :key="entry.id" :value="entry.id">
                             {{ entry.label }}
                         </option>
@@ -116,7 +116,7 @@
                         :project="item"
                         :expanded="menu === item.id"
                         :disabled="busy || Boolean(readError)"
-                        @toggle="menu = menu === item.id ? undefined : item.id"
+                        @toggle="stage = menu === item.id ? undefined : { menu: item.id }"
                         @select="(action, target) => choose(action, item, target)" />
                 </li>
             </ul>
@@ -161,8 +161,9 @@ interface ProjectEditor {
     preview?: ProjectRemovalPreview | undefined;
     trigger?: HTMLButtonElement | null | undefined;
 }
-const editor = shallowRef<ProjectEditor>();
-const menu = ref<string>();
+const stage = shallowRef<ProjectEditor | { menu: string }>();
+const editor = computed(() => stage.value && "submission" in stage.value ? stage.value : undefined);
+const menu = computed(() => stage.value && "menu" in stage.value ? stage.value.menu : undefined);
 const loading = ref(false);
 const busy = ref(false);
 const notice = shallowRef({ text: "", error: false });
@@ -173,7 +174,8 @@ let generation = 0;
 
 const host = computed(() => catalog.value.hosts.find(({ id }) => id === selected.value));
 const items = computed(() => catalog.value.items.filter(({ hostId }) => hostId === selected.value));
-const current = () => dialog.value?.open === true && !disposed;
+const current = (request = generation) =>
+    dialog.value?.open === true && !disposed && request === generation;
 const action = computed(() => editor.value?.submission.action);
 const editedProject = computed(() => editor.value?.project);
 const editedHost = computed(() => {
@@ -205,8 +207,8 @@ function notify(text: string, error = false) {
     notice.value = { text, error };
 }
 
-function chooseHost() {
-    menu.value = undefined;
+function resetStage() {
+    stage.value = undefined;
     notify("");
 }
 
@@ -216,17 +218,17 @@ async function refresh() {
     loading.value = true;
     try {
         const next = (await ports.request("/api/projects")) as ManagedProjects;
-        if (!current() || generation !== request) return;
+        if (!current(request)) return;
         if (!Array.isArray(next?.hosts) || !Array.isArray(next.items))
             throw new Error("项目列表回执无效");
         catalog.value = next;
         readError.value = "";
         if (!next.hosts.some(({ id }) => id === selected.value))
             selected.value = next.hosts[0]?.id ?? "";
-        if (!next.items.some(({ id, actions }) => id === menu.value && actions.length))
-            menu.value = undefined;
+        if (menu.value !== undefined && !next.items.some(({ id, actions }) => id === menu.value && actions.length))
+            stage.value = undefined;
     } catch (error) {
-        if (current() && generation === request) readError.value = errorText(error);
+        if (current(request)) readError.value = errorText(error);
     } finally {
         if (generation === request) loading.value = false;
     }
@@ -246,10 +248,8 @@ function clear() {
     loading.value = false;
     busy.value = false;
     readError.value = "";
-    editor.value = undefined;
-    menu.value = undefined;
     catalog.value = empty;
-    notify("");
+    resetStage();
 }
 
 function close() {
@@ -257,38 +257,27 @@ function close() {
 }
 
 function cancel(event: Event) {
-    if (busy.value || editor.value || menu.value) {
-        event.preventDefault();
-        if (busy.value) return;
-        if (editor.value) void back();
-        else void closeMenu();
-    }
+    if (!busy.value && !editor.value && !menu.value) return;
+    event.preventDefault();
+    if (!busy.value) void showList(editor.value ? "discard" : "menu");
 }
 
-async function back() {
-    const trigger = editor.value?.trigger;
-    editor.value = undefined;
-    notify("");
-    await refocusRow(trigger);
-}
-
-async function refocusRow(trigger?: HTMLButtonElement | null) {
+async function showList(
+    reason: "discard" | "menu" | "failedPreview",
+    trigger = editor.value?.trigger,
+) {
+    const target = reason === "menu"
+        ? dialog.value?.querySelector<HTMLButtonElement>('.project-more[aria-expanded="true"]')
+        : trigger;
+    stage.value = undefined;
+    if (reason === "discard") notify("");
     await nextTick();
-    (trigger?.isConnected ? trigger : dialog.value?.querySelector("select"))?.focus();
-}
-
-async function closeMenu() {
-    const row = dialog.value?.querySelector<HTMLButtonElement>(
-        '.project-more[aria-expanded="true"]',
-    );
-    menu.value = undefined;
-    await nextTick();
-    row?.focus();
+    const fallback = reason === "menu" ? undefined : dialog.value?.querySelector("select");
+    (target?.isConnected ? target : fallback)?.focus();
 }
 
 async function edit(next: ProjectEditor) {
-    menu.value = undefined;
-    editor.value = { ...next, submission: shallowReactive(next.submission) };
+    stage.value = { ...next, submission: shallowReactive(next.submission) };
     notify("");
     await nextTick();
     const control =
@@ -338,11 +327,7 @@ async function choose(action: ExistingProjectAction, project: ManagedProject, or
     if (!operationId) return;
     const preview = action === "remove" ? await removePreview(project, origin) : undefined;
     if (!current()) return;
-    if (action === "remove" && !preview?.token) {
-        menu.value = undefined;
-        void refocusRow(trigger);
-        return;
-    }
+    if (action === "remove" && !preview?.token) return showList("failedPreview", trigger);
     const { id: projectId, revision, candidates } = project;
     const submission: ProjectSubmission =
         action === "continue" ? { action, operationId } : { action, operationId, projectId, revision };
@@ -375,7 +360,7 @@ async function submit(event: SubmitEvent) {
         if (typeof result?.state !== "string" || !Object.hasOwn(operationMessages, result.state)) {
             throw new Error("项目操作回执无效，请继续核对同一次操作。");
         }
-        editor.value = undefined;
+        stage.value = undefined;
         notify(result.message || operationMessages[result.state], result.state === "conflict");
         void ports.refreshed();
         await nextTick();
