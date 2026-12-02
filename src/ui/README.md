@@ -14,7 +14,7 @@ The [shared stylesheet](page.css) defines board toolbar spacing, list resets, ro
 
 New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
 
-The [project panel](projects/ProjectManager.vue) restores focus when returning from menus and forms.
+The [project panel](projects/ProjectManager.vue) discards reads after close and restores focus when returning to the list.
 
 ## Edit drafts
 
