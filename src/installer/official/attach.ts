@@ -13,8 +13,7 @@ export interface CdpReply {
 
 export interface CdpConnection {
     call(method: string, params?: object, timeoutMs?: number): Promise<CdpReply>;
-    onEvent(listener: (method: string, params: unknown) => void): () => void;
-    onClose(listener: () => void): () => void;
+    onEvent(listener: (method: string | null, params: unknown) => void): () => void;
     close(): void;
 }
 
@@ -54,8 +53,7 @@ export async function connect(
         throw new Error("Codex 调试入口不是本机回环地址");
     const socket = await openSocket(endpoint, timeoutMs);
     const pending = pendingRequests<number, CdpReply>();
-    const events = new Set<(method: string, params: unknown) => void>();
-    const closed = new Set<() => void>();
+    const events = new Set<Parameters<CdpConnection["onEvent"]>[0]>();
     let disconnected = false;
     let sequence = 0;
     socket.addEventListener("message", ({ data }) => {
@@ -72,8 +70,7 @@ export async function connect(
         disconnected = true;
         socket.close();
         pending.cancel("Codex 调试入口已断开");
-        for (const listener of closed) listener();
-        closed.clear();
+        for (const listener of events) listener(null, undefined);
     }
     socket.addEventListener("close", close, { once: true });
     function call(method: string, params: object = {}, callTimeoutMs = 10000): Promise<CdpReply> {
@@ -82,15 +79,11 @@ export async function connect(
             socket.send(JSON.stringify({ id, method, params })),
         );
     }
-    function onEvent(listener: (method: string, params: unknown) => void): () => void {
+    const onEvent: CdpConnection["onEvent"] = (listener) => {
         events.add(listener);
         return () => events.delete(listener);
-    }
-    function onClose(listener: () => void): () => void {
-        closed.add(listener);
-        return () => closed.delete(listener);
-    }
-    return { call, close, onEvent, onClose };
+    };
+    return { call, close, onEvent };
 }
 
 export async function evaluate<T>(

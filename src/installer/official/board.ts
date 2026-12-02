@@ -199,13 +199,13 @@ function waitForDisconnect(connection: CdpConnection, appPid: number): Promise<v
     return new Promise((resolve) => {
         const finish = (): void => {
             clearInterval(timer);
-            offClose();
             offEvent();
             resolve();
         };
-        const offClose = connection.onClose(finish);
         const offEvent = connection.onEvent((method) => {
-            if (method === "Inspector.targetCrashed" || method === "Page.loadEventFired") finish();
+            const pageEnded =
+                method === "Inspector.targetCrashed" || method === "Page.loadEventFired";
+            if (method === null || pageEnded) finish();
         });
         const timer = setInterval(() => {
             if (!isRunning(appPid)) finish();
