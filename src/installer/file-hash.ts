@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { fileChunks, withFileDescriptor } from "./system-files.js";
 
 export function isSha256(value: unknown): value is string {
     return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -15,18 +16,9 @@ export function sha256File(
     flags: string | number = "r",
 ): string {
     const hash = createHash("sha256");
-    const fd = fileSystem.openSync(filePath, flags);
-    try {
-        const buffer = Buffer.alloc(1024 * 1024);
-        let position = 0;
-        while (true) {
-            const read = fileSystem.readSync(fd, buffer, 0, buffer.length, position);
-            if (read === 0) break;
-            hash.update(buffer.subarray(0, read));
-            position += read;
-        }
-    } finally {
-        fileSystem.closeSync(fd);
-    }
+    const read = (file: number) => {
+        for (const chunk of fileChunks(file, fileSystem)) hash.update(chunk);
+    };
+    withFileDescriptor(filePath, flags, read, fileSystem);
     return hash.digest("hex");
 }

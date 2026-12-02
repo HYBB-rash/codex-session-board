@@ -22,12 +22,31 @@ export function withFileDescriptor<Result>(
     path: string,
     flags: string | number,
     operation: (file: number) => Result,
+    files: Pick<typeof fs, "openSync" | "closeSync"> = fs,
 ): Result {
-    const file = fs.openSync(path, flags);
+    const file = files.openSync(path, flags);
     try {
         return operation(file);
     } finally {
-        fs.closeSync(file);
+        files.closeSync(file);
+    }
+}
+
+type FileReader = Pick<typeof fs, "readSync">;
+type FileExtent = { dataStart: number; size: number; truncated: string };
+
+export function* fileChunks(file: number, files: FileReader, extent?: FileExtent) {
+    const buffer = Buffer.alloc(1024 * 1024);
+    const end = extent?.size ?? Infinity;
+    for (let offset = extent?.dataStart ?? 0; offset < end; ) {
+        const maximum = Math.min(buffer.length, end - offset);
+        const length = files.readSync(file, buffer, 0, maximum, offset);
+        if (length <= 0) {
+            if (extent) throw new Error(extent.truncated);
+            return;
+        }
+        yield buffer.subarray(0, length);
+        offset += length;
     }
 }
 

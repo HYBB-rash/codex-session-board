@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { sha256 } from "./file-hash.js";
-import { readExactBytes, withFileDescriptor } from "./system-files.js";
+import { fileChunks, readExactBytes, withFileDescriptor } from "./system-files.js";
 
 export { sha256File } from "./file-hash.js";
 
@@ -165,20 +165,8 @@ function writePatchedArchive(archive: Archive, archivePath: string, changed: Buf
     const output = fs.openSync(nextPath, "w", 0o644);
     try {
         fs.writeSync(output, encodeHeader(archive.header));
-        const buffer = Buffer.alloc(1024 * 1024);
-        let position = archive.dataStart;
-        while (position < archive.size) {
-            const read = fs.readSync(
-                archive.fd,
-                buffer,
-                0,
-                Math.min(buffer.length, archive.size - position),
-                position,
-            );
-            if (read <= 0) throw new Error("asar data section ended early");
-            fs.writeSync(output, buffer, 0, read);
-            position += read;
-        }
+        const extent = { ...archive, truncated: "asar data section ended early" };
+        for (const chunk of fileChunks(archive.fd, fs, extent)) fs.writeSync(output, chunk);
         for (const bytes of changed) fs.writeSync(output, bytes);
     } catch (error) {
         fs.closeSync(output);
