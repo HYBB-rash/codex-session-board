@@ -1456,7 +1456,7 @@ async function cardBindings(host) {
     );
 }
 
-async function isolatedWebCheck(context, scenario) {
+async function isolatedWebCheck(context, scenario, ...args) {
     const assets = new URL("../dist/board-assets/", import.meta.url);
     const [board, script, worker] = await Promise.all([
         readFile(new URL("index.html", assets), "utf8"),
@@ -1466,7 +1466,7 @@ async function isolatedWebCheck(context, scenario) {
     const setup = `
         ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, scenario].join("\n")}
         const host = isolatedWebHost();
-        addEventListener("DOMContentLoaded", () => ${scenario.name}(host).then(
+        addEventListener("DOMContentLoaded", () => ${scenario.name}(host, ...${JSON.stringify(args)}).then(
             () => document.querySelector("output").textContent = "passed",
             (cause) => document.querySelector("output").textContent = cause.message,
         ));
@@ -1527,6 +1527,63 @@ async function cardFocusUsesRemoteIdentity(host) {
 
 test("card focus finds encoded host IDs and falls back to the host picker for a removed card", (context) =>
     isolatedWebCheck(context, cardFocusUsesRemoteIdentity));
+
+async function projectListReadLifetime(_host, staleFirst) {
+    const find = (selector) => document.querySelector(selector);
+    const manager = () => find("#project-manager");
+    const busy = () => manager()?.querySelector("[aria-busy]")?.getAttribute("aria-busy");
+    const requests = [];
+    const fetch = window.fetch;
+    window.fetch = (path, options) => {
+        if (path !== "/api/projects") return fetch(path, options);
+        const request = Promise.withResolvers();
+        requests.push(request);
+        return request.promise;
+    };
+    async function openRead() {
+        (await until(() => find("#manage-projects"), "project manager launcher missing")).click();
+        const request = await until(() => requests.shift(), "project list was not requested");
+        await until(() => busy() === "true", "project list did not show loading state");
+        return request;
+    }
+    function result(label) {
+        return Response.json({
+            enabled: true,
+            hosts: [{ id: "local", label, canCreate: true }],
+            items: [],
+        });
+    }
+    const old = await openRead();
+    manager().querySelector(".project-manager-header button").click();
+    await until(
+        () => !manager().open && busy() === "false" && !manager().querySelector("option"),
+        "project list did not clear",
+    );
+    const current = await openRead();
+    if (staleFirst) {
+        old.resolve(result("迟到的主机"));
+        await sleep(50);
+        requireInBrowser(
+            busy() === "true" && !manager().textContent.includes("迟到的主机"),
+            "a closed read replaced the new catalog or cleared its loading state",
+        );
+    }
+    current.resolve(result("当前主机"));
+    await until(
+        () => busy() === "false" && manager().querySelector("option")?.textContent === "当前主机",
+        "the reopened catalog did not settle",
+    );
+    if (!staleFirst) {
+        old.reject(new Error("旧读取失败"));
+        await sleep(50);
+        requireInBrowser(!manager().querySelector("[role=alert]"), "a closed read showed an error");
+    }
+}
+
+test("project list ignores success from a closed read while the reopened request waits", (context) =>
+    isolatedWebCheck(context, projectListReadLifetime, true));
+test("project list ignores failure from a closed read after the reopened request settles", (context) =>
+    isolatedWebCheck(context, projectListReadLifetime, false));
 
 test("preview accepts an empty reply, retries failures and ignores closed requests", (context) =>
     isolatedWebCheck(context, previewLifecycle));

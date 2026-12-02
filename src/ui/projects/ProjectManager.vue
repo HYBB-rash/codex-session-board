@@ -164,18 +164,18 @@ interface ProjectEditor {
 const stage = shallowRef<ProjectEditor | { menu: string }>();
 const editor = computed(() => stage.value && "submission" in stage.value ? stage.value : undefined);
 const menu = computed(() => stage.value && "menu" in stage.value ? stage.value.menu : undefined);
-const loading = ref(false);
+const reading = shallowRef<symbol>();
+const loading = computed(() => reading.value !== undefined);
 const busy = ref(false);
 const notice = shallowRef({ text: "", error: false });
 const readError = ref("");
 let interval: number | undefined;
 let disposed = false;
-let generation = 0;
 
 const host = computed(() => catalog.value.hosts.find(({ id }) => id === selected.value));
 const items = computed(() => catalog.value.items.filter(({ hostId }) => hostId === selected.value));
-const current = (request = generation) =>
-    dialog.value?.open === true && !disposed && request === generation;
+const current = (request = reading.value) =>
+    dialog.value?.open === true && !disposed && request === reading.value;
 const action = computed(() => editor.value?.submission.action);
 const editedProject = computed(() => editor.value?.project);
 const editedHost = computed(() => {
@@ -214,8 +214,8 @@ function resetStage() {
 
 async function refresh() {
     if (!current() || loading.value || busy.value || editor.value) return;
-    const request = ++generation;
-    loading.value = true;
+    const request = Symbol();
+    reading.value = request;
     try {
         const next = (await ports.request("/api/projects")) as ManagedProjects;
         if (!current(request)) return;
@@ -230,7 +230,7 @@ async function refresh() {
     } catch (error) {
         if (current(request)) readError.value = errorText(error);
     } finally {
-        if (generation === request) loading.value = false;
+        if (reading.value === request) reading.value = undefined;
     }
 }
 
@@ -243,9 +243,8 @@ function open() {
 }
 
 function clear() {
-    generation++;
     window.clearInterval(interval);
-    loading.value = false;
+    reading.value = undefined;
     busy.value = false;
     readError.value = "";
     catalog.value = empty;
@@ -298,19 +297,16 @@ function create() {
     void edit({ submission });
 }
 
-async function removePreview(project: ManagedProject, origin: HTMLElement) {
+async function withProjectAction<Result>(run: () => Promise<Result>, refreshList = false) {
     busy.value = true;
     try {
-        return (await ports.request(
-            "/api/projects/remove-preview",
-            { projectId: project.id, revision: project.revision },
-            origin,
-        )) as ProjectRemovalPreview;
+        return await run();
     } catch (error) {
         if (current()) notify(errorText(error), true);
-        return;
+        return undefined;
     } finally {
         busy.value = false;
+        if (refreshList && current() && !editor.value) await refresh();
     }
 }
 
@@ -325,7 +321,13 @@ async function choose(action: ExistingProjectAction, project: ManagedProject, or
         ?.querySelector<HTMLButtonElement>(".project-more");
     const operationId = action === "continue" ? project.operationId : crypto.randomUUID();
     if (!operationId) return;
-    const preview = action === "remove" ? await removePreview(project, origin) : undefined;
+    const preview = action === "remove"
+        ? await withProjectAction(() => ports.request(
+            "/api/projects/remove-preview",
+            { projectId: project.id, revision: project.revision },
+            origin,
+        ) as Promise<ProjectRemovalPreview>)
+        : undefined;
     if (!current()) return;
     if (action === "remove" && !preview?.token) return showList("failedPreview", trigger);
     const { id: projectId, revision, candidates } = project;
@@ -347,9 +349,8 @@ const operationMessages = {
 async function submit(event: SubmitEvent) {
     const entry = editor.value;
     if (!entry || busy.value) return;
-    busy.value = true;
-    notify("正在核对项目同步…");
-    try {
+    await withProjectAction(async () => {
+        notify("正在核对项目同步…");
         const { nativeId, ...submission } = entry.submission;
         const result = (await ports.request(
             "/api/projects/submit",
@@ -365,12 +366,7 @@ async function submit(event: SubmitEvent) {
         void ports.refreshed();
         await nextTick();
         dialog.value?.querySelector("select")?.focus();
-    } catch (error) {
-        if (current()) notify(errorText(error), true);
-    } finally {
-        busy.value = false;
-        if (current() && !editor.value) await refresh();
-    }
+    }, true);
 }
 
 onBeforeUnmount(() => {
