@@ -4,9 +4,9 @@ English | [中文](README.zh.md)
 
 ## Recovering an application copy
 
-[CLI](../bin/codex-enhancer.ts) uses `--in-place` for Fedora. Copy receipt creation and parsing share metadata fields. [Deployment guide](../../README.md)
+[Fedora CLI](../bin/codex-enhancer.ts) uses `--in-place`. Copy receipt creation and parsing share fields. [Deployment guide](../../README.md)
 
-First-install failure restores the original archive. Changed archives under the same version use digest-named backups. Failed upgrades restore the previous patch, loader link and receipt. Patch upgrades and uninstall share the backup digest check. Uninstall verifies the target before replacement. macOS verifies the source signature before creating or reusing stock backups. Copy setup and integrity updates share [plist operations](mac/plist.ts). Recovery verifies the bundle signature and ASAR. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
+Failed installs restore the stock archive. Failed upgrades restore the previous patch, loader link and receipt. Changed archives under the same version use digest-named backups. Upgrades and uninstall check the backup digest. Uninstall also checks the target. macOS checks signatures before creating or reusing stock backups. Legacy signature backup and restore share relative paths and fingerprint order. Setup and integrity updates share [plist operations](mac/plist.ts). Recovery verifies the signature and ASAR. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
 
 ## Recovering a Fedora system installation
 
@@ -18,7 +18,7 @@ Receipt lookup, release locks and first-boot cleanup share [error handling](syst
 
 ## Switching the board runtime
 
-The SHA-256 digest of `release.json` identifies a release in the store. The verifier checks the `dist/` files against that manifest, including on reuse. Fedora in-place releases must also support the loader protocol. Activation stages or verifies the supplied release, and rollback verifies the previous stored release. Both publish `current` and `previous` through the same path under the release lock. `active.json` selects the runtime for the next start. `runningVersion` reports the version already loaded in the desktop. The regression `release identity is rechecked before reusing an already staged release` covers a changed manifest at an existing destination. [Release selection](release/store.ts) · [Verifier](release/manifest.ts) · [Store tests](release/store.test.ts)
+The SHA-256 of `release.json` identifies a release. The verifier checks `dist/` against the manifest, including on reuse. Fedora in-place releases must support the loader protocol. Activation stages or verifies the supplied release. Rollback verifies the previous release. Both publish `current` and `previous` under the release lock. `active.json` selects the runtime for the next start. `runningVersion` reports the loaded version. The regression `release identity is rechecked before reusing an already staged release` covers a changed manifest at an existing destination. [Release selection](release/store.ts) · [Verifier](release/manifest.ts) · [Store tests](release/store.test.ts)
 
 <a id="package-origin"></a>
 
