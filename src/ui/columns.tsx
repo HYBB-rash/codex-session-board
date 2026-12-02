@@ -12,6 +12,7 @@ import type { TodoColumnModel } from "./todos";
 
 export interface BoardModel {
     columns: ReturnType<typeof groupSessionColumns>["columns"];
+    hiddenColumn: string | undefined;
     unread: boolean;
     unplaced: BoardSession[];
     legacyMode: boolean;

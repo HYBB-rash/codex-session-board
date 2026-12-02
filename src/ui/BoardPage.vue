@@ -74,7 +74,7 @@
             </button>
         </div>
         <div class="scope-row wrap-row">
-            <nav class="jump" id="jump" aria-label="跳转到状态列"></nav>
+            <nav class="jump" id="jump" aria-label="状态数量和列跳转"></nav>
             <button
                 id="priority-sort" type="button" class="quiet" aria-pressed="false"
                 @click="board?.prioritySort.toggle()">

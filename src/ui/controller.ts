@@ -258,17 +258,17 @@ export function startBoardPage(
 
     function boardModel(unread: boolean): BoardModel {
         const data = snapshot();
-        const { visible } = browse.filters.view;
+        const { matching } = browse.filters.view;
         const sorted = prioritySort.enabled();
         const { columns, unplaced } = groupSessionColumns(
             data,
-            visible,
+            matching,
             data.fourColumns === true,
             sorted,
         );
-        const hidden = hiddenColumn();
         return {
-            columns: columns.filter(({ state }) => state !== hidden),
+            columns,
+            hiddenColumn: inProgressHidden.enabled() ? "in_progress" : undefined,
             unread,
             unplaced,
             legacyMode: data.legacyMode === true,
@@ -283,7 +283,7 @@ export function startBoardPage(
 
     const render = (resetState: string | null = null) => {
         if (lifetime.signal.aborted || dragActive() || editorOpen()) return;
-        browse.filters.update(snapshot(), hiddenColumn());
+        browse.filters.update(snapshot());
         const reading = health.read();
         board.update(boardModel(reading.unread), resetState);
         health.render(reading);
@@ -385,7 +385,6 @@ export function startBoardPage(
             button.textContent = hidden ? "显示进行中" : "隐藏进行中";
         },
     );
-    const hiddenColumn = () => (inProgressHidden.enabled() ? "in_progress" : undefined);
     const prioritySort = booleanPreference(
         `priority-sort:${entry}`,
         "priority-sort",

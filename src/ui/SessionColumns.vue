@@ -12,11 +12,14 @@
     <button v-if="model.todo" type="button" data-state="todo" @click="layout.jumpTo('todo')">
         TODO {{ model.todo.cards.length }}
     </button>
-    <button
-        v-for="column in model.columns" :key="column.state" type="button"
-        :data-state="column.state" @click="layout.jumpTo(column.state)">
-        {{ column.label }} {{ column.sessions.length }}
-    </button>
+    <template v-for="column in model.columns" :key="column.state">
+        <span v-if="column.state === model.hiddenColumn" class="state-count" :data-state="column.state">
+            {{ column.label }} {{ column.sessions.length }}
+        </span>
+        <button v-else type="button" :data-state="column.state" @click="layout.jumpTo(column.state)">
+            {{ column.label }} {{ column.sessions.length }}
+        </button>
+    </template>
 </Teleport>
 <section
     id="board"
@@ -64,7 +67,7 @@
         </div>
     </section>
     <section
-        v-for="column in model.columns"
+        v-for="column in visibleColumns"
         :id="`column-${column.state}`"
         :key="column.state"
         :class="[
@@ -117,6 +120,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import ColumnSort from "./ColumnSort.vue";
 import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";
@@ -129,6 +133,10 @@ const props = defineProps<{
     dependencies: BoardControls;
     layout: ReturnType<typeof createBoardLayout>;
 }>();
+
+const visibleColumns = computed(() =>
+    props.model.columns.filter(({ state }) => state !== props.model.hiddenColumn),
+);
 
 function openFromCard(session: BoardSession, event: MouseEvent) {
     const { model, dependencies } = props;

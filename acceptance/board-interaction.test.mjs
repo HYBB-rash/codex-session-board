@@ -851,8 +851,16 @@ async function runBrowserFixture(context, server, budget = 8000) {
 function visibilitySnapshot(stage) {
     const session = (index, state) => {
         const id = `00000000-0000-4000-8000-00000000000${index}`;
-        return { ...initialCard(), id, threadId: id, state, title: `夹具会话 ${index}` };
+        return {
+            ...initialCard(),
+            id,
+            threadId: id,
+            state,
+            title: `夹具会话 ${index}`,
+            projectId: index <= 2 ? "fixture" : null,
+        };
     };
+    const remote = { hostId: "remote-ssh:fixture", hostLabel: "测试主机", remote: true };
     return {
         fourColumns: true,
         states: { in_progress: "进行中", review: "待审阅", deferred: "待处理", blocked: "已阻塞" },
@@ -861,21 +869,37 @@ function visibilitySnapshot(stage) {
             session(2, "review"),
             ...(stage === 0
                 ? []
-                : [session(3, stage === 2 ? "blocked" : "in_progress"), session(4, "in_progress")]),
+                : [
+                      { ...session(3, stage === 2 ? "blocked" : "in_progress"), ...remote },
+                      session(4, "in_progress"),
+                  ]),
+            { ...session(5, "in_progress"), ...remote, presence: "cachedUnknown" },
         ],
         health: { connected: true, nativeVerified: true },
-        projectCatalog: { loaded: true, items: [] },
+        projectCatalog: {
+            loaded: true,
+            items: [{ id: "fixture", label: "夹具项目", paths: ["/tmp/fixture"] }],
+        },
     };
+}
+
+function requireStatusCounts(find, expected) {
+    const counts = [...find("#jump").querySelectorAll("[data-state]")].map((item) =>
+        item.textContent.trim().replace(/\s+/gu, " "),
+    );
+    const actual = counts.join(" · ");
+    requireInBrowser(actual === expected, `expected status counts ${expected}, got ${actual}`);
 }
 
 async function checkHiddenActivity({ find }, hidden) {
     const count = () => find("#count").textContent;
     await fetch("/stage/1");
     await until(
-        () => count().includes("显示 1 / 当前主机范围共 4 条"),
+        () => count() === "匹配 4 / 当前主机范围共 4 条",
         "new sessions were not read",
         160,
     );
+    requireStatusCounts(find, "进行中 3 · 待审阅 1 · 待处理 0 · 已阻塞 0");
     requireInBrowser(hidden() && !find("#unplaced .card"), "new running sessions became visible");
     await fetch("/stage/2");
     await until(
@@ -885,7 +909,43 @@ async function checkHiddenActivity({ find }, hidden) {
         "transitioned sessions did not reach visible columns",
         160,
     );
-    requireInBrowser(hidden() && count().includes("显示 3 /"), "poll reset hidden state or count");
+    requireStatusCounts(find, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
+    requireInBrowser(
+        hidden() && count() === "匹配 4 / 当前主机范围共 4 条",
+        "poll reset hidden state or count",
+    );
+}
+
+async function checkFilteredCounts({ child, find }) {
+    const select = async (field, value) => {
+        const menu = find(`#${field}-filter`);
+        menu.value = value;
+        requireInBrowser(menu.value === value, `missing ${field} option ${value}`);
+        menu.dispatchEvent(new child.Event("change", { bubbles: true }));
+        await Promise.resolve();
+    };
+    await select("host", "local");
+    requireStatusCounts(find, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 0");
+    await select("project", "project:fixture");
+    requireStatusCounts(find, "进行中 0 · 待审阅 2 · 待处理 0 · 已阻塞 0");
+    find("#filter-toggle").click();
+    const search = find("#search");
+    search.value = "夹具会话 4";
+    search.dispatchEvent(new child.Event("input", { bubbles: true }));
+    requireStatusCounts(find, "进行中 1 · 待审阅 0 · 待处理 0 · 已阻塞 0");
+    await until(
+        () => find("#count").textContent === "匹配 1 / 当前主机范围共 3 条",
+        "wrong search total",
+    );
+    find("#filter-toggle").click();
+    await select("host", "host:remote-ssh:fixture");
+    requireStatusCounts(find, "进行中 0 · 待审阅 0 · 待处理 0 · 已阻塞 1");
+    await select("history", "cached");
+    requireStatusCounts(find, "进行中 1 · 待审阅 0 · 待处理 0 · 已阻塞 0");
+    await select("history", "active");
+    await select("host", "all");
+    requireStatusCounts(find, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
+    requireInBrowser(!find("#column-in_progress"), "a filter restored the hidden column");
 }
 
 async function checkVisibilityPersistence(frame, { find }, hidden) {
@@ -903,6 +963,7 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
         "reopened board did not mount",
     );
     requireInBrowser(toggle.textContent === "显示进行中", "reopen lost hidden state");
+    requireStatusCounts(reopened, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
     toggle.focus();
     toggle.click();
     const column = reopened("#column-in_progress");
@@ -911,6 +972,11 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
             column.querySelectorAll(".card").length === 1 &&
             column.textContent.includes("夹具会话 4"),
         "restore lost focus or showed stale placement",
+    );
+    requireStatusCounts(reopened, "进行中 1 · 待审阅 2 · 待处理 0 · 已阻塞 1");
+    requireInBrowser(
+        reopened('#jump button[data-state="in_progress"]'),
+        "restored jump is missing",
     );
     toggle.click();
     replacement.src = "/blocked-storage";
@@ -924,6 +990,14 @@ async function checkVisibilityPersistence(frame, { find }, hidden) {
     requireInBrowser(reopened("#column-in_progress"), "storage failure prevented restore");
 }
 
+function checkNarrowVisibility(frame, find) {
+    frame.style.width = "360px";
+    const bounds = find("#in-progress-visibility").getBoundingClientRect();
+    requireInBrowser(bounds.left >= 0 && bounds.right <= 360, "toggle is outside narrow viewport");
+    const jump = find("#jump");
+    requireInBrowser(jump.scrollWidth === jump.clientWidth, "status counts overflow");
+}
+
 async function visibilityFixture() {
     const frame = document.querySelector("iframe");
     const result = document.querySelector("output");
@@ -933,6 +1007,7 @@ async function visibilityFixture() {
     const hidden = () => find("#in-progress-visibility")?.textContent === "显示进行中";
     try {
         const running = await until(() => find("#column-in_progress"), "default column missing");
+        requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
         const width = find("#column-review").offsetWidth;
         const toggle = find("#in-progress-visibility");
         drag(title(), "dragstart");
@@ -943,22 +1018,40 @@ async function visibilityFixture() {
         requireInBrowser(
             hidden() &&
                 !find("#column-in_progress") &&
-                !find('#jump [data-state="in_progress"]') &&
+                !find('#jump button[data-state="in_progress"]') &&
                 find("#column-review").offsetWidth > width,
             "hiding did not remove the column and jump or free space",
         );
-        frame.style.width = "360px";
-        const bounds = toggle.getBoundingClientRect();
-        requireInBrowser(
-            bounds.left >= 0 && bounds.right <= 360,
-            "toggle is outside narrow viewport",
+        requireStatusCounts(find, "进行中 1 · 待审阅 1 · 待处理 0 · 已阻塞 0");
+        await until(
+            () => find("#count").textContent === "匹配 2 / 当前主机范围共 2 条",
+            "hiding changed the match total",
         );
+        checkNarrowVisibility(frame, find);
         await checkHiddenActivity(controls, hidden);
+        await checkFilteredCounts(controls);
         await checkVisibilityPersistence(frame, controls, hidden);
         result.textContent = "passed";
     } catch (error) {
         result.textContent = error.message;
     }
+}
+
+function visibilityFixturePage() {
+    const source = [
+        requireInBrowser,
+        sleep,
+        until,
+        pageControls,
+        requireStatusCounts,
+        checkHiddenActivity,
+        checkFilteredCounts,
+        checkVisibilityPersistence,
+        checkNarrowVisibility,
+        visibilityFixture,
+    ].join("\n");
+    return `<!doctype html><meta charset="utf-8"><output>waiting</output>
+<iframe style="width:1200px;height:720px;border:0"></iframe><script>${source}\nvisibilityFixture()</script>`;
 }
 
 test("standalone board hides the running column while session snapshots and local preference keep updating", async (context) => {
@@ -971,21 +1064,10 @@ test("standalone board hides the running column while session snapshots and loca
         '<script src="/board.js"',
         '<script>Storage.prototype.getItem = Storage.prototype.setItem = () => { throw new Error("blocked"); }</script><script src="/board.js"',
     );
-    const source = [
-        requireInBrowser,
-        sleep,
-        until,
-        pageControls,
-        checkHiddenActivity,
-        checkVisibilityPersistence,
-        visibilityFixture,
-    ].join("\n");
-    const fixture = `<!doctype html><meta charset="utf-8"><output>waiting</output>
-<iframe style="width:1200px;height:720px;border:0"></iframe><script>${source}\nvisibilityFixture()</script>`;
     let stage = 0;
     const writes = [];
     const files = {
-        "/": ["text/html; charset=utf-8", fixture],
+        "/": ["text/html; charset=utf-8", visibilityFixturePage()],
         "/board": ["text/html; charset=utf-8", board],
         "/blocked-storage": ["text/html; charset=utf-8", blockedStorage],
         "/board.js": ["text/javascript", script],

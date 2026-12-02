@@ -38,8 +38,7 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
         projects: [] as FilterOption[],
         hostLabel: "全部主机",
         scope: "",
-        visible: [] as BoardSession[],
-        displayed: 0,
+        matching: [] as BoardSession[],
         total: 0,
         locked: false,
         projectUnavailable: true,
@@ -125,7 +124,7 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
         });
         view.total = sessions.length;
         const query = state.query.trim().toLowerCase();
-        view.visible = sessions.filter((session) => {
+        view.matching = sessions.filter((session) => {
             if (state.search) {
                 if (!query) return true;
                 const item = projectCatalog.items.find(
@@ -149,13 +148,10 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
         });
     }
 
-    function update(snapshot: BoardSnapshot, hiddenColumn?: string) {
+    function update(snapshot: BoardSnapshot) {
         updateHosts();
         updateProjects(snapshot);
         updateSessions(snapshot);
-        view.displayed = hiddenColumn
-            ? view.visible.filter(({ state }) => state !== hiddenColumn).length
-            : view.visible.length;
         updateLock();
     }
 
@@ -250,7 +246,7 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
                 </button>
                 <span
                     id="count"
-                    class="count">{`显示 ${view.displayed} / 当前主机范围共 ${view.total} 条`}</span>
+                    class="count">{`匹配 ${view.matching.length} / 当前主机范围共 ${view.total} 条`}</span>
             </>
         );
     }
