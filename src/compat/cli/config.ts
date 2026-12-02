@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { sha256 } from "../../installer/file-hash.js";
+import { writePrivateFile } from "../../installer/system-files.js";
 import { object } from "../operations.js";
 
 export function loadCliConfig(path: string | undefined) {
@@ -32,15 +33,11 @@ export function migrateSections(source: string, output: string) {
     if (typeof dataDirectory === "string" && dataDirectory.trim()) {
         config.data_dir = resolve(dirname(source), dataDirectory);
     }
-    writeFileSync(output, `${JSON.stringify(config, null, 2)}\n`, {
-        flag: "wx",
-        mode: 0o600,
-        flush: true,
-    });
+    writePrivateFile(output, `${JSON.stringify(config, null, 2)}\n`);
     return {
         source,
         target: output,
         removedStates,
-        sourceSha256: createHash("sha256").update(input).digest("hex"),
+        sourceSha256: sha256(input),
     };
 }

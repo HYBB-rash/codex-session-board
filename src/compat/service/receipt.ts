@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { allowErrno } from "../../installer/system-files.js";
+import { allowErrno, writePrivateFile } from "../../installer/system-files.js";
 import { readServiceIdentity, type ServiceIdentity } from "./identity.js";
 import { readPrivateJson } from "./private-file.js";
 import { processStartIdentity, processStartTime } from "./process.js";
@@ -89,7 +89,7 @@ export function writeReceipt(stateDir: string, receipt: Receipt): void {
     if (previous) releaseReceipt(stateDir, previous);
     const destination = pathFor(stateDir);
     const temporary = `${destination}.${randomUUID()}.tmp`;
-    writeFileSync(temporary, JSON.stringify(receipt), { flag: "wx", mode: 0o600, flush: true });
+    writePrivateFile(temporary, JSON.stringify(receipt));
     try {
         linkSync(temporary, destination);
     } finally {

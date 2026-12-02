@@ -11,7 +11,7 @@ import { assertSystemPath } from "./in-place/target.js";
 import { extractPlist } from "./mac/plist.js";
 import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
-import { withTemporaryDirectorySync } from "./system-files.js";
+import { withTemporaryDirectorySync, writePrivateFile } from "./system-files.js";
 import { hasStartupLoader } from "./todo-native.js";
 
 export function copyFile(source: string, destination: string): void {
@@ -269,14 +269,9 @@ export function backupMacMetadata(copy: Detection, backupArchive: string): void 
             dittoFile(original, target);
         });
         assertMacFingerprints(macMetadataPaths(staging, executable), fingerprints);
-        fs.writeFileSync(
+        writePrivateFile(
             path.join(staging, "receipt.json"),
             JSON.stringify({ executable, fingerprints }),
-            {
-                flag: "wx",
-                mode: 0o600,
-                flush: true,
-            },
         );
         fs.renameSync(staging, directory);
     });

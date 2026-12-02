@@ -1,11 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { APP_ID } from "./constants.js";
 import { assertTestCopyStopped } from "./copy.js";
 import { locateApp } from "./detect.js";
+import { sha256 } from "./file-hash.js";
 import {
     type InstallState,
     readState,
@@ -16,10 +16,6 @@ import {
 import { verifyBundleState } from "./mac/copy.js";
 import * as paths from "./paths.js";
 import { allowErrno, withFileDescriptor } from "./system-files.js";
-
-function deploymentId(): string {
-    return createHash("sha256").update(paths.stateDir).digest("hex").slice(0, 12);
-}
 
 function bridgeSocket(appId: string): string {
     const override = process.env.CODEX_ENHANCER_BRIDGE_SOCKET;
@@ -42,7 +38,7 @@ function launchEnvironment(resourcesDir: string): NodeJS.ProcessEnv {
     const cli = process.env.CODEX_CLI_PATH;
     if (cli) env.CODEX_CLI_PATH = path.resolve(cli);
     if (process.platform === "darwin") return env;
-    const appId = `${APP_ID}-${deploymentId()}`;
+    const appId = `${APP_ID}-${sha256(paths.stateDir).slice(0, 12)}`;
     return {
         ...env,
         CODEX_LINUX_APP_ID: appId,

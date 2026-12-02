@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmdirSync, rmSync } fr
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isSha256 } from "../installer/file-hash.js";
+import { writePrivateFile } from "../installer/system-files.js";
 import { databaseName, existingDatabase, snapshotDatabase } from "./database.js";
 import {
     assertAbsent,
@@ -13,7 +14,6 @@ import {
     inspect,
     readRegular,
     regularFile,
-    writePrivate,
 } from "./files.js";
 
 const hostsDirectory = "remote-hosts";
@@ -92,7 +92,7 @@ async function copyDatabase(
 
 function writeReceiptFile(stage: string, name: string, contents: Buffer, files: FileReceipt[]) {
     const target = join(stage, name);
-    writePrivate(target, contents);
+    writePrivateFile(target, contents);
     files.push({ name, sha256: digest(target) });
 }
 
@@ -138,7 +138,7 @@ async function prepare(source: Source, stage: string): Promise<LegacyMigrationRe
         remoteHosts,
         files,
     };
-    writePrivate(join(stage, receiptName), `${JSON.stringify(receipt, null, 4)}\n`);
+    writePrivateFile(join(stage, receiptName), `${JSON.stringify(receipt, null, 4)}\n`);
     return receipt;
 }
 

@@ -56,6 +56,10 @@ export function readExactBytes(file: number, length: number, position: number, e
     return bytes;
 }
 
+export function writePrivateFile(path: string, contents: Buffer | string): void {
+    fs.writeFileSync(path, contents, { flag: "wx", mode: 0o600, flush: true });
+}
+
 export function publishFile(
     staging: string,
     destination: string,

@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { constants, copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
-import { withFileDescriptor } from "../installer/system-files.js";
-import { readRegular, regularFile, writePrivate } from "./files.js";
+import { withFileDescriptor, writePrivateFile } from "../installer/system-files.js";
+import { readRegular, regularFile } from "./files.js";
 
 export const databaseName = "status.sqlite3";
 const sidecars = ["-wal", "-shm", "-journal"] as const;
@@ -57,13 +57,13 @@ function recoverPrivately(source: string, recovered: string): void {
         if (regularFile(`${source}-wal`))
             throw new Error("WAL 和热回滚日志同时存在，无法确认源状态");
         copyFileSync(source, recovered, constants.COPYFILE_EXCL);
-        writePrivate(`${recovered}-journal`, readRegular(`${source}-journal`));
+        writePrivateFile(`${recovered}-journal`, readRegular(`${source}-journal`));
     });
     validateCopy(recovered, "PRAGMA trusted_schema=OFF");
 }
 
 export async function snapshotDatabase(source: string, target: string): Promise<void> {
-    writePrivate(target, Buffer.alloc(0));
+    writePrivateFile(target, Buffer.alloc(0));
     try {
         await onlineBackup(source, target);
     } catch (error) {

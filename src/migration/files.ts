@@ -1,4 +1,4 @@
-import { constants, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { constants, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { sha256File } from "../installer/file-hash.js";
 import { allowErrno } from "../installer/system-files.js";
@@ -42,10 +42,6 @@ export function assertAbsent(path: string): void {
 export function readRegular(path: string): Buffer {
     if (!regularFile(path)) throw new Error(`迁移源文件不存在：${path}`);
     return readFileSync(path, { flag: constants.O_RDONLY | constants.O_NOFOLLOW });
-}
-
-export function writePrivate(path: string, contents: Buffer | string): void {
-    writeFileSync(path, contents, { flag: "wx", mode: 0o600, flush: true });
 }
 
 export function digest(path: string): string {
