@@ -210,12 +210,16 @@ async function respondStop(runtime: Runtime, request: IncomingMessage, response:
     json(response, 202, { stopping: true, instance: runtime.receipt.instance });
 }
 
-async function respondMigration(
+async function respondControl(
     runtime: Runtime,
     path: string,
     request: IncomingMessage,
     response: ServerResponse,
 ) {
+    if (path === "/api/service/stop" && request.method === "POST") {
+        await respondStop(runtime, request, response);
+        return true;
+    }
     const migration = migrationRequest(path);
     if (!migration || request.method !== (migration.action === "preview" ? "GET" : "POST"))
         return false;
@@ -253,19 +257,6 @@ async function respond(runtime: Runtime, request: IncomingMessage, response: Ser
         operation.action === "Refresh" ? 202 : 200,
         await dispatch(runtime, operation, payload),
     );
-}
-
-async function respondControl(
-    runtime: Runtime,
-    path: string,
-    request: IncomingMessage,
-    response: ServerResponse,
-) {
-    if (path === "/api/service/stop" && request.method === "POST") {
-        await respondStop(runtime, request, response);
-        return true;
-    }
-    return respondMigration(runtime, path, request, response);
 }
 
 function listen(server: Server, port: number): Promise<URL> {
