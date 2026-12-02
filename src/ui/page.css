@@ -922,6 +922,14 @@ dialog {
     background: color-mix(in srgb, var(--blue) 12%, var(--bg));
     border-color: color-mix(in srgb, var(--blue) 24%, var(--bg));
 }
+.priority-feedback {
+    flex-basis: 100%;
+    color: var(--danger);
+    font-size: 12px;
+}
+.priority-feedback:empty {
+    position: absolute;
+}
 .card-note {
     margin-top: 10px;
 }

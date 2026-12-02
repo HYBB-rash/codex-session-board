@@ -5,7 +5,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { build } from "vite";
 
 const execute = promisify(execFile);
 const browser =
@@ -1774,7 +1776,7 @@ async function isolatedWebCheck(context, scenario, ...args) {
         readFile(new URL("sw.js", assets)),
     ]);
     const setup = `
-        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, scenario].join("\n")}
+        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, priorityFixtureCards, readOnlyPriority, scenario].join("\n")}
         const host = isolatedWebHost();
         addEventListener("DOMContentLoaded", () => ${scenario.name}(host, ...${JSON.stringify(args)}).then(
             () => document.querySelector("output").textContent = "passed",
@@ -1796,6 +1798,232 @@ async function isolatedWebCheck(context, scenario, ...args) {
     });
     await runBrowserFixture(context, server, 12000);
 }
+
+function priorityFixtureCards(host) {
+    const revision = (kind) => ({ storeId: "priority-store", recordKey: kind, version: 0 });
+    host.card.priorityRevision = revision("session");
+    host.todo.priorityRevision = revision("todo");
+    host.sessions.push({ ...host.card, id: "locked-session", priorityRevision: undefined });
+    host.todos.push({ ...host.todo, id: "locked-todo", status: "checking" });
+}
+
+function readOnlyPriority(root, selector, label) {
+    const field = root.querySelector(`${selector} .card-properties .priority-tag`);
+    requireInBrowser(
+        field?.tagName === "SPAN" &&
+            field.textContent.trim() === label &&
+            !field.closest(".card").querySelector('[data-action="priority"]'),
+        `missing read-only priority on ${selector}`,
+    );
+}
+
+async function standalonePriorityIsReadOnly(host) {
+    priorityFixtureCards(host);
+    const session = `[data-id="${host.card.id}"]`;
+    const todo = `[data-todo-id="${host.todo.id}"]`;
+    await until(() => document.querySelector("#column-todo .priority-tag"), "no priority fields");
+    readOnlyPriority(document, session, "优先级: 未设置");
+    readOnlyPriority(document, todo, "优先级: 未设置");
+    host.card.priority = "medium";
+    host.todo.priority = "medium";
+    document.querySelector("#refresh").click();
+    await until(
+        () => document.querySelectorAll('.card .priority-tag[data-priority="medium"]').length === 2,
+        "confirmed priorities did not update",
+    );
+    readOnlyPriority(document, session, "优先级: 中");
+    readOnlyPriority(document, todo, "优先级: 中");
+}
+
+function openPriority(root, trigger) {
+    const press = (target, key) =>
+        target.dispatchEvent(
+            new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+    const card = trigger.closest(".card");
+    const height = card.offsetHeight;
+    const menu = root.getElementById(trigger.getAttribute("aria-controls"));
+    const options = [...menu.querySelectorAll('[role="menuitemradio"]')];
+    trigger.focus();
+    press(trigger, "ArrowDown");
+    requireInBrowser(
+        menu.matches(":popover-open") &&
+            root.activeElement === options[0] &&
+            options.map((option) => option.textContent.trim()).join(",") === "高,中,低,未设置" &&
+            options[3].getAttribute("aria-checked") === "true" &&
+            card.offsetHeight === height,
+        "opening the priority menu changed layout, focus or options",
+    );
+    press(options[0], "ArrowDown");
+    requireInBrowser(root.activeElement === options[1], "priority menu arrow did not move focus");
+    press(options[1], "Escape");
+    requireInBrowser(
+        !menu.matches(":popover-open") && root.activeElement === trigger,
+        "Escape did not return priority focus",
+    );
+    trigger.click();
+    return options[0];
+}
+
+async function editDesktopPriority(root, record, kind, writes) {
+    const find = (selector) => root.querySelector(selector);
+    const card = await until(
+        () => find(`[data-id="${record.id}"], [data-todo-id="${record.id}"]`),
+        `missing ${kind} card`,
+    );
+    const trigger = card.querySelector('.card-properties [data-action="priority"]');
+    requireInBrowser(
+        trigger?.getAttribute("aria-label").includes("未设置 · 选择优先级") &&
+            trigger.getAttribute("aria-haspopup") === "menu",
+        `${kind} priority is not discoverable`,
+    );
+    const highest = openPriority(root, trigger);
+    const attempt = writes.length;
+    highest.click();
+    const first = await until(() => writes[attempt], `missing ${kind} priority write`);
+    trigger.click();
+    requireInBrowser(
+        trigger.getAttribute("aria-busy") === "true" &&
+            !trigger.dataset.priority &&
+            !root.querySelector(".priority-entry[aria-expanded=true]") &&
+            root.activeElement === trigger,
+        "pending priority changed display, allowed another choice or lost focus",
+    );
+    first.reject(new Error("验收写入失败"));
+    await checkPriorityRetry(root, { record, kind, trigger, highest, first, writes });
+    requireInBrowser(find("#feedback").textContent === "已保存优先级", "missing save confirmation");
+}
+
+async function checkPriorityRetry(root, { record, kind, trigger, highest, first, writes }) {
+    const live = root.getElementById(trigger.getAttribute("aria-describedby"));
+    await until(() => live.textContent.includes("验收写入失败"), "missing card-local failure");
+    requireInBrowser(
+        live.getAttribute("role") === "status" &&
+            trigger.textContent.includes("选择优先级") &&
+            trigger.getAttribute("aria-busy") === "false",
+        "failed priority did not keep the unset state and live feedback",
+    );
+    const attempt = writes.length;
+    trigger.click();
+    highest.click();
+    const retry = await until(() => writes[attempt], "missing retry");
+    requireInBrowser(
+        retry.body.operation === first.body.operation &&
+            retry.body.kind === kind &&
+            retry.body.id === (record.threadId ?? record.id) &&
+            retry.body.version === 0 &&
+            retry.body.value === "high",
+        "retry changed the operation or target",
+    );
+    record.priority = "high";
+    record.priorityRevision.version++;
+    retry.resolve({ ok: true });
+    await until(() => trigger.dataset.priority === "high", "saved priority did not display");
+    trigger.click();
+    requireInBrowser(
+        highest.getAttribute("aria-checked") === "true" && !live.textContent,
+        "saved priority was not selected or kept the previous error",
+    );
+    highest.click();
+    requireInBrowser(writes.length === attempt + 1, "selecting the current priority wrote again");
+}
+
+async function checkRevokedPriority(root, selector, writes, revoke) {
+    const trigger = root.querySelector(`${selector} .priority-entry`);
+    const live = root.getElementById(trigger.getAttribute("aria-describedby"));
+    const menu = root.getElementById(trigger.getAttribute("aria-controls"));
+    const attempt = writes.length;
+    trigger.click();
+    menu.querySelector("button:last-child").click();
+    const write = await until(() => writes[attempt], "missing clear request");
+    requireInBrowser(write.body.value === null, "the unset option did not clear priority");
+    revoke();
+    write.reject(new Error("写入权限已撤回"));
+    await until(() => live.textContent.includes("写入权限已撤回"), "permission failure vanished");
+    readOnlyPriority(root, selector, "优先级: 高");
+}
+
+async function desktopPriorityFixture(mount) {
+    const host = isolatedWebHost();
+    priorityFixtureCards(host);
+    const writes = [];
+    const request = (path, body) => {
+        if (path !== "/api/priority") {
+            return fetch(path, { body: JSON.stringify(body) }).then((response) => response.json());
+        }
+        const pending = { ...Promise.withResolvers(), body };
+        writes.push(pending);
+        return pending.promise;
+    };
+    const panel = document.querySelector("main");
+    let opens = 0;
+    mount(panel, request, () => {}, { open: () => opens++, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    await editDesktopPriority(root, host.card, "session", writes);
+    await editDesktopPriority(root, host.todo, "todo", writes);
+    requireInBrowser(opens === 0 && !host.previewReads.length, "priority opened a conversation");
+    readOnlyPriority(root, '[data-id="locked-session"]', "优先级: 未设置");
+    readOnlyPriority(root, '[data-todo-id="locked-todo"]', "优先级: 未设置");
+    await checkRevokedPriority(root, `[data-id="${host.card.id}"]`, writes, () => {
+        delete host.card.priorityRevision;
+    });
+    await checkRevokedPriority(root, `[data-todo-id="${host.todo.id}"]`, writes, () => {
+        host.todo.status = "checking";
+    });
+}
+
+async function desktopPriorityCheck(context) {
+    const built = await build({
+        configFile: fileURLToPath(
+            new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
+        ),
+        define: { "process.env.NODE_ENV": JSON.stringify("production") },
+        logLevel: "error",
+        build: {
+            write: false,
+            lib: { entry: "src/ui/entry/desktop/mount.ts", formats: ["es"] },
+        },
+    });
+    const { output } = [built].flat().at(-1);
+    const script = output.find((entry) => entry.type === "chunk").code;
+    const source = [
+        requireInBrowser,
+        initialCard,
+        until,
+        sleep,
+        isolatedWebHost,
+        priorityFixtureCards,
+        readOnlyPriority,
+        openPriority,
+        editDesktopPriority,
+        checkPriorityRetry,
+        checkRevokedPriority,
+        desktopPriorityFixture,
+    ].join("\n");
+    const html = `<!doctype html><meta charset="utf-8"><output>waiting</output><main></main>
+<script type="module">
+${source}
+import("/desktop-board.js").then(({ mountEnhancerBoard }) => desktopPriorityFixture(mountEnhancerBoard)).then(
+    () => document.querySelector("output").textContent = "passed",
+    (cause) => document.querySelector("output").textContent = cause.message,
+);
+</script>`;
+    const server = createServer((request, response) => {
+        if (request.url === "/")
+            return response.setHeader("Content-Type", "text/html; charset=utf-8").end(html);
+        if (request.url === "/desktop-board.js")
+            return response.setHeader("Content-Type", "text/javascript").end(script);
+        return response.writeHead(404).end();
+    });
+    await runBrowserFixture(context, server);
+}
+
+test(
+    "desktop session and TODO card priority controls support focus, failure and retry",
+    desktopPriorityCheck,
+);
+test("standalone web displays unset and confirmed priorities without write controls", (context) =>
+    isolatedWebCheck(context, standalonePriorityIsReadOnly));
 
 async function cardFocusUsesRemoteIdentity(host) {
     const find = (selector) => document.querySelector(selector);

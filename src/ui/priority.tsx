@@ -1,4 +1,4 @@
-import { defineComponent, type PropType, ref } from "vue";
+import { computed, defineComponent, type PropType, ref, useId, watch } from "vue";
 import {
     type Priority,
     type PriorityFields,
@@ -25,54 +25,74 @@ interface PriorityFieldProps {
     save: PrioritySave | null;
 }
 
-export function PriorityField({ card, kind, save }: PriorityFieldProps) {
-    return save && card.priorityRevision && card.hostId && targetId(card, kind) ? (
-        <PriorityMenu card={card} kind={kind} save={save} />
-    ) : (
-        <span class="priority-tag" data-priority={card.priority}>
-            {priorityText(card.priority ?? null)}
-        </span>
+function usePrioritySave(props: Readonly<PriorityFieldProps>) {
+    const saving = ref(false);
+    const error = ref("");
+    let attempted: Parameters<PrioritySave>[0] | undefined;
+    watch(
+        () => props.card.priority,
+        () => {
+            error.value = "";
+        },
     );
-}
-PriorityField.props = ["card", "kind", "save"];
 
-const PriorityMenu = defineComponent({
+    async function choose(value: Priority) {
+        const { hostId, priority, priorityRevision: revision } = props.card;
+        const { save } = props;
+        const id = targetId(props.card, props.kind);
+        if (!save || !hostId || !id || !revision || saving.value || value === (priority ?? null)) {
+            return;
+        }
+        const edit = { ...revision, kind: props.kind, hostId, id, value };
+        const previous = attempted;
+        const retry =
+            previous?.value === value &&
+            previous.storeId === edit.storeId &&
+            previous.version === edit.version &&
+            previous.recordKey === edit.recordKey;
+        attempted = { ...edit, operation: retry ? previous.operation : crypto.randomUUID() };
+        saving.value = true;
+        error.value = "";
+        try {
+            const failure = await save(attempted);
+            if (!failure) attempted = undefined;
+            else if ((props.card.priority ?? null) !== value) error.value = failure;
+        } finally {
+            saving.value = false;
+        }
+    }
+    return { choose, saving, error };
+}
+
+export const PriorityField = defineComponent({
     props: {
         card: { type: Object as PropType<PriorityCard>, required: true },
         kind: { type: String as PropType<PriorityKind>, required: true },
-        save: { type: Function as PropType<PrioritySave>, required: true },
+        save: { type: [Function, null] as PropType<PrioritySave | null>, required: true },
     },
     setup(props) {
         const trigger = ref<HTMLButtonElement>();
         const { expanded, show, close, menu, menuBindings, triggerBindings } =
             usePositionedMenu(trigger);
-        const saving = ref(false);
-        const menuId = `priority-${props.kind}-${encodeURIComponent(props.card.hostId ?? "")}-${encodeURIComponent(targetId(props.card, props.kind) ?? "")}`;
-        let attempted: Parameters<PrioritySave>[0] | undefined;
+        const { choose, saving, error } = usePrioritySave(props);
+        const menuId = `priority-${useId()}`;
+        const feedbackId = `${menuId}-feedback`;
+        const editable = computed(
+            () =>
+                !!(
+                    props.save &&
+                    props.card.priorityRevision &&
+                    props.card.hostId &&
+                    targetId(props.card, props.kind)
+                ),
+        );
+        watch(editable, (allowed) => {
+            if (!allowed && expanded.value) close();
+        });
 
         function open() {
             if (expanded.value || saving.value || !menu.value) return;
             show(props.card.priority ? undefined : "button");
-        }
-        async function choose(value: Priority) {
-            close();
-            const { hostId, priority, priorityRevision: revision } = props.card;
-            const id = targetId(props.card, props.kind);
-            if (!hostId || !id || !revision || saving.value || value === (priority ?? null)) return;
-            const edit = { ...revision, kind: props.kind, hostId, id, value };
-            const previous = attempted;
-            const retry =
-                previous?.value === value &&
-                previous.storeId === edit.storeId &&
-                previous.version === edit.version &&
-                previous.recordKey === edit.recordKey;
-            attempted = { ...edit, operation: retry ? previous.operation : crypto.randomUUID() };
-            saving.value = true;
-            try {
-                if (await props.save(attempted)) attempted = undefined;
-            } finally {
-                saving.value = false;
-            }
         }
 
         return () => {
@@ -80,29 +100,44 @@ const PriorityMenu = defineComponent({
             const label = priority ? priorityText(priority) : "未设置 · 选择优先级";
             return (
                 <>
-                    <button
-                        ref={trigger}
-                        class="priority-tag priority-entry"
-                        type="button"
-                        data-action="priority"
-                        data-priority={priority}
-                        aria-label={`${label}，${title}`}
-                        aria-busy={saving.value}
-                        aria-disabled={saving.value}
-                        {...triggerBindings(menuId, open)}>
-                        {label}
-                        <span class="sort-caret" aria-hidden="true">
-                            ▾
+                    {editable.value ? (
+                        <>
+                            <button
+                                ref={trigger}
+                                class="priority-tag priority-entry"
+                                type="button"
+                                data-action="priority"
+                                data-priority={priority}
+                                aria-label={`${label}，${title}`}
+                                aria-describedby={feedbackId}
+                                aria-busy={saving.value}
+                                aria-disabled={saving.value}
+                                {...triggerBindings(menuId, open)}>
+                                {label}
+                                <span class="sort-caret" aria-hidden="true">
+                                    ▾
+                                </span>
+                            </button>
+                            <RadioMenu
+                                bindings={menuBindings}
+                                id={menuId}
+                                label={`${title}的优先级`}
+                                options={levels}
+                                selected={priority ?? null}
+                                choose={(level) => {
+                                    close();
+                                    void choose(level);
+                                }}
+                            />
+                        </>
+                    ) : (
+                        <span class="priority-tag" data-priority={priority}>
+                            {priorityText(priority ?? null)}
                         </span>
-                    </button>
-                    <RadioMenu
-                        bindings={menuBindings}
-                        id={menuId}
-                        label={`${title}的优先级`}
-                        options={levels}
-                        selected={priority ?? null}
-                        choose={(level) => void choose(level)}
-                    />
+                    )}
+                    <span class="priority-feedback" id={feedbackId} role="status">
+                        {error.value}
+                    </span>
                 </>
             );
         };

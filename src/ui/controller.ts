@@ -148,14 +148,14 @@ export function startBoardPage(
 
     async function savePriority(edit: Omit<PriorityEdit, "accountScope">) {
         const { accountScope } = snapshot();
-        if (!accountScope || !openConversation || filtersLocked()) return false;
+        if (!accountScope || !openConversation || filtersLocked())
+            return "当前无法保存优先级，请稍后重试。";
         try {
             await request("/api/priority", { ...edit, accountScope });
             announce("已保存优先级");
-            return true;
+            return undefined;
         } catch (error) {
-            announce(errorText(error), true);
-            return false;
+            return `未能确认优先级已保存。${errorText(error)}`;
         } finally {
             await reload();
         }
