@@ -141,22 +141,21 @@ function archiveLedgerSettings({
     };
 }
 
-function changedLedger(ledger: BoardLedger, imported: BoardLedger): BoardLedger {
-    const seedBatches = new Map(imported.batches.map((batch) => [batch.id, batch]));
-    const seedDrafts = new Map(imported.pendingDrafts?.map((draft) => [draftKey(draft), draft]));
+function changedRows<Row>(rows: Row[], imported: Row[], key: (row: Row) => string) {
+    const originals = new Map(imported.map((row) => [key(row), row]));
+    return rows.filter((row) => !isDeepStrictEqual(originals.get(key(row)), row));
+}
+
+function changedLedger(ledger: BoardLedger, seed: BoardLedger): BoardLedger {
     return {
-        batches: ledger.batches.filter(
-            (batch) => !isDeepStrictEqual(seedBatches.get(batch.id), batch),
-        ),
+        batches: changedRows(ledger.batches, seed.batches, (batch) => batch.id),
         columnSorts: Object.fromEntries(
             Object.entries(ledger.columnSorts).filter(
-                ([state, sort]) => !isDeepStrictEqual(imported.columnSorts[state], sort),
+                ([state, sort]) => !isDeepStrictEqual(seed.columnSorts[state], sort),
             ),
         ),
         ...(ledger.pendingDrafts && {
-            pendingDrafts: ledger.pendingDrafts.filter(
-                (draft) => !isDeepStrictEqual(seedDrafts.get(draftKey(draft)), draft),
-            ),
+            pendingDrafts: changedRows(ledger.pendingDrafts, seed.pendingDrafts ?? [], draftKey),
         }),
         ...archiveLedgerSettings(ledger),
     };
