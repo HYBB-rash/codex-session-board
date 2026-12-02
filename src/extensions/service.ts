@@ -24,7 +24,12 @@ import {
     NewInputError,
 } from "./archive.js";
 import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migration.js";
-import { nextColumnSort, type SortPreference, supportsColumnSort } from "./column-sort.js";
+import {
+    nextColumnSort,
+    type SortPreference,
+    supportsColumnSort,
+    todoSortColumn,
+} from "./column-sort.js";
 import {
     accountKey,
     cardThread,
@@ -2506,7 +2511,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function sortColumn(requested: SortPreference & { state: string }) {
         const { state } = requested;
         if (
-            !Object.hasOwn(visibleStates(runtime.settings.mode), state) ||
+            (state !== todoSortColumn &&
+                !Object.hasOwn(visibleStates(runtime.settings.mode), state)) ||
             !supportsColumnSort(requested.field, requested.direction)
         )
             throw new Error("排序不合法");

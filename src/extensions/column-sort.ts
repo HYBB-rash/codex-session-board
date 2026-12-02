@@ -1,4 +1,5 @@
 export const columnSortValues = { field: ["updated_at"], direction: ["asc", "desc"] } as const;
+export const todoSortColumn = "todo";
 
 export interface SortPreference {
     field: (typeof columnSortValues.field)[number];
