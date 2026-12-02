@@ -19,22 +19,13 @@
                     <li v-for="root in editedProject.roots" :key="root">{{ root }}</li>
                 </ul>
             </template>
-            <label v-if="action === 'create' || action === 'rename'">
-                项目名称
+            <label v-for="field in inputFields" :key="field">
+                {{ field === "name" ? "项目名称" : directoryLabel }}
                 <input
-                    v-model.trim="editor.submission.name"
-                    maxlength="255"
+                    v-model.trim="editor.submission[field]"
+                    :maxlength="field === 'name' ? 255 : 4096"
+                    :spellcheck="field === 'path' ? 'false' : undefined"
                     required
-                    :disabled="busy"
-                    data-project-focus>
-            </label>
-            <label v-if="action === 'create' || action === 'changeDirectory'">
-                {{ action === "create" ? "当前主机上的现有目录" : "新的登记目录" }}
-                <input
-                    v-model.trim="editor.submission.path"
-                    maxlength="4096"
-                    required
-                    spellcheck="false"
                     :disabled="busy"
                     data-project-focus>
             </label>
@@ -177,6 +168,12 @@ const items = computed(() => catalog.value.items.filter(({ hostId }) => hostId =
 const current = (request = reading.value) =>
     dialog.value?.open === true && !disposed && request === reading.value;
 const action = computed(() => editor.value?.submission.action);
+const inputFields = computed(() => {
+    if (action.value === "create") return ["name", "path"] as const;
+    if (action.value === "rename") return ["name"] as const;
+    return action.value === "changeDirectory" ? ["path"] as const : [];
+});
+const directoryLabel = computed(() => action.value === "create" ? "当前主机上的现有目录" : "新的登记目录");
 const editedProject = computed(() => editor.value?.project);
 const editedHost = computed(() => {
     const id = editor.value?.submission.hostId ?? editedProject.value?.hostId;
