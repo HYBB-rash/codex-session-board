@@ -681,6 +681,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return isCurrentConnection(desktop, host?.connection);
     }
 
+    function confirmedThreads(host: HostSnapshot | undefined, archived = false) {
+        if (host && isLive(host)) return archived ? host.currentArchived : host.currentActive;
+        return undefined;
+    }
+
     function currentProjectConnection(host?: HostSnapshot) {
         return host?.projectRead && isLive(host) ? host.connection : undefined;
     }
@@ -1668,8 +1673,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function withSessionLink(card: Card): Card {
         const url = sessionLinkUrl(card.hostId, card.threadId);
         if (!url || card.archived) return card;
-        const host = runtime.hosts.get(card.hostId);
-        if (card.canOpen && host?.currentActive.has(card.threadId) && isLive(host))
+        if (card.canOpen && confirmedThreads(runtime.hosts.get(card.hostId))?.has(card.threadId))
             return { ...card, sessionLink: { url } };
         const unavailable =
             card.hostId !== localHostId && !desktop.connected(card.hostId)
@@ -1717,24 +1721,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return cards;
     }
 
-    function hostCards(
+    function* hostCards(
         hostId: HostId,
         route: HostId,
         host: HostSnapshot,
         context: SidebarContext,
-    ): Card[] {
+    ) {
         const connected = isLive(host);
-        const projectCard = (thread: Thread, archived: boolean) => {
-            const current = archived ? host.currentArchived : host.currentActive;
-            const live = connected && current.has(thread.id);
-            return buildCard(hostId, thread, context, live, archived, route);
+        const project = (thread: Thread, archived: boolean) => {
+            const directory = archived ? host.currentArchived : host.currentActive;
+            const present = connected && directory.has(thread.id);
+            return buildCard(hostId, thread, context, present, archived, route);
         };
-        return [
-            ...[...host.active.values()].map((thread) => projectCard(thread, false)),
-            ...[...host.archived.values()]
-                .filter((thread) => !host.active.has(thread.id))
-                .map((thread) => projectCard(thread, true)),
-        ];
+        for (const thread of host.active.values()) yield project(thread, false);
+        for (const thread of host.archived.values())
+            if (!host.active.has(thread.id)) yield project(thread, true);
     }
 
     function projectCatalog() {
@@ -1769,12 +1770,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 .filter(({ ssh }) => ssh === card.hostId)
                 .map(({ control }) => control),
         ];
-        for (const route of routes) {
-            const host = runtime.hosts.get(route);
-            if (!host || !isLive(host)) continue;
-            const current = card.archived ? host.currentArchived : host.currentActive;
-            if (current.has(card.threadId)) return desktop.captureProjectHost(route);
-        }
+        for (const route of routes)
+            if (confirmedThreads(runtime.hosts.get(route), card.archived)?.has(card.threadId))
+                return desktop.captureProjectHost(route);
         throw new Error("会话目前只显示缓存，请重新发现");
     }
 
@@ -3294,8 +3292,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (edit?.kind === "todo" && !todos.available()) throw new Error("TODO 目前不可修改");
         if (edit?.kind === "session") {
             const id = edit.id;
-            const source = runtime.hosts.get(host);
-            if (!isThreadId(id) || !source || !isLive(source) || !source.currentActive.has(id))
+            if (!isThreadId(id) || !confirmedThreads(runtime.hosts.get(host))?.has(id))
                 throw new Error("会话目前不可修改，请刷新看板");
         }
         const result = await priorities.edit(body, connection, owner, () =>
