@@ -41,7 +41,7 @@ import {
 } from "./types.js";
 
 export type TodoCard = NonNullable<ReturnType<typeof toCache>>["card"] &
-    PriorityFields & { offline?: boolean };
+    PriorityFields & { offline?: boolean; connectionEpoch?: number | undefined };
 
 export interface CachedTodo {
     card: TodoCard;
@@ -123,9 +123,9 @@ function checkInput(input: TodoInput, target: TodoDestination) {
     if (!input.text.trim() && !input.attachments.length) throw new Error("请输入要保存的 TODO");
 }
 
-function worktreeRoot(current: TodoStoreTarget, record: TodoRecord, operation: string) {
+function worktreeRoot(current: TodoStoreTarget, record: TodoRecord) {
     const home = current.directory.slice(0, current.directory.lastIndexOf("/"));
-    return `${home}/worktrees/todo-${record.id}-${operation}`;
+    return `${home}/worktrees/todo-${record.id}-${record.operation}`;
 }
 
 function worktreeBinding(phase: TodoPhase) {
@@ -156,7 +156,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     const store = createTodoStore(desktop);
     const records = new Map<string, TodoRecord>();
     const cached = new Map<string, CachedTodo>();
-    const online = new Set<HostId>();
+    const online = new Map<HostId, number>();
     const running = new Set<string>();
     const recovering = new Set<string>();
     const observations = createFirstTurnObservations();
@@ -198,7 +198,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     async function readHost(account: string, owner: SidebarContext, host: HostId) {
         const found = await readRecords(desktop.capture(host), account, owner);
         if (scope !== account) throw new Error("Codex 账号已变更");
-        if (supported) online.add(host);
+        if (supported) online.set(host, found.current.connection.epoch);
         for (const record of found.records) {
             track(account, record);
             if (supported) queueRecovery(owner, found.current, record);
@@ -214,7 +214,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         supported = connected === true;
         if (!supported) online.clear();
         if (!(supported || readForPriority)) return reads;
-        for (const host of online) if (!hosts.includes(host)) online.delete(host);
+        for (const host of online.keys()) if (!hosts.includes(host)) online.delete(host);
         await Promise.all(
             hosts.map(async (host) => {
                 try {
@@ -426,7 +426,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         });
         track(current.scope, actual);
         if (actual.operation !== operation) throw new Error(changed);
-        online.add(target.hostId);
+        online.set(target.hostId, current.connection.epoch);
         ports.changed();
     }
 
@@ -466,7 +466,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             expiresAt: Date.now() + claimLifetimeMs,
             ...(record.input.settings.worktree
                 ? {
-                      worktreeRoot: worktreeRoot(current, record, operation),
+                      worktreeRoot: worktreeRoot(current, record),
                       ...worktree,
                   }
                 : {}),
@@ -729,6 +729,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             [...cached.values()].map(({ card }) => ({
                 ...card,
                 offline: !online.has(card.hostId),
+                connectionEpoch: online.get(card.hostId),
             })),
         hiddenThreads: () =>
             new Set([...cached.values()].map(({ pendingThread }) => pendingThread)),

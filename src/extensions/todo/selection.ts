@@ -198,19 +198,18 @@ export async function readTodoRunOptions(
     const { model: configured, service_tier } = config ?? {};
     const limits = receiptLimits.get(desktop)?.get(capabilityKey(connection, accountScope));
     const models = rows?.map((row) => catalogModel(row, limits?.missing ? null : policy)) ?? [];
-    if (limits)
-        for (const entry of models) {
+    for (const entry of models) {
+        if (limits)
             entry.speeds = entry.speeds.filter(
                 ({ id }) => !limits.unavailable.has(JSON.stringify([entry.id, id])),
             );
-        }
+        const tier = config && (service_tier ?? entry.defaultServiceTier);
+        entry.defaultServiceTier = entry.speeds.find(({ id }) => id === tier)?.id ?? null;
+    }
     const model = config
         ? (name(configured) ?? models.find((entry) => entry.isDefault)?.id ?? null)
         : null;
-    const defaults = { model, serviceTier: name(service_tier) };
-    const current = selectedRunModel({ models, defaults, warning: null }, model);
-    const tier = defaults.serviceTier ?? current?.defaultServiceTier;
-    defaults.serviceTier = current?.speeds.find(({ id }) => id === tier)?.id ?? null;
+    const serviceTier = models.find(({ id }) => id === model)?.defaultServiceTier ?? null;
     const warning = optionWarning(!rows, limits?.missing === true, !policy, !config);
-    return { models, defaults, warning };
+    return { models, defaults: { model, serviceTier }, warning };
 }

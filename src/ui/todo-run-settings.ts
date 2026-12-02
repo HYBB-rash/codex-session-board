@@ -26,7 +26,7 @@ export interface RunOption {
 
 interface CardState {
     version: TodoRunVersion;
-    saved: TodoSelection;
+    connectionEpoch: number | undefined;
     selection: TodoSelection;
     edited?: boolean;
     optionRead?: { result?: TodoRunOptions };
@@ -42,9 +42,8 @@ const versionKey = (card: TodoCard) => JSON.stringify(versionOf(card));
 function fieldValue(options: TodoRunOptions, selected: TodoSelection, field: Field) {
     const model = selectedRunModel(options, selected.model);
     if (field === "model") return model?.name ?? selected.model;
-    const speed = selected.serviceTier ?? options.defaults.serviceTier;
-    if (!speed || (!selected.serviceTier && !model?.speeds.some(({ id }) => id === speed)))
-        return null;
+    const speed = selected.serviceTier ?? model?.defaultServiceTier;
+    if (!speed) return null;
     return model?.speeds.find(({ id }) => id === speed)?.name ?? todoSpeedName(speed);
 }
 
@@ -62,8 +61,11 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
         const key = versionKey(card);
         let state = states.get(key);
         if (!state) {
-            const saved = card.selection ?? follow;
-            state = { version: versionOf(card), saved, selection: saved };
+            state = {
+                version: versionOf(card),
+                connectionEpoch: card.connectionEpoch,
+                selection: card.selection ?? follow,
+            };
             states.set(key, state);
         }
         return state;
@@ -138,7 +140,12 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
             if (!card) {
                 states.delete(key);
                 staleDraft ||= Boolean(state.edited);
-            } else if (card.offline || !connected(card.hostId)) {
+            } else if (
+                card.offline ||
+                !connected(card.hostId) ||
+                card.connectionEpoch !== state.connectionEpoch
+            ) {
+                state.connectionEpoch = card.connectionEpoch;
                 delete state.optionRead;
             }
         }
@@ -149,14 +156,19 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
         for (const [key, state] of states) {
             if (!state.attempted) states.delete(key);
             else {
-                state.selection = state.saved;
+                state.selection = state.attempted.selection;
                 delete state.optionRead;
                 state.edited = false;
             }
         }
     }
 
-    return { view, submission, update, reset };
+    function invalidateOptions(card: TodoCard) {
+        const state = states.get(versionKey(card));
+        if (state) delete state.optionRead;
+    }
+
+    return { view, submission, update, reset, invalidateOptions };
 }
 
 export type TodoRunSettings = ReturnType<ReturnType<typeof createTodoRunSettings>["view"]>;
