@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { ipcRenderer } from "electron";
+import { errorText } from "../error-text.js";
 import {
     createDesktopConnection,
     type DesktopConnection,
@@ -121,10 +122,7 @@ function relay(board: BoardService): void {
         void board.request(path, body, account).then(
             (result) => ipcRenderer.send("codex-enhancer:board-result", { id, value: result }),
             (error: unknown) =>
-                ipcRenderer.send("codex-enhancer:board-result", {
-                    id,
-                    error: error instanceof Error ? error.message : String(error),
-                }),
+                ipcRenderer.send("codex-enhancer:board-result", { id, error: errorText(error) }),
         );
     });
 }

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { errorText } from "../../error-text.js";
 import type { DesktopCommand } from "../../extensions/desktop/world.js";
 import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
@@ -138,13 +139,7 @@ function receive(
     }
     void invoke(connection, storage, request.channel, request.args).then(
         (result) => bridgeReply(connection, request.id, true, result),
-        (error: unknown) =>
-            bridgeReply(
-                connection,
-                request.id,
-                false,
-                error instanceof Error ? error.message : String(error),
-            ),
+        (error: unknown) => bridgeReply(connection, request.id, false, errorText(error)),
     );
 }
 
@@ -252,10 +247,7 @@ async function runOfficialBoard(): Promise<void> {
             failures = 0;
         } catch (error) {
             failures++;
-            logBoard("board-attach-failed", {
-                error: error instanceof Error ? error.message : String(error),
-                failures,
-            });
+            logBoard("board-attach-failed", { error: errorText(error), failures });
             if (failures >= 5) throw error;
             await delay(2000);
         }
@@ -269,7 +261,7 @@ export async function serveOfficialBoard(): Promise<void> {
         await runOfficialBoard();
     } catch (error) {
         logBoard("serve-failed", {
-            error: error instanceof Error ? error.message : String(error),
+            error: errorText(error),
             stack: error instanceof Error ? (error.stack ?? null) : null,
         });
         throw error;
