@@ -19,6 +19,20 @@ export const defaults: BoardSettings = {
     historyPerPoll: 20,
 };
 
+const accepts = {
+    mode: (value: unknown) => value === "four" || value === "five" || value === "legacy",
+    syncTitles: (value: unknown) => typeof value === "boolean",
+    pageSize: (value: unknown) => positiveInteger(value) && value <= 0xffffffff,
+    maxPages: positiveInteger,
+    historyPerPoll: positiveInteger,
+    taskState: (value: unknown) => value === undefined || value === "host" || value === "migration",
+    projectManagement: (value: unknown) => value === undefined || typeof value === "boolean",
+    writableThreadIds: (value: unknown) =>
+        value === undefined ||
+        (Array.isArray(value) &&
+            value.every((id) => typeof id === "string" && /^[\da-f-]{36}$/i.test(id))),
+} satisfies Record<keyof BoardSettings, (value: unknown) => boolean>;
+
 export function readSettings(
     raw: unknown,
     imported?: () => Partial<BoardSettings> | undefined,
@@ -26,49 +40,19 @@ export function readSettings(
     if (raw === undefined && !imported) return defaults;
     if (raw !== undefined && (!raw || typeof raw !== "object"))
         throw new Error("看板配置应为 JSON 对象");
-    const {
-        mode,
-        taskState,
-        projectManagement,
-        syncTitles,
-        pageSize,
-        maxPages,
-        historyPerPoll,
-        writableThreadIds,
-    } = {
+    const merged = {
         ...defaults,
         ...(imported && !Array.isArray(raw) && imported()),
         ...(raw as Partial<BoardSettings> | undefined),
     };
-    if (
-        !["four", "five", "legacy"].includes(mode) ||
-        (taskState !== undefined && !["host", "migration"].includes(taskState)) ||
-        (projectManagement !== undefined && typeof projectManagement !== "boolean") ||
-        typeof syncTitles !== "boolean" ||
-        !positiveInteger(pageSize) ||
-        pageSize > 0xffffffff ||
-        !positiveInteger(maxPages) ||
-        !positiveInteger(historyPerPoll) ||
-        (writableThreadIds !== undefined &&
-            (!Array.isArray(writableThreadIds) ||
-                !writableThreadIds.every(
-                    (id) => typeof id === "string" && /^[\da-f-]{36}$/i.test(id),
-                )))
-    ) {
-        throw new Error("看板状态模式、标题同步或分页配置不合法");
-    }
-    return {
-        mode,
-        syncTitles,
-        pageSize,
-        maxPages,
-        historyPerPoll,
-        ...(taskState !== undefined && { taskState }),
-        ...(projectManagement !== undefined && { projectManagement }),
-        ...(writableThreadIds !== undefined && { writableThreadIds }),
-    };
+    const fields = Object.entries(accepts).flatMap(([field, check]) => {
+        const value = merged[field as keyof BoardSettings];
+        if (!check(value)) throw new Error("看板状态模式、标题同步或分页配置不合法");
+        return value === undefined ? [] : [[field, value]];
+    });
+    return Object.fromEntries(fields) as BoardSettings;
 }
 
-function positiveInteger(value: number): boolean {
-    return Number.isSafeInteger(value) && value > 0;
+function positiveInteger(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
