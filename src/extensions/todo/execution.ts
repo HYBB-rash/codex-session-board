@@ -190,21 +190,13 @@ function nativeApproval(value: unknown): Approval | undefined {
     return value === "untrusted" || value === "on-request" || value === "never" ? value : undefined;
 }
 
-function legacyPermission(settings: TodoSettings["permission"]): Permissions {
-    if (settings.mode === "read-only")
-        return { sandbox: "read-only", approvalPolicy: "on-request" };
-    if (settings.mode === "auto")
-        return { sandbox: "workspace-write", approvalPolicy: "on-request" };
-    if (settings.mode === "guardian-approvals")
-        return {
-            sandbox: "workspace-write",
-            approvalPolicy: "on-request",
-            approvalsReviewer: "guardian_subagent",
-        };
-    if (settings.mode === "full-access")
-        return { sandbox: "danger-full-access", approvalPolicy: "never" };
-    throw new Error("所选权限在目标主机不可用");
-}
+const workspacePermissions = { sandbox: "workspace-write", approvalPolicy: "on-request" } as const;
+const legacyPermissions = {
+    "read-only": { sandbox: "read-only", approvalPolicy: "on-request" },
+    auto: workspacePermissions,
+    "guardian-approvals": { ...workspacePermissions, approvalsReviewer: "guardian_subagent" },
+    "full-access": { sandbox: "danger-full-access", approvalPolicy: "never" },
+} as const satisfies Record<string, Permissions>;
 
 async function permissions(
     desktop: DesktopConnection,
@@ -222,9 +214,13 @@ async function permissions(
         return { permissions: profileId };
     }
     if (!useOverride || mode === "custom" || mode === "server-default") return {};
-    const value = legacyPermission(selection);
-    const approvalPolicy = nativeApproval(selection.approvalPolicy) ?? value.approvalPolicy;
-    return { ...value, ...(approvalPolicy ? { approvalPolicy } : {}) };
+    if (typeof mode !== "string" || !Object.hasOwn(legacyPermissions, mode))
+        throw new Error("所选权限在目标主机不可用");
+    const value = legacyPermissions[mode as keyof typeof legacyPermissions];
+    return {
+        ...value,
+        approvalPolicy: nativeApproval(selection.approvalPolicy) ?? value.approvalPolicy,
+    };
 }
 
 function turnPermissions({ sandbox, ...rest }: Permissions, cwd: string) {
