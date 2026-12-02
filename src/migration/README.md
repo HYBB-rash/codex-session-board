@@ -14,7 +14,7 @@ The [CLI](../bin/codex-session-board.ts) snapshots the main and available host S
 
 The [runtime](runtime.ts) reads the import only for the explicitly bound account and user. [Projection](projection.ts) requires one-to-one source and destination host mappings. Unbound databases stay in the snapshot. Historical session keys can contain non-UUID text. A remote record becomes a displayable cached card only after its host and thread ID pass native identity checks. The [ledger projection](ledger.ts) imports archive receipts, sorts and pending drafts. Saved records and explicit configuration take precedence over imported values.
 
-Card projection reads input revisions and selected states from their SQLite columns. Title jobs require matching card versions. The ledger groups archive rows by batch before sorting positions. The snapshot retains the old project table and source configuration. Draft settings supply project aliases.
+The projections share [host binding lookup and field validation](fields.ts). Card projection reads input revisions and selected states from their columns. Title jobs require matching card versions. The ledger groups archive rows before sorting positions. The snapshot retains the old project table and source configuration. Draft settings supply project aliases.
 
 ## Roll back and verify
 
