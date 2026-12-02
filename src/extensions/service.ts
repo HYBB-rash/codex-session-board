@@ -893,12 +893,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function readTaskVersions(
         store: Awaited<ReturnType<typeof taskStore.target>>,
         host: HostSnapshot,
-        versions: Map<string, number>,
+        versions: Awaited<ReturnType<typeof taskStore.heads>>["versions"],
         account: string,
     ) {
         for (const thread of [...host.active.values(), ...host.archived.values()]) {
             const id = cardId({ hostId: store.connection.hostId, threadId: thread.id });
-            const version = versions.get(thread.id);
+            const version = versions.get(thread.id)?.sequence;
             if (version === undefined || version <= (runtime.records[id]?.version ?? 0)) continue;
             const record = await taskStore.read(store, thread.id, version);
             rememberRecord(account, id, record, true);
@@ -2540,7 +2540,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         version: number,
     ) {
         const target = currentTaskTarget(connection);
-        if (((await taskStore.heads(target)).versions.get(threadId) ?? 0) !== version)
+        if (((await taskStore.heads(target)).versions.get(threadId)?.sequence ?? 0) !== version)
             throw new Error("目标主机的任务状态已更新");
     }
 

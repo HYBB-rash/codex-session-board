@@ -61,17 +61,25 @@ export function journalFileName(key: string, version: number) {
     return `${key}.${version}.json`;
 }
 
-export function journalVersions(fileNames: Iterable<string>, prefix = "") {
-    const versions = new Map<string, number>();
-    for (const fileName of fileNames) {
-        if (!fileName.startsWith(prefix)) continue;
-        const match = revisionName.exec(fileName.slice(prefix.length));
-        const id = match?.[1];
-        const version = Number(match?.[2]);
-        if (id && validRevision(id, version))
-            versions.set(id, Math.max(versions.get(id) ?? 0, version));
+function journalHeads(fileNames: Iterable<string>, kind: "revision" | "claim", prefix = "") {
+    const heads = new Map<string, { name: string; sequence: number }>();
+    const pattern = kind === "revision" ? revisionName : claimName;
+    for (const name of fileNames) {
+        if (!name.startsWith(prefix)) continue;
+        const [, id, digits] = pattern.exec(name.slice(prefix.length)) ?? [];
+        const sequence = Number(digits);
+        if (
+            !id ||
+            (kind === "revision" ? !validRevision(id, sequence) : !Number.isSafeInteger(sequence))
+        )
+            continue;
+        if (sequence > (heads.get(id)?.sequence ?? -1)) heads.set(id, { name, sequence });
     }
-    return versions;
+    return heads;
+}
+
+export function journalVersions(fileNames: Iterable<string>, prefix = "") {
+    return journalHeads(fileNames, "revision", prefix);
 }
 
 export function cacheHostTarget<Current>(
@@ -202,24 +210,10 @@ export function createTaskStore(desktop: DesktopConnection) {
     );
 
     async function heads(current: Target) {
-        const claims = new Map<string, ArchiveClaim>();
         const names = new Set(await journal.fileNames(current));
-        for (const fileName of names) {
-            const match = claimName.exec(fileName);
-            const sequence = Number(match?.[2]);
-            const threadId = match?.[1];
-            if (
-                threadId &&
-                Number.isSafeInteger(sequence) &&
-                sequence > (claims.get(threadId)?.sequence ?? -1)
-            ) {
-                claims.set(threadId, {
-                    sequence,
-                    name: fileName,
-                    settled: names.has(`${fileName}${settledClaimSuffix}`),
-                });
-            }
-        }
+        const claims = new Map<string, ArchiveClaim>();
+        for (const [id, head] of journalHeads(names, "claim"))
+            claims.set(id, { ...head, settled: names.has(`${head.name}${settledClaimSuffix}`) });
         return { versions: journalVersions(names), claims };
     }
 

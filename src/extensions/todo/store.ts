@@ -61,13 +61,13 @@ export function createTodoStore(desktop: DesktopConnection) {
 
     async function latest(current: TodoStoreTarget, id: string) {
         if (!uuidPattern.test(id)) throw new Error("TODO 标识无效");
-        const sequence = (await heads(current)).get(id);
+        const sequence = (await heads(current)).get(id)?.sequence;
         return sequence ? read(current, id, sequence) : undefined;
     }
 
     async function list(current: TodoStoreTarget) {
         return Promise.all(
-            [...(await heads(current))].map(([id, sequence]) => read(current, id, sequence)),
+            [...(await heads(current))].map(([id, { sequence }]) => read(current, id, sequence)),
         );
     }
 

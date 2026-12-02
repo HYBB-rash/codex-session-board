@@ -115,7 +115,7 @@ export function createPriorities(
         const cached = previous?.target.id === target.id ? previous.values : undefined;
         const entries = kinds.flatMap((kind) =>
             [...journalVersions(names, `${kind}.`)].map(
-                ([id, version]) => [keyOf(kind, id), version] as const,
+                ([id, { sequence }]) => [keyOf(kind, id), sequence] as const,
             ),
         );
         const values = new Map(
@@ -203,7 +203,8 @@ export function createPriorities(
         const name = journalFileName(key, next);
         const alreadyPublished = names.includes(name);
         const kind = key.startsWith("todo.") ? "todo" : "session";
-        const latest = journalVersions(names, `${kind}.`).get(key.slice(kind.length + 1)) ?? 0;
+        const latest =
+            journalVersions(names, `${kind}.`).get(key.slice(kind.length + 1))?.sequence ?? 0;
         if (!alreadyPublished && latest !== version) throw new Error(conflict);
         const record = { version: next, operation, value };
         const actual = alreadyPublished
