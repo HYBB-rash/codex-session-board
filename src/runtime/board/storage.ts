@@ -14,9 +14,10 @@ import {
     type TitleResolution,
 } from "../../extensions/records.js";
 import { createLegacyBoardRuntime } from "../../migration/runtime.js";
+import { isRecord } from "../../object.js";
 
 function isFields<T extends object>(value: unknown): value is T {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
+    return isRecord(value);
 }
 
 function isRevision<T extends Pick<RecordWrite, "account" | "id" | "expected">>(

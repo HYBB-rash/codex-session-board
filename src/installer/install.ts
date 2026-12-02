@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isRecord } from "../object.js";
 import { readEntry, sha256File, withArchive } from "./asar.js";
 import { LINK_NAME, loaderStub, PATCH_VERSION, SENTINEL } from "./constants.js";
 import {
@@ -50,9 +51,9 @@ export interface InstallResult {
 }
 
 function expectFields(value: unknown, label = ""): Record<string, unknown> {
-    if (typeof value !== "object" || value === null || Array.isArray(value))
+    if (!isRecord(value))
         throw new Error(`install state${label ? ` ${label}` : ""} is not an object`);
-    return value as Record<string, unknown>;
+    return value;
 }
 
 function expectString(value: unknown, label: string): string {

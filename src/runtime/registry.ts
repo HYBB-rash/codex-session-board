@@ -1,6 +1,8 @@
+import { isRecord } from "../object.js";
 import type { SidebarItemInput } from "./api.js";
 
 export type { SidebarPageContent } from "./api.js";
+export { isRecord };
 
 export interface SidebarItemRegistration extends Omit<SidebarItemInput, "icon"> {
     icon: string | null;
@@ -16,10 +18,6 @@ export interface UiState {
 }
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function requiredString(value: unknown, label: string): string {
     if (typeof value !== "string" || value.length === 0) {

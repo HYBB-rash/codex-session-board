@@ -1,4 +1,4 @@
-import { isRecord } from "../../runtime/registry.js";
+import { isRecord } from "../../object.js";
 import { cursorPages, type DesktopConnection, type HostConnection } from "../desktop/connection.js";
 import type { TodoSelection } from "./types.js";
 

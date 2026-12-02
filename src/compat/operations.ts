@@ -1,19 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { object } from "../object.js";
 import { operationMetadata, operationRegistry, type Schema } from "./operation-registry.js";
 
+export { object };
 export type BoardRequest = (path: string, body?: object) => Promise<unknown>;
 export const assetsDirectory = join(__dirname, "..", "board-assets");
 
-type Value<Key extends string = never> = Record<string, unknown> & Partial<Record<Key, unknown>>;
 export type Operation = (typeof operationRegistry)[number];
-
-export function object<Key extends string = never>(value: unknown): Value<Key> | null {
-    return value !== null && typeof value === "object" && !Array.isArray(value)
-        ? (value as Value<Key>)
-        : null;
-}
 
 export function loadOperations(assets = assetsDirectory): Operation[] {
     const registry: unknown = JSON.parse(

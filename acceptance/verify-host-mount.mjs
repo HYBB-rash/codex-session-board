@@ -89,17 +89,18 @@ const fixture = `<!doctype html>
   try {
     const sources = await (await fetch("/modules.json")).json();
     const dependencies = new Map();
+    const requireDependency = name => {
+      if (dependencies.has(name)) return dependencies.get(name);
+      throw new Error("unexpected module " + name);
+    };
     for (const [name, source] of Object.entries(sources)) {
       if (name === "./host.js") continue;
       const exported = {};
-      new Function("exports", source)(exported);
+      new Function("exports", "require", source)(exported, requireDependency);
       dependencies.set(name, exported);
     }
     const runtime = {};
-    new Function("exports", "require", sources["./host.js"])(runtime, name => {
-      if (dependencies.has(name)) return dependencies.get(name);
-      throw new Error("unexpected module " + name);
-    });
+    new Function("exports", "require", sources["./host.js"])(runtime, requireDependency);
     row.hidden = true;
     let closeConversation;
     let openConversation;
@@ -578,6 +579,7 @@ const fixture = `<!doctype html>
 </script>`;
 
 const modules = [
+    "../object.js",
     "./host.js",
     "./registry.js",
     "./requests.js",

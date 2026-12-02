@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isSha256 } from "../installer/file-hash.js";
 import { writePrivateFile } from "../installer/system-files.js";
+import { object } from "../object.js";
 import { databaseName, existingDatabase, snapshotDatabase } from "./database.js";
 import {
     assertAbsent,
@@ -63,13 +64,9 @@ export interface LegacyMigration {
 function loadSource(options: LegacyMigrationOptions): Source {
     const configPath = canonicalSource(options.sourceConfig);
     const config = readRegular(configPath);
-    const value: unknown = JSON.parse(config.toString("utf8"));
-    if (typeof value !== "object" || !value || Array.isArray(value))
-        throw new Error("旧配置必须为 JSON 对象");
-    const data =
-        (value as { data_dir?: unknown }).data_dir ??
-        options.defaultSourceData ??
-        defaultDataPath();
+    const value = object<"data_dir">(JSON.parse(config.toString("utf8")));
+    if (!value) throw new Error("旧配置必须为 JSON 对象");
+    const data = value.data_dir ?? options.defaultSourceData ?? defaultDataPath();
     if (typeof data !== "string" || !data.trim()) throw new Error("旧配置缺少有效的 data_dir");
     const source = canonicalSource(resolve(dirname(configPath), data));
     directory(source);

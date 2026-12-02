@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import * as path from "node:path";
+import { object } from "../object.js";
 import { listAsarFiles, lookup, readEntry, withArchive } from "./asar.js";
 import { bundlePlist, extractPlist } from "./mac/plist.js";
 import { withFileDescriptor } from "./system-files.js";
@@ -50,15 +51,8 @@ export interface Detection {
     archive: StartupArchive;
 }
 
-function jsonFields<Fields extends object>(json: string): Fields | null {
-    const value: unknown = JSON.parse(json);
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-        ? (value as Fields)
-        : null;
-}
-
 export function readAppMetadata(file: string, field: "version" | "runtimeName") {
-    const value = jsonFields<Record<string, unknown>>(fs.readFileSync(file, "utf8"))?.[field];
+    const value = object(JSON.parse(fs.readFileSync(file, "utf8")))?.[field];
     return typeof value === "string" ? value : null;
 }
 
@@ -178,8 +172,8 @@ export function findStartupArchive(
         const archivePath = path.join(resourcesDir, name);
         const main = withArchive(archivePath, (archive) => {
             if (!lookup(archive.header, "package.json")) return;
-            const manifest = jsonFields<{ main?: unknown }>(
-                readEntry(archive, "package.json").toString("utf8"),
+            const manifest = object<"main">(
+                JSON.parse(readEntry(archive, "package.json").toString("utf8")),
             );
             const main = manifest?.main;
             return typeof main === "string" && lookup(archive.header, main) ? main : undefined;
