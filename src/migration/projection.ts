@@ -7,6 +7,7 @@ import { type BoardMode, migratedState } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/records.js";
 import { sha256 } from "../installer/file-hash.js";
 import { databaseName } from "./database.js";
+import { boundLegacyHost, finiteNumber, nonNegativeInteger } from "./fields.js";
 import { readRegular } from "./files.js";
 import { type LegacyMigration, readLegacyMigration, verifyLegacyMigration } from "./legacy.js";
 
@@ -63,20 +64,12 @@ interface Scope {
     hostId: string;
 }
 
-function validInteger(value: unknown): value is number {
-    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
 function count(value: unknown): number {
-    return validInteger(value) ? value : 0;
+    return nonNegativeInteger(value) ? value : 0;
 }
 
 function positive(value: unknown): number | null {
-    return validInteger(value) && value > 0 ? value : null;
-}
-
-function finite(value: unknown): number | null {
-    return typeof value === "number" && Number.isFinite(value) ? value : null;
+    return nonNegativeInteger(value) && value > 0 ? value : null;
 }
 
 function text(value: unknown): string | null {
@@ -103,7 +96,7 @@ function turnKey(id: unknown, items: unknown): string | undefined {
 function cardEvidence(row: OldRow, turn: LegacyTurn | null, selectionUsers: unknown) {
     const { selected_at, selection_turn } = row;
     const inputKey = turnKey(turn?.id, turn?.userItems);
-    const selectedAt = finite(selected_at);
+    const selectedAt = finiteNumber(selected_at);
     const confirmedInputKey = turnKey(selection_turn, selectionUsers);
     return {
         ...(inputKey ? { inputKey } : {}),
@@ -163,9 +156,9 @@ function readLegacyTables(database: DatabaseSync, relative: string) {
         for (const row of rows("changes")) {
             const { thread_id, changed_at, note: rawNote, source_sequence, state } = row;
             const id = text(thread_id);
-            const changedAt = finite(changed_at);
+            const changedAt = finiteNumber(changed_at);
             const note = text(rawNote);
-            if (!id || changedAt === null || note === null || !validInteger(source_sequence))
+            if (!id || changedAt === null || note === null || !nonNegativeInteger(source_sequence))
                 continue;
             const changes = history.get(id) ?? [];
             changes.push({
@@ -225,7 +218,7 @@ function scopeFor(
     bindings: LegacyAccountBinding["hosts"],
     sourceHostId: string,
 ): Scope | undefined {
-    const target = Object.hasOwn(bindings, sourceHostId) ? bindings[sourceHostId] : undefined;
+    const target = boundLegacyHost(bindings, sourceHostId);
     return target ? { sourceHostId, hostId: target } : undefined;
 }
 
@@ -280,7 +273,8 @@ function readSettings(database: OldDatabase): Record<string, string> {
 function readSorts(settings: Record<string, string>): MigratedBoard["columnSorts"] {
     const entries = states.flatMap((label) => {
         const value = json(settings[`column_sort:${label}`]) as Partial<SortPreference> | null;
-        return supportsColumnSort(value?.field, value?.direction) && validInteger(value?.version)
+        return supportsColumnSort(value?.field, value?.direction) &&
+            nonNegativeInteger(value?.version)
             ? [[label, value]]
             : [];
     });

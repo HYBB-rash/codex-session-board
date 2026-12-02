@@ -1,5 +1,6 @@
 import type { DraftRecord } from "../extensions/drafts.js";
 import { parseProjectKeyPayload, projectKey } from "../extensions/project-identity.js";
+import { boundLegacyHost } from "./fields.js";
 import type { LegacyAccountBinding, LegacyImportDatabase } from "./projection.js";
 
 function canonicalTarget(
@@ -35,17 +36,15 @@ function draftProject(
     if (!encoded) return alias;
     const target = prefix === "target:";
     const [first, second, identifier] = encoded;
-    const source = target ? first : second;
     if (
         encoded.length !== 3 ||
         (target ? second !== "targetServer" && second !== "targetLegacy" : first !== "codex") ||
-        typeof source !== "string" ||
-        typeof identifier !== "string" ||
-        !Object.hasOwn(binding.hosts, source)
+        typeof identifier !== "string"
     ) {
         return undefined;
     }
-    const host = binding.hosts[source] as string;
+    const host = boundLegacyHost(binding.hosts, target ? first : second);
+    if (host === undefined) return undefined;
     const canonical =
         target && second === "targetLegacy"
             ? canonicalTarget(database, requestId, alias)
@@ -71,16 +70,13 @@ export function projectPendingDrafts(
             return [];
         }
         const project = draftProject(database, binding, entry.project, requestId);
-        return project
-            ? [
-                  {
-                      project,
-                      requestId,
-                      stage: entry.stage,
-                      threadId: typeof entry.threadId === "string" ? entry.threadId : null,
-                      source: "legacy",
-                  },
-              ]
-            : [];
+        if (!project) return [];
+        return {
+            project,
+            requestId,
+            stage: entry.stage,
+            threadId: typeof entry.threadId === "string" ? entry.threadId : null,
+            source: "legacy",
+        };
     });
 }

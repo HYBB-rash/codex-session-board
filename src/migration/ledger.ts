@@ -2,6 +2,7 @@ import { type ArchiveItem, archiveStates } from "../extensions/archive.js";
 import { encodeCardId, isThreadId } from "../extensions/desktop/identity.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { projectPendingDrafts } from "./drafts.js";
+import { boundLegacyHost, finiteNumber, nonNegativeInteger } from "./fields.js";
 import type {
     LegacyAccountBinding,
     LegacyImportDatabase,
@@ -15,14 +16,8 @@ function identify(raw: string, database: LegacyImportDatabase, binding: LegacyAc
     const key: unknown = JSON.parse(raw.slice("remote:".length));
     if (!Array.isArray(key) || key.length !== 3 || key[0] !== "codex") return undefined;
     const [, source, thread] = key;
-    if (
-        typeof source !== "string" ||
-        !isThreadId(thread) ||
-        !Object.hasOwn(binding.hosts, source)
-    ) {
-        return undefined;
-    }
-    const host = binding.hosts[source];
+    if (!isThreadId(thread)) return;
+    const host = boundLegacyHost(binding.hosts, source);
     return host ? { host, thread } : undefined;
 }
 
@@ -40,16 +35,13 @@ function itemFrom(
         !status ||
         target?.id !== rawId ||
         typeof target.title !== "string" ||
-        typeof target.version !== "number" ||
-        !Number.isSafeInteger(target.version) ||
-        target.version < 0 ||
-        typeof target.inputVersion !== "number" ||
-        !Number.isSafeInteger(target.inputVersion) ||
-        target.inputVersion < 0 ||
+        !nonNegativeInteger(target.version) ||
+        !nonNegativeInteger(target.inputVersion) ||
         (target.sectionVersion !== null && typeof target.sectionVersion !== "string")
     ) {
         return undefined;
     }
+    const checkedAt = finiteNumber(checked_at);
     return {
         id: encodeCardId(id.host, id.thread),
         title: target.title,
@@ -58,9 +50,7 @@ function itemFrom(
         sectionVersion: target.sectionVersion,
         status,
         ...(typeof reason === "string" ? { message: reason } : {}),
-        ...(typeof checked_at === "number" && Number.isFinite(checked_at)
-            ? { checkedAt: checked_at }
-            : {}),
+        ...(checkedAt !== null && { checkedAt }),
     };
 }
 
@@ -80,17 +70,16 @@ export function projectLedger(board: MigratedBoard, binding: LegacyAccountBindin
                 .toSorted(({ position: left }, { position: right }) => Number(left) - Number(right))
                 .flatMap((item) => itemFrom(item, database, binding) ?? []);
             if (items.length === 0) return [];
-            return [
-                {
-                    id:
-                        database.hostId === "local"
-                            ? id
-                            : JSON.stringify(["legacy", database.sourceHostId, id]),
-                    createdAt: created_at,
-                    finishedAt: typeof finished_at === "number" ? finished_at : null,
-                    items,
-                },
-            ];
+            const batchId =
+                database.hostId === "local"
+                    ? id
+                    : JSON.stringify(["legacy", database.sourceHostId, id]);
+            return {
+                id: batchId,
+                createdAt: created_at,
+                finishedAt: typeof finished_at === "number" ? finished_at : null,
+                items,
+            };
         });
     });
     return {
