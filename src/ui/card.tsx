@@ -164,9 +164,25 @@ function CardTitle({ session, model, dependencies, actions }: SessionCardActions
     );
 }
 
+function openFromCard({ session, model, dependencies }: SessionCardProps, event: MouseEvent) {
+    if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
+    const origin = event.currentTarget as HTMLElement;
+    const control = event.target.closest(
+        "button,a,input,select,textarea,details,[popover],.side-chat-activity",
+    );
+    const title = control?.matches("button.card-title") === true;
+    if (title || !origin.contains(control))
+        dependencies.openCard(session, title && event.detail === 0, origin);
+}
+
 export default function SessionCard(props: SessionCardProps) {
     const { session, dependencies } = props;
     const actions = dependencies.actions(session);
+    const gestures = {
+        onClick: (event: MouseEvent) => openFromCard(props, event),
+        onDragstart: (event: DragEvent) => dependencies.drag.start(session, event),
+        onDragend: dependencies.drag.cancel,
+    };
     return (
         <article
             class={[
@@ -180,8 +196,7 @@ export default function SessionCard(props: SessionCardProps) {
             data-side-chat-host=""
             aria-label={session.title}
             draggable={actions.canAdjust}
-            onDragstart={(event) => dependencies.drag.start(session, event)}
-            onDragend={dependencies.drag.cancel}>
+            {...gestures}>
             <CardTitle {...props} actions={actions} />
             <div class="card-properties">
                 <CardProject project={dependencies.project(session)} />

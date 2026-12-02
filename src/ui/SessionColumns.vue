@@ -5,8 +5,7 @@
         :key="session.id"
         :session="session"
         :model="model"
-        :dependencies="dependencies"
-        @click="openFromCard(session, $event)"/>
+        :dependencies="dependencies"/>
 </Teleport>
 <Teleport :to="layout.jump">
     <template v-for="column in columns" :key="column.state">
@@ -86,8 +85,7 @@
                     :key="session.id"
                     :session="session"
                     :model="model"
-                    :dependencies="dependencies"
-                    @click="openFromCard(session, $event)"/>
+                    :dependencies="dependencies"/>
                 <div v-if="!column.count" class="empty-column">
                     {{ model.unread ? "尚未读取会话，可查看连接详情" : "暂无匹配的会话" }}
                 </div>
@@ -104,7 +102,6 @@ import ColumnSort from "./ColumnSort.vue";
 import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";
 import type { createBoardLayout } from "./layout";
-import type { BoardSession } from "./session";
 import TodoCard from "./todo-card";
 
 const props = defineProps<{
@@ -137,18 +134,6 @@ function columnDrag(state: string) {
         dragleave: (event: DragEvent) => drag.leave(state, event),
         drop: (event: DragEvent) => drag.drop(state, event),
     };
-}
-
-function openFromCard(session: BoardSession, event: MouseEvent) {
-    const { model, dependencies } = props;
-    if (model.savingSessionId === session.id || !(event.target instanceof Element)) return;
-    const origin = event.currentTarget as HTMLElement;
-    const control = event.target.closest(
-        "button,a,input,select,textarea,details,[popover],.side-chat-activity",
-    );
-    const title = control?.matches("button.card-title") === true;
-    if (title || !origin.contains(control))
-        dependencies.openCard(session, title && event.detail === 0, origin);
 }
 
 function createTodo(event: MouseEvent) {

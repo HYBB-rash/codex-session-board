@@ -13,46 +13,46 @@ const statuses = {
     retry: "重试运行",
 };
 
-function TodoRun({ card, run }: { card: TodoPresentation; run(): void }) {
-    const status = statuses[card.status];
-    const starting = card.status === "starting";
-    const blocked = card.unavailable || card.runSettings?.issue;
-    if (!starting && !todoEditable(card.status))
-        return (
-            <span class="todo-status" role="status">
-                {status}
-            </span>
-        );
-    return (
-        <button
-            type="button"
-            class="todo-run"
-            data-action="todo-run"
-            disabled={starting || card.deleting || Boolean(blocked)}
-            title={blocked || status}
-            aria-label={starting ? status : `${status} ${card.title}`}
-            onClick={run}>
-            <span class={starting ? "todo-spinner" : "todo-play"} aria-hidden="true">
-                {starting ? "" : "▶"}
-            </span>
-            {status}
-        </button>
-    );
+function actionNames(run: boolean, busy: boolean, label: string, title: string) {
+    if (run) return { name: busy ? label : `${label} ${title}`, hint: label, text: label };
+    const verb = busy ? "正在删除" : label;
+    return { name: `${verb} ${title}`, hint: "删除 TODO", text: busy ? "删除中" : label };
 }
 
-function TodoDelete({ card, remove }: { card: TodoPresentation; remove(): void }) {
-    if (!card.deleting && !todoEditable(card.status)) return null;
+interface TodoActionProps {
+    card: TodoPresentation;
+    action: "todo-run" | "todo-delete";
+    invoke(card: TodoPresentation): void;
+}
+
+function TodoAction({ card, action, invoke }: TodoActionProps) {
+    const { status, deleting, unavailable, title } = card;
+    const run = action === "todo-run";
+    const busy = run ? status === "starting" : deleting;
+    const label = run ? statuses[status] : "删除";
+    if (!busy && !todoEditable(status))
+        return run ? (
+            <span class="todo-status" role="status">
+                {label}
+            </span>
+        ) : null;
+    const blocked = unavailable || (run ? card.runSettings?.issue : null);
+    const { name, hint, text } = actionNames(run, busy, label, title);
     return (
         <button
             type="button"
-            class="todo-delete"
-            data-action="todo-delete"
-            disabled={card.deleting || Boolean(card.unavailable)}
-            title={card.unavailable || "删除 TODO"}
-            aria-label={`${card.deleting ? "正在删除" : "删除"} ${card.title}`}
-            onClick={remove}>
-            {card.deleting && <span class="todo-spinner" aria-hidden="true" />}
-            {card.deleting ? "删除中" : "删除"}
+            class={action}
+            data-action={action}
+            disabled={busy || deleting || Boolean(blocked)}
+            title={blocked || hint}
+            aria-label={name}
+            onClick={() => invoke(card)}>
+            {(run || busy) && (
+                <span class={busy ? "todo-spinner" : "todo-play"} aria-hidden="true">
+                    {busy ? "" : "▶"}
+                </span>
+            )}
+            {text}
         </button>
     );
 }
@@ -109,12 +109,12 @@ export default function TodoCard(props: TodoCardProps) {
                             picker={picker}
                         />
                     ))}
-                <TodoRun card={card} run={() => run(card)} />
+                <TodoAction card={card} action="todo-run" invoke={run} />
                 <div class="todo-secondary wrap-row">
                     {card.attachmentCount > 0 && (
                         <span class="todo-attachments">{card.attachmentCount} 个附件</span>
                     )}
-                    <TodoDelete card={card} remove={() => remove(card)} />
+                    <TodoAction card={card} action="todo-delete" invoke={remove} />
                 </div>
             </div>
             {message && <p class="todo-message">{message}</p>}

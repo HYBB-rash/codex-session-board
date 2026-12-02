@@ -50,6 +50,7 @@ interface PendingDeletion {
 
 const unsupported = "此 Codex 版本暂不支持 TODO";
 const offline = "目标主机离线，恢复连接后可继续";
+const busy = "等待当前操作完成";
 const cardKey = ({ id, hostId }: Pick<TodoCard, "id" | "hostId">) => JSON.stringify([hostId, id]);
 
 function preview({ preview, attachmentCount }: TodoCard) {
@@ -95,12 +96,19 @@ export function createBoardTodos(ports: TodoPorts) {
         );
     }
 
-    function availability() {
+    function selectedHostOffline() {
+        const host = state.host;
+        return host !== "all" && !hostConnected(host === "local" ? host : host.slice(5));
+    }
+
+    function availability(card?: TodoCard) {
         if (snapshot().todoSupported !== true) return unsupported;
-        if (ports.locked()) return "等待当前操作完成";
-        const host = state.host === "local" ? state.host : state.host.slice(5);
-        if (state.host !== "all" && !hostConnected(host)) return offline;
-        return "";
+        if (!card && ports.locked()) return busy;
+        const disconnected = card
+            ? card.offline || !hostConnected(card.hostId)
+            : selectedHostOffline();
+        if (disconnected) return offline;
+        return card && ports.locked() ? busy : "";
     }
 
     function projectFor(card: TodoCard): ProjectTag {
@@ -129,16 +137,10 @@ export function createBoardTodos(ports: TodoPorts) {
         return projectMatches(state.project.slice("project:".length), card);
     }
 
-    function editable(card: TodoCard) {
+    function canEdit(card: TodoCard) {
         const key = cardKey(card);
-        return !launches.has(key) && !deleting.has(key) && todoEditable(card.status);
-    }
-
-    function actionBlock(card: TodoCard) {
-        if (snapshot().todoSupported !== true) return unsupported;
-        if (card.offline || !hostConnected(card.hostId)) return offline;
-        if (ports.locked()) return "等待当前操作完成";
-        return "";
+        if (launches.has(key) || deleting.has(key) || !todoEditable(card.status)) return false;
+        return !availability(card);
     }
 
     function model(prioritySort = false): TodoColumnModel | undefined {
@@ -156,24 +158,18 @@ export function createBoardTodos(ports: TodoPorts) {
                 const project = projectFor(card);
                 if (!matches(card, project)) return [];
                 const key = cardKey(card);
-                const unavailable = actionBlock(card);
-                return [
-                    {
-                        ...card,
-                        ...preview(card),
-                        key,
-                        status:
-                            launches.has(key) && todoEditable(card.status)
-                                ? "starting"
-                                : card.status,
-                        project,
-                        unavailable,
-                        deleting: deleting.has(key),
-                        runSettings: todoEditable(card.status)
-                            ? settings.view(card, !unavailable)
-                            : undefined,
-                    },
-                ];
+                const unavailable = availability(card);
+                const editable = todoEditable(card.status);
+                return {
+                    ...card,
+                    ...preview(card),
+                    key,
+                    status: launches.has(key) && editable ? "starting" : card.status,
+                    project,
+                    unavailable,
+                    deleting: deleting.has(key),
+                    runSettings: editable ? settings.view(card, !unavailable) : undefined,
+                };
             }),
         };
     }
@@ -196,7 +192,7 @@ export function createBoardTodos(ports: TodoPorts) {
     }
 
     function edit(card: TodoCard, origin: HTMLElement) {
-        if (editable(card) && !actionBlock(card))
+        if (canEdit(card))
             void open({ id: card.id, hostId: card.hostId, revision: card.revision }, origin);
     }
 
@@ -207,7 +203,7 @@ export function createBoardTodos(ports: TodoPorts) {
     }
 
     async function run(card: TodoCard) {
-        if (!editable(card) || actionBlock(card) || opening) return;
+        if (!canEdit(card) || opening) return;
         const request = settings.submission(card);
         if (!request) return;
         const key = cardKey(card);
@@ -250,7 +246,7 @@ export function createBoardTodos(ports: TodoPorts) {
     }
 
     async function remove(card: TodoCard) {
-        if (!editable(card) || actionBlock(card) || opening) return;
+        if (!canEdit(card) || opening) return;
         const { id, hostId, revision, sequence } = card;
         const request = { id, hostId, revision, sequence, operation: crypto.randomUUID() };
         const deletion: PendingDeletion = { card, request };
