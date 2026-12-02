@@ -203,16 +203,11 @@ function backupBaseline(archivePath: string, version: string, currentHash: strin
     const directory = path.join(paths.backupDir, version);
     fs.mkdirSync(directory, { recursive: true });
     const stable = path.join(directory, "app.asar");
-    if (!fs.existsSync(stable)) {
-        copyFile(archivePath, stable);
-        return stable;
-    }
-    if (sha256File(stable) === currentHash) return stable;
-    const versioned = path.join(directory, `${currentHash}.asar`);
-    if (!fs.existsSync(versioned)) {
-        copyFile(archivePath, versioned);
-    }
-    return versioned;
+    const present = fs.existsSync(stable);
+    if (present && sha256File(stable) === currentHash) return stable;
+    const backup = present ? path.join(directory, `${currentHash}.asar`) : stable;
+    if (!present || !fs.existsSync(backup)) copyFile(archivePath, backup);
+    return backup;
 }
 
 function writeLink(file: string): void {
