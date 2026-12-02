@@ -6,7 +6,7 @@ import type {
     NativeProjectValue,
 } from "../project-management-types.js";
 import type { TodoComposerBinding } from "../todo/types.js";
-import type { SideChatLinks } from "./connection.js";
+import type { SidebarSection, SideChatLinks } from "./connection.js";
 import { type ConversationRouter, watchConversationRoute } from "./conversation-route.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopCommand } from "./main.js";
@@ -14,11 +14,7 @@ import type { DesktopCommand } from "./main.js";
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
 
-interface ComposerTarget {
-    hostId: string;
-    projectId: string | null;
-    roots: string[];
-}
+type ComposerOpen = Extract<DesktopCommand, { kind: "new" | "todo-native-open" }>;
 
 export type SectionMove = Extract<DesktopCommand, { kind: "move" }>;
 
@@ -39,13 +35,6 @@ function todoNative() {
         typeof hook.failure === "function"
         ? { arm: hook.arm, disarm: hook.disarm, ready: hook.ready, failure: hook.failure }
         : undefined;
-}
-
-interface DesktopSection {
-    id: string;
-    name: string;
-    hostSectionIds?: Record<string, string>;
-    itemKeys: string[];
 }
 
 interface DesktopScope {
@@ -172,7 +161,7 @@ interface AuthModule {
 }
 
 interface SidebarModule {
-    QV?: DesktopAtom<DesktopSection[]>;
+    QV?: DesktopAtom<SidebarSection<string, string>[]>;
     f2?(
         scope: DesktopScope,
         sectionId: string,
@@ -394,7 +383,7 @@ async function nativeProjectRegistry(
     return nativeProjectMatches(updated, command) ? updated : null;
 }
 
-function composerProject(command: ComposerTarget, workspace: WorkspaceModule, scope: DesktopScope) {
+function composerProject(command: ComposerOpen, workspace: WorkspaceModule, scope: DesktopScope) {
     if (command.projectId === null && command.hostId === "local") return null;
     const { hostId, projectId, roots } = command;
     if (hostId === "local" && workspace.Gv && projectId !== null) {
@@ -485,11 +474,7 @@ async function observeDraft(
     return { draftId: id };
 }
 
-async function openComposer(
-    command: Extract<DesktopCommand, { kind: "new" | "todo-native-open" }>,
-    modules: DesktopModules,
-    scope: DesktopScope,
-) {
+async function openComposer(command: ComposerOpen, modules: DesktopModules, scope: DesktopScope) {
     const workspace =
         command.projectId === null && command.hostId === "local" ? {} : workspaceModule(modules);
     const activeProject = composerProject(command, workspace, scope);

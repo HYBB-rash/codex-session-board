@@ -92,14 +92,16 @@ export interface HostConnection {
     epoch: number;
 }
 
+export interface SidebarSection<SectionId extends string, ReplicaId extends string> {
+    id: SectionId;
+    name: string;
+    hostSectionIds?: Record<string, ReplicaId>;
+    itemKeys: string[];
+}
+
 export interface SidebarContext extends DesktopAccount {
     remoteHostNames?: Readonly<Record<string, string>>;
-    sections: {
-        id: LogicalSectionId;
-        name: string;
-        hostSectionIds?: Record<string, HostSectionId>;
-        itemKeys: string[];
-    }[];
+    sections: SidebarSection<LogicalSectionId, HostSectionId>[];
 }
 
 interface NativePacket {
@@ -144,10 +146,8 @@ const projectWriteProbes = {
 type ProjectWriteProbe = (typeof projectWriteProbes)[keyof typeof projectWriteProbes];
 type NativeMethod =
     | PageMethod
+    | ProjectWriteProbe["method"]
     | "project/read"
-    | "project/create"
-    | "project/update"
-    | "project/delete"
     | "thread/read"
     | "thread/start"
     | "turn/start"

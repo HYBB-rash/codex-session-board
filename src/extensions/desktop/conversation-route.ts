@@ -1,9 +1,6 @@
-export interface ConversationTarget {
-    accountId: string;
-    userId: string;
-    hostId: string;
-    threadId: string;
-}
+import type { DesktopCommand } from "./main.js";
+
+export type ConversationTarget = Extract<DesktopCommand, { kind: "watch-conversation" }>["target"];
 
 interface RouteState {
     location?: { pathname?: string; search?: string };
