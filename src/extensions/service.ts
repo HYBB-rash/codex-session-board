@@ -1832,7 +1832,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const session = current ? buildCard(settled.hostId, current, context, true) : settled;
         return {
             ok: true as const,
-            session,
+            session: withSessionLink(session),
             titleEnabled,
             titlePending: session.titleSyncPending,
             titleError: session.titleSyncError,

@@ -803,6 +803,7 @@ test("a bound remote migration is visible even if Codex has never connected", as
     assert.equal(first.health.remoteConnections[0]?.scanComplete, false);
     const cached = first.sessions.find(({ id }) => id === offlineId);
     assertOfflineCard(cached);
+    assert.deepEqual(cached.sessionLink, { unavailable: "disconnected" });
     const priorCalls = nativeCalls.length;
     await assertReadOnly(service, cached);
     const { batches } = runtime.migration.forAccount(storedAccount)?.ledger ?? assert.fail();
@@ -819,7 +820,11 @@ test("a bound remote migration is visible even if Codex has never connected", as
     const offline = service.snapshot().sessions.find(({ id }) => id === offlineId);
     assertOfflineCard(offline);
     assert.match(offline.archiveMessage ?? "", /fixture offline/);
-    assert.deepEqual({ ...offline, archiveMessage: cached.archiveMessage }, cached);
+    assert.deepEqual(offline, {
+        ...cached,
+        archiveMessage: offline.archiveMessage,
+        sessionLink: { unavailable: "unconfirmed" },
+    });
 });
 
 async function assertNoImportedCards(service: BoardService) {
