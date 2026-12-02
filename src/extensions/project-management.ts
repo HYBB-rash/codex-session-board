@@ -108,6 +108,11 @@ function findNative(native: NativeProjectValue[], identity: NativeProjectValue |
     return identity ? native.find((entry) => sameNativeIdentity(entry, identity)) : undefined;
 }
 
+function uniqueProject<Project extends ProjectValue>([match, duplicate]: Project[], error: string) {
+    if (duplicate) throw projectError(error);
+    return match ?? null;
+}
+
 function usableBinding(host: ProjectHost, bindings: ProjectBinding[], key: string) {
     const associated = bindings.filter(
         ({ key: id, native }) => id === key && host.acceptsNativeHost(native.hostId),
@@ -484,31 +489,26 @@ export function createProjectManagement(ports: ProjectPorts) {
 
     async function prepareExisting(
         input: ProjectSubmission,
+        action: Exclude<ProjectSubmission["action"], "create" | "continue">,
         journal: ProjectJournal,
         catalog: NativeProjectCatalog,
         scope: string,
     ): Promise<ProjectIntent> {
         const { host, project } = sourceFor(input.projectId, input.hostId);
         const item = itemFor(host, project, journal, catalog, await supportedWrites(host));
-        if (
-            input.action === "create" ||
-            input.action === "continue" ||
-            !item.actions.includes(input.action) ||
-            item.revision !== input.revision
-        )
+        if (!item.actions.includes(action) || item.revision !== input.revision)
             throw projectError("项目或可用动作已变更，请刷新");
         const target = await ports.target.read(host.id, project.id);
         if (!sameProject(target, project)) throw projectError("目标项目已变更，请刷新");
         const native = catalog.entries;
         const bound = findNative(native, usableBinding(host, journal.bindings, item.id)?.native);
         const after = changeFor(input, project);
-        if (input.action === "changeDirectory" && after)
+        if (action === "changeDirectory" && after)
             await validateProjectDirectory(host, after, native, project);
-        if (input.action === "remove")
-            await requireConsent(input, scope, item.id, host.id, project.id);
+        if (action === "remove") await requireConsent(input, scope, item.id, host.id, project.id);
         return {
             id: input.operationId,
-            action: input.action,
+            action,
             hostId: host.id,
             key: item.id,
             nativeBefore: bound ?? selectedNative(host, project, native, input.nativeId),
@@ -550,12 +550,11 @@ export function createProjectManagement(ports: ProjectPorts) {
         const native = (await ports.native.catalog()).entries;
         const previous = intent.nativeAfter ?? intent.nativeBefore;
         if (previous) return findNative(native, previous) ?? null;
-        const [match, duplicate] = native.filter(
+        const matches = native.filter(
             ({ hostId, roots }) =>
                 hostId === intent.hostId && desired && sameRoots(roots, desired.roots),
         );
-        if (duplicate) throw projectError("原生目录出现多个相同路径的项目");
-        return match ?? null;
+        return uniqueProject(matches, "原生目录出现多个相同路径的项目");
     }
 
     async function confirmNative(intent: ProjectIntent) {
@@ -578,11 +577,8 @@ export function createProjectManagement(ports: ProjectPorts) {
         if (id) return ports.target.read(host.id, id);
         if (!host.local || !intent.after) return null;
         const listed = await ports.target.list(host.id);
-        const [match, duplicate] = listed.filter((project) =>
-            matchesProject(project, intent.after),
-        );
-        if (duplicate) throw projectError("目标主机出现多个同名同目录项目");
-        return match ?? null;
+        const matches = listed.filter((project) => matchesProject(project, intent.after));
+        return uniqueProject(matches, "目标主机出现多个同名同目录项目");
     }
 
     async function confirmTarget(host: ProjectHost, intent: ProjectIntent) {
@@ -698,7 +694,7 @@ export function createProjectManagement(ports: ProjectPorts) {
         const intent =
             input.action === "create"
                 ? await prepareCreate(input, native)
-                : await prepareExisting(input, journal, native, scope);
+                : await prepareExisting(input, input.action, journal, native, scope);
         if (journal.intents.some((entry) => !entry.done && sameIntent(entry, intent)))
             throw projectError("该项目或目录已有操作待核对");
         journal = await saveIntent(scope, journal, intent);
