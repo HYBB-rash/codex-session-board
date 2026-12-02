@@ -13,6 +13,8 @@
 
 [迁移操作登记](../src/extensions/migration-requests.ts)由安装 CLI、本地 HTTP 服务和看板运行时共用。修改分派前核对[公开接口的授权边界](../src/compat/README.zh.md#public-access)。
 
+安装器、迁移命令和本地服务共用[独占私有文件写入](../src/installer/system-files.ts)，用于迁移文件与回执暂存。
+
 ## 验证
 
 构建、类型检查、lint 和单元测试使用根目录的 npm 脚本。[验收入口](../acceptance/README.md)覆盖冻结模型对照和桌面实测。[发布门槛](../acceptance/release-gate.md)定义交付需要的候选证据。

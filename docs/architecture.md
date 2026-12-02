@@ -13,6 +13,8 @@ The desktop connection, Electron relay, and official launcher share [request tim
 
 The installer CLI, local HTTP service and board runtime share the [migration operation registry](../src/extensions/migration-requests.ts). Before changing dispatch, check [public interface authorization](../src/compat/README.md#public-access).
 
+The installer, migration commands and local service use the same [exclusive private file writer](../src/installer/system-files.ts) for migration files and receipt staging.
+
 ## Verification
 
 Use the root npm scripts for build, type checks, lint, and unit tests. [Acceptance](../acceptance/README.md) covers comparison with the frozen model and live desktop evidence. The [release gate](../acceptance/release-gate.md) defines the candidate evidence required for delivery.
