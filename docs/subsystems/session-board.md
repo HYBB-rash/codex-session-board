@@ -60,6 +60,12 @@ Online desktop cards open the [native conversation overlay](../../src/runtime/ho
 
 When the user dismisses a native overlay, the host can return focus to the card, looking it up by ID if its DOM node was replaced. When `syncCardRoute` finds that native navigation has left the target, it calls `closePage`. Respect the user's new page and leave focus there. Check the [window host](../../src/runtime/host.ts), [route tests](../../src/extensions/desktop/conversation-route.test.ts) and the [mount fixture that replaces the card node](../../acceptance/verify-host-mount.mjs).
 
+## Recent results
+
+To enable the desktop pilot, set `"recentResults": true` in the board state's `session-board/config.json`. Only local sessions archived or restored from the desktop board participate. Set the value to `false` to return to the previous feedback on the next board refresh. The archive ledger and restore intents remain available throughout.
+
+The originating window keeps up to 20 confirmed outcomes in memory. Closing the board hides its bubble. Reopening the board in the same window retains the existing list, including after a same-document bridge reconnect. Changing accounts or closing the window ends retention. Archive receipts are matched by attempt and session ID. After a lost response, Refresh checks the archive ledger and can retry with the original attempt ID. Results arriving with the board closed enter the list without opening a bubble. A still-open archive dialog shows its own restore result and saves the same outcome to the list. Unconfirmed restores can still be checked through the archive dialog or the card's finish-restore action.
+
 ## Project management
 
 The [project management service](../../src/extensions/project-management.ts) updates the native catalog and target App Server through the current window and confirms changes by reading them back. The board stores native and target project IDs and unconfirmed operations per account. SSH and Remote Control share a board identity after both return the same project and a member thread. Remote Control alone can read and link native entries, while remote project writes require SSH to the same data source. The board mirrors external deletion once the original target ID is confirmed absent and the linked native entry still matches.
