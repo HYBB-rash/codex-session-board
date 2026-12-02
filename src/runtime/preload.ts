@@ -54,6 +54,12 @@ function notifyBoard(board: BoardService, packet: NativeNotification, signal: Ab
     )
         refreshObservedBoard(board, signal);
     if (!isThreadId(params?.threadId) || typeof method !== "string") return;
+    if (
+        method === "thread/settings/updated" ||
+        method === "turn/started" ||
+        method === "turn/completed"
+    )
+        board.todoNotice(host, method, params);
     const sideChat = sideChatNotification.test(method);
     if (sideChat || boardNotification.test(method)) board.notice(host, params.threadId, sideChat);
 }

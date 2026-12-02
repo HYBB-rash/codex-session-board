@@ -3349,6 +3349,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         refresh,
         sideChatConnectionChanged,
         projectChanged,
+        todoNotice: todos.notice,
         notice,
         taskChanged,
         subscribe(listener: (value: ReturnType<typeof snapshot>) => void) {

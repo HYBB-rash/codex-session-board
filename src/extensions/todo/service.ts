@@ -19,6 +19,7 @@ import {
     startTodoThread,
     verifyTodoWorktree,
 } from "./execution.js";
+import { createFirstTurnObservations } from "./first-turn-observation.js";
 import { checkRunVersion, runBasis, submittedRecord } from "./run-claim.js";
 import { readTodoRunOptions } from "./selection.js";
 import { createTodoStore, type TodoStoreTarget } from "./store.js";
@@ -137,6 +138,11 @@ function retryPhase(phase: TodoPhase, message: string): TodoPhase {
     return { kind: "retry", message, ...worktreeBinding(phase) };
 }
 
+function acceptedTurn(reply: unknown) {
+    const id = (reply as { turn?: { id?: unknown } } | null)?.turn?.id;
+    return typeof id === "string" && id.trim() ? id : null;
+}
+
 function observedSettings(
     record: TodoRecord,
     actual: TodoSelection | undefined,
@@ -153,12 +159,14 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     const online = new Set<HostId>();
     const running = new Set<string>();
     const recovering = new Set<string>();
+    const observations = createFirstTurnObservations();
     let scope: string | undefined;
     let supported = false;
 
     function activate(value: string, cache: CachedTodo[]) {
         if (scope === value) return;
         scope = value;
+        observations.clear();
         supported = false;
         records.clear();
         online.clear();
@@ -574,6 +582,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     ) {
         let sent = false;
         let reply: unknown;
+        const observation = observations.begin(current.connection, phase.threadId);
         try {
             await ports.fresh(owner);
             sent = true;
@@ -583,16 +592,24 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                 clientUserMessageId: phase.messageId,
             });
         } catch (error) {
+            observation.cancel();
             if (scope !== current.scope) return;
             if (!sent || isDefiniteNativeWriteFailure(error)) {
                 await changedPhase(current, sending, retryPhase(phase, errorText(error)));
                 return;
             }
         }
+        const turnId = acceptedTurn(reply);
+        const actual = observation.finish(turnId);
         if (scope !== current.scope) return;
-        const turnId = (reply as { turn?: { id: unknown } } | null)?.turn?.id;
-        if (typeof turnId === "string" && turnId.trim())
-            await placeAcceptedTurn(owner, current, sending, phase, turnId);
+        if (turnId)
+            await placeAcceptedTurn(
+                owner,
+                current,
+                observedSettings(sending, actual, "turn"),
+                phase,
+                turnId,
+            );
         else await changedPhase(current, sending, { ...phase, kind: "checking" });
     }
 
@@ -684,6 +701,16 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
 
     return {
         activate,
+        notice(host: HostId, method: string, params: unknown) {
+            if (!scope || !running.size || scope !== ports.scope()) return;
+            if (online.has(host)) {
+                try {
+                    observations.notice(desktop.capture(host), method, params);
+                } catch {
+                    observations.clear();
+                }
+            }
+        },
         refresh,
         readRecords,
         trackedRecords: (host: HostId, storeId: string) =>
