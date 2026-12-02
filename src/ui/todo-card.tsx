@@ -2,7 +2,7 @@ import { todoEditable } from "../extensions/todo/types.js";
 import type { BoardControls } from "./columns";
 import { PriorityField } from "./priority";
 import { CardProject } from "./shared/card/details";
-import { TodoRunPicker } from "./todo-run-picker";
+import { runFields, TodoRunPicker } from "./todo-run-picker";
 import type { TodoPresentation } from "./todos";
 
 const statuses = {
@@ -101,20 +101,14 @@ export default function TodoCard(props: TodoCardProps) {
                 <PriorityField card={card} kind="todo" save={canEdit ? savePriority : null} />
             </div>
             <div class={["card-footer", settings ? "todo-launch-grid" : "wrap-row"]}>
-                {settings && (
-                    <TodoRunPicker
-                        key={`${settings.key}-model`}
-                        settings={settings}
-                        field="model"
-                    />
-                )}
-                {settings && (
-                    <TodoRunPicker
-                        key={`${settings.key}-speed`}
-                        settings={settings}
-                        field="serviceTier"
-                    />
-                )}
+                {settings &&
+                    runFields.map((picker) => (
+                        <TodoRunPicker
+                            key={`${settings.key}-${picker.action}`}
+                            settings={settings}
+                            picker={picker}
+                        />
+                    ))}
                 <TodoRun card={card} run={() => run(card)} />
                 <div class="todo-secondary wrap-row">
                     {card.attachmentCount > 0 && (

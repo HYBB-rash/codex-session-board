@@ -156,6 +156,7 @@ export function createBoardTodos(ports: TodoPorts) {
                 const project = projectFor(card);
                 if (!matches(card, project)) return [];
                 const key = cardKey(card);
+                const unavailable = actionBlock(card);
                 return [
                     {
                         ...card,
@@ -166,10 +167,10 @@ export function createBoardTodos(ports: TodoPorts) {
                                 ? "starting"
                                 : card.status,
                         project,
-                        unavailable: actionBlock(card),
+                        unavailable,
                         deleting: deleting.has(key),
                         runSettings: todoEditable(card.status)
-                            ? settings.view(card, !actionBlock(card))
+                            ? settings.view(card, !unavailable)
                             : undefined,
                     },
                 ];

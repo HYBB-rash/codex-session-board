@@ -1,11 +1,15 @@
 import { defineComponent, type PropType, ref, useId } from "vue";
-import type { TodoSelection } from "../extensions/todo/types.js";
 import { RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
 import type { TodoRunSettings } from "./todo-run-settings";
 
+export const runFields = [
+    { field: "model", action: "model", label: "模型" },
+    { field: "serviceTier", action: "speed", label: "速度" },
+] as const;
+
 export const TodoRunPicker = defineComponent({
     props: {
-        field: { type: String as PropType<keyof TodoSelection>, required: true },
+        picker: { type: Object as PropType<(typeof runFields)[number]>, required: true },
         settings: { type: Object as PropType<TodoRunSettings>, required: true },
     },
     setup(props) {
@@ -14,10 +18,9 @@ export const TodoRunPicker = defineComponent({
         const { show, close, menuBindings, triggerBindings } = usePositionedMenu(trigger);
         const open = () => show(undefined, "button");
         return () => {
-            const { settings, field } = props;
-            const label = field === "model" ? "模型" : "速度";
-            const selected = settings.selection[field];
-            const value = settings.label(field);
+            const { field, action, label } = props.picker;
+            const { settings } = props;
+            const { selected, value, items } = settings.field(field);
             const qualifier = selected === null && value !== "跟随主机" ? " · 跟随主机" : "";
             const title = `${label}${qualifier}，${value}`;
             return (
@@ -30,7 +33,7 @@ export const TodoRunPicker = defineComponent({
                         ref={trigger}
                         type="button"
                         class="todo-picker"
-                        data-action={field === "model" ? "todo-model" : "todo-speed"}
+                        data-action={`todo-${action}`}
                         aria-label={title}
                         title={title}
                         disabled={settings.disabled}
@@ -45,7 +48,7 @@ export const TodoRunPicker = defineComponent({
                         id={id}
                         label={label}
                         optionsClass="todo-options"
-                        options={settings.items(field)}
+                        options={items}
                         selected={selected}
                         choose={(option) => {
                             close();

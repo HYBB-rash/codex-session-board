@@ -19,11 +19,6 @@ const follow: TodoSelection = { model: null, serviceTier: null };
 const unknown: TodoRunOptions = { models: [], defaults: follow, warning: null };
 type Field = keyof TodoSelection;
 
-export interface RunOption {
-    id: string | null;
-    name: string;
-}
-
 interface CardState {
     version: TodoRunVersion;
     connectionEpoch: number | undefined;
@@ -39,26 +34,30 @@ function versionOf({ id, hostId, revision, sequence, accountScope, storeId }: To
 
 const versionKey = (card: TodoCard) => JSON.stringify(versionOf(card));
 
-function fieldValue(options: TodoRunOptions, selected: TodoSelection, field: Field) {
-    const model = selectedRunModel(options, selected.model);
-    if (field === "model") return model?.name ?? selected.model;
-    const speed = selected.serviceTier ?? model?.defaultServiceTier;
-    if (!speed) return null;
-    return model?.speeds.find(({ id }) => id === speed)?.name ?? todoSpeedName(speed);
-}
-
-function choices(options: TodoRunOptions, selection: TodoSelection, field: Field): RunOption[] {
-    const inherited = fieldValue(options, { ...selection, [field]: null }, field);
-    const first = { id: null, name: inherited ? `跟随主机 · ${inherited}` : "跟随主机" };
+function fieldOptions(options: TodoRunOptions, selection: TodoSelection, field: Field) {
+    const selected = selection[field];
     const model = selectedRunModel(options, selection.model);
-    return [first, ...(field === "model" ? options.models : (model?.speeds ?? []))];
+    const speeds = model?.speeds ?? [];
+    const speedName = (id?: string | null) =>
+        id ? (speeds.find((speed) => speed.id === id)?.name ?? todoSpeedName(id)) : undefined;
+    const modelField = field === "model";
+    const defaultSpeed = model?.defaultServiceTier;
+    const inherited = modelField ? selectedRunModel(options, null)?.name : speedName(defaultSpeed);
+    const value = modelField ? (model?.name ?? selected) : speedName(selected ?? defaultSpeed);
+    return {
+        selected,
+        value: value ?? "跟随主机",
+        items: [
+            { id: null, name: inherited ? `跟随主机 · ${inherited}` : "跟随主机" },
+            ...(modelField ? options.models : speeds),
+        ],
+    };
 }
 
 export function createTodoRunSettings(request: BoardRequest, render: () => void) {
     const states = new Map<string, CardState>();
 
-    function stateFor(card: TodoCard) {
-        const key = versionKey(card);
+    function stateFor(card: TodoCard, key = versionKey(card)) {
         let state = states.get(key);
         if (!state) {
             state = {
@@ -89,7 +88,7 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
 
     function view(card: TodoCard, online: boolean) {
         const key = versionKey(card);
-        const state = stateFor(card);
+        const state = stateFor(card, key);
         const bound = Boolean(card.accountScope && card.storeId);
         if (bound && online && !state.optionRead) load(state, key);
         const result = state.optionRead?.result;
@@ -102,11 +101,9 @@ export function createTodoRunSettings(request: BoardRequest, render: () => void)
               : selectionIssue(options, selection, card.effort ?? null);
         return {
             key,
-            selection,
             issue,
             warning: options.warning,
-            label: (field: Field) => fieldValue(options, selection, field) ?? "跟随主机",
-            items: (field: Field) => choices(options, selection, field),
+            field: (field: Field) => fieldOptions(options, selection, field),
             disabled: !bound || !online || !result,
             choose(field: Field, value: string | null) {
                 if (states.get(key) !== state || !online || selection[field] === value) return;
