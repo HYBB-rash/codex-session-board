@@ -40,8 +40,6 @@ import { selectRelease } from "./release/store.js";
 import { publishFile } from "./system-files.js";
 import { hasStartupLoader, patchStartupArchive } from "./todo-native.js";
 
-export { assertTestCopyStopped } from "./copy.js";
-
 export type InstallState = ReturnType<typeof parseState>;
 
 export interface InstallResult {
@@ -229,6 +227,11 @@ function prepareCopy(source: Detection): Detection {
     return copy;
 }
 
+export function assertBackupDigest(state: InstallState): void {
+    if (sha256File(state.backup.archive) !== state.files.archive.originalSha256)
+        throw new Error("stored archive backup no longer matches its checksum");
+}
+
 function previousPatch(currentHash: string): InstallState | null {
     const state = readState();
     if (
@@ -239,12 +242,7 @@ function previousPatch(currentHash: string): InstallState | null {
         return null;
     }
     assertMacMetadataAvailable(state.backup.archive);
-    if (
-        state.patchVersion !== PATCH_VERSION &&
-        sha256File(state.backup.archive) !== state.files.archive.originalSha256
-    ) {
-        throw new Error("stored archive backup no longer matches its checksum");
-    }
+    if (state.patchVersion !== PATCH_VERSION) assertBackupDigest(state);
     return state;
 }
 

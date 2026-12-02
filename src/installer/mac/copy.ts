@@ -39,11 +39,10 @@ export function officialBackup(codeHash: string): string {
 export function verifyBundleState(bundle: string, state: InstallState): void {
     const receipt = state.mac;
     if (!receipt) throw new Error("missing macOS bundle receipt");
-    const archive = path.join(bundle, state.files.archive.path);
+    const { path: relativeArchive, originalSha256, patchedSha256 } = state.files.archive;
+    const archive = path.join(bundle, relativeArchive);
     const removed = state.status === "removed";
-    const expectedArchive = removed
-        ? state.files.archive.originalSha256
-        : state.files.archive.patchedSha256;
+    const expectedArchive = removed ? originalSha256 : patchedSha256;
     if (!hasBundle(bundle) || sha256File(archive) !== expectedArchive) {
         throw new Error(`macOS archive does not match the installation receipt at ${bundle}`);
     }
