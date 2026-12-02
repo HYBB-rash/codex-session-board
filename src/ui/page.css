@@ -128,7 +128,8 @@ h1 {
     font-weight: 600;
     margin: 0;
 }
-.header-actions {
+:is(.header-actions, .filters, .filter-field),
+.project-manager-bar label {
     gap: 8px;
     min-width: 0;
 }
@@ -147,7 +148,10 @@ dialog label {
     color: var(--muted);
     font-size: 11px;
 }
-.muted-caption {
+:is(.muted-caption, .project-manager-info, .side-chat-activity-value, .project-info),
+.archive-entries > li,
+.archive-transcript section,
+#filter-scope {
     overflow-wrap: anywhere;
 }
 .page-header .health {
@@ -178,6 +182,8 @@ dialog textarea,
 .archive-entry-actions {
     display: flex;
     align-items: start;
+}
+:is(.archive-heading, .archive-entry-actions, .project-manager-header, .project-manager-bar) {
     justify-content: space-between;
     gap: 8px;
 }
@@ -199,13 +205,11 @@ dialog textarea,
     gap: 12px;
     padding: 12px 0;
     border-top: 1px solid var(--line);
-    overflow-wrap: anywhere;
 }
 .archive-transcript section {
     padding: 10px 0;
     border-bottom: 1px solid var(--line);
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
 }
 .card-title-row {
     display: flex;
@@ -304,7 +308,6 @@ dialog textarea,
     color: var(--side-chat-muted);
 }
 .side-chat-activity-value {
-    overflow-wrap: anywhere;
     animation: side-chat-copy 150ms ease-out;
 }
 .side-chat-activity-icon {
@@ -397,15 +400,11 @@ dialog textarea,
 }
 .filters {
     flex: 1;
-    gap: 8px;
-    min-width: 0;
 }
 .filter-field {
     display: grid;
     grid-template-columns: auto minmax(0, 180px);
     align-items: center;
-    gap: 8px;
-    min-width: 0;
     max-width: 100%;
 }
 .filter-field select {
@@ -415,9 +414,6 @@ dialog textarea,
 .scope-row {
     gap: 4px 12px;
     margin-bottom: 8px;
-}
-#filter-scope {
-    overflow-wrap: anywhere;
 }
 .filter-field:has(select[hidden]) {
     display: none;
@@ -766,7 +762,6 @@ dialog {
     border-top: 1px solid var(--line);
     color: var(--muted);
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
     user-select: text;
 }
 .card-properties {
@@ -1105,19 +1100,12 @@ dialog label {
     padding: max(18px, var(--host-inset-top, 0px)) max(18px, var(--host-inset-right, 0px))
         max(18px, var(--host-inset-bottom, 0px)) 18px;
 }
-.project-manager-header,
-.project-manager-bar {
-    justify-content: space-between;
-    gap: 8px;
-}
 .project-manager-header {
     border-bottom: 1px solid var(--line);
     padding-bottom: 12px;
 }
 .project-manager-bar label {
-    gap: 8px;
     margin: 0;
-    min-width: 0;
 }
 .project-manager-bar select {
     min-width: 0;
@@ -1134,9 +1122,6 @@ dialog label {
     gap: 8px;
     border-bottom: 1px solid var(--line);
     padding: 10px 0;
-}
-.project-manager-info {
-    overflow-wrap: anywhere;
 }
 .project-paths {
     display: grid;
