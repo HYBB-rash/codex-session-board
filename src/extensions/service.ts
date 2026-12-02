@@ -1161,19 +1161,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const pending = runtime.runtimeDirty.get(connection.hostId);
         const dirty = pending?.epoch === connection.epoch ? pending.ids : new Set<ThreadId>();
         runtime.runtimeDirty.delete(connection.hostId);
-        const threads = [...host.active.values()].filter(
-            (thread) => host.currentActive.has(thread.id) && canWrite(runtime.settings, thread.id),
-        );
-        const realtime = threads.filter((thread, index) => {
+        const realtime: Thread[] = [];
+        const history: Thread[] = [];
+        host.active.forEach((thread) => {
+            if (!host.currentActive.has(thread.id) || !canWrite(runtime.settings, thread.id))
+                return;
             const record =
                 runtime.records[cardId({ hostId: connection.hostId, threadId: thread.id })];
-            return (
+            const recent =
+                realtime.length + history.length < 12 &&
+                thread.updatedAt >= runtime.observationSince - 3;
+            const observeNow =
                 dirty.has(thread.id) ||
                 thread.status?.type === "active" ||
                 record?.pendingPhaseKey !== undefined ||
                 (!hostTasks() && leftDeferred(record, context, connection.hostId, thread)) ||
-                (index < 12 && thread.updatedAt >= runtime.observationSince - 3)
-            );
+                recent;
+            (observeNow ? realtime : history).push(thread);
         });
         for (const thread of realtime) {
             try {
@@ -1185,13 +1189,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
         host.runtimeVerified = host.scanComplete === true && host.runtimeError === undefined;
         await retryTitle(connection, oldestTitleRetry(connection.hostId, host));
-        const checked = new Set(realtime.map(({ id }) => id));
-        await readHistory(
-            connection,
-            host,
-            context,
-            threads.filter(({ id }) => !checked.has(id)),
-        );
+        await readHistory(connection, host, context, history);
     }
 
     async function readHistory(

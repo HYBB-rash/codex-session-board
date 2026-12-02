@@ -1760,6 +1760,50 @@ test("historical read failures rotate and old interrupted turns do not change na
     assert.equal(service.snapshot().health.runtimeVerified, false);
 });
 
+test("recent observation counts only writable sessions and keeps dirty or pending sessions ahead of history", async (testContext) => {
+    const { native, records, service, settings } = fixture(testContext);
+    await service.refresh();
+    const ids = Array.from(
+        { length: 19 },
+        (_, index) => `00000000-0000-4000-8000-${String(index + 31).padStart(12, "0")}` as ThreadId,
+    );
+    const [, ...writable] = ids;
+    const [later, running, pending, deferred, dirty] = writable.slice(12);
+    assert.ok(later && running && pending && deferred && dirty);
+    settings.writableThreadIds = writable;
+    const unchanged = { note: "", version: 1, inputVersion: 0 };
+    records[pending] = { ...unchanged, pendingPhaseKey: "fixture phase" };
+    records[deferred] = { ...unchanged, deferred: { sectionVersion: "old", reason: "fixture" } };
+    const now = Date.now() / 1000;
+    native.list = (_host, { archived }) => ({
+        data: archived
+            ? []
+            : ids.map((id, index) =>
+                  row(id, {
+                      updatedAt: index <= 13 ? now : 1,
+                      status: { type: id === running ? "active" : "notLoaded" },
+                  }),
+              ),
+        nextCursor: null,
+    });
+    const observed: ThreadId[] = [];
+    native.history = (id) => {
+        observed.push(id);
+        return [];
+    };
+    service.notice(localHostId, dirty);
+    await service.refresh();
+    assert.deepEqual(observed, [
+        ...writable.slice(0, 12),
+        running,
+        pending,
+        deferred,
+        dirty,
+        later,
+    ]);
+    assert.equal(records[deferred]?.deferred, undefined);
+});
+
 test("an old final reply suggests review without issuing a move or changing the current state", async (testContext) => {
     const { native, service, records } = fixture(testContext);
     native.list = (_host, { archived }) => ({
