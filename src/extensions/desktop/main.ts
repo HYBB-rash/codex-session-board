@@ -1,7 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { IpcMainInvokeEvent } from "electron";
-import type { NativeProjectRegistryRequest, ProjectChange } from "../project-management-types.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import { hostId as parseHostId } from "./connection.js";
 import { type DesktopAccount, isUuid, uuidPattern } from "./identity.js";
@@ -80,7 +79,7 @@ function parseTodoCommand(command: DesktopFields, owner: DesktopAccount & { host
     return { kind: "todo-worktree" as const, ...owner, cwd, worktreesRoot, options };
 }
 
-function parseProjectChange(name: unknown, roots: unknown): ProjectChange {
+function parseProjectChange(name: unknown, roots: unknown) {
     if (
         typeof name !== "string" ||
         !name.trim() ||
@@ -92,22 +91,13 @@ function parseProjectChange(name: unknown, roots: unknown): ProjectChange {
     return { name, roots };
 }
 
-function parseNativeProjectRegistry(
-    command: DesktopFields,
-    hostId: string,
-): NativeProjectRegistryRequest {
+function projectAction(command: DesktopFields) {
     const { action, operationId, projectId, expected, name, roots } = command;
-    const owner = { kind: "project-registry" as const, hostId };
-    if (action === "list") return { ...owner, action };
+    if (action === "list") return { action: "list" as const };
     if (action === "create") {
         if (typeof operationId !== "string" || !operationId)
             throw new Error("Invalid native project operation ID");
-        return {
-            ...owner,
-            action,
-            operationId,
-            ...parseProjectChange(name, roots),
-        };
+        return { action: "create" as const, operationId, ...parseProjectChange(name, roots) };
     }
     if (
         (action !== "update" && action !== "remove") ||
@@ -120,9 +110,14 @@ function parseNativeProjectRegistry(
     )
         throw new Error("Invalid native project operation");
     const before = { projectId, expected: parseProjectChange(expected.name, expected.roots) };
-    if (action === "remove") return { ...owner, action, ...before };
-    return { ...owner, action, ...before, ...parseProjectChange(name, roots) };
+    if (action === "remove") return { action: "remove" as const, ...before };
+    return { action: "update" as const, ...before, ...parseProjectChange(name, roots) };
 }
+
+export type NativeProjectRegistryRequest = {
+    kind: "project-registry";
+    hostId: string;
+} & ReturnType<typeof projectAction>;
 
 function parseDesktopCommand(value: unknown) {
     if (typeof value !== "object" || value === null)
@@ -185,7 +180,7 @@ function parseAuthenticatedCommand(command: DesktopFields) {
         case "side-chat-links":
             return { kind: "side-chat-links" as const, ...owner };
         case "project-registry":
-            return { ...parseNativeProjectRegistry(command, hostId), ...account };
+            return { kind: kind as typeof kind, hostId, ...projectAction(command), ...account };
         case "new":
             return {
                 kind: "new" as const,

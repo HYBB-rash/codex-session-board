@@ -1,5 +1,7 @@
 import type { ProjectRouteAlias } from "./project-identity.js";
 
+export type { NativeProjectRegistryRequest } from "./desktop/main.js";
+
 export interface ProjectValue {
     id: string;
     name: string;
@@ -23,13 +25,6 @@ export interface NativeProjectCatalog {
     entries: NativeProjectValue[];
     capabilities: Map<string, NativeProjectCapabilities>;
 }
-
-export type NativeProjectRegistryRequest = { kind: "project-registry"; hostId: string } & (
-    | { action: "list" }
-    | ({ action: "create"; operationId: string } & ProjectChange)
-    | ({ action: "update"; projectId: string; expected: ProjectChange } & ProjectChange)
-    | { action: "remove"; projectId: string; expected: ProjectChange }
-);
 
 export const projectWriteActions = ["create", "rename", "changeDirectory", "remove"] as const;
 export const projectActions = [...projectWriteActions, "link", "continue"] as const;

@@ -245,17 +245,6 @@ function workspaceModule(modules: DesktopModules): WorkspaceModule {
     ]);
 }
 
-function nativeProjectServices(modules: DesktopModules): NativeProjectServices {
-    const services: { appServices?: NativeProjectServices } = exported(
-        modules,
-        ["appServices:()=>", "setAppServices:function", "setAppHost:function"],
-        false,
-    );
-    if (!services.appServices?.projectCatalog)
-        throw new Error("当前 Codex 版本的原生项目目录不可用");
-    return services.appServices;
-}
-
 const projectMethodSuffix = (hostId: string) => (hostId === "local" ? "Local" : "Remote");
 
 function nativeProjectCapabilities(projects: NativeProjectServices["projects"], hostId: string) {
@@ -368,22 +357,27 @@ async function nativeProjectRegistry(
     modules: DesktopModules,
     scope: DesktopScope,
 ): Promise<NativeProjectRegistry | NativeProjectValue | null> {
-    const services = nativeProjectServices(modules);
-    const authenticate = () => {
+    const registry: { appServices?: NativeProjectServices } = exported(
+        modules,
+        ["appServices:()=>", "setAppServices:function", "setAppHost:function"],
+        false,
+    );
+    if (!registry.appServices?.projectCatalog)
+        throw new Error("当前 Codex 版本的原生项目目录不可用");
+    const services = registry.appServices;
+    const ownedReply = <Result>(value: Result): Result => {
         const current = appScope();
         assertDesktopAccount(command, desktopAccount(modules, current), () => current === scope);
+        return value;
     };
-    const entries = await readNativeProjectEntries(services, command.hostId);
-    authenticate();
+    const entries = ownedReply(await readNativeProjectEntries(services, command.hostId));
     const projects = services.projects;
     const capabilities = nativeProjectCapabilities(projects, command.hostId);
     if (command.action === "list") return { entries, ...capabilities };
     if (!projects) throw new Error("当前 Codex 版本的原生项目写入不可用");
     if (command.action === "create") {
         if (!capabilities.canCreate) throw new Error("当前 Codex 版本无法新建此主机的原生项目");
-        const created = await createRegistryProject(command, projects);
-        authenticate();
-        return created;
+        return ownedReply(await createRegistryProject(command, projects));
     }
     const current = entries.find(({ id }) => id === command.projectId);
     if (!nativeProjectMatches(current, command.expected))
@@ -391,13 +385,11 @@ async function nativeProjectRegistry(
     if (command.action === "remove") {
         if (!capabilities.canRemove) throw new Error("当前 Codex 版本无法移除此主机的原生项目");
         await projects[`remove${projectMethodSuffix(current.hostId)}`]?.(current.id);
-        authenticate();
-        return null;
+        return ownedReply(null);
     }
     if (!capabilities.canEdit) throw new Error("当前 Codex 版本无法编辑此主机的原生项目");
     if (!(await updateRegistryProject(current, command, projects))) return null;
-    const readback = await readNativeProjectEntries(services, command.hostId);
-    authenticate();
+    const readback = ownedReply(await readNativeProjectEntries(services, command.hostId));
     const updated = readback.find(({ id }) => id === current.id);
     return nativeProjectMatches(updated, command) ? updated : null;
 }
