@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onUpdated, type Ref, ref } from "vue";
+import { onBeforeUnmount, onUpdated, type Ref, ref, type SetupContext } from "vue";
 
 type MenuElement = Readonly<Ref<HTMLElement | null | undefined>>;
 
@@ -8,14 +8,17 @@ interface RadioMenuProps<Value extends string | null> {
     };
     id: string;
     label: string;
-    title?: string;
+    title?: string | undefined;
     optionsClass?: string;
     options: readonly { id: Value; name: string; direction?: string }[];
     selected: Value;
     choose(value: Value): void;
 }
 
-export function RadioMenu<Value extends string | null>(props: RadioMenuProps<Value>) {
+export function RadioMenu<Value extends string | null>(
+    props: RadioMenuProps<Value>,
+    { slots: { default: leading } }: SetupContext,
+) {
     return (
         <div
             {...props.bindings}
@@ -24,8 +27,27 @@ export function RadioMenu<Value extends string | null>(props: RadioMenuProps<Val
             {...{ popover: "auto" }}
             role="menu"
             aria-label={props.label}>
-            {props.title && <div class="sort-menu-title">{props.title}</div>}
-            {props.options.map(({ id, name, direction }) => (
+            {leading?.()}
+            <RadioOptions
+                title={props.title}
+                options={props.options}
+                selected={props.selected}
+                choose={props.choose}
+            />
+        </div>
+    );
+}
+
+export function RadioOptions<Value extends string | null>({
+    title,
+    options,
+    selected,
+    choose,
+}: Pick<RadioMenuProps<Value>, "title" | "options" | "selected" | "choose">) {
+    return (
+        <fieldset class="sort-menu-group">
+            {title && <legend class="sort-menu-title">{title}</legend>}
+            {options.map(({ id, name, direction }) => (
                 <button
                     key={id ?? ""}
                     class="sort-option"
@@ -33,12 +55,12 @@ export function RadioMenu<Value extends string | null>(props: RadioMenuProps<Val
                     tabindex={-1}
                     role="menuitemradio"
                     data-direction={direction}
-                    aria-checked={props.selected === id}
-                    onClick={() => props.choose(id)}>
+                    aria-checked={selected === id}
+                    onClick={() => choose(id)}>
                     {name}
                 </button>
             ))}
-        </div>
+        </fieldset>
     );
 }
 

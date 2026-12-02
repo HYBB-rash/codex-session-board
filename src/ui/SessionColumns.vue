@@ -48,6 +48,8 @@
                 :state="column.state"
                 :label="column.label"
                 :preference="column.preference"
+                :effective-field="column.effectiveField"
+                :recent-reply-sort="column.recentReplySort"
                 :disabled="model.busy"
                 :can-change="dependencies.canSort"
                 :save="dependencies.saveSort"/>
@@ -84,6 +86,7 @@
                     v-for="session in column.sessions"
                     :key="session.id"
                     :session="session"
+                    :time-field="column.effectiveField"
                     :model="model"
                     :dependencies="dependencies"/>
                 <div v-if="!column.count" class="empty-column">
@@ -119,7 +122,7 @@ const columns = computed(() => {
     }));
     if (!todo) return sessions;
     return [
-        { state: todoSortColumn, label: "TODO", count: todo.cards.length, preference: todo.preference, todo },
+        { state: todoSortColumn, label: "TODO", count: todo.cards.length, preference: todo.preference, effectiveField: undefined, recentReplySort: false, todo },
         ...sessions,
     ];
 });

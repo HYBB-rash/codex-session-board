@@ -14,10 +14,11 @@ import { createBoardHealth } from "./health/banner";
 import type { BoardHealth } from "./health/report";
 import { createPluginUpdate } from "./plugin-update";
 import type ReplyPreview from "./preview/ReplyPreview.vue";
+import { createReplySortScope } from "./reply-sort-scope";
 import { type BoardSession, cardSelector, sessionDate as date } from "./session";
 import { createSessionLinkCopy } from "./session-link";
 import { tryBrowserStorage } from "./shared/browser-storage";
-import { createColumnSortSave, groupSessionColumns } from "./sorting";
+import { createColumnSortSave, groupSessionColumns, type ReplyColumnCache } from "./sorting";
 import { createBoardTodos } from "./todos";
 
 export interface BoardSnapshot {
@@ -40,6 +41,7 @@ export interface BoardSnapshot {
     fourColumns?: boolean;
     pendingDrafts?: { project: string; requestId: string }[];
     columnSorts?: Record<string, SortPreference>;
+    recentReplySort?: boolean;
     todoSupported?: boolean;
     todos?: TodoCard[];
     todoHandoffs?: Record<string, string>;
@@ -276,16 +278,24 @@ export function startBoardPage(
         if (!lifetime.signal.aborted) browse.filters.updateLock();
     };
 
+    const replyColumns: ReplyColumnCache = new Map();
+    const reportReplyScope = createReplySortScope(request);
+    let replyAccount: string | undefined;
+
     function boardModel(unread: boolean): BoardModel {
         const data = snapshot();
         const { matching } = browse.filters.view;
         const sorted = prioritySort.enabled();
+        if (replyAccount !== data.accountScope) replyColumns.clear();
+        replyAccount = data.accountScope;
         const { columns, unplaced } = groupSessionColumns(
             data,
             matching,
             data.fourColumns === true,
             sorted,
+            replyColumns,
         );
+        reportReplyScope(data.accountScope, columns);
         return {
             columns,
             hiddenColumn: inProgressHidden.enabled() ? "in_progress" : undefined,

@@ -147,6 +147,7 @@ function boardHost(frame, result, scope) {
     let columnSorts;
     let nextSort;
     let refreshed = false;
+    let replyTimes = [70, undefined];
     const older = {
         ...session,
         id: "00000000-0000-4000-8000-000000000002",
@@ -156,6 +157,7 @@ function boardHost(frame, result, scope) {
         updatedAt: 100,
     };
     const calls = [];
+    const sortCards = [{ ...session, createdAt: 200, updatedAt: 200 }, older];
     const snapshot = () => ({
         states: {
             in_progress: "进行中",
@@ -164,10 +166,15 @@ function boardHost(frame, result, scope) {
             blocked: "已阻塞",
         },
         sessions:
-            scope === "sorting"
-                ? [{ ...session, createdAt: 200, updatedAt: 200 }, older]
-                : [session],
+            scope === "reply-sorting"
+                ? sortCards.map((card, index) => ({ ...card, recentReplyAt: replyTimes[index] }))
+                : scope === "sorting"
+                  ? sortCards
+                  : [session],
         columnSorts,
+        ...(scope === "reply-sorting"
+            ? { accountScope: "a".repeat(64), recentReplySort: true }
+            : {}),
         ...(scope === "todo-sorting"
             ? { todos: todoSortFixture(refreshed), todoSupported: true }
             : {}),
@@ -187,6 +194,7 @@ function boardHost(frame, result, scope) {
     const previewReply = { turnId: "fixture-turn", html: "<p>完整回复</p>", inProgress: false };
     const operations = {
         ...(scope === "project-management" ? projectManagementFixture() : {}),
+        board_reply_sort_scope: () => ({ content: [], structuredContent: { ok: true } }),
         async board_sort({ state, field, direction, version }) {
             const rejected = await nextSort;
             if (rejected)
@@ -264,6 +272,9 @@ function boardHost(frame, result, scope) {
         },
         sideChat(activity) {
             session = { ...session, sideChatActivity: activity };
+        },
+        setReplyTimes(times) {
+            replyTimes = times;
         },
     };
 }
@@ -794,6 +805,56 @@ async function checkColumnSort({ child, find }, { calls, holdSort }) {
     );
 }
 
+async function checkReplySort({ find }, { calls, setReplyTimes }) {
+    const trigger = () => find("#column-review .column-sort");
+    const first = () =>
+        find('#column-review article.card button[data-action="preview"]').textContent.trim();
+    const date = () => find("#column-review article.card time").title;
+    async function choose(label) {
+        await until(() => !trigger().disabled, "sort save did not settle");
+        trigger().click();
+        const option = Array.from(find("#sort-review").querySelectorAll("button")).find(
+            (button) => button.textContent.trim() === label,
+        );
+        option.click();
+    }
+    await choose("旧的在前");
+    await until(() => first() === "较早更新", "creation order did not update");
+    await choose("最近对话更新");
+    const scope = await until(
+        () => calls.find(({ name }) => name === "board_reply_sort_scope"),
+        "history scope was not reported",
+    );
+    requireInBrowser(JSON.parse(scope.args.ids).length === 2, "history scope is incomplete");
+    requireInBrowser(trigger().value === "asc", "changing basis reset the direction");
+    requireInBrowser(
+        first() === "较早更新" && date().startsWith("创建时间"),
+        "partial history moved a card",
+    );
+    setReplyTimes([70, 90]);
+    find("#refresh").click();
+    await until(
+        () => first() === "验收会话" && date().startsWith("最近对话更新"),
+        "confirmed history did not take over",
+    );
+    setReplyTimes([undefined, 40]);
+    find("#refresh").click();
+    await until(() => !find("#refresh").disabled, "partial refresh did not settle");
+    requireInBrowser(
+        first() === "验收会话" && date().startsWith("最近对话更新"),
+        "partial refresh discarded confirmed order",
+    );
+    setReplyTimes([null, 90]);
+    find("#refresh").click();
+    await until(
+        () => first() === "较早更新" && date().startsWith("最近对话更新"),
+        "missing reply did not sort last",
+    );
+    await choose("新的在前");
+    await until(() => trigger().value === "desc", "descending reply order did not settle");
+    requireInBrowser(first() === "较早更新", "descending order moved a missing date first");
+}
+
 function orderedTodos(child) {
     return Array.from(
         child.document.querySelectorAll("[data-todo-id]"),
@@ -878,6 +939,7 @@ async function fixture(scope) {
             "project-management": checkProjectManagement,
             "mcp-preview": checkMcpPreview,
             sorting: checkColumnSort,
+            "reply-sorting": checkReplySort,
             "todo-sorting": checkTodoSort,
         }[scope];
         if (directCheck) {
@@ -937,6 +999,7 @@ async function check(context, scope) {
         checkSortMenuFocus,
         checkScopedBoardStyles,
         checkColumnSort,
+        checkReplySort,
         orderedTodos,
         checkTodoSort,
         fixture,
@@ -1240,6 +1303,8 @@ test("project removal requires confirmation and resumes the same pending operati
     check(context, "project-management"));
 test("column sorting keeps intra-menu focus and reorders before saving, then rolls back on rejection", (context) =>
     check(context, "sorting"));
+test("reply sorting keeps creation order until the whole column has been confirmed", (context) =>
+    check(context, "reply-sorting"));
 test("TODO column sorting combines time and priority and retains both preferences after refresh", (context) =>
     check(context, "todo-sorting"));
 

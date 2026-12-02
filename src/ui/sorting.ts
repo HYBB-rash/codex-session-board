@@ -9,10 +9,25 @@ import type { BoardSnapshot, BoardWritePorts } from "./controller";
 import type { BoardSession } from "./session";
 
 export type Direction = SortPreference["direction"];
+export type TimeField = SortPreference["field"];
+export const timeLabels: Record<TimeField, string> = {
+    updated_at: "更新时间",
+    created_at: "创建时间",
+    recent_reply_at: "最近对话更新",
+};
+
+const timeProperties = {
+    updated_at: "updatedAt",
+    created_at: "createdAt",
+    recent_reply_at: "recentReplyAt",
+} as const;
+
 export interface SortMenuProps {
     state: string;
     label: string;
     preference: SortPreference;
+    effectiveField?: TimeField | undefined;
+    recentReplySort?: boolean | undefined;
     disabled: boolean;
     canChange: () => boolean;
     save: (state: string, preference: SortPreference) => Promise<void>;
@@ -24,12 +39,16 @@ export function validTime(value: number | null | undefined): value is number {
     );
 }
 
-type SortableCard = PriorityFields & Pick<BoardSession, "id" | "updatedAt" | "createdAt">;
+type SortableCard = PriorityFields &
+    Pick<BoardSession, "id" | "updatedAt" | "createdAt" | "recentReplyAt">;
+
+export function cardSortTime(card: SortableCard, field: TimeField) {
+    return card[timeProperties[field]];
+}
 
 function compareTime(first: SortableCard, second: SortableCard, preference: SortPreference) {
-    const property = preference.field === "created_at" ? "createdAt" : "updatedAt";
-    const left = first[property];
-    const right = second[property];
+    const left = cardSortTime(first, preference.field);
+    const right = cardSortTime(second, preference.field);
     if (validTime(left)) {
         if (!validTime(right)) return -1;
         if (left !== right) return preference.direction === "asc" ? left - right : right - left;
@@ -52,16 +71,40 @@ export function sortColumnCards<Card extends SortableCard>(
     );
 }
 
+export type ReplyColumnCache = Map<string, Map<string, number | null>>;
+
 export function groupSessionColumns(
-    { states, columnSorts }: Pick<BoardSnapshot, "states" | "columnSorts">,
+    {
+        states,
+        columnSorts,
+        recentReplySort,
+    }: Pick<BoardSnapshot, "states" | "columnSorts" | "recentReplySort">,
     sessions: BoardSession[],
     includeUnplaced: boolean,
     prioritySort = false,
+    confirmed?: ReplyColumnCache,
 ) {
     function ordered(state: string | null) {
-        const preference = sessionColumnSort(state ? columnSorts?.[state] : undefined);
+        const requested = sessionColumnSort(state ? columnSorts?.[state] : undefined);
+        const preference = recentReplySort
+            ? requested
+            : { ...requested, field: "created_at" as const };
         const rows = sessions.filter((session) => session.state === state);
-        return { sessions: sortColumnCards(rows, preference, prioritySort), preference };
+        const recent =
+            state && preference.field === "recent_reply_at"
+                ? confirmedReplyRows(state, rows, confirmed)
+                : undefined;
+        const effectiveField = recent ? "recent_reply_at" : "created_at";
+        return {
+            sessions: sortColumnCards(
+                recent ?? rows,
+                { ...preference, field: effectiveField },
+                prioritySort,
+            ),
+            preference,
+            effectiveField,
+            recentReplySort,
+        } as const;
     }
     return {
         columns: Object.entries(states).map(([state, label]) => ({
@@ -71,6 +114,30 @@ export function groupSessionColumns(
         })),
         unplaced: includeUnplaced ? ordered(null).sessions : [],
     };
+}
+
+function confirmedReplyRows(
+    state: string,
+    rows: BoardSession[],
+    confirmed?: ReplyColumnCache,
+): BoardSession[] | undefined {
+    const key = confirmed ? JSON.stringify([state, ...rows.map(({ id }) => id).sort()]) : "";
+    if (rows.every(({ recentReplyAt }) => recentReplyAt !== undefined)) {
+        if (confirmed) {
+            confirmed.delete(key);
+            confirmed.set(
+                key,
+                new Map(rows.map(({ id, recentReplyAt }) => [id, recentReplyAt ?? null])),
+            );
+            const oldest = confirmed.keys().next().value;
+            if (confirmed.size > 32 && oldest !== undefined) confirmed.delete(oldest);
+        }
+        return rows;
+    }
+    const previous = confirmed?.get(key);
+    return previous
+        ? rows.map((card) => ({ ...card, recentReplyAt: previous.get(card.id) ?? null }))
+        : undefined;
 }
 
 interface SortPorts extends Omit<BoardWritePorts, "busy"> {
@@ -113,7 +180,7 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
             data.columnSorts = { ...previous, [state]: saved };
             const order = saved.direction === "asc" ? "旧的在前" : "新的在前";
             const label = state === todoSortColumn ? "TODO" : data.states[state];
-            ports.announce(`${label}已按更新时间${order}排列。`);
+            ports.announce(`${label}已选择${timeLabels[saved.field]}，${order}。`);
         } catch (error) {
             ports.snapshot().columnSorts = previous;
             ports.announce(errorText(error), true);

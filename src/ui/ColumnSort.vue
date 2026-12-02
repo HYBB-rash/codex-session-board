@@ -5,34 +5,42 @@
     class="column-sort"
     v-bind="triggerBindings(`sort-${state}`, open, columnKeyboard)"
     :aria-label="`${label}排序，按${timeLabel}${labels[preference.direction]}`"
-    :title="state === todoSortColumn
-        ? '按 TODO 更新时间排列；点击选择顺序'
-        : '按会话创建时间排列；点击选择顺序，拖入本列后也遵循此顺序'"
+    :title="preference.field === effectiveField || !effectiveField
+        ? `按${timeLabel}排列`
+        : `正在读取最近对话更新，当前按${timeLabels[effectiveField]}排列`"
     :value="preference.direction"
     :disabled="disabled || submitting">
-    <span class="sort-label">{{ state === todoSortColumn ? "更新" : "创建" }} {{ preference.direction === "asc" ? "↑" : "↓" }}</span><span class="sort-caret" aria-hidden="true">▾</span>
+    <span class="sort-label">{{ shortLabel }} {{ preference.direction === "asc" ? "↑" : "↓" }}</span><span class="sort-caret" aria-hidden="true">▾</span>
 </button>
 <RadioMenu
     :bindings="bindings"
     :id="`sort-${state}`"
     :label="`${label}排序`"
-    :title="`按${timeLabel}`"
+    :title="recentReplySort ? '时间方向' : `按${timeLabel}`"
     :options="directions"
     :selected="preference.direction"
-    :choose="choose"/>
+    :choose="choose">
+    <RadioOptions
+        v-if="recentReplySort"
+        title="排序依据"
+        :options="fields"
+        :selected="preference.field"
+        :choose="chooseField"/>
+</RadioMenu>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, withKeys, withModifiers } from "vue";
-import { todoSortColumn } from "../extensions/column-sort.js";
-import { RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
-import type { Direction, SortMenuProps } from "./sorting";
+import { RadioMenu, RadioOptions, usePositionedMenu } from "./shared/positioned-menu";
+import { type Direction, type SortMenuProps, type TimeField, timeLabels } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
-const timeLabel = computed(() => props.state === todoSortColumn ? "更新时间" : "创建时间");
+const timeLabel = computed(() => timeLabels[props.preference.field]);
+const shortLabel = computed(() => ({ updated_at: "更新", created_at: "创建", recent_reply_at: "对话更新" })[props.preference.field]);
 const trigger = useTemplateRef<HTMLButtonElement>("trigger");
 const labels = { desc: "新的在前", asc: "旧的在前" };
 const directions = (["desc", "asc"] as const).map((id) => ({ id, direction: id, name: labels[id] }));
+const fields = (["created_at", "recent_reply_at"] as const).map((id) => ({ id, name: timeLabels[id] }));
 const { expanded, show, close, navigate, menu, menuBindings, triggerBindings } =
     usePositionedMenu(trigger);
 const submitting = ref(false);
@@ -63,18 +71,22 @@ function focusOut(event: FocusEvent) {
     });
 }
 
-async function choose(direction: Direction) {
+function choose(direction: Direction) {
+    return save({ direction });
+}
+
+function chooseField(field: TimeField) {
+    return save({ field });
+}
+
+async function save(change: Partial<Pick<SortMenuProps["preference"], "field" | "direction">>) {
     close();
-    if (
-        !openedPreference ||
-        submitting.value ||
-        !props.canChange() ||
-        direction === props.preference.direction
-    )
-        return;
+    if (!openedPreference || submitting.value || !props.canChange()) return;
+    const next = { ...openedPreference, ...change };
+    if (next.direction === openedPreference.direction && next.field === openedPreference.field) return;
     submitting.value = true;
     try {
-        await props.save(props.state, { ...openedPreference, direction });
+        await props.save(props.state, next);
     } finally {
         submitting.value = false;
         await nextTick();

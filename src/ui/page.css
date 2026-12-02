@@ -656,6 +656,11 @@ dialog {
     margin: 0;
     padding: 6px;
 }
+.sort-menu-group {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
 .sort-menu-title {
     padding: 5px 9px;
 }

@@ -3,13 +3,14 @@ import { PriorityField } from "./priority";
 import type { BoardSession } from "./session";
 import { CardNote, CardProject } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
-import { validTime } from "./sorting";
+import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
 
 type CardActions = ReturnType<BoardControls["actions"]>;
 interface SessionCardProps {
     session: BoardSession;
     model: BoardModel;
     dependencies: BoardControls;
+    timeField?: TimeField;
 }
 type SessionCardActions = SessionCardProps & { actions: CardActions };
 
@@ -62,12 +63,19 @@ function CardStatus({ session, actions }: { session: BoardSession; actions: Card
     );
 }
 
-function CardFooter({ session, model, dependencies, actions }: SessionCardActions) {
+function CardFooter({
+    session,
+    model,
+    dependencies,
+    actions,
+    timeField = "created_at",
+}: SessionCardActions) {
     const adjustTitle = `${session.state === null ? "归列：" : "调整状态或备注："}${session.title}`;
-    const date = validTime(session.createdAt) ? dependencies.date(session.createdAt) : "无时间";
+    const value = cardSortTime(session, timeField);
+    const date = validTime(value) ? dependencies.date(value) : "无时间";
     return (
         <div class="card-footer wrap-row">
-            <time title={`会话创建时间：${date}`}>{date}</time>
+            <time title={`${timeLabels[timeField]}：${date}`}>{date}</time>
             <div class="card-actions">
                 <button
                     type="button"
@@ -215,4 +223,4 @@ export default function SessionCard(props: SessionCardProps) {
         </article>
     );
 }
-SessionCard.props = ["session", "model", "dependencies"];
+SessionCard.props = ["session", "model", "dependencies", "timeField"];
