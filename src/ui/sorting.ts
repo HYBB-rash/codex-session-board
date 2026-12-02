@@ -1,7 +1,7 @@
 import { errorText } from "../error-text.js";
 import {
-    defaultColumnSort,
     type SortPreference,
+    sessionColumnSort,
     todoSortColumn,
 } from "../extensions/column-sort.js";
 import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
@@ -18,20 +18,22 @@ export interface SortMenuProps {
     save: (state: string, preference: SortPreference) => Promise<void>;
 }
 
-function validTime(value: number) {
-    return Number.isFinite(value) && value > 0 && value <= 8640000000000;
+export function validTime(value: number | null | undefined): value is number {
+    return (
+        typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 8640000000000
+    );
 }
 
-type SortableCard = PriorityFields & Pick<BoardSession, "id" | "updatedAt">;
+type SortableCard = PriorityFields & Pick<BoardSession, "id" | "updatedAt" | "createdAt">;
 
-function compareUpdatedAt(first: SortableCard, second: SortableCard, direction: Direction) {
-    const left = validTime(first.updatedAt),
-        right = validTime(second.updatedAt);
-    if (left !== right) return left ? -1 : 1;
-    if (left && first.updatedAt !== second.updatedAt)
-        return direction === "asc"
-            ? first.updatedAt - second.updatedAt
-            : second.updatedAt - first.updatedAt;
+function compareTime(first: SortableCard, second: SortableCard, preference: SortPreference) {
+    const property = preference.field === "created_at" ? "createdAt" : "updatedAt";
+    const left = first[property];
+    const right = second[property];
+    if (validTime(left)) {
+        if (!validTime(right)) return -1;
+        if (left !== right) return preference.direction === "asc" ? left - right : right - left;
+    } else if (validTime(right)) return 1;
     return first.id < second.id ? -1 : first.id > second.id ? 1 : 0;
 }
 
@@ -40,14 +42,13 @@ const priorityRank = ({ priority }: PriorityFields) =>
 
 export function sortColumnCards<Card extends SortableCard>(
     cards: Card[],
-    { field, direction }: SortPreference,
+    preference: SortPreference,
     prioritySort: boolean,
 ) {
-    if (field !== "updated_at") throw new Error("不支持的排序字段，请刷新看板。");
     return cards.sort(
         (first, second) =>
             (prioritySort ? priorityRank(first) - priorityRank(second) : 0) ||
-            compareUpdatedAt(first, second, direction),
+            compareTime(first, second, preference),
     );
 }
 
@@ -58,7 +59,7 @@ export function groupSessionColumns(
     prioritySort = false,
 ) {
     function ordered(state: string | null) {
-        const preference = (state && columnSorts?.[state]) || { ...defaultColumnSort };
+        const preference = sessionColumnSort(state ? columnSorts?.[state] : undefined);
         const rows = sessions.filter((session) => session.state === state);
         return { sessions: sortColumnCards(rows, preference, prioritySort), preference };
     }

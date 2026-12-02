@@ -324,10 +324,18 @@ test("same-version column sorts share a ledger revision across concurrent writes
     board.reopen();
     await board.service.refresh();
     const { columnSorts } = await client.request("/api/sessions");
-    assert.deepEqual(columnSorts.review, { field: "updated_at", direction: "asc", version: 1 });
+    assert.deepEqual(columnSorts.review, { field: "created_at", direction: "asc", version: 1 });
     assert.deepEqual(columnSorts.todo, { field: "updated_at", direction: "asc", version: 1 });
     await assert.rejects(client.request(path, request), /排序已变更/);
     await assert.rejects(client.request(path, todo), /排序已变更/);
+    await client.request(path, { ...request, field: "created_at", direction: "desc", version: 1 });
+    board.reopen();
+    const reopened = await client.request("/api/sessions");
+    assert.deepEqual(reopened.columnSorts.review, {
+        field: "created_at",
+        direction: "desc",
+        version: 2,
+    });
 });
 
 test("MCP saves use the live state and input revisions across HTTP", async (context) => {

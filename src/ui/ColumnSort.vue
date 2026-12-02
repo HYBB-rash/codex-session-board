@@ -4,31 +4,32 @@
     type="button"
     class="column-sort"
     v-bind="triggerBindings(`sort-${state}`, open, columnKeyboard)"
-    :aria-label="`${label}排序，按更新时间${labels[preference.direction]}`"
+    :aria-label="`${label}排序，按${timeLabel}${labels[preference.direction]}`"
     :title="state === todoSortColumn
         ? '按 TODO 更新时间排列；点击选择顺序'
-        : '按会话更新时间排列；点击选择顺序，拖入本列后也遵循此顺序'"
+        : '按会话创建时间排列；点击选择顺序，拖入本列后也遵循此顺序'"
     :value="preference.direction"
     :disabled="disabled || submitting">
-    <span class="sort-label">更新 {{ preference.direction === "asc" ? "↑" : "↓" }}</span><span class="sort-caret" aria-hidden="true">▾</span>
+    <span class="sort-label">{{ state === todoSortColumn ? "更新" : "创建" }} {{ preference.direction === "asc" ? "↑" : "↓" }}</span><span class="sort-caret" aria-hidden="true">▾</span>
 </button>
 <RadioMenu
     :bindings="bindings"
     :id="`sort-${state}`"
     :label="`${label}排序`"
-    title="按更新时间"
+    :title="`按${timeLabel}`"
     :options="directions"
     :selected="preference.direction"
     :choose="choose"/>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, useTemplateRef, withKeys, withModifiers } from "vue";
+import { computed, nextTick, ref, useTemplateRef, withKeys, withModifiers } from "vue";
 import { todoSortColumn } from "../extensions/column-sort.js";
 import { RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
 import type { Direction, SortMenuProps } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
+const timeLabel = computed(() => props.state === todoSortColumn ? "更新时间" : "创建时间");
 const trigger = useTemplateRef<HTMLButtonElement>("trigger");
 const labels = { desc: "新的在前", asc: "旧的在前" };
 const directions = (["desc", "asc"] as const).map((id) => ({ id, direction: id, name: labels[id] }));

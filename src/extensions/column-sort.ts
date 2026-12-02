@@ -1,4 +1,7 @@
-export const columnSortValues = { field: ["updated_at"], direction: ["asc", "desc"] } as const;
+export const columnSortValues = {
+    field: ["updated_at", "created_at"],
+    direction: ["asc", "desc"],
+} as const;
 export const todoSortColumn = "todo";
 
 export interface SortPreference {
@@ -12,6 +15,21 @@ export const defaultColumnSort = {
     direction: "desc",
     version: 0,
 } as const satisfies SortPreference;
+
+export const defaultSessionSort = { ...defaultColumnSort, field: "created_at" } as const;
+
+export function sessionColumnSort(preference: SortPreference = defaultSessionSort): SortPreference {
+    return preference.field === "updated_at" ? { ...preference, field: "created_at" } : preference;
+}
+
+export function boardColumnSorts(sorts: Record<string, SortPreference>) {
+    return Object.fromEntries(
+        Object.entries(sorts).map(([column, preference]) => [
+            column,
+            column === todoSortColumn ? preference : sessionColumnSort(preference),
+        ]),
+    );
+}
 
 export function supportsColumnSort(field: unknown, direction: unknown) {
     return (

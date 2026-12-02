@@ -25,6 +25,7 @@ import {
 } from "./archive.js";
 import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migration.js";
 import {
+    boardColumnSorts,
     nextColumnSort,
     type SortPreference,
     supportsColumnSort,
@@ -214,6 +215,7 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     title: string;
     cwd: string;
     projectId: string | null;
+    createdAt?: number | null;
     updatedAt: number;
     state: BoardState | null;
     sideChatActivity: SideChatActivity;
@@ -1407,6 +1409,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 (cachedPriority && { priority: cachedPriority })),
             cwd: thread.cwd,
             projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
+            createdAt: thread.createdAt,
             updatedAt: thread.updatedAt,
             state,
             sideChatActivity: activity,
@@ -1675,7 +1678,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             },
             fourColumns: runtime.settings.mode === "four",
             legacyMode: runtime.settings.mode === "legacy",
-            columnSorts: runtime.ledger.columnSorts,
+            columnSorts: boardColumnSorts(runtime.ledger.columnSorts),
             pendingDrafts: unresolvedDrafts(runtime.ledger).filter(
                 ({ source }) => source === "legacy",
             ),
@@ -2518,6 +2521,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function sortColumn(requested: SortPreference & { state: string }) {
         const { state } = requested;
         if (
+            (state === todoSortColumn && requested.field !== "updated_at") ||
             (state !== todoSortColumn &&
                 !Object.hasOwn(visibleStates(runtime.settings.mode), state)) ||
             !supportsColumnSort(requested.field, requested.direction)
@@ -2525,8 +2529,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error("排序不合法");
         return ledger.change((old) => {
             const preference = nextColumnSort(requested, old.columnSorts[state]);
+            const stored =
+                preference.field === "created_at"
+                    ? { ...preference, field: "updated_at" as const }
+                    : preference;
             return {
-                next: { ...old, columnSorts: { ...old.columnSorts, [state]: preference } },
+                next: { ...old, columnSorts: { ...old.columnSorts, [state]: stored } },
                 result: { ok: true, state, preference },
             };
         });
@@ -3211,7 +3219,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 .filter((id) => !reviewed.has(id))
                 .sort(),
             oldArchiveBatches: oldArchiveEvidence(),
-            columnSorts: runtime.ledger.columnSorts,
+            columnSorts: boardColumnSorts(runtime.ledger.columnSorts),
         };
         const token = await sha256Hex(JSON.stringify(preview));
         if (confirm === undefined) return { ...preview, token };

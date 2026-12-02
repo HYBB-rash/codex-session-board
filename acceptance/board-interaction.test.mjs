@@ -152,6 +152,7 @@ function boardHost(frame, result, scope) {
         id: "00000000-0000-4000-8000-000000000002",
         threadId: "00000000-0000-4000-8000-000000000002",
         title: "较早更新",
+        createdAt: 100,
         updatedAt: 100,
     };
     const calls = [];
@@ -162,7 +163,10 @@ function boardHost(frame, result, scope) {
             deferred: "待处理",
             blocked: "已阻塞",
         },
-        sessions: scope === "sorting" ? [{ ...session, updatedAt: 200 }, older] : [session],
+        sessions:
+            scope === "sorting"
+                ? [{ ...session, createdAt: 200, updatedAt: 200 }, older]
+                : [session],
         columnSorts,
         ...(scope === "todo-sorting"
             ? { todos: todoSortFixture(refreshed), todoSupported: true }
