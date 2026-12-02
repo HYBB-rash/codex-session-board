@@ -38,6 +38,10 @@ The [filters](../../src/ui/browse/filters.tsx) initially show active sessions ac
 
 The [shared session card](../../src/ui/card.tsx) shows project and side-chat activity tags. Archived sessions appear in [archive history](../../src/ui/archive/ArchiveHistory.vue). After a drag or edit, the card stays at its last known placement until the [save flow](../../src/ui/edit/edits.ts) receives a valid receipt or a refresh reads the confirmed placement. The card's column communicates its placement.
 
+The desktop and standalone web boards offer a copy-link icon beside Archive on local and SSH session cards, including unplaced cards. The [board snapshot](../../src/extensions/service.ts) enables the link once the current connection for its exact host and thread has confirmed the session. A readable Remote Control alias alone does not make an SSH link available. Cached or unconfirmed cards keep the icon disabled. The [clipboard flow](../../src/ui/session-link.ts) selects the entire link for manual copying if the browser cannot write it.
+
+Opening a link from outside Codex relies on the running desktop's native protocol handler. SSH links use the target desktop's existing connection with the same host ID. During disconnection Codex provides the connection feedback. After reconnecting users can click the original link again.
+
 The [side-chat scan](../../src/extensions/side-chat-scan.ts) keeps a unique native parent or an unresolved conflict. Repeated rows for the same parent agree. Root lookup starts from the checked parent.
 
 The desktop board and standalone web board show **In progress** by default and each remember the choice in local storage. The [board page](../../src/ui/BoardPage.vue) keeps the toggle next to the column shortcuts. The status counts and match total reflect the current filters and include sessions in hidden columns. While the **In progress** column is hidden, its count appears as text. Sessions still update and appear in a visible column when they move there and match the current filters.
