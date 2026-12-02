@@ -16,7 +16,7 @@
 
 ## 编辑草稿
 
-[编辑器](edit/SessionEditor.vue)在保存前捕获本次编辑对象，迟到的成功回执不能清除下一次编辑的草稿。重新读取卡片可以更新状态和版本，用户已改的备注和搁置原因仍留在表单。成功保存清除备注草稿。取消回到最近的保留值。起初是打开时的草稿，保存失败时 `retainFailedNote` 可把已编辑的备注设为新的保留值。只有备注进入[草稿存储](edit/drafts.ts)，键包含宿主、会话和可用的账号范围。内存副本让存储受限的页面仍可取回本次输入。服务端另见[编辑确认规则](../../docs/subsystems/board-edits.zh.md)和[记录恢复](../../docs/subsystems/recovery.zh.md)。
+[编辑器](edit/SessionEditor.vue)为看板和桌面任务侧栏生成保存请求。保存前捕获本次编辑对象，防止旧回执清除后续草稿。重新核对更新状态和版本，保留已改的备注和搁置原因。保存成功清除备注草稿。取消时恢复打开时的草稿，或恢复保存失败时 `retainFailedNote` 保留的值。[草稿存储](edit/drafts.ts)以宿主、会话和可用的账号范围作为备注键。浏览器存储不可用时保留内存副本。 [编辑确认规则](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement follows confirmed data and keeps save internals off the board` 覆盖旧保存回执和已编辑备注。它未验证两个账号使用相同宿主、会话 ID 时，一端保存失败并恰好切换账号的完整交错。
 
