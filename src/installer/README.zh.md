@@ -18,7 +18,7 @@ RPM 和安装器都能替换启动归档，`withRpmLock` 用锁协调两者。�
 
 ## 切换看板运行时
 
-发行库存放的每个版本由 `release.json` 的 SHA-256 摘要标识。校验器按清单核对 `dist/` 文件，复用已暂存版本时也要核对。Fedora 原地安装还要求发行版支持加载器协议。激活和回退在同一把锁内核验目标，再发布 `active.json` 里的 `current` 和 `previous`。这两个字段选择下一次启动的运行时，`runningVersion` 则报告桌面已加载的版本。回归 `release identity is rechecked before reusing an already staged release` 覆盖已有目标目录中的清单被更改。[版本选择](release/store.ts) · [发行版校验](release/manifest.ts) · [发行库测试](release/store.test.ts)
+发行库存放的每个版本由 `release.json` 的 SHA-256 摘要标识。校验器按清单核对 `dist/` 文件，复用已暂存版本时也要核对。Fedora 原地安装还要求发行版支持加载器协议。激活会暂存目标版本或核对已有副本，回退会核对发行库中的上一个版本。两者持锁共用一处发布 `current` 和 `previous`。`active.json` 选择下一次启动的运行时，`runningVersion` 报告桌面已加载的版本。回归 `release identity is rechecked before reusing an already staged release` 覆盖已有目标目录中的清单被更改。[版本选择](release/store.ts) · [发行版校验](release/manifest.ts) · [发行库测试](release/store.test.ts)
 
 <a id="package-origin"></a>
 
