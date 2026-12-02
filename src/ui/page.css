@@ -98,7 +98,7 @@ button.primary:hover {
     display: flex;
     flex-wrap: wrap;
 }
-:is(.column-heading, .sort-option, .reply-label),
+:is(.column-heading, .sort-option, .reply-label, .task-view, .task-disclosure, .task-row),
 .column h2,
 .project-manager-bar label {
     display: flex;
@@ -148,7 +148,7 @@ dialog label {
     color: var(--muted);
     font-size: 11px;
 }
-:is(.muted-caption, .project-manager-info, .side-chat-activity-value, .project-info),
+:is(.muted-caption, .project-manager-info, .side-chat-activity-value, .project-info, .task-hint),
 .archive-entries > li,
 .archive-transcript section,
 #filter-scope {
@@ -195,7 +195,8 @@ dialog textarea,
 }
 .archive-entries,
 .project-manager-list,
-.project-paths {
+.project-paths,
+.task-list {
     list-style: none;
     padding: 0;
 }
@@ -825,7 +826,8 @@ dialog {
     cursor: text;
     list-style: none;
 }
-.note-details summary::-webkit-details-marker {
+.note-details summary::-webkit-details-marker,
+.task-disclosure::-webkit-details-marker {
     display: none;
 }
 .note-toggle {

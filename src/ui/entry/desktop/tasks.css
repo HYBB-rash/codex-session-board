@@ -15,8 +15,6 @@
 
 .task-view,
 .task-disclosure {
-    display: flex;
-    align-items: center;
     justify-content: space-between;
 }
 
@@ -27,12 +25,17 @@
     font-size: var(--text-xs, 0.75rem);
 }
 
-.task-view select {
-    height: 26px;
-    padding-inline: 4px;
+.task-view select,
+.tasks button {
+    display: block;
     border: 0;
     border-radius: var(--task-radius);
     background: transparent;
+}
+
+.task-view select {
+    height: 26px;
+    padding-inline: 4px;
     cursor: pointer;
 }
 
@@ -48,10 +51,6 @@
     border-radius: var(--task-radius);
     cursor: pointer;
     list-style: none;
-}
-
-.task-disclosure::-webkit-details-marker {
-    display: none;
 }
 
 .task-group > .task-disclosure {
@@ -77,14 +76,10 @@ details[open] > .task-disclosure::after {
 }
 
 .task-list {
-    list-style: none;
     margin: 0;
-    padding: 0;
 }
 
 .task-row {
-    display: flex;
-    align-items: center;
     gap: 4px;
     min-width: 0;
     padding-inline-end: 4px;
@@ -102,14 +97,6 @@ details[open] > .task-disclosure::after {
     background: var(--task-hover);
 }
 
-.tasks button {
-    display: block;
-    border: 0;
-    background: transparent;
-    border-radius: var(--task-radius);
-    line-height: inherit;
-}
-
 .tasks :is(summary, button):focus-visible,
 .task-view select:focus-visible {
     outline: 2px solid var(--color-token-text-link-foreground, Highlight);
@@ -122,7 +109,6 @@ details[open] > .task-disclosure::after {
     min-height: 30px;
     padding: 4px var(--task-inset);
     overflow: hidden;
-    white-space: nowrap;
     text-overflow: ellipsis;
     text-align: start;
 }
@@ -187,5 +173,4 @@ details[open] > .task-disclosure::after {
     padding: 4px var(--task-inset);
     color: var(--task-muted);
     font-size: var(--text-xs, 0.75rem);
-    overflow-wrap: anywhere;
 }
