@@ -8,7 +8,7 @@ import { type Detection, findSystemApp, matchingMacPids } from "./detect.js";
 import { sha256 } from "./file-hash.js";
 import { inPlaceTransaction, readInPlaceInstallation } from "./in-place/receipt.js";
 import { assertSystemPath } from "./in-place/target.js";
-import { bundlePlist, extractPlist, replacePlistString } from "./mac/plist.js";
+import { bundlePlist, bundlePlistPath, extractPlist, replacePlistString } from "./mac/plist.js";
 import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
 import { withTemporaryDirectorySync, writePrivateFile } from "./system-files.js";
@@ -171,32 +171,28 @@ function hasIntegrityManifest(plist: string): boolean {
     return value !== null && typeof value === "object" && "ElectronAsarIntegrity" in value;
 }
 
-function macMetadataPaths(bundle: string, executable: string): string[] {
-    if (
-        !executable ||
-        executable !== path.basename(executable) ||
-        executable === "." ||
-        executable === ".."
-    ) {
+function macMetadataPaths(executable: string): string[] {
+    const basename = path.basename(executable);
+    if (!basename || basename !== executable || basename === "." || basename === "..")
         throw new Error("invalid macOS signature backup executable");
-    }
     return [
-        bundlePlist(bundle),
-        path.join(bundle, "Contents", "MacOS", executable),
-        path.join(bundle, "Contents", "_CodeSignature", "CodeResources"),
+        bundlePlistPath,
+        path.join("Contents", "MacOS", executable),
+        path.join("Contents", "_CodeSignature", "CodeResources"),
     ];
 }
 
-function macMetadataFingerprint(files: readonly string[]): string[] {
-    return files.map((file) => {
+function macMetadataFingerprint(bundle: string, files: readonly string[]): string[] {
+    return files.map((relative) => {
+        const file = path.join(bundle, relative);
         const stat = fs.lstatSync(file);
         if (!stat.isFile()) throw new Error(`macOS signature file is not a regular file: ${file}`);
         return `${sha256File(file)}:${stat.mode & 0o7777}`;
     });
 }
 
-function assertMacFingerprints(files: readonly string[], fingerprints: unknown): void {
-    if (JSON.stringify(macMetadataFingerprint(files)) !== JSON.stringify(fingerprints)) {
+function assertMacFingerprints(bundle: string, files: readonly string[], expected: unknown) {
+    if (JSON.stringify(macMetadataFingerprint(bundle, files)) !== JSON.stringify(expected)) {
         throw new Error("macOS signature metadata does not match its original fingerprints");
     }
 }
@@ -223,9 +219,9 @@ function readMacMetadata(backupArchive: string) {
     if (typeof data?.executable !== "string" || !Array.isArray(data.fingerprints)) {
         throw new Error("invalid macOS signature backup receipt");
     }
-    const files = macMetadataPaths(directory, data.executable);
-    assertMacFingerprints(files, data.fingerprints);
-    return { executable: data.executable, files, fingerprints: data.fingerprints };
+    const files = macMetadataPaths(data.executable);
+    assertMacFingerprints(directory, files, data.fingerprints);
+    return { ...data, directory, files };
 }
 
 export function assertMacMetadataAvailable(backupArchive: string): void {
@@ -235,27 +231,26 @@ export function assertMacMetadataAvailable(backupArchive: string): void {
 export function backupMacMetadata(copy: Detection, backupArchive: string): void {
     if (copy.platform !== "darwin") return;
     const executable = path.basename(copy.binary);
-    const files = macMetadataPaths(copy.appDir, executable);
-    for (const file of files) assertIsolatedPath(file);
+    const files = macMetadataPaths(executable);
+    for (const file of files) assertIsolatedPath(path.join(copy.appDir, file));
     const directory = `${backupArchive}.mac-signature`;
     if (fs.existsSync(directory)) {
         const saved = readMacMetadata(backupArchive);
         if (saved.executable !== executable) {
             throw new Error("existing macOS signature backup belongs to a different application");
         }
-        assertMacFingerprints(files, saved.fingerprints);
+        assertMacFingerprints(copy.appDir, files, saved.fingerprints);
         return;
     }
     verifyBundle(copy.appDir);
-    const fingerprints = macMetadataFingerprint(files);
+    const fingerprints = macMetadataFingerprint(copy.appDir, files);
     withTemporaryDirectorySync(`${directory}.next-`, (staging) => {
-        macMetadataPaths(staging, executable).forEach((target, index) => {
-            const original = files[index];
-            if (!original) throw new Error("missing macOS signature source file");
+        for (const file of files) {
+            const target = path.join(staging, file);
             fs.mkdirSync(path.dirname(target), { recursive: true });
-            dittoFile(original, target);
-        });
-        assertMacFingerprints(macMetadataPaths(staging, executable), fingerprints);
+            dittoFile(path.join(copy.appDir, file), target);
+        }
+        assertMacFingerprints(staging, files, fingerprints);
         writePrivateFile(
             path.join(staging, "receipt.json"),
             JSON.stringify({ executable, fingerprints }),
@@ -281,20 +276,18 @@ export function signPatchedCopy(copy: Detection): void {
 
 export function restoreMacMetadata(copy: string, backupArchive: string): void {
     if (process.platform !== "darwin") return;
-    const saved = readMacMetadata(backupArchive);
-    const targets = macMetadataPaths(copy, saved.executable);
-    targets.forEach((target, index) => {
-        const original = saved.files[index];
-        if (!original) throw new Error("missing macOS signature backup file");
+    const { directory, files, fingerprints } = readMacMetadata(backupArchive);
+    for (const file of files) {
+        const target = path.join(copy, file);
         assertIsolatedPath(target);
         const staging = `${target}.${randomUUID()}.restore`;
         try {
-            dittoFile(original, staging);
+            dittoFile(path.join(directory, file), staging);
             fs.renameSync(staging, target);
         } finally {
             fs.rmSync(staging, { force: true });
         }
-    });
-    assertMacFingerprints(targets, saved.fingerprints);
+    }
+    assertMacFingerprints(copy, files, fingerprints);
     verifyBundle(copy);
 }
