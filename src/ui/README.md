@@ -16,7 +16,7 @@ Column sort, priority and TODO settings share [choice markup and positioning](sh
 
 New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
 
-The [project panel](projects/ProjectManager.vue) discards reads after close and restores focus when returning to the list.
+The [project panel](projects/ProjectManager.vue) shares text-field controls, discards reads after close and restores list focus.
 
 ## Edit drafts
 

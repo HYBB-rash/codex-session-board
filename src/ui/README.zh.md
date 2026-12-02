@@ -16,7 +16,7 @@
 
 新会话与 TODO 共用[项目查找](connection/new/target.ts)。核对新建会话时沿用原操作 ID 或请求 ID。
 
-[项目面板](projects/ProjectManager.vue)关闭后丢弃旧读取，返回列表时还原焦点。
+[项目面板](projects/ProjectManager.vue)共用文本字段控件，关闭后丢弃旧读取，返回列表时还原焦点。
 
 ## 编辑草稿
 
