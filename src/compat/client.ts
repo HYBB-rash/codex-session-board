@@ -50,16 +50,6 @@ async function fetchLocal(path: string, receipt: Receipt, body?: object): Promis
     return result;
 }
 
-async function awaitStop(directory: string, receipt: Receipt): Promise<void> {
-    const deadline = performance.now() + 45000;
-    while (performance.now() < deadline) {
-        const current = readActiveReceipt(directory);
-        if (current?.instance !== receipt.instance) return;
-        await delay(50);
-    }
-    throw new Error("尚未确认看板服务退出");
-}
-
 async function discoverBoard(stateDir: string) {
     const nested = join(stateDir, "session-board");
     const nestedReceipt = readReceipt(nested);
@@ -109,8 +99,13 @@ async function stopReceipt(directory: string, receipt: Receipt): Promise<StopRes
     ) {
         throw new Error("看板服务没有确认停止请求");
     }
-    await awaitStop(directory, receipt);
-    return { running: false, stopped: true, instance: receipt.instance };
+    const deadline = performance.now() + 45000;
+    while (performance.now() < deadline) {
+        if (readActiveReceipt(directory)?.instance !== receipt.instance)
+            return { running: false, stopped: true, instance: receipt.instance };
+        await delay(50);
+    }
+    throw new Error("尚未确认看板服务退出");
 }
 
 export async function stopBoard(stateDir: string): Promise<StopResult> {
