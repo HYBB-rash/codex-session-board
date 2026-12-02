@@ -37,8 +37,7 @@ const conflict = "优先级已在另一端更新，请刷新后重试";
 const kinds = ["todo", "session"] as const;
 const keyOf = (kind: Kind, id: string): Key => `${kind}.${id}`;
 
-function decode(text: string, version: number): StoredPriority {
-    const row = JSON.parse(text) as Partial<StoredPriority> | null;
+function decode(row: Partial<StoredPriority> | null, version: number): StoredPriority {
     if (row?.version !== version || !isPriority(row.value) || !isUuid(row.operation))
         throw new Error("目标主机的优先级记录无效");
     return { version, value: row.value, operation: row.operation };
@@ -95,7 +94,7 @@ export function createPriorities(
     trackedTodos: (host: HostId, storeId: string) => TodoRecord[],
     proof: (stage: string, detail: Record<string, unknown>) => void,
 ) {
-    const journal = createHostStore(desktop, "enhancer-priorities-v1");
+    const journal = createHostStore(desktop, "enhancer-priorities-v1", decode);
     const targetFor = cacheHostTarget(journal.open);
     const hosts = new Map<HostId, HostPriorities>();
     let online = new Set<HostId>();
@@ -124,7 +123,9 @@ export function createPriorities(
                     const row = cached?.get(key);
                     return [
                         key,
-                        row?.version === version ? row : await read(target, key, version),
+                        row?.version === version
+                            ? row
+                            : await journal.revision(target, key, version),
                     ] as const;
                 }),
             ),
@@ -137,10 +138,6 @@ export function createPriorities(
             todoStoreId: current.id,
             ...ownership(tracked.length ? tracked : records),
         };
-    }
-
-    async function read(target: HostStoreTarget, key: Key, version: number) {
-        return decode(await journal.read(target, journalFileName(key, version)), version);
     }
 
     function refresh(account: string, owner: SidebarContext, reads: Map<HostId, TodoRead>) {
@@ -206,10 +203,8 @@ export function createPriorities(
         const latest =
             journalVersions(names, `${kind}.`).get(key.slice(kind.length + 1))?.sequence ?? 0;
         if (!alreadyPublished && latest !== version) throw new Error(conflict);
-        const record = { version: next, operation, value };
-        const actual = alreadyPublished
-            ? await read(target, key, next)
-            : decode(await journal.publish(target, name, JSON.stringify(record)), next);
+        const record = alreadyPublished ? undefined : { version: next, operation, value };
+        const actual = await journal.revision(target, key, next, record);
         if (actual.operation !== operation || actual.value !== value) throw new Error(conflict);
     }
 

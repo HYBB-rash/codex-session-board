@@ -5,7 +5,6 @@ import {
     cacheHostTarget,
     createHostStore,
     type HostStoreTarget,
-    journalFileName,
     journalVersions,
 } from "../task-store.js";
 import type { TodoAttachment, TodoAttachmentInput, TodoRecord } from "./types.js";
@@ -15,8 +14,7 @@ const maxAttachmentBytes = 24 * 1024 * 1024;
 export type TodoStore = ReturnType<typeof createTodoStore>;
 export type TodoStoreTarget = HostStoreTarget;
 
-function decode(text: string, target: TodoStoreTarget, id: string, sequence: number) {
-    const record = JSON.parse(text) as TodoRecord | null;
+function decode(record: TodoRecord | null, sequence: number, target: TodoStoreTarget, id: string) {
     if (
         record?.id !== id ||
         record.sequence !== sequence ||
@@ -48,35 +46,30 @@ function attachmentName(attachment: TodoAttachment) {
 }
 
 export function createTodoStore(desktop: DesktopConnection) {
-    const journal = createHostStore(desktop, "enhancer-todos-v1");
+    const journal = createHostStore(desktop, "enhancer-todos-v1", decode);
     const files = desktop.taskFiles;
     const target = cacheHostTarget(journal.open);
     const heads = async (current: TodoStoreTarget) =>
         journalVersions(await journal.fileNames(current));
 
-    async function read(current: TodoStoreTarget, id: string, sequence: number) {
-        const value = await journal.read(current, journalFileName(id, sequence));
-        return decode(value, current, id, sequence);
-    }
-
     async function latest(current: TodoStoreTarget, id: string) {
         if (!uuidPattern.test(id)) throw new Error("TODO 标识无效");
         const sequence = (await heads(current)).get(id)?.sequence;
-        return sequence ? read(current, id, sequence) : undefined;
+        return sequence ? journal.revision(current, id, sequence) : undefined;
     }
 
     async function list(current: TodoStoreTarget) {
         return Promise.all(
-            [...(await heads(current))].map(([id, { sequence }]) => read(current, id, sequence)),
+            [...(await heads(current))].map(([id, { sequence }]) =>
+                journal.revision(current, id, sequence),
+            ),
         );
     }
 
     async function publishNext(current: TodoStoreTarget, draft: TodoRecord) {
         const next = { ...draft, sequence: draft.sequence + 1 };
         const { id, sequence } = next;
-        const name = journalFileName(id, sequence);
-        const value = await journal.publish(current, name, JSON.stringify(next));
-        return decode(value, current, id, sequence);
+        return journal.revision(current, id, sequence, next);
     }
 
     async function saveAttachment(current: TodoStoreTarget, input: TodoAttachmentInput) {

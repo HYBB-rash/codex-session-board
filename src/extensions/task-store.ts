@@ -106,8 +106,7 @@ export function cacheHostTarget<Current>(
     };
 }
 
-function parseRevision(text: string, version: number) {
-    const value = JSON.parse(text) as Partial<Revision> | null;
+function parseRevision(value: Partial<Revision> | null, version: number) {
     const record = value?.record;
     const state = migratedState(record?.state);
     if (
@@ -126,7 +125,11 @@ function parseRevision(text: string, version: number) {
     return { record: migrateArchiveRecord(record), operation: value.operation };
 }
 
-export function createHostStore(desktop: DesktopConnection, namespace: string) {
+export function createHostStore<Stored, Observed>(
+    desktop: DesktopConnection,
+    namespace: string,
+    decode: (value: Stored, version: number, target: HostStoreTarget, key: string) => Observed,
+) {
     const files = desktop.taskFiles;
 
     async function fileNames({ connection, directory }: HostStoreDirectory) {
@@ -137,6 +140,13 @@ export function createHostStore(desktop: DesktopConnection, namespace: string) {
 
     function read({ connection, directory }: HostStoreDirectory, name: string, binary = false) {
         return (binary ? files.readBase64 : files.read)(connection, `${directory}/${name}`);
+    }
+
+    async function revision(target: HostStoreTarget, key: string, version: number, body?: Stored) {
+        const name = journalFileName(key, version);
+        const data =
+            body === undefined ? read(target, name) : publish(target, name, JSON.stringify(body));
+        return decode(JSON.parse(await data) as Stored, version, target, key);
     }
 
     async function publish(target: HostStoreDirectory, name: string, data: string, binary = false) {
@@ -191,12 +201,12 @@ export function createHostStore(desktop: DesktopConnection, namespace: string) {
         return { ...target, id };
     }
 
-    return { open, publish, fileNames, read };
+    return { open, publish, fileNames, read, revision };
 }
 
 export function createTaskStore(desktop: DesktopConnection) {
     const files = desktop.taskFiles;
-    const journal = createHostStore(desktop, "enhancer-tasks-v1");
+    const journal = createHostStore(desktop, "enhancer-tasks-v1", parseRevision);
 
     async function watch(connection: HostConnection, scope: string, identity: SidebarContext) {
         const target = await journal.open(connection, scope, identity);
@@ -219,17 +229,16 @@ export function createTaskStore(desktop: DesktopConnection) {
 
     async function read(current: Target, thread: string, version: number) {
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
-        const data = await journal.read(current, journalFileName(thread, version));
-        return parseRevision(data, version).record;
+        return (await journal.revision(current, thread, version)).record;
     }
 
     async function write(current: Target, thread: string, record: CardRecord) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
         const operation = crypto.randomUUID();
-        const data = JSON.stringify({ record, operation, confirmedAt: Date.now() / 1000 });
-        const observed = await journal.publish(current, journalFileName(thread, version), data);
-        if (parseRevision(observed, version).operation !== operation) throw taskConflict();
+        const body = { record, operation, confirmedAt: Date.now() / 1000 };
+        const observed = await journal.revision(current, thread, version, body);
+        if (observed.operation !== operation) throw taskConflict();
     }
 
     async function archiveClaim(current: Target, threadId: string) {
