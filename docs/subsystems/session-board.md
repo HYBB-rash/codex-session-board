@@ -58,7 +58,7 @@ Project management is disabled by default. For isolated acceptance, set `"projec
 
 ## TODO launch validation
 
-Before creating a thread, the [TODO launch service](../../src/extensions/todo/service.ts) verifies the execution host, project, and working directory and prepares saved attachments and explicitly selected skills. Inline file references retain their original paths and line numbers in the prompt. The running thread determines whether those files are readable and their line numbers are valid.
+Before creating a thread, the [TODO launch service](../../src/extensions/todo/service.ts) verifies the execution host, project, and working directory and prepares saved attachments and explicitly selected skills. The [TODO journal](../../src/extensions/todo/store.ts) verifies attachments by hashing their decoded bytes with the [shared SHA-256 implementation](../../src/extensions/encoding.ts) used for account scopes and migration confirmations. Inline file references retain their original paths and line numbers in the prompt. The running thread determines whether those files are readable and their line numbers are valid.
 
 When the first send definitively fails, the user can retry. If the receipt is lost or lacks a turn ID, the TODO waits for confirmation. After a restart, it still checks for the original message on the owning host before placing the thread on the board.
 
