@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { pendingRequests, withTimeout } from "../../runtime/requests.js";
+import { pendingRequests, whileActive, withTimeout } from "../../runtime/requests.js";
 import { base64Bytes } from "../encoding.js";
 import type {
     NativeProjectRegistryRequest,
@@ -287,11 +287,30 @@ function hostState(epoch: number, connected: boolean, catalog: boolean) {
     return { epoch, connected, catalog, projectWrites };
 }
 
-export function createDesktopConnection(transport: DesktopTransport) {
+export function createDesktopConnection(transport: DesktopTransport, signal?: AbortSignal) {
     const hosts = new Map<HostId, ReturnType<typeof hostState>>();
     const requests = pendingRequests<string, unknown, HostId>();
+    const watches = new Map<string, HostConnection>();
+    signal?.addEventListener(
+        "abort",
+        () => {
+            for (const [watchId, connection] of watches) {
+                if (isCurrentConnection({ assertCurrent: currentHost }, connection))
+                    void request(connection, "fs/unwatch", { watchId }).catch(() => undefined);
+            }
+            watches.clear();
+            hosts.clear();
+            requests.cancel("看板已关闭");
+        },
+        { once: true },
+    );
+
+    function sidebar(command: DesktopRequest) {
+        return whileActive(signal, () => transport.sidebar(command));
+    }
 
     function synchronizeCatalog() {
+        signal?.throwIfAborted();
         const bootstrap = transport.bootstrap() as { catalogHostIds?: string[] } | null;
         if (!Array.isArray(bootstrap?.catalogHostIds)) return;
         const catalog = new Set(bootstrap.catalogHostIds.map(hostId).filter((key) => key !== null));
@@ -502,7 +521,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
     ): Promise<SideChatLinks> {
         currentHost(connection);
         const result = await withTimeout(
-            transport.sidebar({
+            sidebar({
                 kind: "side-chat-links",
                 hostId: connection.hostId,
                 accountId,
@@ -581,9 +600,12 @@ export function createDesktopConnection(transport: DesktopTransport) {
             return request(connection, "fs/remove", { path, force: true, recursive: false });
         },
         watch(connection: HostConnection, path: string, watchId: string) {
-            return request(connection, "fs/watch", { path, watchId });
+            const ready = request(connection, "fs/watch", { path, watchId });
+            if (signal) watches.set(watchId, connection);
+            return ready;
         },
         unwatch(connection: HostConnection, watchId: string) {
+            watches.delete(watchId);
             return request(connection, "fs/unwatch", { watchId });
         },
     };
@@ -596,7 +618,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         to: LogicalSectionId,
     ): Promise<void> {
         currentHost(connection);
-        await transport.sidebar({
+        await sidebar({
             kind: "move",
             ...identity,
             hostId: connection.hostId,
@@ -632,7 +654,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
             currentHost(connection);
         },
         receive(value: unknown) {
-            if (typeof value !== "object" || value === null) return;
+            if (signal?.aborted || typeof value !== "object" || value === null) return;
             const packet = value as NativePacket;
             const key = typeof packet.hostId === "string" && hostId(packet.hostId);
             if (!key) return;
@@ -720,7 +742,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
         },
         request,
         async context(): Promise<SidebarContext> {
-            return (await transport.sidebar({ kind: "context" })) as SidebarContext;
+            return (await sidebar({ kind: "context" })) as SidebarContext;
         },
         sideChatLinks,
         async dataHome(
@@ -728,7 +750,7 @@ export function createDesktopConnection(transport: DesktopTransport) {
             identity: Pick<SidebarContext, "accountId" | "userId">,
         ): Promise<string> {
             currentHost(connection);
-            const home = await transport.sidebar({
+            const home = await sidebar({
                 kind: "data-home",
                 hostId: connection.hostId,
                 ...identity,
@@ -746,18 +768,18 @@ export function createDesktopConnection(transport: DesktopTransport) {
                 if (target && !(command.kind === "open" && isRemoteControl(target)))
                     requireManagedHost(target);
             }
-            return transport.sidebar(command);
+            return sidebar(command);
         },
         nativeProjectRegistry(
             command: NativeProjectRegistryRequest,
             identity: Pick<SidebarContext, "accountId" | "userId">,
         ) {
-            return transport.sidebar({ ...command, ...identity });
+            return sidebar({ ...command, ...identity });
         },
         async matchesLocalProjectRoot(cwd: string, roots: string[]): Promise<boolean> {
             if (roots.includes(cwd)) return true;
             if (!roots.length) return false;
-            return (await transport.sidebar({ kind: "local-project-root", cwd, roots })) === true;
+            return (await sidebar({ kind: "local-project-root", cwd, roots })) === true;
         },
         move,
     };

@@ -11,6 +11,44 @@ import {
 const remoteName = "remote-ssh-discovered:fixture";
 const thread = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" as ThreadId;
 
+test("stopping the renderer retires native requests and releases its file watches", async () => {
+    const lifetime = new AbortController();
+    const methods: string[] = [];
+    const context = delayedSidebarReply();
+    const desktop = createDesktopConnection(
+        {
+            bootstrap: () => ({ catalogHostIds: [localHostId] }),
+            async send(frame) {
+                methods.push((frame as { request: { method: string } }).request.method);
+            },
+            sidebar: () => context.promise,
+        },
+        lifetime.signal,
+    );
+    desktop.knownHosts();
+    const connection = desktop.capture(localHostId);
+    const watch = desktop.taskFiles.watch(connection, "/tmp/task", "watch");
+    const write = desktop.request(connection, "thread/archive", { threadId: thread }, 100);
+    const pendingContext = desktop.context();
+    lifetime.abort();
+    lifetime.abort();
+    context.resolve({});
+    try {
+        assert.deepEqual(methods, ["fs/watch", "thread/archive", "fs/unwatch"]);
+        for (const work of [watch, write, pendingContext]) await assert.rejects(work);
+        assert.throws(() => desktop.knownHosts());
+        assert.throws(() => desktop.capture(localHostId));
+        assert.equal(desktop.receive({ type: "mcp-response", hostId: localHostId }), undefined);
+    } finally {
+        desktop.receive({
+            type: "codex-app-server-connection-changed",
+            hostId: localHostId,
+            state: "error",
+        });
+        await Promise.allSettled([watch, write, pendingContext]);
+    }
+});
+
 test("identical thread IDs on different hosts require matching native response hosts", async () => {
     const original = Reflect.get(globalThis, "window");
     Reflect.set(globalThis, "window", globalThis);

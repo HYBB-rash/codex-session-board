@@ -5,6 +5,26 @@ interface PendingResult<Value, Owner> {
     reject(error: unknown): void;
 }
 
+export async function whileActive<Value>(
+    signal: AbortSignal | undefined,
+    work: () => Promise<Value>,
+): Promise<Value> {
+    if (!signal) return work();
+    signal.throwIfAborted();
+    let abort!: () => void;
+    const stopped = new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason);
+    });
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+        const result = await Promise.race([work(), stopped]);
+        signal.throwIfAborted();
+        return result;
+    } finally {
+        signal.removeEventListener("abort", abort);
+    }
+}
+
 export async function withTimeout<Value>(
     work: Promise<Value>,
     milliseconds: number,
