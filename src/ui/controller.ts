@@ -6,7 +6,6 @@ import type { TodoCard } from "../extensions/todo/service.js";
 import { createBoardArchive } from "./archive/controls";
 import { type CatalogProject, createBoardBrowse, type HostIdentity } from "./browse/scope";
 import { type BoardModel, mountBoard } from "./columns";
-import { createBoardNewSession } from "./connection/new/session";
 import { createBoardNewTarget } from "./connection/new/target";
 import { createProjectAssignment } from "./connection/project-assignment";
 import { createBoardEdits, type OpenEditor } from "./edit/edits";
@@ -375,7 +374,7 @@ export function startBoardPage(
         archive.updateBoard(next);
         nativeConnections.value = next.health.nativeConnections === true;
         preview()?.update(next.sessions);
-        newSession.update(next);
+        newTarget.update(next);
         todos.update();
         render();
     }
@@ -454,14 +453,6 @@ export function startBoardPage(
         setSaving,
         canAdjust: (session) => archive.cardActions(session).canAdjust,
     });
-    const newSession = createBoardNewSession(byId("draft-recovery"), {
-        ...page,
-        setCreating: (value) => {
-            creating.value = value;
-        },
-        dragActive,
-        editorOpen,
-    });
     const todos = createBoardTodos({
         ...page,
         browse,
@@ -478,13 +469,16 @@ export function startBoardPage(
         byId("new-target"),
         byId("new-host"),
         byId("new-project"),
+        byId("draft-recovery"),
         {
             ...dialog,
-            scope: () => browse.filters.state,
-            catalog: browse.catalog,
-            canCreateProject: newSession.canCreateProject,
-            create: newSession.create,
+            browse,
             todo: todos,
+            setCreating: (value) => {
+                creating.value = value;
+            },
+            dragActive,
+            editorOpen,
         },
     );
     const assignment = createProjectAssignment(
@@ -518,7 +512,6 @@ export function startBoardPage(
         unmount,
         requestRefresh,
         busy,
-        newSession,
         dialogClosed,
         newTarget,
         assignment,

@@ -169,15 +169,15 @@
     </dialog>
     <dialog id="draft-recovery" aria-labelledby="draft-recovery-title" @close="board?.dialogClosed()">
         <h2 id="draft-recovery-title">核对新建结果</h2>
-        <p id="draft-message" class="reason">{{ board?.newSession.recovery.message }}</p>
+        <p id="draft-message" class="reason">{{ board?.newTarget.recovery.message }}</p>
         <p class="reason">
             请先在客户端检查是否已经出现新会话。重试会继续处理同一次新建；重新新建会保留此前可能已经创建的会话。
         </p>
         <div class="dialog-actions">
             <button type="button" id="draft-later" @click="closeDialog">稍后处理</button><button
-                type="button" id="draft-retry" @click="board?.newSession.retry()">重试打开</button><button
-                type="button" id="draft-restart" :disabled="board?.newSession.recovery.restarting"
-                @click="board?.newSession.restart()">已核对，重新新建</button>
+                type="button" id="draft-retry" @click="board?.newTarget.resume(false)">重试打开</button><button
+                type="button" id="draft-restart" :disabled="board?.newTarget.recovery.restarting"
+                @click="board?.newTarget.resume(true)">已核对，重新新建</button>
         </div>
     </dialog>
     <dialog id="connection-recovery" ref="recovery" aria-labelledby="connection-recovery-title">

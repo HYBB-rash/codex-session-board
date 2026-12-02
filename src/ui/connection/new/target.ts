@@ -1,21 +1,31 @@
 import { nextTick, shallowReactive } from "vue";
-import type { BoardCatalog, CatalogProject, HostOption } from "../../browse/scope";
-import type { BoardDialogPorts, BoardWritePorts } from "../../controller";
+import { errorText } from "../../../error-text.js";
+import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
+import type { CatalogProject, createBoardBrowse, HostOption } from "../../browse/scope";
+import type { BoardDialogPorts, BoardSnapshot, BoardWritePorts } from "../../controller";
+import { tryBrowserStorage } from "../../shared/browser-storage";
+import type { createBoardTodos } from "../../todos";
 
-interface TargetPorts extends BoardDialogPorts, Pick<BoardWritePorts, "snapshot"> {
-    scope(): { host: string; project: string; search: boolean };
-    catalog: BoardCatalog;
-    canCreateProject(project?: CatalogProject): boolean;
-    create(project: string | null): Promise<void>;
-    todo: {
-        create(projectId: string | null, hostId: string, origin: HTMLElement): void;
-        canCreateProject(project: CatalogProject): boolean;
-        hostConnected(host: string): boolean;
-    };
+type DraftRequest = DraftInput & { projectId: string };
+
+interface TargetPorts extends BoardDialogPorts, BoardWritePorts {
+    browse: ReturnType<typeof createBoardBrowse>;
+    todo: Pick<
+        ReturnType<typeof createBoardTodos>,
+        "create" | "canCreateProject" | "hostConnected"
+    >;
+    setCreating(value: boolean): void;
+    dragActive(): boolean;
+    editorOpen(): boolean;
+    request(path: "/api/new" | "/api/new/reset", body: DraftInput): Promise<unknown>;
 }
 
 const removedHost = "这台主机已移除，不能在这里新建会话。";
+const unavailable = "当前项目暂不可新建，请刷新并核对目标主机。";
 const hostId = (value: string) => (value === "local" ? value : value.slice("host:".length));
+const targetProject = (project?: CatalogProject) =>
+    project?.origin === "targetServer" || project?.origin === "targetLegacy";
+const nativeDraftKey = (projectId: string) => `native-draft-operation:${projectId}`;
 
 function pickerHint(projects: CatalogProject[], available: boolean, todo: boolean) {
     if (todo)
@@ -32,25 +42,37 @@ export function createBoardNewTarget(
     dialog: HTMLDialogElement,
     host: HTMLSelectElement,
     project: HTMLSelectElement,
+    recoveryDialog: HTMLDialogElement,
     ports: TargetPorts,
 ) {
-    const { hostOptions, hostProjects, hostName, projectLabel } = ports.catalog;
+    const { catalog, filters } = ports.browse;
+    const { hostOptions, hostProjects, hostName, projectLabel } = catalog;
+    const { state: scope } = filters;
     const view = shallowReactive({
         todo: false,
         available: false,
         hint: "使用客户端中已登记的项目。不会发送输入。",
     });
+    const recovery = shallowReactive({ message: "", restarting: false });
+    const draftRequests = new Map<string, string>();
+    const nativeOperations = new Map<string, string>();
+    let recoveryDraft: DraftRequest | undefined;
     let todoOrigin: HTMLElement | undefined;
     let opening = false;
 
-    function canCreateProject(project: CatalogProject) {
-        return todoOrigin ? ports.todo.canCreateProject(project) : ports.canCreateProject(project);
+    function canCreateSessionProject(item: CatalogProject) {
+        if (item.canCreate === false || item.pendingDeletion === true) return false;
+        if (!targetProject(item)) return true;
+        const connection = ports
+            .snapshot()
+            .health.remoteConnections?.find((entry) => entry.hostId === item.hostId);
+        return connection?.connected === true && connection.catalog?.cached === false;
     }
 
     function optionsForHost() {
         const projects = hostProjects(host.value);
         const options = projects
-            .filter(canCreateProject)
+            .filter(todoOrigin ? ports.todo.canCreateProject : canCreateSessionProject)
             .map((item) => new Option(projectLabel(item), item.id));
         if (host.value === "local")
             options.unshift(new Option(todoOrigin ? "默认工作区" : "本机默认工作区", ""));
@@ -61,7 +83,7 @@ export function createBoardNewTarget(
     }
 
     function openSelectedProject(value: string, origin?: HTMLElement) {
-        const project = hostProjects(ports.scope().host).find(
+        const project = hostProjects(scope.host).find(
             (candidate) => `project:${candidate.id}` === value,
         );
         if (!project) ports.announce("项目暂不可用，请刷新后重新选择。", true);
@@ -70,9 +92,9 @@ export function createBoardNewTarget(
         else openDraft(project.id, project.hostId ?? "local", origin);
     }
 
-    function openDraft(project: string | null, host: string, origin?: HTMLElement) {
-        if (origin) ports.todo.create(project, host, origin);
-        else void ports.create(project);
+    function openDraft(projectId: string | null, selectedHost: string, origin?: HTMLElement) {
+        if (origin) ports.todo.create(projectId, selectedHost, origin);
+        else void create(projectId === null ? null : { projectId });
     }
 
     async function showPicker(hosts: HostOption[], origin?: HTMLElement) {
@@ -81,7 +103,7 @@ export function createBoardNewTarget(
             return;
         }
         host.replaceChildren(...hosts.map((item) => new Option(hostName(item), item.value)));
-        host.disabled = ports.scope().host !== "all";
+        host.disabled = scope.host !== "all";
         todoOrigin = origin;
         view.todo = Boolean(origin);
         optionsForHost();
@@ -95,7 +117,6 @@ export function createBoardNewTarget(
 
     function open(origin?: HTMLElement) {
         if (opening || ports.saving() || ports.locked()) return;
-        const scope = ports.scope();
         if (scope.host.startsWith("host:") && !registered(scope.host)) {
             ports.announce(removedHost, true);
             return;
@@ -132,12 +153,11 @@ export function createBoardNewTarget(
         if (
             selected &&
             !hostProjects(host.value).some(
-                (item) => item.id === selected && (!todoOrigin || canCreateProject(item)),
+                (item) =>
+                    item.id === selected && (!todoOrigin || ports.todo.canCreateProject(item)),
             )
-        ) {
-            ports.announce("项目暂不可用，请刷新后重新选择。", true);
-            return;
-        }
+        )
+            return ports.announce("项目暂不可用，请刷新后重新选择。", true);
         const origin = todoOrigin;
         todoOrigin = undefined;
         dialog.close();
@@ -149,5 +169,122 @@ export function createBoardNewTarget(
         ports.dialogClosed();
     }
 
-    return { view, open, optionsForHost, submit, closed };
+    function clearNativeOperation(projectId: string) {
+        nativeOperations.delete(projectId);
+        tryBrowserStorage(() => sessionStorage.removeItem(nativeDraftKey(projectId)));
+    }
+
+    function draftInput(draft: DraftRequest, item: CatalogProject | undefined): DraftRequest {
+        const { projectId, operationId, requestId } = draft;
+        if (projectId.startsWith("target:") || targetProject(item) || operationId) {
+            if (operationId) return { projectId, operationId };
+            const key = nativeDraftKey(projectId);
+            const operation =
+                nativeOperations.get(projectId) ||
+                tryBrowserStorage(() => sessionStorage.getItem(key)) ||
+                crypto.randomUUID();
+            nativeOperations.set(projectId, operation);
+            tryBrowserStorage(() => sessionStorage.setItem(key, operation));
+            return { projectId, operationId: operation };
+        }
+        const legacyRequest = requestId || draftRequests.get(projectId);
+        return legacyRequest ? { projectId, requestId: legacyRequest } : { projectId };
+    }
+
+    function recover(draft: DraftRequest, reason: string) {
+        recoveryDraft = draft;
+        recovery.message = reason;
+        recoveryDialog.showModal();
+    }
+
+    async function create(draft: DraftRequest | null) {
+        if (ports.busy() || ports.dragActive() || ports.editorOpen()) return;
+        const item = ports
+            .snapshot()
+            .projectCatalog.items.find(({ id }) => id === draft?.projectId);
+        if (item && !canCreateSessionProject(item)) {
+            ports.announce(item.createError || unavailable, true);
+            return;
+        }
+        const body = draft && draftInput(draft, item);
+        ports.setCreating(true);
+        ports.invalidateSnapshot();
+        ports.render();
+        try {
+            const result = (await ports.request("/api/new", body ?? {})) as DraftResult;
+            receive(result, body, item?.remote);
+        } catch (cause) {
+            const message = errorText(cause);
+            if (body?.operationId)
+                recover(body, `新建尚未完成，请核对客户端和目标后重试。${message}`);
+            ports.announce(message, true);
+        } finally {
+            ports.setCreating(false);
+            ports.render();
+            await ports.load();
+        }
+    }
+
+    function recoverPending(result: DraftResult, draft: DraftRequest) {
+        const pending = draft.operationId
+            ? draft
+            : { ...draft, requestId: result.requestId || draft.requestId };
+        if (pending.requestId) draftRequests.set(pending.projectId, pending.requestId);
+        recover(pending, result.error ?? "");
+    }
+
+    function receive(result: DraftResult, draft: DraftRequest | null, remote?: boolean) {
+        if (draft && result.pending) return recoverPending(result, draft);
+        if (result.registration) {
+            ports.announce(
+                "请在 Codex 确认目标目录。登记后若未进入输入页，回到看板重新打开同一项目。",
+            );
+            return;
+        }
+        if (draft) {
+            if (draft.operationId) clearNativeOperation(draft.projectId);
+            draftRequests.delete(draft.projectId);
+        }
+        ports.announce(
+            draft?.operationId || draft?.requestId || remote
+                ? "已请求打开远程原生输入页。请核对主机和目录，发送第一句话后才会创建会话；回到看板刷新可确认项目归属。"
+                : "已发送新建会话页面打开请求。",
+        );
+    }
+
+    async function resume(restart: boolean) {
+        const draft = recoveryDraft;
+        if (!draft || !recoveryDialog.open) return;
+        if (!restart) {
+            recoveryDialog.close();
+            return create(draft);
+        }
+        if (ports.busy()) return;
+        const { projectId, operationId, requestId } = draft;
+        recovery.restarting = true;
+        ports.setCreating(true);
+        ports.invalidateSnapshot();
+        try {
+            if (operationId) clearNativeOperation(projectId);
+            else {
+                await ports.request("/api/new/reset", { projectId, requestId, confirmed: true });
+                draftRequests.delete(projectId);
+            }
+            recoveryDialog.close();
+            ports.setCreating(false);
+            await create({ projectId });
+        } catch (cause) {
+            recovery.message = errorText(cause);
+        } finally {
+            ports.setCreating(false);
+            recovery.restarting = false;
+        }
+    }
+
+    function update(snapshot: BoardSnapshot) {
+        for (const draft of snapshot.pendingDrafts ?? [])
+            draftRequests.set(draft.project, draft.requestId);
+    }
+
+    return { view, open, optionsForHost, submit, closed, recovery, resume, update };
 }
