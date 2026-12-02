@@ -3,59 +3,45 @@
     ref="trigger"
     type="button"
     class="column-sort"
-    aria-haspopup="menu"
-    :aria-expanded="expanded"
-    :aria-controls="`sort-${state}`"
+    v-bind="triggerBindings(`sort-${state}`, open, columnKeyboard)"
     :aria-label="`${label}排序，按更新时间${labels[preference.direction]}`"
     title="按会话更新时间排列；点击选择顺序，拖入本列后也遵循此顺序"
     :value="preference.direction"
-    :disabled="disabled || submitting"
-    @click="expanded ? close() : open()"
-    @keydown.up.prevent="open"
-    @keydown.down.prevent="open">
+    :disabled="disabled || submitting">
     <span class="sort-label">更新 {{ preference.direction === "asc" ? "↑" : "↓" }}</span><span class="sort-caret" aria-hidden="true">▾</span>
 </button>
-<div
-    ref="menu"
+<RadioMenu
+    :bindings="bindings"
     :id="`sort-${state}`"
-    popover="auto"
-    role="menu"
-    class="sort-menu board-surface"
-    :aria-label="`${label}排序`"
-    @beforetoggle="toggle"
-    @keydown="navigate($event, active() ?? null, $event.key === 'ArrowUp' ? 'ArrowDown' : $event.key)"
-    @focusout="focusOut">
-    <div class="sort-menu-title">按更新时间</div>
-    <button
-        v-for="direction in directions"
-        :key="direction"
-        type="button"
-        class="sort-option"
-        tabindex="-1"
-        role="menuitemradio"
-        :data-direction="direction"
-        :aria-checked="direction === preference.direction"
-        @click="choose(direction)">
-        {{ labels[direction] }}
-    </button>
-</div>
+    :label="`${label}排序`"
+    title="按更新时间"
+    :options="directions"
+    :selected="preference.direction"
+    :choose="choose"/>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, useTemplateRef } from "vue";
-import { usePositionedMenu } from "./shared/menu-position";
+import { nextTick, ref, useTemplateRef, withKeys, withModifiers } from "vue";
+import { RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
 import type { Direction, SortMenuProps } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
 const trigger = useTemplateRef<HTMLButtonElement>("trigger");
-const menu = useTemplateRef<HTMLDivElement>("menu");
-const directions: Direction[] = ["desc", "asc"];
 const labels = { desc: "新的在前", asc: "旧的在前" };
-const { expanded, toggle, show, close, navigate } = usePositionedMenu(trigger, menu);
+const directions = (["desc", "asc"] as const).map((id) => ({ id, direction: id, name: labels[id] }));
+const { expanded, show, close, navigate, menu, menuBindings, triggerBindings } =
+    usePositionedMenu(trigger);
 const submitting = ref(false);
 let openedPreference: SortMenuProps["preference"] | undefined;
 const active = () =>
     (trigger.value?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement;
+const columnKeyboard = withKeys(withModifiers(open, ["prevent"]), ["up", "down"]);
+const bindings = {
+    ...menuBindings,
+    onKeydown: (event: KeyboardEvent) =>
+        navigate(event, active() ?? null, event.key === "ArrowUp" ? "ArrowDown" : event.key),
+    onFocusout: focusOut,
+};
 
 function open() {
     if (expanded.value || props.disabled || !props.canChange() || !menu.value) return;

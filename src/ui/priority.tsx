@@ -6,10 +6,10 @@ import {
 } from "../extensions/priority-types.js";
 import type { BoardControls } from "./columns";
 import type { BoardSession } from "./session";
-import { usePositionedMenu } from "./shared/menu-position";
+import { RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
 
 const labels = { high: "高", medium: "中", low: "低" };
-const levels = [...priorityLevels, null];
+const levels = [...priorityLevels, null].map((id) => ({ id, name: id ? labels[id] : "未设置" }));
 
 export function PriorityTag({ priority }: PriorityFields) {
     return priority ? (
@@ -30,8 +30,8 @@ export const PriorityMenu = defineComponent({
     },
     setup(props) {
         const trigger = ref<HTMLButtonElement>();
-        const menu = ref<HTMLDivElement>();
-        const { expanded, toggle, show, close, navigate } = usePositionedMenu(trigger, menu);
+        const { expanded, show, close, menu, menuBindings, triggerBindings } =
+            usePositionedMenu(trigger);
         const saving = ref(false);
         const targetId = () => (props.kind === "todo" ? props.card.id : props.card.threadId);
         const menuId = `priority-${props.kind}-${encodeURIComponent(props.card.hostId ?? "")}-${targetId()}`;
@@ -76,43 +76,21 @@ export const PriorityMenu = defineComponent({
                         type="button"
                         data-action="priority"
                         aria-label={`修改优先级：${props.card.title}`}
-                        aria-haspopup="menu"
-                        aria-controls={menuId}
-                        aria-expanded={expanded.value}
                         aria-busy={saving.value}
-                        onClick={() => (expanded.value ? close() : open())}
-                        onKeydown={(event) => {
-                            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-                            event.preventDefault();
-                            open();
-                        }}>
+                        {...triggerBindings(menuId, open)}>
                         优先级{" "}
                         <span class="sort-caret" aria-hidden="true">
                             ▾
                         </span>
                     </button>
-                    <div
-                        ref={menu}
+                    <RadioMenu
+                        bindings={menuBindings}
                         id={menuId}
-                        class="sort-menu board-surface"
-                        {...{ popover: "auto" }}
-                        role="menu"
-                        aria-label={`${props.card.title}的优先级`}
-                        onBeforetoggle={toggle}
-                        onKeydown={navigate}>
-                        {levels.map((level) => (
-                            <button
-                                key={level ?? "unset"}
-                                class="sort-option"
-                                type="button"
-                                tabindex={-1}
-                                role="menuitemradio"
-                                aria-checked={(props.card.priority ?? null) === level}
-                                onClick={() => void choose(level)}>
-                                {level ? labels[level] : "未设置"}
-                            </button>
-                        ))}
-                    </div>
+                        label={`${props.card.title}的优先级`}
+                        options={levels}
+                        selected={props.card.priority ?? null}
+                        choose={(level) => void choose(level)}
+                    />
                 </>
             ) : null;
     },

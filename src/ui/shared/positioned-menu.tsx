@@ -2,7 +2,48 @@ import { onBeforeUnmount, onUpdated, type Ref, ref } from "vue";
 
 type MenuElement = Readonly<Ref<HTMLElement | null | undefined>>;
 
-export function usePositionedMenu(trigger: MenuElement, menu: MenuElement) {
+interface RadioMenuProps<Value extends string | null> {
+    bindings: ReturnType<typeof usePositionedMenu>["menuBindings"] & {
+        onFocusout?: (event: FocusEvent) => void;
+    };
+    id: string;
+    label: string;
+    title?: string;
+    optionsClass?: string;
+    options: readonly { id: Value; name: string; direction?: string }[];
+    selected: Value;
+    choose(value: Value): void;
+}
+
+export function RadioMenu<Value extends string | null>(props: RadioMenuProps<Value>) {
+    return (
+        <div
+            {...props.bindings}
+            id={props.id}
+            class={["sort-menu board-surface", props.optionsClass]}
+            {...{ popover: "auto" }}
+            role="menu"
+            aria-label={props.label}>
+            {props.title && <div class="sort-menu-title">{props.title}</div>}
+            {props.options.map(({ id, name, direction }) => (
+                <button
+                    key={id ?? ""}
+                    class="sort-option"
+                    type="button"
+                    tabindex={-1}
+                    role="menuitemradio"
+                    data-direction={direction}
+                    aria-checked={props.selected === id}
+                    onClick={() => props.choose(id)}>
+                    {name}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+export function usePositionedMenu(trigger: MenuElement) {
+    const menu = ref<HTMLDivElement>();
     const expanded = ref(false);
 
     function place() {
@@ -19,7 +60,8 @@ export function usePositionedMenu(trigger: MenuElement, menu: MenuElement) {
             window.addEventListener("scroll", place, true);
         } else stopPositioning();
     }
-    function show(selected = '[aria-checked="true"]') {
+    function show(selected = '[aria-checked="true"]', fallback?: "button") {
+        if (fallback && !menu.value?.querySelector(selected)) selected = fallback;
         menu.value?.showPopover();
         place();
         menu.value?.querySelector<HTMLElement>(selected)?.focus({ preventScroll: true });
@@ -32,11 +74,29 @@ export function usePositionedMenu(trigger: MenuElement, menu: MenuElement) {
         if (!menu.value || dismissMenu(event, close)) return;
         focusMenuOption(menu.value, event, current, key);
     }
+    function triggerBindings(id: string, open: () => void, onKeydown = openOnArrow(open)) {
+        return {
+            "aria-haspopup": "menu" as const,
+            "aria-controls": id,
+            "aria-expanded": expanded.value,
+            onClick: () => (expanded.value ? close() : open()),
+            onKeydown,
+        };
+    }
     onBeforeUnmount(stopPositioning);
     onUpdated(() => {
         if (expanded.value) place();
     });
-    return { expanded, toggle, show, close, navigate };
+    const menuBindings = { ref: menu, onBeforetoggle: toggle, onKeydown: navigate };
+    return { expanded, show, close, navigate, menu, menuBindings, triggerBindings };
+}
+
+function openOnArrow(open: () => void) {
+    return (event: KeyboardEvent) => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        open();
+    };
 }
 
 function focusMenuOption(
