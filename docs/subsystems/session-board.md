@@ -38,7 +38,7 @@ The [filters](../../src/ui/browse/filters.tsx) initially show active sessions ac
 
 The [shared session card](../../src/ui/card.tsx) shows project and side-chat activity tags. Archived sessions appear in [archive history](../../src/ui/archive/ArchiveHistory.vue). After a drag or edit, the card stays at its last known placement until the [save flow](../../src/ui/edit/edits.ts) receives a valid receipt or a refresh reads the confirmed placement. The card's column communicates its placement.
 
-The [side-chat scan](../../src/extensions/side-chat-scan.ts) keeps a unique native parent or an unresolved conflict. Repeated rows for the same parent agree.
+The [side-chat scan](../../src/extensions/side-chat-scan.ts) keeps a unique native parent or an unresolved conflict. Repeated rows for the same parent agree. Root lookup starts from the checked parent.
 
 The desktop board and standalone web board show **In progress** by default and each remember the choice in local storage. The [board page](../../src/ui/BoardPage.vue) keeps the toggle next to the column shortcuts. Hidden sessions still update and appear in a visible column when they move there and match the current filters.
 
