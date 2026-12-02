@@ -14,7 +14,7 @@ The [board service](../../src/extensions/service.ts) assigns the next card revis
 
 An archive click binds an attempt ID to a specific card revision and input. The [archive ledger](../../src/extensions/archive.ts) records `pending` before dispatch. In host task mode, a separate claim serializes archive attempts for that thread across devices. Each claim has its own sequence. A native reply can be lost after the host acts. An acknowledged write followed immediately by a positive archived-directory read becomes `archived`. A positive read after a lost acknowledgment, or during later reconciliation of a pending item, yields `verified`.
 
-After a timeout, disconnect or restart, pending work is checked against the owning host. Replaying the same attempt does not dispatch again. A proven rejection allows a new attempt. After restoration and settlement of the previous claim, the user can archive the same thread again at the same input version. The [service](../../src/extensions/service.ts) checks account, connection, card, position and current input before the native write.
+After timeout, disconnect or restart, pending work is checked on its host. Replaying an attempt never resends it. A proven rejection allows a new attempt. Once the thread is restored and its previous claim settled, users can archive it at the same input version. The [service](../../src/extensions/service.ts) checks account, connection, card, position and input before writing. The ledger rechecks the initiating account before recording a native receipt or directory readback.
 
 ## Restore and verify
 
