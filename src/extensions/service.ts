@@ -851,32 +851,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function rememberHostTasks(hostId: HostId, host: HostSnapshot, context: SidebarContext) {
         if (!host.scanComplete || !isLive(host)) return;
         const activeReady = !hostTasks() || Boolean(host.tasks && !host.taskError);
-        invalidateHostCache(hostId, host, activeReady);
+        const confirmed = (card: Card) => (card.archived ? host.archiveRead : activeReady);
+        runtime.taskCache.forEach((card, id) => {
+            if (
+                card.hostId === hostId &&
+                (confirmed(card) || (card.archived && host.currentActive.has(card.threadId)))
+            )
+                runtime.taskCache.delete(id);
+        });
         for (const { priorityRevision: _revision, ...card } of hostCards(
             hostId,
             hostId,
             host,
             context,
         )) {
-            if (card.presence === "present" && (card.archived ? host.archiveRead : activeReady))
+            if (card.presence === "present" && confirmed(card))
                 runtime.taskCache.set(card.id, {
                     ...card,
                     sideChatActivity: emptySideChatActivity,
                 });
         }
-    }
-
-    function invalidateHostCache(hostId: HostId, host: HostSnapshot, activeReady: boolean) {
-        for (const [id, card] of runtime.taskCache) {
-            if (card.hostId === hostId && replaceCachedCard(card, host, activeReady))
-                runtime.taskCache.delete(id);
-        }
-    }
-
-    function replaceCachedCard(card: Card, host: HostSnapshot, activeReady: boolean) {
-        return card.archived
-            ? host.archiveRead || host.currentActive.has(card.threadId)
-            : activeReady;
     }
 
     async function rememberTasks(context: SidebarContext) {
