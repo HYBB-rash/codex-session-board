@@ -191,59 +191,50 @@ async function resolveRoot(
     return undefined;
 }
 
-async function readFact(
+function observedStatus(
     id: ThreadId,
-    settings: ScanContext,
-    parents: Scan["parents"],
-    previous: Fact | undefined,
-    read: ReadThread,
+    thread: Thread,
+    state: SideChatState | null | undefined,
+    root: ThreadId | undefined,
     relationError: string | undefined,
-): Promise<Fact> {
-    const result = await read(id);
-    if ("error" in result) {
-        const saved = previous?.root;
-        const known = saved && settings.roots.has(saved) && !parents.has(id) ? saved : undefined;
-        const root = await resolveRoot(id, parents.get(id), settings.roots, parents, read);
-        return { ...result, root: root ?? known };
-    }
-    const { thread, at } = result;
-    if (isAgent(thread)) return { at, root: null };
-    const state = readState(thread.status);
-    const parent = parentOf(id, thread, parents);
-    if (parent === null) return { at, root: null };
-    const root = await resolveRoot(id, parent, settings.roots, parents, read);
-    if (state === null) return { root, at };
-    if (state === undefined) return { root, at, error: pendingReason };
+): Pick<Fact, "item" | "error"> {
+    if (state === null) return {};
+    if (state === undefined) return { error: pendingReason };
     if (!root)
-        return {
-            at,
-            root,
-            error: thread.ephemeral && relationError ? relationError : pendingRelation,
-        };
-    return {
-        at,
-        root,
-        item: { threadId: id, title: thread.name?.trim() || "未命名侧边会话", state },
-    };
+        return { error: thread.ephemeral && relationError ? relationError : pendingRelation };
+    return { item: { threadId: id, title: thread.name?.trim() || "未命名侧边会话", state } };
 }
 
 async function readFacts(
     ids: Iterable<ThreadId>,
-    settings: ScanContext,
+    roots: ReadonlySet<ThreadId>,
     parents: Scan["parents"],
     previous: Scan["facts"],
     read: ReadThread,
     relationError: string | undefined,
 ) {
-    const queuedIds = [...ids].filter((id) => !settings.roots.has(id));
+    const queuedIds = [...ids].filter((id) => !roots.has(id));
     const queue = queuedIds.sort().values();
     const facts = new Map<ThreadId, Fact>();
+    async function readFact(id: ThreadId): Promise<Fact> {
+        const saved = previous.get(id)?.root;
+        const result = await read(id);
+        const { at } = result;
+        const thread = "thread" in result ? result.thread : undefined;
+        if (thread && isAgent(thread)) return { at, root: null };
+        const state = readState(thread?.status);
+        const parent = parentOf(id, thread, parents);
+        if (parent === null) return { at, root: null };
+        const root = await resolveRoot(id, parent, roots, parents, read);
+        if ("error" in result) {
+            const known = saved && roots.has(saved) && !parents.has(id) ? saved : undefined;
+            return { ...result, root: root ?? known };
+        }
+        return { root, at, ...observedStatus(id, result.thread, state, root, relationError) };
+    }
+
     async function worker() {
-        for (const id of queue)
-            facts.set(
-                id,
-                await readFact(id, settings, parents, previous.get(id), read, relationError),
-            );
+        for (const id of queue) facts.set(id, await readFact(id));
     }
     await Promise.all(Array.from({ length: concurrentReads }, worker));
     return facts;
@@ -294,15 +285,15 @@ export async function collect(
     const read = threadReader(desktop, connection, deadline);
     const observed = await readFacts(
         directory.ids,
-        settings,
+        settings.roots,
         parents,
         scan.facts,
         read,
         native.error,
     );
-    const facts = ids || directory.error ? new Map([...scan.facts, ...observed]) : observed;
-    for (const id of settings.roots) facts.delete(id);
     const complete = !ids && !directory.error;
+    const facts = complete ? observed : new Map([...scan.facts, ...observed]);
+    for (const id of settings.roots) facts.delete(id);
     if (complete) {
         for (const id of parents.keys()) {
             if (!directory.ids.has(id)) parents.delete(id);
