@@ -14,6 +14,8 @@ English | [中文](README.zh.md)
 
 The [runtime](runtime.ts) reads the import only for the explicitly bound account and user. [Projection](projection.ts) requires one-to-one source and destination host mappings. Unbound databases stay in the snapshot. Historical session keys can contain non-UUID text. A remote record becomes a displayable cached card only after its host and thread ID pass native identity checks. The [ledger projection](ledger.ts) imports archive receipts, sorts and pending drafts. Saved records and explicit configuration take precedence over imported values.
 
+The snapshot retains the source configuration. Runtime settings import the board mode, title sync and scan limits.
+
 ## Roll back and verify
 
 Rollback checks the migration ID, file digests and directory contents, then moves the import into a retained backup directory. Imported history drops out of runtime reads. Changes written to the local board since import remain. The [migration regressions](legacy.test.ts) exercise concurrent publication, a corrupt remote database, committed and uncommitted WAL data, non-UUID keys and rollback after new manual edits.
