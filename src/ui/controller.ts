@@ -5,6 +5,7 @@ import type { PriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/service.js";
 import { createBoardArchive } from "./archive/controls";
 import type { DesktopResults } from "./archive/pilot";
+import type { BoardFilterMemory } from "./browse/filters";
 import { type CatalogProject, createBoardBrowse, type HostIdentity } from "./browse/scope";
 import { type BoardModel, mountBoard } from "./columns";
 import { createBoardNewTarget } from "./connection/new/target";
@@ -86,6 +87,7 @@ export function startBoardPage(
     openConversation?: BoardConversation["open"],
     entry = openConversation ? "desktop" : "web",
     desktopResults?: DesktopResults,
+    filterMemory?: BoardFilterMemory,
 ) {
     const lifetime = new AbortController();
     const rootNode = root.getRootNode() as ShadowRoot | Document;
@@ -394,6 +396,8 @@ export function startBoardPage(
     const dialog = { ...page, dialogClosed, locked: filtersLocked, saving: savingNow };
 
     function applySnapshot(next: BoardSnapshot) {
+        if (next.accountScope && !accepted.value?.accountScope)
+            browse.filters.restore(next.accountScope);
         accepted.value = next;
         archive.update();
         preview()?.update(next.sessions);
@@ -403,6 +407,7 @@ export function startBoardPage(
     }
 
     const unmount = () => {
+        if (accepted.value?.accountScope) browse.filters.remember(accepted.value.accountScope);
         stopResults?.();
         unmountResults?.();
         lifetime.abort();
@@ -427,11 +432,15 @@ export function startBoardPage(
             button.setAttribute("aria-pressed", String(enabled));
         },
     );
-    const browse = createBoardBrowse(rootNode, {
-        ...page,
-        locked: filtersLocked,
-        changed: render,
-    });
+    const browse = createBoardBrowse(
+        rootNode,
+        {
+            ...page,
+            locked: filtersLocked,
+            changed: render,
+        },
+        filterMemory,
+    );
     const health = createBoardHealth(byId("health-details"), byId("health-detail-list"), {
         ...page,
         selectedHost: () => browse.filters.state.host,

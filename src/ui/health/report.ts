@@ -22,6 +22,7 @@ type HostHealth = {
 };
 
 export interface BoardHealth extends HostHealth {
+    catalog?: HostCatalog;
     nativeConnections?: boolean;
     remoteError?: string | null;
     remoteCacheErrors?: unknown[];

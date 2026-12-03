@@ -277,6 +277,7 @@ onMounted(() => {
         props.conversation?.open,
         props.entry,
         props.desktopResults,
+        props.filterMemory,
     );
 });
 onBeforeUnmount(() => {

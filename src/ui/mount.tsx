@@ -1,6 +1,7 @@
 import { render } from "vue";
 import type { DesktopResults } from "./archive/pilot";
 import BoardPage from "./BoardPage.vue";
+import type { BoardFilterMemory } from "./browse/filters";
 import ColumnSort from "./ColumnSort.vue";
 import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controller";
 import type { BoardInstall } from "./install";
@@ -23,6 +24,7 @@ export interface BoardPageOptions {
     install?: BoardInstall | undefined;
     entry?: "mcp";
     desktopResults?: DesktopResults;
+    filterMemory?: BoardFilterMemory;
 }
 
 export function mountBoardPage(

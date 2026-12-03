@@ -1,6 +1,7 @@
 import type { ConnectResults, MountBoard } from "../../../runtime/preload";
 import { bindDesktopResults } from "../../archive/pilot";
 import { createWindowResults, type WindowResults } from "../../archive/recent-results";
+import type { BoardFilterMemory } from "../../browse/filters";
 import { mountBoardPage } from "../../mount";
 
 declare global {
@@ -8,6 +9,8 @@ declare global {
         __codexEnhancerRecentResults?: WindowResults;
     }
 }
+
+const windowFilters: BoardFilterMemory = new Map();
 
 export const mountEnhancerBoard: MountBoard = (
     panel,
@@ -25,6 +28,7 @@ export const mountEnhancerBoard: MountBoard = (
     const unmount = mountBoardPage(root, request, {
         close,
         conversation,
+        filterMemory: windowFilters,
         ...(collapse && { collapse }),
         ...(desktopResults && { desktopResults }),
     });

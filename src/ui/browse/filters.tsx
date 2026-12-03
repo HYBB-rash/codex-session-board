@@ -10,6 +10,16 @@ interface FilterOption {
     hostId?: string | undefined;
 }
 
+const overview = {
+    host: "all",
+    project: "all",
+    history: "active",
+    search: false,
+    query: "",
+};
+
+export type BoardFilterMemory = Map<string, typeof overview>;
+
 const histories: FilterOption[] = [
     { value: "active", label: "活动" },
     { value: "cached", label: "历史缓存" },
@@ -19,20 +29,23 @@ function projectCatalogUnavailable(
     local: boolean,
     remote: HostCatalog | undefined,
     { projectCatalog, health }: BoardSnapshot,
+    remember: boolean,
 ) {
+    if (remember) {
+        const catalog = local ? health.catalog : remote;
+        if (!catalog?.complete || catalog.pending) return true;
+    }
     if (local) return projectCatalog.error || !projectCatalog.loaded;
     if (remote) return remote.error || remote.cached || !remote.complete;
     return health.remoteError;
 }
 
-export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePorts, "snapshot">) {
-    const state = shallowReactive({
-        host: "all",
-        project: "all",
-        history: "active",
-        search: false,
-        query: "",
-    });
+export function createBoardFilters(
+    catalog: BoardCatalog,
+    ports: Omit<BrowsePorts, "snapshot">,
+    memory?: BoardFilterMemory,
+) {
+    const state = shallowReactive({ ...overview });
     const view = shallowReactive({
         hosts: [] as FilterOption[],
         projects: [] as FilterOption[],
@@ -91,7 +104,7 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
         let projects = projectOptions(state.host);
         let project = projects.find((option) => option.value === state.project);
         if (!project) {
-            if (projectCatalogUnavailable(local, remote, snapshot)) {
+            if (projectCatalogUnavailable(local, remote, snapshot, memory !== undefined)) {
                 const previous =
                     view.projects.find((option) => option.value === state.project)?.label ||
                     "上次选择的项目";
@@ -252,15 +265,23 @@ export function createBoardFilters(catalog: BoardCatalog, ports: Omit<BrowsePort
     }
 
     function showActiveSession() {
-        Object.assign(state, {
-            host: "all",
-            project: "all",
-            history: "active",
-            search: false,
-            query: "",
-        });
+        Object.assign(state, overview);
         ports.changed();
     }
 
-    return { component: BoardFilters, state, view, update, updateLock, showActiveSession };
+    return {
+        component: BoardFilters,
+        state,
+        view,
+        update,
+        updateLock,
+        showActiveSession,
+        restore(account: string) {
+            const saved = memory?.get(account);
+            if (saved) Object.assign(state, saved);
+        },
+        remember(account: string) {
+            memory?.set(account, { ...state });
+        },
+    };
 }
