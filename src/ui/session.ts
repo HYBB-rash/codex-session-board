@@ -26,7 +26,6 @@ export interface BoardSession
     presence?: string;
     source?: string;
     placementReason?: string;
-    projectIssue?: string | null;
     archivedAt?: number;
     checkedAt?: number;
 }

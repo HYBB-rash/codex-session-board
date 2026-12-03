@@ -12,16 +12,17 @@ import TaskSidebar from "./TaskSidebar.vue";
 import taskStyles from "./tasks.css?inline";
 
 const enhancerView = "data-codex-enhancer-task-view";
+const nativeChatSections = ["Projects", "Recents", "项目", "最近"];
 
 function nativeTaskSectionStyle() {
-    const headings = [...Object.values(labels), oldArchiveSection].map(
+    const headings = [...Object.values(labels), oldArchiveSection, ...nativeChatSections].map(
         (label) => `[data-app-action-sidebar-section-heading="${CSS.escape(label)}"]`,
     );
     const section = "[data-app-action-sidebar-section]";
+    const enhancer = `[data-app-action-sidebar-scroll]:has(> [${enhancerView}])`;
     const style = document.createElement("style");
     style.textContent = `
-        [data-app-action-sidebar-scroll]:has(> [${enhancerView}])
-            ${section}:is(${headings.join(", ")}):not(:has(${section})) {
+        ${enhancer} ${section}:is(${headings.join(", ")}, :has([data-app-action-sidebar-thread-row])) {
             display: none !important;
         }
     `;

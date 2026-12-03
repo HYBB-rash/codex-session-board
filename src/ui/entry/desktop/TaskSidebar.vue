@@ -2,15 +2,27 @@
 <label v-if="model?.hostTaskState" class="task-view">
     <span>任务分区</span>
     <select ref="viewSelector" v-model="view">
-        <option value="enhancer">全部任务</option>
+        <option value="enhancer">按状态浏览</option>
         <option value="native">原生分区</option>
     </select>
 </label>
 <div v-if="model?.hostTaskState" v-show="showEnhancer" :key="model.accountScope" class="tasks">
     <div class="task-tools">
+        <select id="sidebar-project-scope" v-model="scope" aria-label="侧栏项目范围">
+            <option value="all">全部项目</option>
+            <option value="follow">{{ followLabel }}</option>
+            <option v-for="option in projects" :key="option.id" :value="option.value" :title="option.hint">
+                {{ option.label }}
+            </option>
+            <option v-if="fixedProjectUnavailable" :value="scope">所选项目 · 资料暂不可读</option>
+            <option value="unassigned">无项目</option>
+        </select>
         <button id="board-expand" type="button" aria-label="展开会话看板" title="展开会话看板"
                 @click="expand($event.currentTarget as HTMLElement)">›</button>
     </div>
+    <p v-if="scope === 'follow' && followedProject === undefined" class="task-hint" role="status">
+        当前会话的项目待确认，暂显示全部。
+    </p>
     <p v-if="message" class="task-hint task-error" role="alert">{{ message }}</p>
     <p
         v-for="host in model.health.unsupportedRemoteHosts"
@@ -23,13 +35,16 @@
         v-for="group in groups"
         :key="group.state"
         class="task-group"
-        :open="group.state !== ''"
+        :open="openByStatus[group.state] ?? group.state !== ''"
         :data-task-state="group.state"
         :data-drop-target="destination === group.state || undefined"
+        @toggle="rememberGroup(group.state, $event)"
         @dragover="dragOver(group.state, $event)"
         @dragleave="dragLeave(group.state, $event)"
         @drop="drop(group.state, $event)">
-        <summary class="task-disclosure">{{ group.label }}</summary>
+        <summary class="task-disclosure">
+            <span>{{ group.label }}</span><small class="task-count">{{ group.sessions.length }}</small>
+        </summary>
         <p v-if="!group.sessions.length" class="task-hint">暂无任务</p>
         <ul v-else class="task-list">
             <li v-for="card in group.sessions" :key="card.id" data-side-chat-host>
@@ -39,14 +54,15 @@
                         type="button"
                         data-side-chat-focus
                         :data-task-id="card.id"
-                        :aria-current="currentTaskId === card.id ? 'page' : undefined"
+                        :aria-current="currentSession?.id === card.id ? 'page' : undefined"
                         :draggable="canStart(card)"
                         :disabled="!card.canOpen"
                         :title="card.title"
                         @dragstart="startDrag(card, $event)"
                         @dragend="endDrag()"
                         @click="open(card.id)">
-                        {{ card.title }}
+                        <span class="task-title-text">{{ card.title }}</span>
+                        <small v-if="showProjectNames" class="task-project-name">{{ projectName(card) }}</small>
                     </button>
                     <span
                         v-if="card.remote"
@@ -65,7 +81,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { errorText } from "../../../error-text";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { visibleStates } from "../../../extensions/placement";
@@ -76,6 +92,13 @@ import type { BoardSession } from "../../session";
 import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { groupSessionColumns } from "../../sorting";
+import {
+    confirmedSidebarProject,
+    currentSidebarSession,
+    type SidebarScope,
+    sessionsInSidebarScope,
+    sidebarProjectOptions,
+} from "./project-scope";
 
 const { board, mainConversation, setEnhancerVisible, expand } = defineProps<{
     board: BoardService;
@@ -87,6 +110,8 @@ const model = shallowRef<ReturnType<BoardService["snapshot"]>>();
 const viewKey = "codex-enhancer:task-sidebar-view";
 const savedView = tryBrowserStorage(() => localStorage.getItem(viewKey));
 const view = ref<"enhancer" | "native">(savedView === "native" ? "native" : "enhancer");
+const scope = ref<SidebarScope>("all");
+const openByStatus = ref<Record<string, boolean>>({});
 const showEnhancer = computed(() => model.value?.hostTaskState === true && view.value === "enhancer");
 const message = ref("");
 const editor = useTemplateRef("editor");
@@ -112,21 +137,36 @@ watch(
 const groups = computed(() => {
     const snapshot = model.value;
     if (!snapshot) return [];
-    const sessions = snapshot.sessions.filter((session) => !session.archived);
+    const sessions = sessionsInSidebarScope(snapshot.sessions, scope.value, currentSession.value);
     const { columns, unplaced } = groupSessionColumns(snapshot, sessions, true);
     return unplaced.length
         ? [...columns, { state: "", label: "未归列会话", sessions: unplaced }]
         : columns;
 });
 
-const currentTaskId = computed(() => {
-    const target = mainConversation.value;
-    const snapshot = model.value;
-    if (!target || !snapshot || target.accountScope !== snapshot.accountScope) return;
-    return snapshot.sessions.find((card) =>
-        !card.archived && card.hostId === target.hostId && card.threadId === target.threadId,
-    )?.id;
+const currentSession = computed(() => currentSidebarSession(model.value, mainConversation.value));
+const followedProject = computed(() => confirmedSidebarProject(currentSession.value));
+const projects = computed(() => sidebarProjectOptions(model.value?.projectCatalog.items ?? []));
+const projectNames = computed(() => new Map(projects.value.map(({ id, label }) => [id, label])));
+const fixedProjectUnavailable = computed(() =>
+    scope.value.startsWith("project:") && !projects.value.some(({ value }) => value === scope.value));
+const showProjectNames = computed(() =>
+    scope.value === "all" || (scope.value === "follow" && followedProject.value === undefined));
+const followLabel = computed(() => {
+    const project = followedProject.value;
+    if (project === undefined) return "跟随当前会话";
+    return `跟随 · ${project === null ? "无项目" : projectNames.value.get(project) || "项目资料读取中"}`;
 });
+
+function projectName(card: BoardSession) {
+    if (card.projectId) return projectNames.value.get(card.projectId) || "项目资料读取中";
+    return confirmedSidebarProject(card) === null ? "无项目" : "项目待确认";
+}
+
+function rememberGroup(state: string, event: Event) {
+    const group = event.currentTarget as HTMLDetailsElement;
+    if (group.isConnected) openByStatus.value[state] = group.open;
+}
 
 async function open(id: string) {
     const scope = model.value?.accountScope;
@@ -225,12 +265,8 @@ async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
         const confirmed = confirmedSessionState(board.snapshot(), card, receipt);
         if (confirmed.state !== edit.state)
             throw new Error("未能确认任务已移入目标分区，请刷新核对。");
-        await nextTick();
         if (!sameAccount(card)) return;
-        const group = sidebarElement<HTMLDetailsElement>(
-            `[data-task-state="${CSS.escape(confirmed.state ?? "")}"]`,
-        );
-        if (group) group.open = true;
+        openByStatus.value[confirmed.state ?? ""] = true;
     } finally {
         if (saving.value === card) saving.value = undefined;
     }
@@ -268,6 +304,8 @@ onMounted(() => {
             deferring.value = false;
             saving.value = undefined;
             message.value = "";
+            scope.value = "all";
+            openByStatus.value = {};
         }
         model.value = snapshot;
     });

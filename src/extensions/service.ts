@@ -216,6 +216,7 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     title: string;
     cwd: string;
     projectId: string | null;
+    projectIssue?: string | null;
     createdAt?: number | null;
     recentReplyAt?: number | null;
     updatedAt: number;
@@ -247,6 +248,12 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     hostLabel: string;
     archivePending: boolean;
     taskStateConfirmedAt?: number;
+}
+
+function threadProjectFields(host: HostId, id: unknown): Pick<Card, "projectId" | "projectIssue"> {
+    if (typeof id === "string" && id.length > 0) return { projectId: projectKey(host, id) };
+    if (id === null) return { projectId: null };
+    return { projectId: null, projectIssue: "项目归属待确认" };
 }
 
 const offlineCardAccess = {
@@ -1433,7 +1440,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ) ??
                 (cachedPriority && { priority: cachedPriority })),
             cwd: thread.cwd,
-            projectId: thread.projectId ? projectKey(hostId, thread.projectId) : null,
+            ...threadProjectFields(hostId, thread.projectId),
             createdAt: thread.createdAt,
             updatedAt: thread.updatedAt,
             state,
