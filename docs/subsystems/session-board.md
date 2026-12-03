@@ -72,6 +72,8 @@ The desktop task sidebar opens the existing board across the workspace. The host
 
 Closing the desktop board unmounts it. The desktop mount remembers host, project, history and search per window and account. The board restores that selection after it accepts the current account's snapshot, including a selected project whose host catalogue is still loading. Standalone web openings start at the overview.
 
+In the desktop task sidebar, the project scope and open status groups belong to the sidebar. They survive board collapse and reset when the account changes. Follow matches the native conversation against the shared snapshot by account, host and thread. A confirmed project key filters before its catalogue label arrives. While membership is unconfirmed, Follow temporarily lists all active sessions. The projectless scope includes only currently confirmed empty membership. Fixed projects can still show cached sessions. Project management can remain disabled.
+
 When the user dismisses a native overlay, the host can return focus to the card, looking it up by ID if its DOM node was replaced. When `syncCardRoute` finds that native navigation has left the target, it calls `closePage`. Respect the user's new page and leave focus there. Check the [window host](../../src/runtime/host.ts), [route tests](../../src/extensions/desktop/conversation-route.test.ts) and the [mount fixture that replaces the card node](../../acceptance/verify-host-mount.mjs).
 
 ## Recent results
