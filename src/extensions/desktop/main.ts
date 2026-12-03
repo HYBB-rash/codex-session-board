@@ -65,7 +65,7 @@ type DesktopFields = Record<string, unknown> & {
 function parseTodoCommand(command: DesktopFields, owner: DesktopAccount & { hostId: string }) {
     const { kind } = command;
     if (kind === "todo-native-open") {
-        const { projectId, roots, binding } = command;
+        const { projectId, roots, binding, besideBoard } = command;
         const target = parseNewTarget(projectId, roots, "Invalid TODO composer target");
         if (
             !binding ||
@@ -74,7 +74,13 @@ function parseTodoCommand(command: DesktopFields, owner: DesktopAccount & { host
             binding.projectId !== target.projectId
         )
             throw new Error("Invalid TODO composer target");
-        return { kind: "todo-native-open" as const, ...owner, ...target, binding };
+        return {
+            kind: "todo-native-open" as const,
+            ...owner,
+            ...target,
+            binding,
+            ...(besideBoard === true ? { besideBoard: true as const } : {}),
+        };
     }
     const { cwd, worktreesRoot, options } = command;
     if (
@@ -147,6 +153,9 @@ function parseDesktopCommand(value: unknown) {
         case "watch-main-conversation":
             if (!isUuid(id)) throw new Error("Invalid main conversation watch");
             return { kind: "watch-main-conversation" as const, id };
+        case "watch-workspace":
+            if (!isUuid(id)) throw new Error("Invalid workspace watch");
+            return { kind: "watch-workspace" as const, id };
         default:
             return parseAuthenticatedCommand(command);
     }
@@ -163,7 +172,8 @@ function parseConversationWatch(id: unknown, value: unknown) {
 }
 
 function parseAuthenticatedCommand(command: DesktopFields) {
-    const { kind, accountId, userId, hostId, threadId, from, to, projectId, roots } = command;
+    const { kind, accountId, userId, hostId, threadId, from, to, projectId, roots, besideBoard } =
+        command;
     const account = parseAccount(accountId, userId, "Invalid board account");
     switch (kind) {
         case "settings":
@@ -189,6 +199,7 @@ function parseAuthenticatedCommand(command: DesktopFields) {
                 kind: "new" as const,
                 ...owner,
                 ...parseNewTarget(projectId, roots, "Invalid project target"),
+                ...(besideBoard === true ? { besideBoard: true as const } : {}),
             };
         case "todo-native-open":
         case "todo-worktree":
@@ -196,7 +207,6 @@ function parseAuthenticatedCommand(command: DesktopFields) {
     }
     if (!validThreadId(threadId)) throw new Error("Invalid thread ID");
     if (kind === "open") {
-        const { besideBoard } = command;
         return {
             kind: "open" as const,
             ...owner,

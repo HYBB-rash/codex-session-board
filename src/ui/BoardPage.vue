@@ -17,7 +17,7 @@
                 </button>
             </div>
             <div class="header-actions wrap-row">
-                <button v-if="close" type="button" class="quiet" @click="close">
+                <button v-if="close && !collapse" type="button" class="quiet" @click="close">
                     关闭看板
                 </button>
                 <button id="refresh" class="quiet" type="button" @click="board?.requestRefresh()">刷新</button>
@@ -55,6 +55,8 @@
                 <button
                     id="new-session" class="primary" type="button" title="打开新建会话页，不发送输入"
                     :disabled="board?.busy()" @click="board?.newTarget.open()">＋ 新建会话</button>
+                <button v-if="collapse" id="board-collapse" type="button" class="quiet"
+                        aria-label="收回会话看板" title="收回会话看板" @click="collapse">‹</button>
             </div>
         </header>
         <div id="plugin-update-status" class="health muted-caption" role="status" :hidden="!board?.pluginUpdate.view.message">

@@ -177,3 +177,7 @@ details[open] > .task-disclosure::after {
     color: var(--color-token-text-error, light-dark(#b42318, #f0a298));
     background: var(--color-token-bg-primary, Canvas);
 }
+.task-tools {
+    display: flex;
+    justify-content: flex-end;
+}

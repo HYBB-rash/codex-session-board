@@ -357,6 +357,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             navigate: () =>
                 desktop.navigate({
                     kind: "todo-native-open",
+                    besideBoard: true,
                     accountId: owner.accountId,
                     userId: owner.userId,
                     hostId: host,

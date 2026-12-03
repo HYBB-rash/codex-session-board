@@ -572,6 +572,52 @@ const fixture = `<!doctype html>
       throw new Error("host stop did not restore the original native layout");
     window.dispatchEvent(new Event("resize"));
     await check(null, "stopped host retained a launcher");
+    const left = document.createElement("aside");
+    left.innerHTML = "<div data-app-action-sidebar-scroll></div>";
+    workspace.prepend(left);
+    const expand = document.createElement("button");
+    const wideHost = runtime.startUiHost({
+      async fetchState() {
+        return {items: [{id: "session-board", title: "Session Board", route: "/session-board",
+          page: {title: "Session Board", body: "Fixture"}}], autoOpen: false};
+      },
+      subscribe() {},
+      proof() {},
+      async watchWorkspace() { return true; },
+      mountTasks(container, open) {
+        container.append(expand);
+        expand.onclick = () => open(expand);
+      },
+      mountPage(_id, panel, _close, _closeConversation, _openConversation, collapse) {
+        const content = document.createElement("div");
+        const root = content.attachShadow({mode:"open"});
+        const button = document.createElement("button");
+        button.id = "board-collapse";
+        button.onclick = collapse;
+        root.append(button);
+        panel.append(content);
+        return () => content.remove();
+      },
+    });
+    await settle();
+    threadInput.value = "unsent";
+    expand.click();
+    const covered = document.querySelector(page);
+    const boardRoot = covered.firstElementChild.shadowRoot;
+    if (covered.getBoundingClientRect().width !== workspace.getBoundingClientRect().width ||
+        !workspace.inert || getComputedStyle(rail).visibility !== "hidden" ||
+        getComputedStyle(left).visibility !== "hidden" || boardRoot.activeElement?.id !== "board-collapse")
+      throw new Error("full board did not cover and deactivate the native workspace");
+    boardRoot.activeElement.click();
+    if (document.querySelector(page) || workspace.inert || document.activeElement !== expand ||
+        !threadInput.isConnected || threadInput.value !== "unsent")
+      throw new Error("collapse did not preserve native input and return focus");
+    expand.click();
+    document.querySelector(page).setAttribute("data-codex-enhancer-workspace-route-changed", "");
+    await settle();
+    if (document.querySelector(page) || workspace.inert || document.activeElement === expand)
+      throw new Error("external navigation should take over without returning launcher focus");
+    wideHost.stop();
     result.textContent = "passed";
   } catch (error) {
     result.textContent = error.message;

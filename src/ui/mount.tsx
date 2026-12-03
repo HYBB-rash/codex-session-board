@@ -18,6 +18,7 @@ const boardStyles = [
 
 export interface BoardPageOptions {
     close?: () => void;
+    collapse?: () => void;
     conversation?: BoardConversation;
     install?: BoardInstall | undefined;
     entry?: "mcp";

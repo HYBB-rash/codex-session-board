@@ -15,6 +15,44 @@ export type ConversationRoute = "current" | "changed" | "unavailable";
 export const routeAnchor = "data-codex-enhancer-conversation-watch";
 export const routeStatus = "data-codex-enhancer-conversation-route";
 export const stopRouteWatch = "codex-enhancer:conversation-watch-stop";
+export const workspaceWatch = "data-codex-enhancer-workspace-watch";
+export const workspaceRouteChanged = "data-codex-enhancer-workspace-route-changed";
+export const stopWorkspaceWatch = "codex-enhancer:workspace-watch-stop";
+const boardDestination = "data-codex-enhancer-board-destination";
+
+export function watchWorkspaceRoute(router: ConversationRouter, id: string): boolean {
+    const anchor = document.querySelector(`[${workspaceWatch}="${id}"]`);
+    if (!anchor || !router.state?.location || !router.subscribe) return false;
+    const path = ({ location }: RouteState) =>
+        `${location?.pathname ?? ""}${location?.search ?? ""}`;
+    let previous = path(router.state);
+    const stop = router.subscribe((state) => {
+        const next = path(state);
+        if (next === previous) return;
+        previous = next;
+        const expected = anchor.getAttribute(boardDestination);
+        anchor.removeAttribute(boardDestination);
+        if (expected !== next && expected !== state.location?.pathname)
+            anchor.setAttribute(workspaceRouteChanged, "");
+    });
+    anchor.addEventListener(stopWorkspaceWatch, stop, { once: true });
+    return true;
+}
+
+export async function navigateBesideBoard<T>(
+    besideBoard: boolean | undefined,
+    destination: string,
+    navigate: () => T,
+): Promise<Awaited<T>> {
+    const anchor = besideBoard ? document.querySelector(`[${workspaceWatch}]`) : null;
+    anchor?.setAttribute(boardDestination, destination);
+    try {
+        return await navigate();
+    } finally {
+        if (anchor?.getAttribute(boardDestination) === destination)
+            anchor.removeAttribute(boardDestination);
+    }
+}
 
 function routeState(state: RouteState | undefined, target: ConversationTarget): ConversationRoute {
     const { pathname, search } = state?.location ?? {};

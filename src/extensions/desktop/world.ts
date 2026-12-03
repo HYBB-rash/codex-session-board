@@ -7,7 +7,12 @@ import type {
 } from "../project-management-types.js";
 import type { TodoComposerBinding } from "../todo/types.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
-import { type ConversationRouter, watchConversationRoute } from "./conversation-route.js";
+import {
+    type ConversationRouter,
+    navigateBesideBoard,
+    watchConversationRoute,
+    watchWorkspaceRoute,
+} from "./conversation-route.js";
 import { accountKey, type DesktopAccount, hostId, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopCommand } from "./main.js";
 import { mainWatchAnchor, watchMainConversation } from "./main-conversation.js";
@@ -528,7 +533,10 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
                     projectId: activeProject?.projectId ?? null,
                 },
             },
-            () => start(scope, { ...options, codexEnhancerTodoId: command.binding.id }),
+            () =>
+                navigateBesideBoard(command.besideBoard, "/", () =>
+                    start(scope, { ...options, codexEnhancerTodoId: command.binding.id }),
+                ),
         );
     const drafts: DraftModule =
         activeProject?.projectKind === "local"
@@ -539,7 +547,7 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
               )
             : {};
     const previous = drafts.RH && scope.get(drafts.RH, "new-conversation");
-    await start(scope, options);
+    await navigateBesideBoard(command.besideBoard, "/", () => start(scope, options));
     if (activeProject?.projectKind === "local") {
         return (
             (await observeDraft(scope, drafts, workspace.Gt, activeProject.projectId, previous)) ??
@@ -625,7 +633,8 @@ async function navigate(command: Extract<DesktopCommand, { kind: "open" | "setti
         }
     }
     const query = new URLSearchParams({ hostId: command.hostId });
-    await desktopRouter().navigate(`/local/${encodeURIComponent(command.threadId)}?${query}`);
+    const path = `/local/${encodeURIComponent(command.threadId)}?${query}`;
+    await navigateBesideBoard(command.besideBoard, path, () => desktopRouter().navigate(path));
     return null;
 }
 
@@ -840,6 +849,7 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     if (!isNativeDesktopWindow()) throw new Error("Codex desktop window is unavailable");
     if (command.kind === "todo-native-status") return todoNative() !== undefined;
     if (command.kind === "todo-native-close") return todoNative()?.disarm(command.id);
+    if (command.kind === "watch-workspace") return watchWorkspaceRoute(desktopRouter(), command.id);
     const modules = await loadedModules();
     if (command.kind === "watch-main-conversation") return watchMain(modules, command.id);
     const scope = appScope();

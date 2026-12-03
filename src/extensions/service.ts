@@ -2390,6 +2390,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             kind: "new",
             accountId,
             userId,
+            ...(showDraft ? { besideBoard: true as const } : {}),
             ...target,
         });
         await verifyConnection(connection, owner);

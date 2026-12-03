@@ -32,9 +32,14 @@ export type MountBoard = (
     close: () => void,
     conversation: BoardConversation,
     recent?: DesktopResults,
+    collapse?: () => void,
 ) => () => void;
 
-export type MountTasks = (container: HTMLElement, board: BoardService) => () => void;
+export type MountTasks = (
+    container: HTMLElement,
+    board: BoardService,
+    expand: (origin: HTMLElement) => void,
+) => () => void;
 export type ConnectResults = (board: BoardService, signal: AbortSignal) => DesktopResults;
 
 const sideChatNotification = /^(turn\/(started|completed)|thread\/status\/changed)$/;
@@ -217,15 +222,16 @@ function desktopBoard(
         proof,
         watchConversation: (target, id) =>
             desktop.navigate({ kind: "watch-conversation", target, id }),
-        mountTasks(container) {
-            const unmount = mountTasks(container, board);
+        watchWorkspace: (id) => desktop.navigate({ kind: "watch-workspace", id }),
+        mountTasks(container, expand) {
+            const unmount = mountTasks(container, board, expand);
             const stopWatch = bindMainWatch(container, desktop);
             return () => {
                 stopWatch();
                 unmount();
             };
         },
-        mountPage(id, panel, close, closeConversation, openConversation) {
+        mountPage(id, panel, close, closeConversation, openConversation, collapse) {
             if (id !== "session-board") return;
             closePage = close;
             const todo = bindTodoComposer(
@@ -268,6 +274,7 @@ function desktopBoard(
                         close: closeConversation,
                     },
                     recent,
+                    collapse,
                 );
                 return () => {
                     closePage = undefined;

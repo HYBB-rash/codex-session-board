@@ -46,7 +46,7 @@ function readMainConversation(container: HTMLElement): MainConversation | null {
         : null;
 }
 
-export const mountTaskSidebar: MountTasks = (container, board) => {
+export const mountTaskSidebar: MountTasks = (container, board, expand) => {
     const root = container.attachShadow({ mode: "open" });
     const styles = document.createElement("style");
     styles.textContent = `${boardStyles}\n${taskStyles}`;
@@ -61,6 +61,7 @@ export const mountTaskSidebar: MountTasks = (container, board) => {
     const app = createApp(TaskSidebar, {
         board,
         mainConversation,
+        expand,
         setEnhancerVisible(visible: boolean) {
             container.toggleAttribute(enhancerView, visible);
         },

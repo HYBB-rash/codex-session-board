@@ -7,6 +7,10 @@
     </select>
 </label>
 <div v-if="model?.hostTaskState" v-show="showEnhancer" :key="model.accountScope" class="tasks">
+    <div class="task-tools">
+        <button id="board-expand" type="button" aria-label="展开会话看板" title="展开会话看板"
+                @click="expand($event.currentTarget as HTMLElement)">›</button>
+    </div>
     <p v-if="message" class="task-hint task-error" role="alert">{{ message }}</p>
     <p
         v-for="host in model.health.unsupportedRemoteHosts"
@@ -73,10 +77,11 @@ import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { groupSessionColumns } from "../../sorting";
 
-const { board, mainConversation, setEnhancerVisible } = defineProps<{
+const { board, mainConversation, setEnhancerVisible, expand } = defineProps<{
     board: BoardService;
     mainConversation: Readonly<Ref<MainConversation | null>>;
     setEnhancerVisible: (visible: boolean) => void;
+    expand: (origin: HTMLElement) => void;
 }>();
 const model = shallowRef<ReturnType<BoardService["snapshot"]>>();
 const viewKey = "codex-enhancer:task-sidebar-view";
