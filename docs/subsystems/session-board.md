@@ -70,6 +70,8 @@ Online desktop cards open the [native conversation overlay](../../src/runtime/ho
 
 The desktop task sidebar opens the existing board across the workspace. The host hides the navigation rail and sidebar while leaving the native conversation mounted. Closing the board returns focus to the sidebar's expand button. After opening a card, closing its overlay returns to the card and collapsing the board reveals the newly opened conversation. The workspace route watcher treats card and composer navigation dispatched by the board as part of that flow. Other native navigation closes both surfaces and keeps focus with the destination.
 
+Closing the desktop board unmounts it. The desktop mount remembers host, project, history and search per window and account. The board restores that selection after it accepts the current account's snapshot, including a selected project whose host catalogue is still loading. Standalone web openings start at the overview.
+
 When the user dismisses a native overlay, the host can return focus to the card, looking it up by ID if its DOM node was replaced. When `syncCardRoute` finds that native navigation has left the target, it calls `closePage`. Respect the user's new page and leave focus there. Check the [window host](../../src/runtime/host.ts), [route tests](../../src/extensions/desktop/conversation-route.test.ts) and the [mount fixture that replaces the card node](../../acceptance/verify-host-mount.mjs).
 
 ## Recent results
