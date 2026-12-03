@@ -70,7 +70,7 @@ export function bindTodoComposer(
 
     window.addEventListener("codex-enhancer:todo-submit", receive, { signal });
     return {
-        async open(body?: object, origin?: HTMLElement) {
+        async open(body?: object, origin?: HTMLElement, boardRoute?: string) {
             signal.throwIfAborted();
             if (active) throw new Error("请先关闭当前 TODO");
             const draft = await board.openTodo(body);
@@ -79,7 +79,7 @@ export function bindTodoComposer(
             active = draft;
             try {
                 if (
-                    !(await openConversation(draft.navigate, origin, {
+                    !(await openConversation(() => draft.navigate(boardRoute), origin, {
                         draft: true,
                         closed: () => release(id),
                     }))

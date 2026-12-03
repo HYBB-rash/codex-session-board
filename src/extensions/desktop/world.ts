@@ -10,6 +10,7 @@ import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
     navigateBesideBoard,
+    requireBoardRoute,
     watchConversationRoute,
     watchWorkspaceRoute,
 } from "./conversation-route.js";
@@ -503,6 +504,7 @@ async function observeDraft(
 }
 
 async function openComposer(command: ComposerOpen, modules: DesktopModules, scope: DesktopScope) {
+    requireBoardRoute(command.boardRoute);
     const workspace =
         command.projectId === null && command.hostId === "local" ? {} : workspaceModule(modules);
     const activeProject = composerProject(command, workspace, scope);
@@ -534,7 +536,7 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
                 },
             },
             () =>
-                navigateBesideBoard(command.besideBoard, "/", () =>
+                navigateBesideBoard(command.boardRoute, "/", () =>
                     start(scope, { ...options, codexEnhancerTodoId: command.binding.id }),
                 ),
         );
@@ -547,7 +549,7 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
               )
             : {};
     const previous = drafts.RH && scope.get(drafts.RH, "new-conversation");
-    await navigateBesideBoard(command.besideBoard, "/", () => start(scope, options));
+    await navigateBesideBoard(command.boardRoute, "/", () => start(scope, options));
     if (activeProject?.projectKind === "local") {
         return (
             (await observeDraft(scope, drafts, workspace.Gt, activeProject.projectId, previous)) ??
@@ -634,7 +636,7 @@ async function navigate(command: Extract<DesktopCommand, { kind: "open" | "setti
     }
     const query = new URLSearchParams({ hostId: command.hostId });
     const path = `/local/${encodeURIComponent(command.threadId)}?${query}`;
-    await navigateBesideBoard(command.besideBoard, path, () => desktopRouter().navigate(path));
+    await navigateBesideBoard(command.boardRoute, path, () => desktopRouter().navigate(path));
     return null;
 }
 

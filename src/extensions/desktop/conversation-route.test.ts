@@ -3,7 +3,11 @@ import { test } from "node:test";
 import {
     type ConversationRoute,
     type ConversationRouter,
+    navigateBesideBoard,
     observeConversationRoute,
+    watchWorkspaceRoute,
+    workspaceRouteChanged,
+    workspaceWatch,
 } from "./conversation-route.js";
 
 const target = {
@@ -56,4 +60,38 @@ test("the native conversation route uses the exact resolved host and reports los
     assert.deepEqual(routes, ["current", "unavailable"]);
     stop?.();
     assert.equal(observeConversationRoute({}, target, assert.fail), undefined);
+});
+
+test("a board can dispatch its route once, then a native destination retires that mount", async (context) => {
+    const id = "b0000000-0000-4000-8000-000000000001";
+    const marker = new Map([[workspaceWatch, id]]);
+    const anchor = {
+        addEventListener() {},
+        setAttribute: (key: string, value: string) => marker.set(key, value),
+        getAttribute: (key: string) => marker.get(key) ?? null,
+        removeAttribute: (key: string) => marker.delete(key),
+    };
+    const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: {
+            querySelector(selector: string) {
+                return selector.includes(`="${id}"`) &&
+                    (!selector.includes(":not(") || !marker.has(workspaceRouteChanged))
+                    ? anchor
+                    : null;
+            },
+        },
+    });
+    context.after(() => {
+        if (original) Object.defineProperty(globalThis, "document", original);
+        else Reflect.deleteProperty(globalThis, "document");
+    });
+    const { router, emit } = fixture();
+    assert.equal(watchWorkspaceRoute(router, id), true);
+    await navigateBesideBoard(id, "/", () => emit({ location: { pathname: "/", search: "" } }));
+    assert.equal(marker.has(workspaceRouteChanged), false);
+    const delayed = Promise.resolve().then(() => navigateBesideBoard(id, "/", assert.fail));
+    emit({ location: { pathname: "/automations", search: "" } });
+    await assert.rejects(delayed, /其他页面/);
 });

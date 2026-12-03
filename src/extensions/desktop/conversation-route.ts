@@ -40,11 +40,11 @@ export function watchWorkspaceRoute(router: ConversationRouter, id: string): boo
 }
 
 export async function navigateBesideBoard<T>(
-    besideBoard: boolean | undefined,
+    boardRoute: string | undefined,
     destination: string,
     navigate: () => T,
 ): Promise<Awaited<T>> {
-    const anchor = besideBoard ? document.querySelector(`[${workspaceWatch}]`) : null;
+    const anchor = requireBoardRoute(boardRoute);
     anchor?.setAttribute(boardDestination, destination);
     try {
         return await navigate();
@@ -52,6 +52,15 @@ export async function navigateBesideBoard<T>(
         if (anchor?.getAttribute(boardDestination) === destination)
             anchor.removeAttribute(boardDestination);
     }
+}
+
+export function requireBoardRoute(boardRoute?: string) {
+    if (boardRoute === undefined) return null;
+    const anchor = document.querySelector(
+        `[${workspaceWatch}="${boardRoute}"]:not([${workspaceRouteChanged}])`,
+    );
+    if (!anchor) throw new Error("原看板已关闭或 Codex 已转到其他页面");
+    return anchor;
 }
 
 function routeState(state: RouteState | undefined, target: ConversationTarget): ConversationRoute {

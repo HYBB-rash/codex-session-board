@@ -1,7 +1,7 @@
-import type { MainConversation } from "../../../extensions/desktop/main-conversation.js";
-import type { CatalogProject } from "../../browse/scope";
-import type { BoardSnapshot } from "../../controller";
-import type { BoardSession } from "../../session";
+import type { MainConversation } from "../../extensions/desktop/main-conversation.js";
+import type { BoardSnapshot } from "../controller";
+import type { BoardSession } from "../session";
+import type { CatalogProject } from "./scope";
 
 export type SidebarScope = "all" | "follow" | "unassigned" | `project:${string}`;
 

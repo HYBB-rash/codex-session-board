@@ -354,10 +354,10 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         const draft = { owner, current, target, id: binding.id, sequence: record?.sequence };
         return {
             binding,
-            navigate: () =>
+            navigate: (boardRoute?: string) =>
                 desktop.navigate({
                     kind: "todo-native-open",
-                    besideBoard: true,
+                    ...(boardRoute && { boardRoute }),
                     accountId: owner.accountId,
                     userId: owner.userId,
                     hostId: host,

@@ -86,19 +86,19 @@ import { errorText } from "../../../error-text";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { visibleStates } from "../../../extensions/placement";
 import type { BoardService } from "../../../extensions/service";
-import { confirmedSessionState, type EditorPorts, stateEdit } from "../../edit/edits";
-import SessionEditor from "../../edit/SessionEditor.vue";
-import type { BoardSession } from "../../session";
-import { tryBrowserStorage } from "../../shared/browser-storage";
-import SideChatActivity from "../../shared/card/SideChatActivity";
-import { groupSessionColumns } from "../../sorting";
 import {
     confirmedSidebarProject,
     currentSidebarSession,
     type SidebarScope,
     sessionsInSidebarScope,
     sidebarProjectOptions,
-} from "./project-scope";
+} from "../../browse/sidebar-scope";
+import { confirmedSessionState, type EditorPorts, stateEdit } from "../../edit/edits";
+import SessionEditor from "../../edit/SessionEditor.vue";
+import type { BoardSession } from "../../session";
+import { tryBrowserStorage } from "../../shared/browser-storage";
+import SideChatActivity from "../../shared/card/SideChatActivity";
+import { groupSessionColumns } from "../../sorting";
 
 const { board, mainConversation, setEnhancerVisible, expand } = defineProps<{
     board: BoardService;

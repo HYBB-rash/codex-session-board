@@ -7,6 +7,7 @@ import {
     type DesktopConnection,
     isThreadId,
 } from "../extensions/desktop/connection.js";
+import { workspaceWatch } from "../extensions/desktop/conversation-route.js";
 import { mainWatchAnchor, stopMainWatch } from "../extensions/desktop/main-conversation.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
@@ -234,6 +235,7 @@ function desktopBoard(
         mountPage(id, panel, close, closeConversation, openConversation, collapse) {
             if (id !== "session-board") return;
             closePage = close;
+            const boardRoute = panel.getAttribute(workspaceWatch) ?? undefined;
             const todo = bindTodoComposer(
                 desktop,
                 board,
@@ -249,13 +251,17 @@ function desktopBoard(
                             const root = panel.firstElementChild?.shadowRoot;
                             const trigger =
                                 origin ?? root?.getElementById("new-session") ?? undefined;
-                            return board.createBesideBoard(body, async () => {
-                                await openConversation(async () => {}, trigger, {
-                                    draft: true,
-                                });
-                            });
+                            return board.createBesideBoard(
+                                body,
+                                async () => {
+                                    await openConversation(async () => {}, trigger, {
+                                        draft: true,
+                                    });
+                                },
+                                boardRoute ? { route: boardRoute, close } : undefined,
+                            );
                         }
-                        if (path === "/api/todo/open") return todo.open(body, origin);
+                        if (path === "/api/todo/open") return todo.open(body, origin, boardRoute);
                         return board.request(path, body);
                     },
                     close,
@@ -263,7 +269,7 @@ function desktopBoard(
                         open: (id, origin) =>
                             openConversation(
                                 {
-                                    openCard: () => board.openBesideBoard(id),
+                                    openCard: () => board.openBesideBoard(id, boardRoute),
                                     findCardTrigger: () =>
                                         panel.firstElementChild?.shadowRoot?.querySelector<HTMLElement>(
                                             `${cardSelector(id)} [data-action="open-conversation"]`,

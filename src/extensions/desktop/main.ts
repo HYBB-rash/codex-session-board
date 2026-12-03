@@ -62,10 +62,16 @@ type DesktopFields = Record<string, unknown> & {
     options?: NonNullable<TodoSettings["worktree"]>;
 };
 
+function parseBoardRoute({ boardRoute }: DesktopFields): { boardRoute?: string } {
+    if (boardRoute === undefined) return {};
+    if (!isUuid(boardRoute)) throw new Error("Invalid board navigation owner");
+    return { boardRoute };
+}
+
 function parseTodoCommand(command: DesktopFields, owner: DesktopAccount & { hostId: string }) {
     const { kind } = command;
     if (kind === "todo-native-open") {
-        const { projectId, roots, binding, besideBoard } = command;
+        const { projectId, roots, binding } = command;
         const target = parseNewTarget(projectId, roots, "Invalid TODO composer target");
         if (
             !binding ||
@@ -79,7 +85,7 @@ function parseTodoCommand(command: DesktopFields, owner: DesktopAccount & { host
             ...owner,
             ...target,
             binding,
-            ...(besideBoard === true ? { besideBoard: true as const } : {}),
+            ...parseBoardRoute(command),
         };
     }
     const { cwd, worktreesRoot, options } = command;
@@ -199,7 +205,7 @@ function parseAuthenticatedCommand(command: DesktopFields) {
                 kind: "new" as const,
                 ...owner,
                 ...parseNewTarget(projectId, roots, "Invalid project target"),
-                ...(besideBoard === true ? { besideBoard: true as const } : {}),
+                ...parseBoardRoute(command),
             };
         case "todo-native-open":
         case "todo-worktree":
@@ -212,6 +218,7 @@ function parseAuthenticatedCommand(command: DesktopFields) {
             ...owner,
             threadId,
             besideBoard: besideBoard === true,
+            ...parseBoardRoute(command),
         };
     }
     if (kind !== "move" || (from !== null && typeof from !== "string") || typeof to !== "string")

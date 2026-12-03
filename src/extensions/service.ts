@@ -2247,7 +2247,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { after, fresh, confirmed, failure };
     }
 
-    async function open(id: string, besideBoard = false) {
+    async function open(id: string, besideBoard = false, boardRoute?: string) {
         const { card, connection } = target(id);
         const context = await freshContext();
         await desktop.read(connection, card.threadId, false);
@@ -2262,6 +2262,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             kind: "open",
             ...destination,
             ...(besideBoard ? { besideBoard: true } : {}),
+            ...(boardRoute && { boardRoute }),
         });
         requireAccount(accountKey(context));
         return destination;
@@ -2362,9 +2363,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return persistDraft({ ...draft, stage: "abandoned" }).then(() => ({ ok: true }));
     }
 
-    type ShowDraft = () => void | Promise<void>;
+    type DraftPresenter = {
+        show(): void | Promise<void>;
+        owner?: { route: string; close(): void };
+    };
 
-    async function resumeDraft(input: DraftInput, draft: DraftRecord, showDraft?: ShowDraft) {
+    async function resumeDraft(input: DraftInput, draft: DraftRecord, presenter?: DraftPresenter) {
         const owner = requiredContext();
         const requestId = draft.requestId;
         const pending = { ok: false, pending: true, requestId } as const;
@@ -2377,17 +2381,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (row) => row.hostId === hostId && row.threadId === draft.threadId,
         );
         if (!card) return { ...pending, error: "原会话尚未读回，请核对连接后刷新" };
-        await open(card.id, showDraft !== undefined);
+        await open(card.id, presenter !== undefined, presenter?.owner?.route);
         await freshContext(owner);
         await persistDraft({ ...draft, stage: "opened" });
-        await showDraft?.();
+        await presenter?.show();
         return { ok: true as const, requestId };
     }
 
     async function launchDraft(
         input: DraftInput,
         owner: SidebarContext,
-        showDraft?: ShowDraft,
+        presenter?: DraftPresenter,
         record?: DraftRecord,
     ) {
         const { accountId, userId } = await freshContext(owner);
@@ -2397,7 +2401,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             kind: "new",
             accountId,
             userId,
-            ...(showDraft ? { besideBoard: true as const } : {}),
+            ...(presenter?.owner && { boardRoute: presenter.owner.route }),
             ...target,
         });
         await verifyConnection(connection, owner);
@@ -2408,8 +2412,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 reportFailure("board-new-project-assignment-failed"),
             );
         }
-        if (showDraft && result !== "registration") await showDraft();
-        else ports.closePage();
+        if (presenter && result !== "registration") await presenter.show();
+        else (presenter?.owner?.close ?? ports.closePage)();
         return {
             ok: true as const,
             registration: result === "registration",
@@ -2467,21 +2471,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         throw new Error("尚未读到新会话的首条消息");
     }
 
-    async function create(input: DraftInput, showDraft?: ShowDraft): Promise<DraftResult> {
+    async function create(input: DraftInput, presenter?: DraftPresenter): Promise<DraftResult> {
         const owner = requiredContext();
         requireRequestedHost(input.hostId);
         const { projectId, operationId } = input;
         const draft = unresolvedDrafts(runtime.ledger).find(
             ({ project, source }) => project === projectId && source === "legacy",
         );
-        if (draft) return resumeDraft(input, draft, showDraft);
+        if (draft) return resumeDraft(input, draft, presenter);
         if (input.requestId) throw new Error("旧新建请求已结束，请重新选择目标");
-        if (!operationId) return launchDraft(input, owner, showDraft);
+        if (!operationId) return launchDraft(input, owner, presenter);
         if (!projectId || !/^[0-9a-f-]{36}$/i.test(operationId))
             throw new Error("新建操作 ID 无效");
         if (input.hostId && projectKeyHost(projectId) !== input.hostId)
             throw new Error("选定的 Codex 连接不可用");
-        return trackDraft(input, owner, projectId, operationId, showDraft);
+        return trackDraft(input, owner, projectId, operationId, presenter);
     }
 
     async function trackDraft(
@@ -2489,7 +2493,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         owner: SidebarContext,
         projectId: string,
         operationId: string,
-        showDraft?: ShowDraft,
+        presenter?: DraftPresenter,
     ) {
         const key = JSON.stringify([accountKey(owner), operationId]);
         const opening = runtime.openingDrafts.get(key);
@@ -2508,7 +2512,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             threadId: null,
             source: "native",
         }).then((record) =>
-            launchDraft(input, owner, showDraft, record).catch((error: unknown) => ({
+            launchDraft(input, owner, presenter, record).catch((error: unknown) => ({
                 ok: false as const,
                 pending: true as const,
                 operationId,
@@ -3508,9 +3512,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         },
         update: updateSession,
         request,
-        openBesideBoard: (id: string) => open(id, true),
-        createBesideBoard: (body: object | undefined, showDraft: ShowDraft) =>
-            create((body ?? {}) as DraftInput, showDraft),
+        openBesideBoard: (id: string, boardRoute?: string) => open(id, true, boardRoute),
+        createBesideBoard: (
+            body: object | undefined,
+            show: DraftPresenter["show"],
+            owner?: DraftPresenter["owner"],
+        ) => create((body ?? {}) as DraftInput, { show, ...(owner && { owner }) }),
     };
 }
 

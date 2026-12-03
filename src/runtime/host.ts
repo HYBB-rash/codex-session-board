@@ -882,7 +882,7 @@ function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
     const style = document.createElement("style");
     const navigation = `${RAIL}, aside:has(${SIDEBAR_SCROLL})`;
     style.textContent = `
-        body:has(> [${WIDE_BOARD}]) :is(${navigation}, :is(${navigation}) *) {
+        body:has(> [${WIDE_BOARD}]:not([inert])) :is(${navigation}, :is(${navigation}) *) {
             visibility: hidden !important;
             pointer-events: none !important;
         }
