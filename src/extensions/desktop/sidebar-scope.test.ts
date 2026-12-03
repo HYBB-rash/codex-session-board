@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { HostId, ThreadId } from "../../extensions/desktop/identity.js";
-import { projectKey } from "../../extensions/project-identity.js";
-import type { BoardSession } from "../session.js";
 import {
     confirmedSidebarProject,
     currentSidebarSession,
     projectScope,
     sessionsInSidebarScope,
     sidebarProjectOptions,
-} from "./sidebar-scope.js";
+} from "../../ui/browse/sidebar-scope.js";
+import type { BoardSession } from "../../ui/session.js";
+import { projectKey } from "../project-identity.js";
+import type { HostId, ThreadId } from "./identity.js";
 
 const accountScope = "account";
 const threadId = "a0000000-0000-4000-8000-000000000001" as ThreadId;
