@@ -38,16 +38,33 @@ function safePath(path: unknown): path is string {
     return typeof path === "string" && path.startsWith("/") && !path.includes("\0");
 }
 
-export async function projectDirectory(
+async function commandDirectory(
+    desktop: DesktopConnection,
+    connection: HostConnection,
+    cwd: string,
+    command: string[],
+) {
+    if (!safePath(cwd)) throw new Error("TODO 项目目录无效");
+    const result = await desktop.taskCommand(connection, cwd, command);
+    const canonical = result.stdout?.trimEnd();
+    if (result.exitCode !== 0 || !safePath(canonical)) throw new Error("TODO 项目目录不可读");
+    return canonical;
+}
+
+export function projectDirectory(
     desktop: DesktopConnection,
     connection: HostConnection,
     cwd: string,
 ) {
-    if (!safePath(cwd)) throw new Error("TODO 项目目录无效");
-    const result = await desktop.taskCommand(connection, cwd, ["/bin/pwd", "-P"]);
-    const canonical = result.stdout?.trimEnd();
-    if (result.exitCode !== 0 || !safePath(canonical)) throw new Error("TODO 项目目录不可读");
-    return canonical;
+    return commandDirectory(desktop, connection, cwd, ["/bin/pwd", "-P"]);
+}
+
+export function todoHomeDirectory(desktop: DesktopConnection, current: TodoStoreTarget) {
+    return commandDirectory(desktop, current.connection, current.directory, [
+        "/bin/sh",
+        "-c",
+        "cd && /bin/pwd -P",
+    ]);
 }
 
 async function gitCheckout(desktop: DesktopConnection, connection: HostConnection, cwd: string) {
@@ -112,7 +129,7 @@ async function projectText(
     record: TodoRecord,
     cwd: string,
 ) {
-    const source = record.input.cwd ?? record.target.cwd;
+    const source = safePath(record.input.cwd) ? record.input.cwd : record.target.cwd;
     let text = record.input.text;
     for (const { attrs } of skillMentions(record.input.document)) {
         const raw = attrs?.fsPath ?? attrs?.path;

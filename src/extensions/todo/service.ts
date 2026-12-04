@@ -6,6 +6,7 @@ import {
     type HostId,
     hostId,
     isDefiniteNativeWriteFailure,
+    localHostId,
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
@@ -17,6 +18,7 @@ import {
     projectDirectory,
     provisionTodoWorktree,
     startTodoThread,
+    todoHomeDirectory,
     verifyTodoWorktree,
 } from "./execution.js";
 import { createFirstTurnObservations } from "./first-turn-observation.js";
@@ -101,10 +103,16 @@ function toCache(record: TodoRecord, running: boolean, accountScope: string) {
     };
 }
 
+function isLocalHome(inputCwd: unknown, target: TodoDestination) {
+    return inputCwd === "~" && target.hostId === localHostId && target.projectId === null;
+}
+
 function checkInput(input: TodoInput, target: TodoDestination) {
     if (
         input?.hostId !== target.hostId ||
-        (input.cwd !== null && (typeof input.cwd !== "string" || !input.cwd.startsWith("/"))) ||
+        (input.cwd !== null &&
+            !isLocalHome(input.cwd, target) &&
+            (typeof input.cwd !== "string" || !input.cwd.startsWith("/"))) ||
         typeof input.text !== "string" ||
         typeof input.persisted !== "string" ||
         input.document?.type !== "doc" ||
@@ -374,6 +382,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         target: TodoDestination,
         cwd: string | null,
     ) {
+        if (isLocalHome(cwd, target)) return todoHomeDirectory(desktop, current);
         const root = target.roots[0] ?? cwd;
         if (!root) throw new Error("请选择 TODO 的项目目录");
         const path = await projectDirectory(desktop, current.connection, root);

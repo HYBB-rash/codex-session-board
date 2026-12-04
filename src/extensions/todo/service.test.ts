@@ -87,6 +87,7 @@ const attachedDraft: TodoInput = {
 
 interface FixtureOptions {
     host?: HostId;
+    defaultWorkspace?: boolean;
     fresh?(expected?: SidebarContext): Promise<SidebarContext>;
     acknowledge?: boolean;
     incompleteReceipt?: boolean;
@@ -106,7 +107,11 @@ const hostOptions: Record<string, unknown> = {
 };
 
 function fixture(options?: FixtureOptions) {
-    const target = { ...destination, hostId: options?.host ?? hostId };
+    const target = {
+        ...destination,
+        hostId: options?.host ?? hostId,
+        ...(options?.defaultWorkspace && { projectId: null, roots: [] }),
+    };
     const files = new Map<string, string>();
     const attempts: string[] = [];
     const binaryReads: string[] = [];
@@ -148,6 +153,8 @@ function fixture(options?: FixtureOptions) {
             [command, source, destination]: string[],
         ) {
             if (command === "/bin/pwd") return { exitCode: 0, stdout: directory };
+            if (command === "/bin/sh" && destination === "cd && /bin/pwd -P")
+                return { exitCode: 0, stdout: `${cwd}\n` };
             if (command === "/bin/sh" && destination?.includes("git rev-parse"))
                 return { exitCode: 0, stdout: `${cwd}/.git\n${"a".repeat(40)}\nHEAD\n` };
             if (command !== "/bin/ln") return { exitCode: 0 };
@@ -307,6 +314,17 @@ async function saveDraft(state: ReturnType<typeof fixture>, value = referenceDra
     await draft.save({ ...value, hostId: target.hostId }, crypto.randomUUID());
     return { service, request: runRequest(service) };
 }
+
+test("a local projectless TODO keeps the native home alias and resolves its execution directory", async () => {
+    const state = fixture({ defaultWorkspace: true });
+    const { service, request } = await saveDraft(state, { ...input, cwd: "~" });
+    assert.equal(service.cards()[0]?.cwd, cwd);
+    const reopened = await service.open(request);
+    assert.equal(reopened.binding.cwd, "~");
+    assert.equal(reopened.binding.input?.text, input.text);
+
+    await assert.rejects(saveDraft(fixture(), { ...input, cwd: "~" }), /原生输入回执无效/);
+});
 
 async function assertHandoff(
     service: ReturnType<typeof createTodoService>,
