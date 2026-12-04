@@ -251,13 +251,12 @@ function verifyPatch(
     backupPath: string,
     archivePath: string,
     entry: string,
-    stubLength: number,
+    expectedStartup: Buffer,
 ): void {
     withArchive(backupPath, (backup) =>
         withArchive(archivePath, (patched) => {
-            const original = readEntry(backup, entry);
-            if (!readEntry(patched, entry).subarray(stubLength).equals(original))
-                throw new Error("patched startup entry does not keep the original program");
+            if (!readEntry(patched, entry).equals(expectedStartup))
+                throw new Error("patched startup entry differs from the expected program");
             const manifest = readEntry(backup, "package.json");
             if (!readEntry(patched, "package.json").equals(manifest))
                 throw new Error("patched archive changed package.json");
@@ -286,9 +285,9 @@ function backupCopy(copy: Detection, currentHash: string): string {
 function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: string): boolean {
     const { archivePath, main: entry } = copy.archive;
     const stub = Buffer.from(loaderStub());
-    const changed = patchStartupArchive(archivePath, entry, stub, originalSha256, "copy");
-    if (changed) verifyPatch(backupPath, archivePath, entry, stub.length);
-    return changed;
+    const startup = patchStartupArchive(archivePath, entry, stub, originalSha256, "copy");
+    if (startup) verifyPatch(backupPath, archivePath, entry, startup);
+    return startup !== undefined;
 }
 
 function buildState(

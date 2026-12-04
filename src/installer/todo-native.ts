@@ -1,23 +1,12 @@
 import { type EntryTransform, patchEntries, readEntry, withArchive } from "./asar.js";
-import { RPM_50957_ASAR_SHA256, SENTINEL } from "./constants.js";
+import { RPM_50957_ASAR_SHA256, RPM_101703_ASAR_SHA256, SENTINEL } from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
+import { composerAsset101703, patchComposer101703 } from "./todo-native-composer-101703.js";
 import { patchTodoPermissions } from "./todo-native-permissions.js";
+import { patchAnchors, prepareSplitTodoRenderer } from "./todo-native-renderer.js";
 
 const bootEntry = "webview/assets/348410.74c471ad5c.js";
 const bridge = "globalThis.__codexEnhancerTodoNative";
-
-function replaceOnce(source: string, anchor: string, replace: string): string {
-    const offset = source.indexOf(anchor);
-    if (offset === -1 || source.indexOf(anchor, offset + anchor.length) !== -1)
-        throw new Error(`TODO native anchor changed: ${anchor}`);
-    return source.slice(0, offset) + replace + source.slice(offset + anchor.length);
-}
-
-function patchAnchors(source: string, ...replacements: (readonly [string, string])[]): string {
-    for (const [anchor, replacement] of replacements)
-        source = replaceOnce(source, anchor, replacement);
-    return source;
-}
 
 function patchModel(source: string): string {
     const marker = source.indexOf("modelSettingsPersistAsDefault:");
@@ -181,7 +170,7 @@ function patchFilePicker(source: string): string {
 }
 
 export function supportsTodoNative(originalHash: string): boolean {
-    return originalHash === RPM_50957_ASAR_SHA256;
+    return originalHash === RPM_50957_ASAR_SHA256 || originalHash === RPM_101703_ASAR_SHA256;
 }
 
 export function hasStartupLoader(file: string, entry: string): boolean {
@@ -212,10 +201,38 @@ const asyncAssets = [
     ["904989.f9f45e137d.js", patchTodoPermissions],
 ] as const;
 
-function todoNativeEntries(): EntryTransform[] {
+const splitAsyncAssets = [
+    [composerAsset101703, patchComposer101703],
+    ["141651.98470cfbe9.js", patchMode],
+    ["286750.f6f4909ba8.js", patchTodoPermissions],
+    ["29761.a3d1dd8daf.js", patchMode, patchTodoPermissions],
+    ["309286.db61741d07.js", patchTodoPermissions],
+    ["32118.2318861222.js", patchModel],
+    ["323817.60d4a53aeb.js", patchModel],
+    ["400187.31a2f0e760.js", patchEnvironment],
+    ["415411.fd75d508ad.js", patchModel, patchTodoPermissions],
+    ["447770.b229062b60.js", patchModel],
+    ["463588.152b9cf58f.js", patchModel],
+    ["55740.5474d8e8a7.js", patchMode],
+    ["641634.4ab67e22d7.js", patchTodoPermissions],
+    ["665167.82dd59cc3c.js", patchMode],
+    ["719845.61e9ad22a6.js", patchMode, patchTodoPermissions],
+    ["781213.264b417808.js", patchModel],
+    ["79584.579e004c8f.js", patchTodoPermissions],
+    ["806683.b5a585f6a3.js", patchMode],
+    ["899663.58ec75c2f8.js", patchMode],
+    ["912741.5a17c972df.js", patchMode],
+    ["940956.775ec0097a.js", patchModel],
+    ["973480.1425930fc6.js", patchMode],
+] as const;
+
+function todoNativeEntries(
+    asyncEntries: readonly (readonly [string, ...Array<(source: string) => string>])[],
+    bootPath: string,
+): EntryTransform[] {
     const boot = Buffer.from(todoNativeBootSource());
     return [
-        ...asyncAssets.map(
+        ...asyncEntries.map(
             ([entry, ...patches]): EntryTransform => [
                 `webview/assets/async/${entry}`,
                 (input) => {
@@ -225,7 +242,7 @@ function todoNativeEntries(): EntryTransform[] {
                 },
             ],
         ),
-        [bootEntry, (input) => Buffer.concat([boot, input])],
+        [bootPath, (input) => Buffer.concat([boot, input])],
     ];
 }
 
@@ -235,21 +252,35 @@ export function patchStartupArchive(
     loader: Buffer,
     originalHash: string,
     mode: "copy" | "in-place",
-): boolean {
-    function* entries(): Generator<EntryTransform> {
-        let needsLoader = mode === "in-place";
-        yield [
-            entry,
-            (current) => {
-                needsLoader ||= !current.includes(SENTINEL);
-                const bytes = needsLoader ? Buffer.concat([loader, current]) : current;
-                if (mode === "copy" && !bytes.includes(SENTINEL))
-                    throw new Error("loader sentinel was not written into the startup entry");
-                return bytes;
-            },
-        ];
-        if (needsLoader && supportsTodoNative(originalHash)) yield* todoNativeEntries();
-    }
-    const [startup] = patchEntries(archive, entries());
-    return startup !== undefined;
+): Buffer | undefined {
+    if (mode === "copy" && hasStartupLoader(archive, entry)) return undefined;
+    const nativeEntries =
+        originalHash === RPM_50957_ASAR_SHA256 ? todoNativeEntries(asyncAssets, bootEntry) : [];
+    const split =
+        originalHash === RPM_101703_ASAR_SHA256
+            ? prepareSplitTodoRenderer(
+                  archive,
+                  todoNativeEntries(splitAsyncAssets, "webview/assets/348410.e9ea667b94.js"),
+              )
+            : undefined;
+    const [startup] = patchEntries(
+        archive,
+        [
+            [
+                entry,
+                (current) => {
+                    const bytes = Buffer.concat([
+                        loader,
+                        split ? split.patchStartup(current) : current,
+                    ]);
+                    if (mode === "copy" && !bytes.includes(SENTINEL))
+                        throw new Error("loader sentinel was not written into the startup entry");
+                    return bytes;
+                },
+            ],
+            ...nativeEntries,
+        ],
+        split?.directory,
+    );
+    return startup;
 }

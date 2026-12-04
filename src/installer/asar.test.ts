@@ -13,7 +13,7 @@ import {
     sha256ArchiveHeader,
     withArchive,
 } from "./asar.js";
-import { loaderStub } from "./constants.js";
+import { loaderStub, RPM_101703_ASAR_SHA256 } from "./constants.js";
 import { createArchive } from "./test-support/archive.js";
 import { patchStartupArchive } from "./todo-native.js";
 
@@ -105,6 +105,57 @@ test("renderer archive patches publish together after every transform succeeds",
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
     }
+});
+
+test("the startup patch and added renderer assets are published in one archive", (context) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codex-enhancer-asar-"));
+    context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const archivePath = path.join(directory, "app.asar");
+    createArchive(archivePath, [{ path: "main.js", data: "start()" }]);
+    const stock = fs.readFileSync(archivePath);
+    const startup = Buffer.from("startPatched()");
+    const change = [["main.js", () => startup]] as const;
+    assert.throws(
+        () =>
+            patchEntries(archivePath, change, {
+                name: "main.js",
+                files: new Map([["boot.js", Buffer.from("boot()")]]),
+            }),
+        /cannot be added/,
+    );
+    assert.deepEqual(fs.readFileSync(archivePath), stock);
+
+    const files = new Map([
+        ["boot.js", Buffer.from("boot()")],
+        ["composer.js", Buffer.from("composer()")],
+    ]);
+    patchEntries(archivePath, change, { name: "todo", files });
+    withArchive(archivePath, (archive) => {
+        assert.deepEqual(readEntry(archive, "main.js"), startup);
+        for (const [file, bytes] of files)
+            assert.deepEqual(readEntry(archive, `todo/${file}`), bytes);
+    });
+});
+
+test("a mismatched split TODO renderer is rejected before changing the startup archive", (context) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codex-enhancer-asar-"));
+    context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const archivePath = path.join(directory, "app.asar");
+    createArchive(archivePath, [{ path: "main.js", data: "start()" }]);
+    createArchive(path.join(directory, "webview.asar"), []);
+    const stock = fs.readFileSync(archivePath);
+    assert.throws(
+        () =>
+            patchStartupArchive(
+                archivePath,
+                "main.js",
+                Buffer.from(loaderStub()),
+                RPM_101703_ASAR_SHA256,
+                "in-place",
+            ),
+        /webview\.asar/,
+    );
+    assert.deepEqual(fs.readFileSync(archivePath), stock);
 });
 
 test("a failed TODO renderer patch leaves the archive startup entry untouched", (context) => {

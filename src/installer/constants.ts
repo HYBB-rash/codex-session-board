@@ -1,5 +1,5 @@
 export const SENTINEL = "CODEX_ENHANCER_LOADER_V1";
-export const PATCH_VERSION = "0.4.0";
+export const PATCH_VERSION = "0.4.1";
 export const LINK_NAME = ".codex-enhancer-link.json";
 export const APP_ID = "codex-enh-poc";
 export const IN_PLACE_APP = "/opt/codex-desktop";
@@ -8,6 +8,8 @@ export const IN_PLACE_ARCHIVE = "resources/app.asar";
 export const IN_PLACE_RECEIPT = "installation.json";
 export const RPM_50957_ASAR_SHA256 =
     "641776c60cdda9c8a1048cfb0a775137e8d1fba1fbb3e7cf2f372ad3c011cde0";
+export const RPM_101703_ASAR_SHA256 =
+    "67489768ae60c6361bd2b22be96fe3769fb33929fbe41064feee71cfd8db67d9";
 
 function startupLoader(source: string): string {
     return `/*${SENTINEL}*/;try{${source}}catch(e){console.error("${SENTINEL}",e)}\n`;
