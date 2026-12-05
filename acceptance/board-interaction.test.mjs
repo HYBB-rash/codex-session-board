@@ -132,17 +132,18 @@ function todoSortFixture(refreshed) {
 
 function boardHost(frame, result, scope) {
     const canDefer = scope !== "missing-deferred";
-    const unsupportedRemoteHosts =
+    const remoteHost =
         scope === "remote-control"
-            ? [
-                  {
-                      hostId: "remote-control:fixture",
-                      hostLabel: "测试 MacBook",
-                      reason: "本版本暂不支持通过 Remote Control 管理远程任务，请使用 SSH 连接。",
-                  },
-              ]
+            ? { hostId: "remote-control:fixture", hostLabel: "测试 MacBook" }
             : undefined;
     let session = { ...initialCard(), canDefer, canArchive: true };
+    if (remoteHost)
+        session = {
+            ...session,
+            ...remoteHost,
+            id: JSON.stringify([remoteHost.hostId, session.threadId]),
+            remote: true,
+        };
     let nextUpdate;
     let columnSorts;
     let nextSort;
@@ -179,7 +180,15 @@ function boardHost(frame, result, scope) {
             ? { todos: todoSortFixture(refreshed), todoSupported: true }
             : {}),
         archivedSessions: session.archived ? [session] : [],
-        health: { connected: true, nativeVerified: true, unsupportedRemoteHosts },
+        health: {
+            connected: true,
+            nativeVerified: true,
+            ...(remoteHost && {
+                remoteRegistry: [remoteHost],
+                remoteHosts: [remoteHost],
+                remoteConnections: [{ ...remoteHost, connected: true, scanComplete: true }],
+            }),
+        },
         projectCatalog: { loaded: true, items: [] },
     });
     const background = {
@@ -553,17 +562,17 @@ async function checkPlacement(controls, host) {
     await checkPlacementDraft(controls, host);
 }
 
-async function checkRemoteControl({ find }) {
-    const notice = find("#health-summary")?.textContent;
-    requireInBrowser(
-        notice?.includes("暂不支持通过 Remote Control") && notice.includes("请使用 SSH"),
-        "board does not surface the SSH requirement",
-    );
+async function checkRemoteControl({ find, drag, title }, { calls, current }) {
     find("#health-more").click();
     await until(() => find("#health-details[open]"), "connection details did not open");
-    const host = find('[data-key="remote-control:fixture"]');
-    requireInBrowser(host?.textContent.includes("测试 MacBook"), "missing unsupported host");
-    requireInBrowser(!host.querySelector("button"), "unsupported host offered a connect action");
+    const host = find('[data-key="host:remote-control:fixture"]');
+    requireInBrowser(host?.textContent.includes("测试 MacBook"), "missing paired host");
+    find("#health-more").click();
+    drag(title(), "dragstart");
+    drag(find("#column-blocked .column-heading"), "drop");
+    await until(() => current().state === "blocked", "remote card could not be moved");
+    const update = calls.find(({ name }) => name === "board_update");
+    requireInBrowser(update?.args.id === current().id, "remote route was lost on save");
 }
 
 async function checkArchive({ find }, { calls, current }) {
@@ -990,6 +999,7 @@ async function fixture(scope) {
             "reply-sorting": checkReplySort,
             "open-creation-order": checkOpenKeepsCreationOrder,
             "todo-sorting": checkTodoSort,
+            "remote-control": checkRemoteControl,
         }[scope];
         if (directCheck) {
             await directCheck(controls, host);
@@ -1012,7 +1022,6 @@ async function fixture(scope) {
             deferral: checkDeferral,
             placement: checkPlacement,
             "missing-deferred": checkMissingDeferredSection,
-            "remote-control": checkRemoteControl,
         };
         await checks[scope](controls, host);
         if (result.textContent === "waiting") result.textContent = "passed";
@@ -1344,7 +1353,7 @@ test("session placement follows confirmed data and keeps save internals off the 
     check(context, "placement"));
 test("dropping onto deferred reports a missing native section without changing the card", (context) =>
     check(context, "missing-deferred"));
-test("the board explains that Remote Control requires switching to SSH", (context) =>
+test("the board displays the paired Remote Control host and saves a card move on its route", (context) =>
     check(context, "remote-control"));
 test("a card stays put while archiving, then can be found, opened and restored in history", (context) =>
     check(context, "archive"));
