@@ -29,6 +29,10 @@
 
 实验使用 `/Applications/ChatGPT.app` 的逐字节副本和独立 Electron 用户目录，未退出日用窗口。副本沿用本机 `~/.codex` 的登录和连接。
 
+## macOS 原生 TODO
+
+[官方窗口适配](../src/installer/official/todo.ts)按 `webview.asar` 摘要匹配支持的构建。看板在窗口初始化时复用 [原生编辑器补丁](../src/installer/todo-native.ts)，在内存中替换匹配的模块，待全部就绪后启用 TODO。应用包及签名保持原样。本机 TODO 显式预选本机执行，避免原生编辑器沿用上次选中的远程主机。
+
 ## 与管道模式的区别
 
 上一轮原型使用 `--remote-debugging-pipe`。最后一个持有管道的进程退出时，官方窗口随之退出，需要常驻进程保管文件描述符。端口模式由 Chromium 自己持有监听端点，看板进程只作为客户端连接，断开不影响窗口生命周期。
