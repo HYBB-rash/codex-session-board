@@ -60,7 +60,6 @@ const POPOVER_CONTENT = '[data-slot="popover-content"]';
 const POPPER_WRAPPER = "[data-radix-popper-content-wrapper]";
 const SUMMARY_CONTENT = '[data-pip-obstacle="thread-summary-panel-popover"]';
 const SUMMARY_POPUP = `${POPOVER_CONTENT}:has(${SUMMARY_CONTENT})`;
-const INLINE_SUMMARY = '[data-pip-obstacle="thread-summary-panel"]';
 type SummaryPlacement = "popover" | "inline";
 const SUMMARY_INSET = 8;
 const SUMMARY_SPACE = 300 + SUMMARY_INSET * 2;
@@ -370,7 +369,7 @@ function placeConversation(
     const titlebarHeight = Math.min(headerHeight, Math.max(0, viewport.height - 1));
     const rules =
         floatingConversationRules(viewport, opening, titlebarHeight, radius) +
-        centeredConversationRules(viewport, titlebarHeight, hasTabs, splitWidth, summary);
+        centeredConversationRules(viewport, titlebarHeight, splitWidth, summary);
     if (style.textContent !== rules) style.textContent = rules;
     panel.style.clipPath = conversationClip(box, opening, radius);
 }
@@ -432,7 +431,6 @@ function conversationClip(box: DOMRect, { left, top, right, bottom }: DOMRect, r
 function centeredConversationRules(
     viewport: DOMRect,
     titlebarHeight: number,
-    hasTabs: boolean,
     splitWidth: string | null,
     summary: SummaryPlacement | null,
 ) {
@@ -440,19 +438,12 @@ function centeredConversationRules(
     const reservedWidth = summary ? columnWidth : 0;
     const sideLimit = `${(viewport.width - reservedWidth) * 0.46}px`;
     const tabWidth = splitWidth ? `min(${splitWidth}, ${sideLimit})` : null;
-    const layout = `${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *)`;
-    const insetSelector =
-        summary === "popover" ? layout : `${layout} [data-request-input-activity-root]`;
-    const margin = summary && (!hasTabs || summary === "popover") ? insetSelector : "";
-    const inlineSummary = `${layout} :has(> ${INLINE_SUMMARY})`;
     return `
         ${ACTIVE_MAIN} ${MAIN_LAYOUT} ${TIMELINE_SCROLL} {
             scrollbar-width: none !important;
         }
         ${splitWidth != null ? centeredSplitRules(tabWidth, sideLimit) : ""}
-        ${margin ? `${margin} { margin-inline-end: ${columnWidth}px !important; }` : ""}
         ${summary === "popover" ? summaryPopupRules(viewport, titlebarHeight, columnWidth, tabWidth ?? "0px") : ""}
-        ${summary === "inline" ? `${inlineSummary} { max-width: ${columnWidth - SUMMARY_INSET}px !important; }` : ""}
         ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT}[data-state="closed"] ${SUMMARY_CONTENT}) {
             visibility: hidden !important;
         }
@@ -467,6 +458,9 @@ function summaryPopupRules(
 ): string {
     const width = columnWidth - SUMMARY_INSET * 2;
     return `
+        ${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *) {
+            margin-inline-end: ${columnWidth}px !important;
+        }
         ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT} ${SUMMARY_CONTENT}) {
             left: calc(${viewport.right - columnWidth + SUMMARY_INSET}px - ${tabWidth}) !important;
             top: ${viewport.top + titlebarHeight + SUMMARY_INSET}px !important;

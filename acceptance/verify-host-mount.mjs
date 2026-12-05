@@ -15,7 +15,7 @@ const fixture = `<!doctype html>
   .text-conversation-title { font-size: 13px; }
   [class~="font-[510]"] { font-weight: 510; }
   .leading-5 { line-height: 20px; }
-  [data-app-shell-main-content-layout]:has(> aside:not([hidden]) > [data-pip-obstacle="thread-summary-panel"]):has(+ aside:not([hidden]))
+  [data-app-shell-main-content-layout]:has(> aside:not([hidden]) > [data-pip-obstacle="thread-summary-panel"])
     > [data-request-input-activity-root] { padding-inline-end: 316px; }
 </style>
 <div id="row"><button data-sidebar-destination>Conversations</button></div>
@@ -430,7 +430,7 @@ const fixture = `<!doctype html>
       const end = sidePanel.hidden
         ? conversation.getBoundingClientRect().right
         : sidePanel.getBoundingClientRect().left;
-      if (!near(chat.right + 8, shown.left) || !near(composer.right, chat.right) ||
+      if (!near(shown.width, 300) || !near(chat.right + 8, shown.left) || !near(composer.right, chat.right) ||
           !near(shown.right + 8, end) || !isClickable(inlineCard) || !isClickable(threadInput))
         throw new Error(label + " misplaced the chat or summary " + JSON.stringify({chat, composer, shown, end}));
       if (!sidePanel.hidden) checkNativeSplit(label, shown.width + 16);
@@ -456,6 +456,14 @@ const fixture = `<!doctype html>
     if (!near(conversation.getBoundingClientRect().width, centeredSurface.width + 316) ||
         !near(checkInlineSummary("closing native tabs with the inline summary open"), centeredSurface.width))
       throw new Error("closing native tabs did not restore the inline summary layout");
+    for (const width of [620, 900, 1100, 1440, 2560]) {
+      workspace.style.width = width + "px";
+      window.dispatchEvent(new Event("resize"));
+      await settle();
+      checkInlineSummary("resizing with the inline summary to " + width + "px");
+    }
+    workspace.style.width = originalWorkspaceWidth;
+    window.dispatchEvent(new Event("resize"));
     summary.click();
     await settle();
     if (!near(conversation.getBoundingClientRect().width, centeredSurface.width) ||
@@ -651,9 +659,10 @@ try {
         browser,
         [
             "--headless",
+            "--disable-gpu",
             "--dump-dom",
             "--no-proxy-server",
-            "--window-size=1600,850",
+            "--window-size=2800,850",
             "--virtual-time-budget=2500",
             `--user-data-dir=${profile}`,
             url,
