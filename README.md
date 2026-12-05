@@ -1,6 +1,6 @@
 # Codex Enhancer 会话看板
 
-从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接，状态列对应 Codex 原生侧栏分区。默认安装独立副本。Fedora 也可以选择原地安装。
+从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接，状态列对应 Codex 原生侧栏分区。Fedora 支持原地安装，macOS 和 Windows 可通过启动器接入官方窗口。
 
 ## 安装和打开
 
@@ -44,6 +44,8 @@ node dist/bin/codex-enhancer.js launch
 
 ### macOS 官方窗口接入（实验）
 
+从源码安装时，在项目根目录用 Node.js 22 或更新版本运行 `npm ci --include=dev`，再运行 `npm run install:in-place`。命令构建当前工作区并安装 `~/Applications/Codex 看板.app`，无需管理员权限。启动器使用该工作区的构建产物。再次执行同一命令可更新启动器和构建产物。
+
 这条路线直接启动 `/Applications/ChatGPT.app`，不复制、不修改、不重签应用包，只追加本机回环调试端口，再把现有看板运行时注入官方窗口。实验副本与官方包的 `app.asar` 摘要一致，深度严格验签通过。
 
 ```zsh
@@ -54,7 +56,7 @@ node dist/bin/codex-enhancer.js official stop
 node dist/bin/codex-enhancer.js official install-launcher
 ```
 
-`start` 启动官方应用、注入「会话看板」侧栏入口并常驻看板服务。原生侧栏入口、看板页面、打开会话和拖拽移卡都走官方窗口自己的登录和连接，看板服务退出不会带走 Codex 窗口。调试端口只绑定 `127.0.0.1`，端口文件位于 Electron 用户目录，启动记录写在 `state/official/launch.json`，权限为 `0600`。
+`start` 启动并显示官方窗口，等原生侧栏出现后挂载「会话看板」入口，并保持看板服务运行。原生侧栏入口、看板页面、打开会话和拖拽移卡都走官方窗口自己的登录和连接，看板服务退出不会带走 Codex 窗口。调试端口只绑定 `127.0.0.1`，端口文件位于 Electron 用户目录，启动记录写在 `state/official/launch.json`，权限为 `0600`。
 
 `install-launcher` 生成 `~/Applications/Codex 看板.app`。把日常 Dock 图标换成它，启动时会自动执行 `official start`。第一次切换需要完全退出当前 Codex，再从新图标启动。`official check` 只读回账号、原生侧栏分区和已连接主机。
 
