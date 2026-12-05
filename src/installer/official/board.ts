@@ -7,6 +7,7 @@ import { errorText } from "../../error-text.js";
 import type { DesktopCommand } from "../../extensions/desktop/world.js";
 import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
+import { createBoardRelay } from "../../runtime/board/broker.js";
 import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
@@ -32,6 +33,9 @@ export interface BridgeRequest {
 }
 
 type OfficialStorage = ReturnType<typeof boardStorageChannels>;
+
+type OfficialPage = { connection: CdpConnection; binding: string };
+type OfficialRelay = ReturnType<typeof createBoardRelay<OfficialPage>>;
 
 const item = boardSidebarItem();
 
@@ -102,11 +106,12 @@ async function invoke(
 }
 
 function receive(
-    connection: CdpConnection,
+    page: OfficialPage,
     storage: OfficialStorage,
-    binding: string,
+    relay: OfficialRelay | undefined,
     value: unknown,
 ): void {
+    const { connection, binding } = page;
     if (typeof value !== "object" || value === null) return;
     const params = value as { name?: unknown; payload?: unknown };
     if (params.name !== binding || typeof params.payload !== "string") return;
@@ -116,6 +121,7 @@ function receive(
     } catch {
         return;
     }
+    if (!request || !Number.isSafeInteger(request.id) || !Array.isArray(request.args)) return;
     if (process.env.CODEX_ENHANCER_DEBUG_BRIDGE === "1")
         logBoard("bridge-call", {
             method: request.method,
@@ -123,11 +129,21 @@ function receive(
             id: request.id,
         });
     if (request.method === "send") {
-        if (request.channel === "codex-enhancer:proof")
-            logBoard("proof", { value: request.args[0] });
+        switch (request.channel) {
+            case "codex-enhancer:proof":
+                logBoard("proof", { value: request.args[0] });
+                break;
+            case "codex-enhancer:board-authority":
+                relay?.publish(page, request.args[0]);
+                break;
+            case "codex-enhancer:board-result":
+                relay?.reply(page, request.args[0]);
+                break;
+        }
         bridgeReply(connection, binding, request.id, true, null);
         return;
     }
+    if (request.method !== "invoke") return;
     void invoke(connection, storage, request.channel, request.args).then(
         (result) => bridgeReply(connection, binding, request.id, true, result),
         (error: unknown) => bridgeReply(connection, binding, request.id, false, errorText(error)),
@@ -135,16 +151,17 @@ function receive(
 }
 
 async function inject(
-    connection: CdpConnection,
+    page: OfficialPage,
     storage: OfficialStorage,
-    binding: string,
+    relay: OfficialRelay | undefined,
 ): Promise<void> {
+    const { connection, binding } = page;
     await connection.call("Runtime.enable");
     await connection.call("Page.enable");
     const added = await connection.call("Runtime.addBinding", { name: binding });
     if (added.error) throw new Error(added.error.message ?? "无法建立看板桥接");
     connection.onEvent((method, params) => {
-        if (method === "Runtime.bindingCalled") receive(connection, storage, binding, params);
+        if (method === "Runtime.bindingCalled") receive(page, storage, relay, params);
     });
     const shim = readFileSync(path.join(outputDir, "official", "inject.js"), "utf8");
     await evaluate(
@@ -217,17 +234,19 @@ async function attachOnce(
     storage: OfficialStorage,
     signal: AbortSignal,
     todo: ReturnType<typeof prepareOfficialTodo>,
+    relay: OfficialRelay | undefined,
 ) {
     const created = process.platform === "win32" ? windowsProcessCreated(process.pid) : null;
     if (process.platform === "win32" && !created) throw new Error("无法确认看板服务进程");
     const attached = await attachOfficial(appPid);
     const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
+    const page = { connection: attached.connection, binding };
     try {
         if (todo)
             await installOfficialTodo(attached.connection, todo).catch((error: unknown) => {
                 logBoard("todo-install-failed", { error: errorText(error) });
             });
-        await inject(attached.connection, storage, binding);
+        await inject(page, storage, relay);
         writeBoard({
             pid: process.pid,
             appPid,
@@ -244,6 +263,7 @@ async function attachOnce(
             1000,
         ).catch(() => undefined);
         attached.connection.close();
+        relay?.release(page);
         if (readBoard()?.pid === process.pid) clearBoard();
     }
 }
@@ -251,17 +271,32 @@ async function attachOnce(
 async function runOfficialBoard(): Promise<void> {
     const launch = readLaunch();
     if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
-    const storage = boardStorageChannels(path.join(stateDir, "session-board"), "official");
-    const todo = process.platform === "darwin" ? prepareOfficialTodo(launch.appDir) : undefined;
+    const directory = path.join(stateDir, "session-board");
+    const storage = boardStorageChannels(directory, "official");
+    const macOS = process.platform === "darwin";
+    const todo = macOS ? prepareOfficialTodo(launch.appDir) : undefined;
+    const relay = macOS
+        ? createBoardRelay<OfficialPage>(directory, async ({ connection, binding }, request) => {
+              const delivered = await evaluate<boolean>(
+                  connection,
+                  `Boolean(${ownsBridge(binding)} && window.__officialBridgeReceive?.(${JSON.stringify(request)}))`,
+                  5000,
+              );
+              if (!delivered) throw new Error("Codex 看板已重新连接，请重试");
+          })
+        : undefined;
     const controller = new AbortController();
     const stop = () => controller.abort();
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);
     let failures = 0;
+    const server = await relay?.listen(logBoard).catch((error: unknown) => {
+        logBoard("board-listen-failed", { error: errorText(error) });
+    });
     try {
         while (!controller.signal.aborted && isRunning(launch.pid)) {
             try {
-                await attachOnce(launch.pid, storage, controller.signal, todo);
+                await attachOnce(launch.pid, storage, controller.signal, todo, relay);
                 failures = 0;
             } catch (error) {
                 failures++;
@@ -274,6 +309,7 @@ async function runOfficialBoard(): Promise<void> {
     } finally {
         process.removeListener("SIGINT", stop);
         process.removeListener("SIGTERM", stop);
+        await server?.close();
     }
     logBoard("board-stopped", { pid: process.pid });
 }
