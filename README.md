@@ -125,7 +125,7 @@ sudo /usr/bin/node dist/bin/codex-enhancer.js uninstall --in-place
 
 ## 网页、PWA 和 CLI
 
-Enhancer 副本运行时，网页看板在 `http://127.0.0.1:18767/`。可以从浏览器的应用安装入口安装。网页、MCP 和 CLI 的会话操作由运行中的 Codex 窗口执行。连接断开时，缓存只用于展示。
+Enhancer 副本和 macOS 官方窗口启动器默认在 `http://127.0.0.1:18767/` 提供网页看板。可以从浏览器的应用安装入口安装。网页、MCP 和 CLI 的会话操作由运行中的 Codex 窗口执行。连接断开时，缓存只用于展示。
 
 ```bash
 node dist/bin/codex-session-board.js serve
@@ -134,7 +134,7 @@ node dist/bin/codex-session-board.js check-sections
 node dist/bin/codex-session-board.js mcp
 ```
 
-MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--state-dir`，或把 `CODEX_ENHANCER_STATE_DIR` 指向 Enhancer 的 `state/`。`stop` 核对实例后关闭网页服务。重新启动 Enhancer 副本可恢复服务。
+MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--state-dir`，或把 `CODEX_ENHANCER_STATE_DIR` 指向 Enhancer 的 `state/`。`stop` 核对实例后关闭网页服务。重新启动 Enhancer 可恢复网页服务。
 
 在 Codex 桌面端，从 Enhancer 侧栏的「会话看板」打开页面。
 
