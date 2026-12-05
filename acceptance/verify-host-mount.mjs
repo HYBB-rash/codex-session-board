@@ -581,9 +581,19 @@ const fixture = `<!doctype html>
     window.dispatchEvent(new Event("resize"));
     await check(null, "stopped host retained a launcher");
     const left = document.createElement("aside");
+    left.style.cssText = "width:340px;flex-shrink:0";
     left.innerHTML = "<div data-app-action-sidebar-scroll></div>";
     workspace.prepend(left);
+    const nativePage = document.createElement("div");
+    nativePage.setAttribute("data-app-shell-page-surface", "");
+    nativePage.style.cssText = "display:flex;flex:1;min-width:0";
+    const nativePane = document.createElement("div");
+    nativePane.style.cssText = "display:flex;flex:1;min-width:0;clip-path:inset(0)";
+    conversation.replaceWith(nativePage);
+    nativePage.append(nativePane);
+    nativePane.append(conversation);
     const expand = document.createElement("button");
+    let openWideConversation;
     const wideHost = runtime.startUiHost({
       async fetchState() {
         return {items: [{id: "session-board", title: "Session Board", route: "/session-board",
@@ -596,7 +606,8 @@ const fixture = `<!doctype html>
         container.append(expand);
         expand.onclick = () => open(expand);
       },
-      mountPage(_id, panel, _close, _closeConversation, _openConversation, collapse) {
+      mountPage(_id, panel, _close, _closeConversation, open, collapse) {
+        openWideConversation = open;
         const content = document.createElement("div");
         const root = content.attachShadow({mode:"open"});
         const button = document.createElement("button");
@@ -616,6 +627,20 @@ const fixture = `<!doctype html>
         !workspace.inert || getComputedStyle(rail).visibility !== "hidden" ||
         getComputedStyle(left).visibility !== "hidden" || boardRoot.activeElement?.id !== "board-collapse")
       throw new Error("full board did not cover and deactivate the native workspace");
+    content.setAttribute("data-thread-find-target", "conversation");
+    const wideOpening = openWideConversation(() => Promise.resolve());
+    covered.querySelector(loading).getAnimations()[0].finish();
+    if (!await wideOpening) throw new Error("the wide board did not open its native conversation");
+    const surface = conversation.getBoundingClientRect();
+    const leftOfNativePane = surface.left + 24;
+    const hit = document.elementFromPoint(leftOfNativePane, surface.top + surface.height / 2);
+    if (leftOfNativePane >= nativePane.getBoundingClientRect().left ||
+        !conversation.contains(hit) || !isClickable(threadInput))
+      throw new Error("the wide conversation is clipped at the native sidebar boundary");
+    covered.querySelector(scrim).click();
+    if (getComputedStyle(nativePane).clipPath === "none")
+      throw new Error("closing the floating conversation removed the native pane's clipping");
+    content.removeAttribute("data-thread-find-target");
     boardRoot.activeElement.click();
     if (document.querySelector(page) || workspace.inert || document.activeElement !== expand ||
         !threadInput.isConnected || threadInput.value !== "unsent")

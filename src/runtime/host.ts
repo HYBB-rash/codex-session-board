@@ -382,6 +382,9 @@ function floatingConversationRules(
 ) {
     const panelCorner = titlebarHeight ? 0 : radius;
     return `
+        ${WORKSPACE} [data-app-shell-page-surface]:not([data-app-shell-active-page="false"] *) > :has(> ${MAIN_SURFACE}) {
+            clip-path: none !important;
+        }
         ${ACTIVE_MAIN}, ${FLOATING_TITLEBAR} {
             position: fixed !important;
             margin: 0 !important;
