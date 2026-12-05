@@ -1676,6 +1676,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return {
             accountScope: requiredScope(),
             hostTaskState: hostTasks(),
+            taskSidebar: runtime.settings.taskSidebar ?? hostTasks(),
             recentResults: runtime.settings.recentResults === true,
             states,
             sessions: boardSessions,

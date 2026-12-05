@@ -550,8 +550,17 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         connection: HostConnection,
         cwd: string,
         command: string[],
-        options: { writableRoots?: string[]; timeoutMs?: number } = {},
+        options: { readOnly?: boolean; writableRoots?: string[]; timeoutMs?: number } = {},
     ) {
+        const sandboxPolicy = options.readOnly
+            ? { type: "readOnly", networkAccess: false }
+            : {
+                  type: "workspaceWrite",
+                  writableRoots: options.writableRoots ?? [cwd],
+                  networkAccess: false,
+                  excludeTmpdirEnvVar: true,
+                  excludeSlashTmp: true,
+              };
         const result = (await request(
             connection,
             "command/exec",
@@ -560,13 +569,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                 cwd,
                 timeoutMs: options.timeoutMs ?? 5000,
                 outputBytesCap: 16384,
-                sandboxPolicy: {
-                    type: "workspaceWrite",
-                    writableRoots: options.writableRoots ?? [cwd],
-                    networkAccess: false,
-                    excludeTmpdirEnvVar: true,
-                    excludeSlashTmp: true,
-                },
+                sandboxPolicy,
             },
             options.timeoutMs === undefined
                 ? undefined

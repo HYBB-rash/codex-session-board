@@ -432,10 +432,7 @@ function composerProject(command: ComposerOpen, workspace: WorkspaceModule, scop
     return undefined;
 }
 
-function registerRemoteProject(
-    command: Extract<DesktopCommand, { kind: "new" }>,
-    modules: DesktopModules,
-): string {
+function registerRemoteProject(command: ComposerOpen, modules: DesktopModules) {
     const initialPath = command.roots[0];
     if (command.hostId === "local" || command.roots.length !== 1 || !initialPath)
         throw new Error("Codex 尚未登记此项目，请在原生项目设置中核对目录");
@@ -509,10 +506,7 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
     const workspace =
         command.projectId === null && command.hostId === "local" ? {} : workspaceModule(modules);
     const activeProject = composerProject(command, workspace, scope);
-    if (activeProject === undefined) {
-        if (command.kind === "new") return registerRemoteProject(command, modules);
-        throw new Error("Codex 尚未登记此 TODO 项目");
-    }
+    if (activeProject === undefined) return registerRemoteProject(command, modules);
     const composer: ComposerModule = exported(modules, [
         "startNewConversation:",
         "defaultCloudEnvironment",

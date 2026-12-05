@@ -86,7 +86,10 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
 
     function config(account: string): unknown {
         const file = path.join(directory, "config.json");
-        return legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
+        const settings = legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
+        return surface === "official" && process.platform === "darwin"
+            ? { taskSidebar: true, recentResults: true, ...settings }
+            : settings;
     }
 
     function projectJournal(account: string, value?: unknown): ProjectJournal | null {

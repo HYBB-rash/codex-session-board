@@ -797,8 +797,14 @@ async function openConversation(
     try {
         const [, destination] = await Promise.all([
             animateConversation(loading, conversation.scrim, start),
-            typeof navigate === "function" ? navigate().then(() => undefined) : navigate.openCard(),
+            typeof navigate === "function"
+                ? navigate().then((result) => (result === "registration" ? result : undefined))
+                : navigate.openCard(),
         ]);
+        if (destination === "registration") {
+            if (host.conversation === conversation) closeConversation(host);
+            return false;
+        }
         const target = await waitForConversation(host, conversation, options?.draft);
         if (!target || host.conversation !== conversation) return false;
         loading.remove();
