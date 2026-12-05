@@ -8,6 +8,8 @@ The current Codex window owns login, host connections, projects, threads, and na
 
 The board's **Codex remote connections** button opens the current window's native connection settings. [Connection entry point](../../src/ui/controller.ts)
 
+SSH and paired Remote Control hosts use the same session discovery, navigation, editing, archive, and restore paths. In host-task mode, edits become available after the current connection confirms the remote task journal. If that read fails, the board can still display and open confirmed sessions and shows the journal error in connection details. With project management enabled, a verified Remote Control alias for an SSH owner can continue to open sessions after SSH disconnects. Edits to those cards resume when the owning SSH route is confirmed again.
+
 ## Local state and public operations
 
 See [board records and recovery](recovery.md) for commit ownership by storage mode and lost archive or restore replies.

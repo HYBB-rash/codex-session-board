@@ -4,7 +4,7 @@
 
 看板和「全部任务」读取会话所属主机的任务记录。
 
-Enhancer 从当前 Codex 窗口的本机或 SSH 连接解析目标主机的实际 `CODEX_HOME`，在同一 ChatGPT 账号下通过该目录找到同一存储。
+Enhancer 通过当前 Codex 窗口解析目标主机的实际 `CODEX_HOME`，按 ChatGPT 账号读取目标目录下的存储。
 两个独立的 Codex 数据目录各有自己的 `identity`，可以包含相同会话 ID。
 
 | 内容 | 位置 |
@@ -63,7 +63,6 @@ node dist/bin/codex-enhancer.js task-migration preview > migration-readback.json
 
 ## 验收边界
 
-本版的远程任务管理仅通过 Codex 已建立的 SSH 连接启用。
-看板与「全部任务」会提示 Remote Control 暂不支持，选择目标主机的 SSH 连接后即可管理其任务。
+使用 Codex 已连接的 SSH 或已配对的 Remote Control 主机进行隔离任务验收。分别核对目录读取、状态和备注写入、归档恢复、断线只读及重连读回。两种连接指向同一主机时，按[会话看板契约](subsystems/session-board.zh.md#桌面负责的数据)核对所属连接。
 `auth.json`、真实任务记录及含备注的迁移预览属于本地测试数据，候选包无需携带它们。
 缺少归档回执且原生目录尚未确认时，按[归档核对规则](subsystems/recovery.zh.md#归档与核对)复验待核对项，并检查原生写入次数。
