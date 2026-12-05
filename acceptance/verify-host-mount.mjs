@@ -296,6 +296,7 @@ const fixture = `<!doctype html>
       throw new Error("the native conversation did not replace the loading shell");
     const centeredTitlebar = titlebar.getBoundingClientRect();
     const centeredSurface = conversation.getBoundingClientRect();
+    const titleOffset = nativeMenu.getBoundingClientRect().left - centeredTitlebar.left;
     if (getComputedStyle(nativeTitle).font !== titleFont ||
         getComputedStyle(nativeTitle).clipPath !== "none" ||
         !nativeTitle.getClientRects().length || !nativeIcon.getClientRects().length)
@@ -496,6 +497,14 @@ const fixture = `<!doctype html>
     readingHistory.style.height = "1800px";
     content.append(readingHistory);
     content.setAttribute("data-thread-find-target", "conversation");
+    const startHeader = document.createElement("div");
+    startHeader.setAttribute("data-app-shell-header-slot", "start");
+    startHeader.style.width = "340px";
+    const nativeNavigation = document.createElement("button");
+    nativeNavigation.textContent = "Native back";
+    startHeader.append(nativeNavigation);
+    titlebar.prepend(startHeader);
+    mainHeader.style.insetInlineStart = "340px";
     const nativeContentStyle = content.style.cssText;
     content.style.cssText = "height:100%;width:100%;overflow-y:auto";
     const cardOpened = openConversation({
@@ -508,7 +517,12 @@ const fixture = `<!doctype html>
     if (!await cardOpened) throw new Error("the native session card did not open");
     const toggleLayout = rightHeader.querySelector("[data-codex-enhancer-conversation-toggle]");
     if (!toggleLayout) throw new Error("the native session card did not get a layout control");
+    if (nativeNavigation.getClientRects().length || !isClickable(nativeMenu) ||
+        !near(nativeMenu.getBoundingClientRect().left - titlebar.getBoundingClientRect().left, titleOffset))
+      throw new Error("the floating title inherited the native sidebar inset or navigation");
     toggleLayout.click();
+    if (!nativeNavigation.getClientRects().length || getComputedStyle(mainHeader).insetInlineStart !== "340px")
+      throw new Error("expanding the conversation did not restore the native header");
     const renameDialog = document.createElement("dialog");
     document.body.append(renameDialog);
     renameDialog.showModal();
@@ -545,6 +559,10 @@ const fixture = `<!doctype html>
     closeConversation();
     if (document.activeElement !== refreshedCard)
       throw new Error("closing the floating layout did not focus the refreshed card");
+    if (!nativeNavigation.getClientRects().length || getComputedStyle(mainHeader).insetInlineStart !== "340px")
+      throw new Error("closing the floating layout did not restore the native header");
+    startHeader.remove();
+    mainHeader.style.removeProperty("inset-inline-start");
     refreshedCard.replaceWith(card);
     headerGroup.remove();
     readingHistory.remove();

@@ -69,6 +69,7 @@ const CONVERSATION_CONTENT = `:is([data-thread-find-target="conversation"], [dat
 const DRAFT_COMPOSER = `.ProseMirror[contenteditable="true"]:not(${RIGHT_PANE} *)`;
 const TITLEBAR = '[data-app-shell-titlebar]:not([data-app-shell-active-page="false"] *)';
 const TITLEBAR_START = '[data-app-shell-header-slot="start"]';
+const TITLEBAR_MAIN = "[data-app-shell-main-titlebar]";
 const CONVERSATION_TITLEBAR = "data-codex-enhancer-conversation-titlebar";
 const FLOATING_TITLEBAR = `[${CONVERSATION_TITLEBAR}]`;
 const PAGE_SIDEBAR = "[data-app-shell-page-sidebar]";
@@ -409,7 +410,10 @@ function floatingConversationRules(
             -webkit-app-region: no-drag;
         }
         ${FLOATING_TITLEBAR} ${TITLEBAR_START} {
-            width: max-content !important;
+            display: none !important;
+        }
+        ${FLOATING_TITLEBAR} ${TITLEBAR_MAIN} {
+            inset-inline-start: 0 !important;
         }
         [${SCRIM}]::before {
             content: "";
@@ -495,7 +499,7 @@ function centeredSplitRules(tabWidth: string | null, sideLimit: string): string 
         ${bodyPane} > div > div > div:has([data-app-shell-tab-panel-controller="right"]) {
             width: 100% !important;
         }
-        ${tabWidth ? `${FLOATING_TITLEBAR} [data-app-shell-main-titlebar] { inset-inline-end: ${tabWidth} !important; }` : ""}
+        ${tabWidth ? `${FLOATING_TITLEBAR} ${TITLEBAR_MAIN} { inset-inline-end: ${tabWidth} !important; }` : ""}
     `;
 }
 
