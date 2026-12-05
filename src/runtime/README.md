@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 ## Follow a request
 
-The [window host](host.ts) shares bounds for clipping and shadow. Floating suspends native pane clipping at the sidebar edge. See [navigation and dismissal focus](../../docs/subsystems/session-board.md#native-overlay-focus).
+The [window host](host.ts) shares clip and shadow bounds. Floating removes native sidebar clipping and title inset, and hides window navigation. See [navigation and dismissal focus](../../docs/subsystems/session-board.md#native-overlay-focus).
 
 Codex sizes inline summaries and their transcript spacing. The board widens the overlay and reserves transcript space for popovers.
 

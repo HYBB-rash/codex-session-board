@@ -4,7 +4,7 @@
 
 ## 按请求路径查找
 
-[窗口宿主](host.ts)以同一个矩形定位看板裁剪区域和遮罩阴影。会话浮出时暂停原生内容区在侧栏边缘的裁切。见[导航与关闭后的焦点](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
+[窗口宿主](host.ts)共用裁剪和阴影边界。会话浮出时解除原生侧栏裁切和标题缩进，并隐藏窗口导航控件。见[导航与关闭后的焦点](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
 
 Codex 管理内嵌摘要的宽度和正文留白。看板加宽会话浮层，并给弹出摘要在正文旁留位。
 
