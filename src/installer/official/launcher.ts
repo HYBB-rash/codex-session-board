@@ -37,7 +37,6 @@ function infoPlist(): string {
 function launcherScript(startArgs: readonly string[]): string {
     const cli = path.join(outputDir, "bin", "codex-enhancer.js");
     const argv = ["official", "start", ...startArgs].map(quote).join(" ");
-    const receipt = path.join(stateDir, "official", "launch.json");
     const homebrew = "/opt/homebrew/bin/node";
     const node = existsSync(homebrew) ? homebrew : process.execPath;
     return `#!/bin/zsh
@@ -46,12 +45,8 @@ node=${quote(node)}
 log="$HOME/Library/Logs/codex-board-launcher.log"
 mkdir -p "$HOME/Library/Logs"
 if ! "$node" ${quote(cli)} ${argv} >>"$log" 2>&1; then
-    /usr/bin/osascript -e 'display notification "Codex 已在运行但没有看板入口。请先完全退出 Codex，再从这个图标启动。" with title "Codex 看板"' >/dev/null 2>&1 || true
+    /usr/bin/osascript -e 'display notification "请查看启动日志。如 Codex 已在运行，请完全退出后重试。" with title "Codex 看板启动失败"' >/dev/null 2>&1 || true
     exit 1
-fi
-app="$("$node" -e 'const fs=require("fs");try{process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).appDir)}catch{}' ${quote(receipt)} 2>/dev/null)"
-if [ -n "$app" ]; then
-    /usr/bin/open -a "$app"
 fi
 `;
 }
