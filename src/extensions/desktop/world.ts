@@ -137,6 +137,7 @@ interface ComposerModule {
             codexAppMode: "codex";
             freshDraft: true;
             prefillComposerMode: "local";
+            prefillLocalExecution?: true;
             prefillRemoteExecutionHostId?: string;
             codexEnhancerTodoId?: string;
         },
@@ -537,7 +538,11 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
             },
             () =>
                 navigateBesideBoard(command.boardRoute, "/", () =>
-                    start(scope, { ...options, codexEnhancerTodoId: command.binding.id }),
+                    start(scope, {
+                        ...options,
+                        ...(command.hostId === "local" && { prefillLocalExecution: true }),
+                        codexEnhancerTodoId: command.binding.id,
+                    }),
                 ),
         );
     const drafts: DraftModule =

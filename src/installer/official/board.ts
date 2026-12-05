@@ -13,6 +13,7 @@ import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
 import { attachOfficial, type CdpConnection, evaluate, withOfficialAttachment } from "./attach.js";
 import { isRunning, officialReceipt, pollOfficial, readLaunch, stopProcess } from "./launch.js";
+import { installOfficialTodo, prepareOfficialTodo } from "./todo.js";
 import { windowsProcessCreated } from "./windows.js";
 
 export interface BoardService {
@@ -211,12 +212,21 @@ function waitForDisconnect(
     });
 }
 
-async function attachOnce(appPid: number, storage: OfficialStorage, signal: AbortSignal) {
+async function attachOnce(
+    appPid: number,
+    storage: OfficialStorage,
+    signal: AbortSignal,
+    todo: ReturnType<typeof prepareOfficialTodo>,
+) {
     const created = process.platform === "win32" ? windowsProcessCreated(process.pid) : null;
     if (process.platform === "win32" && !created) throw new Error("无法确认看板服务进程");
     const attached = await attachOfficial(appPid);
     const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
     try {
+        if (todo)
+            await installOfficialTodo(attached.connection, todo).catch((error: unknown) => {
+                logBoard("todo-install-failed", { error: errorText(error) });
+            });
         await inject(attached.connection, storage, binding);
         writeBoard({
             pid: process.pid,
@@ -242,6 +252,7 @@ async function runOfficialBoard(): Promise<void> {
     const launch = readLaunch();
     if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
     const storage = boardStorageChannels(path.join(stateDir, "session-board"), "official");
+    const todo = process.platform === "darwin" ? prepareOfficialTodo(launch.appDir) : undefined;
     const controller = new AbortController();
     const stop = () => controller.abort();
     process.once("SIGTERM", stop);
@@ -250,7 +261,7 @@ async function runOfficialBoard(): Promise<void> {
     try {
         while (!controller.signal.aborted && isRunning(launch.pid)) {
             try {
-                await attachOnce(launch.pid, storage, controller.signal);
+                await attachOnce(launch.pid, storage, controller.signal, todo);
                 failures = 0;
             } catch (error) {
                 failures++;

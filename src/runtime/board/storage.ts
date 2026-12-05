@@ -141,8 +141,8 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
         "board-phase-intent": phaseIntent,
         "board-records": record,
         "board-title-result": titleResult,
+        "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
         ...(surface === "desktop" && {
-            "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
             "board-project-journal": byAccount(projectJournal),
         }),
     };

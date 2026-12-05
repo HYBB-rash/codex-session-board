@@ -226,24 +226,36 @@ const splitAsyncAssets = [
     ["973480.1425930fc6.js", patchMode],
 ] as const;
 
-function todoNativeEntries(
+const macAssets = new Map<string, string>([
+    [composerAsset101703, "852088.3d517e9177.js"],
+    ["400187.31a2f0e760.js", "400187.2ef54b8a93.js"],
+    ["719845.61e9ad22a6.js", "719845.cab377efad.js"],
+]);
+
+export const macTodoBootEntry = "webview/assets/348410.edd33fd3e8.js";
+
+export function macTodoEntries(): EntryTransform[] {
+    const assets = splitAsyncAssets.map(
+        ([entry, ...patches]) => [macAssets.get(entry) ?? entry, ...patches] as const,
+    );
+    return todoAsyncEntries(assets);
+}
+
+function todoAsyncEntries(
     asyncEntries: readonly (readonly [string, ...Array<(source: string) => string>])[],
+): EntryTransform[] {
+    return asyncEntries.map(([entry, ...patches]) => [
+        `webview/assets/async/${entry}`,
+        (input) => Buffer.from(patches.reduce((source, patch) => patch(source), input.toString())),
+    ]);
+}
+
+function todoNativeEntries(
+    asyncEntries: Parameters<typeof todoAsyncEntries>[0],
     bootPath: string,
 ): EntryTransform[] {
     const boot = Buffer.from(todoNativeBootSource());
-    return [
-        ...asyncEntries.map(
-            ([entry, ...patches]): EntryTransform => [
-                `webview/assets/async/${entry}`,
-                (input) => {
-                    let source = input.toString("utf8");
-                    for (const patch of patches) source = patch(source);
-                    return Buffer.from(source);
-                },
-            ],
-        ),
-        [bootPath, (input) => Buffer.concat([boot, input])],
-    ];
+    return [...todoAsyncEntries(asyncEntries), [bootPath, (input) => Buffer.concat([boot, input])]];
 }
 
 export function patchStartupArchive(
