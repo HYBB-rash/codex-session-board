@@ -97,6 +97,7 @@ Project management is disabled by default. For isolated acceptance, set `"projec
 Before creating a thread, the [TODO launch service](../../src/extensions/todo/service.ts) verifies the execution host, project, and working directory and prepares saved attachments and explicitly selected skills. The [TODO journal](../../src/extensions/todo/store.ts) verifies attachments by hashing their decoded bytes with the [shared SHA-256 implementation](../../src/extensions/encoding.ts) used for account scopes and migration confirmations. Inline file references retain their original paths and line numbers in the prompt. The running thread determines whether those files are readable and their line numbers are valid.
 
 Saving a TODO in the local default workspace records the host's absolute home directory for execution and keeps the native `~` for reopening the editor.
+Project directories are resolved by a read-only command on the target host. For a symlinked project, execution uses the physical path and the editor keeps the registered path.
 
 Card choices stay in the current window until Run. Refresh drops unsubmitted changes. Legacy cards keep their saved model and follow the host for missing settings. Explicit Standard and Follow host are stored separately. The [launch claim](../../src/extensions/todo/run-claim.ts) publishes the selection and operation ID at the next sequence of the displayed version. Only the winning window can launch. Replaying a request reads the original claim. Saving in the editor retains the submitted speed.
 
