@@ -18,7 +18,7 @@ Receipt lookup, release locks and first-boot cleanup share [error handling](syst
 
 ## Switching the board runtime
 
-The SHA-256 of `release.json` identifies a release. The verifier checks `dist/` against the manifest, including on reuse. Fedora in-place releases must support the loader protocol. Activation stages or verifies the supplied release. Rollback verifies the previous release. Both publish `current` and `previous` under the release lock. `active.json` selects the runtime for the next start. `runningVersion` reports the loaded version. The regression `release identity is rechecked before reusing an already staged release` covers a changed manifest at an existing destination. [Release selection](release/store.ts) · [Verifier](release/manifest.ts) · [Store tests](release/store.test.ts)
+The SHA-256 of `release.json` identifies a release. Verification checks `dist/` against the manifest, including on reuse. Fedora in-place requires the loader protocol. Fedora official requires the launcher. Activation stages or verifies the supplied release. Rollback verifies the previous release. Both publish `current` and `previous` under the release lock. `active.json` selects the next runtime. `runningVersion` reports the loaded version. The regression `release identity is rechecked before reusing an already staged release` covers a changed manifest at an existing destination. [Release selection](release/store.ts) · [Verifier](release/manifest.ts) · [Store tests](release/store.test.ts)
 
 <a id="package-origin"></a>
 
