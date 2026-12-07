@@ -3,13 +3,13 @@ import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { IN_PLACE_APP } from "../constants.js";
 import { outputDir, root } from "../paths.js";
+import { verifyRelease } from "../release/manifest.js";
 import { releasePointer, selectRelease } from "../release/store.js";
 import { launchOfficial, readLaunch, stopOfficial } from "./launch.js";
 import {
     installLinuxLauncher,
     linuxOfficialRoot,
     uninstallLinuxLauncher,
-    verifyLinuxOfficialRelease,
 } from "./linux-install.js";
 import { focusLinux, launchLinux, linuxEnhancedId } from "./linux-launch.js";
 import { linuxDesktopProcesses, ownsLinuxLaunch } from "./linux-process.js";
@@ -46,7 +46,7 @@ function dispatch(action: string, args: readonly string[]) {
     const pointer = releasePointer(store);
     if (!pointer) throw new Error("请先运行 npm run install:enhancer。");
     const release = join(store, pointer.current);
-    verifyLinuxOfficialRelease(release, pointer.current);
+    verifyRelease(release, "linux-official", pointer.current);
     runChild(process.execPath, [join(release, cliPath), "official", locked, action, ...args]);
 }
 
@@ -78,7 +78,7 @@ function removeLauncher() {
 function update(candidate: string | undefined) {
     if (!candidate) throw new Error("请提供已解压的新版看板目录。");
     const directory = resolve(candidate);
-    verifyLinuxOfficialRelease(directory);
+    verifyRelease(directory, "linux-official");
     return selectRelease(directory, store).version;
 }
 

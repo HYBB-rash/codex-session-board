@@ -47,10 +47,9 @@ function filesMatch(expected: ReleaseFile[], actual: ReleaseFile[]): boolean {
     const ordered = (files: ReleaseFile[]) =>
         files.toSorted((left, right) => left.path.localeCompare(right.path));
     const found = ordered(actual);
-    return ordered(expected).every((file, index) => {
-        const value = found[index];
-        return value?.path === file.path && value.sha256 === file.sha256;
-    });
+    return ordered(expected).every(
+        ({ path, sha256 }, index) => found[index]?.path === path && found[index].sha256 === sha256,
+    );
 }
 
 export function requireReleaseVersion(version: unknown): asserts version is string {
@@ -96,20 +95,22 @@ export function readReleaseManifest(
 
 export function verifyRelease(
     packageRoot: string,
-    target: ReleasePlatform | "in-place" = releasePlatform(),
+    target: ReleasePlatform | "in-place" | "linux-official" = releasePlatform(),
     id?: string,
     mismatch?: string,
 ): ReleaseManifest {
     const manifest = readReleaseManifest(releaseManifestPath(packageRoot), id, mismatch);
-    const platform = target === "in-place" ? "linux-x86_64" : target;
+    const platform = target === "in-place" || target === "linux-official" ? "linux-x86_64" : target;
     if (manifest.platform !== platform)
         throw new Error(`expected ${platform}, got ${manifest.platform}`);
     const files = releaseFiles(path.join(packageRoot, "dist"));
     if (!filesMatch(manifest.files, files))
         throw new Error("release files differ from their SHA-256 manifest");
-    for (const entry of ["bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"]) {
-        if (!files.some((file) => file.path === entry)) throw new Error(`release lacks ${entry}`);
-    }
+    const hasFile = (entry: string) => files.some((file) => file.path === entry);
+    for (const entry of ["bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"])
+        if (!hasFile(entry)) throw new Error(`release lacks ${entry}`);
+    if (target === "linux-official" && !hasFile("installer/official/linux-command.js"))
+        throw new Error("此发行包不支持 Linux 增强版启动器。");
     if (target === "in-place" && manifest.inPlaceProtocol !== inPlaceReleaseProtocol)
         throw new Error(
             `release ${manifest.version} does not support in-place installation protocol ${inPlaceReleaseProtocol}`,

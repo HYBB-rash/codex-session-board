@@ -47,13 +47,6 @@ function replace(target: string, contents: string) {
     }
 }
 
-export function verifyLinuxOfficialRelease(candidate: string, id?: string) {
-    const manifest = verifyRelease(candidate, "linux-x86_64", id);
-    if (!manifest.files.some(({ path }) => path === "installer/official/linux-command.js"))
-        throw new Error("此发行包不支持 Linux 增强版启动器。");
-    return manifest;
-}
-
 export function installLinuxLauncher(candidate: string) {
     const state = join(linuxOfficialRoot, "state");
     const stock = join(applications, `${linuxStockId}.desktop`);
@@ -61,7 +54,7 @@ export function installLinuxLauncher(candidate: string) {
     for (const file of [stock, enhanced]) assertOwned(file);
     if (inPlaceStatus().kind !== "not-installed")
         throw new Error("请完全退出 Codex，用现有 CLI 执行 uninstall --in-place 后重试。");
-    verifyLinuxOfficialRelease(candidate);
+    verifyRelease(candidate, "linux-official");
     const stockFile = readFileSync(`/usr/share/applications/${linuxStockId}.desktop`, "utf8");
     const cli = join(linuxOfficialRoot, "dist", "bin", "codex-enhancer.js");
     const command = `${desktopArgument(process.execPath)} ${desktopArgument(cli)} official desktop`;
