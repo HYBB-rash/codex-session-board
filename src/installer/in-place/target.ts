@@ -4,6 +4,7 @@ import * as path from "node:path";
 import {
     IN_PLACE_APP,
     IN_PLACE_ARCHIVE,
+    RPM_41126_ASAR_SHA256,
     RPM_50957_ASAR_SHA256,
     RPM_101703_ASAR_SHA256,
 } from "../constants.js";
@@ -29,6 +30,12 @@ const compatibleBuilds = [
         archiveSha256: RPM_101703_ASAR_SHA256,
         binarySha256: "a1e532be641485a334ad4ee3acb9d5bd1eb69bd43daa6d6230606e934e094c60",
         backendSha256: "edfbe08f44b68c1bb7278c4e592c13d52dfbb43ab0c3b9a499242c2aa3ecae87",
+    },
+    {
+        version: "26.1201.41126",
+        archiveSha256: RPM_41126_ASAR_SHA256,
+        binarySha256: "44925651bd1601c7c5afb685c129c6dba093be299bf49f2a36e3e40bc1357963",
+        backendSha256: "55186faea7fa2f72898cdf0a2aaaea09361bdc99ae73a60a5188ff9b86eb93ed",
     },
 ] as const;
 

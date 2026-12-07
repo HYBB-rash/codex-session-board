@@ -2,9 +2,24 @@ import * as path from "node:path";
 import { type EntryTransform, readEntry, sha256File, withArchive } from "./asar.js";
 
 const overlayName = "codex-enhancer-todo";
-const rendererHash = "8994987ceddd50e925a757140f62a70145b82402c1b70eaf9c5fc05071443ec0";
-const registerProtocol = "l.protocol.handle(u,async t=>{let i=";
-const readAsset = 'if(O(i))return E(t,i);let s="-"===o.host';
+const splitTodoRenderers = {
+    101703: {
+        sha256: "8994987ceddd50e925a757140f62a70145b82402c1b70eaf9c5fc05071443ec0",
+        initialize: "l.protocol.handle(u,async t=>{let i=",
+        route: 'if(O(i))return E(t,i);let s="-"===o.host',
+        assetPath: "i",
+    },
+    41126: {
+        sha256: "4e983586e60d46537a84c049ce4a5253c40a9bc78bfb593ace407a34acf18829",
+        initialize: "let a=(0,r.dirname)(e),i=l.app.isPackaged",
+        route: 'if(O(a))return E(t,a);let s="-"===o.host',
+        assetPath: "a",
+        registration: [
+            'i&&"function"==typeof s.handleWithAssets&&(0,c.lstatSync)(a,{throwIfNoEntry:!1})?.isFile()?s.handleWithAssets("app",{origin:h,archivePath:a,directory:"webview/assets",pathPrefix:"/assets/",contentTypes:f},o):l.protocol.handle("app",o)',
+            's.handle("app",o)',
+        ],
+    },
+} as const;
 
 export function patchAnchors(source: string, ...replacements: (readonly [string, string])[]) {
     for (const [anchor, replacement] of replacements) {
@@ -18,10 +33,12 @@ export function patchAnchors(source: string, ...replacements: (readonly [string,
 
 export function prepareSplitTodoRenderer(
     appArchive: string,
+    build: keyof typeof splitTodoRenderers,
     transforms: readonly EntryTransform[],
 ) {
     const renderer = path.join(path.dirname(appArchive), "webview.asar");
-    if (sha256File(renderer) !== rendererHash)
+    const config = splitTodoRenderers[build];
+    if (sha256File(renderer) !== config.sha256)
         throw new Error("Codex webview.asar 与原生 TODO 补丁支持的构建不同");
     const files = new Map<string, Buffer>();
     const assets = new Map<string, string>();
@@ -35,16 +52,17 @@ export function prepareSplitTodoRenderer(
     });
     const initialize = `const todoAppPath=l.app.getAppPath(),todoAssets=new Map(${JSON.stringify([...assets])});`;
     const route =
-        'if("-"===o.host){const todoAsset=todoAssets.get((0,r.relative)(e,i));' +
-        `if(todoAsset)i=(0,r.join)(todoAppPath,${JSON.stringify(overlayName)},todoAsset)}`;
+        `if("-"===o.host){const todoAsset=todoAssets.get((0,r.relative)(e,${config.assetPath}));` +
+        `if(todoAsset)${config.assetPath}=(0,r.join)(todoAppPath,${JSON.stringify(overlayName)},todoAsset)}`;
     return {
         directory: { name: overlayName, files },
         patchStartup(current: Buffer) {
             return Buffer.from(
                 patchAnchors(
                     current.toString("utf8"),
-                    [registerProtocol, initialize + registerProtocol],
-                    [readAsset, route + readAsset],
+                    [config.initialize, initialize + config.initialize],
+                    [config.route, route + config.route],
+                    ...("registration" in config ? [config.registration] : []),
                 ),
             );
         },

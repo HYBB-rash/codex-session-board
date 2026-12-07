@@ -1,6 +1,12 @@
 import { type EntryTransform, patchEntries, readEntry, withArchive } from "./asar.js";
-import { RPM_50957_ASAR_SHA256, RPM_101703_ASAR_SHA256, SENTINEL } from "./constants.js";
+import {
+    RPM_41126_ASAR_SHA256,
+    RPM_50957_ASAR_SHA256,
+    RPM_101703_ASAR_SHA256,
+    SENTINEL,
+} from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
+import { patchComposer41126 } from "./todo-native-composer-41126.js";
 import { composerAsset101703, patchComposer101703 } from "./todo-native-composer-101703.js";
 import { patchTodoPermissions } from "./todo-native-permissions.js";
 import { patchAnchors, prepareSplitTodoRenderer } from "./todo-native-renderer.js";
@@ -170,7 +176,7 @@ function patchFilePicker(source: string): string {
 }
 
 export function supportsTodoNative(originalHash: string): boolean {
-    return originalHash === RPM_50957_ASAR_SHA256 || originalHash === RPM_101703_ASAR_SHA256;
+    return originalHash === RPM_50957_ASAR_SHA256 || splitBuilds.has(originalHash);
 }
 
 export function hasStartupLoader(file: string, entry: string): boolean {
@@ -226,6 +232,45 @@ const splitAsyncAssets = [
     ["973480.1425930fc6.js", patchMode],
 ] as const;
 
+const splitAsyncAssets41126 = [
+    ["222344.a1204cc5d5.js", patchMode],
+    ["281314.c19ff2e2cb.js", patchModel],
+    ["295258.ba9598ecdb.js", patchMode],
+    ["29761.08e8f15b62.js", patchMode, patchTodoPermissions],
+    ["37803.b4a469d949.js", patchMode],
+    ["415411.6fd03822b1.js", patchModel, patchTodoPermissions],
+    ["463588.5b734e25f2.js", patchModel],
+    ["479879.559aa6551d.js", patchMode, patchTodoPermissions],
+    ["596781.3f273d602b.js", patchMode, patchModel],
+    ["612580.081f18a973.js", patchMode],
+    ["653889.3e46c2d08c.js", patchModel],
+    ["710843.7bdff36723.js", patchEnvironment],
+    ["763128.03ff805402.js", patchModel],
+    ["784418.b4d5e8bd9a.js", patchTodoPermissions],
+    ["816708.633a6d3bc7.js", patchComposer41126],
+    ["887074.b10126b9e6.js", patchTodoPermissions],
+    ["906577.b13e08ab51.js", patchTodoPermissions],
+    ["960832.bdf2e3f37a.js", patchMode],
+] as const;
+
+const splitBuilds = new Map<
+    string,
+    {
+        build: 101703 | 41126;
+        assets: Parameters<typeof todoNativeEntries>[0];
+        boot: string;
+    }
+>([
+    [
+        RPM_101703_ASAR_SHA256,
+        { build: 101703, assets: splitAsyncAssets, boot: "348410.e9ea667b94.js" },
+    ],
+    [
+        RPM_41126_ASAR_SHA256,
+        { build: 41126, assets: splitAsyncAssets41126, boot: "348410.72fffc68ce.js" },
+    ],
+] as const);
+
 function todoNativeEntries(
     asyncEntries: readonly (readonly [string, ...Array<(source: string) => string>])[],
     bootPath: string,
@@ -256,13 +301,14 @@ export function patchStartupArchive(
     if (mode === "copy" && hasStartupLoader(archive, entry)) return undefined;
     const nativeEntries =
         originalHash === RPM_50957_ASAR_SHA256 ? todoNativeEntries(asyncAssets, bootEntry) : [];
+    const layout = splitBuilds.get(originalHash);
     const split =
-        originalHash === RPM_101703_ASAR_SHA256
-            ? prepareSplitTodoRenderer(
-                  archive,
-                  todoNativeEntries(splitAsyncAssets, "webview/assets/348410.e9ea667b94.js"),
-              )
-            : undefined;
+        layout &&
+        prepareSplitTodoRenderer(
+            archive,
+            layout.build,
+            todoNativeEntries(layout.assets, `webview/assets/${layout.boot}`),
+        );
     const [startup] = patchEntries(
         archive,
         [

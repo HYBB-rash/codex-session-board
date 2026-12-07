@@ -18,8 +18,9 @@ export function trustedAppFrame(frame: FrameIdentity | null | undefined): boolea
     return typeof frame.url === "string" && isAppUrl(frame.url);
 }
 
-export function boardFrame(event: Pick<IpcMainInvokeEvent, "senderFrame">): boolean {
-    return event.senderFrame?.parent === null && event.senderFrame.url === "app://-/index.html";
+export function boardFrame(event: { senderFrame?: FrameIdentity | null }): boolean {
+    const frame = event.senderFrame;
+    return frame?.parent === null && frame.url.split("?", 1)[0] === "app://-/index.html";
 }
 
 export function handleBoard(

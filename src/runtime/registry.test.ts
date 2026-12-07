@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { boardStorageChannels } from "./board/storage.js";
-import { trustedAppFrame } from "./ipc/guard.js";
+import { boardFrame, trustedAppFrame } from "./ipc/guard.js";
 import { createSidebarRegistry, parseUiPayload } from "./registry.js";
 
 const page = { title: "Session Board", body: "Codex Enhancer UI integration successful." };
@@ -67,6 +67,16 @@ test("ipc accepts only the top-level app frame", () => {
     assert.equal(trustedAppFrame(null), false);
     assert.equal(
         trustedAppFrame({ url: "app://-/index.html" } as { url: string; parent: unknown }),
+        false,
+    );
+});
+
+test("board IPC accepts the Codex shell with route restoration parameters", () => {
+    const url = "app://-/index.html?restoreLastRoute=1";
+    assert.equal(boardFrame({ senderFrame: { url, parent: null } }), true);
+    assert.equal(boardFrame({ senderFrame: { url, parent: {} } }), false);
+    assert.equal(
+        boardFrame({ senderFrame: { url: url.replace("index.html", "other.html"), parent: null } }),
         false,
     );
 });

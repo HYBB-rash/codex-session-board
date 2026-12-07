@@ -11,7 +11,7 @@ const { app, ipcMain } = require("electron");
 const boardContextChannel = "codex-enhancer:board-desktop";
 app.on("web-contents-created", (_event, contents) => {
     contents.on("did-finish-load", () => {
-        if (contents.getURL() !== "app://-/index.html") return;
+        if (contents.getURL().split("?", 1)[0] !== "app://-/index.html") return;
         ipcMain.removeHandler(boardContextChannel);
         ipcMain.handle(boardContextChannel, (event, command) => {
             if (event.sender !== contents || command?.kind !== "context")
