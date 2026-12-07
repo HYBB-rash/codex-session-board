@@ -1,6 +1,6 @@
 {
     "name": "codex-enhancer",
-    "version": "0.4.50",
+    "version": "0.4.51",
     "private": true,
     "description": "Proof of concept that loads an external runtime into a test copy of Codex Desktop and mounts an extension page in the official window.",
     "bin": {
@@ -12,6 +12,7 @@
         "typecheck:ui": "npm run --silent typecheck",
         "detect": "npm run build --silent && node dist/bin/codex-enhancer.js detect",
         "install": "node -e \"if (process.env.npm_command === 'run-script') require('node:child_process').execSync('npm run build --silent && node dist/bin/codex-enhancer.js install', { stdio: 'inherit' })\"",
+        "install:enhancer": "bash scripts/install-enhancer.sh",
         "install:copy": "bash scripts/install-copy.sh",
         "install:in-place": "bash scripts/install-in-place.sh",
         "uninstall": "npm run build --silent && node dist/bin/codex-enhancer.js uninstall",

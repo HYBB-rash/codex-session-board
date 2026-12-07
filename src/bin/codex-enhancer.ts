@@ -147,13 +147,29 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
 };
 const officialUsage = Object.keys(officialRoutes).join("|");
 
-async function runOfficial(args: readonly string[]): Promise<void> {
-    if (process.platform !== "darwin" && process.platform !== "win32")
-        throw new Error("官方 Codex 启动器仅支持 macOS 和 Windows");
-    const [action = "status", ...rest] = args;
+function dispatchOfficial(action: string, args: readonly string[]) {
     const run = Object.hasOwn(officialRoutes, action) && officialRoutes[action];
     if (!run) throw new Error(`用法：codex-enhancer official ${officialUsage}`);
-    const result = await run(rest);
+    return run(args);
+}
+
+async function runOfficial(args: readonly string[]): Promise<void> {
+    const [action = "status", ...rest] = args;
+    if (process.platform === "linux" && action === "desktop") {
+        const [mode, ...links] = rest;
+        if (mode !== "start" && mode !== "open-original") throw new Error("无效的桌面入口");
+        const { runLinuxDesktopEntry } = await import("../installer/official/linux-command.js");
+        return runLinuxDesktopEntry(mode, links);
+    }
+    if (!["linux", "darwin", "win32"].includes(process.platform))
+        throw new Error("当前系统不支持 Codex 增强版启动器");
+    const result =
+        process.platform === "linux"
+            ? await (await import("../installer/official/linux-command.js")).linuxOfficialCommand(
+                  args,
+                  dispatchOfficial,
+              )
+            : await dispatchOfficial(action, rest);
     if (result !== undefined)
         console.log(JSON.stringify(result, null, action === "stop" ? undefined : 2));
 }
