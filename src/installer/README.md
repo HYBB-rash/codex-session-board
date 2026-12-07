@@ -30,7 +30,7 @@ The SHA-256 of `release.json` identifies a release. The verifier checks `dist/` 
 
 `official check` and the board portion of `official status` close the connection even if inspection fails.
 
-Native TODO versions share [editor bindings and file picker rendering](todo-native-composer.ts). Each build supplies its own symbols and anchors, including permission handling.
+Native TODO versions share [editor bindings, file picker rendering and submission rules](todo-native-composer.ts). Each build supplies its own symbols, anchors and permission handling.
 
 ## Limits of the evidence
 
