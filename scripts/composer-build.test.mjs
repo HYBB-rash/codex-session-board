@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { encodeHeader } from "../dist/installer/asar.js";
+import { sha256 } from "../dist/installer/file-hash.js";
+import { compareBuildIndexes } from "./composer-build-diff.mjs";
+import { buildIndex } from "./composer-build-index.mjs";
+
+function writeArchive(path, contents) {
+    const header = { files: {} };
+    let offset = 0;
+    const body = Object.entries(contents).map(([entry, text]) => {
+        const segments = entry.split("/");
+        const name = segments.pop();
+        let directory = header;
+        for (const segment of segments) directory = directory.files[segment] ??= { files: {} };
+        const bytes = Buffer.from(text);
+        directory.files[name] = { offset: String(offset), size: bytes.length };
+        offset += bytes.length;
+        return bytes;
+    });
+    writeFileSync(path, Buffer.concat([encodeHeader(header), ...body]));
+}
+
+const composer = `same(e, t, n) {
+    const dep = n("known");
+    n(dep.dynamic);
+    n.d(t, { ComposerContent: () => dep });
+    ((t, n) => { t.shadowed = true; n("shadowed"); })({}, n);
+    throw new Error("composer.submitButtonTooltip.send submitTarget getPersistedText");
+}`;
+const chunk = "webview/assets/async/chunk.js";
+const variant = "webview/assets/async/variant.js";
+const source = `/*🧪*/export const __webpack_modules__={${composer}, [key]: unknown};\n//# sourceMappingURL=chunk.js.map`;
+
+function createFixture(context) {
+    const resources = mkdtempSync(join(tmpdir(), "composer-index-"));
+    context.after(() => rmSync(resources, { recursive: true, force: true }));
+    writeArchive(join(resources, "app.asar"), {
+        "package.json": JSON.stringify({ main: "startup.js", version: "1.2.3" }),
+        "startup.js": `throw new Error("app startup must not run");\n//# sourceMappingURL=startup.js.map`,
+        "webview/index.html": '<script type="module" src="/assets/main.js"></script>',
+        "webview/assets/main.js": `const loader="__rspack_esm_runtime";export { loader as __webpack_require__ };`,
+        [chunk]: source,
+        [`${chunk}.map`]: JSON.stringify({
+            version: 3,
+            mappings: "AAAA",
+            sources: ["original.js"],
+            sourcesContent: ["const original = 1;"],
+        }),
+        [variant]: `export const __webpack_modules__={["same"]: (e,t,n) => n("variant")};`,
+    });
+    const out = join(resources, "cache");
+    const { path } = buildIndex({ resources, out, platform: "linux", arch: "x64" });
+    return { index: JSON.parse(readFileSync(path)), out };
+}
+
+test("the static index preserves factory variants, source provenance and unresolved expressions", (context) => {
+    const { index, out } = createFixture(context);
+    const records = index.records.filter(({ id }) => id === "same");
+    assert.equal(records.length, 2);
+    const [first, second] = records;
+    assert.equal(first.entry, chunk);
+    assert.equal(source.slice(first.start, first.end), composer);
+    assert.equal(first.sha256, sha256(composer));
+    assert.equal(first.view.formatted, true);
+    const view = readFileSync(join(out, first.view.filename), "utf8");
+    const marker = "getPersistedText";
+    const { view: generated, original } = first.view.markerOffsets[marker][0];
+    assert.equal(view.slice(generated, generated + marker.length), marker);
+    assert.equal(source.slice(original, original + marker.length), marker);
+    assert.deepEqual(first.exports, ["ComposerContent"]);
+    assert.deepEqual(first.dependencies, ["known"]);
+    assert.deepEqual(
+        first.unresolved.map(({ reason }) => reason),
+        ["dynamic module dependency"],
+    );
+    assert.equal(second.entry, variant);
+    assert.notEqual(first.sha256, second.sha256);
+    assert.deepEqual(second.dependencies, ["variant"]);
+    const chunkResource = index.resources.find(({ entry }) => entry === chunk);
+    assert.equal(chunkResource.unresolved[0].reason, "non-static module key or factory");
+    assert.equal(chunkResource.sourceMaps[0].status, "contains-original-source");
+    assert.equal(index.resources[0].sourceMaps[0].status, "absent-from-archive");
+    assert.equal(index.assetCoverage.sourceMapEntries.length, 1);
+    assert.equal(
+        index.records.find(({ roles }) => roles.includes("rendererEntry")).entry,
+        "webview/assets/main.js",
+    );
+});
+
+test("ambiguity and missing candidates leave behavior and enablement unverified", (context) => {
+    const { index } = createFixture(context);
+    const composer = index.records.find((row) => row.roles.includes("composer"));
+    const candidate = {
+        ...index,
+        records: [
+            { ...composer, id: "updated", entry: "first.js" },
+            { ...composer, id: "updated", entry: "second.js" },
+        ],
+    };
+    const report = compareBuildIndexes(index, candidate);
+    const results = report.capabilities["open-and-ready"];
+    const [startup, _entry, editor] = results.buildMatching;
+    assert.equal(startup.comparisons[0].status, "missing");
+    assert.equal(editor.comparisons[0].status, "ambiguous");
+    assert.equal(editor.comparisons[0].candidates.length, 2);
+    assert.equal(results.behavior.status, "requires-runtime-verification");
+    assert.equal(report.automaticallyEnablesBindings, false);
+});
