@@ -2,14 +2,16 @@ import * as path from "node:path";
 import { type EntryTransform, readEntry, sha256File, withArchive } from "./asar.js";
 
 const overlayName = "codex-enhancer-todo";
-const splitTodoRenderers = {
+export const splitTodoRenderers = {
     101703: {
+        bootEntry: "webview/assets/348410.e9ea667b94.js",
         sha256: "8994987ceddd50e925a757140f62a70145b82402c1b70eaf9c5fc05071443ec0",
         initialize: "l.protocol.handle(u,async t=>{let i=",
         route: 'if(O(i))return E(t,i);let s="-"===o.host',
         assetPath: "i",
     },
     41126: {
+        bootEntry: "webview/assets/348410.72fffc68ce.js",
         sha256: "4e983586e60d46537a84c049ce4a5253c40a9bc78bfb593ace407a34acf18829",
         initialize: "let a=(0,r.dirname)(e),i=l.app.isPackaged",
         route: 'if(O(a))return E(t,a);let s="-"===o.host',

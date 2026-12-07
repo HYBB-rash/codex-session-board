@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { readEntry, sha256File, withArchive } from "../asar.js";
 import { linuxTodoEntries261201, macTodoEntries, macTodoEntries261201 } from "../todo-native.js";
 import { todoNativeBootSource } from "../todo-native-bridge.js";
-import { patchAnchors } from "../todo-native-renderer.js";
+import { patchAnchors, splitTodoRenderers } from "../todo-native-renderer.js";
 import { type CdpConnection, evaluate } from "./attach.js";
 import { pollOfficial } from "./launch.js";
 
@@ -31,9 +31,9 @@ const macRenderers: Readonly<Record<string, TodoRenderer>> = {
     },
 };
 
-const linuxRendererHash = "4e983586e60d46537a84c049ce4a5253c40a9bc78bfb593ace407a34acf18829";
+const linuxRendererSpec = splitTodoRenderers[41126];
 const linuxRenderer: TodoRenderer = {
-    bootEntry: "webview/assets/348410.72fffc68ce.js",
+    bootEntry: linuxRendererSpec.bootEntry,
     firstChunkRegistration: "u.C(O);",
     moduleTable: ["u", "i"],
     entries: linuxTodoEntries261201,
@@ -112,7 +112,7 @@ export function prepareOfficialTodo(appDir: string) {
     if (!existsSync(file)) return;
     const hash = sha256File(file);
     const renderer = linux
-        ? hash === linuxRendererHash
+        ? hash === linuxRendererSpec.sha256
             ? linuxRenderer
             : undefined
         : macRenderers[hash];

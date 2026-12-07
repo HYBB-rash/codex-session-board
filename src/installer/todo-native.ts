@@ -15,7 +15,11 @@ import { patchComposer41126 } from "./todo-native-composer-41126.js";
 import { composerAsset101703, patchComposer101703 } from "./todo-native-composer-101703.js";
 import { patchComposer261201 } from "./todo-native-composer-261201.js";
 import { patchTodoPermissions } from "./todo-native-permissions.js";
-import { patchAnchors, prepareSplitTodoRenderer } from "./todo-native-renderer.js";
+import {
+    patchAnchors,
+    prepareSplitTodoRenderer,
+    splitTodoRenderers,
+} from "./todo-native-renderer.js";
 
 const bootEntry = "webview/assets/348410.74c471ad5c.js";
 const bridge = "globalThis.__codexEnhancerTodoNative";
@@ -207,20 +211,10 @@ const splitAsyncAssets41126 = [
 
 const splitBuilds = new Map<
     string,
-    {
-        build: 101703 | 41126;
-        assets: Parameters<typeof todoAsyncEntries>[0];
-        boot: string;
-    }
+    { build: keyof typeof splitTodoRenderers; assets: readonly TodoAsyncAsset[] }
 >([
-    [
-        RPM_101703_ASAR_SHA256,
-        { build: 101703, assets: splitAsyncAssets, boot: "348410.e9ea667b94.js" },
-    ],
-    [
-        RPM_41126_ASAR_SHA256,
-        { build: 41126, assets: splitAsyncAssets41126, boot: "348410.72fffc68ce.js" },
-    ],
+    [RPM_101703_ASAR_SHA256, { build: 101703, assets: splitAsyncAssets }],
+    [RPM_41126_ASAR_SHA256, { build: 41126, assets: splitAsyncAssets41126 }],
 ] as const);
 
 export function linuxTodoEntries261201(): EntryTransform[] {
@@ -240,32 +234,21 @@ export function macTodoEntries(): EntryTransform[] {
     return todoAsyncEntries(assets);
 }
 
+const macAssets261201 = new Map<string, TodoAsyncAsset>([
+    ["479879.559aa6551d.js", ["479879.45f1bdf9c0.js", patchMode, patchTodoPermissions]],
+    ["710843.7bdff36723.js", ["710843.f4148803f3.js", patchEnvironment]],
+    ["816708.633a6d3bc7.js", ["816708.7f0cfc0176.js", patchComposer261201]],
+]);
+
 export function macTodoEntries261201(): EntryTransform[] {
-    return todoAsyncEntries([
-        ["222344.a1204cc5d5.js", patchMode],
-        ["281314.c19ff2e2cb.js", patchModel],
-        ["295258.ba9598ecdb.js", patchMode],
-        ["29761.08e8f15b62.js", patchMode, patchTodoPermissions],
-        ["37803.b4a469d949.js", patchMode],
-        ["415411.6fd03822b1.js", patchModel, patchTodoPermissions],
-        ["463588.5b734e25f2.js", patchModel],
-        ["479879.45f1bdf9c0.js", patchMode, patchTodoPermissions],
-        ["596781.3f273d602b.js", patchMode, patchModel],
-        ["612580.081f18a973.js", patchMode],
-        ["653889.3e46c2d08c.js", patchModel],
-        ["710843.f4148803f3.js", patchEnvironment],
-        ["763128.03ff805402.js", patchModel],
-        ["784418.b4d5e8bd9a.js", patchTodoPermissions],
-        ["816708.7f0cfc0176.js", patchComposer261201],
-        ["887074.b10126b9e6.js", patchTodoPermissions],
-        ["906577.b13e08ab51.js", patchTodoPermissions],
-        ["960832.bdf2e3f37a.js", patchMode],
-    ]);
+    return todoAsyncEntries(
+        splitAsyncAssets41126.map((asset) => macAssets261201.get(asset[0]) ?? asset),
+    );
 }
 
-function todoAsyncEntries(
-    asyncEntries: readonly (readonly [string, ...Array<(source: string) => string>])[],
-): EntryTransform[] {
+type TodoAsyncAsset = readonly [string, ...Array<(source: string) => string>];
+
+function todoAsyncEntries(asyncEntries: readonly TodoAsyncAsset[]): EntryTransform[] {
     return asyncEntries.map(([entry, ...patches]) => [
         `webview/assets/async/${entry}`,
         (input) => Buffer.from(patches.reduce((source, patch) => patch(source), input.toString())),
@@ -296,7 +279,7 @@ export function patchStartupArchive(
         prepareSplitTodoRenderer(
             archive,
             layout.build,
-            todoNativeEntries(layout.assets, `webview/assets/${layout.boot}`),
+            todoNativeEntries(layout.assets, splitTodoRenderers[layout.build].bootEntry),
         );
     const [startup] = patchEntries(
         archive,
