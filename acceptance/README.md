@@ -27,6 +27,8 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 ## 原生 Composer
 
+[原生窗口验收回执](composer-native-20261208.zh.md)记录两套官方构建的行为复验、独立接入实验和提交索引。
+
 [构建静态分析回执](composer-build-analysis-20261208.zh.md)记录两套官方 DEB 和对应 Fedora RPM 的索引、差异和原文定位。
 
 ## Fedora RPM 兼容性
