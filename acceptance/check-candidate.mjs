@@ -88,7 +88,7 @@ function verifyFrozenContracts(candidate, requirements, registry) {
     assert.equal(candidate.upstream_commit, upstream);
     assert.equal(sha256(registryPath), candidate.operation_registry_sha256);
     assert.equal(requirements.size, 31, "baseline requirements");
-    assert.equal(registry.length, 21, "shared operations");
+    assert.equal(registry.length, 22, "shared operations");
     keysMatch(candidate.requirements, requirements.keys(), "requirements");
     keysMatch(
         candidate.operations,

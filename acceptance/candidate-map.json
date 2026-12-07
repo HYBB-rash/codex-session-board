@@ -1,7 +1,7 @@
 {
     "schema_version": 1,
     "upstream_commit": "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc",
-    "operation_registry_sha256": "930af7c6ce7efda9d1489c2fda735b05743eca0090e63c6e8110344943c31d27",
+    "operation_registry_sha256": "aca7b518b375a217831c8ead3c7e7efe93cfff32a8b28ca58f04ef69a5297e15",
     "evidence": {
         "native-move": {
             "file": "docs/session-board-native-checkpoint.md",
@@ -267,6 +267,10 @@
         "operation-routing": {
             "file": "src/compat/entrypoints.test.ts",
             "test": "HTTP routes and MCP tools forward the same arguments and return the same result"
+        },
+        "reply-sort-scope": {
+            "file": "acceptance/public-operations.test.mjs",
+            "test": "recent reply sorting is scoped, responds to completion, and preserves rollback preferences"
         },
         "project-management-retry": {
             "file": "src/extensions/project-management.test.ts",
@@ -644,6 +648,7 @@
     },
     "operation_evidence": [
         "operation-routing",
+        "reply-sort-scope",
         "project-assignment-receipt",
         "native-draft-concurrency"
     ],
@@ -651,6 +656,7 @@
         "Snapshot": "Fedora 已分别读取活动、归档、远程项目；补同 ID 冲突与真实重连后的缓存边界。",
         "Update": "0.3.7 已从 MCP App 写入并在另外两端读回；补各版本冲突和远端回执丢失。",
         "Sort": "安装版已用 HTTP 验证排序冲突和重启持久化，并用 MCP 读回相同值；补 MCP 提交与反向更新。",
+        "ReplySortScope": "HTTP 夹具验证按当前范围读取回复、回执随完成更新及回退保留偏好。待隔离桌面复验筛选范围和账号切换。",
         "Archive": "单卡手动归档。验收等待批准、重复提交和新轮次竞争。",
         "ArchiveBatches": "比较真实批次的未提交、待核对及已确认项，并重启读回。",
         "ArchiveRead": "从宿主读取已归档会话。验收同名跨主机与离线缓存行为。",
