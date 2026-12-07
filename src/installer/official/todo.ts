@@ -3,20 +3,20 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { readEntry, sha256File, withArchive } from "../asar.js";
-import { macTodoEntries, macTodoEntries261201 } from "../todo-native.js";
+import { linuxTodoEntries261201, macTodoEntries, macTodoEntries261201 } from "../todo-native.js";
 import { todoNativeBootSource } from "../todo-native-bridge.js";
 import { patchAnchors } from "../todo-native-renderer.js";
 import { type CdpConnection, evaluate } from "./attach.js";
 import { pollOfficial } from "./launch.js";
 
-interface MacTodoRenderer {
+interface TodoRenderer {
     bootEntry: string;
     firstChunkRegistration: string;
     moduleTable: readonly [loader: "p" | "u", factories: "i" | "l"];
     entries: typeof macTodoEntries;
 }
 
-const macRenderers: Readonly<Record<string, MacTodoRenderer>> = {
+const macRenderers: Readonly<Record<string, TodoRenderer>> = {
     "5609ffc31be92c3fea3193bec625386595bdb74b84c48916c096d6ebe191c578": {
         bootEntry: "webview/assets/348410.edd33fd3e8.js",
         firstChunkRegistration: "p.C(I);",
@@ -29,6 +29,14 @@ const macRenderers: Readonly<Record<string, MacTodoRenderer>> = {
         moduleTable: ["u", "i"],
         entries: macTodoEntries261201,
     },
+};
+
+const linuxRendererHash = "4e983586e60d46537a84c049ce4a5253c40a9bc78bfb593ace407a34acf18829";
+const linuxRenderer: TodoRenderer = {
+    bootEntry: "webview/assets/348410.72fffc68ce.js",
+    firstChunkRegistration: "u.C(O);",
+    moduleTable: ["u", "i"],
+    entries: linuxTodoEntries261201,
 };
 
 function modules(source: string): Record<string, () => unknown> {
@@ -60,7 +68,8 @@ export function todoModulePatches(entries: Iterable<readonly [string, string]>) 
 export function todoBootstrapCondition(
     patches: ReturnType<typeof todoModulePatches>,
     receipt: string,
-    [loader, table]: MacTodoRenderer["moduleTable"],
+    [loader, table]: TodoRenderer["moduleTable"],
+    lazy = false,
 ): string {
     const factories = [...patches].map(([id, variants]) => {
         const matches = [...variants].map(
@@ -68,6 +77,8 @@ export function todoBootstrapCondition(
         );
         return `[${JSON.stringify(id)}, new Map([${matches.join(",")}])]`;
     });
+    const boot = `${todoNativeBootSource()}
+        window.__officialTodoReceipt = ${JSON.stringify(receipt)};`;
     return `(() => {
         const patches = new Map([${factories.join(",")}]);
         const installed = new Set();
@@ -77,24 +88,34 @@ export function todoBootstrapCondition(
                 if (!variants) return Reflect.set(target, key, factory);
                 const patched = variants.get(Function.prototype.toString.call(factory));
                 const written = Reflect.set(target, key, patched ?? factory);
-                if (written && patched && !installed.has(key)) {
+                ${
+                    lazy
+                        ? ""
+                        : `if (written && patched && !installed.has(key)) {
                     installed.add(key);
-                    if (installed.size === patches.size) {
-                        ${todoNativeBootSource()}
-                        window.__officialTodoReceipt = ${JSON.stringify(receipt)};
-                    }
+                    if (installed.size === patches.size) { ${boot} }
+                }`
                 }
                 return written;
             }
         });
+        ${lazy ? boot : ""}
         return false;
     })()`;
 }
 
 export function prepareOfficialTodo(appDir: string) {
-    const file = join(appDir, "Contents", "Resources", "webview.asar");
+    const linux = process.platform === "linux";
+    const file = linux
+        ? join(appDir, "resources", "webview.asar")
+        : join(appDir, "Contents", "Resources", "webview.asar");
     if (!existsSync(file)) return;
-    const renderer = macRenderers[sha256File(file)];
+    const hash = sha256File(file);
+    const renderer = linux
+        ? hash === linuxRendererHash
+            ? linuxRenderer
+            : undefined
+        : macRenderers[hash];
     if (!renderer) return;
     return withArchive(file, (archive) => {
         const { bootEntry, entries, firstChunkRegistration: anchor, moduleTable } = renderer;
@@ -135,7 +156,12 @@ export async function installOfficialTodo(
     try {
         await checked(connection, "Debugger.setBreakpointByUrl", {
             ...location,
-            condition: todoBootstrapCondition(patches, receipt, moduleTable),
+            condition: todoBootstrapCondition(
+                patches,
+                receipt,
+                moduleTable,
+                process.platform === "linux",
+            ),
         });
         await checked(connection, "Page.reload");
         const installed = await pollOfficial(15000, async () => {

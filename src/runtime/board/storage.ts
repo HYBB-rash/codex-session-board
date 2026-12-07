@@ -57,6 +57,7 @@ function cardCache(file: string, error: string) {
 }
 
 export function boardStorageChannels(directory: string, surface: "desktop" | "official") {
+    const projectStorage = surface === "desktop" || process.platform === "linux";
     const records = createBoardRecords(path.join(directory, "records.json"));
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
@@ -130,7 +131,7 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
         "board-records": record,
         "board-title-result": titleResult,
         "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
-        ...(surface === "desktop" && {
+        ...(projectStorage && {
             "board-project-journal": byAccount(projectJournal),
         }),
     };

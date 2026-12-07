@@ -87,6 +87,11 @@ test("a changed process identity prevents forced shutdown", async (context) => {
 });
 
 function officialFixture(context: TestContext) {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    if (process.platform === "linux" && platform) {
+        Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+        context.after(() => Object.defineProperty(process, "platform", platform));
+    }
     const root = fs.mkdtempSync(path.join(tmpdir(), "enhancer-official-"));
     context.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const output = path.join(root, "dist");

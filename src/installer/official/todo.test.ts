@@ -53,3 +53,19 @@ test("official TODO leaves an unknown renderer unsupported", (context) => {
     writeFileSync(join(resources, "webview.asar"), "unknown renderer");
     assert.equal(prepareOfficialTodo(app), undefined);
 });
+
+test("Linux TODO installs the bridge before lazy renderer modules register", () => {
+    const patches = todoModulePatches([
+        [chunk("composer(){return 0}"), chunk("composer(){return 1}")],
+    ]);
+    const condition = todoBootstrapCondition(patches, "linux", ["u", "i"], true);
+    const result = runInNewContext(`(() => {
+        let i = {};
+        const u = {m:i};
+        const window = {addEventListener() {}};
+        const pause = ${condition};
+        u.m.composer = {composer(){return 0}}.composer;
+        return [pause, window.__officialTodoReceipt, i.composer()];
+    })()`);
+    assert.deepEqual(Array.from(result), [false, "linux", 1]);
+});

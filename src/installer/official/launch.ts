@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { findSystemApp, matchingMacPids } from "../detect.js";
 import { bundlePlist } from "../mac/plist.js";
 import { logs, stateDir } from "../paths.js";
+import { linuxOwnsPort, ownsLinuxLaunch } from "./linux-process.js";
 import {
     locateWindows,
     startWindows,
@@ -29,6 +30,7 @@ export interface OfficialLaunch {
     dataDir: string;
     startedAt: string;
     created?: string;
+    group?: number;
 }
 
 const directory = path.join(stateDir, "official");
@@ -108,8 +110,10 @@ export function readPort(dataDir: string): number | null {
 
 const launchReceipt = officialReceipt<OfficialLaunch>(
     "launch.json",
-    ({ appDir, binary, dataDir, created }) =>
+    ({ appDir, binary, dataDir, created, group }) =>
         [appDir, binary, dataDir].every((value) => typeof value === "string") &&
+        (group === undefined ||
+            (typeof group === "number" && Number.isSafeInteger(group) && group > 0)) &&
         (created === undefined || typeof created === "string"),
 );
 export const { parse: parseLaunch, read: readLaunch } = launchReceipt;
@@ -199,7 +203,10 @@ export function validateWindowsOptions(options: LaunchOptions): void {
 }
 
 export function officialPort(launch: OfficialLaunch): number | null {
+    if (process.platform === "linux" && !ownsLinuxLaunch(launch)) return null;
     const port = readPort(launch.dataDir);
+    if (process.platform === "linux" && port !== null)
+        return linuxOwnsPort(port, launch.pid) ? port : null;
     if (process.platform !== "win32" || port === null) return port;
     if (launch.created === undefined) return null;
     return windowsDebugInstance(windowsSnapshot(port), launch) ? port : null;
@@ -296,6 +303,13 @@ function startCodex(binary: string, extraArgs: readonly string[]): number {
 }
 
 export async function launchOfficial(options: LaunchOptions): Promise<OfficialLaunch> {
+    if (process.platform === "linux") {
+        const { launchLinux } = await import("./linux-launch.js");
+        const launch = await launchLinux(true, readLaunch());
+        if (!launch) throw new Error("Codex 增强版没有启动");
+        writeLaunch(launch);
+        return launch;
+    }
     if (process.platform === "win32") return windowsLaunch(options);
     const { appDir, binary, dataDir } = locateLaunch(options);
     const previous = await reusableLaunch(appDir, binary, dataDir);
@@ -320,7 +334,7 @@ export async function probeOfficial(expectedPid?: number) {
     if (!launch) return { launch, running: false, port: null, page: null };
     if (expectedPid !== undefined && launch.pid !== expectedPid)
         throw new Error("看板服务对应的官方 Codex 启动实例已变更");
-    const running = isRunning(launch.pid);
+    const running = process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
     const port = running ? officialPort(launch) : null;
     return { launch, running, port, page: await findCodexPage(port) };
 }
@@ -334,9 +348,12 @@ export async function stopOfficial(): Promise<boolean> {
     const launch = readLaunch();
     if (!launch) return false;
     if (process.platform === "win32") return false;
-    await stopProcess(launch.pid);
+    const owns = () =>
+        process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
+    const running = owns();
+    await stopProcess(launch.pid, owns);
     clearLaunch();
-    return true;
+    return process.platform === "linux" ? running : true;
 }
 
 export async function stopProcess(pid: number, ownsProcess = () => isRunning(pid)): Promise<void> {

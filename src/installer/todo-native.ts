@@ -272,6 +272,10 @@ const splitBuilds = new Map<
     ],
 ] as const);
 
+export function linuxTodoEntries261201(): EntryTransform[] {
+    return todoAsyncEntries(splitAsyncAssets41126);
+}
+
 const macAssets = new Map<string, string>([
     [composerAsset101703, "852088.3d517e9177.js"],
     ["400187.31a2f0e760.js", "400187.2ef54b8a93.js"],

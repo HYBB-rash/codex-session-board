@@ -125,7 +125,7 @@ export async function attachOfficial(expectedPid?: number): Promise<{
     if (!page) throw new Error("官方 Codex 窗口尚未准备好");
     const connection = await connect(page.webSocketDebuggerUrl);
     try {
-        if (process.platform === "win32" && officialPort(launch) !== port)
+        if (process.platform !== "darwin" && officialPort(launch) !== port)
             throw new Error("官方 Codex 调试端口的进程归属已变更");
         return { connection, port, page };
     } catch (error) {

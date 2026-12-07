@@ -105,7 +105,10 @@ test("board storage bridges share account data and keep their channel permission
     officialTodos(account, cards);
     assert.deepEqual(desktopTodos(account), cards);
     assert.deepEqual(officialTodos(otherAccount), []);
-    assert.equal(official.has("codex-enhancer:board-project-journal"), false);
+    assert.equal(
+        official.has("codex-enhancer:board-project-journal"),
+        process.platform === "linux",
+    );
     const officialConfig = official.get("codex-enhancer:board-config");
     assert.ok(officialConfig);
     assert.deepEqual(officialConfig(account), {

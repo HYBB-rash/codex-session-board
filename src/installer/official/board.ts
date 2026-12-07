@@ -14,6 +14,7 @@ import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
 import { attachOfficial, type CdpConnection, evaluate, withOfficialAttachment } from "./attach.js";
 import { isRunning, officialReceipt, pollOfficial, readLaunch, stopProcess } from "./launch.js";
+import { linuxProcess, ownsLinuxLaunch } from "./linux-process.js";
 import { installOfficialTodo, prepareOfficialTodo } from "./todo.js";
 import { windowsProcessCreated } from "./windows.js";
 
@@ -53,6 +54,8 @@ const {
 
 function boardRunning(service: BoardService): boolean {
     if (!isRunning(service.pid)) return false;
+    if (process.platform === "linux")
+        return Boolean(service.created && linuxProcess(service.pid)?.created === service.created);
     if (process.platform !== "win32") return true;
     return (
         typeof service.created === "string" &&
@@ -196,7 +199,10 @@ async function inject(
         })()`,
         30000,
     );
-    const mounted = `Boolean(${ownsBridge(binding)} && document.querySelector('[data-codex-enhancer-item="session-board"]'))`;
+    const entry = `document.querySelector('[data-codex-enhancer-item="session-board"]')`;
+    const workspace = `document.querySelector('[data-app-shell-workspace]')`;
+    const readyWithoutWorkspace = process.platform === "linux" ? ` || !${workspace}` : "";
+    const mounted = `Boolean(${ownsBridge(binding)} && (${entry}${readyWithoutWorkspace}))`;
     const ready = await pollOfficial(
         10000,
         async () => (await evaluate<boolean>(connection, mounted, 5000)) || undefined,
@@ -236,16 +242,23 @@ async function attachOnce(
     todo: ReturnType<typeof prepareOfficialTodo>,
     relay: OfficialRelay | undefined,
 ) {
-    const created = process.platform === "win32" ? windowsProcessCreated(process.pid) : null;
-    if (process.platform === "win32" && !created) throw new Error("无法确认看板服务进程");
+    const created =
+        process.platform === "win32"
+            ? windowsProcessCreated(process.pid)
+            : process.platform === "linux"
+              ? linuxProcess(process.pid)?.created
+              : null;
+    if (process.platform !== "darwin" && !created) throw new Error("无法确认看板服务进程");
     const attached = await attachOfficial(appPid);
     const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
     const page = { connection: attached.connection, binding };
     try {
-        if (todo)
+        if (todo) {
             await installOfficialTodo(attached.connection, todo).catch((error: unknown) => {
+                if (process.platform === "linux") throw error;
                 logBoard("todo-install-failed", { error: errorText(error) });
             });
+        }
         await inject(page, storage, relay);
         writeBoard({
             pid: process.pid,
@@ -268,14 +281,20 @@ async function attachOnce(
     }
 }
 
+function todoForLaunch(appDir: string) {
+    const todo = prepareOfficialTodo(appDir);
+    if (process.platform === "linux" && !todo) throw new Error("当前构建缺少原生 TODO 适配");
+    return todo;
+}
+
 async function runOfficialBoard(): Promise<void> {
     const launch = readLaunch();
     if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
     const directory = path.join(stateDir, "session-board");
     const storage = boardStorageChannels(directory, "official");
-    const macOS = process.platform === "darwin";
-    const todo = macOS ? prepareOfficialTodo(launch.appDir) : undefined;
-    const relay = macOS
+    const supportsRelay = process.platform !== "win32";
+    const todo = supportsRelay ? todoForLaunch(launch.appDir) : undefined;
+    const relay = supportsRelay
         ? createBoardRelay<OfficialPage>(directory, async ({ connection, binding }, request) => {
               const delivered = await evaluate<boolean>(
                   connection,
@@ -291,10 +310,13 @@ async function runOfficialBoard(): Promise<void> {
     process.once("SIGINT", stop);
     let failures = 0;
     const server = await relay?.listen(logBoard).catch((error: unknown) => {
+        if (process.platform === "linux") throw error;
         logBoard("board-listen-failed", { error: errorText(error) });
     });
     try {
-        while (!controller.signal.aborted && isRunning(launch.pid)) {
+        const ownsApp = () =>
+            process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
+        while (!controller.signal.aborted && ownsApp()) {
             try {
                 await attachOnce(launch.pid, storage, controller.signal, todo, relay);
                 failures = 0;
@@ -304,7 +326,7 @@ async function runOfficialBoard(): Promise<void> {
                 if (failures >= 5) throw error;
                 await delay(2000);
             }
-            if (!controller.signal.aborted && isRunning(launch.pid)) await delay(1000);
+            if (!controller.signal.aborted && ownsApp()) await delay(1000);
         }
     } finally {
         process.removeListener("SIGINT", stop);
