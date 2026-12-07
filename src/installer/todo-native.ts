@@ -2,6 +2,7 @@ import { type EntryTransform, patchEntries, readEntry, withArchive } from "./asa
 import { RPM_50957_ASAR_SHA256, RPM_101703_ASAR_SHA256, SENTINEL } from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
 import { composerAsset101703, patchComposer101703 } from "./todo-native-composer-101703.js";
+import { patchComposer261201 } from "./todo-native-composer-261201.js";
 import { patchTodoPermissions } from "./todo-native-permissions.js";
 import { patchAnchors, prepareSplitTodoRenderer } from "./todo-native-renderer.js";
 
@@ -232,13 +233,34 @@ const macAssets = new Map<string, string>([
     ["719845.61e9ad22a6.js", "719845.cab377efad.js"],
 ]);
 
-export const macTodoBootEntry = "webview/assets/348410.edd33fd3e8.js";
-
 export function macTodoEntries(): EntryTransform[] {
     const assets = splitAsyncAssets.map(
         ([entry, ...patches]) => [macAssets.get(entry) ?? entry, ...patches] as const,
     );
     return todoAsyncEntries(assets);
+}
+
+export function macTodoEntries261201(): EntryTransform[] {
+    return todoAsyncEntries([
+        ["222344.a1204cc5d5.js", patchMode],
+        ["281314.c19ff2e2cb.js", patchModel],
+        ["295258.ba9598ecdb.js", patchMode],
+        ["29761.08e8f15b62.js", patchMode, patchTodoPermissions],
+        ["37803.b4a469d949.js", patchMode],
+        ["415411.6fd03822b1.js", patchModel, patchTodoPermissions],
+        ["463588.5b734e25f2.js", patchModel],
+        ["479879.45f1bdf9c0.js", patchMode, patchTodoPermissions],
+        ["596781.3f273d602b.js", patchMode, patchModel],
+        ["612580.081f18a973.js", patchMode],
+        ["653889.3e46c2d08c.js", patchModel],
+        ["710843.f4148803f3.js", patchEnvironment],
+        ["763128.03ff805402.js", patchModel],
+        ["784418.b4d5e8bd9a.js", patchTodoPermissions],
+        ["816708.7f0cfc0176.js", patchComposer261201],
+        ["887074.b10126b9e6.js", patchTodoPermissions],
+        ["906577.b13e08ab51.js", patchTodoPermissions],
+        ["960832.bdf2e3f37a.js", patchMode],
+    ]);
 }
 
 function todoAsyncEntries(

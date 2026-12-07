@@ -3,13 +3,33 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { readEntry, sha256File, withArchive } from "../asar.js";
-import { macTodoBootEntry, macTodoEntries } from "../todo-native.js";
+import { macTodoEntries, macTodoEntries261201 } from "../todo-native.js";
 import { todoNativeBootSource } from "../todo-native-bridge.js";
 import { patchAnchors } from "../todo-native-renderer.js";
 import { type CdpConnection, evaluate } from "./attach.js";
 import { pollOfficial } from "./launch.js";
 
-const macRendererHash = "5609ffc31be92c3fea3193bec625386595bdb74b84c48916c096d6ebe191c578";
+interface MacTodoRenderer {
+    bootEntry: string;
+    firstChunkRegistration: string;
+    moduleTable: readonly [loader: "p" | "u", factories: "i" | "l"];
+    entries: typeof macTodoEntries;
+}
+
+const macRenderers: Readonly<Record<string, MacTodoRenderer>> = {
+    "5609ffc31be92c3fea3193bec625386595bdb74b84c48916c096d6ebe191c578": {
+        bootEntry: "webview/assets/348410.edd33fd3e8.js",
+        firstChunkRegistration: "p.C(I);",
+        moduleTable: ["p", "l"],
+        entries: macTodoEntries,
+    },
+    b6a93f6112445258f41c4b1b629bf8af689b76f89d9541e104f5060d70c8a2a1: {
+        bootEntry: "webview/assets/348410.747e20d74f.js",
+        firstChunkRegistration: "u.C(O);",
+        moduleTable: ["u", "i"],
+        entries: macTodoEntries261201,
+    },
+};
 
 function modules(source: string): Record<string, () => unknown> {
     const body = /export const __webpack_modules__=([\s\S]+);\n\/\/# sourceMappingURL=/.exec(
@@ -40,6 +60,7 @@ export function todoModulePatches(entries: Iterable<readonly [string, string]>) 
 export function todoBootstrapCondition(
     patches: ReturnType<typeof todoModulePatches>,
     receipt: string,
+    [loader, table]: MacTodoRenderer["moduleTable"],
 ): string {
     const factories = [...patches].map(([id, variants]) => {
         const matches = [...variants].map(
@@ -50,7 +71,7 @@ export function todoBootstrapCondition(
     return `(() => {
         const patches = new Map([${factories.join(",")}]);
         const installed = new Set();
-        p.m = l = new Proxy(l, {
+        ${loader}.m = ${table} = new Proxy(${table}, {
             set(target, key, factory) {
                 const variants = patches.get(key);
                 if (!variants) return Reflect.set(target, key, factory);
@@ -72,24 +93,27 @@ export function todoBootstrapCondition(
 
 export function prepareOfficialTodo(appDir: string) {
     const file = join(appDir, "Contents", "Resources", "webview.asar");
-    if (!existsSync(file) || sha256File(file) !== macRendererHash) return;
+    if (!existsSync(file)) return;
+    const renderer = macRenderers[sha256File(file)];
+    if (!renderer) return;
     return withArchive(file, (archive) => {
-        const source = readEntry(archive, macTodoBootEntry).toString();
-        const anchor = "p.C(I);";
+        const { bootEntry, entries, firstChunkRegistration: anchor, moduleTable } = renderer;
+        const source = readEntry(archive, bootEntry).toString();
         patchAnchors(source, [anchor, anchor]);
         const lines = source.slice(0, source.indexOf(anchor)).split("\n");
         const patches = todoModulePatches(
-            macTodoEntries().map(([entry, patch]) => {
+            entries().map(([entry, patch]) => {
                 const bytes = readEntry(archive, entry);
                 return [bytes.toString(), patch(bytes).toString()];
             }),
         );
         if (patches.size !== 5) throw new Error("TODO renderer patch set is incomplete");
         return {
-            url: `app://-/${macTodoBootEntry.slice("webview/".length)}`,
+            url: `app://-/${bootEntry.slice("webview/".length)}`,
             lineNumber: lines.length - 1,
             columnNumber: lines.at(-1)?.length ?? 0,
             patches,
+            moduleTable,
         };
     });
 }
@@ -106,12 +130,12 @@ export async function installOfficialTodo(
     const current = "window.__officialTodoReceipt";
     if (await evaluate<string | undefined>(connection, current)) return;
     const receipt = randomUUID();
-    const { patches, ...location } = plan;
+    const { patches, moduleTable, ...location } = plan;
     await checked(connection, "Debugger.enable");
     try {
         await checked(connection, "Debugger.setBreakpointByUrl", {
             ...location,
-            condition: todoBootstrapCondition(patches, receipt),
+            condition: todoBootstrapCondition(patches, receipt, moduleTable),
         });
         await checked(connection, "Page.reload");
         const installed = await pollOfficial(15000, async () => {

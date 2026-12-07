@@ -19,23 +19,29 @@ test("official TODO replaces known factory variants before registering the bridg
         [chunk(second), chunk(second.replace("input}", "input+2}"))],
         [chunk("settings(){return 0}"), chunk("settings(){return 1}")],
     ]);
-    const result = runInNewContext(`(() => {
-        let l = {};
-        const p = {m:l};
-        const window = {addEventListener() {}};
-        const pause = ${todoBootstrapCondition(patches, "fixture")};
-        p.m.composer = {composer(){return -1}}.composer;
-        const unknown = p.m.composer();
-        p.m.composer = {${first}}.composer;
-        const firstVariant = p.m.composer(4);
-        const early = window.__officialTodoReceipt;
-        p.m.composer = {${second}}.composer;
-        p.m.unrelated = {${stock}}.unrelated;
-        p.m.settings = {settings(){return 0}}.settings;
-        return [pause, unknown, firstVariant, early, l.composer(4), l.unrelated(), l.settings(),
-            window.__officialTodoReceipt, window.__codexEnhancerTodoNative.version];
-    })()`);
-    assert.deepEqual(Array.from(result), [false, -1, 5, undefined, 6, 3, 1, "fixture", 1]);
+    for (const moduleTable of [
+        ["p", "l"],
+        ["u", "i"],
+    ] as const) {
+        const [loader, table] = moduleTable;
+        const result = runInNewContext(`(() => {
+            let ${table} = {};
+            const ${loader} = {m:${table}};
+            const window = {addEventListener() {}};
+            const pause = ${todoBootstrapCondition(patches, "fixture", moduleTable)};
+            ${loader}.m.composer = {composer(){return -1}}.composer;
+            const unknown = ${table}.composer();
+            ${loader}.m.composer = {${first}}.composer;
+            const firstVariant = ${table}.composer(4);
+            const early = window.__officialTodoReceipt;
+            ${loader}.m.composer = {${second}}.composer;
+            ${loader}.m.unrelated = {${stock}}.unrelated;
+            ${loader}.m.settings = {settings(){return 0}}.settings;
+            return [pause, unknown, firstVariant, early, ${table}.composer(4), ${table}.unrelated(),
+                ${table}.settings(), window.__officialTodoReceipt, window.__codexEnhancerTodoNative.version];
+        })()`);
+        assert.deepEqual(Array.from(result), [false, -1, 5, undefined, 6, 3, 1, "fixture", 1]);
+    }
 });
 
 test("official TODO leaves an unknown renderer unsupported", (context) => {
