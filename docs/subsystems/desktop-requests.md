@@ -6,7 +6,7 @@ English | [中文](desktop-requests.zh.md)
 
 `createBoardBroker` routes live HTTP, CLI and MCP operations to one window. `pendingRequests.take` checks the receiving `WebContents` before removing a request. Another window cannot consume its reply. Window destruction cancels only its requests. [Window relay](../../src/runtime/board/broker.ts) · [Request table](../../src/runtime/requests.ts) · [Ownership tests](../../src/runtime/requests.test.ts)
 
-[IPC parser results](../../src/extensions/desktop/main.ts) define native commands. Authenticated commands and conversation watches share account and host validation. The [native window](../../src/extensions/desktop/world.ts) and [connection adapter](../../src/extensions/desktop/connection.ts) share sidebar section fields. `besideBoard` defaults to `false` before forwarding. The preload and official-window bridge share [error text formatting](../../src/error-text.ts).
+[IPC parser](../../src/extensions/desktop/main.ts) defines native commands. Commands and watches share account and host checks. The [native window](../../src/extensions/desktop/world.ts) reads branded `AppScope` from a React ref or memo hook. It shares section fields with the [connection adapter](../../src/extensions/desktop/connection.ts). `besideBoard` defaults to `false`. Both bridges share [error formatting](../../src/error-text.ts).
 
 [Board storage](../../src/runtime/board/storage.ts) supplies the complete IPC channel names to both transports. Electron alone registers the TODO cache and project journal channels.
 

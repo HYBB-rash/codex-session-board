@@ -6,7 +6,7 @@
 
 `createBoardBroker` 将 HTTP、CLI 和 MCP 的实时操作交给一个桌面窗口。`pendingRequests.take` 移除请求前核对接收方 `WebContents`，其他窗口不能取走回执。窗口销毁时只取消自己的请求。[窗口转发](../../src/runtime/board/broker.ts) · [请求表](../../src/runtime/requests.ts) · [归属测试](../../src/runtime/requests.test.ts)
 
-[主进程 IPC 解析](../../src/extensions/desktop/main.ts)的返回类型定义原生命令。需要认证的命令与会话观察共用账号和主机字段校验。[原生窗口](../../src/extensions/desktop/world.ts)和[连接适配器](../../src/extensions/desktop/connection.ts)共用侧栏分区字段。`besideBoard` 在转发前默认为 `false`。预加载和官方窗口桥接复用[错误文本格式化](../../src/error-text.ts)。
+[主进程 IPC 解析](../../src/extensions/desktop/main.ts)的返回类型定义原生命令。命令和会话观察共用账号和主机校验。[原生窗口](../../src/extensions/desktop/world.ts)从 React ref 或 memo Hook 读取带 `AppScope` 标识的应用状态，并与[连接适配器](../../src/extensions/desktop/connection.ts)共用分区字段。转发前 `besideBoard` 默认为 `false`。两种桥接共用[错误格式化](../../src/error-text.ts)。
 
 [看板存储](../../src/runtime/board/storage.ts)为两种传输提供完整的 IPC 通道名。TODO 缓存和项目台账通道仅在 Electron 注册。
 
