@@ -6,7 +6,11 @@ import {
     SENTINEL,
 } from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
-import { composerBinding, patchComposerFilePicker } from "./todo-native-composer.js";
+import {
+    composerBinding,
+    composerSubmission,
+    patchComposerFilePicker,
+} from "./todo-native-composer.js";
 import { patchComposer41126 } from "./todo-native-composer-41126.js";
 import { composerAsset101703, patchComposer101703 } from "./todo-native-composer-101703.js";
 import { patchComposer261201 } from "./todo-native-composer-261201.js";
@@ -73,7 +77,7 @@ function patchMode(source: string) {
     return source.slice(0, start) + updated + source.slice(start + module.length);
 }
 
-const bindComposer = composerBinding({
+const composer = {
     store: "lz",
     target: "gW",
     fallbackHost: "rO",
@@ -89,7 +93,8 @@ const bindComposer = composerBinding({
     setMode: "aJ",
     setWorkspace: "cI",
     permissions: { state: "ft.permissions", mode: "d7", profile: "ct", approval: "ce" },
-});
+};
+const bindComposer = composerBinding(composer);
 
 function patchComposer(source: string): string {
     const editor = 'wq=iW.ui?.active===!0&&"synthetic"===iW.ui.activation;';
@@ -103,25 +108,12 @@ function patchComposer(source: string): string {
         ["Y}(nB);ak[311]", "Y}(nB,todoRoute);ak[311]"],
         ["let Q=(0,nM.K)(l);g[36]", "let Q=(0,nM.K)(()=>{if(!todoDraft)l()});g[36]"],
         ["let Y=(0,nM.K)(r);return g[42]", "let Y=(0,nM.K)(()=>{if(!todoDraft)r()});return g[42]"],
-        [
-            "let vx=(0,nM.K)(on);",
-            "let vx=(0,nM.K)((...args)=>{if(!todoRoute)return on(...args);" +
-                'if(args[0]?.followUpGesture!=="primary")return;' +
-                `if(${bridge})return ${bridge}.save(todoRoute,iq.view.dom);` +
-                'lz.get(W.Id).danger("无法保存 TODO，输入已保留")});',
-        ],
-        [
-            "submitButtonMode:eo,submitTarget:ea}){let el=",
-            "submitButtonMode:eo,submitTarget:ea}){if(ea.enhancerTodoId)return false;let el=",
-        ],
-        [
-            "let q=(0,nM.K)(async(a={})=>{let l=",
-            "let q=(0,nM.K)(async(a={})=>{if(c.enhancerTodoId)return;let l=",
-        ],
-        [
-            "},submitTarget:gW}),vf=vu,vg=vm,vv=",
-            "},submitTarget:todoRoute?{...gW,enhancerTodoId:todoRoute}:gW}),vf=vu,vg=vm,vv=",
-        ],
+        ...composerSubmission(composer, {
+            register: "let vx=(0,nM.K)",
+            submit: "on",
+            autoSubmit: "let q=(0,nM.K)(async(a={})=>{let l=",
+            targetAnchors: ["},submitTarget:gW}),vf=vu,vg=vm,vv="],
+        }),
         [
             "let{agentMode:d7,isAgentModeLoading:d8,",
             "let{setAgentMode:todoSetPermissionMode,setPermissionProfileId:todoSetPermissionProfile,agentMode:d7,isAgentModeLoading:d8,",

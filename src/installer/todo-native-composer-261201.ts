@@ -1,9 +1,13 @@
-import { composerBinding41126, patchComposerFilePicker } from "./todo-native-composer.js";
+import {
+    composer41126,
+    composerBinding,
+    composerSubmission,
+    patchComposerFilePicker,
+} from "./todo-native-composer.js";
 import { patchAnchors } from "./todo-native-renderer.js";
 
-const bridge = "globalThis.__codexEnhancerTodoNative";
-
-const bindComposer = composerBinding41126({
+const bindComposer = composerBinding({
+    ...composer41126,
     projectFallback: "rv??sJ?.id??rS",
     model: "todoModel",
     plan: "uH",
@@ -14,25 +18,12 @@ function patchSubmission(source: string) {
     const directSubmit = 'l=async e=>{let t="artifact-annotation-direct-submit"';
     return patchAnchors(
         source,
-        [
-            "let vn=(0,nb.K)(n5);",
-            "let vn=(0,nb.K)((...args)=>{if(!todoRoute)return n5(...args);" +
-                'if(args[0]?.followUpGesture!=="primary")return;' +
-                `if(${bridge})return ${bridge}.save(todoRoute,is.view.dom);` +
-                'lk.get(W.Id).danger("无法保存 TODO，输入已保留")});',
-        ],
-        [
-            "submitButtonMode:eo,submitTarget:ea}){let el=",
-            "submitButtonMode:eo,submitTarget:ea}){if(ea.enhancerTodoId)return false;let el=",
-        ],
-        [
-            "let q=(0,nb.K)(async(a={})=>{let l=",
-            "let q=(0,nb.K)(async(a={})=>{if(c.enhancerTodoId)return;let l=",
-        ],
-        [
-            "},submitTarget:fj}),f8=",
-            "},submitTarget:todoRoute?{...fj,enhancerTodoId:todoRoute}:fj}),f8=",
-        ],
+        ...composerSubmission(composer41126, {
+            register: "let vn=(0,nb.K)",
+            submit: "n5",
+            autoSubmit: "let q=(0,nb.K)(async(a={})=>{let l=",
+            targetAnchors: ["},submitTarget:fj}),f8="],
+        }),
         [
             "m[28]!==D?(l=async e=>{",
             "m[28]!==D||m.todoRoute!==todoRoute?(m.todoRoute=todoRoute,l=async e=>{",

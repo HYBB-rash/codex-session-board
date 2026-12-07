@@ -96,23 +96,47 @@ export function composerBinding({
     ].join("");
 }
 
-export function composerBinding41126(
-    fields: Pick<ComposerBindings, "projectFallback" | "model" | "plan" | "permissions">,
-): string {
-    return composerBinding({
-        store: "lk",
-        target: "fj",
-        fallbackHost: "rI",
-        draftKey: "tU.RH,(0,ej.SN)(lk.value)",
-        editor: "is",
-        intl: "iq",
-        draft: "ay",
-        attachments: "om",
-        branch: "gV",
-        setMode: "aT",
-        setWorkspace: "ce",
-        ...fields,
-    });
+export const composer41126 = {
+    store: "lk",
+    target: "fj",
+    fallbackHost: "rI",
+    draftKey: "tU.RH,(0,ej.SN)(lk.value)",
+    editor: "is",
+    intl: "iq",
+    draft: "ay",
+    attachments: "om",
+    branch: "gV",
+    setMode: "aT",
+    setWorkspace: "ce",
+};
+
+interface SubmissionAnchors {
+    register: string;
+    submit: string;
+    autoSubmit: string;
+    targetAnchors: string[];
+}
+
+export function composerSubmission(
+    { editor, store, target }: Pick<ComposerBindings, "editor" | "store" | "target">,
+    { register, submit, autoSubmit, targetAnchors }: SubmissionAnchors,
+): Array<readonly [string, string]> {
+    const eligibility = "submitButtonMode:eo,submitTarget:ea}){let el=";
+    const targetValue = `:todoRoute?{...${target},enhancerTodoId:todoRoute}:${target}`;
+    return [
+        [
+            `${register}(${submit});`,
+            `${register}((...args)=>{if(!todoRoute)return ${submit}(...args);` +
+                'if(args[0]?.followUpGesture!=="primary")return;' +
+                `if(${bridge})return ${bridge}.save(todoRoute,${editor}.view.dom);` +
+                `${store}.get(W.Id).danger("无法保存 TODO，输入已保留")});`,
+        ],
+        [eligibility, eligibility.replace("{let", "{if(ea.enhancerTodoId)return false;let")],
+        [autoSubmit, autoSubmit.replace("{let", "{if(c.enhancerTodoId)return;let")],
+        ...targetAnchors.map(
+            (anchor) => [anchor, anchor.replace(`:${target}`, targetValue)] as const,
+        ),
+    ];
 }
 
 export function patchComposerFilePicker(

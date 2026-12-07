@@ -1,9 +1,13 @@
-import { composerBinding41126, patchComposerFilePicker } from "./todo-native-composer.js";
+import {
+    composer41126,
+    composerBinding,
+    composerSubmission,
+    patchComposerFilePicker,
+} from "./todo-native-composer.js";
 import { patchAnchors } from "./todo-native-renderer.js";
 
-const bridge = "globalThis.__codexEnhancerTodoNative";
-
-const bindComposer = composerBinding41126({
+const bindComposer = composerBinding({
+    ...composer41126,
     projectFallback: "rS??sJ?.id??rv",
     model: "aS",
     plan: "aC.isPlanMode",
@@ -31,28 +35,12 @@ export function patchComposer41126(source: string): string {
         ["let Y=(0,nb.K)(l);f[36]", "let Y=(0,nb.K)(()=>{if(!todoDraft)l()});f[36]"],
         ["let J=(0,nb.K)(r);return f[43]", "let J=(0,nb.K)(()=>{if(!todoDraft)r()});return f[43]"],
         ["i=()=>{if(x&&k&&!N&&!A", "i=()=>{if(!todoDraft&&x&&k&&!N&&!A"],
-        [
-            "let vn=(0,nb.K)(n5);",
-            "let vn=(0,nb.K)((...args)=>{if(!todoRoute)return n5(...args);" +
-                'if(args[0]?.followUpGesture!=="primary")return;' +
-                `if(${bridge})return ${bridge}.save(todoRoute,is.view.dom);` +
-                'lk.get(W.Id).danger("无法保存 TODO，输入已保留")});',
-        ],
-        [
-            "submitButtonMode:eo,submitTarget:ea}){let el=",
-            "submitButtonMode:eo,submitTarget:ea}){if(ea.enhancerTodoId)return false;let el=",
-        ],
-        [
-            "let q=(0,nb.K)(async(a={})=>{let l=",
-            "let q=(0,nb.K)(async(a={})=>{if(c.enhancerTodoId)return;let l=",
-        ],
-        ...["submitTarget:fj,submitTargetKey:fO", "submitTarget:fj}),f8"].map(
-            (anchor) =>
-                [
-                    anchor,
-                    anchor.replace(":fj", ":todoRoute?{...fj,enhancerTodoId:todoRoute}:fj"),
-                ] as const,
-        ),
+        ...composerSubmission(composer41126, {
+            register: "let vn=(0,nb.K)",
+            submit: "n5",
+            autoSubmit: "let q=(0,nb.K)(async(a={})=>{let l=",
+            targetAnchors: ["submitTarget:fj,submitTargetKey:fO", "submitTarget:fj}),f8"],
+        }),
         [editor, editor + bindComposer],
     );
     return patchComposerFilePicker(bound, {
