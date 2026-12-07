@@ -10,7 +10,7 @@
 
 2026 年 12 月 2 日，Linux 候选 `caef4751` 从原生编辑器保存 TODO，再从卡片运行。本机与 Linux SSH 的普通模式均从默认快速切到标准，保留 `low`；计划模式分别在本机和远端原生工作树采用快速，保留 `high` 和 `medium`。四次均在目标主机查到一轮、一条匹配客户端消息 ID 的用户消息。原始回执文件为 `candidate-caef4751-four-modes.json`，按次保存项目、最终目录、建会话设置及宿主首轮记录。本机使用回环模型服务，SSH 连接同机另一 Unix 账号。自动回归见 [TODO 启动与恢复测试](../src/extensions/todo/service.test.ts)和[卡片浏览器验收](board-interaction.test.mjs)。
 
-`candidate-map.json` 按固定上游提交绑定 31 条需求、21 个共享操作和 7 条 CLI 命令。`fixture` 表示已有覆盖该项的隔离夹具，`partial` 表示已有证据但仍有待核验断言，`pending` 表示尚无绑定的候选证据。共享操作执行 HTTP 与 MCP 的合成回执对照，各操作仍需核对表中记录的业务断言。
+`candidate-map.json` 按固定上游提交绑定 31 条需求、22 个共享操作和 7 条 CLI 命令。`fixture` 表示已有覆盖该项的隔离夹具，`partial` 表示已有证据但仍有待核验断言，`pending` 表示尚无绑定的候选证据。共享操作执行 HTTP 与 MCP 的合成回执对照，各操作仍需核对表中记录的业务断言。
 
 ```sh
 npm run build
