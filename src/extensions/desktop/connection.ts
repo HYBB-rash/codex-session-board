@@ -197,24 +197,14 @@ type HostSidebarCommand<
 > = Command extends DesktopRequest ? Omit<Command, "hostId"> : never;
 
 export function hostManagementError(host: HostId): string | undefined {
-    if (host === localHostId || isSshHost(host)) return;
-    if (isRemoteControl(host))
-        return "本版本暂不支持通过 Remote Control 管理远程任务，请使用 SSH 连接。";
-    return "本版本仅支持通过 SSH 管理远程任务。";
+    if (host === localHostId || isSshHost(host) || isRemoteControl(host)) return;
+    return "本版本支持通过 SSH 或 Remote Control 管理远程任务。";
 }
 
 export function requireManagedHost(host: HostId): void {
     const error = hostManagementError(host);
     if (error) throw new Error(error);
 }
-
-const projectDiscoveryMethods: ReadonlySet<NativeMethod> = new Set([
-    "project/list",
-    "project/read",
-    "thread/list",
-    "thread/read",
-    "thread/turns/list",
-]);
 
 export function cardThread(id: string): ThreadRef {
     if (isThreadId(id)) return { hostId: localHostId, threadId: id };
@@ -329,19 +319,19 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         }
     }
 
-    function connectedHost(key: HostId, projectDiscovery = false) {
-        if (!projectDiscovery || !isRemoteControl(key)) requireManagedHost(key);
+    function connectedHost(key: HostId) {
+        requireManagedHost(key);
         const state = hosts.get(key);
         if (!state?.connected) throw new Error(`Codex 连接已断开 (${key})`);
         return state;
     }
 
-    function captureHost(key: HostId, projectDiscovery: boolean): HostConnection {
-        return { hostId: key, epoch: connectedHost(key, projectDiscovery).epoch };
+    function captureHost(key: HostId): HostConnection {
+        return { hostId: key, epoch: connectedHost(key).epoch };
     }
 
-    function currentHost(connection: HostConnection, projectDiscovery = true) {
-        const state = connectedHost(connection.hostId, projectDiscovery);
+    function currentHost(connection: HostConnection) {
+        const state = connectedHost(connection.hostId);
         if (state.epoch !== connection.epoch) throw new Error("Codex 连接已变更，请刷新后重试");
         return state;
     }
@@ -401,7 +391,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         timeoutMs = nativeRequestTimeoutMs,
     ): Promise<unknown> {
         try {
-            currentHost(connection, projectDiscoveryMethods.has(method));
+            currentHost(connection);
         } catch (error) {
             throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), {
                 name: "NativeRequestUnsent",
@@ -550,8 +540,17 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         connection: HostConnection,
         cwd: string,
         command: string[],
-        options: { writableRoots?: string[]; timeoutMs?: number } = {},
+        options: { readOnly?: boolean; writableRoots?: string[]; timeoutMs?: number } = {},
     ) {
+        const sandboxPolicy = options.readOnly
+            ? { type: "readOnly", networkAccess: false }
+            : {
+                  type: "workspaceWrite",
+                  writableRoots: options.writableRoots ?? [cwd],
+                  networkAccess: false,
+                  excludeTmpdirEnvVar: true,
+                  excludeSlashTmp: true,
+              };
         const result = (await request(
             connection,
             "command/exec",
@@ -560,13 +559,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                 cwd,
                 timeoutMs: options.timeoutMs ?? 5000,
                 outputBytesCap: 16384,
-                sandboxPolicy: {
-                    type: "workspaceWrite",
-                    writableRoots: options.writableRoots ?? [cwd],
-                    networkAccess: false,
-                    excludeTmpdirEnvVar: true,
-                    excludeSlashTmp: true,
-                },
+                sandboxPolicy,
             },
             options.timeoutMs === undefined
                 ? undefined
@@ -639,12 +632,6 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             return [...hosts.keys()].filter((key) => !hostManagementError(key));
         },
         connected: (key: HostId) => hosts.get(key)?.connected === true,
-        projectDiscoveryHosts(): HostId[] {
-            synchronizeCatalog();
-            return [...hosts].flatMap(([key, state]) =>
-                isRemoteControl(key) && (state.catalog || state.connected) ? [key] : [],
-            );
-        },
         unsupportedHosts() {
             return [...hosts].flatMap(([key, state]) => {
                 const reason = hostManagementError(key);
@@ -653,8 +640,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                     : [];
             });
         },
-        capture: (key: HostId) => captureHost(key, false),
-        captureProjectHost: (key: HostId) => captureHost(key, true),
+        capture: captureHost,
         assertCurrent(connection: HostConnection): void {
             currentHost(connection);
         },
@@ -762,8 +748,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         async navigate(command: DesktopNavigation): Promise<unknown> {
             if ("hostId" in command) {
                 const target = hostId(command.hostId);
-                if (target && !(command.kind === "open" && isRemoteControl(target)))
-                    requireManagedHost(target);
+                if (target) requireManagedHost(target);
             }
             return sidebar(command);
         },

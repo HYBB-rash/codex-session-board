@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { prepareOfficialTodo, todoBootstrapCondition, todoModulePatches } from "./todo.js";
+
+function chunk(factories: string) {
+    return `export const __webpack_modules__={${factories}};\n//# sourceMappingURL=test.js.map`;
+}
+
+test("official TODO replaces known factory variants before registering the bridge", () => {
+    const first = "composer(value){return value}";
+    const second = "composer(input){return input}";
+    const stock = "unrelated(){return 3}";
+    const patches = todoModulePatches([
+        [chunk(`${first},${stock}`), chunk(`${first.replace("value}", "value+1}")},${stock}`)],
+        [chunk(second), chunk(second.replace("input}", "input+2}"))],
+        [chunk("settings(){return 0}"), chunk("settings(){return 1}")],
+    ]);
+    for (const moduleTable of [
+        ["p", "l"],
+        ["u", "i"],
+    ] as const) {
+        const [loader, table] = moduleTable;
+        const result = runInNewContext(`(() => {
+            let ${table} = {};
+            const ${loader} = {m:${table}};
+            const window = {addEventListener() {}};
+            const pause = ${todoBootstrapCondition(patches, "fixture", moduleTable)};
+            ${loader}.m.composer = {composer(){return -1}}.composer;
+            const unknown = ${table}.composer();
+            ${loader}.m.composer = {${first}}.composer;
+            const firstVariant = ${table}.composer(4);
+            const early = window.__officialTodoReceipt;
+            ${loader}.m.composer = {${second}}.composer;
+            ${loader}.m.unrelated = {${stock}}.unrelated;
+            ${loader}.m.settings = {settings(){return 0}}.settings;
+            return [pause, unknown, firstVariant, early, ${table}.composer(4), ${table}.unrelated(),
+                ${table}.settings(), window.__officialTodoReceipt, window.__codexEnhancerTodoNative.version];
+        })()`);
+        assert.deepEqual(Array.from(result), [false, -1, 5, undefined, 6, 3, 1, "fixture", 1]);
+    }
+});
+
+test("official TODO leaves an unknown renderer unsupported", (context) => {
+    const app = mkdtempSync(join(tmpdir(), "official-todo-"));
+    context.after(() => rmSync(app, { recursive: true, force: true }));
+    const resources = join(app, "Contents", "Resources");
+    assert.equal(prepareOfficialTodo(app), undefined);
+    mkdirSync(resources, { recursive: true });
+    writeFileSync(join(resources, "webview.asar"), "unknown renderer");
+    assert.equal(prepareOfficialTodo(app), undefined);
+});

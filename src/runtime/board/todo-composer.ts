@@ -78,14 +78,26 @@ export function bindTodoComposer(
             const { id } = draft.binding;
             active = draft;
             try {
-                if (
-                    !(await openConversation(() => draft.navigate(boardRoute), origin, {
+                let registration = false;
+                const opened = await openConversation(
+                    async () => {
+                        const result = await draft.navigate(boardRoute);
+                        registration = result === "registration";
+                        return result;
+                    },
+                    origin,
+                    {
                         draft: true,
                         closed: () => release(id),
-                    }))
-                )
-                    throw new Error("TODO 输入栏未能打开");
+                    },
+                );
                 signal.throwIfAborted();
+                if (registration) {
+                    release(id);
+                    close();
+                    return { ok: true, registration: true };
+                }
+                if (!opened) throw new Error("TODO 输入栏未能打开");
                 return { ok: true };
             } catch (error) {
                 release(id);

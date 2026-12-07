@@ -4,11 +4,13 @@
 
 ## 按请求路径查找
 
-[窗口宿主](host.ts)以同一个居中矩形定位原生会话浮层、遮罩阴影和看板裁剪区域。修改浮层时核对[导航与关闭后的焦点](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
+[窗口宿主](host.ts)共用裁剪和阴影边界。会话浮出时解除原生侧栏裁切和标题缩进，并隐藏窗口导航控件。见[导航与关闭后的焦点](../../docs/subsystems/session-board.zh.md#native-overlay-focus)。
 
-主进程在[运行时入口](main.ts)接入 Electron，`createBoardBroker` 将公开操作交给窗口，[预加载入口](preload.ts)连接桌面和看板服务。调整请求号、超时、窗口切换或重连前，读[桌面请求与连接归属](../../docs/subsystems/desktop-requests.zh.md)。调整存储适配器、丢回执重试或恢复时，读[看板记录与恢复](../../docs/subsystems/recovery.zh.md)。
+Codex 管理内嵌摘要的宽度和正文留白。看板加宽会话浮层，并给弹出摘要在正文旁留位。
 
-开发依赖中的 Electron 提供上游 TypeScript 声明。运行时由已安装的 Codex 桌面提供。
+[主进程入口](main.ts)通过 `createBoardBroker` 转发公开操作。[预加载入口](preload.ts)连接桌面和看板服务。参见[请求号、超时、窗口切换和重连](../../docs/subsystems/desktop-requests.zh.md)及[存储、回执丢失与恢复](../../docs/subsystems/recovery.zh.md)。
+
+Electron 提供开发用类型。已安装的 Codex 桌面提供运行时。
 
 运行时启动与安装探测共用[应用元数据解析](../installer/detect.ts)。macOS 启动时读取当前应用的版本。
 

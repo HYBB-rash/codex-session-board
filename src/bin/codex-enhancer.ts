@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { detect, findSystemApp, formatDetection } from "../installer/detect.js";
 import { install } from "../installer/install.js";
@@ -125,6 +126,7 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
     launch: startOfficialApp,
     async start(args) {
         const launch = await startOfficialApp(args);
+        if (process.platform === "darwin") execFileSync("/usr/bin/open", ["-a", launch.appDir]);
         const { startOfficialBoard } = await officialBoard();
         return { launch, service: await startOfficialBoard(launch.pid) };
     },

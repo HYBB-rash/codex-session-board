@@ -1,12 +1,12 @@
 <template>
-<label v-if="model?.hostTaskState" class="task-view">
+<label v-if="model?.taskSidebar" class="task-view">
     <span>任务分区</span>
     <select ref="viewSelector" v-model="view">
         <option value="enhancer">按状态浏览</option>
         <option value="native">原生分区</option>
     </select>
 </label>
-<div v-if="model?.hostTaskState" v-show="showEnhancer" :key="model.accountScope" class="tasks">
+<div v-if="model?.taskSidebar" v-show="showEnhancer" :key="model.accountScope" class="tasks">
     <div class="task-tools">
         <select id="sidebar-project-scope" v-model="scope" aria-label="侧栏项目范围">
             <option value="all">全部项目</option>
@@ -112,7 +112,7 @@ const savedView = tryBrowserStorage(() => localStorage.getItem(viewKey));
 const view = ref<"enhancer" | "native">(savedView === "native" ? "native" : "enhancer");
 const scope = ref<SidebarScope>("all");
 const openByStatus = ref<Record<string, boolean>>({});
-const showEnhancer = computed(() => model.value?.hostTaskState === true && view.value === "enhancer");
+const showEnhancer = computed(() => model.value?.taskSidebar === true && view.value === "enhancer");
 const message = ref("");
 const editor = useTemplateRef("editor");
 const viewSelector = useTemplateRef("viewSelector");
@@ -120,7 +120,7 @@ const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
 const saving = shallowRef<BoardSession>();
 const deferring = ref(false);
-const taskStates = visibleStates("four");
+const taskStates = computed(() => model.value?.states ?? visibleStates("four"));
 let stop: (() => void) | undefined;
 let opening = 0;
 
@@ -206,7 +206,7 @@ function endDrag() {
 
 function accepts(card: BoardSession, state: string) {
     return (
-        Object.hasOwn(taskStates, state) &&
+        Object.hasOwn(taskStates.value, state) &&
         state !== card.state &&
         (state !== "deferred" || card.canDefer !== false)
     );
@@ -238,7 +238,7 @@ function drop(state: string, event: DragEvent) {
     if (state === "deferred") {
         if (!editor.value) return;
         deferring.value = true;
-        void editor.value.open(card, taskStates, editorPorts, { fixedState: state });
+        void editor.value.open(card, taskStates.value, editorPorts, { fixedState: state });
         return;
     }
     void save(card, stateEdit(card, state)).catch((error) => {

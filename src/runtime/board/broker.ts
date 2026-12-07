@@ -20,32 +20,44 @@ interface RelayResult {
     error?: string;
 }
 
-export function createBoardBroker() {
-    let activeSender: WebContents | undefined;
+export function createBoardRelay<Owner>(
+    directory: string,
+    send: (owner: Owner, request: BoardRelayRequest) => void | Promise<void>,
+) {
+    let activeOwner: Owner | undefined;
     let activeAccount: string | undefined;
-    const pending = pendingRequests<string, unknown, WebContents>(
-        (error) => new Error(String(error)),
-    );
+    const pending = pendingRequests<string, unknown, Owner>();
 
-    function attach(sender: WebContents, account: unknown): void {
-        if (activeSender !== sender) {
-            if (activeSender && !activeSender.isDestroyed()) return;
-            activeSender = sender;
-            sender.on("destroyed", () => {
-                if (activeSender !== sender) return;
-                activeSender = undefined;
-                activeAccount = undefined;
-                pending.cancel("Codex 窗口已关闭", (owner) => owner === sender);
-            });
-        }
-        activeAccount = typeof account === "string" ? account : undefined;
+    function release(owner: Owner): void {
+        if (activeOwner !== owner) return;
+        activeOwner = undefined;
+        activeAccount = undefined;
+        pending.cancel("Codex 窗口已关闭");
+    }
+
+    function publish(owner: Owner, account: unknown): void {
+        if (activeOwner !== undefined && activeOwner !== owner) return;
+        const next = typeof account === "string" ? account : undefined;
+        if (activeAccount !== next) pending.cancel("Codex 看板账号已变更");
+        activeOwner = owner;
+        activeAccount = next;
+    }
+
+    function reply(owner: Owner, value: unknown): void {
+        if (typeof value !== "object" || value === null) return;
+        const result = value as Partial<RelayResult>;
+        if (typeof result.id !== "string") return;
+        const job = pending.take(result.id, (sender) => sender === owner);
+        if (!job) return;
+        if (result.error !== undefined) job.reject(new Error(result.error));
+        else job.resolve(result.value);
     }
 
     async function dispatch(path: string, body?: object): Promise<unknown> {
         if (path === "/api/plugin-update") return boardUpdateStatus(body !== undefined);
-        const sender = activeSender;
+        const owner = activeOwner;
         const account = activeAccount;
-        if (!sender || sender.isDestroyed() || !account) throw new HostUnavailableError();
+        if (owner === undefined || !account) throw new HostUnavailableError();
         const id = randomUUID();
         const request: BoardRelayRequest = {
             id,
@@ -53,39 +65,49 @@ export function createBoardBroker() {
             account,
             ...(body === undefined ? {} : { body }),
         };
-        return pending.request(id, sender, 30000, "Codex 看板请求超时", () =>
-            sender.send("codex-enhancer:board-relay", request),
-        );
+        return pending.request(id, owner, 30000, "Codex 看板请求超时", () => {
+            void Promise.resolve(send(owner, request)).catch((error: unknown) =>
+                pending.reject(id, error),
+            );
+        });
     }
+
+    async function listen(log: (event: string, detail?: Record<string, unknown>) => void) {
+        const service = await startBoardServer({
+            request: dispatch,
+            stateDir: directory,
+            cacheAccount: () => activeAccount,
+            cacheError: (error) => log("board-cache-error", { error: String(error) }),
+        });
+        log("board-listening", { url: service.url });
+        return service;
+    }
+    return { listen, publish, release, reply };
+}
+
+export function createBoardBroker() {
+    const relay = createBoardRelay<WebContents>(
+        join(stateDir, "session-board"),
+        (sender, request) => sender.send("codex-enhancer:board-relay", request),
+    );
+    const observed = new WeakSet<WebContents>();
 
     function register(ipcMain: IpcMain): void {
         ipcMain.on("codex-enhancer:board-authority", (event, account) => {
-            if (boardFrame(event)) attach(event.sender, account);
+            if (!boardFrame(event) || event.sender.isDestroyed()) return;
+            const sender = event.sender;
+            if (!observed.has(sender)) {
+                observed.add(sender);
+                sender.once("destroyed", () => relay.release(sender));
+            }
+            relay.publish(sender, account);
         });
         ipcMain.on("codex-enhancer:board-result", (event, value) => {
-            if (!boardFrame(event) || typeof value !== "object" || value === null) return;
-            const result = value as Partial<RelayResult>;
-            if (typeof result.id !== "string") return;
-            const job = pending.take(result.id, (owner) => owner === event.sender);
-            if (!job) return;
-            if (result.error !== undefined) job.reject(new Error(result.error));
-            else job.resolve(result.value);
+            if (boardFrame(event)) relay.reply(event.sender, value);
         });
         handleBoard(ipcMain, "codex-enhancer:board-update", (_event, start) =>
             boardUpdateStatus(start === true),
         );
     }
-
-    async function listen(
-        log: (event: string, detail?: Record<string, unknown>) => void,
-    ): Promise<void> {
-        const service = await startBoardServer({
-            request: dispatch,
-            stateDir: join(stateDir, "session-board"),
-            cacheAccount: () => activeAccount,
-            cacheError: (error) => log("board-cache-error", { error: String(error) }),
-        });
-        log("board-listening", { url: service.url });
-    }
-    return { register, listen };
+    return { register, listen: relay.listen };
 }

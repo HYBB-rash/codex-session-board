@@ -482,8 +482,10 @@ test("deferral requires a fresh reason and follows the confirmed native placemen
     assert.equal(filled.session.deferReason, "等新的回复");
     assert.equal(board.persisted().writes, checkpoint);
     await board.step("input", 1010);
-    assert.equal(board.card().state, "blocked");
-    assert.match(board.card().reason, /等待你回答/);
+    assert.equal(board.card().state, "deferred");
+    assert.equal(board.card().deferReason, "等新的回复");
+    assert.equal(board.persisted().writes, checkpoint);
+    await board.nativeMove("review", enteredAt);
     assert.equal(board.card().deferReason, undefined);
     assert.equal(board.card().note, "已有备注");
 });
@@ -571,18 +573,12 @@ test("manual confirmations append durable change records and rejected saves leav
     assert.deepEqual(changes(board), committed);
 });
 
-test("confirmed automatic phases append their reasons once without replacing the saved note", async (context) => {
+test("observed stages leave legacy sidebar placement and change history unchanged", async (context) => {
     const { board, client } = await liveBoard(context);
     await client.request("/api/state", board.edit("review", "keep"));
-    const count = changes(board).length;
-    await board.step("input", 1010);
     const committed = changes(board);
-    assert.equal(committed.length, count + 1);
-    const latest = committed.at(-1);
-    assert.equal(latest.kind, "automatic");
-    assert.equal(latest.state, "blocked");
-    assert.equal(latest.note, board.card().reason);
-    assert.ok(latest.note);
+    await board.step("input", 1010);
+    assert.equal(board.card().state, "review");
     assert.equal(board.card().note, "keep");
     await board.step("input", 1011);
     board.reopen();

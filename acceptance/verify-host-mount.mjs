@@ -15,7 +15,7 @@ const fixture = `<!doctype html>
   .text-conversation-title { font-size: 13px; }
   [class~="font-[510]"] { font-weight: 510; }
   .leading-5 { line-height: 20px; }
-  [data-app-shell-main-content-layout]:has(> aside:not([hidden]) > [data-pip-obstacle="thread-summary-panel"]):has(+ aside:not([hidden]))
+  [data-app-shell-main-content-layout]:has(> aside:not([hidden]) > [data-pip-obstacle="thread-summary-panel"])
     > [data-request-input-activity-root] { padding-inline-end: 316px; }
 </style>
 <div id="row"><button data-sidebar-destination>Conversations</button></div>
@@ -296,6 +296,7 @@ const fixture = `<!doctype html>
       throw new Error("the native conversation did not replace the loading shell");
     const centeredTitlebar = titlebar.getBoundingClientRect();
     const centeredSurface = conversation.getBoundingClientRect();
+    const titleOffset = nativeMenu.getBoundingClientRect().left - centeredTitlebar.left;
     if (getComputedStyle(nativeTitle).font !== titleFont ||
         getComputedStyle(nativeTitle).clipPath !== "none" ||
         !nativeTitle.getClientRects().length || !nativeIcon.getClientRects().length)
@@ -430,7 +431,7 @@ const fixture = `<!doctype html>
       const end = sidePanel.hidden
         ? conversation.getBoundingClientRect().right
         : sidePanel.getBoundingClientRect().left;
-      if (!near(chat.right + 8, shown.left) || !near(composer.right, chat.right) ||
+      if (!near(shown.width, 300) || !near(chat.right + 8, shown.left) || !near(composer.right, chat.right) ||
           !near(shown.right + 8, end) || !isClickable(inlineCard) || !isClickable(threadInput))
         throw new Error(label + " misplaced the chat or summary " + JSON.stringify({chat, composer, shown, end}));
       if (!sidePanel.hidden) checkNativeSplit(label, shown.width + 16);
@@ -456,6 +457,14 @@ const fixture = `<!doctype html>
     if (!near(conversation.getBoundingClientRect().width, centeredSurface.width + 316) ||
         !near(checkInlineSummary("closing native tabs with the inline summary open"), centeredSurface.width))
       throw new Error("closing native tabs did not restore the inline summary layout");
+    for (const width of [620, 900, 1100, 1440, 2560]) {
+      workspace.style.width = width + "px";
+      window.dispatchEvent(new Event("resize"));
+      await settle();
+      checkInlineSummary("resizing with the inline summary to " + width + "px");
+    }
+    workspace.style.width = originalWorkspaceWidth;
+    window.dispatchEvent(new Event("resize"));
     summary.click();
     await settle();
     if (!near(conversation.getBoundingClientRect().width, centeredSurface.width) ||
@@ -488,6 +497,14 @@ const fixture = `<!doctype html>
     readingHistory.style.height = "1800px";
     content.append(readingHistory);
     content.setAttribute("data-thread-find-target", "conversation");
+    const startHeader = document.createElement("div");
+    startHeader.setAttribute("data-app-shell-header-slot", "start");
+    startHeader.style.width = "340px";
+    const nativeNavigation = document.createElement("button");
+    nativeNavigation.textContent = "Native back";
+    startHeader.append(nativeNavigation);
+    titlebar.prepend(startHeader);
+    mainHeader.style.insetInlineStart = "340px";
     const nativeContentStyle = content.style.cssText;
     content.style.cssText = "height:100%;width:100%;overflow-y:auto";
     const cardOpened = openConversation({
@@ -500,7 +517,12 @@ const fixture = `<!doctype html>
     if (!await cardOpened) throw new Error("the native session card did not open");
     const toggleLayout = rightHeader.querySelector("[data-codex-enhancer-conversation-toggle]");
     if (!toggleLayout) throw new Error("the native session card did not get a layout control");
+    if (nativeNavigation.getClientRects().length || !isClickable(nativeMenu) ||
+        !near(nativeMenu.getBoundingClientRect().left - titlebar.getBoundingClientRect().left, titleOffset))
+      throw new Error("the floating title inherited the native sidebar inset or navigation");
     toggleLayout.click();
+    if (!nativeNavigation.getClientRects().length || getComputedStyle(mainHeader).insetInlineStart !== "340px")
+      throw new Error("expanding the conversation did not restore the native header");
     const renameDialog = document.createElement("dialog");
     document.body.append(renameDialog);
     renameDialog.showModal();
@@ -537,6 +559,10 @@ const fixture = `<!doctype html>
     closeConversation();
     if (document.activeElement !== refreshedCard)
       throw new Error("closing the floating layout did not focus the refreshed card");
+    if (!nativeNavigation.getClientRects().length || getComputedStyle(mainHeader).insetInlineStart !== "340px")
+      throw new Error("closing the floating layout did not restore the native header");
+    startHeader.remove();
+    mainHeader.style.removeProperty("inset-inline-start");
     refreshedCard.replaceWith(card);
     headerGroup.remove();
     readingHistory.remove();
@@ -573,9 +599,19 @@ const fixture = `<!doctype html>
     window.dispatchEvent(new Event("resize"));
     await check(null, "stopped host retained a launcher");
     const left = document.createElement("aside");
+    left.style.cssText = "width:340px;flex-shrink:0";
     left.innerHTML = "<div data-app-action-sidebar-scroll></div>";
     workspace.prepend(left);
+    const nativePage = document.createElement("div");
+    nativePage.setAttribute("data-app-shell-page-surface", "");
+    nativePage.style.cssText = "display:flex;flex:1;min-width:0";
+    const nativePane = document.createElement("div");
+    nativePane.style.cssText = "display:flex;flex:1;min-width:0;clip-path:inset(0)";
+    conversation.replaceWith(nativePage);
+    nativePage.append(nativePane);
+    nativePane.append(conversation);
     const expand = document.createElement("button");
+    let openWideConversation;
     const wideHost = runtime.startUiHost({
       async fetchState() {
         return {items: [{id: "session-board", title: "Session Board", route: "/session-board",
@@ -588,7 +624,8 @@ const fixture = `<!doctype html>
         container.append(expand);
         expand.onclick = () => open(expand);
       },
-      mountPage(_id, panel, _close, _closeConversation, _openConversation, collapse) {
+      mountPage(_id, panel, _close, _closeConversation, open, collapse) {
+        openWideConversation = open;
         const content = document.createElement("div");
         const root = content.attachShadow({mode:"open"});
         const button = document.createElement("button");
@@ -608,6 +645,20 @@ const fixture = `<!doctype html>
         !workspace.inert || getComputedStyle(rail).visibility !== "hidden" ||
         getComputedStyle(left).visibility !== "hidden" || boardRoot.activeElement?.id !== "board-collapse")
       throw new Error("full board did not cover and deactivate the native workspace");
+    content.setAttribute("data-thread-find-target", "conversation");
+    const wideOpening = openWideConversation(() => Promise.resolve());
+    covered.querySelector(loading).getAnimations()[0].finish();
+    if (!await wideOpening) throw new Error("the wide board did not open its native conversation");
+    const surface = conversation.getBoundingClientRect();
+    const leftOfNativePane = surface.left + 24;
+    const hit = document.elementFromPoint(leftOfNativePane, surface.top + surface.height / 2);
+    if (leftOfNativePane >= nativePane.getBoundingClientRect().left ||
+        !conversation.contains(hit) || !isClickable(threadInput))
+      throw new Error("the wide conversation is clipped at the native sidebar boundary");
+    covered.querySelector(scrim).click();
+    if (getComputedStyle(nativePane).clipPath === "none")
+      throw new Error("closing the floating conversation removed the native pane's clipping");
+    content.removeAttribute("data-thread-find-target");
     boardRoot.activeElement.click();
     if (document.querySelector(page) || workspace.inert || document.activeElement !== expand ||
         !threadInput.isConnected || threadInput.value !== "unsent")
@@ -651,9 +702,10 @@ try {
         browser,
         [
             "--headless",
+            "--disable-gpu",
             "--dump-dom",
             "--no-proxy-server",
-            "--window-size=1600,850",
+            "--window-size=2800,850",
             "--virtual-time-budget=2500",
             `--user-data-dir=${profile}`,
             url,

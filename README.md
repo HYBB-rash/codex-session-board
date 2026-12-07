@@ -1,6 +1,6 @@
 # Codex Enhancer 会话看板
 
-从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接，状态列对应 Codex 原生侧栏分区。默认安装独立副本。Fedora 也可以选择原地安装。
+从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接，状态列对应 Codex 原生侧栏分区。Fedora 支持原地安装，macOS 和 Windows 可通过启动器接入官方窗口。
 
 ## 安装和打开
 
@@ -32,7 +32,7 @@ node dist/bin/codex-enhancer.js install
 node dist/bin/codex-enhancer.js launch
 ```
 
-安装器把客户端复制到本目录的 `state/`，只给副本的启动入口加 Loader。登录后，从侧栏打开「会话看板」。通过 Codex 的远程连接设置连接主机。状态列使用同名的原生侧栏分区，缺少分区时先在原生侧栏登记。远程项目尚未在该桌面登记目录时，「新建会话」会打开 Codex 的项目登记对话框，由用户确认后打开输入页。
+安装器把客户端复制到本目录的 `state/`，只给副本的启动入口加 Loader。登录后，从侧栏打开「会话看板」。通过 Codex 的远程连接设置连接主机。状态列使用同名的原生侧栏分区，缺少分区时先在原生侧栏登记。远程项目尚未在该桌面登记目录时，「新建会话」和「新建 TODO」会打开 Codex 的项目登记对话框。确认登记后，回到看板选同一主机和项目即可打开 TODO 输入页。
 
 安装前可用 `CODEX_ENHANCER_SOURCE` 指定 Codex 客户端所在目录，启动时可用 `CODEX_CLI_PATH` 指定客户端使用的 Codex 命令路径。Linux 副本默认使用客户端随包命令，在 `XDG_RUNTIME_DIR` 下使用独立的桌面 socket。用 `CODEX_ENHANCER_BRIDGE_SOCKET` 可指定该副本的 socket 路径。相对命令和 socket 路径以调用启动器的目录为准。
 
@@ -44,6 +44,8 @@ node dist/bin/codex-enhancer.js launch
 
 ### macOS 官方窗口接入（实验）
 
+从源码安装时，在项目根目录用 Node.js 22 或更新版本运行 `npm ci --include=dev`，再运行 `npm run install:in-place`。命令构建当前工作区并安装 `~/Applications/Codex 看板.app`，无需管理员权限。启动器使用该工作区的构建产物。再次执行同一命令可更新启动器和构建产物。
+
 这条路线直接启动 `/Applications/ChatGPT.app`，不复制、不修改、不重签应用包，只追加本机回环调试端口，再把现有看板运行时注入官方窗口。实验副本与官方包的 `app.asar` 摘要一致，深度严格验签通过。
 
 ```zsh
@@ -54,7 +56,7 @@ node dist/bin/codex-enhancer.js official stop
 node dist/bin/codex-enhancer.js official install-launcher
 ```
 
-`start` 启动官方应用、注入「会话看板」侧栏入口并常驻看板服务。原生侧栏入口、看板页面、打开会话和拖拽移卡都走官方窗口自己的登录和连接，看板服务退出不会带走 Codex 窗口。调试端口只绑定 `127.0.0.1`，端口文件位于 Electron 用户目录，启动记录写在 `state/official/launch.json`，权限为 `0600`。
+`start` 启动并显示官方窗口，等原生侧栏出现后挂载「会话看板」入口，并保持看板服务运行。原生侧栏入口、看板页面、打开会话和拖拽移卡都走官方窗口自己的登录和连接，看板服务退出不会带走 Codex 窗口。调试端口只绑定 `127.0.0.1`，端口文件位于 Electron 用户目录，启动记录写在 `state/official/launch.json`，权限为 `0600`。
 
 `install-launcher` 生成 `~/Applications/Codex 看板.app`。把日常 Dock 图标换成它，启动时会自动执行 `official start`。第一次切换需要完全退出当前 Codex，再从新图标启动。`official check` 只读回账号、原生侧栏分区和已连接主机。
 
@@ -123,7 +125,7 @@ sudo /usr/bin/node dist/bin/codex-enhancer.js uninstall --in-place
 
 ## 网页、PWA 和 CLI
 
-Enhancer 副本运行时，网页看板在 `http://127.0.0.1:18767/`。可以从浏览器的应用安装入口安装。网页、MCP 和 CLI 的会话操作由运行中的 Codex 窗口执行。连接断开时，缓存只用于展示。
+Enhancer 副本和 macOS 官方窗口启动器默认在 `http://127.0.0.1:18767/` 提供网页看板。可以从浏览器的应用安装入口安装。网页、MCP 和 CLI 的会话操作由运行中的 Codex 窗口执行。连接断开时，缓存只用于展示。
 
 ```bash
 node dist/bin/codex-session-board.js serve
@@ -132,13 +134,15 @@ node dist/bin/codex-session-board.js check-sections
 node dist/bin/codex-session-board.js mcp
 ```
 
-MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--state-dir`，或把 `CODEX_ENHANCER_STATE_DIR` 指向 Enhancer 的 `state/`。`stop` 核对实例后关闭网页服务。重新启动 Enhancer 副本可恢复服务。
+MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--state-dir`，或把 `CODEX_ENHANCER_STATE_DIR` 指向 Enhancer 的 `state/`。`stop` 核对实例后关闭网页服务。重新启动 Enhancer 可恢复网页服务。
 
 在 Codex 桌面端，从 Enhancer 侧栏的「会话看板」打开页面。
 
 ## 设置与迁移
 
 在 `state/session-board/config.json` 设置 `mode`（`four`、`five` 或 `legacy`）和 `syncTitles`。默认显示进行中、待审阅、待处理、已阻塞和未归列区，标题同步默认关闭。卡片标题右侧的「归档会话」执行单条 Codex 归档，顶部「已归档会话」用于查找、查看和恢复由看板归档的会话。旧配置中的定时间隔不生效。
+
+macOS 官方窗口默认显示任务分区切换、项目范围、宽版看板入口和「近期结果」。可分别用 `taskSidebar: false` 和 `recentResults: false` 关闭任务侧栏和近期结果。已有状态和备注沿用原有存储，切换到主机共享任务状态时按[主机任务迁移流程](docs/session-board-host-tasks.md)核对后启用。
 
 升级时先保留原生「待归档」分区，再从当前 Enhancer 的 CLI 生成只读迁移清单。
 
@@ -149,7 +153,7 @@ codex-enhancer archive-migration apply <预览返回的token>
 
 `apply` 确认迁移已启用。再次运行 `preview` 可查看剩余卡片和逐卡回执。迁移按宿主把仍在旧分区的活动会话移到「待审阅」，离线宿主接入后继续。分区重名、缺失或会话已经移动时，在清单或连接详情中报告冲突。历史批次只参与读回。有明确移动回执和位置版本的会话才能自动回退。需要回退时先关闭旧版两个定时归档设置，再重新生成预览，用新 token 执行 `codex-enhancer archive-migration rollback <token>`。回退会停止后续自动迁移。位置已变化或回执丢失后仅由读回确认的会话，请依据清单人工核对。
 
-使用「待处理」前，在 Codex 原生侧栏创建一个同名分区。看板通过当前 Codex 连接移卡，由 Codex 在首次需要时补建目标主机的分区。从看板移入时填写搁置原因，从原生侧栏直接移入后可以在看板补填。回到「待审阅」时手动移卡。
+旧原生分区模式下，使用「待处理」前要在 Codex 原生侧栏创建同名分区。看板通过当前 Codex 连接移卡，由 Codex 在首次需要时补建目标主机的分区。从看板移入时填写搁置原因，从原生侧栏直接移入后可以在看板补填。回到「待审阅」时手动移卡。
 
 `pageSize` 和 `maxPages` 默认均为 100，达到分页上限时会报告扫描未完成。`historyPerPoll` 默认为 20，控制每轮每台主机的历史补读数量。
 

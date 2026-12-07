@@ -45,7 +45,7 @@ async function commandDirectory(
     command: string[],
 ) {
     if (!safePath(cwd)) throw new Error("TODO 项目目录无效");
-    const result = await desktop.taskCommand(connection, cwd, command);
+    const result = await desktop.taskCommand(connection, cwd, command, { readOnly: true });
     const canonical = result.stdout?.trimEnd();
     if (result.exitCode !== 0 || !safePath(canonical)) throw new Error("TODO 项目目录不可读");
     return canonical;
@@ -68,11 +68,16 @@ export function todoHomeDirectory(desktop: DesktopConnection, current: TodoStore
 }
 
 async function gitCheckout(desktop: DesktopConnection, connection: HostConnection, cwd: string) {
-    const result = await desktop.taskCommand(connection, cwd, [
-        "/bin/sh",
-        "-c",
-        "git rev-parse --path-format=absolute --git-common-dir HEAD && git rev-parse --symbolic-full-name HEAD",
-    ]);
+    const result = await desktop.taskCommand(
+        connection,
+        cwd,
+        [
+            "/bin/sh",
+            "-c",
+            "git rev-parse --path-format=absolute --git-common-dir HEAD && git rev-parse --symbolic-full-name HEAD",
+        ],
+        { readOnly: true },
+    );
     const [gitDirectory, commit, ref] = result.stdout?.trimEnd().split("\n") ?? [];
     if (result.exitCode !== 0 || !safePath(gitDirectory) || !commit || !ref)
         throw new Error("无法核对 TODO 工作树的源仓库与分支");

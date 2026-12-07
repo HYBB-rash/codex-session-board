@@ -8,9 +8,7 @@ import {
     createBoardRecords,
     createCardCache,
     createProjectJournals,
-    type PhaseIntent,
     type RecordWrite,
-    startTitleEpoch,
     type TitleResolution,
 } from "../../extensions/records.js";
 import { createLegacyBoardRuntime } from "../../migration/runtime.js";
@@ -62,7 +60,6 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
     const records = createBoardRecords(path.join(directory, "records.json"));
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
-    const titleEpochFile = path.join(directory, "title-activation.json");
     const legacy = createLegacyBoardRuntime(directory);
     const importedCards = (account: string) => legacy.forAccount(account)?.board.cards;
 
@@ -86,7 +83,10 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
 
     function config(account: string): unknown {
         const file = path.join(directory, "config.json");
-        return legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
+        const settings = legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
+        return surface === "official" && process.platform === "darwin"
+            ? { taskSidebar: true, recentResults: true, ...settings }
+            : settings;
     }
 
     function projectJournal(account: string, value?: unknown): ProjectJournal | null {
@@ -100,16 +100,6 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
             throw new Error("Invalid board project journal");
         projects.save(account, value);
         return null;
-    }
-
-    function titleEpoch(account: string): number {
-        return startTitleEpoch(titleEpochFile, account, legacy.titleEpoch(account));
-    }
-
-    function phaseIntent(value: unknown): unknown {
-        if (!isRevision<PhaseIntent>(value) || typeof value.phaseKey !== "string")
-            throw new Error("Invalid board phase intent");
-        return records.preparePhase(value, importedCards(value.account));
     }
 
     function record(value: unknown): unknown {
@@ -137,12 +127,10 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
         "task-cache": cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
         "board-ledger": byAccount(ledger),
         "board-config": byAccount(config),
-        "board-title-epoch": byAccount(titleEpoch),
-        "board-phase-intent": phaseIntent,
         "board-records": record,
         "board-title-result": titleResult,
+        "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
         ...(surface === "desktop" && {
-            "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
             "board-project-journal": byAccount(projectJournal),
         }),
     };

@@ -8,6 +8,8 @@ The current Codex window owns login, host connections, projects, threads, and na
 
 The board's **Codex remote connections** button opens the current window's native connection settings. [Connection entry point](../../src/ui/controller.ts)
 
+SSH and paired Remote Control hosts use the same session discovery, navigation, editing, archive, and restore paths. In host-task mode, edits become available after the current connection confirms the remote task journal. If that read fails, the board can still display and open confirmed sessions and shows the journal error in connection details. With project management enabled, a verified Remote Control alias for an SSH owner can continue to open sessions after SSH disconnects. Edits to those cards resume when the owning SSH route is confirmed again.
+
 ## Local state and public operations
 
 See [board records and recovery](recovery.md) for commit ownership by storage mode and lost archive or restore replies.
@@ -48,7 +50,7 @@ Each entry point defaults to priority sorting off and remembers the choice acros
 
 ## Session cards and placement
 
-When changing saves, automatic moves or title retries, read [input, manual placement and titles](board-edits.md).
+When changing saves, automatic task updates or title retries, read [input, manual placement and titles](board-edits.md).
 
 The [filters](../../src/ui/browse/filters.tsx) initially show active sessions across all hosts and projects. Refreshing data keeps manual selections. Reopening the board returns to the overview. From the overview, **New session** opens the [location picker](../../src/ui/connection/new/target.ts) with the local default workspace selected. Users can choose another host or project before opening the composer.
 
@@ -97,10 +99,11 @@ Project management is disabled by default. For isolated acceptance, set `"projec
 Before creating a thread, the [TODO launch service](../../src/extensions/todo/service.ts) verifies the execution host, project, and working directory and prepares saved attachments and explicitly selected skills. The [TODO journal](../../src/extensions/todo/store.ts) verifies attachments by hashing their decoded bytes with the [shared SHA-256 implementation](../../src/extensions/encoding.ts) used for account scopes and migration confirmations. Inline file references retain their original paths and line numbers in the prompt. The running thread determines whether those files are readable and their line numbers are valid.
 
 Saving a TODO in the local default workspace records the host's absolute home directory for execution and keeps the native `~` for reopening the editor.
+Project directories are resolved by a read-only command on the target host. For a symlinked project, execution uses the physical path and the editor keeps the registered path.
 
 Card choices stay in the current window until Run. Refresh drops unsubmitted changes. Legacy cards keep their saved model and follow the host for missing settings. Explicit Standard and Follow host are stored separately. The [launch claim](../../src/extensions/todo/run-claim.ts) publishes the selection and operation ID at the next sequence of the displayed version. Only the winning window can launch. Replaying a request reads the original claim. Saving in the editor retains the submitted speed.
 
-[Run options](../../src/extensions/todo/selection.ts) use the [shared host paginator](../../src/extensions/desktop/connection.ts). A repeated cursor discards the partial catalog. The service combines directory configuration, policy and verifiable tiers, then checks the final worktree directory. [First-turn preparation](../../src/extensions/todo/execution.ts) verifies the project, directory, model and explicit speed in the thread receipt, then checks editor effort against the actual model. Explicit speed travels on both requests. A correlated settings notice adds first-turn evidence. The turn receipt suffices for placement.
+[Run options](../../src/extensions/todo/selection.ts) use the [shared host paginator](../../src/extensions/desktop/connection.ts). A repeated cursor discards the partial catalog. The service combines directory configuration, policy and verifiable tiers, then checks the final worktree directory. [First-turn preparation](../../src/extensions/todo/execution.ts) verifies the project, directory, model and explicit speed in the thread receipt, then checks editor effort against the actual model. Explicit speed travels on both requests. A correlated settings notice adds first-turn evidence. The turn receipt enables the TODO handoff. Host task mode initializes an untracked session to In progress in the task journal. The handoff leaves native section membership to Codex.
 
 A proven unsent request or a definite host rejection allows retry with different settings. Retry prefills the complete model and speed confirmed by the host, falling back to the whole submitted selection. If the message may have been sent and its receipt is missing, the card waits for confirmation and blocks Run and Delete. Recovery looks up the user message ID on its original host and thread, then resumes placement once it finds the message.
 

@@ -6,7 +6,7 @@
 
 `createBoardBroker` 将 HTTP、CLI 和 MCP 的实时操作交给一个桌面窗口。`pendingRequests.take` 移除请求前核对接收方 `WebContents`，其他窗口不能取走回执。窗口销毁时只取消自己的请求。[窗口转发](../../src/runtime/board/broker.ts) · [请求表](../../src/runtime/requests.ts) · [归属测试](../../src/runtime/requests.test.ts)
 
-[主进程 IPC 解析](../../src/extensions/desktop/main.ts)的返回类型定义原生命令。需要认证的命令与会话观察共用账号和主机字段校验。[原生窗口](../../src/extensions/desktop/world.ts)和[连接适配器](../../src/extensions/desktop/connection.ts)共用侧栏分区字段。`besideBoard` 在转发前默认为 `false`。预加载和官方窗口桥接复用[错误文本格式化](../../src/error-text.ts)。
+[主进程 IPC 解析](../../src/extensions/desktop/main.ts)的返回类型定义原生命令。命令和会话观察共用账号和主机校验。[原生窗口](../../src/extensions/desktop/world.ts)从 React ref 或 memo Hook 读取带 `AppScope` 标识的应用状态，并与[连接适配器](../../src/extensions/desktop/connection.ts)共用分区字段。转发前 `besideBoard` 默认为 `false`。两种桥接共用[错误格式化](../../src/error-text.ts)。
 
 [看板存储](../../src/runtime/board/storage.ts)为两种传输提供完整的 IPC 通道名。TODO 缓存和项目台账通道仅在 Electron 注册。
 
@@ -24,7 +24,9 @@ App Server 请求发往具体宿主。会话 ID 可以在不同主机重复，`r
 
 「全部任务」观察当前窗口的活动主区。加载结束后，已显示的会话实例提供宿主与会话标识。账号变更会清空选中态，停用旧会话和在途的账号读取。卸载侧栏时停止观察。[主会话观察](../../src/extensions/desktop/main-conversation.ts)
 
-官方桥接将回复绑定到发起请求的连接。重连取消旧等待，即使新连接复用请求号，迟到回复也不能将它结清。[桥接清理](../../src/installer/official/shim.test.ts) · [同文档重连](../../acceptance/verify-official-preload-reconnect.cjs) · [窗口复用决策](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。真实双窗口错投仍待现场验证。
+官方桥接将回复绑定到发起请求的连接。即使复用请求号，重连也会取消旧请求。[桥接清理](../../src/installer/official/shim.test.ts) · [同文档重连](../../acceptance/verify-official-preload-reconnect.cjs) · [窗口复用决策](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。真实双窗口隔离仍待验证。
+
+macOS 网页监听在渲染器重连期间继续运行。[请求中继](../../src/runtime/board/broker.ts)绑定当前桥接和账号。
 
 <a id="instance-account"></a>
 

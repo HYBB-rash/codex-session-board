@@ -30,3 +30,31 @@ test("unmounted TODO composer ignores a draft that finishes opening later", asyn
     await assert.rejects(pending);
     assert.deepEqual(calls, []);
 });
+
+test("an unregistered SSH TODO leaves the native registration dialog and releases its draft", async (context) => {
+    const previous = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", new EventTarget());
+    context.after(() => Reflect.set(globalThis, "window", previous));
+    const close = context.mock.fn();
+    const navigate = context.mock.fn(async () => "registration");
+    const draft = { binding: { id: "ssh-todo" }, navigate };
+    const composer = bindTodoComposer(
+        { navigate: async () => undefined } as unknown as DesktopConnection,
+        { openTodo: async () => draft } as unknown as BoardService,
+        close,
+        async (start, _origin, options) => {
+            assert.equal(typeof start, "function");
+            if (typeof start !== "function") return false;
+            assert.equal(await start(), "registration");
+            options?.closed?.();
+            return false;
+        },
+        context.mock.fn(),
+    );
+    const registration = { ok: true, registration: true };
+    assert.deepEqual(await composer.open({}), registration);
+    assert.deepEqual(await composer.open({}), registration);
+    composer.stop();
+    assert.equal(navigate.mock.callCount(), 2);
+    assert.equal(close.mock.callCount(), 2);
+});

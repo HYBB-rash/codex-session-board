@@ -117,7 +117,7 @@ function compare(mismatches, label, expected, actual) {
 
 async function replay(trace, directory, setClock) {
     setClock(1000);
-    const board = createBoardFixture(directory, input.states);
+    const board = createBoardFixture(directory, input.states, { settings: { taskState: "host" } });
     const mismatches = [];
     await board.step("running", 1000);
     compare(mismatches, "初始状态", input.initial, board.flow());
@@ -132,8 +132,13 @@ async function replay(trace, directory, setClock) {
         if (unchanged)
             compare(mismatches, `${step.event} 磁盘与原生写入`, before, board.persisted());
     }
+    compare(mismatches, "原生移列次数", 0, board.persisted().writes);
     return mismatches;
 }
+
+const supportedTraces = input.traces.filter(({ steps }) =>
+    steps.every(({ expected }) => Object.hasOwn(visibleStates("four"), expected.state)),
+);
 
 async function replayModel() {
     const now = Date.now;
@@ -141,7 +146,7 @@ async function replayModel() {
     const directory = await mkdtemp(join(tmpdir(), "typescript-board-model-"));
     const failures = [];
     try {
-        for (const [index, trace] of input.traces.entries()) {
+        for (const [index, trace] of supportedTraces.entries()) {
             const path = join(directory, String(index));
             const setClock = (clock) => {
                 Date.now = () => clock * 1000;
@@ -186,16 +191,16 @@ await check("legacy_archive_placement_is_shown_in_review", async () => {
     }
 });
 
-await check("all_abstract_state_edges_match_the_typescript_service", () => {
+await check("four_column_state_edges_match_the_typescript_service", () => {
     const examples = [
         ...new Map(replayFailures.map((failure) => [failure.event, failure])).values(),
     ];
     assert.equal(
         replayFailures.length,
         0,
-        `${replayFailures.length}/${input.traces.length} 条边不符。示例 ${JSON.stringify(examples)}`,
+        `${replayFailures.length}/${supportedTraces.length} 条四列边不符。示例 ${JSON.stringify(examples)}`,
     );
-    return `${input.traces.length} 条边，${input.actions} 次操作，${input.restarts} 次重开，${input.views} 次查看`;
+    return `${supportedTraces.length}/${input.traces.length} 条四列边，原生移列 0 次`;
 });
 
 await check("model_view_and_restart_do_not_write", () => {
@@ -211,7 +216,7 @@ await check("model_view_and_restart_do_not_write", () => {
         replayFailures.every(({ error }) => error === undefined),
         "存在未完成重放的路径",
     );
-    return `检查了 ${input.restarts} 次重开和 ${input.views} 次查看`;
+    return `检查了 ${supportedTraces.length} 条四列路径中的重开和查看`;
 });
 
 process.stdout.write(JSON.stringify(results));

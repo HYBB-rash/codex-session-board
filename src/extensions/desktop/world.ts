@@ -137,6 +137,7 @@ interface ComposerModule {
             codexAppMode: "codex";
             freshDraft: true;
             prefillComposerMode: "local";
+            prefillLocalExecution?: true;
             prefillRemoteExecutionHostId?: string;
             codexEnhancerTodoId?: string;
         },
@@ -158,7 +159,7 @@ interface HostMessageModule {
 
 interface Hook {
     next?: Hook;
-    memoizedState?: { current?: DesktopScope };
+    memoizedState?: unknown;
 }
 
 interface DesktopModules {
@@ -212,20 +213,31 @@ function renderedHost(marker: Element, threadId: ThreadId) {
     return null;
 }
 
-function shellScope() {
-    for (let current = shellFibers(); current; current = current.return) {
+export function findAppScope(fiber: Fiber | undefined) {
+    for (let current = fiber; current; current = current.return) {
         if (typeof current.type !== "function") continue;
         for (let hook = current.memoizedState; hook; hook = hook.next) {
-            const scope = hook.memoizedState?.current;
-            if (
-                scope?.scope?.__scopeBrand === "AppScope" &&
-                typeof scope.get === "function" &&
-                typeof scope.set === "function"
-            )
-                return scope;
+            const scope = appScopeFromHook(hook.memoizedState);
+            if (scope) return scope;
         }
     }
     return undefined;
+}
+
+function appScopeFromHook(state: unknown) {
+    if (typeof state !== "object" || state === null) return undefined;
+    const scope = (Array.isArray(state) ? state[0] : "current" in state && state.current) as
+        | DesktopScope
+        | undefined;
+    return scope?.scope?.__scopeBrand === "AppScope" &&
+        typeof scope.get === "function" &&
+        typeof scope.set === "function"
+        ? scope
+        : undefined;
+}
+
+function shellScope() {
+    return findAppScope(shellFibers());
 }
 
 function appScope(): DesktopScope {
@@ -431,16 +443,12 @@ function composerProject(command: ComposerOpen, workspace: WorkspaceModule, scop
     return undefined;
 }
 
-function registerRemoteProject(
-    command: Extract<DesktopCommand, { kind: "new" }>,
-    modules: DesktopModules,
-): string {
+function registerRemoteProject(command: ComposerOpen, modules: DesktopModules) {
     const initialPath = command.roots[0];
     if (command.hostId === "local" || command.roots.length !== 1 || !initialPath)
         throw new Error("Codex 尚未登记此项目，请在原生项目设置中核对目录");
     const host: HostMessageModule = exported(modules, [
         "dispatchHostMessage(e){",
-        "deliverOrBufferMessage",
         "mcp-request-delivery",
     ]);
     if (!host.O1) throw new Error("Codex 原生项目登记入口不可用");
@@ -508,10 +516,7 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
     const workspace =
         command.projectId === null && command.hostId === "local" ? {} : workspaceModule(modules);
     const activeProject = composerProject(command, workspace, scope);
-    if (activeProject === undefined) {
-        if (command.kind === "new") return registerRemoteProject(command, modules);
-        throw new Error("Codex 尚未登记此 TODO 项目");
-    }
+    if (activeProject === undefined) return registerRemoteProject(command, modules);
     const composer: ComposerModule = exported(modules, [
         "startNewConversation:",
         "defaultCloudEnvironment",
@@ -537,7 +542,11 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
             },
             () =>
                 navigateBesideBoard(command.boardRoute, "/", () =>
-                    start(scope, { ...options, codexEnhancerTodoId: command.binding.id }),
+                    start(scope, {
+                        ...options,
+                        ...(command.hostId === "local" && { prefillLocalExecution: true }),
+                        codexEnhancerTodoId: command.binding.id,
+                    }),
                 ),
         );
     const drafts: DraftModule =

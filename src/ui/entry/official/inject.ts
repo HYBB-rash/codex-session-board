@@ -1,4 +1,5 @@
 import type { BridgeRequest } from "../../../installer/official/board.js";
+import type { BoardRelayRequest } from "../../../runtime/board/broker.js";
 import { pendingRequests } from "../../../runtime/requests.js";
 
 declare global {
@@ -8,6 +9,7 @@ declare global {
         __officialBootstrap?: unknown;
         __officialRequire?: (name: string) => unknown;
         __officialBridgeReply?: (id: number, ok: boolean, value: unknown) => void;
+        __officialBridgeReceive?: (value: BoardRelayRequest) => boolean;
         __officialBridgeStop?: () => void;
         __officialBridgeHost?: Window["__codexEnhancerHost"];
     }
@@ -39,25 +41,28 @@ function request(
     );
 }
 
-type ShimRenderer = Pick<import("electron").IpcRenderer, "send" | "sendSync" | "invoke"> &
-    Record<"on" | "removeListener", () => undefined>;
+type RelayListener = (event: unknown, value: BoardRelayRequest) => void;
+const listeners = new Set<RelayListener>();
+const relayChannel = "codex-enhancer:board-relay";
 
-function ipcRenderer(): ShimRenderer {
-    return {
-        send(channel: string, ...args: unknown[]): void {
-            void request("send", channel, args).catch(() => undefined);
-        },
-        sendSync: (channel) =>
-            channel === "codex_desktop:get-initial-sidebar-bootstrap"
-                ? window.__officialBootstrap
-                : undefined,
-        invoke(channel: string, ...args: unknown[]): Promise<unknown> {
-            return request("invoke", channel, args);
-        },
-        on: () => undefined,
-        removeListener: () => undefined,
-    };
-}
+const ipcRenderer = {
+    send(channel: string, ...args: unknown[]): void {
+        void request("send", channel, args).catch(() => undefined);
+    },
+    sendSync: (channel: string) =>
+        channel === "codex_desktop:get-initial-sidebar-bootstrap"
+            ? window.__officialBootstrap
+            : undefined,
+    invoke(channel: string, ...args: unknown[]): Promise<unknown> {
+        return request("invoke", channel, args);
+    },
+    on(channel: string, listener: RelayListener) {
+        if (channel === relayChannel) listeners.add(listener);
+    },
+    removeListener(channel: string, listener: RelayListener) {
+        if (channel === relayChannel) listeners.delete(listener);
+    },
+};
 
 function stop(): void {
     if (window.__officialBridgeStop !== stop) return;
@@ -68,10 +73,12 @@ function stop(): void {
         if (host && host === window.__codexEnhancerHost) host.stop();
     } finally {
         pending.cancel("官方窗口已关闭");
+        listeners.clear();
         if (window.__officialBridgeStop === stop) {
             delete window.__officialBridgeStop;
             window.__officialBridgeInstalled = false;
             delete window.__officialBridgeReply;
+            delete window.__officialBridgeReceive;
             delete window.__officialRequire;
         }
     }
@@ -87,8 +94,13 @@ function install(): void {
         if (ok) job.resolve(value);
         else job.reject(new Error(typeof value === "string" ? value : "看板请求失败"));
     };
+    window.__officialBridgeReceive = (value) => {
+        if (window.__officialBridgeStop !== stop || listeners.size === 0) return false;
+        for (const listener of listeners) listener(undefined, value);
+        return true;
+    };
     window.__officialRequire = (name) => {
-        if (name === "electron") return { ipcRenderer: ipcRenderer() };
+        if (name === "electron") return { ipcRenderer };
         throw new Error(`官方窗口不支持模块 ${name}`);
     };
     window.addEventListener("pagehide", stop, { once: true });

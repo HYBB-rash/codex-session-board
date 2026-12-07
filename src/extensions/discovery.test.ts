@@ -182,7 +182,6 @@ function fixture(testContext: TestContext, maxPages = 3) {
             records[id] = record;
         },
         settleTitle: async () => assert.fail("Discovery must not rename a card"),
-        preparePhase: async () => assert.fail("History must not prepare a native move"),
         loadLedger: async (account) => ledgers.get(account) ?? emptyLedger(),
         writeLedger: async (account, { next: ledger }) => {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");
@@ -204,7 +203,6 @@ function fixture(testContext: TestContext, maxPages = 3) {
             );
         },
         settings: async () => ({ ...settings }),
-        titleEpoch: async () => assert.fail("Titles disabled"),
         closePage: () => (native.closePage ?? (() => assert.ok(native.open)))(),
         authority: () => {},
         proof: (stage, detail) => proofs.push({ stage, detail }),
@@ -252,6 +250,7 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     assert.equal(fallback?.projectId, card.projectId);
     assert.equal(fallback?.readOnly, true);
     assert.equal(fallback?.canArchive, false);
+    await assert.rejects(service.request("/api/archive-restore", { id: card.id }), /只读/);
     assert.deepEqual(fallback?.sessionLink, { unavailable: "disconnected" });
     const [controlProject] = service.snapshot().projectCatalog.items;
     assert.equal(controlProject?.id, project.id);
@@ -401,8 +400,8 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
     );
 });
 
-test("only local and SSH hosts participate in the board and task migration", async (testContext) => {
-    const { native, service, settings, desktop } = fixture(testContext);
+test("Remote Control participates in discovery and task migration alongside SSH", async (testContext) => {
+    const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
     native.hosts.push(remoteName, controlHost, wslHost);
@@ -415,39 +414,91 @@ test("only local and SSH hosts participate in the board and task migration", asy
     settings.taskState = "migration";
     await service.refresh();
     const view = service.snapshot();
-    assert.deepEqual([...scanned].sort(), [localHostId, remoteName]);
-    assert.deepEqual(
-        view.sessions.map(({ hostId }) => hostId),
-        [localHostId, remoteName],
+    assert.deepEqual([...scanned].sort(), [localHostId, controlHost, remoteName]);
+    assert.deepEqual(view.sessions.map(({ hostId }) => hostId).sort(), [
+        localHostId,
+        controlHost,
+        remoteName,
+    ]);
+    assert.equal(view.health.unsupportedRemoteHosts.length, 1);
+    assert.equal(view.health.unsupportedRemoteHosts[0]?.hostId, wslHost);
+    assert.equal(
+        view.sessions.find(({ hostId }) => hostId === controlHost)?.hostLabel,
+        "MacBook Remote Control",
     );
-    assert.deepEqual(
-        view.projectCatalog.remoteHosts.map(({ hostId }) => hostId),
-        [remoteName],
-    );
-    const [control, wsl] = view.health.unsupportedRemoteHosts;
-    assert.equal(control?.hostLabel, "MacBook Remote Control");
-    assert.match(control?.reason ?? "", /Remote Control.*暂不支持|暂不支持.*Remote Control/);
-    assert.match(wsl?.reason ?? "", /仅支持.*SSH/);
     const preview = (await service.request("/api/task-migration/preview")) as {
         hosts: { hostId: string }[];
     };
-    assert.deepEqual(
-        preview.hosts.map(({ hostId }) => hostId),
-        [localHostId, remoteName],
-    );
-    const id = JSON.stringify([controlHost, first]);
-    await assert.rejects(service.request("/api/open", { id }), /Remote Control.*SSH/);
-    await assert.rejects(
-        service.request("/api/connect", { hostId: controlHost }),
-        /Remote Control.*SSH/,
-    );
-    await assert.rejects(
-        service.request("/api/new", { hostId: controlHost }),
-        /Remote Control.*SSH/,
-    );
-    const controlId = hostId(controlHost);
-    assert.ok(controlId);
-    assert.throws(() => desktop.capture(controlId), /Remote Control.*SSH/);
+    assert.deepEqual(preview.hosts.map(({ hostId }) => hostId).sort(), [
+        localHostId,
+        controlHost,
+        remoteName,
+    ]);
+});
+
+test("a paired Remote Control host can edit, archive and restore its own task without SSH", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    native.hosts.push(controlHost);
+    const session = row(first, { status: { type: "idle" } });
+    let archived = false;
+    native.list = (host, args) => ({
+        data: host === controlHost && args.archived === archived ? [session] : [],
+        nextCursor: null,
+    });
+    native.read = (host) => {
+        assert.equal(host, controlHost);
+        return session;
+    };
+    native.history = () => [];
+    native.open = ({ hostId }) => assert.equal(hostId, controlHost);
+    native.archive = (_id, host) => {
+        assert.equal(host, controlHost);
+        archived = true;
+    };
+    native.unarchive = (_id, host) => {
+        assert.equal(host, controlHost);
+        archived = false;
+    };
+
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert.ok(card && card.canOpen && !card.readOnly);
+    await service.request("/api/open", { id: card.id });
+    const { id, version, inputVersion, sectionVersion } = card;
+    await service.update({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        state: "review",
+        note: "通过 Remote Control 保存",
+    });
+    await service.refresh();
+    const [edited] = service.snapshot().sessions;
+    assert.ok(edited?.canArchive);
+    assert.equal(edited.state, "review");
+    assert.equal(edited.note, "通过 Remote Control 保存");
+
+    native.hosts.pop();
+    await service.refresh();
+    assert.equal(service.snapshot().sessions[0]?.canOpen, false);
+    await assert.rejects(service.request("/api/open", { id: card.id }), /缓存/);
+    native.hosts.push(controlHost);
+    await service.refresh();
+    const [reconnected] = service.snapshot().sessions;
+    assert.ok(reconnected?.canArchive);
+    await service.request("/api/archive", archiveClick(reconnected));
+    assert.equal(archived, true);
+    await service.refresh();
+    assert.equal(service.snapshot().sessions[0]?.canRestore, true);
+    assert.deepEqual(await service.request("/api/archive-restore", { id: card.id }), {
+        restored: true,
+    });
+    assert.equal(archived, false);
+    assert.equal(service.snapshot().sessions[0]?.note, edited.note);
 });
 
 test("host task migration previews and preserves existing shared records", async (testContext) => {
@@ -565,6 +616,63 @@ test("host manual placement survives replay and yields to confirmed live changes
         assert.equal(changed.manual, false);
         assert.equal(changed.note, "备注");
         assert.equal(changed.deferReason ?? null, null);
+    }
+});
+
+test("host tasks follow runtime stages without native sidebar sections", async (testContext) => {
+    const { native, service, settings } = fixture(testContext);
+    const directory = await taskFilesFixture(testContext, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    let now = Date.now();
+    testContext.mock.method(Date, "now", () => now);
+    const session = row(first, { status: { type: "active" }, updatedAt: now / 1000 });
+    const turn: Turn = { id: "running", status: "inProgress", startedAt: now / 1000, items: [] };
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [session], nextCursor: null });
+    native.read = () => session;
+    native.history = () => [turn];
+    const card = () => {
+        const [session] = service.snapshot().sessions;
+        assert.ok(session);
+        return session;
+    };
+    const refresh = async () => {
+        service.notice(localHostId, first);
+        await service.refresh();
+        assert.equal(session.section, null);
+    };
+    await refresh();
+    assert.equal(card().state, "in_progress");
+    const { id, version, inputVersion, sectionVersion } = card();
+    await service.update({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        state: "in_progress",
+        note: "保存的备注",
+    });
+    for (const [outcome, expected, reason] of [
+        ["failed", "blocked", /失败/],
+        ["interrupted", "blocked", /中断/],
+        ["completed", "review", /审阅/],
+    ] as const) {
+        now += 3000;
+        Object.assign(turn, { id: outcome, status: "inProgress", startedAt: now / 1000 });
+        session.status = { type: "active" };
+        await refresh();
+        assert.equal(card().state, "in_progress");
+        turn.items = [{ id: "retry", type: "error" }];
+        await refresh();
+        assert.equal(card().state, "in_progress");
+        now += 3000;
+        turn.status = outcome;
+        turn.completedAt = now / 1000;
+        session.status = { type: "idle" };
+        await refresh();
+        assert.equal(card().state, expected);
+        assert.match(card().reason ?? "", reason);
+        assert.equal(card().note, "保存的备注");
     }
 });
 
@@ -1766,7 +1874,7 @@ test("historical read failures rotate and old interrupted turns do not change na
     assert.equal(service.snapshot().health.runtimeVerified, false);
 });
 
-test("recent observation counts only writable sessions and keeps dirty or pending sessions ahead of history", async (testContext) => {
+test("recent observation counts only writable sessions and keeps dirty sessions ahead of history", async (testContext) => {
     const { native, records, service, settings } = fixture(testContext);
     await service.refresh();
     const ids = Array.from(
@@ -1774,11 +1882,10 @@ test("recent observation counts only writable sessions and keeps dirty or pendin
         (_, index) => `00000000-0000-4000-8000-${String(index + 31).padStart(12, "0")}` as ThreadId,
     );
     const [, ...writable] = ids;
-    const [later, running, pending, deferred, dirty] = writable.slice(12);
-    assert.ok(later && running && pending && deferred && dirty);
+    const [later, running, deferred, dirty] = writable.slice(12);
+    assert.ok(later && running && deferred && dirty);
     settings.writableThreadIds = writable;
     const unchanged = { note: "", version: 1, inputVersion: 0 };
-    records[pending] = { ...unchanged, pendingPhaseKey: "fixture phase" };
     records[deferred] = { ...unchanged, deferred: { sectionVersion: "old", reason: "fixture" } };
     const now = Date.now() / 1000;
     native.list = (_host, { archived }) => ({
@@ -1799,14 +1906,7 @@ test("recent observation counts only writable sessions and keeps dirty or pendin
     };
     service.notice(localHostId, dirty);
     await service.refresh();
-    assert.deepEqual(observed, [
-        ...writable.slice(0, 12),
-        running,
-        pending,
-        deferred,
-        dirty,
-        later,
-    ]);
+    assert.deepEqual(observed, [...writable.slice(0, 12), running, deferred, dirty, later]);
     assert.equal(records[deferred]?.deferred, undefined);
 });
 

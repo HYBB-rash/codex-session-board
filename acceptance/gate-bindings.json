@@ -6,7 +6,7 @@
             ["state_names_and_display_order"],
             [
                 "legacy_archive_placement_is_shown_in_review",
-                "all_abstract_state_edges_match_the_typescript_service"
+                "four_column_state_edges_match_the_typescript_service"
             ]
         ],
         "AUTO-001": [
@@ -32,7 +32,7 @@
         ],
         "AUTO-005": [
             [
-                "all_abstract_state_edges_match_the_typescript_service",
+                "four_column_state_edges_match_the_typescript_service",
                 "model_view_and_restart_do_not_write",
                 "runtime-manual-selection",
                 "host-manual-live-phase",
@@ -56,7 +56,7 @@
         "MANUAL-001": [
             ["manual-change-history", "legacy-change-history", "legacy-change-rollback"],
             [
-                "all_abstract_state_edges_match_the_typescript_service",
+                "four_column_state_edges_match_the_typescript_service",
                 "runtime_evidence_table_with_native_identity"
             ],
             ["disabled-titles-preserve-save", "manual-change-history", "automatic-change-history"]
@@ -142,7 +142,7 @@
         ],
         "BOUNDARY-001": [
             [
-                "all_abstract_state_edges_match_the_typescript_service",
+                "four_column_state_edges_match_the_typescript_service",
                 "navigation-exact-thread",
                 "preview-previous-complete",
                 "disabled-titles-preserve-save"

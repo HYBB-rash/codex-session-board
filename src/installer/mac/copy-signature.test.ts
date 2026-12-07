@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
 import { sha256File } from "../asar.js";
+import { outputDir } from "../paths.js";
 import { createArchive } from "../test-support/archive.js";
 
 const executable = path.join("Contents", "MacOS", "Fixture");
@@ -57,11 +58,12 @@ function fixture(context: TestContext) {
         fs.rmSync(root, { recursive: true, force: true });
     });
     createBundle(stock);
-    const compiled = path.join(root, "dist", "installer");
-    fs.cpSync(path.dirname(__dirname), compiled, { recursive: true });
+    const dist = path.join(root, "dist");
+    fs.cpSync(outputDir, dist, { recursive: true });
     const load = createRequire(__filename);
-    const install = load(path.join(compiled, "install.js")) as typeof import("../install.js");
-    const restore = load(path.join(compiled, "restore.js")) as typeof import("../restore.js");
+    const installer = path.join(dist, "installer");
+    const install = load(path.join(installer, "install.js")) as typeof import("../install.js");
+    const restore = load(path.join(installer, "restore.js")) as typeof import("../restore.js");
     const fsModule = load("node:fs") as typeof fs;
     return {
         install,

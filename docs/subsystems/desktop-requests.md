@@ -6,7 +6,7 @@ English | [中文](desktop-requests.zh.md)
 
 `createBoardBroker` routes live HTTP, CLI and MCP operations to one window. `pendingRequests.take` checks the receiving `WebContents` before removing a request. Another window cannot consume its reply. Window destruction cancels only its requests. [Window relay](../../src/runtime/board/broker.ts) · [Request table](../../src/runtime/requests.ts) · [Ownership tests](../../src/runtime/requests.test.ts)
 
-[IPC parser results](../../src/extensions/desktop/main.ts) define native commands. Authenticated commands and conversation watches share account and host validation. The [native window](../../src/extensions/desktop/world.ts) and [connection adapter](../../src/extensions/desktop/connection.ts) share sidebar section fields. `besideBoard` defaults to `false` before forwarding. The preload and official-window bridge share [error text formatting](../../src/error-text.ts).
+[IPC parser](../../src/extensions/desktop/main.ts) defines native commands. Commands and watches share account and host checks. The [native window](../../src/extensions/desktop/world.ts) reads branded `AppScope` from a React ref or memo hook. It shares section fields with the [connection adapter](../../src/extensions/desktop/connection.ts). `besideBoard` defaults to `false`. Both bridges share [error formatting](../../src/error-text.ts).
 
 [Board storage](../../src/runtime/board/storage.ts) supplies the complete IPC channel names to both transports. Electron alone registers the TODO cache and project journal channels.
 
@@ -24,7 +24,9 @@ Replacing or stopping a document preload, hiding the page or failing during setu
 
 All Tasks observes the window’s active main conversation. When loading ends, the rendered instance supplies both identifiers. Account changes clear the value and retire the prior view and pending account reads. Unmounting stops observation. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
 
-Official replies belong to the attachment that sent the request. Reconnect cancels old waits even when the next attachment reuses a request number. [Bridge teardown](../../src/installer/official/shim.test.ts) · [Same-document reconnect](../../acceptance/verify-official-preload-reconnect.cjs) · [Window reuse](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md). Real two-window misdelivery still needs field evidence.
+Official replies belong to the originating attachment. Reconnect cancels old requests, even with reused request numbers. [Bridge teardown](../../src/installer/official/shim.test.ts) · [Same-document reconnect](../../acceptance/verify-official-preload-reconnect.cjs) · [Window reuse](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md). Two-window isolation still needs live verification.
+
+The macOS web listener survives renderer reattachment. The [relay](../../src/runtime/board/broker.ts) binds requests to the current attachment and account.
 
 <a id="instance-account"></a>
 

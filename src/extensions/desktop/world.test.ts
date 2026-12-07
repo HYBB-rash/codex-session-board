@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { resolveLocalProjectId, sideChatLinks } from "./world.js";
+import { findAppScope, resolveLocalProjectId, sideChatLinks } from "./world.js";
 import { desktopWorldSource } from "./world-source.js";
 
 test("the packaged desktop command runs only in the native top-level page", async () => {
@@ -14,6 +14,23 @@ test("the packaged desktop command runs only in the native top-level page", asyn
     );
     window.top = window;
     assert.equal(await runInNewContext(source, { window, location }), false);
+});
+
+test("the desktop shell recognizes the branded AppScope in memo and ref hooks", () => {
+    const scope = { scope: { __scopeBrand: "AppScope" }, get: assert.fail, set: assert.fail };
+    const component = () => null;
+    for (const memoizedState of [{ current: scope }, [scope, []]]) {
+        const provider = { type: component, memoizedState: { memoizedState } };
+        const child = {
+            type: component,
+            memoizedState: {
+                memoizedState: 1,
+                next: { memoizedState: [new Map(), []] },
+            },
+        };
+        assert.equal(findAppScope({ ...child, return: provider }), scope);
+        assert.equal(findAppScope(child), undefined);
+    }
 });
 
 const roots = ["/workspace/main", "/workspace/shared"];

@@ -3,6 +3,7 @@ import type { BoardMode } from "./placement.js";
 export interface BoardSettings {
     mode: BoardMode;
     taskState?: "host" | "migration";
+    taskSidebar?: boolean;
     projectManagement?: boolean;
     recentResults?: boolean;
     recentReplySort?: boolean;
@@ -28,6 +29,7 @@ const accepts = {
     maxPages: positiveInteger,
     historyPerPoll: positiveInteger,
     taskState: (value: unknown) => value === undefined || value === "host" || value === "migration",
+    taskSidebar: (value: unknown) => value === undefined || typeof value === "boolean",
     projectManagement: (value: unknown) => value === undefined || typeof value === "boolean",
     recentResults: (value: unknown) => value === undefined || typeof value === "boolean",
     recentReplySort: (value: unknown) => value === undefined || typeof value === "boolean",

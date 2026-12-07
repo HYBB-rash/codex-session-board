@@ -4,11 +4,13 @@ English | [中文](README.zh.md)
 
 ## Follow a request
 
-The [window host](host.ts) shares centered overlay bounds for clipping and shadow. Check [navigation and dismissal focus](../../docs/subsystems/session-board.md#native-overlay-focus).
+The [window host](host.ts) shares clip and shadow bounds. Floating removes native sidebar clipping and title inset, and hides window navigation. See [navigation and dismissal focus](../../docs/subsystems/session-board.md#native-overlay-focus).
 
-The [main entry](main.ts) integrates with Electron. `createBoardBroker` relays public operations to a window and the [preload](preload.ts) connects the desktop and board service. Before changing request IDs, timeouts, window replacement or reconnect, read [desktop requests and connection ownership](../../docs/subsystems/desktop-requests.md). For storage adapters, lost acknowledgments and recovery, read [board records and recovery](../../docs/subsystems/recovery.md).
+Codex sizes inline summaries and their transcript spacing. The board widens the overlay and reserves transcript space for popovers.
 
-The development dependency on Electron provides the upstream TypeScript declarations. The installed Codex desktop supplies the runtime.
+The [main entry](main.ts) relays public operations through `createBoardBroker`. The [preload](preload.ts) connects the desktop and board service. See [request IDs, timeouts, window replacement and reconnect](../../docs/subsystems/desktop-requests.md) and [storage, lost acknowledgments and recovery](../../docs/subsystems/recovery.md).
+
+Electron supplies development types. The installed Codex desktop supplies the runtime.
 
 Startup shares [metadata parsing](../installer/detect.ts) with installer detection. On macOS, startup reads the version from the running application.
 

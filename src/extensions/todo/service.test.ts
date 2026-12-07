@@ -88,6 +88,7 @@ const attachedDraft: TodoInput = {
 interface FixtureOptions {
     host?: HostId;
     defaultWorkspace?: boolean;
+    symlinkRoot?: string;
     fresh?(expected?: SidebarContext): Promise<SidebarContext>;
     acknowledge?: boolean;
     incompleteReceipt?: boolean;
@@ -111,6 +112,7 @@ function fixture(options?: FixtureOptions) {
         ...destination,
         hostId: options?.host ?? hostId,
         ...(options?.defaultWorkspace && { projectId: null, roots: [] }),
+        ...(options?.symlinkRoot && { roots: [options.symlinkRoot] }),
     };
     const files = new Map<string, string>();
     const attempts: string[] = [];
@@ -324,6 +326,32 @@ test("a local projectless TODO keeps the native home alias and resolves its exec
     assert.equal(reopened.binding.input?.text, input.text);
 
     await assert.rejects(saveDraft(fixture(), { ...input, cwd: "~" }), /原生输入回执无效/);
+});
+
+test("an SSH TODO saves from a symlinked project with the physical execution directory", async (context) => {
+    const symlinkRoot = "/home/alias/project";
+    assert.ok(remoteHost);
+    const state = fixture({ host: remoteHost, symlinkRoot });
+    const taskCommand = state.desktop.taskCommand;
+    context.mock.method(
+        state.desktop,
+        "taskCommand",
+        async (
+            connection: HostConnection,
+            directory: string,
+            command: string[],
+            sandbox?: { readOnly?: boolean },
+        ) => {
+            if (directory === symlinkRoot && command[0] === "/bin/pwd")
+                return sandbox?.readOnly ? { exitCode: 0, stdout: cwd } : { exitCode: 1 };
+            return taskCommand(connection, directory, command);
+        },
+    );
+    const { service, request } = await saveDraft(state, { ...input, cwd: symlinkRoot });
+    assert.equal(service.cards()[0]?.cwd, cwd);
+    const reopened = await service.open(request);
+    assert.equal(reopened.binding.cwd, symlinkRoot);
+    assert.equal(reopened.binding.input?.text, input.text);
 });
 
 async function assertHandoff(

@@ -60,7 +60,6 @@ const POPOVER_CONTENT = '[data-slot="popover-content"]';
 const POPPER_WRAPPER = "[data-radix-popper-content-wrapper]";
 const SUMMARY_CONTENT = '[data-pip-obstacle="thread-summary-panel-popover"]';
 const SUMMARY_POPUP = `${POPOVER_CONTENT}:has(${SUMMARY_CONTENT})`;
-const INLINE_SUMMARY = '[data-pip-obstacle="thread-summary-panel"]';
 type SummaryPlacement = "popover" | "inline";
 const SUMMARY_INSET = 8;
 const SUMMARY_SPACE = 300 + SUMMARY_INSET * 2;
@@ -70,6 +69,7 @@ const CONVERSATION_CONTENT = `:is([data-thread-find-target="conversation"], [dat
 const DRAFT_COMPOSER = `.ProseMirror[contenteditable="true"]:not(${RIGHT_PANE} *)`;
 const TITLEBAR = '[data-app-shell-titlebar]:not([data-app-shell-active-page="false"] *)';
 const TITLEBAR_START = '[data-app-shell-header-slot="start"]';
+const TITLEBAR_MAIN = "[data-app-shell-main-titlebar]";
 const CONVERSATION_TITLEBAR = "data-codex-enhancer-conversation-titlebar";
 const FLOATING_TITLEBAR = `[${CONVERSATION_TITLEBAR}]`;
 const PAGE_SIDEBAR = "[data-app-shell-page-sidebar]";
@@ -370,7 +370,7 @@ function placeConversation(
     const titlebarHeight = Math.min(headerHeight, Math.max(0, viewport.height - 1));
     const rules =
         floatingConversationRules(viewport, opening, titlebarHeight, radius) +
-        centeredConversationRules(viewport, titlebarHeight, hasTabs, splitWidth, summary);
+        centeredConversationRules(viewport, titlebarHeight, splitWidth, summary);
     if (style.textContent !== rules) style.textContent = rules;
     panel.style.clipPath = conversationClip(box, opening, radius);
 }
@@ -383,6 +383,9 @@ function floatingConversationRules(
 ) {
     const panelCorner = titlebarHeight ? 0 : radius;
     return `
+        ${WORKSPACE} [data-app-shell-page-surface]:not([data-app-shell-active-page="false"] *) > :has(> ${MAIN_SURFACE}) {
+            clip-path: none !important;
+        }
         ${ACTIVE_MAIN}, ${FLOATING_TITLEBAR} {
             position: fixed !important;
             margin: 0 !important;
@@ -407,7 +410,10 @@ function floatingConversationRules(
             -webkit-app-region: no-drag;
         }
         ${FLOATING_TITLEBAR} ${TITLEBAR_START} {
-            width: max-content !important;
+            display: none !important;
+        }
+        ${FLOATING_TITLEBAR} ${TITLEBAR_MAIN} {
+            inset-inline-start: 0 !important;
         }
         [${SCRIM}]::before {
             content: "";
@@ -432,7 +438,6 @@ function conversationClip(box: DOMRect, { left, top, right, bottom }: DOMRect, r
 function centeredConversationRules(
     viewport: DOMRect,
     titlebarHeight: number,
-    hasTabs: boolean,
     splitWidth: string | null,
     summary: SummaryPlacement | null,
 ) {
@@ -440,19 +445,12 @@ function centeredConversationRules(
     const reservedWidth = summary ? columnWidth : 0;
     const sideLimit = `${(viewport.width - reservedWidth) * 0.46}px`;
     const tabWidth = splitWidth ? `min(${splitWidth}, ${sideLimit})` : null;
-    const layout = `${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *)`;
-    const insetSelector =
-        summary === "popover" ? layout : `${layout} [data-request-input-activity-root]`;
-    const margin = summary && (!hasTabs || summary === "popover") ? insetSelector : "";
-    const inlineSummary = `${layout} :has(> ${INLINE_SUMMARY})`;
     return `
         ${ACTIVE_MAIN} ${MAIN_LAYOUT} ${TIMELINE_SCROLL} {
             scrollbar-width: none !important;
         }
         ${splitWidth != null ? centeredSplitRules(tabWidth, sideLimit) : ""}
-        ${margin ? `${margin} { margin-inline-end: ${columnWidth}px !important; }` : ""}
         ${summary === "popover" ? summaryPopupRules(viewport, titlebarHeight, columnWidth, tabWidth ?? "0px") : ""}
-        ${summary === "inline" ? `${inlineSummary} { max-width: ${columnWidth - SUMMARY_INSET}px !important; }` : ""}
         ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT}[data-state="closed"] ${SUMMARY_CONTENT}) {
             visibility: hidden !important;
         }
@@ -467,6 +465,9 @@ function summaryPopupRules(
 ): string {
     const width = columnWidth - SUMMARY_INSET * 2;
     return `
+        ${ACTIVE_MAIN} ${MAIN_LAYOUT}:not(${RIGHT_PANE} *) {
+            margin-inline-end: ${columnWidth}px !important;
+        }
         ${POPPER_WRAPPER}:has(> ${POPOVER_CONTENT} ${SUMMARY_CONTENT}) {
             left: calc(${viewport.right - columnWidth + SUMMARY_INSET}px - ${tabWidth}) !important;
             top: ${viewport.top + titlebarHeight + SUMMARY_INSET}px !important;
@@ -498,7 +499,7 @@ function centeredSplitRules(tabWidth: string | null, sideLimit: string): string 
         ${bodyPane} > div > div > div:has([data-app-shell-tab-panel-controller="right"]) {
             width: 100% !important;
         }
-        ${tabWidth ? `${FLOATING_TITLEBAR} [data-app-shell-main-titlebar] { inset-inline-end: ${tabWidth} !important; }` : ""}
+        ${tabWidth ? `${FLOATING_TITLEBAR} ${TITLEBAR_MAIN} { inset-inline-end: ${tabWidth} !important; }` : ""}
     `;
 }
 
@@ -800,8 +801,14 @@ async function openConversation(
     try {
         const [, destination] = await Promise.all([
             animateConversation(loading, conversation.scrim, start),
-            typeof navigate === "function" ? navigate().then(() => undefined) : navigate.openCard(),
+            typeof navigate === "function"
+                ? navigate().then((result) => (result === "registration" ? result : undefined))
+                : navigate.openCard(),
         ]);
+        if (destination === "registration") {
+            if (host.conversation === conversation) closeConversation(host);
+            return false;
+        }
         const target = await waitForConversation(host, conversation, options?.draft);
         if (!target || host.conversation !== conversation) return false;
         loading.remove();
