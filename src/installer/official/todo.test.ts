@@ -69,3 +69,22 @@ test("Linux TODO installs the bridge before lazy renderer modules register", () 
     })()`);
     assert.deepEqual(Array.from(result), [false, "linux", 1]);
 });
+
+test("a lazy session notice factory uses the same loader without delaying the TODO receipt", () => {
+    const todo = todoModulePatches([[chunk("todo(){return 0}"), chunk("todo(){return 1}")]]);
+    const notices = todoModulePatches([[chunk("notice(){return 0}"), chunk("notice(){return 2}")]]);
+    const condition = todoBootstrapCondition(todo, "mac", ["u", "i"], false, notices);
+    const result = runInNewContext(`(() => {
+        let i = {};
+        const u = {m:i};
+        const window = {addEventListener() {}};
+        ${condition};
+        u.m.todo = {todo(){return 0}}.todo;
+        const ready = window.__officialTodoReceipt;
+        u.m.notice = {notice(){return -1}}.notice;
+        const unknown = i.notice();
+        u.m.notice = {notice(){return 0}}.notice;
+        return [ready, unknown, i.todo(), i.notice(), window.__officialTodoReceipt];
+    })()`);
+    assert.deepEqual(Array.from(result), ["mac", -1, 1, 2, "mac"]);
+});
