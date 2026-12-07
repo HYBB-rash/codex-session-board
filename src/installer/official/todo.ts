@@ -168,7 +168,7 @@ export async function installOfficialTodo(
 ) {
     const current = "window.__officialTodoReceipt";
     const { patches, noticePatches, moduleTable, ...location } = plan;
-    const receiptPrefix = noticePatches.size ? "session-notices-v1:" : "";
+    const receiptPrefix = noticePatches.size ? "session-notices-v2:" : "";
     if ((await evaluate<string | undefined>(connection, current))?.startsWith(receiptPrefix))
         return;
     const receipt = receiptPrefix + randomUUID();
