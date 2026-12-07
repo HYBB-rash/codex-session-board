@@ -5,7 +5,6 @@ import {
     emptyRecord,
     finalAnswer,
     type Phase,
-    pendingPhaseRecord,
     phaseIsFromTurn,
     projectedTitle,
     runtimePhase,
@@ -107,13 +106,7 @@ import {
     projectActions,
 } from "./project-management-types.js";
 import { createProjectRegistries } from "./project-registry.js";
-import type {
-    CardRecord,
-    PhaseIntent,
-    RecordChange,
-    RecordWrite,
-    TitleResolution,
-} from "./records.js";
+import type { CardRecord, RecordChange, RecordWrite, TitleResolution } from "./records.js";
 import { createReplySort } from "./reply-sort.js";
 import { type BoardSettings, defaults } from "./settings.js";
 import {
@@ -138,13 +131,11 @@ interface BoardPorts {
     signal?: AbortSignal;
     load(account: string): Promise<LoadedBoardRecords>;
     save(update: RecordWrite): Promise<void>;
-    preparePhase(update: PhaseIntent): Promise<boolean>;
     settleTitle(resolution: TitleResolution): Promise<boolean>;
     loadLedger(account: string): Promise<BoardLedger>;
     writeLedger(account: string, update: LedgerWrite): Promise<LedgerReceipt>;
     projectJournal?(account: string, value?: ProjectJournal): Promise<unknown>;
     settings(account: string): Promise<BoardSettings>;
-    titleEpoch(account: string): Promise<number>;
     closePage(): void;
     authority(account: string | undefined): void;
     updateStatus(start: boolean): Promise<unknown>;
@@ -294,9 +285,7 @@ function observedRecord(
     leftDeferPlacement: boolean,
 ) {
     const input = newInputRevision(current, turn);
-    const phaseChanged =
-        phase !== null &&
-        (current.phaseKey !== phase.key || phaseIsFromTurn(current.pendingPhaseKey, phase.turnId));
+    const phaseChanged = phase !== null && current.phaseKey !== phase.key;
     const answer = turn && finalAnswer(turn) ? turn.id : undefined;
     if (
         !input &&
@@ -312,7 +301,7 @@ function observedRecord(
         ...(answer ? { previewTurnId: answer } : {}),
     };
     if (leftDeferPlacement) delete next.deferred;
-    return { next, phaseChanged };
+    return next;
 }
 
 function remainingTitleTime(deadline: number): number {
@@ -332,20 +321,14 @@ function followsHostSelection(phase: Phase, current: CardRecord): boolean {
     );
 }
 
-function isNewPhase(phase: Phase, current: CardRecord, since: number, hostOwned: boolean): boolean {
-    if (!hostOwned && phaseIsFromTurn(current.pendingPhaseKey, phase.turnId)) return true;
+function isNewPhase(phase: Phase, current: CardRecord, since: number): boolean {
     if (phase.key === current.phaseKey) return false;
-    if (hostOwned && phase.turnId === current.manualTurnId)
-        return followsHostSelection(phase, current);
-    if (hostOwned && !phase.terminal) return true;
-    if (!hostOwned && phase.terminal && (phase.at ?? 0) <= Math.floor(current.selectedAt ?? 0))
-        return false;
-    const sameTurn = phaseIsFromTurn(current.phaseKey, phase.turnId);
-    return sameTurn || (phase.at !== null && phase.at >= Math.floor(since));
-}
-
-function phaseForObservation(thread: Thread, latest: Turn | undefined, historyTimeout?: number) {
-    return historyTimeout === undefined ? runtimePhase(thread.status, latest) : null;
+    if (phase.turnId === current.manualTurnId) return followsHostSelection(phase, current);
+    if (!phase.terminal) return true;
+    return (
+        phaseIsFromTurn(current.phaseKey, phase.turnId) ||
+        (phase.at !== null && phase.at >= Math.floor(since))
+    );
 }
 
 function moveDestination(
@@ -525,7 +508,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         refreshing: undefined as Promise<void> | undefined,
         editing: new Set<string>(),
         settings: defaults,
-        titleStartedAt: undefined as number | undefined,
         observationSince: Date.now() / 1000,
         runtimeDirty: new Map<HostId, { epoch: number; ids: Set<ThreadId> }>(),
         historyReads: new Map<string, HistoryRead>(),
@@ -814,11 +796,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             publishSnapshot();
         }
         const settings = await ports.settings(account);
-        const titleStartedAt = settings.syncTitles ? await ports.titleEpoch(account) : undefined;
         if (switched || settings.taskState !== runtime.settings.taskState)
             await loadAccount(account, settings.taskState !== undefined);
         runtime.settings = settings.taskState ? { ...settings, mode: "four" } : settings;
-        runtime.titleStartedAt = titleStartedAt;
         runtime.context = context;
         ports.authority(account);
         const hosts = await refreshBoardHosts(context, account);
@@ -1248,7 +1228,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const observeNow =
                 dirty.has(thread.id) ||
                 thread.status?.type === "active" ||
-                record?.pendingPhaseKey !== undefined ||
                 (!hostTasks() && leftDeferred(record, context, connection.hostId, thread)) ||
                 recent;
             (observeNow ? realtime : history).push(thread);
@@ -1322,22 +1301,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const queuedTitle = await withInFlight(runtime.editing, id, async () => {
             const latest = await readObservedTurn(connection, thread.id, id, historyTimeout);
             const current = runtime.records[id] ?? emptyRecord;
-            const phase = phaseForObservation(thread, latest, historyTimeout);
-            const observation = observedRecord(
+            const phase =
+                hostTasks() && historyTimeout === undefined
+                    ? runtimePhase(thread.status, latest)
+                    : null;
+            const next = observedRecord(
                 current,
                 latest,
                 phase,
                 !hostTasks() && leftDeferred(current, context, connection.hostId, thread),
             );
-            if (!observation) return;
-            const { next, phaseChanged } = observation;
-            const expected = current.version;
-            const change =
-                phase && isNewPhase(phase, current, runtime.observationSince, hostTasks())
-                    ? await applyPhase(connection, thread, context, phase, next, expected)
-                    : undefined;
-            if (phaseChanged) delete next.pendingPhaseKey;
-            await commitRecord(context, id, expected, next, change);
+            if (!next) return;
+            if (phase && isNewPhase(phase, current, runtime.observationSince))
+                await applyPhase(connection, thread, phase, next);
+            delete next.pendingPhaseKey;
+            await commitRecord(context, id, current.version, next);
             return next.title !== undefined && next.title !== current.title;
         });
         if (queuedTitle) void retryTitle(connection, thread.id);
@@ -1368,60 +1346,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function applyPhase(
         connection: HostConnection,
         thread: Thread,
-        context: SidebarContext,
         phase: Phase,
         next: CardDraft,
-        expected: number,
-    ): Promise<RecordChange | undefined> {
-        const shared = hostTasks();
-        if (shared) {
-            const { thread: current, latest } = await inspectThread(connection, thread.id);
-            if (runtimePhase(current.status, latest)?.key !== phase.key)
-                throw new Error("会话执行状态已变更，等待重新观察");
-            next.state = phase.state;
-            delete next.manualTurnId;
-        } else if (!(await moveForPhase(connection, thread, context, phase, expected))) {
-            return;
-        }
+    ): Promise<void> {
+        const { thread: current, latest } = await inspectThread(connection, thread.id);
+        if (runtimePhase(current.status, latest)?.key !== phase.key)
+            throw new Error("会话执行状态已变更，等待重新观察");
+        next.state = phase.state;
         next.manual = false;
         next.reason = phase.reason;
+        delete next.manualTurnId;
         delete next.deferred;
-        if (runtime.settings.syncTitles && (shared || next.title || afterTitleActivation(phase)))
-            next.title = { state: phase.state };
-        return { kind: "automatic", state: phase.state };
-    }
-
-    function afterTitleActivation(phase: Phase) {
-        return (
-            !phase.terminal ||
-            (phase.at !== null &&
-                runtime.titleStartedAt !== undefined &&
-                phase.at >= Math.floor(runtime.titleStartedAt))
-        );
-    }
-
-    async function moveForPhase(
-        connection: HostConnection,
-        thread: Thread,
-        context: SidebarContext,
-        phase: Phase,
-        expected: number,
-    ) {
-        const position = placement(context, connection.hostId, thread);
-        if (!position.managed) return false;
-        const current = await desktop.read(connection, thread.id, false);
-        if (placement(context, connection.hostId, current).version !== position.version)
-            return false;
-        const id = encodeCardId(connection.hostId, thread.id);
-        await verifyConnection(connection, context);
-        const account = accountKey(context);
-        if (!(await ports.preparePhase({ account, id, expected, phaseKey: phase.key })))
-            throw new Error("自动阶段已过期，请刷新后重试");
-        desktop.assertCurrent(connection);
-        requireAccount(account);
-        runtime.records[id] = pendingPhaseRecord(runtime.records[id], phase.key);
-        publishThread(connection.hostId, await moveCard(phase.state, connection, context, current));
-        return true;
+        if (runtime.settings.syncTitles) next.title = { state: phase.state };
     }
 
     function oldestTitleRetry(hostId: HostId, host: HostSnapshot) {
@@ -2350,23 +2286,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { connection } = current;
         const phase = record.phase;
         if (phase.kind !== "placing") throw new Error("TODO 尚未确认启动");
-        const context = await freshContext(owner);
-        const to = sectionFor(context, "in_progress", connection.hostId);
-        if (!to) throw new Error("Codex 侧栏缺少唯一的「进行中」分区");
-        const before = await desktop.read(connection, phase.threadId, false);
-        if (before.cwd !== phase.cwd || before.projectId !== record.target.projectId)
+        const thread = await desktop.read(connection, phase.threadId, false);
+        if (thread.cwd !== phase.cwd || thread.projectId !== record.target.projectId)
             throw new Error("TODO 会话的项目或工作目录不一致");
-        const previous = placement(context, connection.hostId, before);
-        if (previous.sectionId !== to) {
-            if (before.section && !previous.sectionId) throw new Error("TODO 会话已有其他归列");
-            await desktop.move(connection, context, before.id, previous.sectionId, to);
-        }
-        const verified = await freshContext(owner);
-        const after = await desktop.read(connection, phase.threadId, false);
-        if (placement(verified, connection.hostId, after).sectionId !== to)
-            throw new Error("Codex 尚未确认 TODO 会话归列");
-        await placeTodoTask(verified, connection, after.id);
-        return after;
+        await verifyConnection(connection, owner);
+        await placeTodoTask(owner, connection, thread.id);
+        return thread;
     }
 
     async function placeTodoTask(

@@ -4,10 +4,6 @@ import type { CardRecord } from "./records.js";
 
 export const emptyRecord: CardRecord = { note: "", version: 0, inputVersion: 0 };
 
-export function pendingPhaseRecord(current: CardRecord | undefined, pendingPhaseKey: string) {
-    return { ...(current ?? emptyRecord), pendingPhaseKey };
-}
-
 export function settleCardTitle(current: CardRecord | undefined, failure?: string) {
     if (!current?.title) return;
     const { title, ...record } = current;

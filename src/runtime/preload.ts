@@ -147,14 +147,12 @@ function connectBoard(
         loadTodoCache: (account) => boardCall<CachedTodo[]>("todo-cache", account),
         saveTodoCache: (account, cards) => boardWrite("todo-cache", account, cards),
         save: (update) => boardWrite("board-records", update),
-        preparePhase: async (update) => (await boardCall("board-phase-intent", update)) === true,
         settleTitle: async (resolution) =>
             (await boardCall("board-title-result", resolution)) === true,
         loadLedger: (account) => boardCall<BoardLedger>("board-ledger", account),
         writeLedger: (account, update) => boardCall("board-ledger", account, update),
         projectJournal: (account, value) => boardCall("board-project-journal", account, value),
         settings: async (account) => readSettings(await boardCall("board-config", account)),
-        titleEpoch: (account) => boardCall<number>("board-title-epoch", account),
         closePage,
         authority(account) {
             if (signal.aborted) return;

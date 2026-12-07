@@ -110,11 +110,5 @@ export function createLegacyBoardRuntime(directory: string) {
         );
     }
 
-    function titleEpoch(account: string): number | undefined {
-        const epochs = forAccount(account)
-            ?.board.databases.map(({ settings: { title_sync_started_at: epoch } }) => Number(epoch))
-            .filter((epoch) => Number.isFinite(epoch) && epoch > 0);
-        return epochs?.length ? Math.min(...epochs) : undefined;
-    }
-    return { forAccount, loadRecords, settings, titleEpoch };
+    return { forAccount, loadRecords, settings };
 }

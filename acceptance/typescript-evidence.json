@@ -7,7 +7,7 @@
                 "frozen_requirements_and_model",
                 "state_names_and_display_order",
                 "legacy_archive_placement_is_shown_in_review",
-                "all_abstract_state_edges_match_the_typescript_service"
+                "four_column_state_edges_match_the_typescript_service"
             ],
             "missing": "还需覆盖退役分区和远端缓存的不同模式投影，以及依赖变更的原生分区形式模型。"
         },
@@ -16,7 +16,7 @@
             "checks": [
                 "runtime_evidence_table_frozen_summary",
                 "runtime_evidence_table_with_native_identity",
-                "all_abstract_state_edges_match_the_typescript_service"
+                "four_column_state_edges_match_the_typescript_service"
             ],
             "missing": "还需在真实本机和远端验证开始、批准后仍等待、确实恢复三个时间点。"
         },
@@ -25,7 +25,7 @@
             "checks": [
                 "runtime_evidence_table_frozen_summary",
                 "runtime_evidence_table_with_native_identity",
-                "all_abstract_state_edges_match_the_typescript_service"
+                "four_column_state_edges_match_the_typescript_service"
             ],
             "missing": "还需在真实宿主取证系统异常、暂时重试、等待批准和等待输入，分别核对原因和备注。"
         },
@@ -33,7 +33,7 @@
             "sources": ["src/extensions/activity.ts", "src/extensions/preview.ts"],
             "checks": [
                 "runtime_evidence_table_with_native_identity",
-                "all_abstract_state_edges_match_the_typescript_service"
+                "four_column_state_edges_match_the_typescript_service"
             ],
             "missing": "还需在真实宿主验证公开讨论、澄清以及没有最终消息的正常结束。"
         },
@@ -52,7 +52,7 @@
                 "src/extensions/records.ts"
             ],
             "checks": [
-                "all_abstract_state_edges_match_the_typescript_service",
+                "four_column_state_edges_match_the_typescript_service",
                 "model_view_and_restart_do_not_write"
             ],
             "missing": "模型覆盖阶段转换及重开。候选夹具另验原生分区和宿主任务的重复观察、同轮等待与恢复、重开及迟到回执。当前候选仍缺真实双端断线重连、时钟偏差与人工保存交错的现场凭证。"
@@ -64,7 +64,7 @@
         },
         "MANUAL-001": {
             "sources": ["src/extensions/records.ts", "src/extensions/service.ts"],
-            "checks": ["all_abstract_state_edges_match_the_typescript_service"],
+            "checks": ["four_column_state_edges_match_the_typescript_service"],
             "evidence": "Fedora 原生移卡实测保留了本机和远端专用卡原备注。见 docs/session-board-native-checkpoint.md。",
             "missing": "还需确认全部模式相应的人工选项，以及可回读的变更历史持久保存。"
         },

@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync } from "node:f
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, publishFile } from "../installer/system-files.js";
-import { pendingPhaseRecord, settleCardTitle } from "./activity.js";
+import { settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
@@ -54,10 +54,6 @@ interface StoredCardRecord extends CardRecord {
 
 export interface TitleResolution extends RecordRevision {
     failure?: string;
-}
-
-export interface PhaseIntent extends RecordRevision {
-    phaseKey: string;
 }
 
 function readRecord<T>(file: string): Record<string, T> {
@@ -279,10 +275,6 @@ export function createBoardRecords(file: string) {
         return change(update, imported, (current) => settleCardTitle(current, update.failure));
     }
 
-    function preparePhase(update: PhaseIntent, imported: Record<string, CardRecord> = {}): boolean {
-        return change(update, imported, (current) => pendingPhaseRecord(current, update.phaseKey));
-    }
-
     function change(
         { account, id, expected }: RecordRevision,
         imported: Record<string, CardRecord>,
@@ -300,16 +292,7 @@ export function createBoardRecords(file: string) {
         atomicWrite(file, { ...accounts, [account]: { ...rows, [id]: stored } });
         return true;
     }
-    return { account, write, settleTitle, preparePhase };
-}
-
-export function startTitleEpoch(file: string, account: string, imported?: number): number {
-    const epochs = readRecord<number>(file);
-    if (Object.hasOwn(epochs, account) && Number.isFinite(epochs[account]))
-        return epochs[account] as number;
-    const epoch = imported ?? Date.now() / 1000;
-    atomicWrite(file, { ...epochs, [account]: epoch });
-    return epoch;
+    return { account, write, settleTitle };
 }
 
 export function atomicWrite(target: string, value: unknown): void {

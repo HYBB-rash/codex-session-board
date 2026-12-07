@@ -182,7 +182,6 @@ function fixture(testContext: TestContext, maxPages = 3) {
             records[id] = record;
         },
         settleTitle: async () => assert.fail("Discovery must not rename a card"),
-        preparePhase: async () => assert.fail("History must not prepare a native move"),
         loadLedger: async (account) => ledgers.get(account) ?? emptyLedger(),
         writeLedger: async (account, { next: ledger }) => {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");
@@ -204,7 +203,6 @@ function fixture(testContext: TestContext, maxPages = 3) {
             );
         },
         settings: async () => ({ ...settings }),
-        titleEpoch: async () => assert.fail("Titles disabled"),
         closePage: () => (native.closePage ?? (() => assert.ok(native.open)))(),
         authority: () => {},
         proof: (stage, detail) => proofs.push({ stage, detail }),
@@ -618,6 +616,63 @@ test("host manual placement survives replay and yields to confirmed live changes
         assert.equal(changed.manual, false);
         assert.equal(changed.note, "备注");
         assert.equal(changed.deferReason ?? null, null);
+    }
+});
+
+test("host tasks follow runtime stages without native sidebar sections", async (testContext) => {
+    const { native, service, settings } = fixture(testContext);
+    const directory = await taskFilesFixture(testContext, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    let now = Date.now();
+    testContext.mock.method(Date, "now", () => now);
+    const session = row(first, { status: { type: "active" }, updatedAt: now / 1000 });
+    const turn: Turn = { id: "running", status: "inProgress", startedAt: now / 1000, items: [] };
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [session], nextCursor: null });
+    native.read = () => session;
+    native.history = () => [turn];
+    const card = () => {
+        const [session] = service.snapshot().sessions;
+        assert.ok(session);
+        return session;
+    };
+    const refresh = async () => {
+        service.notice(localHostId, first);
+        await service.refresh();
+        assert.equal(session.section, null);
+    };
+    await refresh();
+    assert.equal(card().state, "in_progress");
+    const { id, version, inputVersion, sectionVersion } = card();
+    await service.update({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        state: "in_progress",
+        note: "保存的备注",
+    });
+    for (const [outcome, expected, reason] of [
+        ["failed", "blocked", /失败/],
+        ["interrupted", "blocked", /中断/],
+        ["completed", "review", /审阅/],
+    ] as const) {
+        now += 3000;
+        Object.assign(turn, { id: outcome, status: "inProgress", startedAt: now / 1000 });
+        session.status = { type: "active" };
+        await refresh();
+        assert.equal(card().state, "in_progress");
+        turn.items = [{ id: "retry", type: "error" }];
+        await refresh();
+        assert.equal(card().state, "in_progress");
+        now += 3000;
+        turn.status = outcome;
+        turn.completedAt = now / 1000;
+        session.status = { type: "idle" };
+        await refresh();
+        assert.equal(card().state, expected);
+        assert.match(card().reason ?? "", reason);
+        assert.equal(card().note, "保存的备注");
     }
 });
 
@@ -1819,7 +1874,7 @@ test("historical read failures rotate and old interrupted turns do not change na
     assert.equal(service.snapshot().health.runtimeVerified, false);
 });
 
-test("recent observation counts only writable sessions and keeps dirty or pending sessions ahead of history", async (testContext) => {
+test("recent observation counts only writable sessions and keeps dirty sessions ahead of history", async (testContext) => {
     const { native, records, service, settings } = fixture(testContext);
     await service.refresh();
     const ids = Array.from(
@@ -1827,11 +1882,10 @@ test("recent observation counts only writable sessions and keeps dirty or pendin
         (_, index) => `00000000-0000-4000-8000-${String(index + 31).padStart(12, "0")}` as ThreadId,
     );
     const [, ...writable] = ids;
-    const [later, running, pending, deferred, dirty] = writable.slice(12);
-    assert.ok(later && running && pending && deferred && dirty);
+    const [later, running, deferred, dirty] = writable.slice(12);
+    assert.ok(later && running && deferred && dirty);
     settings.writableThreadIds = writable;
     const unchanged = { note: "", version: 1, inputVersion: 0 };
-    records[pending] = { ...unchanged, pendingPhaseKey: "fixture phase" };
     records[deferred] = { ...unchanged, deferred: { sectionVersion: "old", reason: "fixture" } };
     const now = Date.now() / 1000;
     native.list = (_host, { archived }) => ({
@@ -1852,14 +1906,7 @@ test("recent observation counts only writable sessions and keeps dirty or pendin
     };
     service.notice(localHostId, dirty);
     await service.refresh();
-    assert.deepEqual(observed, [
-        ...writable.slice(0, 12),
-        running,
-        pending,
-        deferred,
-        dirty,
-        later,
-    ]);
+    assert.deepEqual(observed, [...writable.slice(0, 12), running, deferred, dirty, later]);
     assert.equal(records[deferred]?.deferred, undefined);
 });
 

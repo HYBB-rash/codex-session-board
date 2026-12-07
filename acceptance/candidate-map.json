@@ -144,12 +144,12 @@
             "test": "an old final reply suggests review without issuing a move or changing the current state"
         },
         "runtime-real-stages": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "automatic pause, resume and completion follow native evidence and preserve the manual note"
+            "file": "src/extensions/discovery.test.ts",
+            "test": "host tasks follow runtime stages without native sidebar sections"
         },
         "runtime-pending-move": {
             "file": "src/extensions/title-sync.test.ts",
-            "test": "a durable pending phase is recovered after restart without repeating an applied move"
+            "test": "reopening ignores a saved native move intent and keeps manual placement"
         },
         "runtime-passive-input": {
             "file": "src/extensions/title-sync.test.ts",
@@ -164,8 +164,8 @@
             "test": "a reopened batch reconciles uncached submitted cards on connected hosts independently"
         },
         "runtime-manual-selection": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "manual placement survives same-turn output and restart until the stage changes"
+            "file": "src/extensions/discovery.test.ts",
+            "test": "reopening a manual host task distinguishes older completions from a new completion"
         },
         "host-manual-live-phase": {
             "file": "src/extensions/discovery.test.ts",
@@ -180,8 +180,8 @@
             "test": "a late host phase cannot undo a manual deferral made on that turn"
         },
         "runtime-confirmed-errors": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "only confirmed failures and interruptions move a running turn to blocked"
+            "file": "src/extensions/discovery.test.ts",
+            "test": "host tasks follow runtime stages without native sidebar sections"
         },
         "legacy-change-history": {
             "file": "src/migration/legacy.test.ts",
@@ -225,7 +225,7 @@
         },
         "title-epoch": {
             "file": "src/extensions/title-sync.test.ts",
-            "test": "enabling and reopening do not rename historical activity; new automatic states sync"
+            "test": "native placement and titles stay unchanged when a turn finishes"
         },
         "title-concurrency": {
             "file": "src/extensions/title-sync.test.ts",

@@ -156,12 +156,10 @@ function assignmentFixture(
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         save: async () => assert.fail("Assignment must not change card records"),
         settleTitle: async () => assert.fail("Assignment must not change titles"),
-        preparePhase: async () => assert.fail("Assignment must not advance a phase"),
         loadLedger: async () => emptyLedger(),
         writeLedger: async () => assert.fail("Assignment must not change archive data"),
         ...ledger,
         settings: async () => defaults,
-        titleEpoch: async () => assert.fail("Assignment must not enable title synchronization"),
         closePage: () => assert.fail("The board must stay open"),
         authority: () => {},
         updateStatus: async () => assert.fail("Assignment must not update the board"),
@@ -378,7 +376,6 @@ function draftFixture(beforeWrite?: (next: BoardLedger) => Promise<void>) {
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         save: async () => assert.fail("New input page must not change card records"),
         settleTitle: async () => assert.fail("New input page must not change titles"),
-        preparePhase: async () => assert.fail("New input page must not advance a phase"),
         loadLedger: async () => ledger,
         async writeLedger(_account, { next }) {
             if (beforeWrite) await beforeWrite(next);
@@ -389,7 +386,6 @@ function draftFixture(beforeWrite?: (next: BoardLedger) => Promise<void>) {
             return { committed: true, ledger };
         },
         settings: async () => defaults,
-        titleEpoch: async () => assert.fail("New input page must not enable title synchronization"),
         closePage: () => {
             closeCount++;
         },

@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import {
+    existsSync,
+    linkSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { createDesktopConnection } from "../dist/extensions/desktop/connection.js";
 import { createBoardRecords } from "../dist/extensions/records.js";
@@ -55,10 +63,59 @@ function observation(phase, clock) {
     return { status: statuses[phase], turn };
 }
 
+function taskFiles(method, { path, command, dataBase64 }, directory) {
+    const ownedPath = (value) => {
+        assert.ok(value?.startsWith(`${directory}/`));
+        return value;
+    };
+    switch (method) {
+        case "command/exec":
+            if (command[0] === "/bin/sh") mkdirSync(ownedPath(command[4]), { recursive: true });
+            else {
+                assert.equal(command[0], "/bin/ln");
+                linkSync(ownedPath(command[1]), ownedPath(command[2]));
+            }
+            return { exitCode: 0 };
+        case "fs/readDirectory":
+            return {
+                entries: readdirSync(ownedPath(path)).map((fileName) => ({
+                    fileName,
+                    isFile: true,
+                })),
+            };
+        case "fs/readFile":
+            return { dataBase64: readFileSync(ownedPath(path), "base64") };
+        case "fs/writeFile":
+            writeFileSync(ownedPath(path), dataBase64, "base64");
+            return {};
+        case "fs/remove":
+            unlinkSync(ownedPath(path));
+            return {};
+        case "fs/watch":
+        case "fs/unwatch":
+            return {};
+        default:
+            assert.fail(`模型路径意外发送 ${method}`);
+    }
+}
+
+function taskJournal(directory) {
+    const folders = readdirSync(directory).filter((entry) =>
+        entry.startsWith("enhancer-tasks-v1-"),
+    );
+    return folders.flatMap((folder) => {
+        const journal = join(directory, folder);
+        return readdirSync(journal)
+            .sort()
+            .map((file) => readFileSync(join(journal, file), "utf8"));
+    });
+}
+
 export function createBoardFixture(directory, states, hooks = {}) {
     const identity = { accountId: "acceptance-account", userId: hooks.userId ?? "acceptance-user" };
     const account = JSON.stringify([identity.accountId, identity.userId]);
-    const sections = states.map(([state, label]) => ({
+    const hostTasks = hooks.settings?.taskState === "host";
+    const sections = (hostTasks ? [] : states).map(([state, label]) => ({
         id: section(state),
         name: label,
         hostSectionIds:
@@ -66,6 +123,10 @@ export function createBoardFixture(directory, states, hooks = {}) {
         itemKeys: [],
     }));
     const thread = session("review", 1000);
+    if (hostTasks) {
+        thread.section = null;
+        thread.sectionEnteredAt = null;
+    }
     let turn = firstTurn();
     let writes = 0;
     const recordsFile = join(directory, "records.json");
@@ -88,7 +149,6 @@ export function createBoardFixture(directory, states, hooks = {}) {
         service = createBoardService(desktop, {
             load: async (key) => ({ records: records.account(key), legacyCachedCards: [] }),
             save: async (update) => records.write(update),
-            preparePhase: async (update) => records.preparePhase(update),
             loadLedger: async (key) => ledger(key),
             writeLedger: async (key, update) => ledger(key, update),
             settings: async () => ({ ...defaults, mode: "legacy", ...hooks.settings }),
@@ -120,13 +180,15 @@ export function createBoardFixture(directory, states, hooks = {}) {
                 result = { thread: structuredClone(thread) };
                 break;
             default:
-                assert.fail(`模型路径意外发送 ${request.method}`);
+                assert.ok(hostTasks, `模型路径意外发送 ${request.method}`);
+                result = taskFiles(request.method, request.params, directory);
         }
         desktop.receive({ type: "mcp-response", hostId, message: { id: request.id, result } });
     }
 
     function sidebar(command) {
         if (command.kind === "context") return { ...identity, sections: sections };
+        if (hostTasks && command.kind === "data-home") return directory;
         if (command.kind === "side-chat-links") return { kind: "available", links: [] };
         assert.equal(command.kind, "move");
         assert.equal(command.accountId, identity.accountId);
@@ -198,7 +260,7 @@ export function createBoardFixture(directory, states, hooks = {}) {
         const files = [recordsFile, ledgerFile].map((path) =>
             existsSync(path) ? readFileSync(path, "utf8") : null,
         );
-        return { files, writes: writes };
+        return { files, writes, ...(hostTasks && { taskJournal: taskJournal(directory) }) };
     }
 
     reopen();

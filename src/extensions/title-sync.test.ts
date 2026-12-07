@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { setImmediate as nextTick } from "node:timers/promises";
 import {
     createDesktopConnection,
     type HostSectionId,
@@ -14,7 +13,7 @@ import {
     type ThreadId,
 } from "./desktop/connection.js";
 import { emptyLedger } from "./ledger.js";
-import { type BoardRecords, createBoardRecords, startTitleEpoch } from "./records.js";
+import { type BoardRecords, createBoardRecords } from "./records.js";
 import { type BoardService, createBoardService } from "./service.js";
 import { defaults } from "./settings.js";
 
@@ -120,9 +119,7 @@ function testRecords(testContext: TestContext) {
     });
     const file = join(directory, "records.json");
     const records = createBoardRecords(file);
-    const titleEpoch = (key: string) =>
-        startTitleEpoch(join(directory, "title-activation.json"), key);
-    return { records, titleEpoch, file };
+    return { records, file };
 }
 
 function assertBoardProof(stage: string): void {
@@ -140,12 +137,11 @@ function seedTitle(records: BoardRecords, id: ThreadId): void {
 }
 
 function fixture(testContext: TestContext) {
-    const { records, titleEpoch, file } = testRecords(testContext);
+    const { records, file } = testRecords(testContext);
     const threads = new Map([first, second].map((id) => [id, thread(id)]));
     const names: { threadId: ThreadId; name: string }[] = [];
     const config = { syncTitles: true };
     const native = {
-        preparePhase: records.preparePhase.bind(records),
         context: async () => context,
         async rename(row: Thread, name: string): Promise<void> {
             row.name = name;
@@ -167,12 +163,10 @@ function fixture(testContext: TestContext) {
         return createBoardService(desktop, {
             load: async (key) => ({ records: store.account(key), legacyCachedCards: [] }),
             save: async (update) => store.write(update),
-            preparePhase: async (update) => native.preparePhase(update),
             settleTitle: async (resolution) => store.settleTitle(resolution),
             loadLedger: async () => emptyLedger(),
             writeLedger: async () => assert.fail("Title must not touch the ledger"),
             settings: async () => ({ ...defaults, ...config }),
-            titleEpoch: async (key) => titleEpoch(key),
             closePage: () => assert.fail("Title must not navigate"),
             authority: () => {},
             updateStatus: async () => assert.fail("Title must not change release"),
@@ -181,7 +175,7 @@ function fixture(testContext: TestContext) {
     }
 
     const seed = seedTitle.bind(null, records);
-    return { reopen, names, threads, native, records, seed, config, titleEpoch };
+    return { reopen, names, threads, native, records, seed, config };
 }
 
 function save(service: BoardService, state: "review" | "in_progress", note: string) {
@@ -214,49 +208,17 @@ function conclude(row: Thread, completedAt: number) {
     ];
 }
 
-test("enabling and reopening do not rename historical activity; new automatic states sync", async (testContext) => {
-    const { config, reopen, names, native, threads, titleEpoch } = fixture(testContext);
-    let clock = Date.now();
-    testContext.mock.method(Date, "now", () => clock);
-    config.syncTitles = false;
+test("native placement and titles stay unchanged when a turn finishes", async (testContext) => {
+    const { reopen, names, native, threads } = fixture(testContext);
     const service = reopen();
     await service.refresh();
-    const historical = threads.get(first);
-    const active = threads.get(second);
-    assert.ok(historical && active);
-    clock += 10000;
-    conclude(historical, clock / 1000 - 2);
-    config.syncTitles = true;
+    native.moved = () => assert.fail("后台不得写入原生分区");
+    conclude(phaseThread(threads), Date.now() / 1000);
     await service.refresh();
-    assert.equal(
-        service.snapshot().sessions.find(({ threadId }) => threadId === first)?.state,
-        "review",
-    );
-    assert.equal(names.length, 0);
-    const activated = titleEpoch(account);
-    assert.equal(activated, clock / 1000);
-    clock += 10000;
     const reopened = reopen();
     await reopened.refresh();
-    assert.equal(titleEpoch(account), activated);
+    assert.equal(phaseCard(reopened).state, "in_progress");
     assert.equal(names.length, 0);
-    const renamed = deferred<void>();
-    native.rename = async (row, name) => {
-        row.name = name;
-        renamed.resolve();
-    };
-    clock += 3000;
-    conclude(active, clock / 1000);
-    await reopened.refresh();
-    await renamed.promise;
-    await nextTick();
-    assert.equal(names.length, 1);
-    assert.equal(names[0]?.threadId, second);
-    assert.match(names[0]?.name ?? "", /^\[待审阅\]/);
-    assert.equal(
-        reopened.snapshot().sessions.find(({ threadId }) => threadId === second)?.titleSyncPending,
-        undefined,
-    );
 });
 
 test("manual saves sync the latest full title and strip only leading state prefixes", async (testContext) => {
@@ -440,86 +402,34 @@ function phaseThread(threads: Map<ThreadId, Thread>) {
     return row;
 }
 
-test("automatic pause, resume and completion follow native evidence and preserve the manual note", async (testContext) => {
-    const { config, reopen, threads } = fixture(testContext);
-    config.syncTitles = false;
-    let now = Date.now();
-    testContext.mock.method(Date, "now", () => now);
-    const service = reopen();
-    await service.refresh();
-    const row = phaseThread(threads);
-    await save(service, "review", "人工备注继续保留");
-    now += 3000;
-    running(row, "live", now / 1000, ["waitingOnApproval"]);
-    const [turn] = row.turns;
-    assert.ok(turn);
-    await service.refresh();
-    const waiting = phaseCard(service);
-    assert.equal(waiting.state, "blocked");
-    assert.match(waiting.reason ?? "", /批准/);
-    await service.refresh();
-    assert.equal(phaseCard(service).version, waiting.version);
-    row.status = { type: "active", activeFlags: [] };
-    turn.status = "completed";
-    await service.refresh();
-    assert.equal(phaseCard(service).state, "blocked");
-    turn.status = "inProgress";
-    await service.refresh();
-    assert.equal(phaseCard(service).state, "in_progress");
-    row.status.activeFlags = ["waitingOnUserInput"];
-    await service.refresh();
-    assert.equal(phaseCard(service).state, "blocked");
-    assert.match(phaseCard(service).reason ?? "", /交互问题/);
-    now += 3000;
-    row.status = { type: "idle" };
-    turn.status = "completed";
-    turn.completedAt = now / 1000;
-    turn.items.push({
-        id: "reply",
-        type: "agentMessage",
-        phase: "final_answer",
-        text: "需要澄清这个要求吗？",
-    });
-    await service.refresh();
-    assert.equal(phaseCard(service).state, "review");
-    assert.equal(phaseCard(service).note, "人工备注继续保留");
-});
-
-test("a durable pending phase is recovered after restart without repeating an applied move", async (testContext) => {
+test("reopening ignores a saved native move intent and keeps manual placement", async (testContext) => {
     const { config, reopen, native, records, threads } = fixture(testContext);
     config.syncTitles = false;
-    let now = Date.now();
-    testContext.mock.method(Date, "now", () => now);
-    const service = reopen();
-    await service.refresh();
+    const initial = reopen();
+    await initial.refresh();
+    await save(initial, "review", "保留备注");
+    const previous = records.account(account)[first];
+    assert.ok(previous);
+    records.write({
+        account,
+        id: first,
+        expected: previous.version,
+        record: {
+            ...previous,
+            version: previous.version + 1,
+            pendingPhaseKey: '["running","in_progress",[]]',
+        },
+    });
     const row = phaseThread(threads);
-    await save(service, "review", "移动时的备注");
-    now += 3000;
-    running(row, "lost-receipt", now / 1000);
-    let moves = 0;
-    native.moved = () => {
-        moves++;
-        throw new Error("native move dispatched");
-    };
-    const sidebar = native.context;
-    native.context = async () => {
-        if (moves === 1) throw new Error("lost follow-up context");
-        return sidebar();
-    };
-    await service.refresh();
-    assert.equal(moves, 1);
-    assert.equal(row.section?.name, "进行中");
-    assert.match(records.account(account)[first]?.pendingPhaseKey ?? "", /lost-receipt/);
-    assert.equal(records.account(account)[first]?.note, "移动时的备注");
-    now += 10000;
-    native.context = sidebar;
+    running(row, "running", Date.now() / 1000);
+    native.moved = () => assert.fail("旧后台意图不得触发原生移列");
     const reopened = reopen();
     await reopened.refresh();
-    assert.equal(moves, 1);
-    assert.equal(phaseCard(reopened).state, "in_progress");
-    assert.equal(phaseCard(reopened).manual, false);
-    assert.equal(phaseCard(reopened).note, "移动时的备注");
-    assert.equal(records.account(account)[first]?.pendingPhaseKey, undefined);
+    const card = phaseCard(reopened);
+    assert.equal(row.section?.name, "待审阅");
+    assert.equal(card.state, "review");
+    assert.equal(card.manual, true);
+    assert.equal(card.note, "保留备注");
 });
 
 test("passive history and queued text cannot start or finish a turn", async (testContext) => {
@@ -583,69 +493,6 @@ test("first native input advances the same revision before a save or a history s
     const record = records.account(account)[first];
     assert.ok(record?.inputKey);
     assert.equal(record.confirmedInputKey, record.inputKey);
-});
-
-test("manual placement survives same-turn output and restart until the stage changes", async (testContext) => {
-    const { config, reopen, threads } = fixture(testContext);
-    config.syncTitles = false;
-    let now = Date.now();
-    testContext.mock.method(Date, "now", () => now);
-    const service = reopen();
-    await service.refresh();
-    const row = phaseThread(threads);
-    now += 3000;
-    running(row, "continuing", now / 1000);
-    await service.refresh();
-    assert.equal(phaseCard(service).state, "in_progress");
-    await save(service, "review", "手动优先");
-    const previous = phaseCard(service);
-    const [turn] = row.turns;
-    assert.ok(turn);
-    turn.items.push({ id: "text", type: "agentMessage", phase: "commentary", text: "仍在执行" });
-    await service.refresh();
-    assert.deepEqual(phaseCard(service), previous);
-    now += 10000;
-    const reopened = reopen();
-    await reopened.refresh();
-    assert.equal(phaseCard(reopened).state, "review");
-    assert.equal(phaseCard(reopened).manual, true);
-    row.status.activeFlags = ["waitingOnApproval"];
-    await reopened.refresh();
-    assert.equal(phaseCard(reopened).state, "blocked");
-    assert.equal(phaseCard(reopened).manual, false);
-    assert.equal(phaseCard(reopened).note, "手动优先");
-});
-
-test("only confirmed failures and interruptions move a running turn to blocked", async (testContext) => {
-    const { config, reopen, threads } = fixture(testContext);
-    config.syncTitles = false;
-    let now = Date.now();
-    testContext.mock.method(Date, "now", () => now);
-    const service = reopen();
-    await service.refresh();
-    const row = phaseThread(threads);
-    await save(service, "review", "保留备注");
-    for (const [outcome, reason] of [
-        ["failed", /失败/],
-        ["interrupted", /中断/],
-    ] as const) {
-        now += 3000;
-        running(row, outcome, now / 1000);
-        await service.refresh();
-        const [turn] = row.turns;
-        assert.ok(turn);
-        turn.items.push({ id: "retry", type: "error" });
-        await service.refresh();
-        assert.equal(phaseCard(service).state, "in_progress");
-        now += 3000;
-        row.status = { type: "idle" };
-        turn.status = outcome;
-        turn.completedAt = now / 1000;
-        await service.refresh();
-        assert.equal(phaseCard(service).state, "blocked");
-        assert.match(phaseCard(service).reason ?? "", reason);
-        assert.equal(phaseCard(service).note, "保留备注");
-    }
 });
 
 test("a hanging native context respects the shared three-second title budget", {
