@@ -46,7 +46,7 @@ const native = {
         files: [],
         images: [],
     }),
-    resetDocument: (_document?: TodoInput["document"]) => undefined,
+    resetDocument: (_document?: TodoInput["document"]): void => undefined,
     restoreImages: (_images: object[]) => undefined,
     restoreFiles: (_files: object[]) => undefined,
 };
@@ -79,6 +79,8 @@ function rendererFixture() {
         version: 1;
         arm(value: typeof binding): void;
         ready(id: string): boolean;
+        readDraft(id: string): Promise<TodoInput>;
+        restoreDraft(id: string, expected: TodoInput, draft: TodoInput): Promise<void>;
         bind(id: string, value: typeof native): void;
         save(id: string, value: typeof editor): Promise<void> | undefined;
         disarm(id: string): boolean;
@@ -251,4 +253,39 @@ test("hydration leaves an existing draft alone", async () => {
     assert.equal(bridge.ready(binding.id), false);
     assert.equal(bridge.disarm(binding.id), true);
     assert.equal(resets, 0);
+});
+
+test("restore uses the last observed draft and refuses to overwrite later input", async () => {
+    const { bridge } = rendererFixture();
+    let text = "";
+    let document = native.read().document;
+    const bound = {
+        ...native,
+        read: () => ({ ...native.read(), text, document }),
+        resetDocument(next?: typeof document) {
+            document = next ?? native.read().document;
+            text = document.content?.[0]?.type ?? "";
+        },
+        restoreMode() {},
+        restoreWorktree() {},
+        restorePermission() {},
+        async restoreModel() {
+            return true;
+        },
+    };
+    bridge.arm(binding);
+    bridge.bind(binding.id, bound);
+    await new Promise<void>(queueMicrotask);
+    const empty = await bridge.readDraft(binding.id);
+    text = "new input";
+    const draft = {
+        ...empty,
+        text: "restored",
+        document: { type: "doc", content: [{ type: "restored" }] },
+    };
+    await assert.rejects(bridge.restoreDraft(binding.id, empty, draft), /草稿已变更/);
+    assert.equal(text, "new input");
+    await bridge.restoreDraft(binding.id, await bridge.readDraft(binding.id), draft);
+    assert.equal((await bridge.readDraft(binding.id)).text, "restored");
+    assert.equal(bridge.disarm(binding.id), true);
 });
