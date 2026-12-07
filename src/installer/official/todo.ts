@@ -70,6 +70,7 @@ export function todoBootstrapCondition(
     receipt: string,
     [loader, table]: TodoRenderer["moduleTable"],
     lazy = false,
+    rendererSha256: string | null = null,
 ): string {
     const factories = [...patches].map(([id, variants]) => {
         const matches = [...variants].map(
@@ -77,7 +78,7 @@ export function todoBootstrapCondition(
         );
         return `[${JSON.stringify(id)}, new Map([${matches.join(",")}])]`;
     });
-    const boot = `${todoNativeBootSource()}
+    const boot = `${todoNativeBootSource(rendererSha256, lazy)}
         window.__officialTodoReceipt = ${JSON.stringify(receipt)};`;
     return `(() => {
         const patches = new Map([${factories.join(",")}]);
@@ -128,13 +129,15 @@ export function prepareOfficialTodo(appDir: string) {
                 return [bytes.toString(), patch(bytes).toString()];
             }),
         );
-        if (patches.size !== 5) throw new Error("TODO renderer patch set is incomplete");
+        if (patches.size !== (linux ? 6 : 5))
+            throw new Error("TODO renderer patch set is incomplete");
         return {
             url: `app://-/${bootEntry.slice("webview/".length)}`,
             lineNumber: lines.length - 1,
             columnNumber: lines.at(-1)?.length ?? 0,
             patches,
             moduleTable,
+            rendererSha256: hash,
         };
     });
 }
@@ -151,7 +154,7 @@ export async function installOfficialTodo(
     const current = "window.__officialTodoReceipt";
     if (await evaluate<string | undefined>(connection, current)) return;
     const receipt = randomUUID();
-    const { patches, moduleTable, ...location } = plan;
+    const { patches, moduleTable, rendererSha256, ...location } = plan;
     await checked(connection, "Debugger.enable");
     try {
         await checked(connection, "Debugger.setBreakpointByUrl", {
@@ -161,6 +164,7 @@ export async function installOfficialTodo(
                 receipt,
                 moduleTable,
                 process.platform === "linux",
+                rendererSha256,
             ),
         });
         await checked(connection, "Page.reload");

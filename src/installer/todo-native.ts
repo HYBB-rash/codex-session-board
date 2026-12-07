@@ -60,6 +60,18 @@ function patchEnvironment(source: string) {
     );
 }
 
+function declareNativeDraft(state: string, assign: string) {
+    const owner = `${state}.codexEnhancerTodoId`;
+    return (source: string) =>
+        patchAnchors(source, [
+            `null!=${state}.sitePreviewDraft&&(${assign})`,
+            `null!=${state}.sitePreviewDraft&&(${assign},null!=${owner}&&${bridge}?.expectDraft(${owner},${state}.homeDraftClientThreadId))`,
+        ]);
+}
+
+const declareNativeDraft101703 = declareNativeDraft("U", "U.homeDraftClientThreadId=e.get(b.RH,x)");
+const declareNativeDraft41126 = declareNativeDraft("H", "H.homeDraftClientThreadId=e.get(w.RH,M)");
+
 function patchMode(source: string) {
     const start = source.search(/\bV7vi\(e,t,\w+\)\{/);
     const module = source.slice(start, start + 4100);
@@ -171,7 +183,7 @@ const splitAsyncAssets = [
     ["309286.db61741d07.js", patchTodoPermissions],
     ["32118.2318861222.js", patchModel],
     ["323817.60d4a53aeb.js", patchModel],
-    ["400187.31a2f0e760.js", patchEnvironment],
+    ["400187.31a2f0e760.js", patchEnvironment, declareNativeDraft101703],
     ["415411.fd75d508ad.js", patchModel, patchTodoPermissions],
     ["447770.b229062b60.js", patchModel],
     ["463588.152b9cf58f.js", patchModel],
@@ -200,7 +212,7 @@ const splitAsyncAssets41126 = [
     ["596781.3f273d602b.js", patchMode, patchModel],
     ["612580.081f18a973.js", patchMode],
     ["653889.3e46c2d08c.js", patchModel],
-    ["710843.7bdff36723.js", patchEnvironment],
+    ["710843.7bdff36723.js", patchEnvironment, declareNativeDraft41126],
     ["763128.03ff805402.js", patchModel],
     ["784418.b4d5e8bd9a.js", patchTodoPermissions],
     ["816708.633a6d3bc7.js", patchComposer41126],
@@ -211,27 +223,44 @@ const splitAsyncAssets41126 = [
 
 const splitBuilds = new Map<
     string,
-    { build: keyof typeof splitTodoRenderers; assets: readonly TodoAsyncAsset[] }
+    {
+        build: keyof typeof splitTodoRenderers;
+        assets: readonly TodoAsyncAsset[];
+        rendererSha256?: string;
+    }
 >([
     [RPM_101703_ASAR_SHA256, { build: 101703, assets: splitAsyncAssets }],
     [RPM_41126_ASAR_SHA256, { build: 41126, assets: splitAsyncAssets41126 }],
+    [
+        "0562462c29e1a46bf5a1932d048eb3a9fa975fadb5d09bbadb8ac43d64f5f2f4",
+        {
+            build: 101703,
+            assets: splitAsyncAssets,
+            rendererSha256: "7ac4b2140b75b73e8cd573bd058e244098099cf3c1e78d1a534dcf00ae8a4b60",
+        },
+    ],
+    [
+        "21dec494a78eafd78dee4ea1e73305b91fc7745d53ebc7bd9d362ad014f381bc",
+        {
+            build: 41126,
+            assets: splitAsyncAssets41126,
+            rendererSha256: "8f6c9a479c7ebd76b7e488d6cf0aefb8483000479108cf29a81b70f830437d31",
+        },
+    ],
 ] as const);
 
 export function linuxTodoEntries261201(): EntryTransform[] {
     return todoAsyncEntries(splitAsyncAssets41126);
 }
 
-const macAssets = new Map<string, string>([
-    [composerAsset101703, "852088.3d517e9177.js"],
-    ["400187.31a2f0e760.js", "400187.2ef54b8a93.js"],
-    ["719845.61e9ad22a6.js", "719845.cab377efad.js"],
+const macAssets = new Map<string, TodoAsyncAsset>([
+    [composerAsset101703, ["852088.3d517e9177.js", patchComposer101703]],
+    ["400187.31a2f0e760.js", ["400187.2ef54b8a93.js", patchEnvironment]],
+    ["719845.61e9ad22a6.js", ["719845.cab377efad.js", patchMode, patchTodoPermissions]],
 ]);
 
 export function macTodoEntries(): EntryTransform[] {
-    const assets = splitAsyncAssets.map(
-        ([entry, ...patches]) => [macAssets.get(entry) ?? entry, ...patches] as const,
-    );
-    return todoAsyncEntries(assets);
+    return todoAsyncEntries(splitAsyncAssets.map((asset) => macAssets.get(asset[0]) ?? asset));
 }
 
 const macAssets261201 = new Map<string, TodoAsyncAsset>([
@@ -258,8 +287,10 @@ function todoAsyncEntries(asyncEntries: readonly TodoAsyncAsset[]): EntryTransfo
 function todoNativeEntries(
     asyncEntries: Parameters<typeof todoAsyncEntries>[0],
     bootPath: string,
+    rendererSha256: string,
+    isolatedDrafts: boolean,
 ): EntryTransform[] {
-    const boot = Buffer.from(todoNativeBootSource());
+    const boot = Buffer.from(todoNativeBootSource(rendererSha256, isolatedDrafts));
     return [...todoAsyncEntries(asyncEntries), [bootPath, (input) => Buffer.concat([boot, input])]];
 }
 
@@ -272,15 +303,21 @@ export function patchStartupArchive(
 ): Buffer | undefined {
     if (mode === "copy" && hasStartupLoader(archive, entry)) return undefined;
     const nativeEntries =
-        originalHash === RPM_50957_ASAR_SHA256 ? todoNativeEntries(asyncAssets, bootEntry) : [];
+        originalHash === RPM_50957_ASAR_SHA256
+            ? todoNativeEntries(asyncAssets, bootEntry, originalHash, false)
+            : [];
     const layout = splitBuilds.get(originalHash);
+    const config = layout && splitTodoRenderers[layout.build];
+    const rendererSha256 = layout?.rendererSha256 ?? config?.sha256;
     const split =
-        layout &&
-        prepareSplitTodoRenderer(
-            archive,
-            layout.build,
-            todoNativeEntries(layout.assets, splitTodoRenderers[layout.build].bootEntry),
-        );
+        layout && config && rendererSha256
+            ? prepareSplitTodoRenderer(
+                  archive,
+                  layout.build,
+                  todoNativeEntries(layout.assets, config.bootEntry, rendererSha256, true),
+                  rendererSha256,
+              )
+            : undefined;
     const [startup] = patchEntries(
         archive,
         [

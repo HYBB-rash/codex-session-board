@@ -37,10 +37,11 @@ export function prepareSplitTodoRenderer(
     appArchive: string,
     build: keyof typeof splitTodoRenderers,
     transforms: readonly EntryTransform[],
+    expectedRenderer: string = splitTodoRenderers[build].sha256,
 ) {
     const renderer = path.join(path.dirname(appArchive), "webview.asar");
     const config = splitTodoRenderers[build];
-    if (sha256File(renderer) !== config.sha256)
+    if (sha256File(renderer) !== expectedRenderer)
         throw new Error("Codex webview.asar 与原生 TODO 补丁支持的构建不同");
     const files = new Map<string, Buffer>();
     const assets = new Map<string, string>();

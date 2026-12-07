@@ -65,6 +65,7 @@ interface PendingSave {
 interface Session {
     binding: Binding;
     native?: NativeComposer;
+    expectedDraft?: string;
     mount?: { editor: HTMLElement; draftId: string; unlock(): void };
     restoring: boolean;
     unlockRestore?: () => void;
@@ -82,7 +83,12 @@ interface Session {
     observer?: MutationObserver;
 }
 
-function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: number) {
+function createTodoNativeBridge(
+    limit: typeof todoAttachmentLimit,
+    version: number,
+    rendererSha256: string | null,
+    isolatedDrafts: boolean,
+) {
     const bridgeKey = "__codexEnhancerTodoNative";
     if (Object.hasOwn(window, bridgeKey)) return;
     let active: Session | undefined;
@@ -90,6 +96,12 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
     const fileUri = "codex-enhancer-todo:";
     const unreadable = "附件不可读取，请重新附加";
     const defaultMime = "application/octet-stream";
+
+    function expectDraft(id: string, draftId: string) {
+        const session = matching(id);
+        if (session && !session.mount && draftId.startsWith("client-new-thread:"))
+            session.expectedDraft = draftId;
+    }
 
     function matching(id?: string) {
         return active?.binding.id === id ? active : undefined;
@@ -194,7 +206,9 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
             native.hostId === binding.hostId &&
             native.projectId === binding.projectId &&
             (binding.cwd == null || native.cwd === binding.cwd) &&
-            native.draftId?.startsWith("client-new-thread:") === true
+            (isolatedDrafts
+                ? Boolean(session.expectedDraft) && native.draftId === session.expectedDraft
+                : native.draftId?.startsWith("client-new-thread:") === true)
         );
     }
 
@@ -301,6 +315,13 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
         await restoreInitialDraft(session, native, mount);
     }
 
+    function restoreFailure(session: Session, failure: unknown, partial: boolean) {
+        const message = failure instanceof Error ? failure.message : String(failure);
+        session.failure = partial ? `草稿可能只恢复了一部分。${message}` : message;
+        error(session, session.failure);
+        return new Error(session.failure, { cause: failure });
+    }
+
     async function restoreInitialDraft(
         session: Session,
         native: NativeComposer,
@@ -316,10 +337,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
             session.ready = true;
             decorate(session);
         } catch (failure) {
-            if (current(session, mount)) {
-                session.failure = failure instanceof Error ? failure.message : String(failure);
-                error(session, session.failure);
-            }
+            if (current(session, mount)) restoreFailure(session, failure, session.restoring);
         } finally {
             mount.unlock();
         }
@@ -422,6 +440,16 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
         };
     }
 
+    function permissionSnapshot(permission: TodoSettings["permission"]) {
+        return {
+            mode: permission.mode,
+            profileId: permission.profileId ?? null,
+            useOverride: permission.useOverride === true,
+            approvalPolicy:
+                typeof permission.approvalPolicy === "string" ? permission.approvalPolicy : null,
+        };
+    }
+
     async function inputFor(
         session: Session,
         { files, images, ...input }: Snapshot,
@@ -435,6 +463,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
         input.settings = {
             ...input.settings,
             worktree: input.settings.worktree && { ...input.settings.worktree },
+            permission: permissionSnapshot(input.settings.permission),
         };
         if (session.explicitModel && !input.settings.model)
             throw new Error("所选模型在目标主机不可用");
@@ -442,7 +471,11 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
         input.settings.explicitEffort = session.explicitEffort && Boolean(input.settings.effort);
         if (input.settings.worktree && session.environment !== undefined)
             input.settings.worktree.environmentConfigPath = session.environment;
-        return { ...input, attachments };
+        return {
+            ...input,
+            attachments,
+            ...(rendererSha256 && { source: { contractVersion: version, rendererSha256 } }),
+        };
     }
 
     function cancelSave(session: Session) {
@@ -680,11 +713,8 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
             if (!current(session)) throw new Error("原生输入栏已卸载，请重新打开");
             session.ready = true;
         } catch (failure) {
-            if (current(session)) {
-                session.failure = `草稿可能只恢复了一部分。${String(failure)}`;
-                error(session, session.failure);
-            }
-            throw failure;
+            if (!current(session)) throw failure;
+            throw restoreFailure(session, failure, true);
         } finally {
             unlock();
             delete session.unlockRestore;
@@ -694,6 +724,8 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
     Object.defineProperty(window, bridgeKey, {
         value: Object.freeze({
             version,
+            isolatedDrafts,
+            expectDraft,
             arm,
             disarm,
             ready: (id: string) => status(id).kind === "ready",
@@ -725,6 +757,6 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: numb
     });
 }
 
-export function todoNativeBootSource() {
-    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)},${composerContractVersion});\n`;
+export function todoNativeBootSource(rendererSha256: string | null = null, isolatedDrafts = false) {
+    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)},${composerContractVersion},${JSON.stringify(rendererSha256)},${isolatedDrafts});\n`;
 }

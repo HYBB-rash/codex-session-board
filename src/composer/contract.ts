@@ -34,8 +34,7 @@ export interface ComposerSettings {
         mode: string;
         profileId?: string | null;
         useOverride?: boolean;
-        approvalPolicy?: unknown;
-        selection?: unknown;
+        approvalPolicy?: string | null;
     };
     worktree: {
         startingState:
@@ -46,6 +45,7 @@ export interface ComposerSettings {
 }
 
 export interface ComposerDraft {
+    source?: { contractVersion: number; rendererSha256: string };
     hostId: string;
     cwd: string | null;
     text: string;

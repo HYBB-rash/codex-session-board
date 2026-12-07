@@ -57,27 +57,31 @@ function FakeMutationObserver() {
     return { disconnect: () => undefined, observe: () => undefined };
 }
 
-function rendererFixture() {
+function rendererFixture(isolatedDrafts = false) {
     const window = Object.assign(new EventTarget(), { clearTimeout, setTimeout });
-    runInNewContext(todoNativeBootSource(), {
-        window,
-        CustomEvent,
-        HTMLElement: FakeElement,
-        MutationObserver: FakeMutationObserver,
-        queueMicrotask,
-        crypto,
-        CSS: { escape: (value: string) => value },
-        document: {
-            createElement: () => ({
-                setAttribute: () => undefined,
-                remove: () => undefined,
-                style: {},
-            }),
+    runInNewContext(
+        todoNativeBootSource(isolatedDrafts ? "fixture-sha256" : null, isolatedDrafts),
+        {
+            window,
+            CustomEvent,
+            HTMLElement: FakeElement,
+            MutationObserver: FakeMutationObserver,
+            queueMicrotask,
+            crypto,
+            CSS: { escape: (value: string) => value },
+            document: {
+                createElement: () => ({
+                    setAttribute: () => undefined,
+                    remove: () => undefined,
+                    style: {},
+                }),
+            },
         },
-    });
+    );
     const bridge = Reflect.get(window, "__codexEnhancerTodoNative") as {
         version: 1;
         arm(value: typeof binding): void;
+        expectDraft(id: string, draftId: string): void;
         ready(id: string): boolean;
         readDraft(id: string): Promise<TodoInput>;
         restoreDraft(id: string, expected: TodoInput, draft: TodoInput): Promise<void>;
@@ -287,5 +291,20 @@ test("restore uses the last observed draft and refuses to overwrite later input"
     assert.equal(text, "new input");
     await bridge.restoreDraft(binding.id, await bridge.readDraft(binding.id), draft);
     assert.equal((await bridge.readDraft(binding.id)).text, "restored");
+    assert.equal(bridge.disarm(binding.id), true);
+});
+
+test("a route with its own draft slot cannot bind the shared home draft", async () => {
+    const { bridge } = rendererFixture(true);
+    bridge.arm(binding);
+    const isolated = { ...native, draftId: "client-new-thread:isolated" };
+    bridge.expectDraft(binding.id, isolated.draftId);
+    bridge.bind(binding.id, native);
+    await new Promise<void>(queueMicrotask);
+    assert.equal(bridge.ready(binding.id), false);
+    bridge.bind(binding.id, isolated);
+    await new Promise<void>(queueMicrotask);
+    assert.equal(bridge.ready(binding.id), true);
+    assert.equal((await bridge.readDraft(binding.id)).source?.rendererSha256, "fixture-sha256");
     assert.equal(bridge.disarm(binding.id), true);
 });

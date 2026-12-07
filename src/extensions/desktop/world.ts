@@ -35,6 +35,7 @@ function todoNative() {
         | {
               version?: number;
               arm?: (binding: TodoComposerBinding & DesktopAccount) => void;
+              isolatedDrafts?: boolean;
               disarm?: (id: string) => void;
               status?: (id: string) => ComposerSessionStatus;
               readDraft?: (id: string) => Promise<ComposerDraft>;
@@ -53,6 +54,7 @@ function todoNative() {
         typeof hook.restoreDraft === "function"
         ? {
               arm: hook.arm,
+              isolatedDrafts: hook.isolatedDrafts === true,
               disarm: hook.disarm,
               status: hook.status,
               readDraft: hook.readDraft,
@@ -163,6 +165,7 @@ interface ComposerModule {
             prefillLocalExecution?: true;
             prefillRemoteExecutionHostId?: string;
             codexEnhancerTodoId?: string;
+            sitePreviewDraft?: DesktopAccount & { projectId: string };
         },
     ): unknown;
 }
@@ -563,12 +566,13 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
                     projectId: activeProject?.projectId ?? null,
                 },
             },
-            () =>
+            (sitePreviewDraft) =>
                 navigateBesideBoard(command.boardRoute, "/", () =>
                     start(scope, {
                         ...options,
                         ...(command.hostId === "local" && { prefillLocalExecution: true }),
                         codexEnhancerTodoId: command.binding.id,
+                        ...(sitePreviewDraft && { sitePreviewDraft }),
                     }),
                 ),
         );
@@ -593,14 +597,16 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
 
 async function openTodoComposer(
     command: Extract<DesktopCommand, { kind: "todo-native-open" }>,
-    start: () => unknown,
+    start: (sitePreviewDraft?: DesktopAccount & { projectId: string }) => unknown,
 ) {
     const native = todoNative();
     if (!native) throw new Error("此 Codex 版本暂不支持 TODO");
     const { binding, accountId, userId } = command;
     native.arm({ ...binding, accountId, userId });
     try {
-        await start();
+        await start(
+            native.isolatedDrafts ? { accountId, userId, projectId: binding.id } : undefined,
+        );
         for (let attempt = 0; attempt < 120; attempt++) {
             const status = native.status(binding.id);
             if (status.kind === "ready" || status.kind === "saving") return "composer";
