@@ -881,7 +881,8 @@ test("an edit replaces the same draft and prevents stale saves and runs", async 
     assert.equal(state.attempts.length, 0);
 
     const current = await other.open({ ...request, revision: 2 });
-    assert.equal(current.binding.id, draft.binding.id);
+    assert.notEqual(current.binding.id, draft.binding.id);
+    assert.equal(request.id, draft.binding.id);
     assert.equal(current.binding.input?.text, text);
 });
 

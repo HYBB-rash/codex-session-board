@@ -38,7 +38,14 @@ const native = {
     editor,
     sendLabel: "Send",
     settingsReady: true,
-    read: () => ({ ...input, settings: { ...input.settings }, files: [], images: [] }),
+    read: () => ({
+        ...input,
+        text: "",
+        persisted: "",
+        settings: { ...input.settings },
+        files: [],
+        images: [],
+    }),
     resetDocument: (_document?: TodoInput["document"]) => undefined,
     restoreImages: (_images: object[]) => undefined,
     restoreFiles: (_files: object[]) => undefined,
@@ -102,13 +109,15 @@ test("native TODO bridge accepts only the armed owner and controller", async () 
     assert.equal(bridge.ready(binding.id), false);
     assert.equal(bridge.save(binding.id, editor), undefined);
 
-    bridge.bind(binding.id, native);
+    let text = "";
+    bridge.bind(binding.id, { ...native, read: () => ({ ...native.read(), text }) });
     await new Promise<void>(queueMicrotask);
+    text = input.text;
     assert.equal(bridge.ready(binding.id), true);
     assert.equal(bridge.save(binding.id, { ...editor }), undefined);
     await bridge.save(binding.id, editor);
     assert.equal(bridge.save(binding.id, editor), undefined);
-    assert.equal(bridge.disarm(binding.id), false);
+    assert.throws(() => bridge.arm(binding), /已被接管/);
     const first = observed[0];
     assert.equal(first?.input.settings.model, null);
     assert.equal(first?.input.text, input.text);
@@ -192,4 +201,54 @@ test("native TODO bridge resets a reused controller on open and close", async ()
     assert.equal(bridge.environment(binding.hostId, binding.cwd), undefined);
     const clear = ["empty", "images=0", "files=0"];
     assert.deepEqual(resets, [...clear, ...clear, ...clear]);
+});
+
+test("replacement invalidates a pending save and release leaves the next mount alone", async () => {
+    const { window, bridge } = rendererFixture();
+    const received: string[] = [];
+    window.addEventListener("codex-enhancer:todo-submit", (event) => {
+        if (event instanceof CustomEvent) received.push(JSON.parse(event.detail).requestId);
+    });
+    let text = "";
+    const bound = { ...native, read: () => ({ ...native.read(), text }) };
+    bridge.arm(binding);
+    bridge.bind(binding.id, bound);
+    await new Promise<void>(queueMicrotask);
+    text = "draft";
+    bridge.bind(binding.id, { ...bound });
+    await bridge.save(binding.id, editor);
+    assert.equal(received.length, 1);
+    bridge.bind(binding.id, { ...bound, editor: { ...editor } });
+    assert.equal(bridge.ready(binding.id), false);
+    assert.equal(bridge.disarm(binding.id), true);
+    bridge.arm({ ...binding, id: "next" });
+    bridge.bind("next", native);
+    await new Promise<void>(queueMicrotask);
+    assert.equal(
+        window.dispatchEvent(
+            new CustomEvent("codex-enhancer:todo-result", {
+                cancelable: true,
+                detail: JSON.stringify({ id: binding.id, requestId: received[0] }),
+            }),
+        ),
+        true,
+    );
+    assert.equal(bridge.disarm(binding.id), false);
+    assert.equal(bridge.ready("next"), true);
+    assert.equal(bridge.disarm("next"), true);
+});
+
+test("hydration leaves an existing draft alone", async () => {
+    const { bridge } = rendererFixture();
+    let resets = 0;
+    bridge.arm(binding);
+    bridge.bind(binding.id, {
+        ...native,
+        read: () => ({ ...native.read(), text: "entered before hydration" }),
+        resetDocument: () => void resets++,
+    });
+    await new Promise<void>(queueMicrotask);
+    assert.equal(bridge.ready(binding.id), false);
+    assert.equal(bridge.disarm(binding.id), true);
+    assert.equal(resets, 0);
 });

@@ -63,7 +63,7 @@ interface PendingSave {
 interface Session {
     binding: Binding;
     native?: NativeComposer;
-    draftId?: string;
+    mount?: { editor: HTMLElement; draftId: string; unlock(): void };
     restoring: boolean;
     ready: boolean;
     explicitModel: boolean;
@@ -141,8 +141,9 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
 
     function disarm(id?: string) {
         const session = active;
-        if (!session || (id !== undefined && session.binding.id !== id) || session.saving)
-            return false;
+        if (!session || (id !== undefined && session.binding.id !== id)) return false;
+        cancelSave(session);
+        session.mount?.unlock();
         clearDecorations(session);
         active = undefined;
         const native = session.native;
@@ -158,8 +159,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
     }
 
     function arm(binding: Binding) {
-        if (active?.saving) throw new Error("TODO 正在保存");
-        disarm();
+        if (active) throw new Error("原生输入栏的提交权已被接管");
         active = {
             binding,
             settled: false,
@@ -235,34 +235,111 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
             throw new Error("所选模型在目标主机不可用");
     }
 
-    async function hydrate(session: Session, native: NativeComposer) {
+    function current(session: Session, mount = session.mount) {
+        const native = session.native;
+        return active === session &&
+            mount &&
+            session.mount === mount &&
+            native &&
+            native.editor === mount.editor &&
+            native.draftId === mount.draftId &&
+            native.editor.isConnected &&
+            compatible(session, native)
+            ? native
+            : undefined;
+    }
+
+    function lock(native: NativeComposer) {
+        const root = rooted(native);
+        if (!(root instanceof HTMLElement)) return () => {};
+        const inert = root.inert;
+        root.inert = true;
+        let locked = true;
+        return () => {
+            if (!locked) return;
+            locked = false;
+            root.inert = inert;
+        };
+    }
+
+    function invalidate(session: Session, reason: string) {
+        cancelSave(session);
+        session.mount?.unlock();
+        clearDecorations(session);
+        session.ready = false;
+        session.failure = reason;
+        error(session, reason);
+        delete session.native;
+        notifyPermission();
+    }
+
+    function requireEmpty(native: NativeComposer) {
+        const { text, persisted, files, images } = native.read();
+        if (text.trim() || persisted.trim() || files.length || images.length)
+            throw new Error("原生草稿已有内容，请关闭后重新打开");
+    }
+
+    async function hydrate(
+        session: Session,
+        native: NativeComposer,
+        mount: NonNullable<Session["mount"]>,
+    ) {
         if (session.restoring || session.ready || !native.settingsReady) return;
-        session.restoring = true;
+        await restoreInitialDraft(session, native, mount);
+    }
+
+    async function restoreInitialDraft(
+        session: Session,
+        native: NativeComposer,
+        mount: NonNullable<Session["mount"]>,
+    ) {
         try {
+            requireEmpty(native);
+            session.restoring = true;
             const input = session.binding.input;
             resetInput(native, input);
             if (input) await restoreSettings(native, input, session.explicitEffort);
+            if (!current(session, mount)) return;
             session.ready = true;
             decorate(session);
         } catch (failure) {
-            session.failure = failure instanceof Error ? failure.message : String(failure);
-            error(session, session.failure);
+            if (current(session, mount)) {
+                session.failure = failure instanceof Error ? failure.message : String(failure);
+                error(session, session.failure);
+            }
+        } finally {
+            mount.unlock();
         }
     }
 
     function bind(id: string, native: NativeComposer) {
         const session = matching(id);
-        if (!session || !native.draftId) return;
-        if (session.restoring && session.draftId !== native.draftId) {
-            delete session.native;
+        if (!session || session.failure) return;
+        if (
+            session.mount &&
+            (!compatible(session, native) ||
+                session.mount.draftId !== native.draftId ||
+                session.mount.editor !== native.editor)
+        ) {
+            invalidate(session, "原生输入栏或草稿归属已变更，请重新打开");
             return;
         }
+        const draftId = native.draftId;
+        if (!compatible(session, native) || !draftId) return;
         session.native = native;
-        if (!compatible(session, native)) return;
-        session.draftId = native.draftId;
         queueMicrotask(() => {
-            if (active !== session || session.native !== native || !native.editor.isConnected)
+            if (
+                active !== session ||
+                session.native !== native ||
+                !native.editor.isConnected ||
+                session.failure
+            )
                 return;
+            session.mount ??= {
+                editor: native.editor,
+                draftId,
+                unlock: lock(native),
+            };
             if (!session.observer) {
                 session.observer = new MutationObserver(() => decorate(session));
                 const root = rooted(native);
@@ -275,7 +352,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
                     });
                 notifyPermission();
             }
-            if (!session.failure) void hydrate(session, native);
+            void hydrate(session, native, session.mount);
         });
     }
 
@@ -346,10 +423,15 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
         return { ...input, attachments };
     }
 
-    function finish(session: Session, message?: string) {
-        window.clearTimeout(session.saving?.timeout);
-        session.saving?.unlock();
+    function cancelSave(session: Session) {
+        if (!session.saving) return;
+        window.clearTimeout(session.saving.timeout);
+        session.saving.unlock();
         delete session.saving;
+    }
+
+    function finish(session: Session, message?: string) {
+        cancelSave(session);
         decorate(session);
         if (message) {
             error(session, message);
@@ -360,8 +442,8 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
     }
 
     function ownsEditor(session: Session, editor: HTMLElement) {
-        const native = session.native;
-        return native && native.editor === editor && compatible(session, native) ? native : null;
+        const native = current(session);
+        return native?.editor === editor ? native : undefined;
     }
 
     function save(id: string, editor: HTMLElement) {
@@ -394,21 +476,21 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
 
     async function requestSave(session: Session, native: NativeComposer) {
         session.badge?.remove();
-        const root = rooted(native);
-        const rootWasInert = root instanceof HTMLElement && root.inert;
-        if (root instanceof HTMLElement) root.inert = true;
+        const mount = session.mount;
         const saving: PendingSave = {
             id: "",
             timeout: window.setTimeout(() => finish(session, "保存服务未响应"), 60_000),
-            unlock() {
-                if (root instanceof HTMLElement) root.inert = rootWasInert;
-            },
+            unlock: lock(native),
         };
         session.saving = saving;
         decorate(session);
         try {
             const input = await inputFor(session, native);
-            if (active !== session || session.saving !== saving) return;
+            if (session.saving !== saving) return;
+            if (!current(session, mount)) {
+                invalidate(session, "原生输入栏已卸载，请重新打开");
+                return;
+            }
             dispatchSave(session, saving, input);
         } catch (failure) {
             if (session.saving === saving)
@@ -431,7 +513,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
         const session = active;
         if (!session || (host.length && session.binding.hostId !== host[0])) return;
         if (!rooted(session.native)) return;
-        return thread == null || thread === session.draftId ? session : undefined;
+        return thread == null || thread === session.mount?.draftId ? session : undefined;
     }
 
     function notifyPermission() {
@@ -464,6 +546,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
     async function pickFiles(id: string) {
         const session = matching(id);
         if (!session?.ready || session.saving || !session.native) return;
+        const mount = session.mount;
         const chooser = document.createElement("input");
         chooser.type = "file";
         chooser.multiple = true;
@@ -477,8 +560,8 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
                         path: `${fileUri}${crypto.randomUUID()}`,
                     })),
                 );
-                const native = session.native;
-                if (session !== active || !native) return;
+                const native = current(session, mount);
+                if (!native || session.saving) return;
                 native.appendFiles(staged);
             } catch (failure) {
                 error(session, failure instanceof Error ? failure.message : String(failure));
@@ -496,7 +579,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
                 error?: string;
             };
             const session = matching(result.id);
-            if (result.requestId && session?.saving?.id === result.requestId) {
+            if (result.requestId && session?.saving?.id === result.requestId && current(session)) {
                 event.preventDefault();
                 finish(session, result.error);
             }
@@ -505,12 +588,17 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
         }
     });
 
+    function ready(id: string) {
+        const session = matching(id);
+        return session?.ready === true && Boolean(current(session));
+    }
+
     Object.defineProperty(window, bridgeKey, {
         value: Object.freeze({
             version: 1,
             arm,
             disarm,
-            ready: (id: string) => matching(id)?.ready === true,
+            ready,
             failure: (id: string) => matching(id)?.failure ?? null,
             bind,
             save,
