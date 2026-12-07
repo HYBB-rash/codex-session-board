@@ -10,7 +10,7 @@ Each service [queues](../../src/extensions/ledger.ts) account writes. Desktop an
 
 The shared [import delta check](../../src/extensions/records.ts) keys archives by batch ID and drafts by project and request IDs.
 
-The [service](../../src/extensions/service.ts) assigns card revisions. [Local storage](../../src/runtime/board/storage.ts) checks revisions and publishes records and changes per account/user. [Host journals](../../src/extensions/task-store.ts) use private hard links and the highest valid sequence for revisions and archive claims. Cards, TODOs and priorities share JSON readback with separate validation. Contenders read the winner’s operation ID. Both paths recheck accounts before updating memory. Session caches retain confirmed directory results; confirmed activity clears archived entries. [Import and rollback](../../src/migration/README.md)
+The [service](../../src/extensions/service.ts) assigns card revisions. [Local storage](../../src/runtime/board/storage.ts) checks revisions and publishes records and changes per account/user. [Host journals](../../src/extensions/task-store.ts) publish private hard links, select the highest valid sequence and read the winning operation ID after contention. Cards, TODOs and priorities share JSON readback and validate their own records. Both paths recheck accounts before updating memory. [Import and rollback](../../src/migration/README.md)
 
 ## Archive and reconcile
 
@@ -18,10 +18,10 @@ An archive click binds an attempt ID to a card revision and input. The [archive 
 
 After timeout, disconnect or restart, pending work is checked on its host. Replaying an attempt never resends it. A proven rejection allows a new attempt. Once the thread is restored and its previous claim settled, users can archive it at the same input version. The [service](../../src/extensions/service.ts) checks account, connection, card, position and input before writing. The ledger rechecks the initiating account before recording a native receipt or directory readback.
 
-History and session reads use the first confirmed ledger receipt.
+History uses the first confirmed receipt. An active scan carries same-connection archive readback. Failed archive scans keep cached cards but clear confirmation. Deferred claim settlement needs a fresh read. Restored sessions leave the archive cache.
 
 ## Restore and verify
 
 Restoration records the desired state and a `sent` marker before the native unarchive request. A definitive failure can clear the marker for retry. After an ambiguous reply, another request reads the active directory. While the marker is present and the thread still cannot be confirmed active, the operation stays unresolved. A confirmed active thread can resume placement. [Restore implementation](../../src/extensions/service.ts)
 
-The [archive regressions](../../src/extensions/archive.test.ts) cover reopening a pending batch, an unavailable host, stale account authority and replay. The [service regressions](../../src/extensions/discovery.test.ts) exercise late native confirmation and archive after restoration with the original input version. They also verify that the restarted service reads back a completed unarchive after a lost reply and completes placement without sending another unarchive. The [frozen model](../../acceptance/typescript-model.md) documents its coverage limits.
+The [archive regressions](../../src/extensions/archive.test.ts) cover pending batches, unavailable hosts, stale accounts and replay. The [service regressions](../../src/extensions/discovery.test.ts) cover late confirmation, rearchive at the same input version and completing placement after restart without resending an applied unarchive. [Frozen model coverage](../../acceptance/typescript-model.md)
