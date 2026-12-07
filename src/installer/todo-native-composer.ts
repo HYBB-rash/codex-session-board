@@ -2,6 +2,119 @@ import { patchAnchors } from "./todo-native-renderer.js";
 
 const bridge = "globalThis.__codexEnhancerTodoNative";
 
+type Permissions = {
+    mode: string;
+    profile: string;
+    approval: string;
+} & ({ state: string } | { override: string; selection: string; thread: string; context: string });
+
+interface ComposerBindings {
+    store: string;
+    target: string;
+    fallbackHost: string;
+    projectFallback: string;
+    draftKey: string;
+    editor: string;
+    intl: string;
+    draft: string;
+    model: string;
+    plan: string;
+    attachments: string;
+    branch: string;
+    setMode: string;
+    setWorkspace: string;
+    permissions: Permissions;
+}
+
+function composerPermissions({ mode, profile, approval, ...source }: Permissions) {
+    if ("state" in source) {
+        const { state } = source;
+        return {
+            read: `mode:${state}.agentMode,profileId:${state}.permissionProfileId,useOverride:${state}.shouldSendPermissionOverrides,selection:${state}.permissionSelection,approvalPolicy:${approval}?.approvalPolicy??${state}.permissionSelection?.approvalPolicy??null`,
+            restore:
+                `permission=>{if(permission.mode!==${mode})todoSetPermissionMode(permission.mode);` +
+                `if((permission.profileId??null)!==(${profile}??null))todoSetPermissionProfile(permission.profileId??null)}`,
+        };
+    }
+    const { override, selection, thread, context } = source;
+    return {
+        read: `mode:${mode},profileId:${profile},useOverride:${override},selection:${selection},approvalPolicy:${approval}?.approvalPolicy??${selection}?.approvalPolicy??null`,
+        restore: `permission=>${bridge}?.setPermission(${thread},${context},{mode:permission.mode,profileId:permission.profileId??null})`,
+    };
+}
+
+export function composerBinding({
+    store,
+    target,
+    fallbackHost,
+    projectFallback,
+    draftKey,
+    editor,
+    intl,
+    draft,
+    model,
+    plan,
+    attachments,
+    branch,
+    setMode,
+    setWorkspace,
+    permissions,
+}: ComposerBindings): string {
+    const host = `${target}.executionOptions?.hostId??${fallbackHost}.hostId`;
+    const addedFiles = `${store}.get(${attachments}.np)?.addedFiles??[]`;
+    const saveAttachments = `(0,${attachments}.Rh)(${store},`;
+    const permission = composerPermissions(permissions);
+    return [
+        `if(todoRoute)${bridge}?.bind(todoRoute,{`,
+        `accountId:${store}.get(j.chatGptAuthenticatedAccountId$),userId:${store}.get(j.chatGptAuthenticatedUserId$),`,
+        `hostId:${host},projectId:${target}.projectAssignment?.projectId??${projectFallback}??null,`,
+        `cwd:${target}.cwd??null,draftId:${store}.get(${draftKey}),`,
+        `editor:${editor}.view.dom,sendLabel:${intl}.formatMessage({id:"composer.submitButtonTooltip.send",defaultMessage:"Send"}),`,
+        `settingsReady:${store}.value.kind==="new"&&!${model}.modelSettings.isLoading,`,
+        `read:()=>({text:${editor}.getText(),persisted:${editor}.getPersistedText(),document:${editor}.view.state.doc.toJSON(),`,
+        `hostId:${host},cwd:${target}.cwd??null,images:${store}.get(${attachments}.gy)??[],`,
+        `files:[...(${store}.get(${attachments}.np)?.fileAttachments??[]),...(${addedFiles})],`,
+        `settings:{model:${draft}?.settings?.model??${model}.modelSettings.model??null,`,
+        `effort:${draft}?.settings?.reasoning_effort??${model}.modelSettings.reasoningEffort??null,`,
+        `mode:${plan}?"plan":"default",permission:{${permission.read}},`,
+        `worktree:${target}.type==="worktree"?{startingState:${target}.startingState??{type:"branch",branchName:${branch}??"HEAD"},`,
+        `environmentConfigPath:${target}.environmentConfigPath??null}:null}}),`,
+        `resetDocument:document=>{const view=${editor}.view;const state=view.state;`,
+        "const doc=document?state.schema.nodeFromJSON(document):state.schema.topNodeType.createAndFill();",
+        'view.dispatch(state.tr.replaceWith(0,state.doc.content.size,doc.content).setMeta("addToHistory",false));',
+        "const current=view.state,plugins=current.plugins,withoutHistory=plugins.filter(plugin=>!/^history(?:\\$|$)/.test(plugin.key));",
+        "if(withoutHistory.length!==plugins.length)view.updateState(current.reconfigure({plugins:withoutHistory}).reconfigure({plugins}))},",
+        `restoreImages:images=>${saveAttachments}"imageAttachments",images),`,
+        `restoreFiles:files=>{${saveAttachments}"fileAttachments",[]);${saveAttachments}"addedFiles",files)},`,
+        `appendFiles:files=>${saveAttachments}"addedFiles",[...(${addedFiles}),...files]),`,
+        `restoreMode:mode=>{if((${draft}?.mode??"default")!==mode)${setMode}(mode)},`,
+        `restoreWorktree:worktree=>{if(!worktree)return;${setWorkspace}("worktree");(0,${attachments}.Kk)(${store},draft=>{`,
+        "draft.asyncThreadStartingState=worktree.startingState;",
+        `draft.defaultBranchSnapshot=${branch}??worktree.startingState.branchName})},`,
+        `restoreModel:(model,effort)=>${model}.setModelAndReasoningEffort(model,effort??${model}.modelSettings.reasoningEffort,{persistAsDefault:!1}),`,
+        `restorePermission:${permission.restore}});`,
+    ].join("");
+}
+
+export function composerBinding41126(
+    fields: Pick<ComposerBindings, "projectFallback" | "model" | "plan" | "permissions">,
+): string {
+    return composerBinding({
+        store: "lk",
+        target: "fj",
+        fallbackHost: "rI",
+        draftKey: "tU.RH,(0,ej.SN)(lk.value)",
+        editor: "is",
+        intl: "iq",
+        draft: "ay",
+        attachments: "om",
+        branch: "gV",
+        setMode: "aT",
+        setWorkspace: "ce",
+        ...fields,
+    });
+}
+
 export function patchComposerFilePicker(
     source: string,
     { picker, menuHost, props }: { picker: string; menuHost: string; props: string },

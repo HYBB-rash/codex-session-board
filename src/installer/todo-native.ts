@@ -6,7 +6,7 @@ import {
     SENTINEL,
 } from "./constants.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
-import { patchComposerFilePicker } from "./todo-native-composer.js";
+import { composerBinding, patchComposerFilePicker } from "./todo-native-composer.js";
 import { patchComposer41126 } from "./todo-native-composer-41126.js";
 import { composerAsset101703, patchComposer101703 } from "./todo-native-composer-101703.js";
 import { patchComposer261201 } from "./todo-native-composer-261201.js";
@@ -73,50 +73,23 @@ function patchMode(source: string) {
     return source.slice(0, start) + updated + source.slice(start + module.length);
 }
 
-function bindComposer(): string {
-    return [
-        `if(todoRoute)${bridge}?.bind(todoRoute,{`,
-        "accountId:lz.get(j.chatGptAuthenticatedAccountId$),userId:lz.get(j.chatGptAuthenticatedUserId$),",
-        "hostId:gW.executionOptions?.hostId??rO.hostId,",
-        "projectId:gW.projectAssignment?.projectId??r_??dp?.id??rF??null,",
-        'cwd:gW.cwd??null,draftId:lz.get(tK.RH,"new-conversation"),',
-        'editor:iq.view.dom,sendLabel:sa.formatMessage({id:"composer.submitButtonTooltip.send",defaultMessage:"Send"}),',
-        'settingsReady:lz.value.kind==="new"&&!ig.modelSettings.isLoading,',
-        "read:()=>({",
-        "text:iq.getText(),persisted:iq.getPersistedText(),document:iq.view.state.doc.toJSON(),",
-        "hostId:gW.executionOptions?.hostId??rO.hostId,cwd:gW.cwd??null,",
-        "images:lz.get(ov.gy)??[],",
-        "files:[...(lz.get(ov.np)?.fileAttachments??[]),...(lz.get(ov.np)?.addedFiles??[])],",
-        "settings:{model:aG?.settings?.model??ig.modelSettings.model??null,",
-        "effort:aG?.settings?.reasoning_effort??ig.modelSettings.reasoningEffort??null,",
-        'mode:hL?"plan":"default",',
-        "permission:{mode:ft.permissions.agentMode,profileId:ft.permissions.permissionProfileId,",
-        "useOverride:ft.permissions.shouldSendPermissionOverrides,",
-        "selection:ft.permissions.permissionSelection,",
-        "approvalPolicy:ce?.approvalPolicy??ft.permissions.permissionSelection?.approvalPolicy??null},",
-        'worktree:gW.type==="worktree"?{startingState:gW.startingState??{type:"branch",branchName:gn??"HEAD"},',
-        "environmentConfigPath:gW.environmentConfigPath??null}:null}",
-        "}),",
-        "resetDocument:document=>{const view=iq.view;const state=view.state;",
-        "const doc=document?state.schema.nodeFromJSON(document):state.schema.topNodeType.createAndFill();",
-        'view.dispatch(state.tr.replaceWith(0,state.doc.content.size,doc.content).setMeta("addToHistory",false));',
-        "const current=view.state,plugins=current.plugins,withoutHistory=plugins.filter(plugin=>!/^history(?:\\$|$)/.test(plugin.key));",
-        "if(withoutHistory.length!==plugins.length)view.updateState(current.reconfigure({plugins:withoutHistory}).reconfigure({plugins}))},",
-        'restoreImages:images=>(0,ov.Rh)(lz,"imageAttachments",images),',
-        'restoreFiles:files=>{(0,ov.Rh)(lz,"fileAttachments",[]);(0,ov.Rh)(lz,"addedFiles",files)},',
-        'appendFiles:files=>(0,ov.Rh)(lz,"addedFiles",[...(lz.get(ov.np)?.addedFiles??[]),...files]),',
-        'restoreMode:mode=>{if((aG?.mode??"default")!==mode)aJ(mode)},',
-        'restoreWorktree:worktree=>{if(!worktree)return;cI("worktree");(0,ov.Kk)(lz,draft=>{',
-        "draft.asyncThreadStartingState=worktree.startingState;",
-        "draft.defaultBranchSnapshot=gn??worktree.startingState.branchName})},",
-        "restoreModel:(model,effort)=>ig.setModelAndReasoningEffort(model,effort??ig.modelSettings.reasoningEffort,{persistAsDefault:!1}),",
-        "restorePermission:permission=>{",
-        "if(permission.mode!==d7)todoSetPermissionMode(permission.mode);",
-        "if((permission.profileId??null)!==(ct??null))todoSetPermissionProfile(permission.profileId??null)",
-        "}",
-        "});",
-    ].join("");
-}
+const bindComposer = composerBinding({
+    store: "lz",
+    target: "gW",
+    fallbackHost: "rO",
+    projectFallback: "r_??dp?.id??rF",
+    draftKey: 'tK.RH,"new-conversation"',
+    editor: "iq",
+    intl: "sa",
+    draft: "aG",
+    model: "ig",
+    plan: "hL",
+    attachments: "ov",
+    branch: "gn",
+    setMode: "aJ",
+    setWorkspace: "cI",
+    permissions: { state: "ft.permissions", mode: "d7", profile: "ct", approval: "ce" },
+});
 
 function patchComposer(source: string): string {
     const editor = 'wq=iW.ui?.active===!0&&"synthetic"===iW.ui.activation;';
@@ -153,7 +126,7 @@ function patchComposer(source: string): string {
             "let{agentMode:d7,isAgentModeLoading:d8,",
             "let{setAgentMode:todoSetPermissionMode,setPermissionProfileId:todoSetPermissionProfile,agentMode:d7,isAgentModeLoading:d8,",
         ],
-        [editor, editor + bindComposer()],
+        [editor, editor + bindComposer],
     );
     return patchComposerFilePicker(bound, {
         picker: "v7=function(e){let t,n,l,r,i,d,c,u=(0,a.c)(52),",
