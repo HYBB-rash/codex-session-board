@@ -4,7 +4,7 @@ const bridge = "globalThis.__codexEnhancerTodoNative";
 
 const bindComposer = [
     `if(todoRoute)${bridge}?.bind(todoRoute,{`,
-    "accountId:lk.get(j.chatGptAuthenticatedAccountId$),userId:lk.get(j.o8),",
+    "accountId:lk.get(j.chatGptAuthenticatedAccountId$),userId:lk.get(j.chatGptAuthenticatedUserId$),",
     "hostId:fj.executionOptions?.hostId??rI.hostId,",
     "projectId:fj.projectAssignment?.projectId??rS??sJ?.id??rv??null,",
     "cwd:fj.cwd??null,draftId:lk.get(tU.RH,(0,ej.SN)(lk.value)),",
