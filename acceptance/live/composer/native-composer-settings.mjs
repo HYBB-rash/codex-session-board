@@ -47,14 +47,24 @@ async function rejectUnavailableWorktree(card, recorded) {
     const savedBytes = JSON.stringify(recorded);
     await writeFile(path, savedBytes);
     await boardOpen();
+    await until(
+        () => evaluate(`${ui(`[data-todo-id="${card}"]`)}?.textContent.includes('after reopen')`),
+        "board displays the latest saved revision",
+    );
     await edit(card);
     const message = await until(
         () =>
             evaluate(
-                `document.body.innerText.includes('原生输入栏未能恢复工作树设置') && document.body.innerText`,
+                `(() => {
+                    const feedback = ${ui("#feedback")}?.textContent;
+                    return feedback?.includes("原生输入栏未能恢复工作树设置") ? feedback : null;
+                })()`,
             ),
         "unsupported worktree reports partial restore",
-    );
+    ).catch(async (error) => {
+        mark("worktree-restore-diagnostic", await evaluate(`${ui("#feedback")}?.textContent`));
+        throw error;
+    });
     assert.match(message, /草稿可能只恢复了一部分/);
     assert.equal(await evaluate(`Boolean(${saveButton})`), false);
     assert.equal(await readFile(path, "utf8"), savedBytes);
