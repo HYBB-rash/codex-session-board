@@ -30,6 +30,8 @@ RPM 和安装器都能替换启动归档，`withRpmLock` 用锁协调两者。�
 
 `official check` 和 `official status` 的看板检查都会在检查结束时关闭连接，检查失败也会关闭。
 
+各版原生 TODO 共用[附件选择器渲染](todo-native-composer.ts)，并各自提供构建匹配锚点。
+
 ## 验证边界
 
-归档夹具在临时文件上验证中断和重试。Fedora RPM 冒烟测试还会启动隔离安装的窗口并核对本机会话扫描。发布时要确认 macOS 副本恢复，需要在真机上读回应用签名。真实监听者测试需要 Windows。各候选版本和平台所需证据见[宿主验收说明](../../acceptance/README.md)和[发布证据门槛](../../acceptance/release-gate.md)。
+临时归档夹具验证中断和重试。Fedora RPM 冒烟测试在隔离窗口核对本机会话读取。macOS 副本恢复需要在真机上读回签名。监听端口归属需要 Windows。[宿主验收](../../acceptance/README.md) · [发布证据门槛](../../acceptance/release-gate.md)

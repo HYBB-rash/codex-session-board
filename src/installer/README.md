@@ -30,6 +30,8 @@ The SHA-256 of `release.json` identifies a release. The verifier checks `dist/` 
 
 `official check` and the board portion of `official status` close the connection even if inspection fails.
 
+Native TODO versions share [file picker rendering](todo-native-composer.ts) and supply their own build anchors.
+
 ## Limits of the evidence
 
-Archive fixtures exercise interruption and retry on temporary files. The Fedora RPM smoke test additionally starts an isolated installed window and checks a local session scan. A release claim for macOS copy recovery requires a real Mac and signature readback. The real listener test requires Windows. Candidate and platform evidence are tracked by the [host acceptance instructions](../../acceptance/README.md) and the [release evidence gate](../../acceptance/release-gate.md).
+Temporary archives exercise interruption and retry. Fedora RPM smoke tests check local session reads in an isolated window. macOS recovery requires signature readback on a Mac. Listener ownership requires Windows. [Host acceptance](../../acceptance/README.md) · [Release evidence](../../acceptance/release-gate.md)
