@@ -1,5 +1,10 @@
 /// <reference lib="dom" />
 
+import {
+    type ComposerDraft,
+    type ComposerSessionStatus,
+    composerContractVersion,
+} from "../../composer/contract.js";
 import type {
     NativeProjectRegistry,
     NativeProjectRegistryRequest,
@@ -31,17 +36,35 @@ function todoNative() {
               version?: number;
               arm?: (binding: TodoComposerBinding & DesktopAccount) => void;
               disarm?: (id: string) => void;
-              ready?: (id: string) => boolean;
-              failure?: (id: string) => string | null;
+              status?: (id: string) => ComposerSessionStatus;
+              readDraft?: (id: string) => Promise<ComposerDraft>;
+              restoreDraft?: (
+                  id: string,
+                  expected: ComposerDraft,
+                  draft: ComposerDraft,
+              ) => Promise<void>;
           }
         | undefined;
-    return hook?.version === 1 &&
+    return hook?.version === composerContractVersion &&
         typeof hook.arm === "function" &&
         typeof hook.disarm === "function" &&
-        typeof hook.ready === "function" &&
-        typeof hook.failure === "function"
-        ? { arm: hook.arm, disarm: hook.disarm, ready: hook.ready, failure: hook.failure }
+        typeof hook.status === "function" &&
+        typeof hook.readDraft === "function" &&
+        typeof hook.restoreDraft === "function"
+        ? {
+              arm: hook.arm,
+              disarm: hook.disarm,
+              status: hook.status,
+              readDraft: hook.readDraft,
+              restoreDraft: hook.restoreDraft,
+          }
         : undefined;
+}
+
+function requireNativeComposer() {
+    const native = todoNative();
+    if (!native) throw new Error("Composer 契约不可用");
+    return native;
 }
 
 interface DesktopScope {
@@ -579,7 +602,10 @@ async function openTodoComposer(
     try {
         await start();
         for (let attempt = 0; attempt < 120; attempt++) {
-            if (native.ready(binding.id) || native.failure(binding.id)) return "composer";
+            const status = native.status(binding.id);
+            if (status.kind === "ready" || status.kind === "saving") return "composer";
+            if (status.kind === "failed") throw new Error(status.reason);
+            if (status.kind === "released") throw new Error("原生输入栏会话已释放");
             await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
         }
         throw new Error("TODO 原生输入栏未就绪，请重试");
@@ -858,8 +884,27 @@ export function isNativeDesktopWindow(): boolean {
 
 export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     if (!isNativeDesktopWindow()) throw new Error("Codex desktop window is unavailable");
-    if (command.kind === "todo-native-status") return todoNative() !== undefined;
-    if (command.kind === "todo-native-close") return todoNative()?.disarm(command.id);
+    switch (command.kind) {
+        case "todo-native-status":
+            return todoNative() !== undefined;
+        case "todo-native-close":
+            return todoNative()?.disarm(command.id);
+        case "composer-status":
+            return (
+                todoNative()?.status(command.id) ?? {
+                    kind: "failed",
+                    reason: "Composer 契约不可用",
+                }
+            );
+        case "composer-read":
+            return requireNativeComposer().readDraft(command.id);
+        case "composer-restore":
+            return requireNativeComposer().restoreDraft(
+                command.id,
+                command.expected,
+                command.draft,
+            );
+    }
     if (command.kind === "watch-workspace") return watchWorkspaceRoute(desktopRouter(), command.id);
     const modules = await loadedModules();
     if (command.kind === "watch-main-conversation") return watchMain(modules, command.id);

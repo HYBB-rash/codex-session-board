@@ -1,11 +1,13 @@
 import {
     type ComposerDocument,
-    type TodoAttachmentInput,
-    type TodoComposerBinding,
-    type TodoInput,
-    type TodoSettings,
-    todoAttachmentLimit,
-} from "../extensions/todo/types.js";
+    type ComposerSessionStatus,
+    composerContractVersion,
+    type ComposerAttachment as TodoAttachmentInput,
+    type ComposerDraft as TodoInput,
+    type ComposerSettings as TodoSettings,
+    composerAttachmentLimit as todoAttachmentLimit,
+} from "../composer/contract.js";
+import type { TodoComposerBinding } from "../extensions/todo/types.js";
 
 type Binding = TodoComposerBinding & { accountId: string; userId: string };
 type ModelOptions = { persistAsDefault?: boolean };
@@ -65,6 +67,7 @@ interface Session {
     native?: NativeComposer;
     mount?: { editor: HTMLElement; draftId: string; unlock(): void };
     restoring: boolean;
+    unlockRestore?: () => void;
     ready: boolean;
     explicitModel: boolean;
     explicitEffort: boolean;
@@ -79,7 +82,7 @@ interface Session {
     observer?: MutationObserver;
 }
 
-function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
+function createTodoNativeBridge(limit: typeof todoAttachmentLimit, version: number) {
     const bridgeKey = "__codexEnhancerTodoNative";
     if (Object.hasOwn(window, bridgeKey)) return;
     let active: Session | undefined;
@@ -144,10 +147,18 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
         if (!session || (id !== undefined && session.binding.id !== id)) return false;
         cancelSave(session);
         session.mount?.unlock();
+        session.unlockRestore?.();
         clearDecorations(session);
         active = undefined;
         const native = session.native;
-        if (id && session.restoring && native && rooted(native) && compatible(session, native)) {
+        if (
+            id &&
+            session.restoring &&
+            !session.failure &&
+            native &&
+            rooted(native) &&
+            compatible(session, native)
+        ) {
             try {
                 resetInput(native);
             } catch (failure) {
@@ -239,6 +250,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
         const native = session.native;
         return active === session &&
             mount &&
+            !session.failure &&
             session.mount === mount &&
             native &&
             native.editor === mount.editor &&
@@ -265,6 +277,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
     function invalidate(session: Session, reason: string) {
         cancelSave(session);
         session.mount?.unlock();
+        session.unlockRestore?.();
         clearDecorations(session);
         session.ready = false;
         session.failure = reason;
@@ -321,7 +334,11 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
                 session.mount.draftId !== native.draftId ||
                 session.mount.editor !== native.editor)
         ) {
-            invalidate(session, "原生输入栏或草稿归属已变更，请重新打开");
+            const reason = "原生输入栏或草稿归属已变更，请重新打开";
+            session.failure = reason;
+            queueMicrotask(() => {
+                if (active === session) invalidate(session, reason);
+            });
             return;
         }
         const draftId = native.draftId;
@@ -405,15 +422,20 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
         };
     }
 
-    async function inputFor(session: Session, native: NativeComposer): Promise<TodoInput> {
-        const { files, images, ...input } = native.read();
+    async function inputFor(
+        session: Session,
+        { files, images, ...input }: Snapshot,
+    ): Promise<TodoInput> {
         const attachments = await Promise.all([...images.map(imageInput), ...files.map(fileInput)]);
-        if (!input.text.trim() && attachments.length === 0) throw new Error("请输入待办内容");
         const encodedSize = attachments.reduce(
             (total, attachment) => total + (attachment.dataBase64?.length ?? 0),
             0,
         );
         if (encodedSize > limit.base64) throw new Error("附件总大小超过 24 MiB");
+        input.settings = {
+            ...input.settings,
+            worktree: input.settings.worktree && { ...input.settings.worktree },
+        };
         if (session.explicitModel && !input.settings.model)
             throw new Error("所选模型在目标主机不可用");
         if (!session.explicitModel) input.settings.model = null;
@@ -485,7 +507,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
         session.saving = saving;
         decorate(session);
         try {
-            const input = await inputFor(session, native);
+            const input = await inputFor(session, native.read());
             if (session.saving !== saving) return;
             if (!current(session, mount)) {
                 invalidate(session, "原生输入栏已卸载，请重新打开");
@@ -500,7 +522,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
 
     function model(isDraft: boolean, options?: ModelOptions) {
         const session = active;
-        if (!session || !rooted(session.native)) return options;
+        if (!session || !current(session)) return options;
         if (!isDraft) return null;
         if (options?.persistAsDefault !== false) {
             session.explicitModel = true;
@@ -512,7 +534,7 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
     function draftSession(thread: string | null, ...host: [] | [hostId: string]) {
         const session = active;
         if (!session || (host.length && session.binding.hostId !== host[0])) return;
-        if (!rooted(session.native)) return;
+        if (!current(session)) return;
         return thread == null || thread === session.mount?.draftId ? session : undefined;
     }
 
@@ -538,8 +560,8 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
 
     function environmentSession(hostId: string, cwd: string | null) {
         const session = active;
-        const native = session?.native;
-        if (!native || !cwd || !rooted(native)) return;
+        const native = session && current(session);
+        if (!native || !cwd) return;
         return native.hostId === hostId && native.cwd === cwd ? session : undefined;
     }
 
@@ -588,18 +610,96 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
         }
     });
 
-    function ready(id: string) {
+    function status(id: string): ComposerSessionStatus {
         const session = matching(id);
-        return session?.ready === true && Boolean(current(session));
+        if (!session) return { kind: "released" };
+        if (session.failure) return { kind: "failed", reason: session.failure };
+        if (session.mount && !current(session))
+            return { kind: "failed", reason: "原生输入栏已卸载，请重新打开" };
+        if (session.saving) return { kind: "saving" };
+        return { kind: session.ready ? "ready" : "opening" };
+    }
+
+    function requireReady(id: string) {
+        const session = matching(id);
+        const state = status(id);
+        const native = session && current(session);
+        if (state.kind !== "ready" || !session || !native)
+            throw new Error(state.kind === "failed" ? state.reason : "原生输入栏会话当前不可用");
+        return { session, native };
+    }
+
+    async function readExpected(id: string) {
+        const { session, native } = requireReady(id);
+        const before = native.read();
+        const fingerprint = JSON.stringify(before);
+        const observed = await inputFor(session, before);
+        const latest = requireReady(id).native;
+        const now = latest.read();
+        if (
+            fingerprint !== JSON.stringify(now) ||
+            before.files.some((attachment, index) => attachment.file !== now.files[index]?.file)
+        )
+            throw new Error("原生草稿已变更，请重新读取");
+        return { session, latest, observed };
+    }
+
+    async function readDraft(id: string) {
+        return (await readExpected(id)).observed;
+    }
+
+    async function restoreDraft(id: string, expected: TodoInput, draft: TodoInput) {
+        const { session, latest, observed } = await readExpected(id);
+        if (JSON.stringify(observed) !== JSON.stringify(expected) || current(session) !== latest)
+            throw new Error("原生草稿已变更，请重新读取");
+        requireRestorable(draft, observed);
+        await applyDraft(session, latest, draft);
+    }
+
+    function requireRestorable(draft: TodoInput, observed: TodoInput) {
+        if (draft.hostId !== observed.hostId || draft.cwd !== observed.cwd)
+            throw new Error("原生草稿的执行目标不可更改");
+        if (
+            draft.settings.serviceTier !== observed.settings.serviceTier ||
+            Boolean(draft.settings.worktree) !== Boolean(observed.settings.worktree) ||
+            (!draft.settings.model && Boolean(observed.settings.model))
+        )
+            throw new Error("原生输入栏无法原地恢复指定设置");
+    }
+
+    async function applyDraft(session: Session, native: NativeComposer, draft: TodoInput) {
+        const unlock = lock(native);
+        session.unlockRestore = unlock;
+        session.ready = false;
+        try {
+            session.explicitModel = Boolean(draft.settings.model);
+            session.explicitEffort = draft.settings.explicitEffort ?? session.explicitModel;
+            session.environment = draft.settings.worktree?.environmentConfigPath ?? null;
+            resetInput(native, draft);
+            await restoreSettings(native, draft, session.explicitEffort);
+            if (!current(session)) throw new Error("原生输入栏已卸载，请重新打开");
+            session.ready = true;
+        } catch (failure) {
+            if (current(session)) {
+                session.failure = `草稿可能只恢复了一部分。${String(failure)}`;
+                error(session, session.failure);
+            }
+            throw failure;
+        } finally {
+            unlock();
+            delete session.unlockRestore;
+        }
     }
 
     Object.defineProperty(window, bridgeKey, {
         value: Object.freeze({
-            version: 1,
+            version,
             arm,
             disarm,
-            ready,
-            failure: (id: string) => matching(id)?.failure ?? null,
+            ready: (id: string) => status(id).kind === "ready",
+            status,
+            readDraft,
+            restoreDraft,
             bind,
             save,
             model,
@@ -626,5 +726,5 @@ function createTodoNativeBridge(limit: typeof todoAttachmentLimit) {
 }
 
 export function todoNativeBootSource() {
-    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)});\n`;
+    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)},${composerContractVersion});\n`;
 }

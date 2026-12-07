@@ -1,4 +1,15 @@
+import type {
+    ComposerAttachment,
+    ComposerDraft,
+    ComposerSettings,
+} from "../../composer/contract.js";
 import type { HostId, ThreadId } from "../desktop/connection.js";
+
+export type { ComposerDocument } from "../../composer/contract.js";
+export { composerAttachmentLimit as todoAttachmentLimit } from "../../composer/contract.js";
+export type TodoAttachmentInput = ComposerAttachment;
+export type TodoSettings = ComposerSettings;
+export type TodoInput = ComposerDraft;
 
 export interface TodoTarget {
     hostId: HostId;
@@ -6,30 +17,6 @@ export interface TodoTarget {
     projectId: string | null;
     cwd: string;
 }
-
-export interface ComposerDocument {
-    type: string;
-    attrs?: {
-        fsPath?: unknown;
-        path?: unknown;
-        label?: unknown;
-        name?: unknown;
-        promptLinkLabel?: unknown;
-    };
-    content?: ComposerDocument[];
-}
-
-export interface TodoAttachmentInput {
-    id?: string;
-    name: string;
-    kind: "image" | "file";
-    mime?: string;
-    dataBase64?: string;
-    path?: string;
-}
-
-const maxBytes = 24 * 1024 * 1024;
-export const todoAttachmentLimit = { bytes: maxBytes, base64: Math.ceil(maxBytes / 3) * 4 };
 
 export interface TodoAttachment extends Pick<TodoAttachmentInput, "id" | "name" | "kind"> {
     mime: string;
@@ -44,37 +31,6 @@ export interface TodoSelection {
 
 export const sameSelection = (left: TodoSelection, right: TodoSelection) =>
     left.model === right.model && left.serviceTier === right.serviceTier;
-
-export interface TodoSettings {
-    model: string | null;
-    serviceTier?: string | null;
-    effort: string | null;
-    explicitEffort?: boolean;
-    mode: "default" | "plan";
-    permission: {
-        mode: string;
-        profileId?: string | null;
-        useOverride?: boolean;
-        approvalPolicy?: unknown;
-        selection?: unknown;
-    };
-    worktree: {
-        startingState:
-            | { type: "working-tree" }
-            | { type: "branch"; branchName: string; remoteRef?: string };
-        environmentConfigPath: string | null;
-    } | null;
-}
-
-export interface TodoInput {
-    hostId: string;
-    cwd: string | null;
-    text: string;
-    persisted: string;
-    document: ComposerDocument;
-    attachments: TodoAttachmentInput[];
-    settings: TodoSettings;
-}
 
 export type SavedTodoInput = Omit<TodoInput, "attachments"> & { attachments: TodoAttachment[] };
 
