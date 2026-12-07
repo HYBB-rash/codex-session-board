@@ -1,3 +1,4 @@
+import { patchComposerFilePicker } from "./todo-native-composer.js";
 import { patchAnchors } from "./todo-native-renderer.js";
 
 const bridge = "globalThis.__codexEnhancerTodoNative";
@@ -40,25 +41,6 @@ const bindComposer = [
     "});",
 ].join("");
 
-function patchFilePicker(source: string) {
-    const picker = "vK=function(e){let t,n,l,r,i,d,c,u=(0,a.c)(52),";
-    const picked = 'return"local"!==e.executionTargetHostId&&null!=n&&t.push';
-    const pickerProps = "}({executionTargetCwd:rI.cwd,executionTargetHostId:s4,getAppshot";
-    return patchAnchors(
-        source,
-        [picker, picker.replace("{let", "{const todoPickerId=e.enhancerTodoId;let")],
-        [
-            picked,
-            `if(e.enhancerTodoId&&"local"!==e.executionTargetHostId)t.push({disabled:!1,icon:"paperclip",id:"todo-pick-client-files",label:"从本机添加文件到 TODO",run:()=>${bridge}?.pickFiles(e.enhancerTodoId)});${picked}`,
-        ],
-        [
-            "let m={addPickedFiles:x,appshot:t,executionTargetHostId:g,",
-            "let m={enhancerTodoId:todoPickerId,addPickedFiles:x,appshot:t,executionTargetHostId:g,",
-        ],
-        [pickerProps, pickerProps.replace("{", "{enhancerTodoId:todoRoute,")],
-    );
-}
-
 export function patchComposer41126(source: string): string {
     const editor = 'wS=id.ui?.active===!0&&"synthetic"===id.ui.activation;';
     const bound = patchAnchors(
@@ -96,5 +78,9 @@ export function patchComposer41126(source: string): string {
         ),
         [editor, editor + bindComposer],
     );
-    return patchFilePicker(bound);
+    return patchComposerFilePicker(bound, {
+        picker: "vK=function(e){let t,n,l,r,i,d,c,u=(0,a.c)(52),",
+        menuHost: "g",
+        props: "}({executionTargetCwd:rI.cwd,executionTargetHostId:s4,getAppshot",
+    });
 }
