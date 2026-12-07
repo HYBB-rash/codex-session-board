@@ -96,7 +96,7 @@ macOS 副本卸载会恢复官方签名与完整的应用包。安装器保存�
 
 从本地源码部署时，在项目根目录用普通用户执行 `npm ci --include=dev` 安装依赖，再执行 `npm run install:in-place`。命令会打包当前工作区、校验归档，并在首次安装或更新系统文件时调用 `sudo`。首次安装或更新原生补丁前请完全退出 Codex，部署成功后从原图标启动。
 
-原地模式要求 Fedora x86_64、由 RPM 管理的 `/opt/codex-desktop`，以及 `/usr/bin/node` 22 或更新版本。当前源码支持指纹匹配的 Codex `26.1111.71704`、`26.1120.50957` 和 `26.1123.101703` RPM 构建。安装器还使用 Fedora 的 `rpm`、`flock`、`getfattr` 及桌面用户服务。选择与客户端构建兼容且带原地安装协议的 Linux 候选，校验 `.sha256` 后解压。退出原 Codex 的所有进程，再在解压目录执行。
+原地模式要求 Fedora x86_64、由 RPM 管理的 `/opt/codex-desktop`，以及 `/usr/bin/node` 22 或更新版本。当前源码支持指纹匹配的 Codex `26.1111.71704`、`26.1120.50957`、`26.1123.101703` 和 `26.1201.41126` RPM 构建。安装器还使用 Fedora 的 `rpm`、`flock`、`getfattr` 及桌面用户服务。选择与客户端构建兼容且带原地安装协议的 Linux 候选，校验 `.sha256` 后解压。退出原 Codex 的所有进程，再在解压目录执行。
 
 适配新的 Codex RPM 时，先运行 [Fedora RPM 本机会话验收](acceptance/README.md#fedora-rpm-兼容性)。
 
@@ -107,7 +107,7 @@ sudo /usr/bin/node dist/bin/codex-enhancer.js install --in-place
 
 从原 Codex 图标启动，沿用该窗口已有的登录、项目和远程连接。系统归档备份、看板运行时和当前版本指针保存在 `/var/lib/codex-enhancer/`，归系统管理员所有。每个用户的看板数据保存在 `$XDG_STATE_HOME/codex-enhancer/in-place/`，缺省为 `~/.local/state/codex-enhancer/in-place/`。原地网页使用 `http://127.0.0.1:18768/`，公共 CLI 和 MCP 可用 `--state-dir` 指向原地数据目录。Fedora 44 已在隔离 RPM 环境验证沿用专用测试登录、项目和双端连接，完成原生移卡、原生 MCP App 和卸载复验。现场覆盖见[验收记录](docs/session-board-typescript-acceptance.md)。
 
-校验新版归档后，用新版解压目录里的 CLI 执行 `update`。对于指纹匹配的 Codex `26.1120.50957` 和 `26.1123.101703`，首次安装和更新都会接入 TODO 原生补丁，并保留原始归档备份。更新中断后，完全退出 Codex，再运行同一条更新命令。`rollback` 切换看板运行时版本，重新启动 Codex 后生效。完全退出 Codex 后执行 `uninstall` 可恢复原始归档。
+校验新版归档后，用新版解压目录里的 CLI 执行 `update`。对于指纹匹配的 Codex `26.1120.50957`、`26.1123.101703` 和 `26.1201.41126`，首次安装和更新都会接入 TODO 原生补丁，并保留原始归档备份。更新中断后，完全退出 Codex，再运行同一条更新命令。`rollback` 切换看板运行时版本，重新启动 Codex 后生效。完全退出 Codex 后执行 `uninstall` 可恢复原始归档。
 
 Codex RPM 升级后，如果 `status --in-place` 返回 `loader-replaced`，请完全退出 Codex，再用兼容新构建的 CLI 依次执行 `sudo node dist/bin/codex-enhancer.js uninstall --in-place` 和 `sudo node dist/bin/codex-enhancer.js install --in-place`。卸载会保留新版 RPM 的原始归档和用户的看板数据。
 
