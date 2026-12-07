@@ -30,7 +30,7 @@ RPM 和安装器都能替换启动归档，`withRpmLock` 用锁协调两者。�
 
 `official check` 和 `official status` 的看板检查都会在检查结束时关闭连接，检查失败也会关闭。
 
-各版原生 TODO 共用[编辑器绑定、附件选择器渲染与提交规则](todo-native-composer.ts)。各构建提供自己的符号、匹配锚点及权限处理方式。
+各版原生 TODO 共用[编辑器、附件选择与提交规则](todo-native-composer.ts)。各构建提供符号、锚点及权限处理方式。Fedora `41126` 各启动模式共用渲染指纹和启动入口。macOS 对应构建在共用清单上替换三个模块。
 
 ## 验证边界
 
