@@ -247,6 +247,7 @@ function createTodoNativeBridge(
     }
 
     async function restoreSettings(
+        session: Session,
         native: NativeComposer,
         input: TodoInput,
         explicitEffort: boolean,
@@ -258,6 +259,31 @@ function createTodoNativeBridge(
         const restoreModel = model ?? (explicitEffort ? native.read().settings.model : null);
         if (restoreModel && (await native.restoreModel(restoreModel, effort)) === false)
             throw new Error("所选模型在目标主机不可用");
+        if (input.settings.worktree) await confirmWorktree(session, input.settings.worktree);
+    }
+
+    async function confirmWorktree(
+        session: Session,
+        expected: NonNullable<TodoSettings["worktree"]>,
+    ) {
+        const mount = session.mount;
+        const deadline = Date.now() + 1000;
+        while (true) {
+            const native = current(session, mount);
+            if (!native) throw new Error("原生输入栏已卸载，请重新打开");
+            const actual = native.read().settings.worktree?.startingState;
+            const expectedState = expected.startingState;
+            if (
+                actual?.type === expectedState.type &&
+                (actual.type === "working-tree" ||
+                    (expectedState.type === "branch" &&
+                        actual.branchName === expectedState.branchName &&
+                        actual.remoteRef === expectedState.remoteRef))
+            )
+                return;
+            if (Date.now() >= deadline) throw new Error("原生输入栏未能恢复工作树设置");
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 25));
+        }
     }
 
     function current(session: Session, mount = session.mount) {
@@ -332,7 +358,7 @@ function createTodoNativeBridge(
             session.restoring = true;
             const input = session.binding.input;
             resetInput(native, input);
-            if (input) await restoreSettings(native, input, session.explicitEffort);
+            if (input) await restoreSettings(session, native, input, session.explicitEffort);
             if (!current(session, mount)) return;
             session.ready = true;
             decorate(session);
@@ -709,7 +735,7 @@ function createTodoNativeBridge(
             session.explicitEffort = draft.settings.explicitEffort ?? session.explicitModel;
             session.environment = draft.settings.worktree?.environmentConfigPath ?? null;
             resetInput(native, draft);
-            await restoreSettings(native, draft, session.explicitEffort);
+            await restoreSettings(session, native, draft, session.explicitEffort);
             if (!current(session)) throw new Error("原生输入栏已卸载，请重新打开");
             session.ready = true;
         } catch (failure) {

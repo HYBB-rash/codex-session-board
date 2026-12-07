@@ -4,8 +4,8 @@ if [[ ! -f /run/.containerenv || $EUID != 0 || $(ls /sys/class/net) != lo ]]; th
     printf '%s\n' 'Use an empty Fedora acceptance container with --network=none.' >&2
     exit 2
 fi
-scenario=${1:?Use clean, callbacks, late, replace, or ordinary}
-case "$scenario" in clean|callbacks|late|replace|ordinary) ;; *) exit 2 ;; esac
+scenario=${1:?Use clean, callbacks, late, replace, settings, or ordinary}
+case "$scenario" in clean|callbacks|late|replace|settings|ordinary) ;; *) exit 2 ;; esac
 profile=/home/tester
 runtime="$profile/runtime"
 install -d "$runtime"

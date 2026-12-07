@@ -9,6 +9,7 @@ import {
     replaceEditor,
     twoWindows,
 } from "./native-composer-lifecycle.mjs";
+import { replaySettings } from "./native-composer-settings.mjs";
 import {
     board,
     boardOpen,
@@ -44,6 +45,7 @@ async function checkTodo() {
     const scenario = process.env.COMPOSER_LIVE_SCENARIO;
     if (scenario === "late") return pendingSave();
     if (scenario === "replace") return replaceEditor();
+    if (scenario === "settings") return replaySettings();
     await newTodo();
     assert.equal(await editorText(), "");
     mark("opened-ready", true);

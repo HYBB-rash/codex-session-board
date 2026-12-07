@@ -22,7 +22,7 @@ const input: TodoInput = {
 const editor = {
     isConnected: true,
     closest: () => null,
-    parentElement: { querySelectorAll: () => [], append: () => undefined },
+    parentElement: { querySelectorAll: () => [], append: (): void => {} },
 };
 const binding = {
     id: "fixture-a",
@@ -80,7 +80,7 @@ function rendererFixture(isolatedDrafts = false) {
     );
     const bridge = Reflect.get(window, "__codexEnhancerTodoNative") as {
         version: 1;
-        arm(value: typeof binding): void;
+        arm(value: typeof binding & { input?: TodoInput }): void;
         expectDraft(id: string, draftId: string): void;
         ready(id: string): boolean;
         readDraft(id: string): Promise<TodoInput>;
@@ -291,6 +291,38 @@ test("restore uses the last observed draft and refuses to overwrite later input"
     assert.equal(text, "new input");
     await bridge.restoreDraft(binding.id, await bridge.readDraft(binding.id), draft);
     assert.equal((await bridge.readDraft(binding.id)).text, "restored");
+    assert.equal(bridge.disarm(binding.id), true);
+});
+
+test("a native editor that falls back to local reports incomplete worktree restoration", async () => {
+    const { bridge } = rendererFixture();
+    let receive!: (message: string) => void;
+    const failure = new Promise<string>((resolve) => {
+        receive = resolve;
+    });
+    const worktree: TodoInput["settings"]["worktree"] = {
+        startingState: { type: "branch", branchName: "main" },
+        environmentConfigPath: null,
+    };
+    const saved = { ...input, settings: { ...input.settings, model: null, worktree } };
+    const bound = {
+        ...native,
+        editor: {
+            ...editor,
+            parentElement: {
+                ...editor.parentElement,
+                append: (badge?: { textContent: string }) => receive(badge?.textContent ?? ""),
+            },
+        },
+        restoreMode() {},
+        restoreWorktree() {},
+        restorePermission() {},
+    };
+    bridge.arm({ ...binding, input: saved });
+    bridge.bind(binding.id, bound);
+    assert.match(await failure, /只恢复了一部分.*未能恢复工作树/);
+    assert.equal(bridge.ready(binding.id), false);
+    assert.equal(bridge.save(binding.id, bound.editor), undefined);
     assert.equal(bridge.disarm(binding.id), true);
 });
 
