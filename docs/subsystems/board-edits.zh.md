@@ -10,7 +10,7 @@
 
 ## 人工选择何时让位
 
-重复观察、助手输出和重开须保留人工落位。真实的新阶段可以接管，同时保留人工备注。同一轮也可能从执行转入等待批准，再恢复执行。用轮次 ID 屏蔽整轮会漏掉这两次变化。原生分区模式在移动前登记意图，丢回执后核对实际位置。宿主模式保存选择时的阶段，写入新阶段前重新读宿主。`followsHostSelection` 对同轮终态还要求已知完成时间晚于选择且不晚于观察，无法证实顺序时保留人工选择。该时间比较假定时间可比，跨设备时钟偏差和双端重连交错待现场验证。[阶段实现](../../src/extensions/service.ts) · [AUTO-005 及其夹具](../../acceptance/candidate-map.json) · [宿主重开与迟到回执测试](../../src/extensions/discovery.test.ts)
+宿主任务模式根据执行阶段更新看板台账。重复观察、助手输出和重开保留人工落位，真实的新阶段可更新状态并保留备注。保存人工选择时记录当时的阶段，写入新阶段前重新读宿主。`followsHostSelection` 对同轮终态要求已知完成时间晚于选择且不晚于观察。该比较依赖可比的宿主时间，跨设备时钟偏差和重连交错待实地验证。旧原生分区模式的后台扫描只观察输入和回复，原生分区由明确的人工操作调整。[阶段实现](../../src/extensions/service.ts) · [宿主与旧模式回归](../../acceptance/candidate-map.json)
 
 宿主终态按 `reopening a manual host task distinguishes older completions from a new completion` 复核。
 

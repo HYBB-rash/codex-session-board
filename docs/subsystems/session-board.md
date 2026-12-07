@@ -50,7 +50,7 @@ Each entry point defaults to priority sorting off and remembers the choice acros
 
 ## Session cards and placement
 
-When changing saves, automatic moves or title retries, read [input, manual placement and titles](board-edits.md).
+When changing saves, automatic task updates or title retries, read [input, manual placement and titles](board-edits.md).
 
 The [filters](../../src/ui/browse/filters.tsx) initially show active sessions across all hosts and projects. Refreshing data keeps manual selections. Reopening the board returns to the overview. From the overview, **New session** opens the [location picker](../../src/ui/connection/new/target.ts) with the local default workspace selected. Users can choose another host or project before opening the composer.
 
@@ -103,7 +103,7 @@ Project directories are resolved by a read-only command on the target host. For 
 
 Card choices stay in the current window until Run. Refresh drops unsubmitted changes. Legacy cards keep their saved model and follow the host for missing settings. Explicit Standard and Follow host are stored separately. The [launch claim](../../src/extensions/todo/run-claim.ts) publishes the selection and operation ID at the next sequence of the displayed version. Only the winning window can launch. Replaying a request reads the original claim. Saving in the editor retains the submitted speed.
 
-[Run options](../../src/extensions/todo/selection.ts) use the [shared host paginator](../../src/extensions/desktop/connection.ts). A repeated cursor discards the partial catalog. The service combines directory configuration, policy and verifiable tiers, then checks the final worktree directory. [First-turn preparation](../../src/extensions/todo/execution.ts) verifies the project, directory, model and explicit speed in the thread receipt, then checks editor effort against the actual model. Explicit speed travels on both requests. A correlated settings notice adds first-turn evidence. The turn receipt suffices for placement.
+[Run options](../../src/extensions/todo/selection.ts) use the [shared host paginator](../../src/extensions/desktop/connection.ts). A repeated cursor discards the partial catalog. The service combines directory configuration, policy and verifiable tiers, then checks the final worktree directory. [First-turn preparation](../../src/extensions/todo/execution.ts) verifies the project, directory, model and explicit speed in the thread receipt, then checks editor effort against the actual model. Explicit speed travels on both requests. A correlated settings notice adds first-turn evidence. The turn receipt enables the TODO handoff. Host task mode initializes an untracked session to In progress in the task journal. The handoff leaves native section membership to Codex.
 
 A proven unsent request or a definite host rejection allows retry with different settings. Retry prefills the complete model and speed confirmed by the host, falling back to the whole submitted selection. If the message may have been sent and its receipt is missing, the card waits for confirmation and blocks Run and Delete. Recovery looks up the user message ID on its original host and thread, then resumes placement once it finds the message.
 
