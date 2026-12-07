@@ -30,7 +30,7 @@ The SHA-256 of `release.json` identifies a release. Verification checks `dist/` 
 
 `official check` and the board portion of `official status` close the connection even if inspection fails.
 
-Native TODO shares [editor, picker and submission rules](todo-native-composer.ts). Builds supply symbols, anchors and permission handling. Fedora `41126` launch modes share a renderer fingerprint and boot entry. macOS overrides three modules.
+[Native TODO adapters](todo-native.ts) share Composer behavior and pin startup/renderer fingerprint pairs. The [build receipt](../../acceptance/composer-build-analysis-20261208.zh.md) records bindings and regeneration commands.
 
 ## Limits of the evidence
 

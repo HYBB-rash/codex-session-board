@@ -25,6 +25,10 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 [桌面侧栏未归列会话](task-sidebar.zh.md)记录了隔离窗口的复现步骤和检查结果。
 
+## 原生 Composer
+
+[构建静态分析回执](composer-build-analysis-20261208.zh.md)记录两套官方 DEB 和对应 Fedora RPM 的索引、差异和原文定位。
+
 ## Fedora RPM 兼容性
 
 适配新的 Codex RPM 时，先用打包后的看板运行本机会话验收，通过后再安装到日用客户端。准备一个与目标宿主同版本的 Fedora Podman 测试镜像，镜像需要有非 root 用户 `tester`、Codex RPM 的运行依赖、Xvfb、D-Bus、Node.js 22、`curl`、`jq` 和原地安装所用的系统工具。

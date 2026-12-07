@@ -17,6 +17,8 @@ The installer, migration commands and local service use the same [exclusive priv
 
 The compatibility bridge, runtime and installer share a [record shape check](../src/object.ts). Each reader validates the fields required by its own format.
 
+The board uses the [native Composer contract](subsystems/composer.md) for TODO editing and submission. The installer owns build-specific bindings. Static matches and native behavior receipts carry separate evidence.
+
 ## Verification
 
 Use the root npm scripts for build, type checks, lint, and unit tests. [Acceptance](../acceptance/README.md) covers comparison with the frozen model and live desktop evidence. The [release gate](../acceptance/release-gate.md) defines the candidate evidence required for delivery.
