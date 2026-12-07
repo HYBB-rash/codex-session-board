@@ -1321,6 +1321,48 @@ test("an unconfirmed archive stays in the board until late native readback and n
     assert.equal(writes, 1);
 });
 
+test("the next active scan carries the archive directory confirmed while it was reading", async (testContext) => {
+    const { native, service } = fixture(testContext);
+    const { writes } = archiveFixture(native);
+    await service.refresh();
+    const card = service.snapshot().sessions.find(({ id }) => id === second);
+    assert.ok(card);
+    const list = native.list;
+    const readingActive = deferred<void>();
+    const releaseActive = deferred<void>();
+    const readingArchives = deferred<void>();
+    const failArchives = deferred<void>();
+    let delayArchives = false;
+    native.list = async (host, request) => {
+        if (!request.archived) {
+            readingActive.resolve();
+            await releaseActive.promise;
+        } else if (delayArchives) {
+            readingArchives.resolve();
+            await failArchives.promise;
+            throw new Error("archive directory unavailable");
+        }
+        return list(host, request);
+    };
+    const refresh = service.refresh();
+    try {
+        await readingActive.promise;
+        await service.request("/api/archive", archiveClick(card));
+        delayArchives = true;
+        releaseActive.resolve();
+        await readingArchives.promise;
+        const carried = service.snapshot().archivedSessions.find(({ id }) => id === second);
+        assert.equal(carried?.presence, "present");
+    } finally {
+        releaseActive.resolve();
+        failArchives.resolve();
+        await refresh;
+    }
+    const cached = service.snapshot().archivedSessions.find(({ id }) => id === second);
+    assert.equal(cached?.presence, "cachedUnknown");
+    assert.deepEqual(writes, [second]);
+});
+
 test("host-owned archive claims permit a fresh archive of the same restored session", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);

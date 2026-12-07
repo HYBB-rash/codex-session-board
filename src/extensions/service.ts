@@ -151,7 +151,6 @@ interface HostSnapshot {
     scanWrites?: Set<ThreadId>;
     archived: Map<ThreadId, Thread>;
     currentActive: Set<ThreadId>;
-    currentArchived: Set<ThreadId>;
     projects: Map<string, HostProject>;
     connection?: HostConnection;
     error?: string;
@@ -160,7 +159,7 @@ interface HostSnapshot {
     projectRead?: boolean | undefined;
     projectError?: string;
     archiveError?: string;
-    archiveRead?: boolean;
+    archiveStatus?: "carried" | "confirmed" | "readBeforeFailure" | undefined;
     archiveMigrationError?: string;
     runtimeError?: string;
     runtimeVerified?: boolean;
@@ -260,7 +259,6 @@ const newHostSnapshot = (previous?: HostSnapshot): HostSnapshot => ({
     active: new Map(),
     archived: previous?.archived ?? new Map(),
     currentActive: new Set(),
-    currentArchived: new Set(),
     projects: previous?.projects ?? new Map(),
     ...(previous?.tasks && { tasks: previous.tasks }),
 });
@@ -419,24 +417,27 @@ function mergeActive(previous: HostSnapshot, next: HostSnapshot, writes: Set<Thr
     }
 }
 
-function mergeArchives(host: HostSnapshot, archived: Map<ThreadId, Thread>): void {
-    for (const id of archived.keys()) {
-        if (host.currentActive.has(id)) archived.delete(id);
-        else host.active.delete(id);
-    }
-    host.currentArchived = new Set(archived.keys());
-    host.archived = archived;
-    host.archiveRead = true;
+function currentArchives(host: HostSnapshot) {
+    const { archiveStatus } = host;
+    return archiveStatus === "confirmed" || archiveStatus === "carried" ? host.archived : undefined;
+}
+
+function archiveIds(host: HostSnapshot) {
+    return currentArchives(host)?.keys() ?? [];
 }
 
 function sideChatRoots(host: HostSnapshot | undefined): Set<ThreadId> {
     const roots = new Set<ThreadId>();
     if (!host) return roots;
-    for (const id of [...host.currentActive, ...host.currentArchived]) {
+    for (const id of [...host.currentActive, ...archiveIds(host)]) {
         const thread = host.active.get(id) ?? host.archived.get(id);
         if (thread && !thread.attachedToThreadId && !thread.parentThreadId) roots.add(id);
     }
     return roots;
+}
+
+function archiveWasRead({ archiveStatus }: HostSnapshot) {
+    return archiveStatus === "confirmed" || archiveStatus === "readBeforeFailure";
 }
 
 function canWrite(settings: BoardSettings, threadId: ThreadId): boolean {
@@ -674,7 +675,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function confirmedThreads(host: HostSnapshot | undefined, archived = false) {
-        if (host && isLive(host)) return archived ? host.currentArchived : host.currentActive;
+        if (host && isLive(host)) return archived ? currentArchives(host) : host.currentActive;
         return undefined;
     }
 
@@ -889,7 +890,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function rememberHostTasks(hostId: HostId, host: HostSnapshot, context: SidebarContext) {
         if (!host.scanComplete || !isLive(host)) return;
         const activeReady = !hostTasks() || Boolean(host.tasks && !host.taskError);
-        const confirmed = (card: Card) => (card.archived ? host.archiveRead : activeReady);
+        const confirmed = (card: Card) => (card.archived ? archiveWasRead(host) : activeReady);
         runtime.taskCache.forEach((card, id) => {
             if (
                 card.hostId === hostId &&
@@ -992,9 +993,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             await readActive(connection, next);
             await verifyConnection(connection, context);
             next.currentActive = new Set(next.active.keys());
-            const archiveEpochMatches = last.connection?.epoch === connection.epoch;
-            if (archiveEpochMatches) {
-                next.currentArchived = new Set(last.currentArchived);
+            if (last.connection?.epoch === connection.epoch) {
+                next.archived = last.archived;
+                next.archiveStatus = currentArchives(last) && "carried";
                 next.projectRead = last.projectRead;
             }
             mergeActive(last, next, writes);
@@ -1067,10 +1068,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             const archived = await listedThreads(connection, true);
             await verifyConnection(connection);
-            mergeArchives(host, archived);
+            acceptArchiveDirectory(host, archived);
             if (reconcile) await reconcileArchiveDirectory(connection, host);
         } catch (error) {
-            host.currentArchived = new Set();
+            host.archiveStatus = archiveWasRead(host) ? "readBeforeFailure" : undefined;
             host.archiveError = errorText(error);
         }
     }
@@ -1081,7 +1082,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!host || !connection || !isLive(host)) return;
         try {
             await prepareHostTasks(connection, host, context);
-            if (host.archiveRead) {
+            if (archiveWasRead(host)) {
                 await verifyConnection(connection, context);
                 await reconcileArchiveDirectory(connection, host);
             }
@@ -1110,7 +1111,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     projects: host.projects,
                     ...(codexHome && { codexHome }),
                     members: new Map(
-                        [...host.currentArchived, ...host.currentActive].map((id) => [
+                        [...archiveIds(host), ...host.currentActive].map((id) => [
                             id,
                             (host.active.get(id) ?? host.archived.get(id))?.projectId ?? null,
                         ]),
@@ -1387,7 +1388,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const position = taskPlacement(context, hostId, thread);
         const state = taskState(context, thread, position, record);
         const taskRoute = route === hostId;
-        const { writable, canDefer, confirmed } = cardAccess(context, hostId, thread.id, taskRoute);
+        const { writable, canDefer, taskTime } = cardAccess(context, hostId, thread.id, taskRoute);
         const activity =
             live && taskRoute ? sideChats.activity(hostId, thread.id) : emptySideChatActivity;
         const cachedPriority = runtime.taskCache.get(id)?.priority;
@@ -1410,7 +1411,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             archived,
             presence: live ? "present" : "cachedUnknown",
             catalogCurrent: live,
-            ...confirmedTaskTime(confirmed),
+            ...taskTime,
             followUp: needsInputConfirmation(record),
             ...archiveCardFields(id, hostId, thread, { live, archived, writable }),
             ...cardObservation(runtime.historyReads, id, record, position),
@@ -1449,10 +1450,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const host = runtime.hosts.get(hostId);
         const shared = hostTasks();
         const ready = taskRoute && (!shared || canEditHostTasks(host));
+        const confirmed = host?.tasks?.confirmedAt;
         return {
             writable: ready && canWrite(runtime.settings, threadId),
             canDefer: ready && (shared || sectionFor(context, "deferred", hostId) !== null),
-            confirmed: host?.tasks?.confirmedAt,
+            taskTime: confirmed === undefined ? {} : { taskStateConfirmedAt: confirmed },
         };
     }
 
@@ -1512,10 +1514,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             record.confirmedInputKey !== undefined &&
             record.confirmedInputKey !== record.inputKey
         );
-    }
-
-    function confirmedTaskTime(confirmed: number | undefined) {
-        return confirmed === undefined ? {} : { taskStateConfirmedAt: confirmed };
     }
 
     function canEditHostTasks(host: HostSnapshot | undefined) {
@@ -1761,8 +1759,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const connected = isLive(host);
         const project = (thread: Thread, archived: boolean) => {
-            const directory = archived ? host.currentArchived : host.currentActive;
-            const present = connected && directory.has(thread.id);
+            const directory = archived ? currentArchives(host) : host.currentActive;
+            const present = connected && directory?.has(thread.id) === true;
             return buildCard(hostId, thread, context, present, archived, route);
         };
         for (const thread of host.active.values()) yield project(thread, false);
@@ -2015,7 +2013,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function publishRestoredThread(hostId: HostId, thread: Thread): void {
         const host = runtime.hosts.get(hostId);
         host?.archived.delete(thread.id);
-        host?.currentArchived.delete(thread.id);
         host?.currentActive.add(thread.id);
         publishThread(hostId, thread);
     }
@@ -2652,21 +2649,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return error instanceof ArchivePreconditionError || isDefiniteNativeWriteFailure(error);
     }
 
-    async function reconcileArchiveDirectory(connection: HostConnection, host: HostSnapshot) {
-        const confirmed = new Set(
-            [...host.currentArchived].map((threadId) => encodeCardId(connection.hostId, threadId)),
-        );
-        await archive.reconcile(confirmed);
+    function acceptArchiveDirectory(host: HostSnapshot, archived: Map<ThreadId, Thread>) {
+        for (const id of archived.keys()) {
+            if (host.currentActive.has(id)) archived.delete(id);
+            else host.active.delete(id);
+        }
+        host.archived = archived;
+        host.archiveStatus = "confirmed";
+    }
+
+    async function reconcileArchiveDirectory({ hostId }: HostConnection, host: HostSnapshot) {
+        const confirmed = Array.from(archiveIds(host), (id) => encodeCardId(hostId, id));
+        await archive.reconcile(new Set(confirmed));
         if (!host.tasks) return;
-        for (const threadId of host.currentArchived) {
-            const claim = host.tasks.claims.get(threadId);
-            if (claim && !claim.settled) {
-                try {
-                    await taskStore.settleArchiveClaim(host.tasks.store, claim);
-                } catch (error) {
-                    host.taskError = errorText(error);
-                }
-            }
+        for (const threadId of archiveIds(host)) {
+            const { claims, store } = host.tasks;
+            const claim = claims.get(threadId);
+            if (!claim || claim.settled) continue;
+            await taskStore.settleArchiveClaim(store, claim).catch((error: unknown) => {
+                host.taskError = errorText(error);
+            });
         }
     }
 
@@ -2689,11 +2691,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
         const verified = archived.has(threadId);
         const host = runtime.hosts.get(hostId);
-        if (host) {
-            if (verified) host.currentActive.delete(threadId);
-            mergeArchives(host, archived);
-            if (verified) await reconcileArchiveDirectory(connection, host);
-        }
+        if (!host) return verified;
+        if (verified) host.currentActive.delete(threadId);
+        acceptArchiveDirectory(host, archived);
+        if (verified) await reconcileArchiveDirectory(connection, host);
         return verified;
     }
 
@@ -3193,7 +3194,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { hostId, threadId } = cardThread(id);
         const host = runtime.hosts.get(hostId);
         if (!host || !isLive(host) || host.archiveError) return "unknown";
-        if (host.currentArchived.has(threadId)) return "archived";
+        if (currentArchives(host)?.has(threadId)) return "archived";
         return host.currentActive.has(threadId) ? "active" : "unknown";
     }
 
