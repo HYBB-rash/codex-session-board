@@ -30,7 +30,7 @@ The SHA-256 of `release.json` identifies a release. Verification checks `dist/` 
 
 `official check` and the board portion of `official status` close the connection even if inspection fails.
 
-On the supported Mac build, writer conflict bubbles keep retry and branch actions and close on navigation. Their patch can load after TODO readiness. [Session notice patch](official/session-notices.ts)
+Supported Mac writer conflict bubbles keep retry and branch actions. Recovery notices replace each other and close on navigation. TODO readiness is independent. [Session notice patch](official/session-notices.ts)
 
 Native TODO shares [editor, picker and submission rules](todo-native-composer.ts). Builds supply symbols, anchors and permission handling. Fedora `41126` launch modes share a renderer fingerprint and boot entry. macOS overrides three modules.
 
