@@ -26,9 +26,11 @@ RPM 和安装器都能替换启动归档，`withRpmLock` 用锁协调两者。�
 
 ## 连接官方窗口
 
-`official start` 将看板连接到新启动或已登记的 Codex 进程。macOS 副本检查和官方启动器共用进程清单解析，分别核对应用包路径前缀和可执行文件路径。启动和看板服务回执共用 JSON、PID 和启动时间校验。CDP 释放握手监听器，握手失败时关闭未交付的套接字。已交付的连接在关闭时取消待完成的调用。Windows 接入核对进程身份和 IPv4 回环监听端口的独占归属。[启动与回执](official/launch.ts) · [握手实现](official/attach.ts) · [握手回归](official/launch.test.ts) · [Windows 归属测试](official/windows.test.ts)
+`official start` 连接新启动或已登记的 Codex 进程。Mac 副本检查和启动器分别核对应用包路径前缀和可执行文件路径。回执校验 JSON、PID 和启动时间。CDP 清理握手监听器、未交付的套接字和待完成的调用。Windows 核对进程身份与 IPv4 回环端口的独占归属。[启动与回执](official/launch.ts) · [握手实现](official/attach.ts) · [握手回归](official/launch.test.ts) · [Windows 归属测试](official/windows.test.ts)
 
 `official check` 和 `official status` 的看板检查都会在检查结束时关闭连接，检查失败也会关闭。
+
+已适配的 Mac 渲染器通过原生气泡显示会话写入冲突。气泡随会话路由关闭，并沿用原有的重试和分支会话操作。提示补丁可以在 TODO 编辑器就绪后加载。 [会话气泡补丁](official/session-notices.ts)
 
 各版原生 TODO 共用[编辑器、附件选择与提交规则](todo-native-composer.ts)。各构建提供符号、锚点及权限处理方式。Fedora `41126` 各启动模式共用渲染指纹和启动入口。macOS 对应构建在共用清单上替换三个模块。
 
