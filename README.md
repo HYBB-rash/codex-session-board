@@ -1,8 +1,26 @@
 # Codex Enhancer 会话看板
 
-从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接，状态列对应 Codex 原生侧栏分区。Fedora 支持原地安装，macOS 和 Windows 可通过启动器接入官方窗口。
+从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接，状态列对应 Codex 原生侧栏分区。Fedora、macOS 和 Windows 可从独立的增强入口接入现有 Codex 窗口。
 
 ## 安装和打开
+
+### Linux 与 macOS 双入口
+
+先用 Node.js 22 或更新版本运行 `npm ci --include=dev`，再运行 `npm run install:enhancer`。原入口打开原版，增强入口加载看板。两者共用 Codex 的登录、项目、会话和远程连接。切换前请完全退出当前 Codex。
+
+Fedora x86_64 已适配 RPM 的 Codex `26.1201.41126`。安装入口不需要管理员权限，运行时放在 `${XDG_DATA_HOME:-~/.local/share}/codex-enhancer/official`。如果以前使用了原地安装，请退出 Codex，按[原地卸载说明](#fedora-原地安装)恢复原版并清理旧登记，再安装增强入口。首次安装会在新目录为空时接续旧原地看板数据。独立副本继续使用它自己的数据目录。
+
+解压已校验的 Linux 候选后，运行 `node dist/bin/codex-enhancer.js official install-launcher` 也可安装入口。Linux 增强版更新、回退和卸载通过候选包或安装目录里的 CLI 执行。
+
+```bash
+node dist/bin/codex-enhancer.js official update /path/to/extracted-candidate
+node dist/bin/codex-enhancer.js official rollback
+node dist/bin/codex-enhancer.js official uninstall-launcher
+```
+
+更新和回退在下一次从增强入口启动时生效。RPM 仍由系统更新。不兼容的新构建可继续从原入口打开。卸载入口保留看板数据。网页默认使用 `http://127.0.0.1:18767/`，CLI 和 MCP 的 `--state-dir` 使用安装目录下的 `state/`。
+
+### 独立副本
 
 在 Linux x86_64 上试用当前工作区时，先用 Node.js 22 或更新版本运行 `npm ci` 安装依赖，再执行 `npm run install:copy`。命令打包、校验并启动独立副本，默认安装在 `~/.local/share/codex-enhancer/preview/`，也会遵循 `XDG_DATA_HOME`。更新前请完全退出测试副本，再执行同一条命令。副本的桌面配置和看板数据独立保存，日用 Codex 继续通过原图标打开。
 
@@ -44,7 +62,7 @@ node dist/bin/codex-enhancer.js launch
 
 ### macOS 官方窗口接入（实验）
 
-从源码安装时，在项目根目录用 Node.js 22 或更新版本运行 `npm ci --include=dev`，再运行 `npm run install:in-place`。命令构建当前工作区并安装 `~/Applications/Codex 看板.app`，无需管理员权限。启动器使用该工作区的构建产物。再次执行同一命令可更新启动器和构建产物。
+从源码安装时，在项目根目录用 Node.js 22 或更新版本运行 `npm ci --include=dev`，再运行 `npm run install:enhancer`。命令构建当前工作区并安装 `~/Applications/Codex 看板.app`，无需管理员权限。启动器使用该工作区的构建产物。再次执行同一命令可更新启动器和构建产物。
 
 这条路线直接启动 `/Applications/ChatGPT.app`，不复制、不修改、不重签应用包，只追加本机回环调试端口，再把现有看板运行时注入官方窗口。实验副本与官方包的 `app.asar` 摘要一致，深度严格验签通过。
 
