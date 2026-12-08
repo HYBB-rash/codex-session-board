@@ -2,18 +2,20 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { readEntry, sha256File, withArchive } from "../asar.js";
+import { type Archive, type EntryTransform, readEntry, sha256File, withArchive } from "../asar.js";
 import { linuxTodoEntries261201, macTodoEntries, macTodoEntries261201 } from "../todo-native.js";
 import { todoNativeBootSource } from "../todo-native-bridge.js";
 import { patchAnchors, splitTodoRenderers } from "../todo-native-renderer.js";
 import { type CdpConnection, evaluate } from "./attach.js";
 import { pollOfficial } from "./launch.js";
+import { macSessionNoticeEntries } from "./session-notices.js";
 
 interface TodoRenderer {
     bootEntry: string;
     firstChunkRegistration: string;
     moduleTable: readonly [loader: "p" | "u", factories: "i" | "l"];
     entries: typeof macTodoEntries;
+    sessionNotices?: readonly EntryTransform[];
 }
 
 const macRenderers: Readonly<Record<string, TodoRenderer>> = {
@@ -28,6 +30,7 @@ const macRenderers: Readonly<Record<string, TodoRenderer>> = {
         firstChunkRegistration: "u.C(O);",
         moduleTable: ["u", "i"],
         entries: macTodoEntries261201,
+        sessionNotices: macSessionNoticeEntries,
     },
 };
 
@@ -65,14 +68,24 @@ export function todoModulePatches(entries: Iterable<readonly [string, string]>) 
     return patches;
 }
 
+function readModulePatches(archive: Archive, transforms: readonly EntryTransform[]) {
+    return todoModulePatches(
+        transforms.map(([entry, patch]) => {
+            const bytes = readEntry(archive, entry);
+            return [bytes.toString(), patch(bytes).toString()];
+        }),
+    );
+}
+
 export function todoBootstrapCondition(
     patches: ReturnType<typeof todoModulePatches>,
     receipt: string,
     [loader, table]: TodoRenderer["moduleTable"],
     lazy = false,
     rendererSha256: string | null = null,
+    sessionNotices: ReturnType<typeof todoModulePatches> = new Map(),
 ): string {
-    const factories = [...patches].map(([id, variants]) => {
+    const factories = [...patches, ...sessionNotices].map(([id, variants]) => {
         const matches = [...variants].map(
             ([before, after]) => `[${JSON.stringify(before)}, Object.values({${after}})[0]]`,
         );
@@ -82,7 +95,7 @@ export function todoBootstrapCondition(
         window.__officialTodoReceipt = ${JSON.stringify(receipt)};`;
     return `(() => {
         const patches = new Map([${factories.join(",")}]);
-        const installed = new Set();
+        const required = new Set(${JSON.stringify([...patches.keys()])});
         ${loader}.m = ${table} = new Proxy(${table}, {
             set(target, key, factory) {
                 const variants = patches.get(key);
@@ -92,10 +105,7 @@ export function todoBootstrapCondition(
                 ${
                     lazy
                         ? ""
-                        : `if (written && patched && !installed.has(key)) {
-                    installed.add(key);
-                    if (installed.size === patches.size) { ${boot} }
-                }`
+                        : `if (written && patched && required.delete(key) && !required.size) { ${boot} }`
                 }
                 return written;
             }
@@ -119,23 +129,31 @@ export function prepareOfficialTodo(appDir: string) {
         : macRenderers[hash];
     if (!renderer) return;
     return withArchive(file, (archive) => {
-        const { bootEntry, entries, firstChunkRegistration: anchor, moduleTable } = renderer;
+        const {
+            bootEntry,
+            entries,
+            sessionNotices = [],
+            firstChunkRegistration: anchor,
+            moduleTable,
+        } = renderer;
         const source = readEntry(archive, bootEntry).toString();
         patchAnchors(source, [anchor, anchor]);
         const lines = source.slice(0, source.indexOf(anchor)).split("\n");
-        const patches = todoModulePatches(
-            entries().map(([entry, patch]) => {
-                const bytes = readEntry(archive, entry);
-                return [bytes.toString(), patch(bytes).toString()];
-            }),
-        );
+        const patches = readModulePatches(archive, entries());
         if (patches.size !== (linux ? 6 : 5))
             throw new Error("TODO renderer patch set is incomplete");
+        const noticePatches = readModulePatches(archive, sessionNotices);
+        if (
+            noticePatches.size !== sessionNotices.length ||
+            [...noticePatches.keys()].some((id) => patches.has(id))
+        )
+            throw new Error("Session notice renderer patch set is invalid");
         return {
             url: `app://-/${bootEntry.slice("webview/".length)}`,
             lineNumber: lines.length - 1,
             columnNumber: lines.at(-1)?.length ?? 0,
             patches,
+            noticePatches,
             moduleTable,
             rendererSha256: hash,
         };
@@ -152,9 +170,11 @@ export async function installOfficialTodo(
     plan: NonNullable<ReturnType<typeof prepareOfficialTodo>>,
 ) {
     const current = "window.__officialTodoReceipt";
-    if (await evaluate<string | undefined>(connection, current)) return;
-    const receipt = randomUUID();
-    const { patches, moduleTable, rendererSha256, ...location } = plan;
+    const { patches, noticePatches, moduleTable, rendererSha256, ...location } = plan;
+    const receiptPrefix = noticePatches.size ? "session-notices-v2:" : "";
+    if ((await evaluate<string | undefined>(connection, current))?.startsWith(receiptPrefix))
+        return;
+    const receipt = receiptPrefix + randomUUID();
     await checked(connection, "Debugger.enable");
     try {
         await checked(connection, "Debugger.setBreakpointByUrl", {
@@ -165,6 +185,7 @@ export async function installOfficialTodo(
                 moduleTable,
                 process.platform === "linux",
                 rendererSha256,
+                noticePatches,
             ),
         });
         await checked(connection, "Page.reload");

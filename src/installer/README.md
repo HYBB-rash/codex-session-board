@@ -28,9 +28,11 @@ The SHA-256 of `release.json` identifies a release. Verification checks `dist/` 
 
 `official start` attaches the board to a new or registered Codex process. macOS copy and launch guards share process-list parsing and check bundle prefixes and executable paths, respectively. Launch and service receipts share JSON, PID and start-time validation. CDP releases handshake listeners and closes undelivered sockets on failure. Delivered connections cancel pending calls on close. Windows checks process identity and exclusive IPv4 loopback listener ownership. [Launch and receipts](official/launch.ts) · [Handshake](official/attach.ts) · [Handshake tests](official/launch.test.ts) · [Windows ownership tests](official/windows.test.ts)
 
-`official check` and the board portion of `official status` close the connection even if inspection fails.
+`official check` and `official status` close board connections on success or failure.
 
-[Native TODO adapters](todo-native.ts) share Composer behavior and pin startup/renderer fingerprint pairs. The [build receipt](../../acceptance/composer-build-analysis-20261208.zh.md) records bindings and regeneration commands.
+[Mac writer conflict notices](official/session-notices.ts) retain retry and branch actions, replace earlier notices, and close on navigation independently of TODO readiness.
+
+[Native TODO adapters](todo-native.ts) share Composer behavior and pin archive fingerprints. [Build bindings and regeneration](../../acceptance/composer-build-analysis-20261208.zh.md)
 
 ## Limits of the evidence
 
