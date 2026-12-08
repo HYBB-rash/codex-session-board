@@ -3,7 +3,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 if [[ "$(uname -sm)" != "Linux x86_64" ]]; then
-    printf '%s\n' 'install:copy 适用于 Linux x86_64。' >&2
+    printf '%s\n' 'npm run install -- --copy 适用于 Linux x86_64。' >&2
     exit 1
 fi
 

@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-if [[ -f release.json ]]; then
-    exec node dist/bin/codex-enhancer.js install
+
+if (( $# > 1 )) || [[ $# -eq 1 && "$1" != --copy && "$1" != --in-place ]]; then
+    printf '%s\n' '用法：npm run install [-- --copy | -- --in-place]' >&2
+    exit 2
 fi
+
+if [[ -f release.json ]]; then
+    exec node dist/bin/codex-enhancer.js install "$@"
+fi
+
+case "${1:-}" in
+    --copy) exec bash scripts/install-copy.sh ;;
+    --in-place) exec bash scripts/install-in-place.sh ;;
+esac
+
 case "$(uname -sm)" in
     Darwin\ *) npm run build --silent && exec node dist/bin/codex-enhancer.js install ;;
     Linux\ x86_64) ;;

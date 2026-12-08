@@ -3,7 +3,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 if (( EUID == 0 )); then
-    printf '%s\n' '请用普通用户执行 npm run install:in-place。' >&2
+    printf '%s\n' '请用普通用户执行 npm run install -- --in-place。' >&2
     exit 1
 fi
 
@@ -21,7 +21,7 @@ case "$(uname -sm)" in
         ;;
     Linux\ x86_64) ;;
     *)
-        printf '%s\n' 'install:in-place 支持 macOS 和 Fedora x86_64。' >&2
+        printf '%s\n' 'npm run install -- --in-place 支持 macOS 和 Fedora x86_64。' >&2
         exit 1
         ;;
 esac
@@ -50,7 +50,7 @@ case "$kind" in
         result="$(sudo "$system_node" "$cli" install --in-place)"
         printf '%s\n' "$result"
         if [[ "$("$system_node" -p 'JSON.parse(process.argv[1]).version' "$result")" != "$version" ]]; then
-            printf '%s\n' '原地安装状态已变化，请重新执行 npm run install:in-place。' >&2
+            printf '%s\n' '原地安装状态已变化，请重新执行 npm run install -- --in-place。' >&2
             exit 1
         fi
         ;;
