@@ -9,7 +9,13 @@ type TaskSidebarSnapshot = Omit<BaseSnapshot, "sessions" | "archivedSessions"> &
 
 export type TaskSidebarBoard = ReturnType<typeof createTaskSidebarBoard>;
 
-export function createTaskSidebarBoard(board: BoardService, cloud: CloudBoard) {
+export function createTaskSidebarBoard(
+    board: Pick<
+        BoardService,
+        "accountScope" | "cloudAccount" | "snapshot" | "subscribe" | "refresh" | "request"
+    >,
+    cloud: CloudBoard,
+) {
     const cloudEnabled = (scope: string) => board.cloudAccount()?.accountScope === scope;
     function enabled(snapshot: BaseSnapshot) {
         return snapshot.taskSidebar && cloudEnabled(snapshot.accountScope);
@@ -26,11 +32,13 @@ export function createTaskSidebarBoard(board: BoardService, cloud: CloudBoard) {
         subscribe(accept: (snapshot: TaskSidebarSnapshot) => void, visible: () => boolean) {
             let generation = 0;
             let displayedScope: string | undefined;
+            let latest: BaseSnapshot | undefined;
             const publish = (snapshot: TaskSidebarSnapshot) => {
                 displayedScope = snapshot.accountScope;
                 accept(snapshot);
             };
-            const stop = board.subscribe((snapshot) => {
+            const update = (snapshot: BaseSnapshot) => {
+                latest = snapshot;
                 const request = ++generation;
                 const available = () => enabled(snapshot) && visible();
                 if (!available()) {
@@ -46,9 +54,14 @@ export function createTaskSidebarBoard(board: BoardService, cloud: CloudBoard) {
                         if (request === generation && available()) publish(snapshot);
                     },
                 );
+            };
+            const stop = board.subscribe(update);
+            const stopCloud = cloud.subscribe(() => {
+                if (latest && enabled(latest) && visible()) update(latest);
             });
             return () => {
                 generation++;
+                stopCloud();
                 stop();
             };
         },

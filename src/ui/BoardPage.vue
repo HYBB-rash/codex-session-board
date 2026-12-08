@@ -62,7 +62,10 @@
         <div id="plugin-update-status" class="health muted-caption" role="status" :hidden="!board?.pluginUpdate.view.message">
             {{ board?.pluginUpdate.view.message }}
         </div>
-        <div v-if="board?.cloudIssues()?.length" class="health muted-caption" role="status">
+        <div v-if="board?.cloudLoading()" class="health muted-caption" role="status">
+            正在读取 Chat 和 Work 会话…
+        </div>
+        <div v-else-if="board?.cloudIssues()?.length" class="health muted-caption" role="status">
             云端会话读取待核对 · {{ board.cloudIssues()?.join(" · ") }}
         </div>
         <div class="toolbar wrap-row">

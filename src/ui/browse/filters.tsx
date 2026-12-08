@@ -142,7 +142,7 @@ export function createBoardFilters(
             confirmed !== snapshot &&
             confirmed.projectCatalog.items.some(({ id }) => `project:${id}` === state.project);
         const unavailable = isCloudProjectFilter(state.project)
-            ? Boolean(snapshot.cloudIssues?.length)
+            ? Boolean(snapshot.cloudLoading || snapshot.cloudIssues?.length)
             : projectCatalogUnavailable(
                   state.host === "local",
                   remote,
@@ -156,13 +156,16 @@ export function createBoardFilters(
         return { projects, selected: projects[0] };
     }
 
+    function scopedCloudProjects(snapshot: BoardSnapshot) {
+        if (state.host !== "all" || state.history !== "active" || state.source === "codex")
+            return undefined;
+        return snapshot.cloudProjects ?? (snapshot.cloudLoading ? [] : undefined);
+    }
+
     function updateProjects(snapshot: BoardSnapshot, confirmed: BoardSnapshot) {
         const allHosts = state.host === "all";
         const remote = catalog.hostCatalog(state.host);
-        const cloud =
-            allHosts && state.history === "active" && state.source !== "codex"
-                ? snapshot.cloudProjects
-                : undefined;
+        const cloud = scopedCloudProjects(snapshot);
         if (!cloud && isCloudProjectFilter(state.project)) state.project = "all";
         view.projectUnavailable = allHosts
             ? cloud === undefined

@@ -1,13 +1,172 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cloudConversation } from "../../extensions/cloud-directory.js";
+import { type CloudDirectory, cloudConversation } from "../../extensions/cloud-directory.js";
 import type { CloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import { createDesktopConnection } from "../../extensions/desktop/connection.js";
 import { isThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
+import type { BoardService } from "../../extensions/service.js";
 import { type BoardSession, sessionRevision } from "../../ui/session.js";
 import { createCloudBoard } from "./cloud-board.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
+import { createTaskSidebarBoard } from "./task-sidebar.js";
+
+function deferredCatalog() {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const local: BoardSession = {
+        id: "native",
+        title: "Native session",
+        source: "codex",
+        state: "review",
+        updatedAt: 1,
+        version: 0,
+        inputVersion: 0,
+        sectionVersion: "native",
+        note: "",
+    };
+    const base = {
+        accountScope: owner.accountScope,
+        states: { review: "Review" },
+        sessions: [local],
+    };
+    let complete!: (directory: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        complete = resolve;
+    });
+    let reads = 0;
+    let enabled = true;
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows: [], nextOffset: null };
+            assert.equal(command.action, "directory");
+            reads++;
+            return directory;
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => (enabled ? owner : undefined),
+        load: async () => ({}),
+        async save() {},
+    });
+    const conversations = [
+        { is_archived: false, conversation_origin: null },
+        {
+            is_archived: false,
+            conversation_origin: "tpp",
+        },
+    ].map((row, index) =>
+        cloudConversation({ ...row, id: `00000000-0000-4000-8000-00000000006${index}` }),
+    );
+    return {
+        board,
+        base,
+        owner,
+        reads: () => reads,
+        disable: () => {
+            enabled = false;
+        },
+        resolve: () => complete({ conversations, projects: [], issues: [], conflicts: [] }),
+    };
+}
+
+test("native cards render during the initial cloud read and manual refresh joins the same scan", async () => {
+    const { board, base, reads, resolve } = deferredCatalog();
+    let unsubscribe!: () => void;
+    const published = new Promise<void>((done) => {
+        unsubscribe = board.subscribe(done);
+    });
+    try {
+        const visible = await Promise.race([
+            board.snapshot(base, false),
+            new Promise<null>((done) => setImmediate(() => done(null))),
+        ]);
+        assert(visible, "the native snapshot waited for the cloud directory");
+        assert.deepEqual(visible.sessions, base.sessions);
+        assert("cloudLoading" in visible && visible.cloudLoading);
+        assert.equal(reads(), 1);
+        const refresh = board.snapshot(base, true);
+        assert.equal(reads(), 1);
+        resolve();
+        await published;
+        const settled = await refresh;
+        assert.deepEqual(
+            settled.sessions.map(({ source, cloudSource }) => cloudSource ?? source),
+            ["codex", "chat", "work"],
+        );
+        assert("cloudLoading" in settled && !settled.cloudLoading);
+        assert.equal(reads(), 2);
+    } finally {
+        unsubscribe();
+        resolve();
+    }
+});
+
+test("disabling cloud access during the initial read retires its publication", async () => {
+    const { board, base, reads, disable, resolve } = deferredCatalog();
+    let publications = 0;
+    const unsubscribe = board.subscribe(() => publications++);
+    const refresh = board.snapshot(base, true);
+    const retired = assert.rejects(refresh, /工作区已变更/);
+    await new Promise<void>((done) => setImmediate(done));
+    disable();
+    assert.equal(await board.snapshot(base, false), base);
+    resolve();
+    await retired;
+    unsubscribe();
+    assert.equal(reads(), 1);
+    assert.equal(publications, 0);
+});
+
+test("the visible task sidebar merges a completed cloud scan into its latest native snapshot", async () => {
+    const { board, base, owner, resolve } = deferredCatalog();
+    type NativeSnapshot = ReturnType<BoardService["snapshot"]>;
+    let native = { ...base, taskSidebar: true } as unknown as NativeSnapshot;
+    let update!: (snapshot: NativeSnapshot) => void;
+    const sidebar = createTaskSidebarBoard(
+        {
+            accountScope: () => owner.accountScope,
+            cloudAccount: () => owner,
+            snapshot: () => native,
+            subscribe(listener) {
+                update = listener;
+                listener(native);
+                return () => true;
+            },
+            async request() {
+                assert.fail("sidebar issued a write");
+            },
+            async refresh() {
+                assert.fail("cloud publication re-fetched native sessions");
+            },
+        },
+        board,
+    );
+    const rendered: string[][] = [];
+    const stop = sidebar.subscribe(
+        (data) =>
+            rendered.push(data.sessions.map(({ cloudSource, title }) => cloudSource ?? title)),
+        () => true,
+    );
+    try {
+        assert.deepEqual(rendered.at(-1), ["Native session"]);
+        native = {
+            ...native,
+            sessions: native.sessions.map((card) => ({ ...card, title: "Updated native" })),
+        };
+        update(native);
+        await new Promise<void>((done) => setImmediate(done));
+        assert.deepEqual(rendered.at(-1), ["Updated native"]);
+        resolve();
+        await new Promise<void>((done) => setImmediate(done));
+        assert.deepEqual(rendered.at(-1), ["Updated native", "chat", "work"]);
+    } finally {
+        stop();
+        resolve();
+    }
+});
 
 test("a cloud card retains its note and priority when dragged from unplaced", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
@@ -46,7 +205,7 @@ test("a cloud card retains its note and priority when dragged from unplaced", as
         states: { review: "Review" },
         sessions: [] as BoardSession[],
     };
-    const loaded = await board.snapshot(base, false);
+    const loaded = await board.snapshot(base, true);
     const card = loaded.sessions[0];
     assert(card);
     const noted = await board.edit(base, { ...sessionRevision(card), state: null, note: "Review" });
@@ -103,7 +262,7 @@ test("active cloud cards copy the same private destination as the App", async ()
             sessions: [] as BoardSession[],
             archivedSessions: [] as BoardSession[],
         },
-        false,
+        true,
     );
     assert.deepEqual(
         snapshot.sessions.map(({ cloudSource, sessionLink }) => [cloudSource, sessionLink]),
@@ -166,7 +325,7 @@ test("external archive changes move cards while keeping their board records", as
         sessions: [] as BoardSession[],
         archivedSessions: [] as BoardSession[],
     };
-    const initial = await board.snapshot(base, false, true);
+    const initial = await board.snapshot(base, true, true);
     assert.equal(initial.sessions[0]?.cloudSource, "chat");
     await new Promise<void>((resolve) => setImmediate(resolve));
     const current = await board.snapshot(base, false);
@@ -215,7 +374,7 @@ test("a reconnected cloud board reads the window's unfinished archive result by 
         sessions: [] as BoardSession[],
         archivedSessions: [] as BoardSession[],
     };
-    const initial = await board.snapshot(base, false, true);
+    const initial = await board.snapshot(base, true, true);
     const id = initial.archivedSessions[0]?.id;
     assert(id);
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -298,7 +457,7 @@ for (const { change, archived } of lostWriteCases) {
             sessions: [] as BoardSession[],
             archivedSessions: [] as BoardSession[],
         };
-        const initial = await board.snapshot(base, false);
+        const initial = await board.snapshot(base, true);
         const card = [...initial.sessions, ...initial.archivedSessions][0];
         assert(card);
         const result = board.changeConversation(card.id, change, "fixture");

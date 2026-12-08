@@ -133,6 +133,41 @@ function projectCard(
     };
 }
 
+function projectSnapshot<T extends Snapshot>(
+    base: T,
+    active: Visit,
+    records: Record<string, CardRecord>,
+    writes: boolean,
+) {
+    const { catalog, owner } = active;
+    const cloudLoading = !catalog && active.pending !== undefined;
+    const cloud =
+        catalog?.conversations.map((row) =>
+            projectCard(
+                owner.accountScope,
+                row,
+                catalog,
+                base.states,
+                records[cardId(owner.accountScope, row.id)],
+                active.unsettled.get(row.id),
+                writes,
+            ),
+        ) ?? [];
+    return {
+        ...base,
+        cloudLoading,
+        cloudIssues: [...(catalog?.issues ?? []), active.error, active.observation.error()].filter(
+            (error): error is string => Boolean(error),
+        ),
+        ...(cloudLoading ? {} : { cloudProjects: catalog?.projects ?? [] }),
+        sessions: [...base.sessions, ...cloud.filter((row) => !row.archived)],
+        archivedSessions: [
+            ...(base.archivedSessions ?? []),
+            ...cloud.filter((row) => row.archived),
+        ],
+    };
+}
+
 type CloudEdit = Partial<ReturnType<typeof sessionRevision>> & {
     state?: BoardState | null;
     note?: string;
@@ -177,6 +212,12 @@ function editedRecord(
 
 export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPorts) {
     let visit: Visit | undefined;
+    const listeners = new Set<() => void>();
+    function publish() {
+        ports.published?.();
+        for (const listener of listeners) listener();
+    }
+
     function startVisit(owner: Owner): Visit {
         const since = Date.now() / 1000;
         const active: Visit = {
@@ -196,7 +237,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                         ...active.unsettled.keys(),
                         ...(ports.archiveResultTargets?.(owner.accountScope) ?? []),
                     ],
-                    ...(ports.published && { published: ports.published }),
+                    published: publish,
                 },
                 since,
             ),
@@ -240,10 +281,12 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 delete expected.error;
             })
             .catch((error: unknown) => {
-                assertCurrent();
-                expected.error = errorText(error);
+                if (current() === expected) expected.error = errorText(error);
             })
-            .finally(() => delete expected.pending);
+            .finally(() => {
+                delete expected.pending;
+                if (current() === expected) publish();
+            });
         return expected.pending;
     }
 
@@ -405,6 +448,12 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
 
     return {
         owns: (id: string) => id.startsWith(prefix),
+        subscribe(listener: () => void) {
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+            };
+        },
         generation: () => current()?.generation,
         sync: () => {
             current();
@@ -433,10 +482,11 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             const active = current();
             if (!active || active.owner.accountScope !== base.accountScope) return base;
             const scope = active.owner.accountScope;
-            const [records] = await Promise.all([
-                ports.load(scope),
-                force || (!active.catalog && !active.error) ? refresh(active) : active.pending,
-            ]);
+            const refreshWork =
+                force || (!active.catalog && !active.error) ? refresh(active) : undefined;
+            if (force) await refreshWork;
+            assertVisit(active);
+            const records = active.catalog ? await ports.load(scope) : {};
             assertVisit(active);
             const catalog = active.catalog;
             if (writes && catalog && !active.pending && active.writing.size === 0)
@@ -445,32 +495,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                     active.replyTargets,
                     unfinishedCloudRows(catalog.conversations, scope, records),
                 );
-            const cloud =
-                catalog?.conversations.map((row) =>
-                    projectCard(
-                        scope,
-                        row,
-                        catalog,
-                        base.states,
-                        records[cardId(scope, row.id)],
-                        active.unsettled.get(row.id),
-                        writes,
-                    ),
-                ) ?? [];
-            return {
-                ...base,
-                cloudIssues: [
-                    ...(catalog?.issues ?? []),
-                    active.error,
-                    active.observation.error(),
-                ].filter((error): error is string => Boolean(error)),
-                cloudProjects: catalog?.projects ?? [],
-                sessions: [...base.sessions, ...cloud.filter((row) => !row.archived)],
-                archivedSessions: [
-                    ...(base.archivedSessions ?? []),
-                    ...cloud.filter((row) => row.archived),
-                ],
-            };
+            return projectSnapshot(base, active, records, writes);
         },
         changeConversation,
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {

@@ -37,6 +37,7 @@ export interface BoardSnapshot {
     sessions: BoardSession[];
     archivedSessions?: BoardSession[];
     cloudEnabled?: boolean;
+    cloudLoading?: boolean;
     cloudIssues?: string[];
     cloudProjects?: CloudProject[];
     health: BoardHealth;
@@ -696,6 +697,7 @@ export function startBoardPage(
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
         cloudIssues: () => snapshot().cloudIssues,
+        cloudLoading: () => snapshot().cloudLoading === true,
         cloudWorkspace: {
             enabled: () => snapshot().cloudEnabled,
             pending: () => cloudSettingPending.value,

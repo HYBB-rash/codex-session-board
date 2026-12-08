@@ -1537,7 +1537,7 @@ function isolatedWebHost() {
     const card = initialCard();
     const sessions = [card];
     const newSessions = [];
-    const cloud = { projects: undefined, issues: [], drafts: [] };
+    const cloud = { projects: undefined, loading: false, issues: [], drafts: [] };
     const todo = {
         id: "todo-1",
         hostId: "local",
@@ -1587,6 +1587,7 @@ function isolatedWebHost() {
                 health: { connected: true },
                 projectCatalog: { loaded: true, items: projects },
                 ...(cloud.projects && { cloudProjects: cloud.projects, cloudIssues: cloud.issues }),
+                ...(cloud.loading && { cloudLoading: true, cloudIssues: [] }),
                 todoSupported: true,
                 todos,
             };
@@ -1734,11 +1735,27 @@ async function cloudProjectBrowsing(host) {
         "source filter did not intersect project",
     );
     select("source", "all");
+    const cloudCards = host.sessions.splice(1);
+    host.cloud.projects = undefined;
+    host.cloud.loading = true;
+    find("#refresh").click();
+    await until(
+        () => find("main")?.textContent.includes("正在读取 Chat 和 Work 会话"),
+        "initial cloud directory loading was not visible",
+    );
+    requireInBrowser(
+        find("#project-filter").value === selected && !card(host.card.id),
+        "initial cloud directory widened the selected project",
+    );
+    host.sessions.push(...cloudCards);
+    host.cloud.loading = false;
     host.cloud.projects = [two];
     host.cloud.issues = ["temporary catalogue failure"];
     find("#refresh").click();
     await until(
-        () => find("#project-filter").selectedOptions[0]?.text.includes("资料暂不可读"),
+        () =>
+            card("project-chat") &&
+            find("#project-filter").selectedOptions[0]?.text.includes("资料暂不可读"),
         "partial catalogue discarded cloud project",
     );
     requireInBrowser(
