@@ -10,6 +10,7 @@ import {
     isCloudProjectId,
     readCloudDirectory,
 } from "../cloud-directory.js";
+import { isCloudRateLimited } from "../cloud-rate-limit.js";
 import { type CloudDraftRequest, parseCloudDraft, requireCloudPage } from "./cloud-composer.js";
 import {
     type CloudWrite,
@@ -130,6 +131,7 @@ function cloudReader(
             const query = scope.get(Sr as { value: NativeProjectList });
             const { data, error } = await query.refetch();
             current();
+            if (isCloudRateLimited(error)) throw error;
             if (
                 error ||
                 !data?.pages.length ||

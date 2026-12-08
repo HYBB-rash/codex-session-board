@@ -1,6 +1,7 @@
 import { errorText } from "../error-text.js";
 import { object } from "../object.js";
 import { type CloudActivity, cloudActivity, cloudTime } from "./cloud-activity.js";
+import { isCloudRateLimited } from "./cloud-rate-limit.js";
 import { isThreadId, type ThreadId } from "./desktop/identity.js";
 
 export interface CloudConversation {
@@ -27,6 +28,7 @@ export interface CloudDirectory {
     projects: CloudProject[];
     issues: string[];
     conflicts: ThreadId[];
+    rateLimited?: true;
 }
 
 export function sameCloudTime(first: number | null, second: number | null) {
@@ -221,6 +223,7 @@ async function readStage<T>(
     } catch (error) {
         read.current();
         issues.push(`${label}：${errorText(error)}`);
+        if (isCloudRateLimited(error)) throw error;
         return undefined;
     }
 }
@@ -229,27 +232,35 @@ export async function readCloudDirectory(read: CloudDirectoryReader): Promise<Cl
     const conversations = new Map<ThreadId, CloudConversation>();
     const conflicts = new Set<ThreadId>();
     const issues: string[] = [];
-    for (const [archived, label] of [
-        [false, "活动会话"],
-        [true, "归档会话"],
-    ] as const) {
+    let projects: CloudProject[] = [];
+    let rateLimited = false;
+    async function readRows(
+        label: string,
+        readPage: (rows: Map<ThreadId, CloudConversation>) => Promise<void>,
+    ) {
         const rows = new Map<ThreadId, CloudConversation>();
-        await readStage(read, issues, label, () => readHistory(read, archived, rows, conflicts));
-        mergeRows(conversations, conflicts, rows);
+        try {
+            await readStage(read, issues, label, () => readPage(rows));
+        } finally {
+            mergeRows(conversations, conflicts, rows);
+        }
     }
-    const projects =
-        (await readStage(read, issues, "项目目录", async () => {
-            const entries = await read.projects();
-            if (entries.length !== new Set(entries.map(({ id }) => id)).size)
-                throw new Error("App 云端项目目录含重复 ID");
-            return entries;
-        })) ?? [];
-    for (const project of projects) {
-        const rows = new Map<ThreadId, CloudConversation>();
-        await readStage(read, issues, project.title, () =>
-            readProject(read, project, rows, conflicts),
-        );
-        mergeRows(conversations, conflicts, rows);
+
+    try {
+        await readRows("活动会话", (rows) => readHistory(read, false, rows, conflicts));
+        await readRows("归档会话", (rows) => readHistory(read, true, rows, conflicts));
+        projects =
+            (await readStage(read, issues, "项目目录", async () => {
+                const entries = await read.projects();
+                if (entries.length !== new Set(entries.map(({ id }) => id)).size)
+                    throw new Error("App 云端项目目录含重复 ID");
+                return entries;
+            })) ?? [];
+        for (const project of projects)
+            await readRows(project.title, (rows) => readProject(read, project, rows, conflicts));
+    } catch (error) {
+        if (!isCloudRateLimited(error)) throw error;
+        rateLimited = true;
     }
     read.current();
     for (const id of conflicts) conversations.delete(id);
@@ -258,5 +269,6 @@ export async function readCloudDirectory(read: CloudDirectoryReader): Promise<Cl
         projects,
         issues,
         conflicts: [...conflicts],
+        ...(rateLimited && { rateLimited: true }),
     };
 }

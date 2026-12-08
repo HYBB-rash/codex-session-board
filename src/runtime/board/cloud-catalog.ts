@@ -3,8 +3,10 @@ import {
     type CloudDirectory,
     sameCloudTime,
 } from "../../extensions/cloud-directory.js";
+import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { DesktopAccount, ThreadId } from "../../extensions/desktop/identity.js";
+import type { CloudReadCooldown } from "./cloud-read-cooldown.js";
 
 const sameRow = (a: CloudConversation, b: CloudConversation) =>
     a.title === b.title &&
@@ -35,23 +37,29 @@ export async function reconcileCloudCatalog(
     app: Pick<DesktopConnection, "cloud">,
     account: DesktopAccount,
     current: () => void,
+    cooldown: CloudReadCooldown,
 ): Promise<ReconciledCatalog> {
     const first = await app.cloud({ action: "directory" }, account);
     current();
+    if (first.rateLimited) cooldown.pause();
+    if (cooldown.paused()) return { ...first, conversations: [], complete: false };
     const second = await app.cloud({ action: "directory" }, account);
     current();
+    if (second.rateLimited) cooldown.pause();
     const { rows, disputed } = reconcileRows(first, second);
     for (const id of [...disputed].slice(0, 12)) {
+        if (cooldown.paused()) break;
         try {
             const row = await app.cloud({ action: "read", id }, account);
             current();
             rows.set(id, row);
             disputed.delete(id);
-        } catch {
+        } catch (error) {
             current();
+            if (isCloudRateLimited(error)) cooldown.pause();
         }
     }
-    const complete = !first.issues.length && !second.issues.length;
+    const complete = !cooldown.paused() && !first.issues.length && !second.issues.length;
     const issues = [...new Set([...first.issues, ...second.issues])];
     if (disputed.size) issues.push(`${disputed.size} 条云端会话待核对`);
     return {

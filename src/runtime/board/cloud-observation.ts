@@ -6,8 +6,10 @@ import {
     type CloudHistoryWindow,
     sameCloudTime,
 } from "../../extensions/cloud-directory.js";
+import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
+import { cloudReadRateLimitMessage, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 
 interface ActivityPorts {
     history(archived: boolean, offset: number): Promise<CloudHistoryWindow>;
@@ -80,7 +82,12 @@ function replacesCloudPlacement(
     return !phase.terminal || sameTurn || observedAt >= since;
 }
 
-export function createCloudObservation(ports: ActivityPorts, since: number, clock = Date.now) {
+export function createCloudObservation(
+    ports: ActivityPorts,
+    since: number,
+    clock = Date.now,
+    cooldown = createCloudReadCooldown(clock),
+) {
     const checked = new Map<ThreadId, number>();
     const changed = new Set<ThreadId>();
     const running = new Set<ThreadId>();
@@ -88,7 +95,6 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
     let initialHeadAt: number | undefined;
     let nextHead = 0;
     let nextDetail = 0;
-    let backoffUntil = 0;
     let archivedOffset = 0;
     let olderActiveOffset: number | null = null;
     let scanArchiveNext = true;
@@ -111,7 +117,7 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
         const now = clock();
         await checkHead(rows, now, scan);
         for (const id of pendingDetails(now, sorting)) {
-            if (clock() < backoffUntil) return;
+            if (cooldown.paused()) return;
             if (!submitted.has(id)) await checkDetail(id, now, rows);
         }
     }
@@ -128,7 +134,7 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
         queue(head.rows, rows);
         olderActiveOffset =
             head.nextOffset === null ? null : (olderActiveOffset ?? head.nextOffset);
-        if (scan === "full") await checkOlderHistory(rows);
+        if (scan === "full" && !cooldown.paused()) await checkOlderHistory(rows);
     }
 
     async function checkOlderHistory(rows: ReadonlyMap<ThreadId, CloudConversation>) {
@@ -146,7 +152,7 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
             else olderActiveOffset = page.nextOffset;
         } catch (failure) {
             ports.current();
-            if (rateLimited(failure)) throw failure;
+            if (isCloudRateLimited(failure)) throw failure;
             if (archived) archivedOffset = 0;
             else olderActiveOffset = null;
             error = "部分云端历史变动暂不可读";
@@ -168,7 +174,7 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
             if (submitted.delete(id) || cardChanged(row, previous)) ports.published?.();
         } catch (failure) {
             ports.current();
-            if (rateLimited(failure)) throw failure;
+            if (isCloudRateLimited(failure)) throw failure;
             error = "部分云端会话状态暂不可读";
         }
     }
@@ -211,11 +217,8 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
     }
 
     function observationFailure(failure: unknown) {
-        if (rateLimited(failure)) {
-            error = "App 云端状态读取限流，稍后自动核对";
-            backoffUntil = clock() + 60000;
-            nextHead = backoffUntil;
-            nextDetail = backoffUntil;
+        if (isCloudRateLimited(failure)) {
+            if (cooldown.pause()) ports.published?.();
         } else {
             error = errorText(failure);
         }
@@ -223,13 +226,13 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
 
     async function readSubmissions(ids: ThreadId[]) {
         for (const id of ids) {
-            if (clock() < backoffUntil) return;
+            if (cooldown.paused()) return;
             await checkDetail(id, clock());
         }
     }
 
     function runSubmissions() {
-        if (pendingSubmissions || clock() < backoffUntil) return pendingSubmissions;
+        if (pendingSubmissions || cooldown.paused()) return pendingSubmissions;
         const ready = submittedTargets(clock());
         if (ready.length === 0) return;
         pendingSubmissions = readSubmissions(ready)
@@ -241,7 +244,7 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
     }
 
     return {
-        error: () => error,
+        error: () => (cooldown.paused() ? cloudReadRateLimitMessage : error),
         followSubmission(id: ThreadId) {
             if (submitted.has(id)) return false;
             submitted.set(id, clock() + submittedLifetime);
@@ -260,7 +263,7 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
             scan: "recent" | "full" = "full",
         ) {
             await runSubmissions();
-            if (pending || clock() < nextDetail) return pending;
+            if (pending || cooldown.paused() || clock() < nextDetail) return pending;
             if (scan === "recent" && initialHeadAt !== undefined)
                 nextHead = Math.max(nextHead, initialHeadAt + headInterval);
             initialHeadAt = undefined;
@@ -275,8 +278,4 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
             return pending;
         },
     };
-}
-
-function rateLimited(error: unknown) {
-    return /429|too many requests|rate limit/i.test(errorText(error));
 }

@@ -7,6 +7,7 @@ import {
     type CloudProject,
     cloudProjectKey,
 } from "../../extensions/cloud-directory.js";
+import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.js";
 import type { CloudChange, CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import {
@@ -30,6 +31,7 @@ import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
+import { type CloudReadCooldown, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
@@ -56,10 +58,12 @@ interface Visit {
     writing: Set<ThreadId>;
     unsettled: Map<ThreadId, CloudChange>;
     observation: ReturnType<typeof createCloudObservation>;
+    cooldown: CloudReadCooldown;
     replyTargets: Set<ThreadId>;
     catalog?: CloudDirectory;
     recent?: CloudConversation[];
     catalogRead?: CatalogRead;
+    retryCatalogue?: boolean;
     error?: string;
 }
 
@@ -223,6 +227,7 @@ export function createCloudBoard(
     clock = Date.now,
 ) {
     let visit: Visit | undefined;
+    const cooldowns = new Map<string, CloudReadCooldown>();
     const listeners = new Set<() => void>();
     function publish() {
         ports.published?.();
@@ -231,8 +236,11 @@ export function createCloudBoard(
 
     function startVisit(owner: Owner): Visit {
         const since = clock() / 1000;
+        const cooldown = cooldowns.get(owner.accountScope) ?? createCloudReadCooldown(clock);
+        cooldowns.set(owner.accountScope, cooldown);
         const active: Visit = {
             owner,
+            cooldown,
             generation: crypto.randomUUID(),
             writing: new Set(),
             unsettled: new Map(),
@@ -252,6 +260,7 @@ export function createCloudBoard(
                 },
                 since,
                 clock,
+                cooldown,
             ),
         };
         return active;
@@ -275,22 +284,45 @@ export function createCloudBoard(
             throw new Error("App 账号已变更，请刷新");
     }
 
+    function noteCatalogueLimit(active: Visit, error: unknown) {
+        if (!isCloudRateLimited(error)) return false;
+        active.retryCatalogue = true;
+        if (active.cooldown.pause()) publish();
+        return true;
+    }
+
+    function initialHistory(active: Visit) {
+        if (active.catalog || active.recent) return;
+        return desktop
+            .cloud({ action: "history", archived: false, offset: 0 }, active.owner)
+            .catch((error: unknown) => {
+                if (current() === active) noteCatalogueLimit(active, error);
+                return undefined;
+            });
+    }
+
     function refresh(expected: Visit) {
         if (expected.catalogRead) return expected.catalogRead.result;
+        if (expected.cooldown.paused()) {
+            expected.retryCatalogue = true;
+            return;
+        }
         if (expected.writing.size > 0) return;
-        const head =
-            expected.catalog || expected.recent
-                ? undefined
-                : desktop
-                      .cloud({ action: "history", archived: false, offset: 0 }, expected.owner)
-                      .catch(() => undefined);
+        delete expected.retryCatalogue;
+        const head = initialHistory(expected);
         const assertCurrent = () => assertVisit(expected);
         const newerRows = new Map<ThreadId, CloudConversation>();
-        const result = reconcileCloudCatalog(desktop, expected.owner, assertCurrent)
+        const result = reconcileCloudCatalog(
+            desktop,
+            expected.owner,
+            assertCurrent,
+            expected.cooldown,
+        )
             .then(async (catalog) => {
                 assertCurrent();
                 await reconcileWrites(expected, catalog, newerRows);
                 assertCurrent();
+                if (expected.cooldown.paused()) expected.retryCatalogue = true;
                 const previous = expected.catalog ?? {
                     conversations: expected.recent ?? [],
                     projects: [],
@@ -302,7 +334,8 @@ export function createCloudBoard(
                 delete expected.error;
             })
             .catch((error: unknown) => {
-                if (current() === expected) expected.error = errorText(error);
+                if (current() === expected && !noteCatalogueLimit(expected, error))
+                    expected.error = errorText(error);
             })
             .finally(() => {
                 delete expected.catalogRead;
@@ -408,6 +441,7 @@ export function createCloudBoard(
             if (!newerRows.has(id)) expected.unsettled.set(id, change);
         });
         for (const [id, change] of expected.unsettled) {
+            if (expected.cooldown.paused()) return;
             if (newerRows.has(id)) continue;
             try {
                 const row = await desktop.cloud({ action: "read", id }, expected.owner);
@@ -417,8 +451,9 @@ export function createCloudBoard(
                 await settleMatchingWrite(expected, row, change, receipts.get(id));
                 const scope = expected.owner.accountScope;
                 ports.observeArchive?.(scope, cardId(scope, id), row.archived);
-            } catch {
+            } catch (error) {
                 assertVisit(expected);
+                noteCatalogueLimit(expected, error);
             }
         }
     }
@@ -554,7 +589,9 @@ export function createCloudBoard(
             if (!active || active.owner.accountScope !== base.accountScope) return base;
             const scope = active.owner.accountScope;
             const refreshWork =
-                force || (!active.catalog && !active.error) ? refresh(active) : undefined;
+                force || active.retryCatalogue || (!active.catalog && !active.error)
+                    ? refresh(active)
+                    : undefined;
             if (force) await refreshWork;
             assertVisit(active);
             const records = active.catalog || active.recent ? await ports.load(scope) : {};

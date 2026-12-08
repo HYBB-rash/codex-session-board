@@ -124,6 +124,86 @@ test("disabling cloud access during the initial read retires its publication", a
     assert.equal(publications, 0);
 });
 
+for (const source of ["catalogue", "status polling"] as const) {
+    test(`${source} rate limits pause the other App read path and coalesce retry after cooldown`, async () => {
+        const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+        const row = cloudConversation({
+            id: "00000000-0000-4000-8000-00000000011a",
+            is_archived: false,
+        });
+        let clock = 1000000;
+        let limited = true;
+        let directoryReads = 0;
+        let historyReads = 0;
+        let detailReads = 0;
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {},
+            async sidebar(command) {
+                assert.equal(command.kind, "cloud");
+                switch (command.action) {
+                    case "directory":
+                        directoryReads++;
+                        return {
+                            conversations: [row],
+                            issues: [],
+                            conflicts: [],
+                            projects: [],
+                            ...(limited && source === "catalogue" && { rateLimited: true }),
+                        };
+                    case "history":
+                        historyReads++;
+                        if (limited && source === "status polling" && historyReads > 1)
+                            throw new Error("429 Too many requests");
+                        return { rows: [row], nextOffset: null };
+                    case "read":
+                        detailReads++;
+                        assert.equal(command.id, row.id);
+                        return row;
+                    default:
+                        assert.fail("unexpected App command");
+                }
+            },
+        });
+        const board = createCloudBoard(
+            desktop,
+            {
+                owner: () => owner,
+                load: async () => ({}),
+                async save() {},
+            },
+            () => clock,
+        );
+        const base = {
+            accountScope: owner.accountScope,
+            states: {},
+            sessions: [] as BoardSession[],
+        };
+        await board.snapshot(base, true, true);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const reads = source === "catalogue" ? [1, 1, 0] : [2, 2, 0];
+        assert.deepEqual([directoryReads, historyReads, detailReads], reads);
+        const generation = board.generation();
+        assert(generation && board.followSubmission(generation, row.id));
+        clock += 59999;
+        const paused = await board.snapshot(base, true, true);
+        assert.equal(paused.sessions[0]?.threadId, row.id);
+        assert("cloudIssues" in paused);
+        assert.match(JSON.stringify(paused.cloudIssues), /限流/);
+        assert.deepEqual([directoryReads, historyReads, detailReads], reads);
+
+        limited = false;
+        clock++;
+        await board.snapshot(base, false, true);
+        const joined = await board.snapshot(base, true, true);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal(directoryReads, Number(reads[0]) + 2);
+        assert.equal(detailReads, 1);
+        assert("cloudIssues" in joined);
+        assert.deepEqual(joined.cloudIssues, []);
+    });
+}
+
 for (const failure of ["pagination", "unread conflict"] as const) {
     test(`the cold board retains a confirmed first-page card after ${failure} until a complete scan omits it`, async () => {
         const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };

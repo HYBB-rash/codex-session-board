@@ -108,6 +108,29 @@ test("a later history page can fail without discarding validated active or archi
     ]);
 });
 
+test("a rate-limited directory returns validated pages without reading other stages", async () => {
+    const pages: number[] = [];
+    const directory = await readCloudDirectory(
+        reader({
+            async history(archive, offset) {
+                assert.equal(archive, false);
+                pages.push(offset);
+                if (offset > 0) throw new Error("429 Too many requests");
+                return { offset, limit: 1, total: 2, items: [active] };
+            },
+            async projects() {
+                assert.fail("the project request ignored the rate limit");
+            },
+        }),
+    );
+    assert.deepEqual(pages, [0, 1]);
+    assert.equal(directory.rateLimited, true);
+    assert.deepEqual(
+        directory.conversations.map(({ id }) => id),
+        [chat],
+    );
+});
+
 test("a page with a repeated ID is quarantined while unaffected history and project prefixes survive", async () => {
     const second = "00000000-0000-4000-8000-000000000003";
     const unknown = "00000000-0000-4000-8000-000000000004";
