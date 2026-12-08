@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import type { IpcMainInvokeEvent } from "electron";
 import type { ComposerDraft } from "../../composer/contract.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
+import { type CloudCommand, parseCloudRequest } from "./cloud.js";
 import { type DesktopAccount, isUuid, hostId as parseHostId, uuidPattern } from "./identity.js";
 import { desktopWorldSource } from "./world-source.js";
 
@@ -206,6 +207,8 @@ function parseAuthenticatedCommand(command: DesktopFields) {
         command;
     const account = parseAccount(accountId, userId, "Invalid board account");
     switch (kind) {
+        case "cloud":
+            return { kind, ...account, ...parseCloudRequest(command) } satisfies CloudCommand;
         case "settings":
             return { kind: "settings" as const, ...account };
         case "draft": {
@@ -258,7 +261,7 @@ export type DesktopRequest =
 export type DesktopCommand = Exclude<DesktopRequest, { kind: "local-project-root" }>;
 export type DesktopNavigation = Exclude<
     DesktopCommand,
-    { kind: "context" | "move" | "project-registry" | "data-home" | "side-chat-links" }
+    { kind: "context" | "cloud" | "move" | "project-registry" | "data-home" | "side-chat-links" }
 >;
 
 export function boardDesktopRequest(event: IpcMainInvokeEvent, value: unknown): Promise<unknown> {
