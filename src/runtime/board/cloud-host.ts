@@ -1,9 +1,9 @@
-import { accountKey } from "../../extensions/desktop/identity.js";
+import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
 import { boardDesktopRequest } from "../../extensions/desktop/main.js";
 import { readSettings } from "../../extensions/settings.js";
 import { isRecord } from "../../object.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
-import { cloudWriteJournal } from "./cloud-write-journal.js";
+import { cloudWriteJournal, type PendingCloudWrite } from "./cloud-write-journal.js";
 import { cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
 type Execute = (script: string) => Promise<unknown>;
@@ -13,6 +13,26 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
     const catalogue = cloudCatalogueStore(directory);
     const allowed = (account: string, scope: string) =>
         readSettings(loadSettings(account)).cloudSessionScopes?.includes(scope) === true;
+
+    function pendingWrite(scope: string, id: ThreadId, receipt?: string) {
+        try {
+            return journal
+                .pending(scope)
+                ?.find((entry) => entry.id === id && (!receipt || entry.receipt === receipt));
+        } catch {
+            return undefined;
+        }
+    }
+
+    function saveConfirmed(
+        scope: string,
+        write: Pick<PendingCloudWrite, "id" | "change">,
+        row: unknown,
+    ) {
+        try {
+            catalogue.confirm(scope, write.id, row, write.change);
+        } catch {}
+    }
 
     async function checkedAccount(scope: string, execute: Execute) {
         const context = await boardDesktopRequest(execute, { kind: "context" });
@@ -26,27 +46,32 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
     }
 
     return {
-        desktop(command: unknown, execute: Execute) {
-            return boardDesktopRequest(
+        async desktop(command: unknown, execute: Execute) {
+            const request: { readback?: { scope: string; write: PendingCloudWrite } } = {};
+            const result = await boardDesktopRequest(
                 execute,
                 command,
                 async (change, send) => {
                     const result = await journal.dispatch(change, allowed, send);
-                    if (result.status === "confirmed") {
-                        try {
-                            const scope = cloudWorkspaceScope(accountKey(change));
-                            catalogue.confirm(scope, change.id, result.row);
-                        } catch {
-                            return result;
-                        }
-                    }
+                    if (result.status === "confirmed")
+                        saveConfirmed(cloudWorkspaceScope(accountKey(change)), change, result.row);
                     return result;
                 },
                 (cloud) => {
                     const account = accountKey(cloud);
-                    return allowed(account, cloudWorkspaceScope(account));
+                    const scope = cloudWorkspaceScope(account);
+                    if (!allowed(account, scope)) return false;
+                    if (cloud.action === "read") {
+                        const write = pendingWrite(scope, cloud.id);
+                        if (write) request.readback = { scope, write };
+                    }
+                    return true;
                 },
             );
+            const readback = request.readback;
+            if (readback && pendingWrite(readback.scope, readback.write.id, readback.write.receipt))
+                saveConfirmed(readback.scope, readback.write, result);
+            return result;
         },
         pending: journal.pending,
         async catalogue(scope: unknown, input: unknown, execute: Execute) {

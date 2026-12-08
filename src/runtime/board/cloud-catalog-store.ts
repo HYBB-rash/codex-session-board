@@ -6,6 +6,7 @@ import {
     cloudConversation,
     isCloudProjectId,
 } from "../../extensions/cloud-directory.js";
+import { type CloudChange, matchesCloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
 import { atomicWrite } from "../../extensions/records.js";
 import { allowErrno } from "../../installer/system-files.js";
@@ -103,13 +104,18 @@ export function cloudCatalogueStore(directory: string) {
             atomicWrite(file, { ...next, conversations: [...rows.values()], confirmedAt });
             return null;
         },
-        confirm(scope: string, id: ThreadId, value: CloudConversation) {
+        confirm(scope: string, id: ThreadId, value: unknown, change: CloudChange) {
             const file = fileFor(scope);
             const cached = load(file);
             if (!cached) return;
             const row = cachedConversation(value);
             const verifiedAt = Date.now();
-            if (row.id !== id || (cached.confirmedAt[id] ?? 0) > verifiedAt) return;
+            if (
+                row.id !== id ||
+                !matchesCloudChange(change, row) ||
+                (cached.confirmedAt[id] ?? 0) > verifiedAt
+            )
+                return;
             const rows = new Map(cached.conversations.map((item) => [item.id, item]));
             rows.set(id, row);
             atomicWrite(file, {

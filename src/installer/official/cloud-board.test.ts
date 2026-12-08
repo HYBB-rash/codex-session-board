@@ -27,7 +27,7 @@ function fixture(directory: string) {
             assert.match(String((params as { expression: string }).expression), /fixtureBinding/);
             assert(native.length > 0, "unexpected call into App");
             calls++;
-            return { result: { result: { value: native.shift() } } };
+            return { result: { result: { value: await native.shift() } } };
         },
         onEvent: () => () => {},
         close() {},
@@ -205,4 +205,66 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     reopened.native.push(account, account);
     await reopened.request(catalogue, scope, currentRead);
     assert.deepEqual(await reopened.request(catalogue, scope), currentRead);
+});
+
+test("only an exact App read for a still-pending write updates the saved cloud catalogue", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-readback-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const before = {
+        id: boardId,
+        title: "Work",
+        projectId: null,
+        origin: "tpp",
+        archived: false,
+        createdAt: null,
+        updatedAt: null,
+    };
+    const archived = { ...before, archived: true };
+    const saved = { checkedAt: 1000, projects: [], conversations: [before] };
+    const write = {
+        ...account,
+        kind: "cloud",
+        action: "change",
+        id: boardId,
+        boardRoute: boardId,
+        generation: boardId,
+        change: { kind: "archive", updatedAt: 0, archived: true },
+    };
+    const read = { ...account, kind: "cloud", action: "read", id: boardId };
+    const { native, request } = fixture(directory);
+    native.push(account, account, { status: "pending" });
+    await request(workspace, { accountScope: scope, enabled: true });
+    await request(catalogue, scope, saved);
+    assert.deepEqual(await request(desktop, write), { status: "pending" });
+    const [pendingWrite] = (await request(pending, scope)) as PendingCloudWrite[];
+    assert(pendingWrite);
+
+    native.push(before, account);
+    await request(desktop, read);
+    assert.deepEqual(await request(catalogue, scope), saved);
+    let finishStale!: (result: typeof archived) => void;
+    native.push(
+        new Promise<typeof archived>((resolve) => {
+            finishStale = resolve;
+        }),
+    );
+    const staleRead = request(desktop, read);
+    assert.equal(native.length, 0);
+
+    native.push(archived);
+    assert.deepEqual(await request(desktop, read), archived);
+    const reopened = fixture(directory);
+    reopened.native.push(account);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...saved,
+        conversations: [archived],
+    });
+    assert.deepEqual(await reopened.request(pending, scope), [pendingWrite]);
+    await request(pending, scope, pendingWrite.receipt);
+    native.push({ status: "confirmed", row: before });
+    await request(desktop, { ...write, change: { ...write.change, archived: false } });
+    finishStale(archived);
+    assert.deepEqual(await staleRead, archived);
+    reopened.native.push(account);
+    assert.deepEqual(await reopened.request(catalogue, scope), saved);
 });
