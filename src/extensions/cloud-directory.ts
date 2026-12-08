@@ -1,0 +1,209 @@
+import { errorText } from "../error-text.js";
+import { object } from "../object.js";
+import { isThreadId, type ThreadId } from "./desktop/identity.js";
+
+export interface CloudConversation {
+    id: ThreadId;
+    title: string;
+    projectId: string | null;
+    origin: string | null;
+    archived: boolean;
+    createdAt: number | null;
+    updatedAt: number | null;
+}
+
+export interface CloudProject {
+    id: string;
+    title: string;
+}
+
+export interface CloudDirectory {
+    conversations: CloudConversation[];
+    projects: CloudProject[];
+    issues: string[];
+    conflicts: ThreadId[];
+}
+
+interface HistoryPage {
+    items: unknown[];
+    offset: number;
+    limit: number;
+    total: number;
+}
+
+interface ProjectPage {
+    items: unknown[];
+    cursor: string | null | undefined;
+}
+
+export interface CloudDirectoryReader {
+    history(archived: boolean, offset: number): Promise<HistoryPage>;
+    projects(): Promise<CloudProject[]>;
+    projectPage(id: string, cursor: string | null): Promise<ProjectPage>;
+    current(): void;
+}
+
+export function isCloudProjectId(value: unknown): value is string {
+    return typeof value === "string" && /^g-[a-z]-[\da-z-]{1,100}$/i.test(value);
+}
+
+function timestamp(value: unknown) {
+    const seconds = typeof value === "string" ? Date.parse(value) / 1000 : value;
+    return typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+export function cloudConversation(value: unknown, exact = false): CloudConversation {
+    const raw = object<
+        | "id"
+        | "conversation_id"
+        | "is_archived"
+        | "gizmo_id"
+        | "conversation_origin"
+        | "title"
+        | "create_time"
+        | "update_time"
+    >(value);
+    const id = raw?.[exact ? "conversation_id" : "id"];
+    if (!raw || !isThreadId(id) || typeof raw.is_archived !== "boolean")
+        throw new Error("App 云端会话回执不完整");
+    if (
+        raw.gizmo_id != null &&
+        (typeof raw.gizmo_id !== "string" || !/^g-[\da-z-]{1,100}$/i.test(raw.gizmo_id))
+    )
+        throw new Error("App 云端 Gizmo ID 无效");
+    if (raw.conversation_origin != null && typeof raw.conversation_origin !== "string")
+        throw new Error("App 云端会话来源无效");
+    return {
+        id,
+        title: typeof raw.title === "string" && raw.title.trim() ? raw.title : "未命名会话",
+        projectId: isCloudProjectId(raw.gizmo_id) ? raw.gizmo_id : null,
+        origin: raw.conversation_origin || null,
+        archived: raw.is_archived,
+        createdAt: timestamp(raw.create_time),
+        updatedAt: timestamp(raw.update_time),
+    };
+}
+
+async function readHistory(read: CloudDirectoryReader, archived: boolean) {
+    const rows = new Map<ThreadId, CloudConversation>();
+    let offset = 0;
+    for (let index = 0; index < 160; index++) {
+        read.current();
+        const page = await read.history(archived, offset);
+        read.current();
+        if (
+            !Number.isSafeInteger(page.total) ||
+            !Number.isSafeInteger(page.limit) ||
+            page.limit < 1 ||
+            page.offset !== offset ||
+            page.items.length > page.limit ||
+            page.total < offset + page.items.length ||
+            (page.items.length < page.limit && page.total !== offset + page.items.length)
+        )
+            throw new Error("App 云端历史分页不完整");
+        for (const raw of page.items) {
+            const row = cloudConversation(raw);
+            if (row.archived !== archived || rows.has(row.id))
+                throw new Error("App 云端历史含重复或归档状态冲突");
+            rows.set(row.id, row);
+        }
+        offset += page.items.length;
+        if (page.items.length < page.limit) return rows;
+    }
+    throw new Error("App 云端历史未到达分页终点");
+}
+
+async function readProject(read: CloudDirectoryReader, project: CloudProject) {
+    const rows = new Map<ThreadId, CloudConversation>();
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    for (let index = 0; index < 160; index++) {
+        read.current();
+        const page = await read.projectPage(project.id, cursor);
+        read.current();
+        for (const raw of page.items) {
+            const row = cloudConversation(raw);
+            if (rows.has(row.id) || (row.projectId && row.projectId !== project.id))
+                throw new Error("App 云端项目含重复或归属冲突");
+            rows.set(row.id, { ...row, projectId: project.id });
+        }
+        cursor = page.cursor ?? null;
+        if (cursor === null) return rows;
+        if (!cursor || seen.has(cursor)) throw new Error("App 云端项目游标未推进");
+        seen.add(cursor);
+    }
+    throw new Error("App 云端项目未到达分页终点");
+}
+
+function mergeRows(
+    conversations: Map<ThreadId, CloudConversation>,
+    conflicts: Set<ThreadId>,
+    rows: ReadonlyMap<ThreadId, CloudConversation> | undefined,
+) {
+    for (const [id, row] of rows ?? []) {
+        if (conflicts.has(id)) continue;
+        const existing = conversations.get(id);
+        if (
+            existing &&
+            (existing.archived !== row.archived ||
+                (existing.projectId && row.projectId && existing.projectId !== row.projectId))
+        ) {
+            conflicts.add(id);
+            conversations.delete(id);
+        } else {
+            conversations.set(
+                id,
+                existing ? { ...existing, projectId: existing.projectId ?? row.projectId } : row,
+            );
+        }
+    }
+}
+
+async function readStage<T>(
+    read: CloudDirectoryReader,
+    issues: string[],
+    label: string,
+    work: () => Promise<T>,
+) {
+    read.current();
+    try {
+        return await work();
+    } catch (error) {
+        read.current();
+        issues.push(`${label}：${errorText(error)}`);
+        return undefined;
+    }
+}
+
+export async function readCloudDirectory(read: CloudDirectoryReader): Promise<CloudDirectory> {
+    const conversations = new Map<ThreadId, CloudConversation>();
+    const conflicts = new Set<ThreadId>();
+    const issues: string[] = [];
+    for (const [archived, label] of [
+        [false, "活动会话"],
+        [true, "归档会话"],
+    ] as const) {
+        const rows = await readStage(read, issues, label, () => readHistory(read, archived));
+        mergeRows(conversations, conflicts, rows);
+    }
+    const projects =
+        (await readStage(read, issues, "项目目录", async () => {
+            const entries = await read.projects();
+            if (entries.length !== new Set(entries.map(({ id }) => id)).size)
+                throw new Error("App 云端项目目录含重复 ID");
+            return entries;
+        })) ?? [];
+    for (const project of projects)
+        mergeRows(
+            conversations,
+            conflicts,
+            await readStage(read, issues, project.title, () => readProject(read, project)),
+        );
+    read.current();
+    return {
+        conversations: [...conversations.values()],
+        projects,
+        issues,
+        conflicts: [...conflicts],
+    };
+}

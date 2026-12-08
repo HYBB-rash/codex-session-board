@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type CloudDirectoryReader, readCloudDirectory } from "./cloud-directory.js";
+
+const chat = "00000000-0000-4000-8000-000000000001";
+const work = "00000000-0000-4000-8000-000000000002";
+const projectId = "g-p-00000000000000000000000000000001";
+const active = { id: chat, title: "Chat", is_archived: false };
+const archived = {
+    id: work,
+    title: "Work",
+    is_archived: true,
+    conversation_origin: "tpp",
+    gizmo_id: "g-syntheticGPT",
+};
+
+function reader(overrides: Partial<CloudDirectoryReader> = {}): CloudDirectoryReader {
+    return {
+        async history(archive) {
+            return { offset: 0, limit: 100, total: 1, items: [archive ? archived : active] };
+        },
+        async projects() {
+            return [{ id: projectId, title: "Project" }];
+        },
+        async projectPage() {
+            return { items: [active], cursor: null };
+        },
+        current() {},
+        ...overrides,
+    };
+}
+
+test("the same App conversation from history and a project produces one card", async () => {
+    const directory = await readCloudDirectory(reader());
+    assert.deepEqual(directory.issues, []);
+    assert.deepEqual(directory.conflicts, []);
+    assert.deepEqual(
+        directory.conversations.map(({ id, projectId, archived, origin }) => ({
+            id,
+            projectId,
+            archived,
+            origin,
+        })),
+        [
+            { id: chat, projectId, archived: false, origin: null },
+            { id: work, projectId: null, archived: true, origin: "tpp" },
+        ],
+    );
+});
+
+test("a conflicting archive row cannot return through a project entry", async () => {
+    const directory = await readCloudDirectory(
+        reader({
+            async history(archive) {
+                return {
+                    offset: 0,
+                    limit: 100,
+                    total: 1,
+                    items: [{ ...active, is_archived: archive }],
+                };
+            },
+        }),
+    );
+    assert.deepEqual(directory.conflicts, [chat]);
+    assert.deepEqual(directory.conversations, []);
+});
+
+test("incomplete history does not discard verified archives or project rows", async () => {
+    const directory = await readCloudDirectory(
+        reader({
+            async history(archive) {
+                return archive
+                    ? { offset: 0, limit: 100, total: 1, items: [archived] }
+                    : { offset: 0, limit: 100, total: 2, items: [active] };
+            },
+        }),
+    );
+    assert.match(directory.issues[0] ?? "", /活动会话.*分页不完整/);
+    assert.deepEqual(
+        directory.conversations.map(({ id }) => id),
+        [work, chat],
+    );
+});
+
+test("App history totals can grow until reaching the final page", async () => {
+    const offsets: number[] = [];
+    const directory = await readCloudDirectory(
+        reader({
+            async history(archive, offset) {
+                if (!archive) return { offset, limit: 2, total: 1, items: [active] };
+                offsets.push(offset);
+                const item = (index: number) => ({
+                    ...archived,
+                    id: `00000000-0000-4000-8010-${String(index).padStart(12, "0")}`,
+                });
+                return offset < 4
+                    ? {
+                          offset,
+                          limit: 2,
+                          total: offset + 3,
+                          items: [item(offset), item(offset + 1)],
+                      }
+                    : { offset, limit: 2, total: 5, items: [item(4)] };
+            },
+        }),
+    );
+    assert.deepEqual(offsets, [0, 2, 4]);
+    assert.deepEqual(directory.issues, []);
+    assert.equal(directory.conversations.filter(({ archived }) => archived).length, 5);
+});
