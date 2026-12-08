@@ -22,6 +22,18 @@ export interface PriorityEdit extends PriorityRevision {
     operation: string;
 }
 
+export interface CloudPriorityEdit extends PriorityRevision {
+    kind: "cloud";
+    id: string;
+    accountScope: string;
+    value: Priority;
+    operation: string;
+}
+
+export type BoardPriorityEdit =
+    | Omit<PriorityEdit, "accountScope">
+    | Omit<CloudPriorityEdit, "accountScope">;
+
 export function isPriority(value: unknown): value is Priority {
     return value === null || priorityLevels.some((level) => level === value);
 }

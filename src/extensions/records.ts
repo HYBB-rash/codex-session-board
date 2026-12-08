@@ -7,6 +7,7 @@ import { settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
+import type { Priority } from "./priority-types.js";
 import type { ProjectJournal } from "./project-management-types.js";
 
 export interface CardRecord {
@@ -17,6 +18,7 @@ export interface CardRecord {
     inputKey?: string;
     confirmedInputKey?: string;
     manual?: boolean;
+    priority?: Priority;
     manualTurnId?: string;
     phaseKey?: string;
     pendingPhaseKey?: string;
