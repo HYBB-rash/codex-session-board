@@ -30,6 +30,8 @@ The observer also walks archived and older active history one page at a time. If
 
 The [desktop write journal](../../src/runtime/board/cloud-write-journal.ts) records operations before invoking the App and limits concurrency by workspace and session. Pending receipts survive a restart. The [native write bridge](../../src/extensions/desktop/cloud.ts) passes the workspace identity and a check for the current board to the App dispatcher. An explicit rejection settles the operation. The observer includes unsettled session IDs in its detail reads even if history has yet to change. A matching result clears the receipt. Automatic and manual checks use reads only.
 
+The desktop saves the last completely reconciled catalogue as private card metadata scoped to the enabled App workspace. On reopening, the board can show those cards read-only while the App confirms them, including when history reads are rate limited. The desktop verifies the current workspace and the opt-in setting before loading or saving the snapshot. The snapshot contains titles, IDs, source, archive state, project and times. Conversation content and activity details stay in the App. The desktop uses a separate snapshot from the public interfaces.
+
 ## Local state and public operations
 
 See [board records and recovery](recovery.md) for commit ownership by storage mode and lost archive or restore replies.
