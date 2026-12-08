@@ -66,3 +66,49 @@ test("a cloud card retains its note and priority when dragged from unplaced", as
     assert.equal(placed.session.note, "Review");
     assert.equal(placed.session.priority, "high");
 });
+
+test("active cloud cards copy the same private destination as the App", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const project = { id: "g-p-fixture", title: "Fixture project" };
+    const conversations = [
+        { origin: null, projectId: project.id, archived: false },
+        { origin: "tpp", projectId: null, archived: false },
+        { origin: null, projectId: null, archived: true },
+    ].map((row, index) => {
+        const id = `00000000-0000-4000-8000-00000000000${index + 1}`;
+        assert(isThreadId(id));
+        return { ...row, id, title: "Cloud", createdAt: null, updatedAt: null };
+    });
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            assert.equal(command.action, "directory");
+            return { conversations, projects: [project], issues: [], conflicts: [] };
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+    });
+    const snapshot = await board.snapshot(
+        {
+            accountScope: owner.accountScope,
+            states: {},
+            sessions: [] as BoardSession[],
+            archivedSessions: [] as BoardSession[],
+        },
+        false,
+    );
+    assert.deepEqual(
+        snapshot.sessions.map(({ cloudSource, sessionLink }) => [cloudSource, sessionLink]),
+        [
+            ["chat", { url: "https://chatgpt.com/c/00000000-0000-4000-8000-000000000001" }],
+            ["work", { url: "https://chatgpt.com/c/00000000-0000-4000-8000-000000000002" }],
+        ],
+    );
+    assert.equal(snapshot.archivedSessions.length, 1);
+    assert.equal(snapshot.archivedSessions[0]?.sessionLink, undefined);
+});

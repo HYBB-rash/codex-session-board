@@ -18,6 +18,7 @@ import {
     isThreadId,
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
+import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
 import type { BoardState } from "../../extensions/placement.js";
 import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
@@ -90,10 +91,12 @@ function projectCard(
     const project = catalog.projects.find(({ id }) => id === row.projectId);
     const canWrite = writes && writableCloudOrigin(row.origin) && !pending;
     const { version, note, inputVersion, state, manual, reason } = record;
-    const priority = {
-        priority: record.priority ?? undefined,
-        priorityRevision: row.archived ? undefined : { storeId: scope, recordKey: id, version },
-    };
+    const activeActions = row.archived
+        ? {}
+        : {
+              sessionLink: { url: cloudSessionLinkUrl(row.id) },
+              priorityRevision: { storeId: scope, recordKey: id, version },
+          };
     return {
         id,
         title: pendingTitle(row, pending),
@@ -109,7 +112,8 @@ function projectCard(
         canOpen: true,
         canDefer: true,
         readOnly: row.archived,
-        ...priority,
+        priority: record.priority ?? undefined,
+        ...activeActions,
         threadId: row.id,
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
