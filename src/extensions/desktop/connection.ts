@@ -7,6 +7,7 @@ import type {
     ProjectChange,
     ProjectValue,
 } from "../project-management-types.js";
+import type { CloudReplies, CloudRequest } from "./cloud.js";
 import {
     type DesktopAccount,
     encodeCardId,
@@ -734,6 +735,16 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         request,
         async context(): Promise<SidebarContext> {
             return (await sidebar({ kind: "context" })) as SidebarContext;
+        },
+        async cloud<Command extends CloudRequest>(
+            command: Command,
+            identity: DesktopAccount,
+        ): Promise<CloudReplies[Command["action"]]> {
+            return (await sidebar({
+                ...command,
+                kind: "cloud",
+                ...identity,
+            })) as CloudReplies[Command["action"]];
         },
         sideChatLinks,
         dataHome(connection: HostConnection, identity: DesktopAccount): Promise<string> {

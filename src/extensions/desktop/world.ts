@@ -11,6 +11,7 @@ import type {
     NativeProjectValue,
 } from "../project-management-types.js";
 import type { TodoComposerBinding } from "../todo/types.js";
+import { cloudWorld } from "./cloud.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
@@ -69,7 +70,7 @@ function requireNativeComposer() {
     return native;
 }
 
-interface DesktopScope {
+export interface DesktopScope {
     get<T>(atom: DesktopAtom<T>, key?: string): T;
     watch?(observer: (reader: Pick<DesktopScope, "get">) => void): () => void;
     set: unknown;
@@ -925,6 +926,32 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     const owner = command.kind === "watch-conversation" ? command.target : command;
     assertDesktopAccount(owner, account, () => scope === appScope());
     switch (command.kind) {
+        case "cloud": {
+            const atoms = desktopAccountAtoms(modules);
+            let retired = false;
+            const detach = scope.watch?.((reader) => {
+                const identity = readDesktopAccount(reader, atoms);
+                if (!identity || accountKey(account) !== accountKey(identity)) retired = true;
+            });
+            const current = () => {
+                const identity = readDesktopAccount(scope, atoms);
+                if (retired || !identity) throw new Error("Codex account retired");
+                assertDesktopAccount(account, identity, () => scope === appScope());
+            };
+            try {
+                current();
+                return await cloudWorld(
+                    command,
+                    scope,
+                    (markers) => exported(modules, markers),
+                    current,
+                    (path, route) =>
+                        navigateBesideBoard(route, path, () => desktopRouter().navigate(path)),
+                );
+            } finally {
+                detach?.();
+            }
+        }
         case "watch-conversation":
             return watchConversationRoute(desktopRouter(), command.target, command.id);
         case "draft":
