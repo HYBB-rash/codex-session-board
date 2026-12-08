@@ -1,4 +1,4 @@
-import type { CloudConversation } from "../../extensions/cloud-directory.js";
+import type { CloudConversation, CloudHistoryWindow } from "../../extensions/cloud-directory.js";
 import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
 import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
 import { boardDesktopRequest } from "../../extensions/desktop/main.js";
@@ -26,6 +26,7 @@ export function createCloudHost(
     let revision = 0;
 
     function confirmed(scope: string, row: CloudConversation) {
+        refresh.invalidate(scope);
         if (!notify) return;
         for (const [previous, event] of confirmations)
             if (event.scope === scope && event.value.row.id === row.id)
@@ -88,12 +89,13 @@ export function createCloudHost(
         return owner;
     }
 
+    function requireEnabled(account: string, scope: string) {
+        if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
+    }
+
     async function desktop(command: unknown, execute: Execute) {
-        const request: { apply?: (row: unknown) => void } = {};
-        const result = await boardDesktopRequest(
-            execute,
-            command,
-            async (change, send) => {
+        return boardDesktopRequest(execute, command, {
+            async change(change, send) {
                 const scope = cloudWorkspaceScope(accountKey(change));
                 refresh.invalidate(scope);
                 const result = await journal.dispatch(change, allowed, send);
@@ -104,21 +106,28 @@ export function createCloudHost(
                 }
                 return result;
             },
-            (cloud) => {
+            async read(cloud, send) {
                 const account = accountKey(cloud);
                 const scope = cloudWorkspaceScope(account);
-                if (!allowed(account, scope)) return false;
-                if (cloud.action === "read") {
-                    const apply = readProjection(scope, cloud.id, cloud.observe);
-                    if (apply) request.apply = apply;
+                const current = () => requireEnabled(account, scope);
+                current();
+                if (cloud.action === "history" && !cloud.archived && cloud.offset === 0) {
+                    return refresh.head(
+                        scope,
+                        () => send() as Promise<CloudHistoryWindow>,
+                        current,
+                        () => checkedOwner(scope, execute),
+                    );
                 }
-                return true;
+                const apply =
+                    cloud.action === "read" && readProjection(scope, cloud.id, cloud.observe);
+                const result = await send();
+                try {
+                    if (apply) apply(result);
+                } catch {}
+                return result;
             },
-        );
-        try {
-            request.apply?.(result);
-        } catch {}
-        return result;
+        });
     }
 
     return {
@@ -137,9 +146,7 @@ export function createCloudHost(
                 throw new Error("无效的云端目录请求");
             const owner = await checkedOwner(scope, execute);
             const account = accountKey(owner);
-            const current = () => {
-                if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
-            };
+            const current = () => requireEnabled(account, scope);
             const app = {
                 cloud: <Request extends CloudRequest>(command: Request) =>
                     desktop({ ...command, ...owner, kind: "cloud" }, execute) as Promise<

@@ -287,26 +287,31 @@ export type DesktopNavigation = Exclude<
     { kind: "context" | "cloud" | "move" | "project-registry" | "data-home" | "side-chat-links" }
 >;
 
+type CloudWriteCommand = Extract<CloudCommand, { action: "change" }>;
+type CloudReadCommand = Exclude<CloudCommand, CloudWriteCommand>;
+type CloudDispatch = {
+    change(
+        command: CloudWriteCommand,
+        send: (change: CloudWriteCommand["change"]) => Promise<unknown>,
+    ): Promise<unknown>;
+    read(command: CloudReadCommand, send: () => Promise<unknown>): Promise<unknown>;
+};
+
 export function boardDesktopRequest(
     execute: (script: string) => Promise<unknown>,
     value: unknown,
-    changeCloud?: (
-        command: Extract<CloudCommand, { action: "change" }>,
-        send: (change: Extract<CloudCommand, { action: "change" }>["change"]) => Promise<unknown>,
-    ) => Promise<unknown>,
-    allowCloud?: (command: CloudCommand) => boolean,
+    cloud?: CloudDispatch,
 ): Promise<unknown> {
     const command = parseDesktopCommand(value);
     if (command.kind === "local-project-root")
         return matchesLocalProjectRoot(command.cwd, command.roots);
     const send = () => execute(desktopWorldSource(command));
     if (command.kind === "cloud" && command.action === "change") {
-        if (!changeCloud) throw new Error("此桌面运行时未开放云端写入");
-        return changeCloud(command, (change) =>
+        if (!cloud) throw new Error("此桌面运行时未开放云端写入");
+        return cloud.change(command, (change) =>
             execute(desktopWorldSource({ ...command, change })),
         );
     }
-    if (command.kind === "cloud" && allowCloud && !allowCloud(command))
-        throw new Error("此工作区的云端看板已停用");
+    if (command.kind === "cloud" && cloud) return cloud.read(command, send);
     return send();
 }

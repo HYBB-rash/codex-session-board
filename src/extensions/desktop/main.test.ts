@@ -9,6 +9,12 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
     };
     const owner = { kind: "cloud", accountId: "workspace", userId: "user" };
     const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const disabledCloud = {
+        read() {
+            throw new Error("此工作区的云端看板已停用");
+        },
+        change: async () => assert.fail("unexpected cloud mutation"),
+    };
     for (const request of [
         { action: "directory" },
         { action: "history", archived: false, offset: 0 },
@@ -17,11 +23,11 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
         { action: "new", mode: "work", projectId: null, pageId: id, generation: id },
     ]) {
         assert.throws(
-            () => boardDesktopRequest(execute, { ...owner, ...request }, undefined, () => false),
+            () => boardDesktopRequest(execute, { ...owner, ...request }, disabledCloud),
             /云端看板已停用/,
         );
     }
     assert.equal(sent, 0);
-    await boardDesktopRequest(execute, { kind: "context" }, undefined, () => false);
+    await boardDesktopRequest(execute, { kind: "context" }, disabledCloud);
     assert.equal(sent, 1);
 });

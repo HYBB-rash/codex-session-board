@@ -117,6 +117,69 @@ test("a remaining App window can take over a failed scan and cannot reuse it acr
     await assert.rejects(second.request(readDirectory, scope, false), /已停用/);
 });
 
+test("official windows share the active first page only after checking each receiving workspace", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-shared-head-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const second = fixture(directory, channels);
+    const read = { ...account, kind: "cloud", action: "history", archived: false, offset: 0 };
+    const page = { rows: [], nextOffset: null };
+    first.native.push(account);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    const reading = deferred<typeof page>();
+    first.native.push(reading.promise);
+    const firstPage = first.request(desktop, read);
+    const secondPage = second.request(desktop, read);
+    assert.equal(first.calls(), 2);
+    assert.equal(second.calls(), 0);
+    second.native.push(account);
+    reading.resolve(page);
+    assert.deepEqual(await firstPage, page);
+    assert.deepEqual(await secondPage, page);
+    assert.equal(second.calls(), 1);
+
+    second.native.push({ ...account, userId: "another-user" });
+    await assert.rejects(second.request(desktop, read), /工作区已变更/);
+    second.native.push(page);
+    assert.deepEqual(await second.request(desktop, { ...read, archived: true }), page);
+    assert.equal(first.calls(), 2);
+
+    const verification = deferred<typeof account>();
+    second.native.push(verification.promise);
+    const stale = assert.rejects(second.request(desktop, read), /设置已变更/);
+    first.native.push(account, account);
+    await first.request(workspace, { accountScope: scope, enabled: false });
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    verification.resolve(account);
+    await stale;
+    first.native.push(page);
+    assert.deepEqual(await first.request(desktop, read), page);
+    assert.equal(first.calls(), 5);
+});
+
+test("the remaining App window can take over the active first page when its sender closes", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-head-owner-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const second = fixture(directory, channels);
+    const read = { ...account, kind: "cloud", action: "history", archived: false, offset: 0 };
+    const page = { rows: [], nextOffset: null };
+    first.native.push(account);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    const blocked = deferred<typeof page>();
+    first.native.push(blocked.promise);
+    const closing = assert.rejects(first.request(desktop, read), /closed/);
+    second.native.push(page);
+    const remaining = second.request(desktop, read);
+    assert.equal(second.calls(), 0);
+    blocked.reject(new Error("Window closed"));
+    await closing;
+    assert.deepEqual(await remaining, page);
+    assert.equal(second.calls(), 1);
+});
+
 test("the official bridge checks the workspace before enabling cloud reads or storing notes", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-board-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
