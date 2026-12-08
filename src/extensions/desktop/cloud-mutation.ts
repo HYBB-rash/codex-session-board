@@ -67,6 +67,7 @@ interface MutationPorts {
     send(change: CloudChange): Promise<unknown>;
     current(): void;
     pause(ms: number): Promise<void>;
+    dispatched?(): boolean;
 }
 
 function rejection(change: CloudChange, row: CloudConversation): string | undefined {
@@ -95,10 +96,19 @@ export async function confirmCloudMutation(
     try {
         await ports.send(change);
     } catch (error) {
+        if (ports.dispatched?.() === false)
+            return { status: "rejected", message: errorText(error) };
         ports.current();
         if (rejectedByApp(error))
             return { status: "rejected", message: `App 拒绝了此操作：${errorText(error)}` };
     }
+    return readCloudMutation(change, ports);
+}
+
+async function readCloudMutation(
+    change: CloudChange,
+    ports: MutationPorts,
+): Promise<CloudWriteResult> {
     for (const delay of [0, 650, 1300]) {
         if (delay > 0) await ports.pause(delay);
         ports.current();

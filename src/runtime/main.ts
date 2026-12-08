@@ -3,12 +3,14 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import type { App, BrowserWindow, IpcMain, IpcMainEvent, Session, WebContents } from "electron";
 import { boardDesktopRequest } from "../extensions/desktop/main.js";
+import { readSettings } from "../extensions/settings.js";
 import { readAppMetadata } from "../installer/detect.js";
 import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js";
 import { runningVersion } from "../installer/release/store.js";
 import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
 import { createBoardBroker } from "./board/broker.js";
+import { cloudWriteJournal } from "./board/cloud-write-journal.js";
 import { boardStorageChannels } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
 import {
@@ -219,8 +221,21 @@ function registerIpc(
         if (!trustedSender(event)) throw new Error("enhancer IPC rejected");
         return uiPayload(registry);
     });
-    handleBoard(ipcMain, "codex-enhancer:board-desktop", boardDesktopRequest);
-    const storage = boardStorageChannels(path.join(stateDir, "session-board"), "desktop");
+    const directory = path.join(stateDir, "session-board");
+    const storage = boardStorageChannels(directory, "desktop");
+    const journal = cloudWriteJournal(directory);
+    const allowed = (account: string, scope: string) =>
+        readSettings(
+            storage.get("codex-enhancer:board-config")?.(account),
+        ).cloudSessionScopes?.includes(scope) === true;
+    handleBoard(ipcMain, "codex-enhancer:board-desktop", (event, command) =>
+        boardDesktopRequest(event, command, (change, send) =>
+            journal.dispatch(change, allowed, send),
+        ),
+    );
+    handleBoard(ipcMain, "codex-enhancer:cloud-pending-writes", (_event, scope, id) =>
+        journal.pending(scope, id),
+    );
     for (const [channel, handle] of storage)
         handleBoard(ipcMain, channel, (_event, first, second) => handle(first, second));
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
