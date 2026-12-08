@@ -1,6 +1,40 @@
 import { basename } from "node:path";
 
 const capabilities = {
+    "sidebar-entry": {
+        roles: ["rendererEntry", "navigationRail", "sidebarDestination"],
+        rerun: ["first entry", "native destination", "collapsed and expanded sidebar"],
+    },
+    "task-sidebar-surface": {
+        roles: [
+            "taskSidebarScroll",
+            "taskSidebarSections",
+            "taskSidebarRows",
+            "taskSidebarScrollOwner",
+            "taskSidebarSectionOwner",
+            "taskSidebarRowOwner",
+        ],
+        rerun: ["replace native section visibility", "remount", "hide and show", "release"],
+    },
+    "sidebar-section-state": {
+        roles: ["sidebarSectionState"],
+        rerun: ["read native sections", "move a session and read back"],
+    },
+    "conversation-navigation-and-layout": {
+        roles: [
+            "shellWorkspace",
+            "conversationLayout",
+            "conversationTitlebar",
+            "mainTimeline",
+            "conversationIdentity",
+        ],
+        rerun: [
+            "target identity",
+            "open and return",
+            "native input preservation",
+            "ordinary session",
+        ],
+    },
     "open-and-ready": {
         roles: ["startup", "rendererEntry", "composer"],
         rerun: ["open editor on the owning route", "ready before interaction", "two windows"],

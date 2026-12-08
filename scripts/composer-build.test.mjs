@@ -33,6 +33,14 @@ const composer = `same(e, t, n) {
 }`;
 const chunk = "webview/assets/async/chunk.js";
 const variant = "webview/assets/async/variant.js";
+const sidebar = "webview/assets/async/sidebar.js";
+const sidebarSource = `export const __webpack_modules__={
+    markers(e,t,n) { t.scroll = "data-app-action-sidebar-scroll"; },
+    shell(e,t,n) {
+        const markers = n("markers");
+        return { "data-app-shell-page-sidebar": true, ...markers.rW.sidebarScroll };
+    }
+};`;
 const source = `/*🧪*/export const __webpack_modules__={${composer}, [key]: unknown};\n//# sourceMappingURL=chunk.js.map`;
 
 function createFixture(context) {
@@ -44,6 +52,7 @@ function createFixture(context) {
         "webview/index.html": '<script type="module" src="/assets/main.js"></script>',
         "webview/assets/main.js": `const loader="__rspack_esm_runtime";export { loader as __webpack_require__ };`,
         [chunk]: source,
+        [sidebar]: sidebarSource,
         [`${chunk}.map`]: JSON.stringify({
             version: 3,
             mappings: "AAAA",
@@ -108,5 +117,29 @@ test("ambiguity and missing candidates leave behavior and enablement unverified"
     assert.equal(editor.comparisons[0].status, "ambiguous");
     assert.equal(editor.comparisons[0].candidates.length, 2);
     assert.equal(results.behavior.status, "requires-runtime-verification");
+    assert.equal(report.automaticallyEnablesBindings, false);
+});
+
+test("sidebar matching distinguishes the marker table from a consuming factory", (context) => {
+    const { index } = createFixture(context);
+    const owner = index.records.find((row) => row.roles.includes("taskSidebarScrollOwner"));
+    const markers = index.records.find((row) => row.roles.includes("taskSidebarScroll"));
+    assert.deepEqual(owner.dependencies, [markers.id]);
+    assert.equal(sidebarSource.slice(owner.start, owner.start + 5), "shell");
+    const candidate = {
+        ...index,
+        records: [{ ...owner, id: "moved", entry: "new.js" }],
+    };
+    const report = compareBuildIndexes(index, candidate);
+    const { buildMatching, behavior } = report.capabilities["task-sidebar-surface"];
+    assert.equal(
+        buildMatching.find(({ role }) => role === "taskSidebarScroll").comparisons[0].status,
+        "missing",
+    );
+    const comparison = buildMatching.find(({ role }) => role === "taskSidebarScrollOwner")
+        .comparisons[0];
+    assert.equal(comparison.status, "changed");
+    assert.equal(comparison.previousLocatorStillMatches, false);
+    assert.equal(behavior.status, "requires-runtime-verification");
     assert.equal(report.automaticallyEnablesBindings, false);
 });

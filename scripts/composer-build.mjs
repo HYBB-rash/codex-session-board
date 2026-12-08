@@ -16,7 +16,7 @@ const usage = `Usage:
 function readIndex(path) {
     const index = JSON.parse(readFileSync(path, "utf8"));
     if (index?.schemaVersion !== schemaVersion || !Array.isArray(index.records) || !index.build)
-        throw new Error(`Unsupported Composer build index: ${path}`);
+        throw new Error(`Unsupported native renderer build index: ${path}`);
     return index;
 }
 
