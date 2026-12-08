@@ -69,7 +69,7 @@ type CloudEdit = Partial<ReturnType<typeof sessionRevision>> & {
 
 function editedRecord(edit: CloudEdit, card: BoardSession, states: Snapshot["states"]): CardRecord {
     if (
-        typeof edit.note !== "string" ||
+        (edit.note !== undefined && typeof edit.note !== "string") ||
         !(
             edit.state === null ||
             (typeof edit.state === "string" && Object.hasOwn(states, edit.state))
@@ -86,7 +86,7 @@ function editedRecord(edit: CloudEdit, card: BoardSession, states: Snapshot["sta
     if (edit.state === "deferred" && !reason) throw new Error("请填写待处理原因");
     return {
         state: edit.state,
-        note: edit.note,
+        note: edit.note?.trim() ?? card.note,
         version: card.version + 1,
         inputVersion: card.inputVersion,
         manual: true,
