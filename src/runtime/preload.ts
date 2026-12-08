@@ -2,7 +2,11 @@
 
 import { ipcRenderer } from "electron";
 import { errorText } from "../error-text.js";
-import { cloudGeneration, cloudPage } from "../extensions/desktop/cloud.js";
+import {
+    cloudGeneration,
+    cloudPage,
+    parseCloudDraftTarget,
+} from "../extensions/desktop/cloud-composer.js";
 import {
     createDesktopConnection,
     type DesktopConnection,
@@ -342,6 +346,8 @@ function desktopBoard(
                     ),
                 openConversation,
             );
+            const newTrigger = () =>
+                panel.firstElementChild?.shadowRoot?.getElementById("new-session") ?? undefined;
             try {
                 const unmount = mountBoard(
                     panel,
@@ -349,24 +355,37 @@ function desktopBoard(
                         cloud,
                         board,
                         (path, body, origin) => {
-                            if (path === "/api/new") {
-                                const root = panel.firstElementChild?.shadowRoot;
-                                const trigger =
-                                    origin ?? root?.getElementById("new-session") ?? undefined;
-                                return board.createBesideBoard(
-                                    body,
-                                    async () => {
-                                        await openConversation(async () => {}, trigger, {
-                                            draft: "new",
-                                        });
-                                    },
-                                    boardRoute ? { route: boardRoute, close } : undefined,
-                                );
+                            switch (path) {
+                                case "/api/cloud-new": {
+                                    const { mode, projectId } = (body ?? {}) as {
+                                        mode?: unknown;
+                                        projectId?: unknown;
+                                    };
+                                    const draft = parseCloudDraftTarget(mode, projectId);
+                                    return openConversation(
+                                        () => cloud.openDraft(draft, pageId, boardRoute),
+                                        newTrigger(),
+                                        { draft: "new" },
+                                    );
+                                }
+                                case "/api/new":
+                                    return board.createBesideBoard(
+                                        body,
+                                        async () => {
+                                            await openConversation(
+                                                async () => {},
+                                                origin ?? newTrigger(),
+                                                { draft: "new" },
+                                            );
+                                        },
+                                        boardRoute ? { route: boardRoute, close } : undefined,
+                                    );
+                                case "/api/todo/open":
+                                    return todo.open(body, origin, boardRoute);
+                                case "/api/archive":
+                                    if (boardRoute)
+                                        return board.archiveBesideBoard(body, boardRoute);
                             }
-                            if (path === "/api/todo/open")
-                                return todo.open(body, origin, boardRoute);
-                            if (path === "/api/archive" && boardRoute)
-                                return board.archiveBesideBoard(body, boardRoute);
                             return board.request(path, body);
                         },
                         pageId,

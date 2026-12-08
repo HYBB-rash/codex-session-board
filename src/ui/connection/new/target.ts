@@ -1,5 +1,6 @@
 import { nextTick, shallowReactive } from "vue";
 import { errorText } from "../../../error-text.js";
+import type { CloudDraftTarget } from "../../../extensions/desktop/cloud-composer.js";
 import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
 import type { CatalogProject, createBoardBrowse, HostOption } from "../../browse/scope";
 import type { BoardDialogPorts, BoardSnapshot, BoardWritePorts } from "../../controller";
@@ -18,6 +19,7 @@ interface TargetPorts extends BoardDialogPorts, BoardWritePorts {
     dragActive(): boolean;
     editorOpen(): boolean;
     request(path: "/api/new" | "/api/new/reset", body: DraftInput): Promise<unknown>;
+    request(path: "/api/cloud-new", body: CloudDraftTarget): Promise<unknown>;
 }
 
 const removedHost = "这台主机已移除，不能在这里新建会话。";
@@ -50,6 +52,8 @@ export function createBoardNewTarget(
     const { state: scope } = filters;
     const view = shallowReactive({
         todo: false,
+        cloudEnabled: false,
+        mode: "codex" as "codex" | CloudDraftTarget["mode"],
         available: false,
         hint: "使用客户端中已登记的项目。不会发送输入。",
     });
@@ -70,6 +74,7 @@ export function createBoardNewTarget(
     }
 
     function optionsForHost() {
+        if (view.mode !== "codex") return cloudOptions();
         const projects = hostProjects(host.value);
         const options = projects
             .filter(todoOrigin ? ports.todo.canCreateProject : canCreateSessionProject)
@@ -80,6 +85,24 @@ export function createBoardNewTarget(
         project.required = host.value !== "local";
         view.available = options.length > 0;
         view.hint = pickerHint(projects, view.available, view.todo);
+    }
+
+    function cloudOptions() {
+        const projects = view.mode === "chat" ? (ports.snapshot().cloudProjects ?? []) : [];
+        project.replaceChildren(
+            new Option("默认工作区", ""),
+            ...projects.map(({ id, title }) => new Option(title, id)),
+        );
+        project.required = false;
+        view.available = true;
+        view.hint = "在原生输入页发送第一句话后创建会话。";
+    }
+
+    function selectMode(mode: string) {
+        if (mode !== "codex" && (!view.cloudEnabled || (mode !== "chat" && mode !== "work")))
+            return;
+        view.mode = mode;
+        optionsForHost();
     }
 
     function selectedProject(host: string, id: string, forTodo = false) {
@@ -110,7 +133,14 @@ export function createBoardNewTarget(
         host.disabled = scope.host !== "all";
         todoOrigin = origin;
         view.todo = Boolean(origin);
+        view.cloudEnabled = !origin && ports.snapshot().cloudProjects !== undefined;
+        view.mode = "codex";
         optionsForHost();
+        if (!scope.search && scope.project.startsWith("project:")) {
+            const selected = scope.project.slice("project:".length);
+            if ([...project.options].some((option) => option.value === selected))
+                project.value = selected;
+        }
         opening = true;
         await nextTick();
         opening = false;
@@ -123,6 +153,10 @@ export function createBoardNewTarget(
         if (opening || ports.saving() || ports.locked()) return;
         if (scope.host.startsWith("host:") && !registered(scope.host)) {
             ports.announce(removedHost, true);
+            return;
+        }
+        if (!origin && ports.snapshot().cloudProjects !== undefined) {
+            void showPicker(availableHosts(scope.host, false));
             return;
         }
         if (!scope.search && scope.project.startsWith("project:"))
@@ -147,6 +181,7 @@ export function createBoardNewTarget(
 
     function submit() {
         if (!dialog.open || !view.available || !project.reportValidity()) return;
+        if (view.mode !== "codex") return submitCloud(view.mode);
         const selected = project.value;
         if (!selected && host.value !== "local") return;
         if (selected && !selectedProject(host.value, selected, Boolean(todoOrigin)))
@@ -155,6 +190,32 @@ export function createBoardNewTarget(
         todoOrigin = undefined;
         dialog.close();
         openDraft(selected || null, hostId(host.value), origin);
+    }
+
+    function submitCloud(mode: CloudDraftTarget["mode"]) {
+        const draft: CloudDraftTarget =
+            mode === "work"
+                ? { mode, projectId: null }
+                : { mode, projectId: project.value || null };
+        dialog.close();
+        void createCloud(draft);
+    }
+
+    async function createCloud(draft: CloudDraftTarget) {
+        if (ports.busy() || ports.dragActive() || ports.editorOpen()) return;
+        ports.setCreating(true);
+        ports.invalidateSnapshot();
+        ports.render();
+        try {
+            if ((await ports.request("/api/cloud-new", draft)) !== true)
+                throw new Error("原生输入页尚未打开，请重试。");
+        } catch (error) {
+            ports.announce(errorText(error), true);
+        } finally {
+            ports.setCreating(false);
+            ports.render();
+            await ports.load();
+        }
     }
 
     function closed() {
@@ -279,5 +340,5 @@ export function createBoardNewTarget(
             draftRequests.set(draft.project, draft.requestId);
     }
 
-    return { view, open, optionsForHost, submit, closed, recovery, resume, update };
+    return { view, open, optionsForHost, selectMode, submit, closed, recovery, resume, update };
 }

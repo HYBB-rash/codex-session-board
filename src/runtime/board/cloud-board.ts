@@ -1,6 +1,7 @@
 import { errorText } from "../../error-text.js";
 import { emptyRecord } from "../../extensions/activity.js";
 import type { CloudConversation, CloudDirectory } from "../../extensions/cloud-directory.js";
+import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.js";
 import type { CloudChange, CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import {
     matchesCloudChange,
@@ -379,6 +380,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                     active.error,
                     active.observation.error(),
                 ].filter((error): error is string => Boolean(error)),
+                cloudProjects: catalog?.projects ?? [],
                 sessions: [...base.sessions, ...cloud.filter((row) => !row.archived)],
                 archivedSessions: [
                     ...(base.archivedSessions ?? []),
@@ -387,6 +389,26 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             };
         },
         changeConversation,
+        async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
+            const active = current();
+            if (!active) throw new Error("当前工作区的云端会话未启用");
+            if (
+                draft.projectId &&
+                !active.catalog?.projects.some(({ id }) => id === draft.projectId)
+            )
+                throw new Error("云端项目已不可用，请刷新后重新选择");
+            await desktop.cloud(
+                {
+                    action: "new",
+                    ...draft,
+                    pageId,
+                    generation: active.generation,
+                    ...(boardRoute && { boardRoute }),
+                },
+                active.owner,
+            );
+            assertVisit(active);
+        },
         async priority(id: string, input: Partial<CloudPriorityEdit>) {
             const { active, row } = target(id);
             const account = active.owner.accountScope;

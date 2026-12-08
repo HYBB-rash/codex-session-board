@@ -1,5 +1,6 @@
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { errorText } from "../error-text.js";
+import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/service.js";
@@ -36,6 +37,7 @@ export interface BoardSnapshot {
     sessions: BoardSession[];
     archivedSessions?: BoardSession[];
     cloudIssues?: string[];
+    cloudProjects?: CloudProject[];
     health: BoardHealth;
     projectCatalog: {
         loaded: boolean;

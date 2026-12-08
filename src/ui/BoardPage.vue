@@ -174,8 +174,18 @@
     <dialog id="new-target" aria-labelledby="new-target-title" @close="board?.newTarget.closed()">
         <form id="new-target-form" @submit.prevent="board?.newTarget.submit()">
             <h2 id="new-target-title">{{ board?.newTarget.view.todo ? "选择 TODO 的执行位置" : "选择新会话的位置" }}</h2>
-            <label for="new-host">主机</label><select id="new-host" required @change="board?.newTarget.optionsForHost()"></select>
-            <label id="new-project-label" for="new-project">{{ board?.newTarget.view.todo ? "项目" : "在这个项目中打开新会话" }}</label><select id="new-project" required></select>
+            <template v-if="board?.newTarget.view.cloudEnabled">
+                <label for="new-source">会话类型</label>
+                <select id="new-source" :value="board.newTarget.view.mode" @change="board.newTarget.selectMode(($event.target as HTMLSelectElement).value)">
+                    <option value="codex">Codex</option>
+                    <option value="chat">ChatGPT Chat</option>
+                    <option value="work">云端 Work</option>
+                </select>
+            </template>
+            <label v-show="board?.newTarget.view.mode === 'codex'" for="new-host">主机</label>
+            <select v-show="board?.newTarget.view.mode === 'codex'" id="new-host" required @change="board?.newTarget.optionsForHost()"></select>
+            <label v-show="board?.newTarget.view.mode !== 'work'" id="new-project-label" for="new-project">{{ board?.newTarget.view.todo ? "项目" : "在这个项目中打开新会话" }}</label>
+            <select v-show="board?.newTarget.view.mode !== 'work'" id="new-project" required></select>
             <p id="new-target-hint" class="reason">{{ board?.newTarget.view.hint }}</p>
             <div class="dialog-actions">
                 <button type="button" id="new-target-cancel" @click="closeDialog">取消</button><button
