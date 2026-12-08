@@ -213,7 +213,10 @@ test("cloud confirmation notifications contain a revision and only the current w
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-confirmation-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const notifications: number[] = [];
-    const channels = officialBoardChannels(directory, (revision) => notifications.push(revision));
+    const channels = officialBoardChannels(directory, {
+        confirmation: (revision) => notifications.push(revision),
+        recordsChanged() {},
+    });
     const first = fixture(directory, channels);
     const other = fixture(directory, channels);
     const row = {

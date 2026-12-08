@@ -8,7 +8,10 @@ import { runningVersion } from "../installer/release/store.js";
 import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
 import { createBoardBroker } from "./board/broker.js";
-import { cloudConfirmationChannel } from "./board/cloud-confirmation.js";
+import {
+    cloudConfirmationChannel,
+    cloudRecordsChangedChannel,
+} from "./board/cloud-confirmation.js";
 import { createCloudHost } from "./board/cloud-host.js";
 import { boardStorageChannels } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
@@ -222,18 +225,21 @@ function registerIpc(
         return uiPayload(registry);
     });
     const directory = path.join(stateDir, "session-board");
-    const storage = boardStorageChannels(directory, "desktop");
+    function publishBoardEvent(channel: string, value: unknown) {
+        for (const contents of appContents) {
+            if (!liveAppContents(contents)) continue;
+            try {
+                contents.send(channel, value);
+            } catch {}
+        }
+    }
+    const storage = boardStorageChannels(directory, "desktop", () =>
+        publishBoardEvent(cloudRecordsChangedChannel, null),
+    );
     const cloud = createCloudHost(
         directory,
         (account) => storage.get("codex-enhancer:board-config")?.(account),
-        (revision) => {
-            for (const contents of appContents) {
-                if (!liveAppContents(contents)) continue;
-                try {
-                    contents.send(cloudConfirmationChannel, revision);
-                } catch {}
-            }
-        },
+        (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
     );
     handleBoard(ipcMain, "codex-enhancer:board-desktop", (event, command) =>
         cloud.desktop(command, (script) => event.sender.executeJavaScript(script)),
@@ -254,8 +260,7 @@ function registerIpc(
         const setting = await cloud.setWorkspace(input, (script) =>
             event.sender.executeJavaScript(script),
         );
-        for (const contents of appContents)
-            if (liveAppContents(contents)) contents.send("codex-enhancer:cloud-workspace", setting);
+        publishBoardEvent("codex-enhancer:cloud-workspace", setting);
     });
     for (const [channel, handle] of storage)
         handleBoard(ipcMain, channel, (_event, first, second) => handle(first, second));

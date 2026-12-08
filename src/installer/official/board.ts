@@ -6,7 +6,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { errorText } from "../../error-text.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
-import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
+import {
+    cloudConfirmationChannel,
+    cloudRecordsChangedChannel,
+} from "../../runtime/board/cloud-confirmation.js";
 import { createCloudHost } from "../../runtime/board/cloud-host.js";
 import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
@@ -44,14 +47,17 @@ export interface BridgeRequest {
     args: unknown[];
 }
 
-export function officialBoardChannels(directory: string, notify?: (revision: number) => void) {
-    const storage = boardStorageChannels(directory, "official");
+export function officialBoardChannels(
+    directory: string,
+    events?: { confirmation(revision: number): void; recordsChanged(): void },
+) {
+    const storage = boardStorageChannels(directory, "official", events?.recordsChanged);
     return {
         storage,
         cloud: createCloudHost(
             directory,
             (account) => storage.get("codex-enhancer:board-config")?.(account),
-            notify,
+            events?.confirmation,
         ),
         pages: new Set<OfficialPage>(),
     };
@@ -374,9 +380,13 @@ async function runOfficialBoard(): Promise<void> {
               : null;
     if (process.platform !== "darwin" && !created) throw new Error("无法确认看板服务进程");
     const directory = path.join(stateDir, "session-board");
-    const channels = officialBoardChannels(directory, (revision) => {
+    function publishBoardEvent(channel: string, value: unknown) {
         for (const page of channels.pages)
-            void deliverBoardEvent(page, cloudConfirmationChannel, revision).catch(() => {});
+            void deliverBoardEvent(page, channel, value).catch(() => {});
+    }
+    const channels = officialBoardChannels(directory, {
+        confirmation: (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
+        recordsChanged: () => publishBoardEvent(cloudRecordsChangedChannel, null),
     });
     const supportsRelay = process.platform !== "win32";
     const todo = supportsRelay ? todoForLaunch(launch.appDir) : undefined;

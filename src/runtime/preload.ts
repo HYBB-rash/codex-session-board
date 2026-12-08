@@ -35,7 +35,11 @@ import type { BoardRelayRequest } from "./board/broker.js";
 import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
 import type { CloudCatalogRefresh } from "./board/cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./board/cloud-catalog-store.js";
-import { type CloudConfirmation, cloudConfirmationChannel } from "./board/cloud-confirmation.js";
+import {
+    type CloudConfirmation,
+    cloudConfirmationChannel,
+    cloudRecordsChangedChannel,
+} from "./board/cloud-confirmation.js";
 import type { PendingCloudWrite } from "./board/cloud-write-journal.js";
 import { createNativeSends } from "./board/native-send.js";
 import { bindBoardNavigation } from "./board/navigation.js";
@@ -328,6 +332,7 @@ function desktopBoard(
     listen(signal, cloudConfirmationChannel, (revision) => {
         void cloud.receiveConfirmation(revision).catch(() => {});
     });
+    listen(signal, cloudRecordsChangedChannel, cloud.recordsChanged);
     const sends = createNativeSends(
         desktop,
         {

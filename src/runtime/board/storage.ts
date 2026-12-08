@@ -71,7 +71,11 @@ function cardCache(file: string, error: string) {
     });
 }
 
-export function boardStorageChannels(directory: string, surface: "desktop" | "official") {
+export function boardStorageChannels(
+    directory: string,
+    surface: "desktop" | "official",
+    cloudRecordsChanged?: () => void,
+) {
     const projectStorage = surface === "desktop" || process.platform === "linux";
     const records = createBoardRecords(path.join(directory, "records.json"));
     const cloudRecords = createBoardRecords(path.join(directory, "cloud-records.json"));
@@ -158,6 +162,7 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
         )
             throw new Error("Invalid cloud board record");
         cloudRecords.write(value);
+        cloudRecordsChanged?.();
         return null;
     }
 

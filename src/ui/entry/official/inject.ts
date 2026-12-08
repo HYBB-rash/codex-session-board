@@ -1,5 +1,8 @@
 import type { BridgeRequest } from "../../../installer/official/board.js";
-import { cloudConfirmationChannel } from "../../../runtime/board/cloud-confirmation.js";
+import {
+    cloudConfirmationChannel,
+    cloudRecordsChangedChannel,
+} from "../../../runtime/board/cloud-confirmation.js";
 import { pendingRequests } from "../../../runtime/requests.js";
 
 declare global {
@@ -45,6 +48,7 @@ type Listener = (event: unknown, value: unknown) => void;
 const channels = new Map<string, Set<Listener>>([
     ["codex-enhancer:board-relay", new Set()],
     [cloudConfirmationChannel, new Set()],
+    [cloudRecordsChangedChannel, new Set()],
 ]);
 
 const ipcRenderer = {

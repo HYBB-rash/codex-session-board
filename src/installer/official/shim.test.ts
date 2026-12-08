@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createContext, Script } from "node:vm";
-import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
+import {
+    cloudConfirmationChannel,
+    cloudRecordsChangedChannel,
+} from "../../runtime/board/cloud-confirmation.js";
 
 test("replacing the official bridge retires pending calls and the old renderer", async (context) => {
     const calls: number[] = [];
@@ -60,6 +63,11 @@ test("replacing the official bridge retires pending calls and the old renderer",
         assert.equal(page.__officialBridgeReceive?.(cloudConfirmationChannel, 6), true);
         assert.equal(confirmation.mock.calls[0]?.arguments[1], 6);
         assert.equal(receiveOld?.(cloudConfirmationChannel, 6), false);
+        const records = context.mock.fn();
+        second.on(cloudRecordsChangedChannel, records);
+        assert.equal(page.__officialBridgeReceive?.(cloudRecordsChangedChannel, null), true);
+        assert.equal(records.mock.calls[0]?.arguments[1], null);
+        assert.equal(receiveOld?.(cloudRecordsChangedChannel, null), false);
         assert.equal(firstListener.mock.callCount(), 1);
         assert.equal(secondListener.mock.callCount(), 1);
         second.removeListener(relayChannel, secondListener);

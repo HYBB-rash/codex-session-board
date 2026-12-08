@@ -759,6 +759,9 @@ export function createCloudBoard(
         sync: () => {
             current();
         },
+        recordsChanged() {
+            if (current()) publish();
+        },
         async receiveConfirmation(revision: unknown) {
             const active = current();
             if (!active || typeof revision !== "number" || !Number.isSafeInteger(revision)) return;
