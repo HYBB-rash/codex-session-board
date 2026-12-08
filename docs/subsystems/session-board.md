@@ -26,6 +26,8 @@ When cloud sessions are enabled for the workspace, **New session** also offers C
 
 While the board or the task sidebar's status view is open, the [cloud observer](../../src/runtime/board/cloud-observation.ts) reads recently changed sessions through the App and verifies their current conversation branches by ID. Running turns move to In progress, completed visible answers to Review, and verified interruptions to Blocked. Repeated phases and results older than a manual selection retain the selected column. New phases can advance it when their timestamps support the transition. On reopening, the observer prioritizes sessions last seen unfinished. Each cycle reads up to three details and pauses for one minute after an App rate limit.
 
+The observer also walks archived and older active history one page at a time. If the App lists a conversation in a different archive state, the observer reads the same ID and moves the card after confirmation. The saved note and column survive an external archive and restore. Older changes may take a pass through the relevant pages to appear.
+
 The [desktop write journal](../../src/runtime/board/cloud-write-journal.ts) records operations before invoking the App and limits concurrency by workspace and session. Pending receipts survive a restart. The [native write bridge](../../src/extensions/desktop/cloud.ts) passes the workspace identity and a check for the current board to the App dispatcher. An explicit rejection settles the operation. A refresh checks unconfirmed results by session ID and only issues reads.
 
 ## Local state and public operations
