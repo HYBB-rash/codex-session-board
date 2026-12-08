@@ -113,15 +113,19 @@ export async function evaluate<T>(
     return outcome?.result?.value as T;
 }
 
-export async function attachOfficial(expectedPid?: number): Promise<{
+export async function attachOfficial(
+    expectedPid?: number,
+    pageId?: string,
+): Promise<{
     connection: CdpConnection;
     port: number;
     page: { id: string; url: string; webSocketDebuggerUrl: string };
 }> {
-    const { launch, running, port, page } = await probeOfficial(expectedPid);
+    const { launch, running, port, pages } = await probeOfficial(expectedPid);
     if (!launch) throw new Error("官方 Codex 尚未通过看板启动器启动");
     if (!running) throw new Error("官方 Codex 进程已退出");
     if (port === null) throw new Error("官方 Codex 没有可用的调试端口");
+    const page = pageId === undefined ? pages[0] : pages.find(({ id }) => id === pageId);
     if (!page) throw new Error("官方 Codex 窗口尚未准备好");
     const connection = await connect(page.webSocketDebuggerUrl);
     try {
@@ -137,8 +141,9 @@ export async function attachOfficial(expectedPid?: number): Promise<{
 export async function withOfficialAttachment<Result>(
     expectedPid: number | undefined,
     run: (attachment: Awaited<ReturnType<typeof attachOfficial>>) => Promise<Result>,
+    pageId?: string,
 ): Promise<Result> {
-    const attachment = await attachOfficial(expectedPid);
+    const attachment = await attachOfficial(expectedPid, pageId);
     try {
         return await run(attachment);
     } finally {

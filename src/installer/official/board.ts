@@ -12,7 +12,18 @@ import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
 import { attachOfficial, type CdpConnection, evaluate, withOfficialAttachment } from "./attach.js";
-import { isRunning, officialReceipt, pollOfficial, readLaunch, stopProcess } from "./launch.js";
+import {
+    findCodexPages,
+    isRunning,
+    type OfficialLaunch,
+    officialPort,
+    officialReceipt,
+    pollOfficial,
+    probeOfficial,
+    readLaunch,
+    readPort,
+    stopProcess,
+} from "./launch.js";
 import { linuxProcess, ownsLinuxLaunch } from "./linux-process.js";
 import { installOfficialTodo, prepareOfficialTodo } from "./todo.js";
 import { windowsProcessCreated } from "./windows.js";
@@ -122,11 +133,7 @@ export async function invokeOfficialBoard(
         case "codex-enhancer:cloud-catalogue":
             return cloud.catalogue(args[0], args[1], execute);
         case "codex_desktop:message-from-view":
-            return evaluate(
-                connection,
-                `window.electronBridge.sendMessageFromView(${JSON.stringify(args[0])})`,
-                30000,
-            );
+            return execute(`window.electronBridge.sendMessageFromView(${JSON.stringify(args[0])})`);
         default:
             throw new Error(`未知的看板通道：${channel}`);
     }
@@ -234,64 +241,49 @@ async function inject(
     if (!ready) throw new Error("会话看板入口没有出现在原生侧栏");
 }
 
-function waitForDisconnect(
-    connection: CdpConnection,
-    appPid: number,
-    signal: AbortSignal,
-): Promise<void> {
+function waitForDisconnect(connection: CdpConnection, signal: AbortSignal): Promise<void> {
     if (signal.aborted) return Promise.resolve();
     return new Promise((resolve) => {
         const finish = (): void => {
-            clearInterval(timer);
             offEvent();
             signal.removeEventListener("abort", finish);
             resolve();
         };
         const offEvent = connection.onEvent((method) => {
             const pageEnded =
-                method === "Inspector.targetCrashed" || method === "Page.loadEventFired";
+                method === "Inspector.targetCrashed" ||
+                method === "Inspector.detached" ||
+                method === "Page.loadEventFired";
             if (method === null || pageEnded) finish();
         });
-        const timer = setInterval(() => {
-            if (!isRunning(appPid)) finish();
-        }, 2000);
         signal.addEventListener("abort", finish, { once: true });
     });
 }
 
 async function attachOnce(
     appPid: number,
+    pageId: string,
     channels: OfficialChannels,
     signal: AbortSignal,
     todo: ReturnType<typeof prepareOfficialTodo>,
     relay: OfficialRelay | undefined,
+    ready: (port: number) => void,
 ) {
-    const created =
-        process.platform === "win32"
-            ? windowsProcessCreated(process.pid)
-            : process.platform === "linux"
-              ? linuxProcess(process.pid)?.created
-              : null;
-    if (process.platform !== "darwin" && !created) throw new Error("无法确认看板服务进程");
-    const attached = await attachOfficial(appPid);
+    const attached = await attachOfficial(appPid, pageId);
     const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
     const page = { connection: attached.connection, binding };
     try {
+        signal.throwIfAborted();
         if (todo) {
             await installOfficialTodo(attached.connection, todo).catch((error: unknown) => {
                 logBoard("todo-install-failed", { error: errorText(error) });
             });
         }
+        signal.throwIfAborted();
         await inject(page, channels, relay);
-        writeBoard({
-            pid: process.pid,
-            appPid,
-            port: attached.port,
-            startedAt: new Date().toISOString(),
-            ...(created ? { created } : {}),
-        });
-        logBoard("board-injected", { pid: process.pid, appPid, port: attached.port });
-        await waitForDisconnect(attached.connection, appPid, signal);
+        signal.throwIfAborted();
+        ready(attached.port);
+        await waitForDisconnect(attached.connection, signal);
     } finally {
         await evaluate(
             attached.connection,
@@ -300,7 +292,6 @@ async function attachOnce(
         ).catch(() => undefined);
         attached.connection.close();
         relay?.release(page);
-        if (readBoard()?.pid === process.pid) clearBoard();
     }
 }
 
@@ -315,9 +306,55 @@ function todoForLaunch(appDir: string) {
     }
 }
 
+async function superviseOfficialWindows(
+    launch: OfficialLaunch,
+    controller: AbortController,
+    attach: (id: string) => Promise<void>,
+    ready: () => boolean,
+) {
+    const { signal } = controller;
+    const windows = new Map<string, Promise<void>>();
+    const readyDeadline = Date.now() + 30000;
+    const ownsApp = () =>
+        process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
+    let port: number | null = null;
+    function start(id: string) {
+        if (signal.aborted || windows.has(id)) return;
+        windows.set(
+            id,
+            attach(id)
+                .catch(async (error: unknown) => {
+                    if (signal.aborted) return;
+                    logBoard("board-attach-failed", { window: id, error: errorText(error) });
+                    await delay(2000, undefined, { signal }).catch(() => undefined);
+                })
+                .finally(() => windows.delete(id)),
+        );
+    }
+    try {
+        while (!signal.aborted && ownsApp()) {
+            if (readPort(launch.dataDir) !== port) port = officialPort(launch);
+            for (const { id } of await findCodexPages(port)) start(id);
+            if (!ready() && !signal.aborted && Date.now() >= readyDeadline)
+                throw new Error("官方 Codex 窗口没有在限定时间内挂载看板");
+            await delay(1000, undefined, { signal }).catch(() => undefined);
+        }
+    } finally {
+        controller.abort();
+        await Promise.allSettled(windows.values());
+    }
+}
+
 async function runOfficialBoard(): Promise<void> {
     const launch = readLaunch();
     if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
+    const created =
+        process.platform === "win32"
+            ? windowsProcessCreated(process.pid)
+            : process.platform === "linux"
+              ? linuxProcess(process.pid)?.created
+              : null;
+    if (process.platform !== "darwin" && !created) throw new Error("无法确认看板服务进程");
     const directory = path.join(stateDir, "session-board");
     const channels = officialBoardChannels(directory);
     const supportsRelay = process.platform !== "win32";
@@ -333,30 +370,40 @@ async function runOfficialBoard(): Promise<void> {
           })
         : undefined;
     const controller = new AbortController();
+    const { signal } = controller;
     const stop = () => controller.abort();
-    process.once("SIGTERM", stop);
-    process.once("SIGINT", stop);
-    let failures = 0;
     const server = await relay?.listen(logBoard).catch((error: unknown) => {
         if (process.platform === "linux") throw error;
         logBoard("board-listen-failed", { error: errorText(error) });
     });
-    try {
-        const ownsApp = () =>
-            process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
-        while (!controller.signal.aborted && ownsApp()) {
-            try {
-                await attachOnce(launch.pid, channels, controller.signal, todo, relay);
-                failures = 0;
-            } catch (error) {
-                failures++;
-                logBoard("board-attach-failed", { error: errorText(error), failures });
-                if (failures >= 5) throw error;
-                await delay(2000);
-            }
-            if (!controller.signal.aborted && ownsApp()) await delay(1000);
+    process.once("SIGTERM", stop);
+    process.once("SIGINT", stop);
+    let ready = false;
+    const mounted = (window: string, boundPort: number) => {
+        if (!ready) {
+            writeBoard({
+                pid: process.pid,
+                appPid: launch.pid,
+                port: boundPort,
+                startedAt: new Date().toISOString(),
+                ...(created ? { created } : {}),
+            });
+            ready = true;
         }
+        logBoard("board-injected", { window, appPid: launch.pid, port: boundPort });
+    };
+    try {
+        await superviseOfficialWindows(
+            launch,
+            controller,
+            (id) =>
+                attachOnce(launch.pid, id, channels, signal, todo, relay, (port) =>
+                    mounted(id, port),
+                ),
+            () => ready,
+        );
     } finally {
+        if (readBoard()?.pid === process.pid) clearBoard();
         process.removeListener("SIGINT", stop);
         process.removeListener("SIGTERM", stop);
         await server?.close();
@@ -404,10 +451,17 @@ export async function boardStatus() {
     const service = readBoard();
     const running = service !== null && boardRunning(service);
     if (!running) return { service, running, injected: false };
-    const injected = await withOfficialAttachment(service.appPid, ({ connection }) =>
-        evaluate<boolean>(connection, "Boolean(window.__codexEnhancerHost)", 4000),
-    ).catch(() => false);
-    return { service, running, injected };
+    const probe = await probeOfficial(service.appPid).catch(() => null);
+    for (const { id } of probe?.pages ?? []) {
+        const injected = await withOfficialAttachment(
+            service.appPid,
+            ({ connection }) =>
+                evaluate<boolean>(connection, "Boolean(window.__codexEnhancerHost)", 4000),
+            id,
+        ).catch(() => false);
+        if (injected) return { service, running, injected };
+    }
+    return { service, running, injected: false };
 }
 
 export async function stopOfficialBoard(): Promise<boolean> {

@@ -135,16 +135,22 @@ function fakeSocket(context: TestContext, autoOpen = true) {
     const addresses: string[] = [];
     const calls: SocketCall[] = [];
     const closed: string[] = [];
+    const sockets = new Map<string, EventTarget>();
+    const byAddress = new Map<string, SocketCall[]>();
     let current: EventTarget | undefined;
     function testSocket(endpoint: URL) {
         const socket = new EventTarget();
         current = socket;
         addresses.push(endpoint.href);
+        sockets.set(endpoint.href, socket);
+        const commands = byAddress.get(endpoint.href) ?? [];
+        byAddress.set(endpoint.href, commands);
         if (autoOpen) queueMicrotask(() => socket.dispatchEvent(new Event("open")));
         return Object.assign(socket, {
             send(body: string) {
                 const request = JSON.parse(body) as SocketCall;
                 calls.push(request);
+                commands.push(request);
                 const result = { id: request.id, result: { result: { value: true } } };
                 queueMicrotask(() =>
                     socket.dispatchEvent(
@@ -167,7 +173,9 @@ function fakeSocket(context: TestContext, autoOpen = true) {
         addresses,
         calls,
         closed,
-        emit: (event: Event) => current?.dispatchEvent(event),
+        commands: (address: string) => byAddress.get(address) ?? [],
+        emit: (event: Event, address?: string) =>
+            (address === undefined ? current : sockets.get(address))?.dispatchEvent(event),
         listeners: (type: string) => (current ? getEventListeners(current, type).length : 0),
     };
 }
@@ -306,6 +314,64 @@ test("the official sidebar returns the entry registered by the ordinary extensio
             ),
         );
     }
+});
+
+test("the official board attaches new windows and retires only the closing window", {
+    skip: process.platform === "win32",
+}, async (context) => {
+    const app = officialFixture(context);
+    app.writeReceipt(process.pid);
+    fs.writeFileSync(path.join(app.stored.dataDir, "DevToolsActivePort"), `${port}\n`);
+    const first = appPage.webSocketDebuggerUrl;
+    const second = `ws://127.0.0.1:${port}/devtools/page/page-2`;
+    const nextPage = { ...appPage, id: "page-2", webSocketDebuggerUrl: second };
+    const { setTargets } = fakeEndpoint(context);
+    setTargets([appPage]);
+    const socket = fakeSocket(context);
+    const signals = context.mock.method(process, "once");
+    const service = app.serveOfficialBoard();
+    const receipt = path.join(app.directory, "board.json");
+    const bindings = (address: string) =>
+        socket.commands(address).filter(({ method }) => method === "Runtime.addBinding");
+    const wait = { timeout: 5500, interval: 50 };
+    try {
+        await context.waitFor(() => assert.ok(fs.existsSync(receipt)), wait);
+        setTargets([nextPage, appPage]);
+        await context.waitFor(() => assert.equal(bindings(second).length, 1), wait);
+        const secondName = bindings(second)[0]?.params?.name;
+        assert.ok(secondName);
+        assert.notEqual(secondName, bindings(first)[0]?.params?.name);
+        assert.deepEqual(socket.addresses, [first, second]);
+        assert.deepEqual(socket.closed, []);
+
+        setTargets([nextPage]);
+        socket.emit(new Event("close"), first);
+        await context.waitFor(() => assert.deepEqual(socket.closed, [first]), wait);
+        assert.ok(fs.existsSync(receipt));
+        assert.equal(bindings(second).length, 1);
+
+        socket.emit(
+            new MessageEvent("message", {
+                data: JSON.stringify({ method: "Page.loadEventFired" }),
+            }),
+            second,
+        );
+        await context.waitFor(() => assert.equal(bindings(second).length, 2), wait);
+        assert.notEqual(bindings(second)[1]?.params?.name, secondName);
+        assert.deepEqual(socket.addresses, [first, second, second]);
+        assert.ok(fs.existsSync(receipt));
+    } finally {
+        for (const {
+            arguments: [signal, stop],
+        } of signals.mock.calls) {
+            if (signal !== "SIGTERM" && signal !== "SIGINT") continue;
+            process.removeListener(signal, stop);
+            stop();
+        }
+        await service;
+    }
+    assert.equal(fs.existsSync(receipt), false);
+    assert.deepEqual(socket.closed, [first, second, second]);
 });
 
 test("status and attach keep each unavailable endpoint distinct", {

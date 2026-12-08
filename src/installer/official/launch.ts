@@ -164,8 +164,9 @@ export function codexPage(
     };
 }
 
-export async function findCodexPage(port: number | null): Promise<ReturnType<typeof codexPage>> {
-    if (port === null) return null;
+export async function findCodexPages(port: number | null) {
+    const pages: NonNullable<ReturnType<typeof codexPage>>[] = [];
+    if (port === null) return pages;
     for (const value of await targets(port)) {
         const page = codexPage(value);
         if (!page) continue;
@@ -175,9 +176,13 @@ export async function findCodexPage(port: number | null): Promise<ReturnType<typ
             !endpoint.username &&
             !endpoint.password
         )
-            return page;
+            pages.push(page);
     }
-    return null;
+    return pages;
+}
+
+export async function findCodexPage(port: number | null) {
+    return (await findCodexPages(port))[0] ?? null;
 }
 
 export function bundleBinary(appDir: string): string {
@@ -331,12 +336,13 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
 
 export async function probeOfficial(expectedPid?: number) {
     const launch = readLaunch();
-    if (!launch) return { launch, running: false, port: null, page: null };
+    if (!launch) return { launch, running: false, port: null, page: null, pages: [] };
     if (expectedPid !== undefined && launch.pid !== expectedPid)
         throw new Error("看板服务对应的官方 Codex 启动实例已变更");
     const running = process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
     const port = running ? officialPort(launch) : null;
-    return { launch, running, port, page: await findCodexPage(port) };
+    const pages = await findCodexPages(port);
+    return { launch, running, port, page: pages[0] ?? null, pages };
 }
 
 export async function officialStatus() {
