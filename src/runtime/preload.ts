@@ -302,7 +302,7 @@ function desktopBoard(
                                     body,
                                     async () => {
                                         await openConversation(async () => {}, trigger, {
-                                            draft: true,
+                                            draft: "new",
                                         });
                                     },
                                     boardRoute ? { route: boardRoute, close } : undefined,

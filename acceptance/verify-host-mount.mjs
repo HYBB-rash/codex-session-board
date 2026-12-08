@@ -89,18 +89,21 @@ const fixture = `<!doctype html>
   try {
     const sources = await (await fetch("/modules.json")).json();
     const dependencies = new Map();
-    const requireDependency = name => {
-      if (dependencies.has(name)) return dependencies.get(name);
+    const modulePath = (name, parent = "./host.js") =>
+      new URL(name, new URL(parent, "http://fixture/runtime/")).pathname;
+    const requireFrom = parent => name => {
+      const path = modulePath(name, parent);
+      if (dependencies.has(path)) return dependencies.get(path);
       throw new Error("unexpected module " + name);
     };
     for (const [name, source] of Object.entries(sources)) {
       if (name === "./host.js") continue;
       const exported = {};
-      new Function("exports", "require", source)(exported, requireDependency);
-      dependencies.set(name, exported);
+      new Function("exports", "require", source)(exported, requireFrom(name));
+      dependencies.set(modulePath(name), exported);
     }
     const runtime = {};
-    new Function("exports", "require", sources["./host.js"])(runtime, requireDependency);
+    new Function("exports", "require", sources["./host.js"])(runtime, requireFrom("./host.js"));
     row.hidden = true;
     let closeConversation;
     let openConversation;
@@ -182,7 +185,7 @@ const fixture = `<!doctype html>
       near((bounds.top + bounds.bottom) / 2, (board.top + board.bottom) / 2);
     let draftClosed = 0;
     const draft = openConversation(() => Promise.resolve(), card, {
-      draft: true,
+      draft: "new",
       closed: () => draftClosed++,
     });
     const draftShell = openPage.querySelector(loading);
@@ -613,7 +616,7 @@ const fixture = `<!doctype html>
     const expand = document.createElement("button");
     let openWideConversation;
     const { watchWorkspaceRoute, preserveBoardOnArchive, workspaceWatch } =
-      dependencies.get("../extensions/desktop/conversation-route.js");
+      requireFrom("./host.js")("../extensions/desktop/conversation-route.js");
     const archiveTarget = {hostId: "local", threadId: "archived-card"};
     let publishRoute;
     const router = {
@@ -681,6 +684,20 @@ const fixture = `<!doctype html>
     if (document.querySelector(page) !== archiveBoard || !workspace.inert ||
         getComputedStyle(rail).visibility !== "hidden")
       throw new Error("Codex returning home during archive closed the full board");
+    content.append(draftEditor);
+    const openingDraft = openWideConversation(() => Promise.resolve(), undefined, {draft: "new"});
+    archiveBoard.querySelector(loading).getAnimations()[0].finish();
+    if (!await openingDraft) throw new Error("the wide board did not open its new-session popup");
+    const draftPopup = archiveBoard.querySelector(scrim);
+    const newThread = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const draftId = "client-new-thread:" + newThread;
+    const pending = {pendingChatStart: true, submittedThreadId: draftId};
+    for (const thread of [draftId, newThread]) {
+      publishRoute({historyAction: "REPLACE", location: {pathname: "/local/" + thread, search: "", state: pending}});
+      await settle();
+      if (!draftPopup.isConnected || !archiveBoard.style.clipPath)
+        throw new Error("submitting the first message closed the wide board or its popup");
+    }
     publishRoute({historyAction: "PUSH", location: {pathname: "/automations", search: ""}});
     await settle();
     if (document.querySelector(page) || workspace.inert || document.activeElement === expand)
@@ -698,6 +715,7 @@ const modules = [
     "./registry.js",
     "./requests.js",
     "./conversation-actions.js",
+    "../extensions/desktop/identity.js",
     "../extensions/desktop/conversation-route.js",
 ];
 const sources = Object.fromEntries(

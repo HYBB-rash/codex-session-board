@@ -126,7 +126,7 @@ await new Promise((resolve, reject) => {
     model.once("error", reject);
     model.listen(19741, "127.0.0.1", resolve);
 });
-async function seedIdentity(client) {
+async function seedIdentity(client, worktreePicker = false) {
     const { button, evaluate, call } = client;
     await until(
         async () => {
@@ -136,7 +136,7 @@ async function seedIdentity(client) {
         "native shell",
         30000,
     );
-    return call(async () => {
+    return call(async (worktreePicker) => {
         function scopeFromHooks(fiber) {
             for (let hook = fiber.memoizedState; hook; hook = hook.next) {
                 const { memoizedState: state } = hook;
@@ -163,6 +163,23 @@ async function seedIdentity(client) {
         }
         const scope = findScope();
         const loader = await findLoader();
+        if (worktreePicker) {
+            const gate = "505458";
+            const flags = loader("OMIV");
+            const client = scope.get(flags.M9);
+            const getFeatureGate = client.getFeatureGate.bind(client);
+            client.getFeatureGate = (name, ...args) => {
+                const result = getFeatureGate(name, ...args);
+                return name === gate
+                    ? {
+                          ...result,
+                          value: true,
+                          details: { ...result.details, reason: "LocalOverride" },
+                      }
+                    : result;
+            };
+            scope.set(flags.JW, gate, true);
+        }
         const candidates = Object.keys(loader.m).filter(
             (id) =>
                 loader.m[id].toString().includes("chatGptAuthenticatedAccountId$:()=>") &&
@@ -184,7 +201,7 @@ async function seedIdentity(client) {
             accountId: scope.get(a.chatGptAuthenticatedAccountId$),
             userId: scope.get(a.chatGptAuthenticatedUserId$),
         };
-    });
+    }, worktreePicker);
 }
 
 export { connect, mark, model, modelSeen, seedIdentity, targets, until };
