@@ -705,6 +705,65 @@ const fixture = `<!doctype html>
       throw new Error("external navigation should take over without returning launcher focus");
     wideHost.stop();
 
+    const { mountSectionToggle } = requireFrom("./host.js")("../sidebar/examples/section-toggle.js");
+    const receiver = document.createElement("aside");
+    receiver.innerHTML = '<nav><div data-app-action-sidebar-scroll><section data-app-action-sidebar-section data-app-action-sidebar-section-heading="Recents">Native sessions</section></div></nav>';
+    left.replaceWith(receiver);
+    document.head.insertAdjacentHTML("beforeend", '<script type="module" src="/assets/348410.72fffc68ce.js"><' + '/script>');
+    const taskSelector = "[data-codex-enhancer-tasks]";
+    const styleSelector = "[data-codex-enhancer-task-style]";
+    const diagnostics = [];
+    let releases = 0;
+    const taskHost = runtime.startUiHost({
+      async fetchState() { return {items: [], autoOpen: false}; },
+      subscribe() {},
+      proof(stage, detail) { if (stage === "task-sidebar-surface") diagnostics.push(detail); },
+      mountTasks(surface) {
+        const stop = mountSectionToggle(surface);
+        return () => { ++releases; stop(); stop(); };
+      },
+    });
+    const taskNode = document.querySelector(taskSelector);
+    const toggle = taskNode.querySelector("button");
+    const nativeSection = receiver.querySelector("[data-app-action-sidebar-section]");
+    toggle.click();
+    if (getComputedStyle(nativeSection).display !== "none" || toggle.getAttribute("aria-pressed") !== "true")
+      throw new Error("the contract example did not hide native sections");
+    toggle.focus();
+    const sidebarEscape = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
+    toggle.dispatchEvent(sidebarEscape);
+    if (!sidebarEscape.defaultPrevented || getComputedStyle(nativeSection).display === "none" || toggle.getAttribute("aria-pressed") !== "false")
+      throw new Error("the independent example did not restore sections on focused Escape");
+    const duplicate = receiver.cloneNode(true);
+    duplicate.querySelector(taskSelector)?.remove();
+    receiver.after(duplicate);
+    await settle();
+    if (taskNode.isConnected || diagnostics.at(-1)?.state !== "ambiguous")
+      throw new Error("an ambiguous confirmed binding attached to a sidebar");
+    receiver.remove();
+    await settle();
+    if (document.querySelector(taskSelector) !== taskNode || document.querySelectorAll(styleSelector).length !== 1 || releases !== 0)
+      throw new Error("the contract duplicated or released the remounted task view");
+    taskHost.stop();
+    taskHost.stop();
+    toggle.click();
+    if (releases !== 1 || document.querySelector(taskSelector) || document.querySelector(styleSelector) ||
+        taskNode.hasAttribute("data-codex-enhancer-task-view") || toggle.getAttribute("aria-pressed") !== "false")
+      throw new Error("stopping a task view retained resources or its listener");
+    let attempts = 0;
+    const failedTaskHost = runtime.startUiHost({
+      async fetchState() { return {items: [], autoOpen: false}; },
+      subscribe() {},
+      proof(stage, detail) { if (stage === "task-sidebar-surface") diagnostics.push(detail); },
+      mountTasks() { ++attempts; throw new Error("fixture task initialization failure"); },
+    });
+    await settle();
+    window.dispatchEvent(new Event("resize"));
+    await settle();
+    if (attempts !== 1 || diagnostics.at(-1)?.state !== "mount-failed" ||
+        document.querySelector(taskSelector) || document.querySelector(styleSelector))
+      throw new Error("an unsuccessful task mount retried or retained resources");
+    failedTaskHost.stop();
     result.textContent = "passed";
   } catch (error) {
     result.textContent = error.message;
@@ -719,6 +778,7 @@ const modules = [
     "./conversation-actions.js",
     "../extensions/placement.js",
     "./sidebar-tasks.js",
+    "../sidebar/examples/section-toggle.js",
     "../extensions/desktop/identity.js",
     "../extensions/desktop/conversation-route.js",
 ];

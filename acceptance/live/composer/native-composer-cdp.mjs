@@ -40,8 +40,12 @@ function connect(target) {
     });
     let key = 0;
     const inflight = new Map();
+    const eventListeners = new Set();
     ws.onmessage = ({ data }) => {
         const msg = JSON.parse(data);
+        if (msg.method) {
+            for (const listener of eventListeners) listener(msg.method, msg.params);
+        }
         const pending = inflight.get(msg.id);
         if (!pending) return;
         inflight.delete(msg.id);
@@ -84,7 +88,17 @@ function connect(target) {
                     ?.click(),
             label,
         );
-    return { send, evaluate, call, button, close: () => ws.close() };
+    return {
+        send,
+        evaluate,
+        call,
+        button,
+        onEvent(listener) {
+            eventListeners.add(listener);
+            return () => eventListeners.delete(listener);
+        },
+        close: () => ws.close(),
+    };
 }
 const modelSeen = [];
 const model = createServer(async (req, res) => {

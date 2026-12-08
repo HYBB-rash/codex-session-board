@@ -9,6 +9,7 @@ import {
     targets,
     until,
 } from "./native-composer-cdp.mjs";
+import { windowLifecycle } from "./native-sidebar-windows.mjs";
 
 const item = "[data-codex-enhancer-item='session-board']";
 const tasks = "[data-codex-enhancer-tasks]";
@@ -274,6 +275,7 @@ const target = await until(async () => (await targets())[0], "real Desktop windo
 const client = connect(target);
 try {
     await run(client);
+    await windowLifecycle(client, target.id);
 } catch (error) {
     mark(
         "failed-window",
