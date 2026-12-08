@@ -268,6 +268,10 @@ function desktopBoard(
             >,
         settleWrite: (scope, receipt) =>
             ipcRenderer.invoke("codex-enhancer:cloud-pending-writes", scope, receipt),
+        protectArchive(pageId, threadId) {
+            if (cloudPanel?.getAttribute(cloudPage) !== pageId) return undefined;
+            return mountedBoard?.layout.navigation.protectArchive({ cloud: true, threadId });
+        },
         load: (account) =>
             ipcRenderer.invoke("codex-enhancer:cloud-board-records", account) as Promise<
                 Record<string, CardRecord>

@@ -37,6 +37,7 @@ interface CloudBoardPorts {
     published?(): void;
     pendingWrites?(scope: string): Promise<PendingCloudWrite[]>;
     settleWrite?(scope: string, receipt: string): Promise<void>;
+    protectArchive?(boardRoute: string, threadId: ThreadId): (() => void) | undefined;
     load(scope: string): Promise<Record<string, CardRecord>>;
     save(update: RecordWrite): Promise<void>;
 }
@@ -360,10 +361,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         try {
             await active.pending;
             assertVisit(active);
-            const result = await desktop.cloud(
-                { action: "change", id: row.id, boardRoute, generation: active.generation, change },
-                active.owner,
-            );
+            const result = await dispatchConversationChange(active, row.id, boardRoute, change);
             assertVisit(active);
             if (result.status === "pending") active.unsettled.set(row.id, change);
             else if (result.row && active.catalog) acceptRow(active.catalog, result.row);
@@ -373,6 +371,26 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             throw error;
         } finally {
             active.writing.delete(row.id);
+        }
+    }
+
+    async function dispatchConversationChange(
+        active: Visit,
+        id: ThreadId,
+        boardRoute: string,
+        change: CloudChange,
+    ) {
+        const releaseRoute =
+            change.kind === "archive" && change.archived
+                ? ports.protectArchive?.(boardRoute, id)
+                : undefined;
+        try {
+            return await desktop.cloud(
+                { action: "change", id, boardRoute, generation: active.generation, change },
+                active.owner,
+            );
+        } finally {
+            releaseRoute?.();
         }
     }
 

@@ -1,5 +1,5 @@
 import type {
-    ConversationIdentity,
+    ConversationRouteIdentity,
     ConversationTarget,
     NavigationChange,
     NavigationPage,
@@ -44,11 +44,15 @@ function conversationKey(pathname: string, hostId: string): string {
 
 function routeConversation(state?: RouteState): string {
     const { pathname, search } = state?.location ?? {};
-    if (!pathname?.startsWith("/local/") || typeof search !== "string") return "";
+    if (typeof search !== "string") return "";
+    const cloud = cloudThreadOnRoute(pathname);
+    if (cloud) return targetConversation({ cloud: true, threadId: cloud });
+    if (!pathname?.startsWith("/local/")) return "";
     return conversationKey(pathname, new URLSearchParams(search).get("hostId") ?? "local");
 }
 
-function targetConversation(target: ConversationIdentity): string {
+function targetConversation(target: ConversationRouteIdentity): string {
+    if ("cloud" in target) return cloudConversationPath(target.threadId, null);
     return conversationKey(`/local/${encodeURIComponent(target.threadId)}`, target.hostId);
 }
 
@@ -220,7 +224,7 @@ export function watchWorkspaceRoute(
     return true;
 }
 
-export function preserveBoardOnArchive(boardRoute: string, target: ConversationIdentity) {
+export function preserveBoardOnArchive(boardRoute: string, target: ConversationRouteIdentity) {
     const anchor = findBoardRoute(boardRoute);
     const key = targetConversation(target);
     if (anchor?.getAttribute(workspaceConversation) !== key) return;

@@ -202,6 +202,8 @@ for (const { change, archived } of lostWriteCases) {
                 : { ...before, archived: change.archived };
         let journal: PendingCloudWrite | undefined;
         let writes = 0;
+        let routeProtected = false;
+        const archiving = change.kind === "archive" && change.archived;
         const desktop = createDesktopConnection({
             bootstrap: () => null,
             async send() {},
@@ -215,6 +217,7 @@ for (const { change, archived } of lostWriteCases) {
                         nextOffset: null,
                     };
                 if (command.action === "change") {
+                    assert.equal(routeProtected, archiving);
                     writes++;
                     journal = { id: command.id, change: command.change, receipt: "fixture" };
                     if (change.kind === "rename") throw new Error("App receipt connection closed");
@@ -230,6 +233,15 @@ for (const { change, archived } of lostWriteCases) {
             load: async () => ({}),
             async save() {},
             pendingWrites: async () => (journal ? [journal] : []),
+            protectArchive(route, id) {
+                assert(archiving);
+                assert.equal(route, "fixture");
+                assert.equal(id, before.id);
+                routeProtected = true;
+                return () => {
+                    routeProtected = false;
+                };
+            },
             async settleWrite(scope, receipt) {
                 assert.equal(scope, owner.accountScope);
                 assert.equal(receipt, journal?.receipt);
@@ -248,6 +260,7 @@ for (const { change, archived } of lostWriteCases) {
         const result = board.changeConversation(card.id, change, "fixture");
         if (change.kind === "rename") await assert.rejects(result, /App receipt connection closed/);
         else assert.deepEqual(await result, { status: "pending" });
+        assert.equal(routeProtected, false);
         assert(journal);
         await board.snapshot(base, false, true);
         await new Promise<void>((resolve) => setImmediate(resolve));

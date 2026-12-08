@@ -274,6 +274,31 @@ test("the board survives Codex replacing the archived conversation with the home
     assert.equal(closed(), true);
 });
 
+for (const prefix of ["", "/g/g-p-archive-project"]) {
+    test(`the board retains the archive fallback for a cloud ${prefix ? "project" : "default"} conversation`, (context) => {
+        const { id, emit, closed } = workspaceFixture(
+            context,
+            "",
+            `${prefix}/c/${target.threadId}`,
+        );
+        assert.equal(preserveBoardOnArchive(id, target), undefined);
+        assert.equal(
+            preserveBoardOnArchive(id, {
+                cloud: true,
+                threadId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            }),
+            undefined,
+        );
+        const release = preserveBoardOnArchive(id, { cloud: true, threadId: target.threadId });
+        assert.ok(release);
+        emit({ historyAction: "REPLACE", location: { pathname: "/", search: "" } });
+        assert.equal(closed(), false);
+        release();
+        emit({ historyAction: "PUSH", location: { pathname: "/automations", search: "" } });
+        assert.equal(closed(), true);
+    });
+}
+
 for (const scenario of [
     {
         name: "the same ID belongs to a different host",

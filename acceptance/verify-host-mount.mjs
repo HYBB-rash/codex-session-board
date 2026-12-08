@@ -615,7 +615,8 @@ const fixture = `<!doctype html>
     nativePane.append(conversation);
     const expand = document.createElement("button");
     let openWideConversation;
-    const { watchWorkspaceRoute, preserveBoardOnArchive, workspaceWatch } =
+    let protectWideArchive;
+    const { watchWorkspaceRoute, navigateBesideBoard, workspaceWatch } =
       requireFrom("./host.js")("../extensions/desktop/conversation-route.js");
     const archiveTarget = {hostId: "local", threadId: "archived-card"};
     let publishRoute;
@@ -640,6 +641,7 @@ const fixture = `<!doctype html>
         const { collapse } = layout;
         const open = async (...args) => (await layout.openConversation(...args)) === "opened";
         openWideConversation = open;
+        protectWideArchive = layout.navigation.protectArchive;
         const content = document.createElement("div");
         const root = content.attachShadow({mode:"open"});
         const button = document.createElement("button");
@@ -679,14 +681,24 @@ const fixture = `<!doctype html>
       throw new Error("collapse did not preserve native input and return focus");
     expand.click();
     const archiveBoard = document.querySelector(page);
-    const release = preserveBoardOnArchive(archiveBoard.getAttribute(workspaceWatch), archiveTarget);
-    if (!release) throw new Error("the open conversation was not identified as the archive target");
+    const release = protectWideArchive(archiveTarget);
     publishRoute({historyAction: "REPLACE", location: {pathname: "/", search: ""}});
     await settle();
     release();
     if (document.querySelector(page) !== archiveBoard || !workspace.inert ||
         getComputedStyle(rail).visibility !== "hidden")
       throw new Error("Codex returning home during archive closed the full board");
+    const cloudThread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    for (const path of ["/c/" + cloudThread, "/g/g-p-cloud/c/" + cloudThread]) {
+      await navigateBesideBoard(archiveBoard.getAttribute(workspaceWatch), path, () =>
+        publishRoute({historyAction: "PUSH", location: {pathname: path, search: ""}}));
+      const releaseCloud = protectWideArchive({cloud: true, threadId: cloudThread});
+      publishRoute({historyAction: "REPLACE", location: {pathname: "/", search: ""}});
+      await settle();
+      releaseCloud();
+      if (document.querySelector(page) !== archiveBoard || !workspace.inert)
+        throw new Error("the cloud archive fallback closed the full board");
+    }
     content.append(draftEditor);
     const openingDraft = openWideConversation(() => Promise.resolve(), undefined, {draft: "new"});
     archiveBoard.querySelector(loading).getAnimations()[0].finish();

@@ -3,6 +3,8 @@ export interface ConversationIdentity {
     threadId: string;
 }
 
+export type ConversationRouteIdentity = ConversationIdentity | { cloud: true; threadId: string };
+
 export type LocalConversationTarget = ConversationIdentity & { accountId: string; userId: string };
 
 export type ConversationTarget =
@@ -18,7 +20,7 @@ export type ConversationTarget =
 export type NavigationPage =
     | {
           kind: "conversation";
-          conversation: ConversationIdentity | { cloud: true; threadId: string };
+          conversation: ConversationRouteIdentity;
       }
     | { kind: "draft" | "other" | "unavailable" };
 
@@ -37,10 +39,8 @@ export interface NavigationObservation {
 
 export interface Navigation extends NavigationObservation {
     open(target: LocalConversationTarget): Promise<"opened" | "unavailable" | NavigationEnd>;
-    status(
-        target: ConversationIdentity | { cloud: true; threadId: string },
-    ): "current" | "target-changed" | "unavailable";
-    protectArchive(target: ConversationIdentity): () => void;
+    status(target: ConversationRouteIdentity): "current" | "target-changed" | "unavailable";
+    protectArchive(target: ConversationRouteIdentity): () => void;
 }
 
 export type ConversationOpenResult = "opened" | "registration" | "unavailable" | NavigationEnd;
