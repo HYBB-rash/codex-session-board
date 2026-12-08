@@ -31,26 +31,25 @@ function reconcileRows(first: CloudDirectory, second: CloudDirectory) {
     return { rows, disputed };
 }
 
-type ReconciledCatalog = CloudDirectory & { complete: boolean };
+type ReconciledCatalog = CloudDirectory & {
+    complete: boolean;
+    completedFirstPass: CloudDirectory | undefined;
+};
 
-export async function reconcileCloudCatalog(
-    app: Pick<DesktopConnection, "cloud">,
-    account: DesktopAccount,
+function canResumeWith(directory: CloudDirectory) {
+    return !directory.rateLimited && !directory.issues.length && !directory.conflicts.length;
+}
+
+async function readDisputes(
+    { rows, disputed }: ReturnType<typeof reconcileRows>,
+    read: (id: ThreadId) => Promise<CloudConversation>,
     current: () => void,
     cooldown: CloudReadCooldown,
-): Promise<ReconciledCatalog> {
-    const first = await app.cloud({ action: "directory" }, account);
-    current();
-    if (first.rateLimited) cooldown.pause();
-    if (cooldown.paused()) return { ...first, conversations: [], complete: false };
-    const second = await app.cloud({ action: "directory" }, account);
-    current();
-    if (second.rateLimited) cooldown.pause();
-    const { rows, disputed } = reconcileRows(first, second);
+) {
     for (const id of [...disputed].slice(0, 12)) {
         if (cooldown.paused()) break;
         try {
-            const row = await app.cloud({ action: "read", id }, account);
+            const row = await read(id);
             current();
             rows.set(id, row);
             disputed.delete(id);
@@ -59,6 +58,32 @@ export async function reconcileCloudCatalog(
             if (isCloudRateLimited(error)) cooldown.pause();
         }
     }
+}
+
+export async function reconcileCloudCatalog(
+    app: Pick<DesktopConnection, "cloud">,
+    account: DesktopAccount,
+    current: () => void,
+    cooldown: CloudReadCooldown,
+    firstPass?: CloudDirectory,
+): Promise<ReconciledCatalog> {
+    const first = firstPass ?? (await app.cloud({ action: "directory" }, account));
+    current();
+    if (first.rateLimited) cooldown.pause();
+    const completedFirstPass = !firstPass && canResumeWith(first) ? first : undefined;
+    if (cooldown.paused())
+        return { ...first, conversations: [], complete: false, completedFirstPass };
+    const second = await app.cloud({ action: "directory" }, account);
+    current();
+    if (second.rateLimited) cooldown.pause();
+    const compared = reconcileRows(first, second);
+    await readDisputes(
+        compared,
+        (id) => app.cloud({ action: "read", id }, account),
+        current,
+        cooldown,
+    );
+    const { rows, disputed } = compared;
     const complete = !cooldown.paused() && !first.issues.length && !second.issues.length;
     const issues = [...new Set([...first.issues, ...second.issues])];
     if (disputed.size) issues.push(`${disputed.size} 条云端会话待核对`);
@@ -68,6 +93,7 @@ export async function reconcileCloudCatalog(
         issues,
         conflicts: [...disputed],
         complete,
+        completedFirstPass: second.rateLimited ? completedFirstPass : undefined,
     };
 }
 

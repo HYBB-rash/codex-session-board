@@ -31,7 +31,11 @@ import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
-import { type CloudReadCooldown, createCloudReadCooldown } from "./cloud-read-cooldown.js";
+import {
+    type CloudReadCooldown,
+    cloudReadCooldownMs,
+    createCloudReadCooldown,
+} from "./cloud-read-cooldown.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
@@ -63,6 +67,11 @@ interface Visit {
     catalog?: CloudDirectory;
     recent?: CloudConversation[];
     catalogRead?: CatalogRead;
+    deferredCatalog?: {
+        firstPass: CloudDirectory;
+        newerRows: Map<ThreadId, CloudConversation>;
+        expiresAt: number;
+    };
     retryCatalogue?: boolean;
     error?: string;
 }
@@ -309,20 +318,32 @@ export function createCloudBoard(
         }
         if (expected.writing.size > 0) return;
         delete expected.retryCatalogue;
+        const deferred =
+            expected.deferredCatalog && clock() <= expected.deferredCatalog.expiresAt
+                ? expected.deferredCatalog
+                : undefined;
+        delete expected.deferredCatalog;
         const head = initialHistory(expected);
         const assertCurrent = () => assertVisit(expected);
-        const newerRows = new Map<ThreadId, CloudConversation>();
+        const newerRows = deferred?.newerRows ?? new Map<ThreadId, CloudConversation>();
         const result = reconcileCloudCatalog(
             desktop,
             expected.owner,
             assertCurrent,
             expected.cooldown,
+            deferred?.firstPass,
         )
             .then(async (catalog) => {
                 assertCurrent();
                 await reconcileWrites(expected, catalog, newerRows);
                 assertCurrent();
                 if (expected.cooldown.paused()) expected.retryCatalogue = true;
+                if (catalog.completedFirstPass)
+                    expected.deferredCatalog = {
+                        firstPass: catalog.completedFirstPass,
+                        newerRows,
+                        expiresAt: clock() + 2 * cloudReadCooldownMs,
+                    };
                 const previous = expected.catalog ?? {
                     conversations: expected.recent ?? [],
                     projects: [],
@@ -497,7 +518,7 @@ export function createCloudBoard(
         if (active.writing.has(row.id) || active.unsettled.has(row.id))
             return { status: "pending" };
         active.writing.add(row.id);
-        active.catalogRead?.newerRows.set(row.id, row);
+        (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
         try {
             const result = await dispatchConversationChange(active, row.id, boardRoute, change);
             assertVisit(active);
@@ -518,7 +539,7 @@ export function createCloudBoard(
             active.recent ??= [];
             acceptRow(active.recent, row);
         }
-        active.catalogRead?.newerRows.set(row.id, row);
+        (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
     }
 
     function observe(active: Visit, records: Record<string, CardRecord>) {

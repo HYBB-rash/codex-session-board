@@ -204,6 +204,88 @@ for (const source of ["catalogue", "status polling"] as const) {
     });
 }
 
+for (const delay of [60000, 120001]) {
+    test(`a rate-limited second pass retries with the first pass only while fresh (${delay} ms)`, async () => {
+        const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+        const chat = cloudConversation({
+            id: "00000000-0000-4000-8000-00000000012a",
+            title: "Original",
+            is_archived: false,
+        });
+        const archive = cloudConversation({
+            id: "00000000-0000-4000-8000-00000000012b",
+            conversation_origin: "tpp",
+            is_archived: true,
+        });
+        let clock = 1000000;
+        let directoryReads = 0;
+        const changed = { ...chat, title: "Saved during the pause" };
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {},
+            async sidebar(command) {
+                assert.equal(command.kind, "cloud");
+                switch (command.action) {
+                    case "history":
+                        return { rows: [chat], nextOffset: null };
+                    case "directory": {
+                        directoryReads++;
+                        const directory: CloudDirectory = {
+                            conversations: [chat, archive],
+                            issues: [],
+                            conflicts: [],
+                            projects: [],
+                        };
+                        if (directoryReads === 2)
+                            return { ...directory, conversations: [], rateLimited: true };
+                        if (delay > 120000 && directoryReads > 2)
+                            directory.conversations[0] = changed;
+                        return directory;
+                    }
+                    case "change":
+                        assert.equal(command.id, chat.id);
+                        return { status: "confirmed", row: changed };
+                    default:
+                        assert.fail("unexpected App command");
+                }
+            },
+        });
+        const board = createCloudBoard(
+            desktop,
+            {
+                owner: () => owner,
+                load: async () => ({}),
+                async save() {},
+            },
+            () => clock,
+        );
+        const base = {
+            accountScope: owner.accountScope,
+            states: {},
+            sessions: [] as BoardSession[],
+            archivedSessions: [] as BoardSession[],
+        };
+        const paused = await board.snapshot(base, true);
+        const [card] = paused.sessions;
+        assert(card);
+        assert.equal(directoryReads, 2);
+        const receipt = await board.changeConversation(
+            card.id,
+            { kind: "rename", previousTitle: chat.title, title: changed.title },
+            "board",
+        );
+        assert.equal(receipt.status, "confirmed");
+
+        clock += delay;
+        const settled = await board.snapshot(base, true);
+        assert.equal(directoryReads, delay > 120000 ? 4 : 3);
+        assert.equal(settled.sessions[0]?.title, changed.title);
+        assert.equal(settled.archivedSessions[0]?.threadId, archive.id);
+        assert("cloudIssues" in settled);
+        assert.deepEqual(settled.cloudIssues, []);
+    });
+}
+
 for (const failure of ["pagination", "unread conflict"] as const) {
     test(`the cold board retains a confirmed first-page card after ${failure} until a complete scan omits it`, async () => {
         const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
