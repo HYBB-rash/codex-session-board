@@ -2,11 +2,19 @@
 
 先用随包提供的 `.sha256` 核对压缩归档。在解压目录使用 Node.js 22 或更新版本。
 
-## 默认副本
+## Linux 与 macOS 双入口
+
+```bash
+node dist/bin/codex-enhancer.js install
+```
+
+原入口打开原版，增强入口加载看板。切换前请完全退出当前 Codex。macOS 启动器会从当前解压目录读取运行时，请保留该目录。使用过 Fedora 原地安装时，请按下文的卸载步骤清理旧登记，再运行上述安装命令。
+
+## 独立副本
 
 ```bash
 node dist/bin/codex-enhancer.js detect
-node dist/bin/codex-enhancer.js install
+node dist/bin/codex-enhancer.js install --copy
 node dist/bin/codex-enhancer.js launch
 ```
 
@@ -26,7 +34,7 @@ node dist/bin/codex-enhancer.js uninstall
 
 macOS 副本卸载会恢复官方签名与完整应用包。签名备份缺失或校验失败时，卸载停止并保留副本。macOS 当前提供副本安装。`--in-place` 仅适用于已核对的 Fedora x86_64 RPM。macOS 发布签名及公证仍待验。
 
-每个 macOS 副本使用专用应用标识保存系统偏好。已有副本需退出后，在同一部署目录运行新版安装器的 `install`，以迁移应用标识并保留看板数据和独立配置。
+每个 macOS 副本使用专用应用标识保存系统偏好。已有副本需退出后，在同一部署目录运行新版安装器的 `install --copy`，以迁移应用标识并保留看板数据和独立配置。
 
 ## Fedora 原地安装
 

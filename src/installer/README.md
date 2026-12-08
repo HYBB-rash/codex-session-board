@@ -4,9 +4,9 @@ English | [中文](README.zh.md)
 
 ## Recovering an application copy
 
-[Fedora CLI](../bin/codex-enhancer.ts) uses `--in-place`. Copy receipt creation and parsing share fields. [Deployment guide](../../README.md)
+[CLI](../bin/codex-enhancer.ts): `install` adds the launcher, `install --copy` creates a copy, and `--in-place` selects system installation. [Deployment](../../README.md)
 
-Failed installs restore the stock archive. Failed upgrades restore the previous patch, loader link and receipt. Changed archives under the same version use digest-named backups. Upgrades and uninstall check the backup digest. Uninstall also checks the target. macOS checks signatures before creating or reusing stock backups. Legacy signature backup and restore share relative paths and fingerprint order. Setup and integrity updates share [plist operations](mac/plist.ts). Recovery verifies the signature and ASAR. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
+Failed installs restore the archive. Failed upgrades restore the previous patch, loader link and receipt. Changed archives under the same version use digest-named backups. Upgrades and uninstall check the backup digest. Uninstall also checks the target. macOS checks signatures before creating or reusing stock backups. Legacy signature backup and restore share relative paths and fingerprint order. Setup and integrity updates share [plist operations](mac/plist.ts). Recovery verifies the signature and ASAR. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
 
 ## Recovering a Fedora system installation
 
