@@ -64,3 +64,31 @@ test("a limit on the active first page pauses both further windows and directory
     const recovered = await refresh.head(scope, async () => page, current, verify);
     assert.deepEqual(recovered, page);
 });
+
+test("windows share one in-flight project list independently of the activity page", async () => {
+    const refresh = createCloudCatalogRefresh(() => null);
+    const project = { id: "g-p-first", title: "First" };
+    let resolve!: (entries: (typeof project)[]) => void;
+    const pending = new Promise<(typeof project)[]>((done) => {
+        resolve = done;
+    });
+    let reads = 0;
+    const app = () => {
+        reads++;
+        return pending;
+    };
+    const first = refresh.projects(scope, app, current, verify);
+    const second = refresh.projects(scope, app, current, async () => {
+        throw new Error("foreign window");
+    });
+    const head = await refresh.head(scope, async () => page, current, verify);
+    assert.deepEqual(head, page);
+    assert.equal(reads, 1);
+    resolve([project]);
+    assert.deepEqual(await first, [project]);
+    await assert.rejects(second, /foreign window/);
+    assert.deepEqual(await refresh.projects(scope, app, current, verify), [project]);
+    assert.equal(reads, 1);
+    refresh.retire(scope);
+    assert.deepEqual(await refresh.projects(scope, async () => [], current, verify), []);
+});

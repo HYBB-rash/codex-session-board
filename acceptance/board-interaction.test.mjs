@@ -1886,18 +1886,19 @@ async function earlyCloudDraft(host) {
     await open("chat");
     const confirmed = { id: "g-p-confirmed", title: "刚读回的项目" };
     host.cloud.projects = [confirmed];
-    host.cloud.loading = false;
     refresh();
     await until(
         () => project().options[1]?.value === confirmed.id,
         "confirmed project did not appear in the open picker",
     );
+    requireInBrowser(loading(), "project display waited for history");
     requireInBrowser(project().value === "", "directory changed the selected default workspace");
     project().value = confirmed.id;
     host.cloud.projects = [...host.cloud.projects, { id: "g-p-other", title: "另一个项目" }];
     refresh();
     await until(() => project().options.length === 3, "updated catalogue did not appear");
     requireInBrowser(project().value === confirmed.id, "directory changed the selected project");
+    host.cloud.loading = false;
     host.cloud.projects = host.cloud.projects.filter(({ id }) => id !== confirmed.id);
     refresh();
     await until(() => !find("#new-target[open]"), "removed project silently changed the target");

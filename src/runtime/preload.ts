@@ -289,6 +289,7 @@ function desktopBoard(
                 scope,
                 force,
             ) as Promise<CloudCatalogRefresh>,
+        readProjects: (owner) => desktop.cloud({ action: "projects" }, owner),
         readConfirmation: (scope, revision) =>
             ipcRenderer.invoke(cloudConfirmationChannel, scope, revision) as Promise<
                 CloudConfirmation | undefined

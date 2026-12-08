@@ -158,6 +158,10 @@ test("saved cloud projects remain visible during startup and require App confirm
         owner: () => owner,
         load: async () => ({}),
         async save() {},
+        async readProjects() {
+            requests.push("prefetch");
+            return [current];
+        },
         catalogueCache: {
             async load() {
                 return { checkedAt: 500, conversations: [], projects: [existing, removed] };
@@ -189,6 +193,68 @@ test("saved cloud projects remain visible during startup and require App confirm
     await board.openDraft({ mode: "chat", projectId: current.id }, page);
     assert.equal(requests.length, 5);
     assert.equal(requests.at(-1), current.id);
+});
+
+test("a cold board can open a project draft before history returns", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const early = { id: "g-p-project", title: "Project" };
+    const late = { ...early, title: "Current project title" };
+    let resolve!: (value: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((complete) => {
+        resolve = complete;
+    });
+    const commands: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return new Promise(() => {});
+            if (command.action === "directory") return directory;
+            assert.equal(command.action, "new");
+            assert.equal(command.projectId, early.id);
+            commands.push(command.mode);
+            return null;
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+        async readProjects(account) {
+            assert.equal(account.accountId, owner.accountId);
+            commands.push("projects");
+            return [early];
+        },
+        catalogueCache: {
+            load: async () => null,
+            async save() {},
+        },
+    });
+    const base = { accountScope: owner.accountScope, states: {}, sessions: [] };
+    try {
+        const published = new Promise<void>((done) => {
+            const stop = board.subscribe(() => {
+                stop();
+                done();
+            });
+        });
+        await board.snapshot(base, false);
+        await published;
+        const pending = await board.snapshot(base, false);
+        assert("cloudLoading" in pending && pending.cloudLoading && "cloudProjects" in pending);
+        assert.deepEqual(pending.cloudProjects, [early]);
+        await board.openDraft(
+            { mode: "chat", projectId: early.id },
+            "00000000-0000-4000-8000-000000000001",
+        );
+        assert.deepEqual(commands, ["projects", "chat"]);
+    } finally {
+        resolve({ conversations: [], projects: [late], issues: [], conflicts: [] });
+    }
+    const complete = await board.snapshot(base, true);
+    assert("cloudProjects" in complete);
+    assert.deepEqual(complete.cloudProjects, [late]);
 });
 
 test("peer confirmations move a card immediately and protect it from older reads", async () => {

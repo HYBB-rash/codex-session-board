@@ -1,4 +1,8 @@
-import type { CloudConversation, CloudHistoryWindow } from "../../extensions/cloud-directory.js";
+import type {
+    CloudConversation,
+    CloudHistoryWindow,
+    CloudProject,
+} from "../../extensions/cloud-directory.js";
 import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
 import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
 import { boardDesktopRequest } from "../../extensions/desktop/main.js";
@@ -110,15 +114,23 @@ export function createCloudHost(
                 const account = accountKey(cloud);
                 const scope = cloudWorkspaceScope(account);
                 const current = () => requireEnabled(account, scope);
+                const verify = () => checkedOwner(scope, execute);
                 current();
                 if (cloud.action === "history" && !cloud.archived && cloud.offset === 0) {
                     return refresh.head(
                         scope,
                         () => send() as Promise<CloudHistoryWindow>,
                         current,
-                        () => checkedOwner(scope, execute),
+                        verify,
                     );
                 }
+                if (cloud.action === "projects")
+                    return refresh.projects(
+                        scope,
+                        () => send() as Promise<CloudProject[]>,
+                        current,
+                        verify,
+                    );
                 const apply =
                     cloud.action === "read" && readProjection(scope, cloud.id, cloud.observe);
                 const result = await send();

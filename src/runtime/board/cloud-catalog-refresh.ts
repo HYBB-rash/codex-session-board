@@ -1,4 +1,8 @@
-import type { CloudDirectory, CloudHistoryWindow } from "../../extensions/cloud-directory.js";
+import type {
+    CloudDirectory,
+    CloudHistoryWindow,
+    CloudProject,
+} from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { DesktopAccount } from "../../extensions/desktop/identity.js";
@@ -13,17 +17,18 @@ export type CloudCatalogRefresh = {
 };
 
 type Fresh<T> = { value: T; expiresAt: number };
+type EarlyRead<T> = { pending?: Promise<T>; recent?: Fresh<T> };
 type WorkspaceRead = {
     cooldown: ReturnType<typeof createCloudReadCooldown>;
     revision: number;
     pending?: Promise<CloudCatalogRefresh>;
     recent?: Fresh<CloudCatalogRefresh>;
     deferred?: Fresh<{ first: CloudDirectory; checkedAt: number }>;
-    headPending?: Promise<CloudHistoryWindow>;
-    recentHead?: Fresh<CloudHistoryWindow>;
+    head: EarlyRead<CloudHistoryWindow>;
+    projects: EarlyRead<CloudProject[]>;
 };
 
-const headReuseMs = 3000;
+const earlyReadReuseMs = 3000;
 
 export function createCloudCatalogRefresh(
     stored: (scope: string) => CloudCatalogueSnapshot | null,
@@ -34,9 +39,11 @@ export function createCloudCatalogRefresh(
         entry && clock() < entry.expiresAt ? entry.value : undefined;
 
     function workspace(scope: string, assertWorkspace: () => void) {
-        const state = workspaces.get(scope) ?? {
+        const state: WorkspaceRead = workspaces.get(scope) ?? {
             cooldown: createCloudReadCooldown(clock),
             revision: 0,
+            head: {},
+            projects: {},
         };
         workspaces.set(scope, state);
         const current = () => {
@@ -47,9 +54,10 @@ export function createCloudCatalogRefresh(
         return { state, current };
     }
 
-    function readHead(
+    function startEarlyRead<T>(
         state: WorkspaceRead,
-        readApp: () => Promise<CloudHistoryWindow>,
+        read: EarlyRead<T>,
+        readApp: () => Promise<T>,
         current: () => void,
     ) {
         const revision = state.revision;
@@ -57,7 +65,7 @@ export function createCloudCatalogRefresh(
             .then((value) => {
                 current();
                 if (state.revision !== revision) throw new Error("云端会话目录已变更");
-                state.recentHead = { value, expiresAt: clock() + headReuseMs };
+                read.recent = { value, expiresAt: clock() + earlyReadReuseMs };
                 return value;
             })
             .catch((error: unknown) => {
@@ -66,13 +74,13 @@ export function createCloudCatalogRefresh(
                 throw error;
             })
             .finally(() => {
-                if (state.headPending === pending) delete state.headPending;
+                if (read.pending === pending) delete read.pending;
             });
-        state.headPending = pending;
+        read.pending = pending;
         return pending;
     }
 
-    async function joinHead(pending: WorkspaceRead["headPending"], current: () => void) {
+    async function joinEarlyRead<T>(pending: Promise<T>, current: () => void) {
         try {
             return await pending;
         } catch (error) {
@@ -80,6 +88,38 @@ export function createCloudCatalogRefresh(
             if (isCloudRateLimited(error)) throw error;
             return undefined;
         }
+    }
+
+    function earlyReader<T>(select: (state: WorkspaceRead) => EarlyRead<T>) {
+        return async (
+            scope: string,
+            readApp: () => Promise<T>,
+            assertWorkspace: () => void,
+            verifyWindow: () => Promise<unknown>,
+        ) => {
+            const { state, current } = workspace(scope, assertWorkspace);
+            const read = select(state);
+            function assertRevision(revision: number) {
+                current();
+                if (state.revision !== revision) throw new Error("云端会话目录已变更");
+            }
+            async function shared(value: T, revision: number) {
+                await verifyWindow();
+                assertRevision(revision);
+                return value;
+            }
+            const observedRevision = state.revision;
+            const existing = read.pending && (await joinEarlyRead(read.pending, current));
+            if (existing !== undefined) return shared(existing, observedRevision);
+            if (state.cooldown.paused()) throw new Error("App cloud history was rate limited");
+            const revision = state.revision;
+            const recent = fresh(read.recent);
+            if (recent !== undefined) return shared(recent, revision);
+            const pending = read.pending;
+            const value = await (pending ?? startEarlyRead(state, read, readApp, current));
+            assertRevision(revision);
+            return pending ? shared(value, revision) : value;
+        };
     }
 
     function remembered(scope: string, recent: CloudCatalogRefresh): CloudCatalogRefresh {
@@ -136,34 +176,8 @@ export function createCloudCatalogRefresh(
     }
 
     return {
-        async head(
-            scope: string,
-            readApp: () => Promise<CloudHistoryWindow>,
-            assertWorkspace: () => void,
-            verifyWindow: () => Promise<unknown>,
-        ) {
-            const { state, current } = workspace(scope, assertWorkspace);
-            function assertHead(revision: number) {
-                current();
-                if (state.revision !== revision) throw new Error("云端会话目录已变更");
-            }
-            async function shared(value: CloudHistoryWindow, revision: number) {
-                await verifyWindow();
-                assertHead(revision);
-                return value;
-            }
-            const observedRevision = state.revision;
-            const existing = state.headPending && (await joinHead(state.headPending, current));
-            if (existing) return shared(existing, observedRevision);
-            if (state.cooldown.paused()) throw new Error("App cloud history was rate limited");
-            const revision = state.revision;
-            const recent = fresh(state.recentHead);
-            if (recent) return shared(recent, revision);
-            const pending = state.headPending;
-            const value = await (pending ?? readHead(state, readApp, current));
-            assertHead(revision);
-            return pending ? shared(value, revision) : value;
-        },
+        head: earlyReader((state) => state.head),
+        projects: earlyReader((state) => state.projects),
         async read(
             scope: string,
             force: boolean,
@@ -203,8 +217,10 @@ export function createCloudCatalogRefresh(
             state.revision++;
             delete state.recent;
             delete state.deferred;
-            delete state.recentHead;
-            delete state.headPending;
+            delete state.head.recent;
+            delete state.head.pending;
+            delete state.projects.recent;
+            delete state.projects.pending;
         },
         retire: (scope: string) => workspaces.delete(scope),
     };

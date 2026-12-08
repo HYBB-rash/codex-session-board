@@ -60,6 +60,7 @@ interface CloudBoardPorts {
     archiveResultTargets?(scope: string): ThreadId[];
     observeArchive?(scope: string, id: string, archived: boolean): void;
     readDirectory?(scope: string, force: boolean): Promise<CloudCatalogRefresh>;
+    readProjects?(owner: DesktopAccount): Promise<CloudProject[]>;
     readConfirmation?(scope: string, revision: number): Promise<CloudConfirmation | undefined>;
     catalogueCache?: {
         load(scope: string): Promise<CloudCatalogueSnapshot | null>;
@@ -85,11 +86,12 @@ interface Visit {
     cooldown: CloudReadCooldown;
     replyTargets: Set<ThreadId>;
     catalog?: CloudDirectory;
-    cacheRequested?: true;
+    cacheRead?: Promise<void>;
     cached?: CloudCatalogueSnapshot;
     replyTimes: Map<ThreadId, number | null>;
     catalogComplete?: true;
     recent?: CloudConversation[];
+    recentProjects?: CloudProject[];
     catalogRead?: CatalogRead;
     deferredCatalog?: {
         firstPass: CloudDirectory;
@@ -245,11 +247,21 @@ function projectSnapshot<T extends Snapshot>(
 }
 
 function visibleCloudProjects(active: Visit) {
-    const current = active.catalog?.projects ?? [];
-    const saved = active.catalogComplete ? undefined : active.cached?.projects;
+    const current = active.catalog?.projects ?? active.recentProjects ?? [];
+    const saved =
+        active.catalogComplete || active.recentProjects ? undefined : active.cached?.projects;
     if (!saved?.length) return current;
     const known = new Set(current.map(({ id }) => id));
     return [...current, ...saved.filter(({ id }) => !known.has(id))];
+}
+
+function previousCloudCatalogue(active: Visit) {
+    return (
+        active.catalog ?? {
+            conversations: active.recent ?? [],
+            projects: active.recentProjects ?? [],
+        }
+    );
 }
 
 function projectCachedCard(
@@ -428,7 +440,7 @@ export function createCloudBoard(
     async function confirmDraftProject(active: Visit, projectId: string) {
         const matches = ({ id }: CloudProject) => id === projectId;
         const unavailable = "云端项目已不可用，请刷新后重新选择";
-        if (active.catalog?.projects.some(matches)) return;
+        if ((active.catalog?.projects ?? active.recentProjects)?.some(matches)) return;
         if (!visibleCloudProjects(active).some(matches)) throw new Error(unavailable);
         if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
         try {
@@ -460,9 +472,8 @@ export function createCloudBoard(
     }
 
     function restoreCatalogue(active: Visit) {
-        if (active.cacheRequested || !ports.catalogueCache) return;
-        active.cacheRequested = true;
-        void ports.catalogueCache
+        if (active.cacheRead || !ports.catalogueCache) return;
+        active.cacheRead = ports.catalogueCache
             .load(active.owner.accountScope)
             .then((cached) => {
                 if (!cached || current() !== active) return;
@@ -528,14 +539,11 @@ export function createCloudBoard(
                         checkedAt,
                         expiresAt: clock() + 2 * cloudReadCooldownMs,
                     };
-                const previous = expected.catalog ?? {
-                    conversations: expected.recent ?? [],
-                    projects: [],
-                };
-                const next = retainConfirmedCloudCatalog(catalog, previous);
+                const next = retainConfirmedCloudCatalog(catalog, previousCloudCatalogue(expected));
                 for (const row of newerRows.values()) acceptRow(next.conversations, row);
                 expected.catalog = next;
                 delete expected.recent;
+                delete expected.recentProjects;
                 delete expected.error;
                 if (catalog.complete) await saveConfirmedCatalogue(expected, next, checkedAt);
             })
@@ -549,7 +557,26 @@ export function createCloudBoard(
             });
         expected.catalogRead = { result, newerRows };
         if (head) void publishRecent(expected, result, head);
+        void publishInitialProjects(expected, result);
         return result;
+    }
+
+    async function publishInitialProjects(expected: Visit, scan: Promise<void>) {
+        const read = ports.readProjects;
+        if (!read) return;
+        await expected.cacheRead;
+        const waiting = () =>
+            current() === expected && expected.catalogRead?.result === scan && !expected.catalog;
+        if (!waiting() || expected.cached || expected.recentProjects || expected.cooldown.paused())
+            return;
+        try {
+            const projects = await read(expected.owner);
+            if (!waiting()) return;
+            expected.recentProjects = projects;
+            publish();
+        } catch (error) {
+            if (waiting()) noteCatalogueLimit(expected, error);
+        }
     }
 
     async function publishRecent(
