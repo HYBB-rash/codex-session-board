@@ -20,6 +20,7 @@ import type { DesktopScope } from "./world.js";
 
 export type CloudRequest =
     | { action: "directory" }
+    | { action: "head" }
     | { action: "read"; id: ThreadId }
     | { action: "open"; id: ThreadId; projectId: string | null; boardRoute?: string }
     | CloudWrite;
@@ -28,6 +29,7 @@ export type CloudCommand = DesktopAccount & { kind: "cloud" } & CloudRequest;
 
 export interface CloudReplies {
     directory: CloudDirectory;
+    head: CloudConversation[];
     read: CloudConversation;
     open: null;
     change: CloudWriteResult;
@@ -38,7 +40,7 @@ export const cloudPage = "data-codex-enhancer-cloud-page";
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
     const { action, id, projectId, boardRoute } = value;
-    if (action === "directory") return { action };
+    if (action === "directory" || action === "head") return { action };
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read") return { action, id };
     if (action === "change") return parseCloudWrite(id, value);
@@ -70,11 +72,9 @@ function entry<Fn>(module: Record<string, unknown>, key: string): Fn {
     return candidate as Fn;
 }
 
-function cloudReader(
-    scope: DesktopScope,
-    resolve: (markers: string[]) => Record<string, unknown>,
-    current: () => void,
-): CloudDirectoryReader {
+type Resolve = (markers: string[]) => Record<string, unknown>;
+
+function historyList(scope: DesktopScope, resolve: Resolve) {
     const list = entry<
         (
             context: DesktopScope,
@@ -82,6 +82,26 @@ function cloudReader(
             signal: AbortSignal,
         ) => ReturnType<CloudDirectoryReader["history"]>
     >(resolve(['"history-list"', 'safeGet("/conversations"', "Mj:async function"]), "Mj");
+    return (archived: boolean, offset: number, limit: number) =>
+        list(
+            scope,
+            {
+                hide_snorlax: false,
+                is_archived: archived,
+                limit,
+                offset,
+                order: "updated",
+            },
+            AbortSignal.timeout(12000),
+        );
+}
+
+function cloudReader(
+    scope: DesktopScope,
+    resolve: Resolve,
+    current: () => void,
+): CloudDirectoryReader {
+    const list = historyList(scope, resolve);
     const { Sr } = resolve(['"chatgpt-projects"', '"/gizmos/snorlax/sidebar"', "Sr:()=>"]);
     const page = entry<(options: object) => ReturnType<CloudDirectoryReader["projectPage"]>>(
         resolve(['"chatgpt-project-conversations"', '"/gizmos/{gizmo_id}/conversations"', "Pb:"]),
@@ -89,17 +109,7 @@ function cloudReader(
     );
     return {
         history(archived, offset) {
-            return list(
-                scope,
-                {
-                    hide_snorlax: false,
-                    is_archived: archived,
-                    limit: 100,
-                    offset,
-                    order: "updated",
-                },
-                AbortSignal.timeout(12000),
-            );
+            return list(archived, offset, 100);
         },
         async projects(): Promise<CloudProject[]> {
             if (!Sr) throw new Error("App 云端项目目录不可用");
@@ -132,8 +142,6 @@ function cloudReader(
         current,
     };
 }
-
-type Resolve = Parameters<typeof cloudReader>[1];
 
 function readCloudConversation(
     { id, accountId, userId }: DesktopAccount & { id: ThreadId },
@@ -257,6 +265,11 @@ export async function cloudWorld(
 ) {
     if (command.action === "directory")
         return readCloudDirectory(cloudReader(scope, resolve, current));
+    if (command.action === "head") {
+        const page = await historyList(scope, resolve)(false, 0, 40);
+        current();
+        return page.items.map((row) => cloudConversation(row));
+    }
     if (command.action === "read") return readCloudConversation(command, resolve, current)();
     if (command.action === "change") return cloudChange(command, scope, resolve, current);
     const route = entry<(id: string, input: { gizmoId?: string }) => string>(

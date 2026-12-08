@@ -1,6 +1,6 @@
 import { errorText } from "../../error-text.js";
 import { object } from "../../object.js";
-import type { CloudConversation } from "../cloud-directory.js";
+import { type CloudConversation, sameCloudTime } from "../cloud-directory.js";
 import { isThreadId, type ThreadId } from "./identity.js";
 
 export type CloudChange =
@@ -74,7 +74,14 @@ function rejection(change: CloudChange, row: CloudConversation): string | undefi
     if (!writableCloudOrigin(row.origin)) return "此云端会话的来源尚未支持写入";
     if (change.kind === "rename" && row.title !== change.previousTitle)
         return "会话标题已更新，请核对当前标题后重新提交";
-    if (change.kind === "archive" && change.archived && (row.updatedAt ?? 0) > change.updatedAt)
+    if (change.kind === "archive" && change.archived && row.running)
+        return "会话正在执行，请等本轮结束后归档";
+    if (
+        change.kind === "archive" &&
+        change.archived &&
+        (row.updatedAt ?? 0) > change.updatedAt &&
+        !sameCloudTime(row.updatedAt, change.updatedAt)
+    )
         return "会话在提交前有更新，请核对后再归档";
     return undefined;
 }

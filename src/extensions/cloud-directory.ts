@@ -1,5 +1,6 @@
 import { errorText } from "../error-text.js";
 import { object } from "../object.js";
+import { type CloudActivity, cloudActivity, cloudTime } from "./cloud-activity.js";
 import { isThreadId, type ThreadId } from "./desktop/identity.js";
 
 export interface CloudConversation {
@@ -10,6 +11,8 @@ export interface CloudConversation {
     archived: boolean;
     createdAt: number | null;
     updatedAt: number | null;
+    running?: boolean;
+    activity?: CloudActivity | null;
 }
 
 export interface CloudProject {
@@ -22,6 +25,11 @@ export interface CloudDirectory {
     projects: CloudProject[];
     issues: string[];
     conflicts: ThreadId[];
+}
+
+export function sameCloudTime(first: number | null, second: number | null) {
+    if (first === null || second === null) return first === second;
+    return Math.abs(first - second) < 0.0011;
 }
 
 interface HistoryPage {
@@ -47,11 +55,6 @@ export function isCloudProjectId(value: unknown): value is string {
     return typeof value === "string" && /^g-[a-z]-[\da-z-]{1,100}$/i.test(value);
 }
 
-function timestamp(value: unknown) {
-    const seconds = typeof value === "string" ? Date.parse(value) / 1000 : value;
-    return typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
-}
-
 export function cloudConversation(value: unknown, exact = false): CloudConversation {
     const raw = object<
         | "id"
@@ -62,6 +65,7 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
         | "title"
         | "create_time"
         | "update_time"
+        | "async_status"
     >(value);
     const id = raw?.[exact ? "conversation_id" : "id"];
     if (!raw || !isThreadId(id) || typeof raw.is_archived !== "boolean")
@@ -79,8 +83,10 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
         projectId: isCloudProjectId(raw.gizmo_id) ? raw.gizmo_id : null,
         origin: raw.conversation_origin || null,
         archived: raw.is_archived,
-        createdAt: timestamp(raw.create_time),
-        updatedAt: timestamp(raw.update_time),
+        createdAt: cloudTime(raw.create_time),
+        updatedAt: cloudTime(raw.update_time),
+        ...(raw.async_status === 3 && { running: true }),
+        ...(exact && { activity: cloudActivity(raw, raw.async_status === 3) }),
     };
 }
 
