@@ -41,20 +41,7 @@ if ! dbus-run-session -- bash -c '
     printf "%s\n" "$launch"
     node native-sidebar.mjs
     if [[ $NAVIGATION_LIVE == 1 ]]; then
-        for exe in /proc/[0-9]*/exe; do
-            if [[ $(readlink "$exe") == "$PWD/state/test-app/ChatGPT" ]]; then
-                pid=${exe#/proc/}
-                kill -TERM "${pid%/exe}" 2>/dev/null || :
-            fi
-        done
-        for _ in {1..60}; do
-            matching=0
-            for exe in /proc/[0-9]*/exe; do
-                if [[ $(readlink "$exe") == "$PWD/state/test-app/ChatGPT" ]]; then matching=1; fi
-            done
-            [[ $matching == 0 ]] && break
-            sleep .25
-        done
+        node native-navigation-stop.mjs
         node dist/bin/codex-enhancer.js uninstall
         cmp /tmp/codex-original/resources/app.asar state/test-app/resources/app.asar
         [[ ! -e state/test-app/.codex-enhancer-link.json ]]
