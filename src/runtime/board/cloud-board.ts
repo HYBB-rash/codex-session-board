@@ -47,6 +47,7 @@ import { createCloudObservation, observeCloudRecord } from "./cloud-observation.
 import {
     type CloudReadCooldown,
     cloudReadCooldownMs,
+    cloudReadRateLimitMessage,
     createCloudReadCooldown,
 } from "./cloud-read-cooldown.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
@@ -231,8 +232,8 @@ function projectSnapshot<T extends Snapshot>(
     const currentIds = new Set(live.map(({ id }) => id));
     for (const row of cachedOnlyConversations(active)) {
         if (currentIds.has(row.id)) continue;
-        const canRestore = writes && cachedRestoreAllowed(active, row);
-        const card = project(row, active.cached?.projects ?? [], canRestore);
+        const canVerify = writes && canVerifySavedCloudCard(active, row);
+        const card = project(row, active.cached?.projects ?? [], canVerify && row.archived);
         delete card.priorityRevision;
         delete card.sessionLink;
         const checkedAt = active.cached?.checkedAt;
@@ -243,6 +244,7 @@ function projectSnapshot<T extends Snapshot>(
             canOpen: true,
             canDefer: false,
             canRename: false,
+            ...(canVerify && !row.archived && { canVerifyCloudEdit: true as const }),
             ...(checkedAt && { checkedAt: checkedAt / 1000 }),
         });
     }
@@ -261,8 +263,8 @@ function projectSnapshot<T extends Snapshot>(
     };
 }
 
-function cachedRestoreAllowed(active: Visit, row: CloudConversation) {
-    return row.archived && writableCloudOrigin(row.origin) && !active.cooldown.paused();
+function canVerifySavedCloudCard(active: Visit, row: CloudConversation) {
+    return writableCloudOrigin(row.origin) && !active.cooldown.paused();
 }
 
 function cachedOnlyConversations(active: Visit) {
@@ -654,7 +656,7 @@ export function createCloudBoard(
         return { active, row: cached, cached: true };
     }
 
-    async function readOpenProject(active: Visit, row: CloudConversation, cached: boolean) {
+    async function readAccessTarget(active: Visit, row: CloudConversation, cached: boolean) {
         const { available } = prepareObservation(active, row.id);
         const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
         assertVisit(active);
@@ -662,7 +664,19 @@ export function createCloudBoard(
             acceptExactRow(active, exact);
             publish();
         }
-        return exact.projectId;
+        return exact;
+    }
+
+    async function verifySavedEditorTarget(active: Visit, row: CloudConversation) {
+        if (row.archived || !canVerifySavedCloudCard(active, row))
+            throw new Error("当前无法编辑此云端会话，请刷新后重试");
+        try {
+            await readAccessTarget(active, row, true);
+        } catch (error) {
+            assertVisit(active);
+            if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
+            throw error;
+        }
     }
 
     async function conversationProject(active: Visit, row: CloudConversation, cached: boolean) {
@@ -671,7 +685,7 @@ export function createCloudBoard(
         if (catalog?.projects.some(({ id }) => id === row.projectId)) return row.projectId;
         if (catalog && (!row.projectId || !catalog.issues.length)) return null;
         try {
-            return await readOpenProject(active, row, cached);
+            return (await readAccessTarget(active, row, cached)).projectId;
         } catch (error) {
             assertVisit(active);
             if (!noteCatalogueLimit(active, error)) throw error;
@@ -692,7 +706,10 @@ export function createCloudBoard(
     function writeTarget(id: string, change: CloudChange) {
         const restore = change.kind === "archive" && !change.archived;
         const result = target(id, restore);
-        if (result.cached && !cachedRestoreAllowed(result.active, result.row))
+        if (
+            result.cached &&
+            (!result.row.archived || !canVerifySavedCloudCard(result.active, result.row))
+        )
             throw new Error("当前无法恢复此云端会话，请刷新后重试");
         return result;
     }
@@ -950,6 +967,13 @@ export function createCloudBoard(
             const { accountId, userId } = active.owner;
             return { accountId, userId, threadId: row.id, projectId, cloud: true };
         },
+        async verifyEdit(id: string) {
+            const { active, row, cached } = target(id, true);
+            if (cached) await verifySavedEditorTarget(active, row);
+            const confirmed = target(id).row;
+            if (confirmed.archived || !writableCloudOrigin(confirmed.origin))
+                throw new Error("当前无法编辑此云端会话，请刷新后重试");
+        },
         async edit(base: Snapshot, input: object, writes = false) {
             const edit = input as CloudEdit;
             const { id } = edit;
@@ -1030,6 +1054,8 @@ function cloudRequest(
     if (path === "/api/priority") return cloud.priority(id, body);
     if (!boardRoute) throw new Error("请从桌面看板打开此云端操作");
     switch (path) {
+        case "/api/cloud-verify-edit":
+            return cloud.verifyEdit(id);
         case "/api/cloud-rename":
             return requestRename(cloud, boardRoute, id, body);
         case "/api/archive":

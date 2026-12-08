@@ -21,7 +21,7 @@ function CardNotices({ session, actions }: { session: BoardSession; actions: Car
     const messages = Object.entries({
         followUp: session.followUp && "有新输入，待复核",
         archive: actions.archiveMessage,
-        readOnly: actions.readOnly && "当前仅供查看",
+        readOnly: actions.readOnly && !session.canVerifyCloudEdit && "当前仅供查看",
         history: session.observationError && "历史读取失败，保留原状态",
         warning: session.observationWarning,
         project: session.projectIssue && "项目归属待确认",
@@ -83,7 +83,7 @@ function CardFooter({
                     data-action="adjust"
                     title={adjustTitle}
                     aria-label={adjustTitle}
-                    disabled={!actions.canAdjust}
+                    disabled={!actions.canOpenEditor}
                     onClick={() => dependencies.edit(session.id)}>
                     {session.state === null ? "归列" : "调整"}
                 </button>

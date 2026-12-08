@@ -32,7 +32,7 @@ export function stateEdit(
 
 interface EditsPorts extends BoardWritePorts {
     request(
-        path: "/api/sessions" | "/api/state" | "/api/cloud-rename",
+        path: "/api/sessions" | "/api/state" | "/api/cloud-rename" | "/api/cloud-verify-edit",
         body?: object,
     ): Promise<unknown>;
     changes: SessionChanges;
@@ -125,8 +125,25 @@ export function createBoardEdits(
     openEditor: OpenEditor,
     ports: EditsPorts,
 ) {
+    let verifyingEdit = false;
     const currentSession = (session: BoardSession) =>
         ports.snapshot().sessions.find((row) => matchesSession(session, row));
+
+    async function verifyEditorTarget(session: BoardSession) {
+        verifyingEdit = true;
+        try {
+            await ports.request("/api/cloud-verify-edit", { id: session.id });
+            ports.invalidateSnapshot();
+            await ports.load();
+            return currentSession(session);
+        } catch (error) {
+            if (root.isConnected) ports.announce(errorText(error), true);
+            return undefined;
+        } finally {
+            verifyingEdit = false;
+        }
+    }
+
     function acceptTitle(session: BoardSession, title: string) {
         const current = currentSession(session);
         if (current && confirmedTitle(current) === session.title)
@@ -206,16 +223,19 @@ export function createBoardEdits(
         },
     };
     return {
-        open(id: string, state?: string, current?: BoardSession) {
-            if (ports.busy()) return;
-            const { sessions, states } = ports.snapshot();
-            const session = current || sessions.find((row) => row.id === id);
-            if (!session) return;
+        async open(id: string, state?: string, current?: BoardSession) {
+            if (ports.busy() || verifyingEdit) return;
+            const selected = current || ports.snapshot().sessions.find((row) => row.id === id);
+            if (!selected) return;
+            const session = selected.canVerifyCloudEdit
+                ? await verifyEditorTarget(selected)
+                : selected;
+            if (!session || !root.isConnected || ports.busy()) return;
             if (!ports.canAdjust(session)) {
                 ports.announce("当前会话仅供查看，不能修改状态或备注。", true);
                 return;
             }
-            void openEditor(session, states, editor, state);
+            await openEditor(session, ports.snapshot().states, editor, state);
         },
         async move(session: BoardSession, state: string) {
             if (!ports.canAdjust(session)) return;

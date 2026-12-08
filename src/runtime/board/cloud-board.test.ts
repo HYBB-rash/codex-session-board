@@ -364,7 +364,7 @@ for (const delay of [60000, 120001]) {
     });
 }
 
-test("opening saved cloud cards enables editing and restoring after an exact App read", async () => {
+test("direct editing and opening saved cloud cards use an exact App read during directory loading", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const chat = cloudConversation({
         id: "00000000-0000-4000-8000-00000000012a",
@@ -445,14 +445,19 @@ test("opening saved cloud cards enables editing and restoring after an exact App
         assert("cloudLoading" in loading && loading.cloudLoading);
         const [savedWork] = loading.sessions;
         const [savedChat] = loading.archivedSessions;
-        assert(savedWork?.canOpen && savedWork.readOnly && !savedWork.canArchive);
+        assert(
+            savedWork?.canOpen &&
+                savedWork.canVerifyCloudEdit &&
+                savedWork.readOnly &&
+                !savedWork.canArchive,
+        );
         assert(savedChat?.canOpen && savedChat.readOnly && savedChat.canRestore);
-        await assert.rejects(board.open(savedWork.id), /App 无法访问此会话/);
+        await assert.rejects(board.verifyEdit(savedWork.id), /App 无法访问此会话/);
         const waiting = await board.snapshot(base, false, true);
         assert(waiting.sessions[0]?.readOnly && !waiting.sessions[0]?.canRename);
         await board.open(savedChat.id);
         workReadable = true;
-        await board.open(savedWork.id);
+        await board.verifyEdit(savedWork.id);
         const confirmed = await board.snapshot(base, false, true);
         const [liveWork] = confirmed.sessions;
         const [liveChat] = confirmed.archivedSessions;
@@ -473,12 +478,11 @@ test("opening saved cloud cards enables editing and restoring after an exact App
             { kind: "archive", archived: false, updatedAt: liveChat.updatedAt },
             "board",
         );
-        assert.deepEqual(requests.slice(0, 7), [
+        assert.deepEqual(requests.slice(0, 6), [
             `read:${work.id}`,
             `read:${chat.id}`,
             `open:${chat.id}:g-p-current`,
             `read:${work.id}`,
-            `open:${work.id}:null`,
             `change:${work.id}:rename`,
             `change:${chat.id}:archive`,
         ]);
@@ -498,7 +502,7 @@ test("opening saved cloud cards enables editing and restoring after an exact App
     assert.deepEqual(merged.archivedSessions, []);
 });
 
-test("a delayed cache lookup does not replace a newer cross-window confirmation", async () => {
+test("a newer cross-window archive prevents editing after a delayed cache lookup", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const chat = cloudConversation({
         id: "00000000-0000-4000-8000-00000000012c",
@@ -525,8 +529,7 @@ test("a delayed cache lookup does not replace a newer cross-window confirmation"
                 startRead();
                 return read;
             }
-            assert.equal(command.action, "open");
-            return null;
+            assert.fail("editing should not navigate to the conversation");
         },
     });
     const board = createCloudBoard(desktop, {
@@ -552,11 +555,11 @@ test("a delayed cache lookup does not replace a newer cross-window confirmation"
     await board.snapshot(base, false);
     const [cached] = (await board.snapshot(base, false)).sessions;
     assert(cached?.readOnly);
-    const opening = board.open(cached.id);
+    const editing = board.verifyEdit(cached.id);
     await started;
     await board.receiveConfirmation(1);
     finishRead(chat);
-    await opening;
+    await assert.rejects(editing, /无法编辑此云端会话/);
     const current = await board.snapshot(base, false, true);
     assert.deepEqual(current.sessions, []);
     assert.equal(current.archivedSessions[0]?.title, archived.title);
@@ -750,6 +753,7 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
     assert.equal(work.title, oldWork.title);
     assert(chat.readOnly && chat.canOpen && chat.canRestore === false && chat.canRename === false);
     assert(work.readOnly && work.canOpen && work.canArchive === false && work.canRename === false);
+    assert.equal(work.canVerifyCloudEdit, undefined);
     assert.equal(chat.presence, "cachedUnknown");
     assert.equal(work.priorityRevision, undefined);
     await reopened.open(chat.id, "board");
