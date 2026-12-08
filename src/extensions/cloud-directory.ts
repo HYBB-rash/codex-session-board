@@ -14,6 +14,7 @@ export interface CloudConversation {
     updatedAt: number | null;
     running?: boolean;
     activity?: CloudActivity | null;
+    recentReplyAt?: number | null;
 }
 
 export interface CloudProject {
@@ -34,6 +35,19 @@ export interface CloudDirectory {
 export function sameCloudTime(first: number | null, second: number | null) {
     if (first === null || second === null) return first === second;
     return Math.abs(first - second) < 0.0011;
+}
+
+export function cloudReplyTime(row?: CloudConversation) {
+    return row?.activity ? row.activity.replyAt : row?.recentReplyAt;
+}
+
+export function retainCloudReplyTime(
+    row: CloudConversation,
+    previous: number | null | undefined,
+): CloudConversation {
+    return cloudReplyTime(row) === undefined && previous !== undefined
+        ? { ...row, recentReplyAt: previous }
+        : row;
 }
 
 interface HistoryPage {

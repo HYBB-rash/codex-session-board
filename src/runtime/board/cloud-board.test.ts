@@ -11,6 +11,7 @@ import { isThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
 import { type BoardSession, sessionRevision } from "../../ui/session.js";
+import { groupSessionColumns } from "../../ui/sorting.js";
 import { createCloudBoard } from "./cloud-board.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
@@ -373,6 +374,73 @@ test("a reopened board shows read-only cached cloud cards until it can verify th
     assert.equal(live.title, "Current title");
     assert.deepEqual(current.archivedSessions, []);
     assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
+});
+
+test("known cloud reply times sort a reopened column even when a fresh directory has only summaries", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const rows = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000014${index}`,
+            conversation_origin: origin,
+            is_archived: false,
+            create_time: 10 + index,
+        }),
+    );
+    const metadata = { projects: [], issues: [], conflicts: [] };
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows, nextOffset: null };
+            assert.equal(command.action, "directory");
+            return { ...metadata, conversations: rows };
+        },
+    });
+    let finishLoad!: (cache: CloudCatalogueSnapshot) => void;
+    const cache = new Promise<CloudCatalogueSnapshot>((resolve) => {
+        finishLoad = resolve;
+    });
+    const records: Record<string, CardRecord> = Object.fromEntries(
+        rows.map(({ id }) => [
+            JSON.stringify(["chatgpt", owner.accountScope, id]),
+            { state: "review", note: "", inputVersion: 0, version: 0 },
+        ]),
+    );
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => records,
+        async save() {},
+        catalogueCache: { load: () => cache, async save() {} },
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: { review: "Review" },
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+        recentReplySort: true,
+        columnSorts: {
+            review: { field: "recent_reply_at", direction: "desc", version: 1 },
+        } as const,
+    };
+    const initial = await board.snapshot(base, true);
+    const sort = (sessions: BoardSession[]) =>
+        groupSessionColumns(base, sessions, false).columns[0];
+    assert.equal(sort(initial.sessions)?.effectiveField, "created_at");
+    finishLoad({
+        checkedAt: 1000,
+        projects: [],
+        conversations: rows.map((row, index) => ({ ...row, recentReplyAt: 200 - index })),
+    });
+    await cache;
+    const reopened = await board.snapshot(base, false);
+    const sorted = sort(reopened.sessions);
+    assert.equal(sorted?.effectiveField, "recent_reply_at");
+    assert.deepEqual(
+        sorted?.sessions.map(({ cloudSource }) => cloudSource),
+        ["chat", "work"],
+    );
+    assert(reopened.sessions.every(({ canOpen }) => canOpen === true));
 });
 
 for (const failure of ["pagination", "unread conflict"] as const) {

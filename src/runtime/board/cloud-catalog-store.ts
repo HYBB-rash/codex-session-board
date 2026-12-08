@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { cloudTime } from "../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
     cloudConversation,
+    cloudReplyTime,
     isCloudProjectId,
+    retainCloudReplyTime,
 } from "../../extensions/cloud-directory.js";
 import { type CloudChange, matchesCloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
@@ -20,7 +23,7 @@ type CatalogueState = CloudCatalogueSnapshot & { confirmedAt: Record<string, num
 
 function cachedConversation(value: unknown) {
     const row = object<keyof CloudConversation>(value);
-    return cloudConversation({
+    const summary = cloudConversation({
         id: row?.id,
         title: row?.title,
         conversation_origin: row?.origin,
@@ -29,6 +32,15 @@ function cachedConversation(value: unknown) {
         create_time: row?.createdAt,
         update_time: row?.updatedAt,
     });
+    const activity = object<"replyAt">(row?.activity);
+    const replyAt = activity?.replyAt !== undefined ? activity.replyAt : row?.recentReplyAt;
+    const time =
+        typeof replyAt === "number"
+            ? (cloudTime(replyAt) ?? undefined)
+            : replyAt === null
+              ? null
+              : undefined;
+    return retainCloudReplyTime(summary, time);
 }
 
 function catalogue(value: unknown): CloudCatalogueSnapshot {
@@ -64,6 +76,25 @@ function saveRow(file: string, cached: CatalogueState, row: CloudConversation, v
         conversations: [...rows.values()],
         confirmedAt: { ...cached.confirmedAt, [row.id]: verifiedAt },
     });
+}
+
+function mergeSavedCatalogue(
+    next: CloudCatalogueSnapshot,
+    cached: CatalogueState | null,
+): CatalogueState {
+    const rows = new Map(next.conversations.map((row) => [row.id, row]));
+    const confirmedAt: Record<string, number> = {};
+    for (const row of cached?.conversations ?? []) {
+        const stamp = cached?.confirmedAt[row.id];
+        if (stamp !== undefined && stamp >= next.checkedAt) {
+            rows.set(row.id, row);
+            confirmedAt[row.id] = stamp;
+        } else {
+            const current = rows.get(row.id);
+            if (current) rows.set(row.id, retainCloudReplyTime(current, cloudReplyTime(row)));
+        }
+    }
+    return { ...next, conversations: [...rows.values()], confirmedAt };
 }
 
 export function cloudCatalogueStore(directory: string) {
@@ -104,22 +135,15 @@ export function cloudCatalogueStore(directory: string) {
             }
             const next = catalogue(input);
             if (next.checkedAt < (cached?.checkedAt ?? 0)) return null;
-            const rows = new Map(next.conversations.map((row) => [row.id, row]));
-            const confirmedAt: Record<string, number> = {};
-            for (const row of cached?.conversations ?? []) {
-                const stamp = cached?.confirmedAt[row.id];
-                if (stamp === undefined || stamp < next.checkedAt) continue;
-                rows.set(row.id, row);
-                confirmedAt[row.id] = stamp;
-            }
-            atomicWrite(file, { ...next, conversations: [...rows.values()], confirmedAt });
+            atomicWrite(file, mergeSavedCatalogue(next, cached));
             return null;
         },
         confirm(scope: string, id: ThreadId, value: unknown, change: CloudChange) {
             const file = fileFor(scope);
             const cached = load(file);
             if (!cached) return;
-            const row = cachedConversation(value);
+            const previous = cached.conversations.find((row) => row.id === id);
+            const row = retainCloudReplyTime(cachedConversation(value), cloudReplyTime(previous));
             const verifiedAt = Date.now();
             if (
                 row.id !== id ||
@@ -142,7 +166,10 @@ export function cloudCatalogueStore(directory: string) {
                     return;
                 const current = cached.conversations.find((row) => row.id === id);
                 if (!isDeepStrictEqual(previous, current)) return;
-                const row = cachedConversation(value);
+                const row = retainCloudReplyTime(
+                    cachedConversation(value),
+                    cloudReplyTime(previous),
+                );
                 if (row.id !== id || isDeepStrictEqual(row, previous)) return;
                 const verifiedAt = Date.now();
                 if ((stamp ?? 0) <= verifiedAt) saveRow(file, cached, row, verifiedAt);

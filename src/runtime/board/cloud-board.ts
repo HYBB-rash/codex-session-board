@@ -6,6 +6,8 @@ import {
     type CloudHistoryWindow,
     type CloudProject,
     cloudProjectKey,
+    cloudReplyTime,
+    retainCloudReplyTime,
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.js";
@@ -76,6 +78,7 @@ interface Visit {
     catalog?: CloudDirectory;
     cacheRequested?: true;
     cached?: CloudCatalogueSnapshot;
+    replyTimes: Map<ThreadId, number | null>;
     catalogComplete?: true;
     recent?: CloudConversation[];
     catalogRead?: CatalogRead;
@@ -126,6 +129,7 @@ function projectCard(
     const id = cardId(scope, row.id);
     const project = projects.find(({ id }) => id === row.projectId);
     const canWrite = writes && writableCloudOrigin(row.origin) && !pending;
+    const recentReplyAt = cloudReplyTime(row);
     const { version, note, inputVersion, state, manual, reason } = record;
     const activeActions = row.archived
         ? {}
@@ -154,7 +158,7 @@ function projectCard(
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
         createdAt: row.createdAt,
-        ...(row.activity && { recentReplyAt: row.activity.replyAt }),
+        ...(recentReplyAt !== undefined && { recentReplyAt }),
         state: state && Object.hasOwn(states, state) ? state : null,
         note,
         deferReason: record.deferred?.reason ?? null,
@@ -179,7 +183,7 @@ function projectSnapshot<T extends Snapshot>(
     const project = (row: CloudConversation, projects: readonly CloudProject[], writes: boolean) =>
         projectCard(
             owner.accountScope,
-            row,
+            retainCloudReplyTime(row, active.replyTimes.get(row.id)),
             projects,
             base.states,
             records[cardId(owner.accountScope, row.id)],
@@ -222,6 +226,14 @@ function cachedOnlyConversations(active: Visit) {
     if (!active.catalogComplete) return rows;
     const conflicts = new Set(active.catalog?.conflicts);
     return rows.filter(({ id }) => conflicts.has(id));
+}
+
+function restoreReplyTimes(active: Visit, rows: CloudConversation[]) {
+    for (const row of rows) {
+        const time = cloudReplyTime(row);
+        if (time !== undefined && !active.replyTimes.has(row.id))
+            active.replyTimes.set(row.id, time);
+    }
 }
 
 type CloudEdit = Partial<ReturnType<typeof sessionRevision>> & {
@@ -290,6 +302,7 @@ export function createCloudBoard(
             writing: new Set(),
             unsettled: new Map(),
             replyTargets: new Set(),
+            replyTimes: new Map(),
             observation: createCloudObservation(
                 {
                     history: (archived, offset) =>
@@ -353,8 +366,9 @@ export function createCloudBoard(
             .load(active.owner.accountScope)
             .then((cached) => {
                 if (!cached || current() !== active) return;
-                if (active.catalogComplete && !active.catalog?.conflicts.length) return;
-                active.cached = cached;
+                restoreReplyTimes(active, cached.conversations);
+                if (!active.catalogComplete || active.catalog?.conflicts.length)
+                    active.cached = cached;
                 publish();
             })
             .catch(() => {});
@@ -451,7 +465,7 @@ export function createCloudBoard(
     function acceptRow(rows: CloudConversation[], row: CloudConversation) {
         const index = rows.findIndex((entry) => entry.id === row.id);
         if (index < 0) rows.push(row);
-        else rows[index] = row;
+        else rows[index] = retainCloudReplyTime(row, cloudReplyTime(rows[index]));
     }
 
     function prepareObservation(active: Visit, id: ThreadId) {
@@ -601,6 +615,8 @@ export function createCloudBoard(
     }
 
     function acceptExactRow(active: Visit, row: CloudConversation) {
+        const replyAt = cloudReplyTime(row);
+        if (replyAt !== undefined) active.replyTimes.set(row.id, replyAt);
         if (active.catalog) acceptRow(active.catalog.conversations, row);
         else {
             active.recent ??= [];
@@ -752,7 +768,8 @@ export function createCloudBoard(
             const edit = input as CloudEdit;
             const { id } = edit;
             if (typeof id !== "string") throw new Error("当前没有可编辑的云端会话");
-            const { active, row } = target(id);
+            const { active, row: live } = target(id);
+            const row = retainCloudReplyTime(live, active.replyTimes.get(live.id));
             const account = active.owner.accountScope;
             if (base.accountScope !== account || row.archived)
                 throw new Error("当前没有可编辑的云端会话");

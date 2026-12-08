@@ -1,6 +1,8 @@
 import {
     type CloudConversation,
     type CloudDirectory,
+    cloudReplyTime,
+    retainCloudReplyTime,
     sameCloudTime,
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
@@ -106,8 +108,11 @@ export function retainConfirmedCloudCatalog(
     for (const cached of saved.conversations) {
         const current = rows.get(cached.id);
         if (current) {
-            if (current.activity === undefined && cached.activity && sameRow(cached, current))
-                rows.set(cached.id, cached);
+            const row =
+                current.activity === undefined && cached.activity && sameRow(cached, current)
+                    ? cached
+                    : current;
+            rows.set(cached.id, retainCloudReplyTime(row, cloudReplyTime(cached)));
         } else if (!catalog.complete || unresolved.has(cached.id)) {
             rows.set(cached.id, cached);
         }

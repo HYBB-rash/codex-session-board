@@ -322,3 +322,47 @@ test("an observed App change survives reopening without accepting a delayed olde
         conversations: [restored],
     });
 });
+
+test("cloud catalogue replies retain their time through summary reads and can be cleared by the App branch", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-reply-time-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const row = {
+        id: boardId,
+        title: "Work",
+        projectId: null,
+        origin: "tpp",
+        archived: false,
+        createdAt: 10,
+        updatedAt: 20,
+    };
+    const snapshot = { checkedAt: 1000, projects: [], conversations: [row] };
+    const observe = { ...account, kind: "cloud", action: "read", id: boardId, observe: true };
+    const { native, request } = fixture(directory);
+    native.push(account, account, { ...row, activity: { replyAt: 18, turnId: "private" } });
+    await request(workspace, { accountScope: scope, enabled: true });
+    await request(catalogue, scope, snapshot);
+    await request(desktop, observe);
+    const reopened = fixture(directory);
+    reopened.native.push(account);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...snapshot,
+        conversations: [{ ...row, recentReplyAt: 18 }],
+    });
+
+    const current = { ...row, updatedAt: 50, title: "Renamed" };
+    const next = { ...snapshot, checkedAt: Date.now() + 1, conversations: [current] };
+    reopened.native.push(account, { ...current, activity: null }, account);
+    await reopened.request(catalogue, scope, next);
+    await reopened.request(desktop, observe);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...next,
+        conversations: [{ ...current, recentReplyAt: 18 }],
+    });
+
+    reopened.native.push({ ...current, activity: { replyAt: null } }, account);
+    await reopened.request(desktop, observe);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...next,
+        conversations: [{ ...current, recentReplyAt: null }],
+    });
+});
