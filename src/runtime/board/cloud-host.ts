@@ -30,7 +30,18 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
             return boardDesktopRequest(
                 execute,
                 command,
-                (change, send) => journal.dispatch(change, allowed, send),
+                async (change, send) => {
+                    const result = await journal.dispatch(change, allowed, send);
+                    if (result.status === "confirmed") {
+                        try {
+                            const scope = cloudWorkspaceScope(accountKey(change));
+                            catalogue.confirm(scope, change.id, result.row);
+                        } catch {
+                            return result;
+                        }
+                    }
+                    return result;
+                },
                 (cloud) => {
                     const account = accountKey(cloud);
                     return allowed(account, cloudWorkspaceScope(account));
@@ -42,7 +53,7 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
             const account = await checkedAccount(scope, execute);
             if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
-            return catalogue(scope, input);
+            return catalogue.snapshot(scope, input);
         },
         async setWorkspace(input: unknown, execute: Execute) {
             if (!isRecord(input)) throw new Error("云端工作区设置无效");

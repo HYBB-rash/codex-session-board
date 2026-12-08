@@ -139,3 +139,70 @@ test("the official bridge restores cloud catalogue metadata only for the enabled
     await reopened.request(workspace, { accountScope: scope, enabled: false });
     await assert.rejects(reopened.request(catalogue, scope), /已停用/);
 });
+
+test("confirmed App edits survive a reopen and a catalogue started before their receipts", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-confirmed-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const chat = {
+        id: boardId,
+        title: "Original",
+        projectId: null,
+        origin: null,
+        archived: false,
+        createdAt: null,
+        updatedAt: null,
+    };
+    const work = {
+        ...chat,
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        title: "Work",
+        origin: "tpp",
+        archived: true,
+    };
+    const saved = { checkedAt: 1000, projects: [], conversations: [chat, work] };
+    const { native, request } = fixture(directory);
+    native.push(account, account);
+    await request(workspace, { accountScope: scope, enabled: true });
+    await request(catalogue, scope, saved);
+    const renamed = { ...chat, title: "Renamed" };
+    const archived = { ...renamed, archived: true };
+    const restored = { ...work, archived: false };
+    for (const [edit, row] of [
+        [{ kind: "rename", previousTitle: chat.title, title: renamed.title }, renamed],
+        [{ kind: "archive", updatedAt: 0, archived: true }, archived],
+        [{ kind: "archive", updatedAt: 0, archived: false }, restored],
+    ] as const) {
+        native.push({ status: "confirmed", row });
+        await request(desktop, {
+            ...account,
+            kind: "cloud",
+            action: "change",
+            id: row.id,
+            boardRoute: boardId,
+            generation: boardId,
+            change: edit,
+        });
+    }
+    const reopened = fixture(directory);
+    reopened.native.push(account);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...saved,
+        conversations: [archived, restored],
+    });
+    const extra = { ...chat, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", title: "More history" };
+    const earlierRead = { ...saved, checkedAt: 1001, conversations: [chat, work, extra] };
+    reopened.native.push(account, account);
+    await reopened.request(catalogue, scope, earlierRead);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...earlierRead,
+        conversations: [archived, restored, extra],
+    });
+    const currentRead = {
+        ...saved,
+        checkedAt: Date.now() + 1,
+        conversations: [{ ...archived, title: "Newer App title" }, restored],
+    };
+    reopened.native.push(account, account);
+    await reopened.request(catalogue, scope, currentRead);
+    assert.deepEqual(await reopened.request(catalogue, scope), currentRead);
+});

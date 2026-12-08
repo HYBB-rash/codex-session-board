@@ -6,6 +6,7 @@ import {
     cloudConversation,
     isCloudProjectId,
 } from "../../extensions/cloud-directory.js";
+import type { ThreadId } from "../../extensions/desktop/identity.js";
 import { atomicWrite } from "../../extensions/records.js";
 import { allowErrno } from "../../installer/system-files.js";
 import { object } from "../../object.js";
@@ -13,6 +14,7 @@ import { object } from "../../object.js";
 export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "projects"> & {
     checkedAt: number;
 };
+type CatalogueState = CloudCatalogueSnapshot & { confirmedAt: Record<string, number> };
 
 function cachedConversation(value: unknown) {
     const row = object<keyof CloudConversation>(value);
@@ -53,22 +55,68 @@ function catalogue(value: unknown): CloudCatalogueSnapshot {
 }
 
 export function cloudCatalogueStore(directory: string) {
-    function load(file: string) {
+    function fileFor(scope: string) {
+        if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
+        return join(directory, "cloud-catalogues", `${scope}.json`);
+    }
+
+    function load(file: string): CatalogueState | null {
         const contents = allowErrno(() => readFileSync(file, "utf8"), "ENOENT");
         if (!contents) return null;
         try {
-            return catalogue(JSON.parse(contents.value));
+            const input: unknown = JSON.parse(contents.value);
+            const snapshot = catalogue(input);
+            const stamps = object(object<"confirmedAt">(input)?.confirmedAt);
+            const confirmedAt = Object.fromEntries(
+                snapshot.conversations.flatMap(({ id }) => {
+                    const stamp = stamps?.[id];
+                    return typeof stamp === "number" && Number.isSafeInteger(stamp) && stamp > 0
+                        ? [[id, stamp] as const]
+                        : [];
+                }),
+            );
+            return { ...snapshot, confirmedAt };
         } catch {
             return null;
         }
     }
-    return (scope: string, input?: unknown) => {
-        if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
-        const file = join(directory, "cloud-catalogues", `${scope}.json`);
-        const cached = load(file);
-        if (input === undefined) return cached;
-        const next = catalogue(input);
-        if (next.checkedAt >= (cached?.checkedAt ?? 0)) atomicWrite(file, next);
-        return null;
+
+    return {
+        snapshot(scope: string, input?: unknown): CloudCatalogueSnapshot | null {
+            const file = fileFor(scope);
+            const cached = load(file);
+            if (input === undefined) {
+                if (!cached) return null;
+                const { checkedAt, conversations, projects } = cached;
+                return { checkedAt, conversations, projects };
+            }
+            const next = catalogue(input);
+            if (next.checkedAt < (cached?.checkedAt ?? 0)) return null;
+            const rows = new Map(next.conversations.map((row) => [row.id, row]));
+            const confirmedAt: Record<string, number> = {};
+            for (const row of cached?.conversations ?? []) {
+                const stamp = cached?.confirmedAt[row.id];
+                if (stamp === undefined || stamp < next.checkedAt) continue;
+                rows.set(row.id, row);
+                confirmedAt[row.id] = stamp;
+            }
+            atomicWrite(file, { ...next, conversations: [...rows.values()], confirmedAt });
+            return null;
+        },
+        confirm(scope: string, id: ThreadId, value: CloudConversation) {
+            const file = fileFor(scope);
+            const cached = load(file);
+            if (!cached) return;
+            const row = cachedConversation(value);
+            const verifiedAt = Date.now();
+            if (row.id !== id || (cached.confirmedAt[id] ?? 0) > verifiedAt) return;
+            const rows = new Map(cached.conversations.map((item) => [item.id, item]));
+            rows.set(id, row);
+            atomicWrite(file, {
+                ...cached,
+                conversations: [...rows.values()],
+                confirmedAt: { ...cached.confirmedAt, [id]: verifiedAt },
+            });
+        },
     };
 }

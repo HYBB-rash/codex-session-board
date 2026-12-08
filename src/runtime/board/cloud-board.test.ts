@@ -221,6 +221,7 @@ for (const delay of [60000, 120001]) {
         let clock = 1000000;
         let directoryReads = 0;
         const changed = { ...chat, title: "Saved during the pause" };
+        const scanStarts: number[] = [];
         const desktop = createDesktopConnection({
             bootstrap: () => null,
             async send() {},
@@ -257,6 +258,12 @@ for (const delay of [60000, 120001]) {
                 owner: () => owner,
                 load: async () => ({}),
                 async save() {},
+                catalogueCache: {
+                    load: async () => null,
+                    async save(_scope, snapshot) {
+                        scanStarts.push(snapshot.checkedAt);
+                    },
+                },
             },
             () => clock,
         );
@@ -280,6 +287,7 @@ for (const delay of [60000, 120001]) {
         clock += delay;
         const settled = await board.snapshot(base, true);
         assert.equal(directoryReads, delay > 120000 ? 4 : 3);
+        assert.deepEqual(scanStarts, [delay > 120000 ? clock : 1000000]);
         assert.equal(settled.sessions[0]?.title, changed.title);
         assert.equal(settled.archivedSessions[0]?.threadId, archive.id);
         assert("cloudIssues" in settled);

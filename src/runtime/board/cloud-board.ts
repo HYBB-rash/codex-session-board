@@ -82,6 +82,7 @@ interface Visit {
     deferredCatalog?: {
         firstPass: CloudDirectory;
         newerRows: Map<ThreadId, CloudConversation>;
+        checkedAt: number;
         expiresAt: number;
     };
     retryCatalogue?: boolean;
@@ -387,7 +388,7 @@ export function createCloudBoard(
                 : undefined;
         delete expected.deferredCatalog;
         const head = initialHistory(expected);
-        const checkedAt = clock();
+        const checkedAt = deferred?.checkedAt ?? clock();
         const assertCurrent = () => assertVisit(expected);
         const newerRows = deferred?.newerRows ?? new Map<ThreadId, CloudConversation>();
         const result = reconcileCloudCatalog(
@@ -406,6 +407,7 @@ export function createCloudBoard(
                     expected.deferredCatalog = {
                         firstPass: catalog.completedFirstPass,
                         newerRows,
+                        checkedAt,
                         expiresAt: clock() + 2 * cloudReadCooldownMs,
                     };
                 const previous = expected.catalog ?? {
