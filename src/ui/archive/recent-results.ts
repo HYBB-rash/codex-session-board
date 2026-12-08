@@ -21,10 +21,19 @@ export interface ArchiveAttempt {
     message?: string;
 }
 
+export interface CloudArchiveAttempt {
+    key: string;
+    target: ResultTarget;
+    threadId: string;
+    archived: boolean;
+    inline(): boolean;
+}
+
 function createAccountResults(scope: string) {
     const entries = shallowRef<RecentResult[]>([]);
     const bubble = shallowRef<string>();
     const archives = new Map<string, ArchiveAttempt>();
+    const cloudArchives = new Map<string, CloudArchiveAttempt>();
     const restoring = new Set<string>();
 
     function record(key: string, target: ResultTarget, outcome: ResultOutcome, show: boolean) {
@@ -42,7 +51,7 @@ function createAccountResults(scope: string) {
         );
     }
 
-    return { scope, entries, bubble, archives, restoring, record, markRead };
+    return { scope, entries, bubble, archives, cloudArchives, restoring, record, markRead };
 }
 
 export type AccountResults = ReturnType<typeof createAccountResults>;

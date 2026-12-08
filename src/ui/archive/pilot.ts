@@ -3,6 +3,7 @@ import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive";
 import {
     type AccountResults,
     type ArchiveAttempt,
+    type CloudArchiveAttempt,
     type ResultOutcome,
     type ResultTarget,
     resultLabel,
@@ -121,16 +122,78 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         return inline ? resultMessage(outcome) : undefined;
     }
 
-    return { active: results.active, archive, restore, reconcile, retryLost, mount, owns };
+    function settleCloud(
+        account: AccountResults,
+        attempt: CloudArchiveAttempt,
+        outcome: ResultOutcome,
+    ) {
+        if (!owns(account) || account.cloudArchives.get(attempt.target.id) !== attempt) return {};
+        account.cloudArchives.delete(attempt.target.id);
+        const inline = attempt.inline();
+        account.record(attempt.key, attempt.target, outcome, !inline && canBubble?.() === true);
+        return inline ? { result: resultMessage(outcome) } : {};
+    }
+
+    async function submitCloud(
+        account: AccountResults,
+        attempt: CloudArchiveAttempt,
+        submit: () => Promise<unknown>,
+    ): Promise<{ result?: string; unconfirmed?: boolean }> {
+        if (!owns(account) || account.cloudArchives.has(attempt.target.id)) return {};
+        account.cloudArchives.set(attempt.target.id, attempt);
+        const outcome = await submit()
+            .then((reply) => cloudArchiveOutcome(reply, attempt))
+            .catch(() => undefined);
+        return outcome ? settleCloud(account, attempt, outcome) : { unconfirmed: true };
+    }
+
+    function cloudArchiveTargets(scope: string) {
+        const account = results.active.value;
+        if (!account || account.scope !== scope || !owns(account)) return [];
+        return [...account.cloudArchives.values()].map(({ threadId }) => threadId);
+    }
+
+    function observeCloudArchive(scope: string, id: string, archived: boolean) {
+        const account = results.active.value;
+        if (!account || account.scope !== scope) return;
+        const attempt = account.cloudArchives.get(id);
+        if (attempt?.archived === archived)
+            settleCloud(account, attempt, { kind: archived ? "archived" : "restored" });
+    }
+
+    return {
+        active: results.active,
+        archive,
+        restore,
+        submitCloud,
+        cloudArchiveTargets,
+        observeCloudArchive,
+        reconcile,
+        retryLost,
+        mount,
+        owns,
+    };
 }
 
 export type DesktopResults = ReturnType<typeof bindDesktopResults>;
 
-function archiveOutcome(item: ArchiveItem): ResultOutcome | undefined {
+function archiveOutcome(item: Pick<ArchiveItem, "status" | "message">): ResultOutcome | undefined {
     if (item.status === "archived" || item.status === "verified") return { kind: "archived" };
     if (item.status === "newInput" || item.status === "rejected")
         return { kind: "archive-rejected", message: item.message ?? "宿主拒绝归档" };
     return undefined;
+}
+
+function cloudArchiveOutcome(
+    value: unknown,
+    attempt: CloudArchiveAttempt,
+): ResultOutcome | undefined {
+    if (attempt.archived) {
+        const { item } = (value ?? {}) as { item?: ArchiveItem };
+        return item?.id === attempt.target.id ? archiveOutcome(item) : undefined;
+    }
+    if ((value as { pending?: boolean } | undefined)?.pending) return;
+    return restoreOutcome(value);
 }
 
 function restoreOutcome(value: unknown): ResultOutcome {

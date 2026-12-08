@@ -253,6 +253,7 @@ function desktopBoard(
     );
     let mountedBoard: { layout: NavigationLayout; owner?: string } | undefined;
     let cloudPanel: HTMLElement | undefined;
+    let recent: DesktopResults | undefined;
     const board = connectBoard(desktop, () => mountedBoard, signal);
     function publishGeneration(generation?: string) {
         if (generation) cloudPanel?.setAttribute(cloudGeneration, generation);
@@ -272,6 +273,9 @@ function desktopBoard(
             if (cloudPanel?.getAttribute(cloudPage) !== pageId) return undefined;
             return mountedBoard?.layout.navigation.protectArchive({ cloud: true, threadId });
         },
+        archiveResultTargets: (scope) =>
+            recent?.cloudArchiveTargets(scope).filter(isThreadId) ?? [],
+        observeArchive: (scope, id, archived) => recent?.observeCloudArchive(scope, id, archived),
         load: (account) =>
             ipcRenderer.invoke("codex-enhancer:cloud-board-records", account) as Promise<
                 Record<string, CardRecord>
@@ -316,7 +320,7 @@ function desktopBoard(
         changes.dropOtherAccounts(scope);
     });
     signal.addEventListener("abort", stopChanges, { once: true });
-    const recent = connectResults(board, signal, () => mountedBoard?.owner);
+    recent = connectResults(board, signal, () => mountedBoard?.owner);
     relay(board, signal);
     observeDesktop(desktop, board, sends, signal);
     return startUiHost({

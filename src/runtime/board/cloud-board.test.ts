@@ -180,6 +180,50 @@ test("external archive changes move cards while keeping their board records", as
     );
 });
 
+test("a reconnected cloud board reads the window's unfinished archive result by ID", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const before = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000052",
+        conversation_origin: "tpp",
+        is_archived: true,
+    });
+    const observed: [string, string, boolean][] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory")
+                return { conversations: [before], projects: [], issues: [], conflicts: [] };
+            if (command.action === "history")
+                return { rows: command.archived ? [before] : [], nextOffset: null };
+            assert.equal(command.action, "read");
+            assert.equal(command.id, before.id);
+            return { ...before, archived: false };
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+        archiveResultTargets: () => [before.id],
+        observeArchive: (scope, id, archived) => observed.push([scope, id, archived]),
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: {},
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
+    const initial = await board.snapshot(base, false, true);
+    const id = initial.archivedSessions[0]?.id;
+    assert(id);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(observed, [[owner.accountScope, id, false]]);
+    const current = await board.snapshot(base, false);
+    assert.equal(current.sessions[0]?.id, id);
+});
+
 const lostWriteCases = [
     { change: { kind: "rename", title: "Updated", previousTitle: "Original" }, archived: false },
     { change: { kind: "archive", archived: true, updatedAt: 0 }, archived: false },

@@ -1,7 +1,7 @@
 import { errorText } from "../../error-text.js";
 import type { ArchiveBatch, ArchiveItem } from "../../extensions/archive.js";
-import type { BoardSnapshot, BoardWritePorts } from "../controller";
-import { type BoardSession, sessionRevision } from "../session";
+import type { BoardRequest, BoardSnapshot, BoardWritePorts } from "../controller";
+import { type BoardSession, cloudSourceLabels, sessionRevision } from "../session";
 import type { SessionChanges } from "../session-changes";
 import type { ProjectTag } from "../shared/card/details";
 import type { DesktopResults } from "./pilot";
@@ -14,6 +14,7 @@ export type OpenCloudArchive = (
 
 interface ArchivePorts extends BoardWritePorts {
     openCloud: OpenCloudArchive;
+    windowRequest: BoardRequest;
     request(path: string, body?: object): Promise<unknown>;
     project(session: BoardSession): ProjectTag;
     date(timestamp?: number): string;
@@ -77,7 +78,8 @@ export function createBoardArchive(ports: ArchivePorts) {
     };
 
     const usesPilot = (session: BoardSession) =>
-        ports.snapshot().recentResults === true && session.hostId === "local" && !session.remote;
+        ports.snapshot().recentResults === true &&
+        (Boolean(session.cloudSource) || (session.hostId === "local" && !session.remote));
 
     function pilotFor(session: BoardSession) {
         const pilot = ports.desktopResults;
@@ -175,11 +177,16 @@ export function createBoardArchive(ports: ArchivePorts) {
     }
 
     async function archive(session: BoardSession, attemptId: string) {
-        const { id } = session;
         const body = archiveBody(session, attemptId);
         const pilot = pilotFor(session);
+        if (pilot && session.cloudSource) return submitCloud(pilot, session, true, body, attemptId);
         if (pilot) return archiveWithPilot(pilot, session, attemptId, body);
         if (ports.desktopResults && usesPilot(session)) return {};
+        return archiveLegacy(session, attemptId, body);
+    }
+
+    async function archiveLegacy(session: BoardSession, attemptId: string, body: object) {
+        const { id } = session;
         try {
             const { item } = (await ports.request("/api/archive", body)) as {
                 item?: ArchiveOutcome;
@@ -199,6 +206,28 @@ export function createBoardArchive(ports: ArchivePorts) {
             await reconcileLostReceipts();
             return { unconfirmed: uncertain.has(id) };
         }
+    }
+
+    async function submitCloud(
+        { pilot, account }: NonNullable<ReturnType<typeof pilotFor>>,
+        { id, title, cloudSource, threadId }: BoardSession,
+        archived: boolean,
+        body: object,
+        key: string = crypto.randomUUID(),
+        inline = () => false,
+    ) {
+        if (!cloudSource || !threadId) return {};
+        return pilot.submitCloud(
+            account,
+            {
+                key,
+                target: { id, title, hostLabel: cloudSourceLabels[cloudSource] },
+                threadId,
+                archived,
+                inline,
+            },
+            () => ports.windowRequest(archived ? "/api/archive" : "/api/archive-restore", body),
+        );
     }
 
     async function archiveWithPilot(
@@ -253,6 +282,10 @@ export function createBoardArchive(ports: ArchivePorts) {
     function restore(session: BoardSession, inline: () => boolean = () => false) {
         const { id, title, hostLabel } = session;
         const pilot = pilotFor(session);
+        if (pilot && session.cloudSource)
+            return whileSubmitting(session, false, () =>
+                submitCloud(pilot, session, false, { id }, undefined, inline),
+            );
         if (pilot)
             return whileSubmitting(session, false, async () => {
                 const message = await pilot.pilot.restore(

@@ -2566,18 +2566,29 @@ function recentFixture(mount, connect) {
     const primary = { ...initialCard(), title: "迟到确认", canArchive: true };
     const rejected = { ...primary, id: "second", title: "宿主拒绝" };
     const sessions = [primary, rejected];
-    const request = async (path) =>
-        path === "/api/sessions"
-            ? {
-                  accountScope: scope.value,
-                  recentResults: enabled,
-                  states: { review: "待审阅" },
-                  sessions,
-                  archivedSessions: sessions.filter(({ archived }) => archived),
-                  health: { connected: true },
-                  projectCatalog: { loaded: true, items: [] },
-              }
-            : {};
+    function write(path, body) {
+        const operation = { path, body, ...Promise.withResolvers() };
+        writes.push(operation);
+        return operation.promise;
+    }
+    async function request(path, body) {
+        if (path === "/api/sessions")
+            return {
+                accountScope: scope.value,
+                recentResults: enabled,
+                states: { review: "待审阅" },
+                sessions,
+                archivedSessions: sessions.filter(({ archived }) => archived),
+                health: { connected: true },
+                projectCatalog: { loaded: true, items: [] },
+            };
+        if (
+            (path === "/api/archive" || path === "/api/archive-restore") &&
+            sessions.some((row) => row.id === body.id && row.cloudSource)
+        )
+            return write(path, body);
+        return {};
+    }
     const board = {
         accountScope: () => scope.value,
         watchRecentArchive(listener) {
@@ -2589,9 +2600,7 @@ function recentFixture(mount, connect) {
             if (path === "/api/archive-batches")
                 return Promise.resolve({ batches: receipts.slice() });
             requireInBrowser(boardRoute === "board-mount", "archive lost its board route");
-            const write = { path, body, ...Promise.withResolvers() };
-            writes.push(write);
-            return write.promise;
+            return write(path, body);
         },
     };
     const boardRoute = () => "board-mount";
@@ -2620,6 +2629,8 @@ function recentFixture(mount, connect) {
         writes,
         notify: () => notify(),
         reconnect,
+        cloudTargets: () => recent.cloudArchiveTargets(scope.value),
+        observeCloud: (id, archived) => recent.observeCloudArchive(scope.value, id, archived),
         open,
         receipt,
         account,
@@ -2834,6 +2845,94 @@ test("desktop recent results reconcile, deduplicate and stay with the originatin
         ],
         22000,
     ));
+
+async function cloudRecentFixture(mount, connect) {
+    const host = recentFixture(mount, connect);
+    const { sessions, writes, find, observeCloud } = host;
+    const chat = {
+        ...initialCard(),
+        id: "chat-recent",
+        title: "Chat result",
+        source: "cloud",
+        hostId: undefined,
+        cloudSource: "chat",
+        threadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        canArchive: true,
+    };
+    const work = {
+        ...chat,
+        id: "work-recent",
+        title: "Work result",
+        cloudSource: "work",
+        threadId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        archived: true,
+        canRestore: true,
+    };
+    sessions.push(chat, work);
+    let close = host.open();
+    (
+        await until(
+            () => find('[data-id="chat-recent"] [data-action="archive"]'),
+            "cloud archive missing",
+        )
+    ).click();
+    const archive = await until(() => writes[0], "cloud archive did not submit");
+    close();
+    chat.archived = true;
+    archive.resolve({ item: { id: chat.id, status: "archived" } });
+    await sleep(25);
+    close = host.open();
+    (await until(() => find("#recent-results-open"), "recent results missing")).click();
+    const chatResult = await until(() => find(".recent-row"), "late Chat result missing");
+    requireInBrowser(
+        chatResult.textContent.includes("ChatGPT Chat") && !find(".recent-bubble"),
+        "late Chat result lost its source or replayed the bubble",
+    );
+    find("#recent-results-list").hidePopover();
+    find("#archive-history-open").click();
+    (
+        await until(
+            () => find('[data-archive-id="work-recent"] button:last-child'),
+            "Work restore missing",
+        )
+    ).click();
+    (await until(() => writes[1], "Work restore did not submit")).resolve({ pending: true });
+    await sleep(25);
+    requireInBrowser(
+        !find(".archive-feedback").textContent && !find("#feedback").textContent,
+        "unconfirmed restore was exposed as a result",
+    );
+    close();
+    host.reconnect();
+    requireInBrowser(
+        host.cloudTargets().includes(work.threadId),
+        "pending Work did not survive reconnect",
+    );
+    work.archived = false;
+    observeCloud(work.id, false);
+    observeCloud(work.id, false);
+    close = host.open();
+    (
+        await until(() => find("#recent-results-open"), "recent results missing after reconnect")
+    ).click();
+    const workResult = await until(
+        () => find(".recent-row"),
+        "Work readback did not record a result",
+    );
+    requireInBrowser(
+        workResult.textContent.includes("会话已恢复") &&
+            workResult.textContent.includes("云端 Work") &&
+            find(".recent-rows").children.length === 2 &&
+            writes.length === 2 &&
+            !find(".recent-bubble"),
+        "Work result did not settle exactly once",
+    );
+    close();
+}
+
+test("cloud archive and restore retain only confirmed recent results after closing or reconnecting", (context) =>
+    desktopBoardCheck(context, cloudRecentFixture, [recentFixture]));
+
 test("standalone web displays unset and confirmed priorities without write controls", (context) =>
     isolatedWebCheck(context, standalonePriorityIsReadOnly));
 

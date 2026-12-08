@@ -38,6 +38,8 @@ interface CloudBoardPorts {
     pendingWrites?(scope: string): Promise<PendingCloudWrite[]>;
     settleWrite?(scope: string, receipt: string): Promise<void>;
     protectArchive?(boardRoute: string, threadId: ThreadId): (() => void) | undefined;
+    archiveResultTargets?(scope: string): ThreadId[];
+    observeArchive?(scope: string, id: string, archived: boolean): void;
     load(scope: string): Promise<Record<string, CardRecord>>;
     save(update: RecordWrite): Promise<void>;
 }
@@ -190,7 +192,10 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                     read: (id) => readObservation(active, id),
                     current: () => assertVisit(active),
                     accept: (row) => acceptObservation(active, row, since),
-                    writeTargets: () => active.unsettled.keys(),
+                    writeTargets: () => [
+                        ...active.unsettled.keys(),
+                        ...(ports.archiveResultTargets?.(owner.accountScope) ?? []),
+                    ],
                     ...(ports.published && { published: ports.published }),
                 },
                 since,
@@ -274,6 +279,8 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         assertVisit(active);
         if (availableForObservation(active, row.id) !== catalog) return false;
         acceptRow(catalog, row);
+        const scope = active.owner.accountScope;
+        ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
         return true;
     }
 
@@ -320,6 +327,8 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 assertVisit(expected);
                 acceptRow(catalog, row);
                 await settleMatchingWrite(expected, row, change, receipts.get(id)?.receipt);
+                const scope = expected.owner.accountScope;
+                ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
             } catch {
                 assertVisit(expected);
             }
@@ -563,12 +572,13 @@ async function requestArchive(
         { kind: "archive", archived, updatedAt: typeof updatedAt === "number" ? updatedAt : 0 },
         boardRoute,
     );
-    if (result.status === "confirmed") return archived ? { item: { status: "archived" } } : {};
+    if (result.status === "confirmed")
+        return archived ? { item: { id, status: "archived" } } : { restored: true };
     if (result.status === "pending")
         return archived ? { item: { status: "awaiting" } } : { pending: true };
     return archived
-        ? { item: { status: "rejected", message: result.message } }
-        : { message: result.message };
+        ? { item: { id, status: "rejected", message: result.message } }
+        : { restored: false, message: result.message };
 }
 
 function requestRename(cloud: CloudBoard, boardRoute: string, id: string, body: object) {

@@ -529,6 +529,7 @@ export function startBoardPage(
         }
     }
     const archive = createBoardArchive({
+        windowRequest: transport,
         async openCloud(id, restoreFocus) {
             if (!openConversation) return "当前无法打开云端会话。";
             let failure: string | undefined;
