@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { accountKey } from "../../extensions/desktop/identity.js";
+import type { CloudCatalogRefresh } from "../../runtime/board/cloud-catalog-refresh.js";
 import type { PendingCloudWrite } from "../../runtime/board/cloud-write-journal.js";
 import { cloudWorkspaceScope } from "../../runtime/board/storage.js";
 import type { CdpConnection } from "./attach.js";
@@ -17,8 +18,19 @@ const workspace = "codex-enhancer:cloud-workspace";
 const records = "codex-enhancer:cloud-board-records";
 const pending = "codex-enhancer:cloud-pending-writes";
 const catalogue = "codex-enhancer:cloud-catalogue";
+const readDirectory = "codex-enhancer:cloud-directory";
 
-function fixture(directory: string) {
+function deferred<Value>() {
+    let resolve!: (value: Value) => void;
+    let reject!: (reason: Error) => void;
+    const promise = new Promise<Value>((accept, decline) => {
+        resolve = accept;
+        reject = decline;
+    });
+    return { promise, resolve, reject };
+}
+
+function fixture(directory: string, channels = officialBoardChannels(directory)) {
     const native: unknown[] = [];
     let calls = 0;
     const connection: CdpConnection = {
@@ -32,7 +44,6 @@ function fixture(directory: string) {
         onEvent: () => () => {},
         close() {},
     };
-    const channels = officialBoardChannels(directory);
     return {
         calls: () => calls,
         native,
@@ -40,6 +51,70 @@ function fixture(directory: string) {
             invokeOfficialBoard({ connection, binding: "fixtureBinding" }, channels, channel, args),
     };
 }
+
+test("official windows share both catalogue reads and a recent result, while manual refresh reads again", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-shared-directory-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const second = fixture(directory, channels);
+    const rows = { conversations: [], projects: [], issues: [], conflicts: [] };
+    first.native.push(account);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    const pass = deferred<typeof rows>();
+    first.native.push(account, pass.promise, rows, account);
+    const scanning = first.request(readDirectory, scope, false);
+    await t.waitFor(() => assert.equal(first.calls(), 3));
+    second.native.push(account, account);
+    const forwarded = second.request(readDirectory, scope, false);
+    await t.waitFor(() => assert.equal(second.calls(), 1));
+    pass.resolve(rows);
+    const result = await scanning;
+    assert.deepEqual(await forwarded, result);
+    assert.equal(first.calls(), 5);
+    assert.equal(second.calls(), 2);
+
+    second.native.push(account, account);
+    assert.deepEqual(await second.request(readDirectory, scope, false), result);
+    assert.equal(second.calls(), 4);
+    second.native.push(account, rows, { ...rows, rateLimited: true }, account);
+    const limited = (await second.request(readDirectory, scope, true)) as CloudCatalogRefresh;
+    assert.equal(limited.catalog.complete, false);
+    assert.equal(second.calls(), 8);
+    first.native.push(account, account);
+    const skipped = (await first.request(readDirectory, scope, true)) as CloudCatalogRefresh;
+    assert.equal(skipped.pausedUntil, limited.pausedUntil);
+    assert.equal(first.calls(), 7);
+});
+
+test("a remaining App window can take over a failed scan and cannot reuse it across identities", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-directory-owner-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const second = fixture(directory, channels);
+    const rows = { conversations: [], projects: [], issues: [], conflicts: [] };
+    first.native.push(account);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    const pass = deferred<typeof rows>();
+    first.native.push(account, pass.promise);
+    const scanning = assert.rejects(first.request(readDirectory, scope, false), /closed/);
+    await t.waitFor(() => assert.equal(first.calls(), 3));
+    second.native.push(account, rows, rows, account);
+    const forwarded = second.request(readDirectory, scope, false);
+    await t.waitFor(() => assert.equal(second.calls(), 1));
+    pass.reject(new Error("Window closed"));
+    await scanning;
+    await forwarded;
+    assert.equal(second.calls(), 4);
+
+    second.native.push(account, { ...account, userId: "another-user" });
+    await assert.rejects(second.request(readDirectory, scope, false), /工作区已变更/);
+    second.native.push(account);
+    await second.request(workspace, { accountScope: scope, enabled: false });
+    second.native.push(account);
+    await assert.rejects(second.request(readDirectory, scope, false), /已停用/);
+});
 
 test("the official bridge checks the workspace before enabling cloud reads or storing notes", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-board-"));

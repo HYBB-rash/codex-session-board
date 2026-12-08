@@ -36,6 +36,7 @@ import type { ConversationTarget } from "../../navigation/contract.js";
 import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
+import type { CloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
 import {
@@ -55,6 +56,7 @@ interface CloudBoardPorts {
     protectArchive?(boardRoute: string, threadId: ThreadId): (() => void) | undefined;
     archiveResultTargets?(scope: string): ThreadId[];
     observeArchive?(scope: string, id: string, archived: boolean): void;
+    readDirectory?(scope: string, force: boolean): Promise<CloudCatalogRefresh>;
     catalogueCache?: {
         load(scope: string): Promise<CloudCatalogueSnapshot | null>;
         save(scope: string, snapshot: CloudCatalogueSnapshot): Promise<void>;
@@ -389,7 +391,7 @@ export function createCloudBoard(
             .catch(() => {});
     }
 
-    function refresh(expected: Visit) {
+    function refresh(expected: Visit, force: boolean) {
         if (expected.catalogRead) return expected.catalogRead.result;
         if (expected.cooldown.paused()) {
             expected.retryCatalogue = true;
@@ -406,15 +408,19 @@ export function createCloudBoard(
         const checkedAt = deferred?.checkedAt ?? clock();
         const assertCurrent = () => assertVisit(expected);
         const newerRows = deferred?.newerRows ?? new Map<ThreadId, CloudConversation>();
-        const result = reconcileCloudCatalog(
-            desktop,
-            expected.owner,
-            assertCurrent,
-            expected.cooldown,
-            deferred?.firstPass,
-        )
-            .then(async (catalog) => {
+        const pending = ports.readDirectory
+            ? ports.readDirectory(expected.owner.accountScope, force)
+            : reconcileCloudCatalog(
+                  desktop,
+                  expected.owner,
+                  assertCurrent,
+                  expected.cooldown,
+                  deferred?.firstPass,
+              ).then((catalog) => ({ catalog, checkedAt, pausedUntil: expected.cooldown.until() }));
+        const result = pending
+            .then(async ({ catalog, checkedAt, pausedUntil }) => {
                 assertCurrent();
+                expected.cooldown.pause(pausedUntil);
                 await reconcileWrites(expected, catalog, newerRows);
                 assertCurrent();
                 if (expected.cooldown.paused()) expected.retryCatalogue = true;
@@ -709,7 +715,7 @@ export function createCloudBoard(
             restoreCatalogue(active);
             const refreshWork =
                 force || active.retryCatalogue || (!active.catalog && !active.error)
-                    ? refresh(active)
+                    ? refresh(active, force)
                     : undefined;
             if (force) await refreshWork;
             assertVisit(active);

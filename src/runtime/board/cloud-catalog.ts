@@ -33,7 +33,7 @@ function reconcileRows(first: CloudDirectory, second: CloudDirectory) {
     return { rows, disputed };
 }
 
-type ReconciledCatalog = CloudDirectory & {
+export type ReconciledCatalog = CloudDirectory & {
     complete: boolean;
     completedFirstPass: CloudDirectory | undefined;
 };

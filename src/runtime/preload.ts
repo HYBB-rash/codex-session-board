@@ -33,6 +33,7 @@ import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { createSessionChanges, type SessionChanges } from "../ui/session-changes";
 import type { BoardRelayRequest } from "./board/broker.js";
 import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
+import type { CloudCatalogRefresh } from "./board/cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./board/cloud-catalog-store.js";
 import type { PendingCloudWrite } from "./board/cloud-write-journal.js";
 import { createNativeSends } from "./board/native-send.js";
@@ -277,6 +278,12 @@ function desktopBoard(
         archiveResultTargets: (scope) =>
             recent?.cloudArchiveTargets(scope).filter(isThreadId) ?? [],
         observeArchive: (scope, id, archived) => recent?.observeCloudArchive(scope, id, archived),
+        readDirectory: (scope, force) =>
+            ipcRenderer.invoke(
+                "codex-enhancer:cloud-directory",
+                scope,
+                force,
+            ) as Promise<CloudCatalogRefresh>,
         catalogueCache: {
             load: (scope) =>
                 ipcRenderer.invoke(

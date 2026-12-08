@@ -1,7 +1,9 @@
+import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
 import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
 import { boardDesktopRequest } from "../../extensions/desktop/main.js";
 import { readSettings } from "../../extensions/settings.js";
 import { isRecord } from "../../object.js";
+import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./cloud-write-journal.js";
 import { cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
@@ -11,6 +13,7 @@ type Execute = (script: string) => Promise<unknown>;
 export function createCloudHost(directory: string, loadSettings: (account: string) => unknown) {
     const journal = cloudWriteJournal(directory);
     const catalogue = cloudCatalogueStore(directory);
+    const refresh = createCloudCatalogRefresh((scope) => catalogue.snapshot(scope));
     const allowed = (account: string, scope: string) =>
         readSettings(loadSettings(account)).cloudSessionScopes?.includes(scope) === true;
 
@@ -46,49 +49,72 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
         return undefined;
     }
 
-    async function checkedAccount(scope: string, execute: Execute) {
+    async function checkedOwner(scope: string, execute: Execute) {
         const context = await boardDesktopRequest(execute, { kind: "context" });
         if (!isRecord(context)) throw new Error("App 工作区不可用");
         const { accountId, userId } = context;
         if (typeof accountId !== "string" || typeof userId !== "string")
             throw new Error("App 工作区不可用");
-        const account = accountKey({ accountId, userId });
-        if (cloudWorkspaceScope(account) !== scope) throw new Error("App 工作区已变更");
-        return account;
+        const owner = { accountId, userId };
+        if (cloudWorkspaceScope(accountKey(owner)) !== scope) throw new Error("App 工作区已变更");
+        return owner;
+    }
+
+    async function desktop(command: unknown, execute: Execute) {
+        const request: { apply?: (row: unknown) => void } = {};
+        const result = await boardDesktopRequest(
+            execute,
+            command,
+            async (change, send) => {
+                const scope = cloudWorkspaceScope(accountKey(change));
+                refresh.invalidate(scope);
+                const result = await journal.dispatch(change, allowed, send);
+                if (result.status === "confirmed") saveConfirmed(scope, change, result.row);
+                return result;
+            },
+            (cloud) => {
+                const account = accountKey(cloud);
+                const scope = cloudWorkspaceScope(account);
+                if (!allowed(account, scope)) return false;
+                if (cloud.action === "read") {
+                    const apply = readProjection(scope, cloud.id, cloud.observe);
+                    if (apply) request.apply = apply;
+                }
+                return true;
+            },
+        );
+        try {
+            request.apply?.(result);
+        } catch {}
+        return result;
     }
 
     return {
-        async desktop(command: unknown, execute: Execute) {
-            const request: { apply?: (row: unknown) => void } = {};
-            const result = await boardDesktopRequest(
-                execute,
-                command,
-                async (change, send) => {
-                    const result = await journal.dispatch(change, allowed, send);
-                    if (result.status === "confirmed")
-                        saveConfirmed(cloudWorkspaceScope(accountKey(change)), change, result.row);
-                    return result;
-                },
-                (cloud) => {
-                    const account = accountKey(cloud);
-                    const scope = cloudWorkspaceScope(account);
-                    if (!allowed(account, scope)) return false;
-                    if (cloud.action === "read") {
-                        const apply = readProjection(scope, cloud.id, cloud.observe);
-                        if (apply) request.apply = apply;
-                    }
-                    return true;
-                },
-            );
-            try {
-                request.apply?.(result);
-            } catch {}
+        desktop,
+        pending: journal.pending,
+        async directory(scope: unknown, force: unknown, execute: Execute) {
+            if (typeof scope !== "string" || typeof force !== "boolean")
+                throw new Error("无效的云端目录请求");
+            const owner = await checkedOwner(scope, execute);
+            const account = accountKey(owner);
+            const current = () => {
+                if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
+            };
+            const app = {
+                cloud: <Request extends CloudRequest>(command: Request) =>
+                    desktop({ ...command, ...owner, kind: "cloud" }, execute) as Promise<
+                        CloudReplies[Request["action"]]
+                    >,
+            };
+            current();
+            const result = await refresh.read(scope, force, app, owner, current);
+            await checkedOwner(scope, execute);
+            current();
             return result;
         },
-        pending: journal.pending,
         async catalogue(scope: unknown, input: unknown, execute: Execute) {
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
-            const account = await checkedAccount(scope, execute);
+            const account = accountKey(await checkedOwner(scope, execute));
             if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
             return catalogue.snapshot(scope, input);
         },
@@ -97,7 +123,8 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
             const { accountScope, enabled } = input;
             if (typeof accountScope !== "string" || typeof enabled !== "boolean")
                 throw new Error("云端工作区设置无效");
-            await checkedAccount(accountScope, execute);
+            const owner = await checkedOwner(accountScope, execute);
+            if (allowed(accountKey(owner), accountScope) !== enabled) refresh.retire(accountScope);
             saveCloudWorkspace(directory, accountScope, enabled);
             return { accountScope, enabled };
         },

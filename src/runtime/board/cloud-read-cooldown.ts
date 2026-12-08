@@ -5,11 +5,13 @@ export function createCloudReadCooldown(clock: () => number) {
     let until = 0;
     return {
         paused: () => clock() < until,
-        pause() {
+        until: () => until,
+        pause(deadline?: number) {
             const now = clock();
-            if (now < until) return false;
-            until = now + cloudReadCooldownMs;
-            return true;
+            const next = deadline ?? (now < until ? until : now + cloudReadCooldownMs);
+            const started = now >= until && now < next;
+            until = Math.max(until, next);
+            return started;
         },
     };
 }

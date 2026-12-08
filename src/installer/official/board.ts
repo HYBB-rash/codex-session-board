@@ -132,6 +132,8 @@ export async function invokeOfficialBoard(
             return cloud.pending(args[0], args[1]);
         case "codex-enhancer:cloud-catalogue":
             return cloud.catalogue(args[0], args[1], execute);
+        case "codex-enhancer:cloud-directory":
+            return cloud.directory(args[0], args[1], execute);
         case "codex_desktop:message-from-view":
             return execute(`window.electronBridge.sendMessageFromView(${JSON.stringify(args[0])})`);
         default:

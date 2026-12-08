@@ -234,6 +234,9 @@ function registerIpc(
     handleBoard(ipcMain, "codex-enhancer:cloud-catalogue", (event, scope, value) =>
         cloud.catalogue(scope, value, (script) => event.sender.executeJavaScript(script)),
     );
+    handleBoard(ipcMain, "codex-enhancer:cloud-directory", (event, scope, force) =>
+        cloud.directory(scope, force, (script) => event.sender.executeJavaScript(script)),
+    );
     handleBoard(ipcMain, "codex-enhancer:cloud-workspace", async (event, input) => {
         const setting = await cloud.setWorkspace(input, (script) =>
             event.sender.executeJavaScript(script),
