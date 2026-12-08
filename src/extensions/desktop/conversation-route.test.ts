@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import {
+    boardNewConversation,
     type ConversationRoute,
     type ConversationRouter,
     navigateBesideBoard,
@@ -63,11 +64,14 @@ test("the native conversation route uses the exact resolved host and reports los
     assert.equal(observeConversationRoute({}, target, assert.fail), undefined);
 });
 
-function workspaceFixture(context: TestContext, search = "") {
+function workspaceFixture(context: TestContext, search = "", initialPath = pathname) {
     const id = "b0000000-0000-4000-8000-000000000001";
     const marker = new Map([[workspaceWatch, id]]);
+    let draftOpen = false;
     const anchor = {
         addEventListener() {},
+        querySelector: (selector: string) =>
+            draftOpen && selector === `[${boardNewConversation}]` ? {} : null,
         setAttribute: (key: string, value: string) => marker.set(key, value),
         getAttribute: (key: string) => marker.get(key) ?? null,
         removeAttribute: (key: string) => marker.delete(key),
@@ -89,8 +93,68 @@ function workspaceFixture(context: TestContext, search = "") {
         else Reflect.deleteProperty(globalThis, "document");
     });
     const { router, emit } = fixture(search);
+    router.state = { location: { pathname: initialPath, search } };
     assert.equal(watchWorkspaceRoute(router, id), true);
-    return { id, emit, closed: () => marker.has(workspaceRouteChanged) };
+    return {
+        id,
+        emit,
+        closed: () => marker.has(workspaceRouteChanged),
+        setDraftOpen: (open: boolean) => {
+            draftOpen = open;
+        },
+    };
+}
+
+const draftId = `client-new-thread:${target.threadId}`;
+const pending = { pendingChatStart: true, submittedThreadId: draftId };
+
+test("an open board draft retains the board through submission and promotion to a thread", (context) => {
+    const { emit, closed, setDraftOpen } = workspaceFixture(context, "", "/");
+    setDraftOpen(true);
+    emit({
+        historyAction: "REPLACE",
+        location: { pathname: `/local/${draftId}`, search: "", state: pending },
+    });
+    assert.equal(closed(), false);
+    emit({
+        historyAction: "REPLACE",
+        location: { pathname, search: "?hostId=local", state: pending },
+    });
+    assert.equal(closed(), false);
+    emit({ historyAction: "PUSH", location: { pathname: "/settings", search: "" } });
+    assert.equal(closed(), true);
+});
+
+test("an open board draft can transition directly to its submitted thread", (context) => {
+    const { emit, closed, setDraftOpen } = workspaceFixture(context, "", "/");
+    setDraftOpen(true);
+    emit({
+        historyAction: "PUSH",
+        location: { pathname, search: "", state: { submittedThreadId: target.threadId } },
+    });
+    assert.equal(closed(), false);
+});
+
+for (const { name, draftOpen, action, state } of [
+    { name: "the draft popup is closed", draftOpen: false, action: "REPLACE", state: pending },
+    { name: "history replays a prior submission", draftOpen: true, action: "POP", state: pending },
+    { name: "the route has no submit marker", draftOpen: true, action: "REPLACE", state: null },
+    {
+        name: "the submit marker names another draft",
+        draftOpen: true,
+        action: "REPLACE",
+        state: { ...pending, submittedThreadId: target.threadId },
+    },
+]) {
+    test(`the board closes when ${name}`, (context) => {
+        const { emit, closed, setDraftOpen } = workspaceFixture(context, "", "/");
+        setDraftOpen(draftOpen);
+        emit({
+            historyAction: action,
+            location: { pathname: `/local/${draftId}`, search: "", state },
+        });
+        assert.equal(closed(), true);
+    });
 }
 
 test("a board can dispatch its route once, then a native destination retires that mount", async (context) => {

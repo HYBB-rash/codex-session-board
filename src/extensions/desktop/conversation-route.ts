@@ -1,10 +1,12 @@
+import { isRecord } from "../../object.js";
+import { isThreadId } from "./identity.js";
 import type { DesktopCommand } from "./main.js";
 
 export type ConversationTarget = Extract<DesktopCommand, { kind: "watch-conversation" }>["target"];
 
 interface RouteState {
     historyAction?: string;
-    location?: { pathname?: string; search?: string };
+    location?: { pathname?: string; search?: string; state?: unknown };
 }
 
 export interface ConversationRouter {
@@ -19,6 +21,7 @@ export const stopRouteWatch = "codex-enhancer:conversation-watch-stop";
 export const workspaceWatch = "data-codex-enhancer-workspace-watch";
 export const workspaceRouteChanged = "data-codex-enhancer-workspace-route-changed";
 export const stopWorkspaceWatch = "codex-enhancer:workspace-watch-stop";
+export const boardNewConversation = "data-codex-enhancer-board-new-conversation";
 const boardDestination = "data-codex-enhancer-board-destination";
 const workspaceConversation = "data-codex-enhancer-workspace-conversation";
 const archivingConversation = "data-codex-enhancer-archiving-conversation";
@@ -39,17 +42,53 @@ function targetConversation(target: ConversationIdentity): string {
     return conversationKey(`/local/${encodeURIComponent(target.threadId)}`, target.hostId);
 }
 
+function draftSubmission(
+    previous: RouteState["location"],
+    { historyAction, location }: RouteState,
+) {
+    if (historyAction !== "REPLACE" && historyAction !== "PUSH") return false;
+    const thread = location?.pathname?.match(/^\/local\/([^/]+)$/)?.[1];
+    const state = location?.state;
+    if (!thread || !isRecord(state)) return false;
+    const { submittedThreadId, pendingChatStart } = state;
+    if (previous?.pathname === "/") {
+        return (
+            submittedThreadId === thread &&
+            (isThreadId(thread) ||
+                (pendingChatStart === true && /^client-new-thread:[\da-f-]{36}$/.test(thread)))
+        );
+    }
+    const prior = previous?.state;
+    if (pendingChatStart !== true || !isRecord(prior)) return false;
+    const { pendingChatStart: wasPending, submittedThreadId: previousDraftId } = prior;
+    return (
+        historyAction === "REPLACE" &&
+        isThreadId(thread) &&
+        typeof submittedThreadId === "string" &&
+        submittedThreadId.startsWith("client-new-thread:") &&
+        previous?.pathname === `/local/${submittedThreadId}` &&
+        wasPending === true &&
+        previousDraftId === submittedThreadId
+    );
+}
+
 export function watchWorkspaceRoute(router: ConversationRouter, id: string): boolean {
     const anchor = document.querySelector(`[${workspaceWatch}="${id}"]`);
     if (!anchor || !router.state?.location || !router.subscribe) return false;
     const path = ({ location }: RouteState) =>
         `${location?.pathname ?? ""}${location?.search ?? ""}`;
-    let previous = path(router.state);
+    let previous = router.state;
     anchor.setAttribute(workspaceConversation, routeConversation(router.state));
     const stop = router.subscribe((state) => {
         const next = path(state);
-        if (next === previous) return;
-        previous = next;
+        if (next === path(previous)) {
+            previous = state;
+            return;
+        }
+        const submitted =
+            anchor.querySelector(`[${boardNewConversation}]`) !== null &&
+            draftSubmission(previous.location, state);
+        previous = state;
         const expected = anchor.getAttribute(boardDestination);
         const archiving = anchor.getAttribute(archivingConversation);
         const archiveFallback =
@@ -60,7 +99,12 @@ export function watchWorkspaceRoute(router: ConversationRouter, id: string): boo
         anchor.setAttribute(workspaceConversation, routeConversation(state));
         anchor.removeAttribute(archivingConversation);
         anchor.removeAttribute(boardDestination);
-        if (!archiveFallback && expected !== next && expected !== state.location?.pathname)
+        if (
+            !submitted &&
+            !archiveFallback &&
+            expected !== next &&
+            expected !== state.location?.pathname
+        )
             anchor.setAttribute(workspaceRouteChanged, "");
     });
     anchor.addEventListener(stopWorkspaceWatch, stop, { once: true });

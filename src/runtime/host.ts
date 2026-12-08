@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import {
+    boardNewConversation,
     type ConversationTarget,
     routeAnchor,
     routeStatus,
@@ -22,7 +23,7 @@ export type OpenConversation = (
         | (() => Promise<unknown>)
         | { openCard(): Promise<ConversationTarget>; findCardTrigger?(): HTMLElement | null },
     origin?: HTMLElement,
-    options?: { draft?: boolean; closed?(): void },
+    options?: { draft?: "new" | "todo"; closed?(): void },
 ) => Promise<boolean>;
 
 export interface UiHostOptions {
@@ -785,7 +786,7 @@ async function openConversation(
     host: HostState,
     navigate: Parameters<OpenConversation>[0],
     origin?: HTMLElement,
-    options?: { draft?: boolean; closed?(): void },
+    options?: Parameters<OpenConversation>[2],
 ): Promise<boolean> {
     const panel = host.panel;
     if (!panel) return false;
@@ -797,6 +798,7 @@ async function openConversation(
     const returnFocus = returnFocusToTrigger(panel, origin, findCardTrigger);
     const conversation = mountConversation(host, panel, loading, returnFocus, options?.closed);
     if (!conversation) return false;
+    if (options?.draft === "new") conversation.scrim.setAttribute(boardNewConversation, "");
     conversation.scrim.focus({ preventScroll: true });
     try {
         const [, destination] = await Promise.all([
@@ -809,7 +811,7 @@ async function openConversation(
             if (host.conversation === conversation) closeConversation(host);
             return false;
         }
-        const target = await waitForConversation(host, conversation, options?.draft);
+        const target = await waitForConversation(host, conversation, options?.draft !== undefined);
         if (!target || host.conversation !== conversation) return false;
         loading.remove();
         conversation.loading = null;

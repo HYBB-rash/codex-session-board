@@ -65,7 +65,7 @@ export function bindTodoComposer(
                     return result;
                 },
                 origin,
-                { draft: true, closed: () => release(session) },
+                { draft: "todo", closed: () => release(session) },
             );
             signal.throwIfAborted();
             if (registration) {
