@@ -22,7 +22,11 @@ import {
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
 import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
-import type { BoardState } from "../../extensions/placement.js";
+import {
+    type BoardState,
+    cachedCardAccess,
+    cachedCardPresence,
+} from "../../extensions/placement.js";
 import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
@@ -30,6 +34,7 @@ import type { ConversationTarget } from "../../navigation/contract.js";
 import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
+import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
 import {
     type CloudReadCooldown,
@@ -48,6 +53,10 @@ interface CloudBoardPorts {
     protectArchive?(boardRoute: string, threadId: ThreadId): (() => void) | undefined;
     archiveResultTargets?(scope: string): ThreadId[];
     observeArchive?(scope: string, id: string, archived: boolean): void;
+    catalogueCache?: {
+        load(scope: string): Promise<CloudCatalogueSnapshot | null>;
+        save(scope: string, snapshot: CloudCatalogueSnapshot): Promise<void>;
+    };
     load(scope: string): Promise<Record<string, CardRecord>>;
     save(update: RecordWrite): Promise<void>;
 }
@@ -65,6 +74,9 @@ interface Visit {
     cooldown: CloudReadCooldown;
     replyTargets: Set<ThreadId>;
     catalog?: CloudDirectory;
+    cacheRequested?: true;
+    cached?: CloudCatalogueSnapshot;
+    catalogComplete?: true;
     recent?: CloudConversation[];
     catalogRead?: CatalogRead;
     deferredCatalog?: {
@@ -162,7 +174,8 @@ function projectSnapshot<T extends Snapshot>(
     const { catalog, owner, recent } = active;
     const cloudLoading = !catalog && active.catalogRead !== undefined;
     const projects = catalog?.projects ?? [];
-    const cloud = (catalog?.conversations ?? recent ?? []).map((row) =>
+    const live = catalog?.conversations ?? recent ?? [];
+    const project = (row: CloudConversation, projects: readonly CloudProject[], writes: boolean) =>
         projectCard(
             owner.accountScope,
             row,
@@ -171,8 +184,23 @@ function projectSnapshot<T extends Snapshot>(
             records[cardId(owner.accountScope, row.id)],
             active.unsettled.get(row.id),
             writes,
-        ),
-    );
+        );
+    const cloud = live.map((row) => project(row, projects, writes));
+    const currentIds = new Set(live.map(({ id }) => id));
+    for (const row of cachedOnlyConversations(active)) {
+        if (currentIds.has(row.id)) continue;
+        const card = project(row, active.cached?.projects ?? [], false);
+        delete card.priorityRevision;
+        delete card.sessionLink;
+        const checkedAt = active.cached?.checkedAt;
+        cloud.push({
+            ...card,
+            ...cachedCardAccess,
+            ...cachedCardPresence,
+            canDefer: false,
+            ...(checkedAt && { checkedAt: checkedAt / 1000 }),
+        });
+    }
     return {
         ...base,
         cloudLoading,
@@ -186,6 +214,13 @@ function projectSnapshot<T extends Snapshot>(
             ...cloud.filter((row) => row.archived),
         ],
     };
+}
+
+function cachedOnlyConversations(active: Visit) {
+    const rows = active.cached?.conversations ?? [];
+    if (!active.catalogComplete) return rows;
+    const conflicts = new Set(active.catalog?.conflicts);
+    return rows.filter(({ id }) => conflicts.has(id));
 }
 
 type CloudEdit = Partial<ReturnType<typeof sessionRevision>> & {
@@ -310,6 +345,34 @@ export function createCloudBoard(
             });
     }
 
+    function restoreCatalogue(active: Visit) {
+        if (active.cacheRequested || !ports.catalogueCache) return;
+        active.cacheRequested = true;
+        void ports.catalogueCache
+            .load(active.owner.accountScope)
+            .then((cached) => {
+                if (!cached || current() !== active) return;
+                if (active.catalogComplete && !active.catalog?.conflicts.length) return;
+                active.cached = cached;
+                publish();
+            })
+            .catch(() => {});
+    }
+
+    async function saveConfirmedCatalogue(
+        active: Visit,
+        catalog: CloudDirectory,
+        checkedAt: number,
+    ) {
+        active.catalogComplete = true;
+        if (catalog.conflicts.length) return;
+        delete active.cached;
+        const { conversations, projects } = catalog;
+        await ports.catalogueCache
+            ?.save(active.owner.accountScope, { checkedAt, conversations, projects })
+            .catch(() => {});
+    }
+
     function refresh(expected: Visit) {
         if (expected.catalogRead) return expected.catalogRead.result;
         if (expected.cooldown.paused()) {
@@ -324,6 +387,7 @@ export function createCloudBoard(
                 : undefined;
         delete expected.deferredCatalog;
         const head = initialHistory(expected);
+        const checkedAt = clock();
         const assertCurrent = () => assertVisit(expected);
         const newerRows = deferred?.newerRows ?? new Map<ThreadId, CloudConversation>();
         const result = reconcileCloudCatalog(
@@ -353,6 +417,7 @@ export function createCloudBoard(
                 expected.catalog = next;
                 delete expected.recent;
                 delete expected.error;
+                if (catalog.complete) await saveConfirmedCatalogue(expected, next, checkedAt);
             })
             .catch((error: unknown) => {
                 if (current() === expected && !noteCatalogueLimit(expected, error))
@@ -609,13 +674,15 @@ export function createCloudBoard(
             const active = current();
             if (!active || active.owner.accountScope !== base.accountScope) return base;
             const scope = active.owner.accountScope;
+            restoreCatalogue(active);
             const refreshWork =
                 force || active.retryCatalogue || (!active.catalog && !active.error)
                     ? refresh(active)
                     : undefined;
             if (force) await refreshWork;
             assertVisit(active);
-            const records = active.catalog || active.recent ? await ports.load(scope) : {};
+            const records =
+                active.catalog || active.recent || active.cached ? await ports.load(scope) : {};
             assertVisit(active);
             if (writes) void observe(active, records);
             return projectSnapshot(base, active, records, writes);

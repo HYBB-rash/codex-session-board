@@ -34,7 +34,7 @@
                     <div class="meta">
                         {{ session.archivedAt ? `归档于 ${date(session.archivedAt)}` : "归档时间未知" }}
                         <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
-                        <span v-if="!session.canOpen"> · 上次确认，主机暂不可用</span>
+                        <span v-if="!session.canOpen"> · {{ session.cloudSource ? "上次确认，云端待核对" : "上次确认，主机暂不可用" }}</span>
                     </div>
                 </div>
                 <div class="archive-entry-actions">

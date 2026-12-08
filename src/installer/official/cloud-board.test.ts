@@ -16,6 +16,7 @@ const desktop = "codex-enhancer:board-desktop";
 const workspace = "codex-enhancer:cloud-workspace";
 const records = "codex-enhancer:cloud-board-records";
 const pending = "codex-enhancer:cloud-pending-writes";
+const catalogue = "codex-enhancer:cloud-catalogue";
 
 function fixture(directory: string) {
     const native: unknown[] = [];
@@ -98,4 +99,43 @@ test("the official bridge journals uncertain cloud writes and rejects writes aft
     await request(workspace, { accountScope: scope, enabled: false });
     assert.equal(((await request(desktop, write)) as { status: string }).status, "rejected");
     assert.equal(calls(), 3);
+});
+
+test("the official bridge restores cloud catalogue metadata only for the enabled App workspace", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-catalogue-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const first = fixture(directory);
+    const saved = {
+        checkedAt: 1000,
+        projects: [],
+        conversations: [
+            {
+                id: boardId,
+                title: "Remembered",
+                projectId: null,
+                origin: "tpp",
+                archived: false,
+                createdAt: null,
+                updatedAt: null,
+            },
+        ],
+    };
+    first.native.push(account, account);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    await first.request(catalogue, scope, {
+        ...saved,
+        conversations: [
+            { ...saved.conversations[0], activity: { phase: "private" }, running: true },
+        ],
+    });
+
+    const reopened = fixture(directory);
+    reopened.native.push(account, account);
+    await reopened.request(catalogue, scope, { ...saved, checkedAt: 999, conversations: [] });
+    assert.deepEqual(await reopened.request(catalogue, scope), saved);
+    reopened.native.push({ ...account, userId: "other-user" });
+    await assert.rejects(reopened.request(catalogue, scope), /App 工作区已变更/);
+    reopened.native.push(account, account);
+    await reopened.request(workspace, { accountScope: scope, enabled: false });
+    await assert.rejects(reopened.request(catalogue, scope), /已停用/);
 });

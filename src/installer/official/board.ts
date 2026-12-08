@@ -119,6 +119,8 @@ export async function invokeOfficialBoard(
             return cloud.setWorkspace(args[0], execute);
         case "codex-enhancer:cloud-pending-writes":
             return cloud.pending(args[0], args[1]);
+        case "codex-enhancer:cloud-catalogue":
+            return cloud.catalogue(args[0], args[1], execute);
         case "codex_desktop:message-from-view":
             return evaluate(
                 connection,

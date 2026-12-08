@@ -231,6 +231,9 @@ function registerIpc(
     handleBoard(ipcMain, "codex-enhancer:cloud-pending-writes", (_event, scope, id) =>
         cloud.pending(scope, id),
     );
+    handleBoard(ipcMain, "codex-enhancer:cloud-catalogue", (event, scope, value) =>
+        cloud.catalogue(scope, value, (script) => event.sender.executeJavaScript(script)),
+    );
     handleBoard(ipcMain, "codex-enhancer:cloud-workspace", async (event, input) => {
         const setting = await cloud.setWorkspace(input, (script) =>
             event.sender.executeJavaScript(script),

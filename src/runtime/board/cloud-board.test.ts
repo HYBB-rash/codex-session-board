@@ -12,6 +12,7 @@ import type { CardRecord } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
 import { type BoardSession, sessionRevision } from "../../ui/session.js";
 import { createCloudBoard } from "./cloud-board.js";
+import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 import { createTaskSidebarBoard } from "./task-sidebar.js";
 
@@ -285,6 +286,86 @@ for (const delay of [60000, 120001]) {
         assert.deepEqual(settled.cloudIssues, []);
     });
 }
+
+test("a reopened board shows read-only cached cloud cards until it can verify the current catalogue", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const oldChat = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000013a",
+        is_archived: false,
+        title: "Saved Chat",
+    });
+    const oldWork = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000013b",
+        is_archived: true,
+        title: "Saved Work",
+        conversation_origin: "tpp",
+    });
+    let clock = 1000000;
+    let limited = false;
+    let rows = [oldChat, oldWork];
+    const cache = new Map<string, CloudCatalogueSnapshot>();
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") {
+                if (limited) throw new Error("429 Too many requests");
+                return { rows: rows.filter(({ archived }) => !archived), nextOffset: null };
+            }
+            assert.equal(command.action, "directory");
+            const catalogue = { projects: [], issues: [], conflicts: [] };
+            return limited
+                ? { ...catalogue, conversations: [], rateLimited: true }
+                : { ...catalogue, conversations: rows };
+        },
+    });
+    const ports = {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+        catalogueCache: {
+            async load(scope: string) {
+                return cache.get(scope) ?? null;
+            },
+            async save(scope: string, snapshot: CloudCatalogueSnapshot) {
+                cache.set(scope, snapshot);
+            },
+        },
+    };
+    const base = {
+        accountScope: owner.accountScope,
+        states: {},
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
+    await createCloudBoard(desktop, ports, () => clock).snapshot(base, true, true);
+    assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
+    limited = true;
+
+    const reopened = createCloudBoard(desktop, ports, () => clock);
+    const paused = await reopened.snapshot(base, true, true);
+    const [chat] = paused.sessions;
+    const [work] = paused.archivedSessions;
+    assert(chat && work);
+    assert.equal(chat.title, oldChat.title);
+    assert.equal(work.title, oldWork.title);
+    assert(chat.readOnly && chat.canOpen === false && chat.canRename === false);
+    assert(work.readOnly && work.canRestore === false);
+    assert.equal(chat.priorityRevision, undefined);
+    await assert.rejects(reopened.open(chat.id), /没有此云端会话/);
+    assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
+
+    rows = [{ ...oldChat, title: "Current title" }];
+    clock += 60000;
+    limited = false;
+    const current = await reopened.snapshot(base, true, true);
+    const [live] = current.sessions;
+    assert(live?.canOpen && live.canRename);
+    assert.equal(live.title, "Current title");
+    assert.deepEqual(current.archivedSessions, []);
+    assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
+});
 
 for (const failure of ["pagination", "unread conflict"] as const) {
     test(`the cold board retains a confirmed first-page card after ${failure} until a complete scan omits it`, async () => {
