@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Phase } from "../../extensions/activity.js";
-import type { CloudActivity } from "../../extensions/cloud-activity.js";
+import { type CloudActivity, cloudActivity } from "../../extensions/cloud-activity.js";
 import { cloudConversation } from "../../extensions/cloud-directory.js";
 import type { CardRecord } from "../../extensions/records.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
@@ -57,6 +57,45 @@ test("a manual edit protects its column against a completion older than the sele
         observeCloudRecord(manual, activity("turn", "review", 75), 50, 80)?.state,
         "review",
     );
+});
+
+test("a server failure can replace a stop reason on the same cloud card and recover after retry", () => {
+    function result(reason: string, at: number) {
+        const activity = cloudActivity(
+            {
+                current_node: "reply",
+                mapping: {
+                    prompt: { parent: null, message: { id: "prompt", author: { role: "user" } } },
+                    reply: {
+                        parent: "prompt",
+                        message: {
+                            id: "reply",
+                            author: { role: "assistant" },
+                            status: "finished_successfully",
+                            end_turn: true,
+                            content: { parts: ["answer"] },
+                            update_time: at,
+                            ...(reason && {
+                                metadata: { finish_details: { type: "interrupted", reason } },
+                            }),
+                        },
+                    },
+                },
+            },
+            false,
+        );
+        assert(activity);
+        return activity;
+    }
+    const stopped = observeCloudRecord(undefined, result("client_stopped", 40), 20, 70);
+    assert.equal(stopped?.state, "blocked");
+    const failed = observeCloudRecord(stopped, result("server_error", 45), 20, 70);
+    assert.equal(failed?.state, "blocked");
+    assert.equal(failed?.reason, "本轮请求失败，需要处理后重试。");
+    assert.equal(failed?.inputVersion, stopped?.inputVersion);
+    assert.equal(observeCloudRecord(failed, result("server_error", 45), 20, 70), undefined);
+    const recovered = observeCloudRecord(failed, result("", 65), 20, 70);
+    assert.equal(recovered?.state, "review");
 });
 
 test("a busy cloud poll leaves room for a requested reply and backs off on rate limits", async () => {

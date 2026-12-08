@@ -55,16 +55,33 @@ function selectedMessages(value: unknown): Message[] | null {
 
 const role = (entry: Message) => object<"role">(entry.author)?.role;
 const meta = (entry: Message) =>
-    object<"finish_details" | "is_visually_hidden_from_conversation" | "is_complete">(
-        entry.metadata,
-    );
+    object<
+        | "finish_details"
+        | "is_visually_hidden_from_conversation"
+        | "is_complete"
+        | "post_response_feedback"
+    >(entry.metadata);
 const visible = (entry: Message) => meta(entry)?.is_visually_hidden_from_conversation !== true;
+
+function visibleAssistant(entry: Message) {
+    const metadata = meta(entry);
+    return (
+        role(entry) === "assistant" &&
+        visible(entry) &&
+        (!metadata || !Object.hasOwn(metadata, "post_response_feedback"))
+    );
+}
+
+function interruption(entry: Message) {
+    const finish = object<"type" | "reason">(meta(entry)?.finish_details);
+    return finish?.type === "interrupted" ? finish : undefined;
+}
 
 function finalReply(entry: Message): boolean {
     const content = object<"parts">(entry.content);
     return (
-        role(entry) === "assistant" &&
-        visible(entry) &&
+        visibleAssistant(entry) &&
+        !interruption(entry) &&
         entry.status === "finished_successfully" &&
         entry.end_turn === true &&
         (entry.recipient == null || entry.recipient === "all") &&
@@ -75,9 +92,21 @@ function finalReply(entry: Message): boolean {
     );
 }
 
-function interrupted(entry: Message) {
-    if (role(entry) !== "assistant") return false;
-    return object<"type">(meta(entry)?.finish_details)?.type === "interrupted";
+function terminalStatus(entry: Message) {
+    if (!visibleAssistant(entry)) return null;
+    const stopped = interruption(entry);
+    if (stopped?.reason === "server_error")
+        return typeof entry.id === "string" && entry.id ? "failed" : null;
+    if (stopped) return "interrupted";
+    return finalReply(entry) ? "completed" : null;
+}
+
+function latestTerminal(messages: Message[], promptIndex: number) {
+    for (const entry of messages.slice(0, promptIndex)) {
+        const status = terminalStatus(entry);
+        if (status) return { entry, status };
+    }
+    return undefined;
 }
 
 export function cloudActivity(value: unknown, running: boolean): CloudActivity | null {
@@ -88,20 +117,19 @@ export function cloudActivity(value: unknown, running: boolean): CloudActivity |
     const replyAt = cloudTime(reply?.update_time);
     const prompt = messages[promptIndex];
     if (typeof prompt?.id !== "string" || !prompt.id) return { turnId: null, phase: null, replyAt };
-    const terminal = messages
-        .slice(0, promptIndex)
-        .find((entry) => interrupted(entry) || finalReply(entry));
-    const status = running
-        ? "inProgress"
-        : terminal && (interrupted(terminal) ? "interrupted" : "completed");
-    const at = cloudTime(running ? prompt.create_time : terminal?.update_time);
+    const terminal = running ? undefined : latestTerminal(messages, promptIndex);
+    const status = running ? "inProgress" : terminal?.status;
+    const at = running
+        ? cloudTime(prompt.create_time)
+        : (cloudTime(terminal?.entry.update_time) ??
+          (status === "failed" ? cloudTime(terminal?.entry.create_time) : null));
     const decision =
         status && runtimeState({ type: running ? "active" : "idle" }, { status, completedAt: at });
     const phase = decision
         ? {
               ...decision,
               turnId: prompt.id,
-              key: JSON.stringify([prompt.id, decision.state, []]),
+              key: JSON.stringify([prompt.id, decision.state, status === "failed" ? [status] : []]),
               at,
               terminal: !running,
           }

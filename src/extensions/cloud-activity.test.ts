@@ -14,6 +14,13 @@ const answer = {
     update_time: 20,
     content: { parts: ["answer"] },
 };
+const serverError = {
+    ...answer,
+    id: "failure",
+    create_time: 40,
+    update_time: null,
+    metadata: { finish_details: { type: "interrupted", reason: "server_error" } },
+};
 
 test("only a selected and completed answer supplies the reply timestamp", () => {
     const detail = {
@@ -70,4 +77,60 @@ test("a completed reply needs a completion timestamp and a readable path", () =>
     };
     assert.equal(cloudActivity(detail, false)?.replyAt, null);
     assert.equal(cloudActivity({ ...detail, current_node: "missing" }, false), null);
+});
+
+test("a visible assistant server interruption blocks the current turn and keeps the earlier reply time", () => {
+    const detail = {
+        current_node: "failure",
+        mapping: {
+            first: { parent: null, message: prompt("first", 10) },
+            answer: { parent: "first", message: answer },
+            retry: { parent: "answer", message: prompt("retry", 30) },
+            failure: { parent: "retry", message: { ...serverError, update_time: 45 } },
+            otherBranch: { parent: "retry", message: { ...answer, update_time: 50 } },
+        },
+    };
+    const failed = cloudActivity(detail, false);
+    assert.equal(failed?.phase?.state, "blocked");
+    assert.equal(failed?.phase?.reason, "本轮请求失败，需要处理后重试。");
+    assert.equal(failed?.phase?.at, 45);
+    assert.equal(failed?.replyAt, 20);
+    detail.mapping.failure.message = { ...serverError, update_time: 0 };
+    assert.equal(cloudActivity(detail, false)?.phase?.at, 40);
+    assert.equal(cloudActivity(detail, true)?.phase?.state, "in_progress");
+    const recovered = cloudActivity({ ...detail, current_node: "otherBranch" }, false);
+    assert.equal(recovered?.phase?.state, "review");
+    assert.equal(recovered?.replyAt, 50);
+});
+
+test("tool failures and hidden response records do not terminate an otherwise unresolved round", () => {
+    const detail = {
+        current_node: "feedback",
+        mapping: {
+            user: { parent: null, message: prompt("user", 30) },
+            tool: { parent: "user", message: { ...serverError, author: { role: "tool" } } },
+            hidden: {
+                parent: "tool",
+                message: {
+                    ...serverError,
+                    metadata: {
+                        ...serverError.metadata,
+                        is_visually_hidden_from_conversation: true,
+                    },
+                },
+            },
+            feedback: {
+                parent: "hidden",
+                message: { ...answer, metadata: { post_response_feedback: {} } },
+            },
+        },
+    };
+    assert.deepEqual(cloudActivity(detail, false), { turnId: "user", phase: null, replyAt: null });
+    const completed = { parent: "feedback", message: { ...answer, update_time: 50 } };
+    const next = cloudActivity(
+        { current_node: "completed", mapping: { ...detail.mapping, completed } },
+        false,
+    );
+    assert.equal(next?.phase?.state, "review");
+    assert.equal(next?.replyAt, 50);
 });
