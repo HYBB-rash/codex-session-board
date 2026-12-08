@@ -1,4 +1,5 @@
 import {
+    annotationSubmission,
     composerBinding,
     composerSubmission,
     patchComposerFilePicker,
@@ -38,6 +39,7 @@ export function patchComposer101703(source: string): string {
         ["Z}(n_);aw[308]", "Z}(n_,todoRoute);aw[308]"],
         ["let Y=(0,nx.K)(l);g[36]", "let Y=(0,nx.K)(()=>{if(!todoDraft)l()});g[36]"],
         ["let Z=(0,nx.K)(r);return g[42]", "let Z=(0,nx.K)(()=>{if(!todoDraft)r()});return g[42]"],
+        ...annotationSubmission("m[31]!==L?(l=async e=>{"),
         ...composerSubmission(composer, {
             register: "let vd=(0,nx.K)",
             submit: "n3",

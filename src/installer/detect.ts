@@ -125,9 +125,14 @@ export function locateApp(appDir: string): SystemApp {
             resourcesDir: path.join(contents, "Resources"),
         };
     }
+    const rpmLauncher = path.join(appDir, "start.sh");
+    const stockLauncher = path.join(appDir, "codex-launcher");
     return {
         appDir,
-        startScript: path.join(appDir, "start.sh"),
+        startScript:
+            !fs.existsSync(rpmLauncher) && fs.existsSync(stockLauncher)
+                ? stockLauncher
+                : rpmLauncher,
         binary: path.join(appDir, "ChatGPT"),
         resourcesDir: path.join(appDir, "resources"),
     };

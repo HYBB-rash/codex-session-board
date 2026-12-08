@@ -22,7 +22,7 @@ const input: TodoInput = {
 const editor = {
     isConnected: true,
     closest: () => null,
-    parentElement: { querySelectorAll: () => [], append: () => undefined },
+    parentElement: { querySelectorAll: () => [], append: (): void => {} },
 };
 const binding = {
     id: "fixture-a",
@@ -38,8 +38,15 @@ const native = {
     editor,
     sendLabel: "Send",
     settingsReady: true,
-    read: () => ({ ...input, settings: { ...input.settings }, files: [], images: [] }),
-    resetDocument: (_document?: TodoInput["document"]) => undefined,
+    read: () => ({
+        ...input,
+        text: "",
+        persisted: "",
+        settings: { ...input.settings },
+        files: [],
+        images: [],
+    }),
+    resetDocument: (_document?: TodoInput["document"]): void => undefined,
     restoreImages: (_images: object[]) => undefined,
     restoreFiles: (_files: object[]) => undefined,
 };
@@ -50,28 +57,34 @@ function FakeMutationObserver() {
     return { disconnect: () => undefined, observe: () => undefined };
 }
 
-function rendererFixture() {
+function rendererFixture(isolatedDrafts = false) {
     const window = Object.assign(new EventTarget(), { clearTimeout, setTimeout });
-    runInNewContext(todoNativeBootSource(), {
-        window,
-        CustomEvent,
-        HTMLElement: FakeElement,
-        MutationObserver: FakeMutationObserver,
-        queueMicrotask,
-        crypto,
-        CSS: { escape: (value: string) => value },
-        document: {
-            createElement: () => ({
-                setAttribute: () => undefined,
-                remove: () => undefined,
-                style: {},
-            }),
+    runInNewContext(
+        todoNativeBootSource(isolatedDrafts ? "fixture-sha256" : null, isolatedDrafts),
+        {
+            window,
+            CustomEvent,
+            HTMLElement: FakeElement,
+            MutationObserver: FakeMutationObserver,
+            queueMicrotask,
+            crypto,
+            CSS: { escape: (value: string) => value },
+            document: {
+                createElement: () => ({
+                    setAttribute: () => undefined,
+                    remove: () => undefined,
+                    style: {},
+                }),
+            },
         },
-    });
+    );
     const bridge = Reflect.get(window, "__codexEnhancerTodoNative") as {
         version: 1;
-        arm(value: typeof binding): void;
+        arm(value: typeof binding & { input?: TodoInput }): void;
+        expectDraft(id: string, draftId: string): void;
         ready(id: string): boolean;
+        readDraft(id: string): Promise<TodoInput>;
+        restoreDraft(id: string, expected: TodoInput, draft: TodoInput): Promise<void>;
         bind(id: string, value: typeof native): void;
         save(id: string, value: typeof editor): Promise<void> | undefined;
         disarm(id: string): boolean;
@@ -102,13 +115,15 @@ test("native TODO bridge accepts only the armed owner and controller", async () 
     assert.equal(bridge.ready(binding.id), false);
     assert.equal(bridge.save(binding.id, editor), undefined);
 
-    bridge.bind(binding.id, native);
+    let text = "";
+    bridge.bind(binding.id, { ...native, read: () => ({ ...native.read(), text }) });
     await new Promise<void>(queueMicrotask);
+    text = input.text;
     assert.equal(bridge.ready(binding.id), true);
     assert.equal(bridge.save(binding.id, { ...editor }), undefined);
     await bridge.save(binding.id, editor);
     assert.equal(bridge.save(binding.id, editor), undefined);
-    assert.equal(bridge.disarm(binding.id), false);
+    assert.throws(() => bridge.arm(binding), /已被接管/);
     const first = observed[0];
     assert.equal(first?.input.settings.model, null);
     assert.equal(first?.input.text, input.text);
@@ -192,4 +207,136 @@ test("native TODO bridge resets a reused controller on open and close", async ()
     assert.equal(bridge.environment(binding.hostId, binding.cwd), undefined);
     const clear = ["empty", "images=0", "files=0"];
     assert.deepEqual(resets, [...clear, ...clear, ...clear]);
+});
+
+test("replacement invalidates a pending save and release leaves the next mount alone", async () => {
+    const { window, bridge } = rendererFixture();
+    const received: string[] = [];
+    window.addEventListener("codex-enhancer:todo-submit", (event) => {
+        if (event instanceof CustomEvent) received.push(JSON.parse(event.detail).requestId);
+    });
+    let text = "";
+    const bound = { ...native, read: () => ({ ...native.read(), text }) };
+    bridge.arm(binding);
+    bridge.bind(binding.id, bound);
+    await new Promise<void>(queueMicrotask);
+    text = "draft";
+    bridge.bind(binding.id, { ...bound });
+    await bridge.save(binding.id, editor);
+    assert.equal(received.length, 1);
+    bridge.bind(binding.id, { ...bound, editor: { ...editor } });
+    assert.equal(bridge.ready(binding.id), false);
+    assert.equal(bridge.disarm(binding.id), true);
+    bridge.arm({ ...binding, id: "next" });
+    bridge.bind("next", native);
+    await new Promise<void>(queueMicrotask);
+    assert.equal(
+        window.dispatchEvent(
+            new CustomEvent("codex-enhancer:todo-result", {
+                cancelable: true,
+                detail: JSON.stringify({ id: binding.id, requestId: received[0] }),
+            }),
+        ),
+        true,
+    );
+    assert.equal(bridge.disarm(binding.id), false);
+    assert.equal(bridge.ready("next"), true);
+    assert.equal(bridge.disarm("next"), true);
+});
+
+test("hydration leaves an existing draft alone", async () => {
+    const { bridge } = rendererFixture();
+    let resets = 0;
+    bridge.arm(binding);
+    bridge.bind(binding.id, {
+        ...native,
+        read: () => ({ ...native.read(), text: "entered before hydration" }),
+        resetDocument: () => void resets++,
+    });
+    await new Promise<void>(queueMicrotask);
+    assert.equal(bridge.ready(binding.id), false);
+    assert.equal(bridge.disarm(binding.id), true);
+    assert.equal(resets, 0);
+});
+
+test("restore uses the last observed draft and refuses to overwrite later input", async () => {
+    const { bridge } = rendererFixture();
+    let text = "";
+    let document = native.read().document;
+    const bound = {
+        ...native,
+        read: () => ({ ...native.read(), text, document }),
+        resetDocument(next?: typeof document) {
+            document = next ?? native.read().document;
+            text = document.content?.[0]?.type ?? "";
+        },
+        restoreMode() {},
+        restoreWorktree() {},
+        restorePermission() {},
+        async restoreModel() {
+            return true;
+        },
+    };
+    bridge.arm(binding);
+    bridge.bind(binding.id, bound);
+    await new Promise<void>(queueMicrotask);
+    const empty = await bridge.readDraft(binding.id);
+    text = "new input";
+    const draft = {
+        ...empty,
+        text: "restored",
+        document: { type: "doc", content: [{ type: "restored" }] },
+    };
+    await assert.rejects(bridge.restoreDraft(binding.id, empty, draft), /草稿已变更/);
+    assert.equal(text, "new input");
+    await bridge.restoreDraft(binding.id, await bridge.readDraft(binding.id), draft);
+    assert.equal((await bridge.readDraft(binding.id)).text, "restored");
+    assert.equal(bridge.disarm(binding.id), true);
+});
+
+test("a native editor that falls back to local reports incomplete worktree restoration", async () => {
+    const { bridge } = rendererFixture();
+    let receive!: (message: string) => void;
+    const failure = new Promise<string>((resolve) => {
+        receive = resolve;
+    });
+    const worktree: TodoInput["settings"]["worktree"] = {
+        startingState: { type: "branch", branchName: "main" },
+        environmentConfigPath: null,
+    };
+    const saved = { ...input, settings: { ...input.settings, model: null, worktree } };
+    const bound = {
+        ...native,
+        editor: {
+            ...editor,
+            parentElement: {
+                ...editor.parentElement,
+                append: (badge?: { textContent: string }) => receive(badge?.textContent ?? ""),
+            },
+        },
+        restoreMode() {},
+        restoreWorktree() {},
+        restorePermission() {},
+    };
+    bridge.arm({ ...binding, input: saved });
+    bridge.bind(binding.id, bound);
+    assert.match(await failure, /只恢复了一部分.*未能恢复工作树/);
+    assert.equal(bridge.ready(binding.id), false);
+    assert.equal(bridge.save(binding.id, bound.editor), undefined);
+    assert.equal(bridge.disarm(binding.id), true);
+});
+
+test("a route with its own draft slot cannot bind the shared home draft", async () => {
+    const { bridge } = rendererFixture(true);
+    bridge.arm(binding);
+    const isolated = { ...native, draftId: "client-new-thread:isolated" };
+    bridge.expectDraft(binding.id, isolated.draftId);
+    bridge.bind(binding.id, native);
+    await new Promise<void>(queueMicrotask);
+    assert.equal(bridge.ready(binding.id), false);
+    bridge.bind(binding.id, isolated);
+    await new Promise<void>(queueMicrotask);
+    assert.equal(bridge.ready(binding.id), true);
+    assert.equal((await bridge.readDraft(binding.id)).source?.rendererSha256, "fixture-sha256");
+    assert.equal(bridge.disarm(binding.id), true);
 });

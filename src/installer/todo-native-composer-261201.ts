@@ -1,4 +1,5 @@
 import {
+    annotationSubmission,
     composer41126,
     composerBinding,
     composerSubmission,
@@ -15,7 +16,6 @@ const bindComposer = composerBinding({
 });
 
 function patchSubmission(source: string) {
-    const directSubmit = 'l=async e=>{let t="artifact-annotation-direct-submit"';
     return patchAnchors(
         source,
         ...composerSubmission(composer41126, {
@@ -24,11 +24,7 @@ function patchSubmission(source: string) {
             autoSubmit: "let q=(0,nb.K)(async(a={})=>{let l=",
             targetAnchors: ["},submitTarget:fj}),f8="],
         }),
-        [
-            "m[28]!==D?(l=async e=>{",
-            "m[28]!==D||m.todoRoute!==todoRoute?(m.todoRoute=todoRoute,l=async e=>{",
-        ],
-        [directSubmit, directSubmit.replace("{let", "{if(todoRoute)return;let")],
+        ...annotationSubmission("m[28]!==D?(l=async e=>{"),
     );
 }
 

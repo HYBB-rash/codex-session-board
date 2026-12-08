@@ -73,7 +73,7 @@ test("Linux TODO installs the bridge before lazy renderer modules register", () 
 test("a lazy session notice factory uses the same loader without delaying the TODO receipt", () => {
     const todo = todoModulePatches([[chunk("todo(){return 0}"), chunk("todo(){return 1}")]]);
     const notices = todoModulePatches([[chunk("notice(){return 0}"), chunk("notice(){return 2}")]]);
-    const condition = todoBootstrapCondition(todo, "mac", ["u", "i"], false, notices);
+    const condition = todoBootstrapCondition(todo, "mac", ["u", "i"], false, null, notices);
     const result = runInNewContext(`(() => {
         let i = {};
         const u = {m:i};

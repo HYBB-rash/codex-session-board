@@ -1,4 +1,5 @@
 import {
+    annotationSubmission,
     composer41126,
     composerBinding,
     composerSubmission,
@@ -35,6 +36,7 @@ export function patchComposer41126(source: string): string {
         ["let Y=(0,nb.K)(l);f[36]", "let Y=(0,nb.K)(()=>{if(!todoDraft)l()});f[36]"],
         ["let J=(0,nb.K)(r);return f[43]", "let J=(0,nb.K)(()=>{if(!todoDraft)r()});return f[43]"],
         ["i=()=>{if(x&&k&&!N&&!A", "i=()=>{if(!todoDraft&&x&&k&&!N&&!A"],
+        ...annotationSubmission("m[28]!==D?(l=async e=>{"),
         ...composerSubmission(composer41126, {
             register: "let vn=(0,nb.K)",
             submit: "n5",

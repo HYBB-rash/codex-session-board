@@ -41,7 +41,7 @@ python3 -B acceptance/release_gate.py \
   --evidence /path/to/releases.json
 ```
 
-报告逐项列出冻结断言和自动、现场结果。`gate-bindings.json` 按 `then` 的原顺序绑定自动断言，空数组代表仍缺覆盖。补上测试后可引用 `candidate-map.json` 中登记的证据 ID，或冻结模型适配器的断言 ID。脚本重新执行已绑定检查，跳过和失败都会阻止通过。`--model-only` 只执行独立模型对照。
+报告逐项列出冻结断言和自动、现场结果。`gate-bindings.json` 按 `then` 的原顺序绑定自动断言，空数组代表仍缺覆盖。补上测试后可引用 `candidate-map.json` 中登记的证据 ID，或冻结模型适配器的断言 ID。脚本重新执行已绑定检查，跳过和失败都会阻止通过。`python3 -B acceptance/verify-typescript.py --model-only` 只执行独立模型对照。
 
 仅 `releaseReady: true` 且退出 `0` 表示通过完整门槛。冻结需求和两平台的四种安装组合全部通过后才满足这一条件。退出 `1` 表示失败或输入不合规，退出 `2` 表示仍有待验项目。现有历史记录可供查证，正式发布需要当前候选两平台的现场凭证。
 

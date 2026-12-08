@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { BoardService } from "../../extensions/service.js";
+import { nativeComposerAccess } from "../composer-access.js";
 import { bindTodoComposer } from "./todo-composer.js";
 
 test("unmounted TODO composer ignores a draft that finishes opening later", async (context) => {
@@ -14,14 +15,17 @@ test("unmounted TODO composer ignores a draft that finishes opening later", asyn
     });
     const calls: string[] = [];
     const composer = bindTodoComposer(
-        { navigate: async () => calls.push("navigate") } as unknown as DesktopConnection,
+        nativeComposerAccess(
+            { navigate: async () => calls.push("navigate") } as unknown as DesktopConnection,
+            () => calls.push("proof"),
+        ),
         { openTodo: () => opening } as unknown as BoardService,
         () => calls.push("close"),
+        () => calls.push("changed"),
         async () => {
             calls.push("open");
             return true;
         },
-        () => calls.push("proof"),
     );
     const pending = composer.open({});
     composer.stop();
@@ -39,9 +43,13 @@ test("an unregistered SSH TODO leaves the native registration dialog and release
     const navigate = context.mock.fn(async () => "registration");
     const draft = { binding: { id: "ssh-todo" }, navigate };
     const composer = bindTodoComposer(
-        { navigate: async () => undefined } as unknown as DesktopConnection,
+        nativeComposerAccess(
+            { navigate: async () => undefined } as unknown as DesktopConnection,
+            context.mock.fn(),
+        ),
         { openTodo: async () => draft } as unknown as BoardService,
         close,
+        context.mock.fn(),
         async (start, _origin, options) => {
             assert.equal(typeof start, "function");
             if (typeof start !== "function") return false;
@@ -49,7 +57,6 @@ test("an unregistered SSH TODO leaves the native registration dialog and release
             options?.closed?.();
             return false;
         },
-        context.mock.fn(),
     );
     const registration = { ok: true, registration: true };
     assert.deepEqual(await composer.open({}), registration);

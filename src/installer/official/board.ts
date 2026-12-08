@@ -255,7 +255,6 @@ async function attachOnce(
     try {
         if (todo) {
             await installOfficialTodo(attached.connection, todo).catch((error: unknown) => {
-                if (process.platform === "linux") throw error;
                 logBoard("todo-install-failed", { error: errorText(error) });
             });
         }
@@ -282,9 +281,14 @@ async function attachOnce(
 }
 
 function todoForLaunch(appDir: string) {
-    const todo = prepareOfficialTodo(appDir);
-    if (process.platform === "linux" && !todo) throw new Error("当前构建缺少原生 TODO 适配");
-    return todo;
+    try {
+        const todo = prepareOfficialTodo(appDir);
+        if (!todo) logBoard("todo-unavailable", { reason: "当前构建缺少原生 TODO 适配" });
+        return todo;
+    } catch (error) {
+        logBoard("todo-unavailable", { reason: errorText(error) });
+        return undefined;
+    }
 }
 
 async function runOfficialBoard(): Promise<void> {

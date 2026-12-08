@@ -23,6 +23,7 @@ import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { cardSelector } from "../ui/session.js";
 import type { BoardRelayRequest } from "./board/broker.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
+import { nativeComposerAccess } from "./composer-access.js";
 import { startUiHost, type UiHost } from "./host.js";
 import { whileActive } from "./requests.js";
 
@@ -243,11 +244,11 @@ function desktopBoard(
             const boardRoute = panel.getAttribute(workspaceWatch) ?? undefined;
             mountedBoard = { close, route: boardRoute };
             const todo = bindTodoComposer(
-                desktop,
+                nativeComposerAccess(desktop, proof),
                 board,
                 closeConversation,
+                () => window.dispatchEvent(new Event("codex-enhancer:todo-changed")),
                 openConversation,
-                proof,
             );
             try {
                 const unmount = mountBoard(

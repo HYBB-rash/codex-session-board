@@ -30,7 +30,7 @@ function composerPermissions({ mode, profile, approval, ...source }: Permissions
     if ("state" in source) {
         const { state } = source;
         return {
-            read: `mode:${state}.agentMode,profileId:${state}.permissionProfileId,useOverride:${state}.shouldSendPermissionOverrides,selection:${state}.permissionSelection,approvalPolicy:${approval}?.approvalPolicy??${state}.permissionSelection?.approvalPolicy??null`,
+            read: `mode:${state}.agentMode,profileId:${state}.permissionProfileId,useOverride:${state}.shouldSendPermissionOverrides,approvalPolicy:${approval}?.approvalPolicy??${state}.permissionSelection?.approvalPolicy??null`,
             restore:
                 `permission=>{if(permission.mode!==${mode})todoSetPermissionMode(permission.mode);` +
                 `if((permission.profileId??null)!==(${profile}??null))todoSetPermissionProfile(permission.profileId??null)}`,
@@ -38,7 +38,7 @@ function composerPermissions({ mode, profile, approval, ...source }: Permissions
     }
     const { override, selection, thread, context } = source;
     return {
-        read: `mode:${mode},profileId:${profile},useOverride:${override},selection:${selection},approvalPolicy:${approval}?.approvalPolicy??${selection}?.approvalPolicy??null`,
+        read: `mode:${mode},profileId:${profile},useOverride:${override},approvalPolicy:${approval}?.approvalPolicy??${selection}?.approvalPolicy??null`,
         restore: `permission=>${bridge}?.setPermission(${thread},${context},{mode:permission.mode,profileId:permission.profileId??null})`,
     };
 }
@@ -136,6 +136,14 @@ export function composerSubmission(
         ...targetAnchors.map(
             (anchor) => [anchor, anchor.replace(`:${target}`, targetValue)] as const,
         ),
+    ];
+}
+
+export function annotationSubmission(memoTail: string): Array<readonly [string, string]> {
+    const submit = 'l=async e=>{let t="artifact-annotation-direct-submit"';
+    return [
+        [memoTail, memoTail.replace("?(l=", "||m.todoRoute!==todoRoute?(m.todoRoute=todoRoute,l=")],
+        [submit, submit.replace("{let", "{if(todoRoute)return;let")],
     ];
 }
 

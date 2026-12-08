@@ -82,6 +82,7 @@ export function todoBootstrapCondition(
     receipt: string,
     [loader, table]: TodoRenderer["moduleTable"],
     lazy = false,
+    rendererSha256: string | null = null,
     sessionNotices: ReturnType<typeof todoModulePatches> = new Map(),
 ): string {
     const factories = [...patches, ...sessionNotices].map(([id, variants]) => {
@@ -90,7 +91,7 @@ export function todoBootstrapCondition(
         );
         return `[${JSON.stringify(id)}, new Map([${matches.join(",")}])]`;
     });
-    const boot = `${todoNativeBootSource()}
+    const boot = `${todoNativeBootSource(rendererSha256, lazy)}
         window.__officialTodoReceipt = ${JSON.stringify(receipt)};`;
     return `(() => {
         const patches = new Map([${factories.join(",")}]);
@@ -139,7 +140,8 @@ export function prepareOfficialTodo(appDir: string) {
         patchAnchors(source, [anchor, anchor]);
         const lines = source.slice(0, source.indexOf(anchor)).split("\n");
         const patches = readModulePatches(archive, entries());
-        if (patches.size !== 5) throw new Error("TODO renderer patch set is incomplete");
+        if (patches.size !== (linux ? 6 : 5))
+            throw new Error("TODO renderer patch set is incomplete");
         const noticePatches = readModulePatches(archive, sessionNotices);
         if (
             noticePatches.size !== sessionNotices.length ||
@@ -153,6 +155,7 @@ export function prepareOfficialTodo(appDir: string) {
             patches,
             noticePatches,
             moduleTable,
+            rendererSha256: hash,
         };
     });
 }
@@ -167,7 +170,7 @@ export async function installOfficialTodo(
     plan: NonNullable<ReturnType<typeof prepareOfficialTodo>>,
 ) {
     const current = "window.__officialTodoReceipt";
-    const { patches, noticePatches, moduleTable, ...location } = plan;
+    const { patches, noticePatches, moduleTable, rendererSha256, ...location } = plan;
     const receiptPrefix = noticePatches.size ? "session-notices-v2:" : "";
     if ((await evaluate<string | undefined>(connection, current))?.startsWith(receiptPrefix))
         return;
@@ -181,6 +184,7 @@ export async function installOfficialTodo(
                 receipt,
                 moduleTable,
                 process.platform === "linux",
+                rendererSha256,
                 noticePatches,
             ),
         });

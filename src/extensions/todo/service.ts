@@ -347,7 +347,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             : ports.target(request);
         if (host !== target.hostId) throw new Error("TODO 项目的执行主机已变更");
         const binding: TodoComposerBinding = {
-            id: record?.id ?? crypto.randomUUID(),
+            id: crypto.randomUUID(),
             hostId: host,
             projectId: target.projectId,
             cwd: record?.input.cwd ?? target.roots[0] ?? record?.target.cwd ?? null,
@@ -359,7 +359,13 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             }),
         };
         await ports.fresh(owner);
-        const draft = { owner, current, target, id: binding.id, sequence: record?.sequence };
+        const draft = {
+            owner,
+            current,
+            target,
+            id: record?.id ?? binding.id,
+            sequence: record?.sequence,
+        };
         return {
             binding,
             navigate: (boardRoute?: string) =>

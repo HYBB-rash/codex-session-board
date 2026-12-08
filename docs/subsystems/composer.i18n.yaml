@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for composer.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/composer.md
+/native-composer-contract:
+  en: 440e2c5469fc6a06
+  zh: fb0e659d40299409
+/native-composer-contract/session-ownership:
+  en: cf5a4522afd098cc
+  zh: 9695204fcb049e07
+/native-composer-contract/draft-and-submission:
+  en: b44f51dad9542b1e
+  zh: eeb847af83ded148
+/native-composer-contract/feature-integration:
+  en: c8e1aacfc87f1110
+  zh: 9944c461a4262aad

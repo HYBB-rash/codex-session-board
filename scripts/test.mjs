@@ -12,6 +12,8 @@ const tests = spawnSync(
         "dist/**/*.test.js",
         "scripts/check-tsx-render.test.mjs",
         "scripts/format-tsx.test.mjs",
+        "scripts/check-composer-boundary.test.mjs",
+        "scripts/composer-build.test.mjs",
     ],
     { stdio: "inherit" },
 );

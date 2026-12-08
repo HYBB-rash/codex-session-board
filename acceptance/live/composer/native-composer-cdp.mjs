@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
+
+assert.ok(
+    Object.values(networkInterfaces())
+        .flat()
+        .every((x) => x.internal),
+);
+const cdp = new URL(`http://127.0.0.1:${process.env.APP_CDP_PORT}`);
+const mark = (phase, value) => console.log(JSON.stringify({ phase, value }));
+async function until(check, label, timeout = 18000) {
+    const end = Date.now() + timeout;
+    let error;
+    while (Date.now() < end) {
+        try {
+            const value = await check();
+            if (value) return value;
+        } catch (failure) {
+            error = failure;
+        }
+        await sleep(250);
+    }
+    throw new Error(`Timed out: ${label}`, { cause: error });
+}
+async function targets() {
+    return (await (await fetch(new URL("/json/list", cdp))).json()).filter(
+        (x) => x.url.startsWith("app://-") && x.type === "page",
+    );
+}
+function connect(target) {
+    const endpoint = new URL(target.webSocketDebuggerUrl);
+    assert.equal(endpoint.protocol, "ws:");
+    assert.equal(endpoint.host, cdp.host);
+    const ws = new WebSocket(endpoint);
+    const ready = new Promise((resolve, reject) => {
+        ws.onopen = resolve;
+        ws.onerror = reject;
+    });
+    let key = 0;
+    const inflight = new Map();
+    ws.onmessage = ({ data }) => {
+        const msg = JSON.parse(data);
+        const pending = inflight.get(msg.id);
+        if (!pending) return;
+        inflight.delete(msg.id);
+        if (msg.error) pending.reject(Error(msg.error.message));
+        else pending.resolve(msg.result);
+    };
+    async function send(method, params = {}) {
+        await ready;
+        return new Promise((resolve, reject) => {
+            const id = ++key;
+            inflight.set(id, { resolve, reject });
+            ws.send(JSON.stringify({ id, method, params }));
+        });
+    }
+    async function evaluate(expression) {
+        const { result, exceptionDetails } = await send("Runtime.evaluate", {
+            expression,
+            returnByValue: true,
+            awaitPromise: true,
+        });
+        if (exceptionDetails)
+            throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+        return result.value;
+    }
+    const call = (fn, value) => evaluate(`(${fn})(${JSON.stringify(value)})`);
+    const button = (label) =>
+        call(
+            (label) =>
+                [
+                    ...document.querySelectorAll(
+                        "button,[role=menuitem],[role=option],[role=menuitemradio]",
+                    ),
+                ]
+                    .find(
+                        (x) =>
+                            x.checkVisibility() &&
+                            (x.innerText?.trim().split("\n")[0] === label ||
+                                x.getAttribute("aria-label") === label),
+                    )
+                    ?.click(),
+            label,
+        );
+    return { send, evaluate, call, button, close: () => ws.close() };
+}
+const modelSeen = [];
+const model = createServer(async (req, res) => {
+    if (req.method !== "POST" || req.url?.split("?")[0] !== "/v1/responses") {
+        mark("loopback-http", { method: req.method, path: req.url });
+        res.writeHead(404).end();
+        return;
+    }
+    const pieces = [];
+    for await (const p of req) pieces.push(p);
+    const body = JSON.parse(Buffer.concat(pieces));
+    modelSeen.push(body);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const reply = "isolated echo";
+    const id = "resp_isolated_composer";
+    for (const record of [
+        { type: "response.created", response: { id } },
+        {
+            type: "response.output_item.done",
+            item: {
+                id: "fixture-reply",
+                type: "message",
+                role: "assistant",
+                content: [{ type: "output_text", text: reply }],
+            },
+        },
+        {
+            type: "response.completed",
+            response: {
+                id,
+                usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+            },
+        },
+    ])
+        res.write(`event: ${record.type}\ndata: ${JSON.stringify(record)}\n\n`);
+    res.end();
+});
+await new Promise((resolve, reject) => {
+    model.once("error", reject);
+    model.listen(19741, "127.0.0.1", resolve);
+});
+async function seedIdentity(client) {
+    const { button, evaluate, call } = client;
+    await until(
+        async () => {
+            await button("Skip");
+            return evaluate('!!document.querySelector("[data-app-shell-workspace]")');
+        },
+        "native shell",
+        30000,
+    );
+    return call(async () => {
+        function scopeFromHooks(fiber) {
+            for (let hook = fiber.memoizedState; hook; hook = hook.next) {
+                const { memoizedState: state } = hook;
+                const scope = Array.isArray(state) ? state[0] : state?.current;
+                if (scope?.scope?.__scopeBrand === "AppScope") return scope;
+            }
+        }
+        function findScope() {
+            const shell = document.querySelector("[data-app-shell-workspace]");
+            const key = Object.keys(shell).find((key) => key.startsWith("__reactFiber$"));
+            for (let fiber = shell[key]; fiber; fiber = fiber.return) {
+                const scope = scopeFromHooks(fiber);
+                if (scope) return scope;
+            }
+            throw new Error("Missing native app scope");
+        }
+        async function findLoader() {
+            for (const script of document.querySelectorAll("script[type=module][src]")) {
+                if (new URL(script.src).origin !== location.origin) continue;
+                const loader = (await import(script.src)).__webpack_require__;
+                if (loader?.m) return loader;
+            }
+            throw new Error("Missing native module registry");
+        }
+        const scope = findScope();
+        const loader = await findLoader();
+        const candidates = Object.keys(loader.m).filter(
+            (id) =>
+                loader.m[id].toString().includes("chatGptAuthenticatedAccountId$:()=>") &&
+                loader.m[id].toString().includes("chatGptAuthenticatedUserId$:()=>"),
+        );
+        if (candidates.length !== 1)
+            throw Error(`ambiguous fixture auth atom: ${candidates.length}`);
+        const a = loader(candidates[0]);
+        const accountId = "00000000-0000-0000-0000-000000000001";
+        const userId = "offline-composer-fixture-user";
+        const native = scope.get(a.PO);
+        scope.set(a.PO, {
+            ...native,
+            authenticatedAccountId: accountId,
+            authenticatedUserId: userId,
+            userId,
+        });
+        return {
+            accountId: scope.get(a.chatGptAuthenticatedAccountId$),
+            userId: scope.get(a.chatGptAuthenticatedUserId$),
+        };
+    });
+}
+
+export { connect, mark, model, modelSeen, seedIdentity, targets, until };
