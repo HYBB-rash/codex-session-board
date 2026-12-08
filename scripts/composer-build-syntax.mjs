@@ -21,7 +21,7 @@ export const capabilityMarkers = {
     taskSidebarScrollOwner: [".sidebarScroll", "data-app-shell-page-sidebar"],
     taskSidebarSectionOwner: [".sidebarSection("],
     taskSidebarRowOwner: [".sidebarThreadRow("],
-    mainTimeline: [".timelineScroll", "data-thread-find-target"],
+    mainTimeline: [".rW.timelineScroll", "data-mcp-app-scroll-host"],
     conversationIdentity: ["data-above-composer-conversation-id"],
 };
 
