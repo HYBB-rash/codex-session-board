@@ -103,7 +103,21 @@ export function createBoardFilters(
         view.hosts = hosts;
     }
 
-    function updateProjects(snapshot: BoardSnapshot) {
+    function missingProject(
+        prior: FilterOption | undefined,
+        projectingRemoval: boolean,
+        unavailable: boolean,
+    ) {
+        if (projectingRemoval) return prior ?? { value: state.project, label: "项目" };
+        if (!unavailable) return undefined;
+        const previous = prior?.label ?? "上次选择的项目";
+        return {
+            value: state.project,
+            label: `${previous.replace(/ · 资料暂不可读$/, "")} · 资料暂不可读`,
+        };
+    }
+
+    function updateProjects(snapshot: BoardSnapshot, confirmed: BoardSnapshot) {
         const allHosts = state.host === "all",
             local = state.host === "local";
         const remote = catalog.hostCatalog(state.host);
@@ -112,16 +126,19 @@ export function createBoardFilters(
         let projects = projectOptions(state.host);
         let project = projects.find((option) => option.value === state.project);
         if (!project) {
-            if (projectCatalogUnavailable(local, remote, snapshot, memory !== undefined)) {
-                const previous =
-                    view.projects.find((option) => option.value === state.project)?.label ||
-                    "上次选择的项目";
-                project = {
-                    value: state.project,
-                    label: `${previous.replace(/ · 资料暂不可读$/, "")} · 资料暂不可读`,
-                };
-                projects = [...projects, project];
-            } else {
+            const prior = view.projects.find((option) => option.value === state.project);
+            const projectingRemoval =
+                confirmed !== snapshot &&
+                confirmed.projectCatalog.items.some(({ id }) => `project:${id}` === state.project);
+            const unavailable = projectCatalogUnavailable(
+                local,
+                remote,
+                snapshot,
+                memory !== undefined,
+            );
+            project = missingProject(prior, projectingRemoval, Boolean(unavailable));
+            if (project) projects = [...projects, project];
+            else {
                 project = projects[0];
                 state.project = "all";
                 ports.announce("项目已移除，已回到当前主机的全部项目。");
@@ -174,11 +191,11 @@ export function createBoardFilters(
         });
     }
 
-    function update(snapshot: BoardSnapshot) {
+    function update(snapshot: BoardSnapshot, confirmed = snapshot) {
         view.cloudEnabled = snapshot.cloudIssues !== undefined;
         if (!view.cloudEnabled) state.source = "all";
         updateHosts();
-        updateProjects(snapshot);
+        updateProjects(snapshot, confirmed);
         updateSessions(snapshot);
         updateLock();
     }

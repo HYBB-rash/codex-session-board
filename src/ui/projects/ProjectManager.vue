@@ -133,6 +133,13 @@ import type {
 } from "../../extensions/project-management-types";
 import type { BoardRequest } from "../controller";
 import { actionLabels, type ExistingProjectAction, ProjectActions } from "./actions";
+import {
+    confirmedProjectChange,
+    type OptimisticProject,
+    optimisticProject,
+    type ProjectProjection,
+    projectRows,
+} from "./optimistic";
 
 const { ports } = defineProps<{
     ports: {
@@ -140,6 +147,7 @@ const { ports } = defineProps<{
         selectedHost(): string;
         locked(): boolean;
         refreshed(): Promise<void>;
+        showProjection(projection?: ProjectProjection): void;
     };
 }>();
 const dialog = useTemplateRef<HTMLDialogElement>("dialog");
@@ -151,6 +159,7 @@ interface ProjectEditor {
     project?: ManagedProject | undefined;
     preview?: ProjectRemovalPreview | undefined;
     trigger?: HTMLButtonElement | null | undefined;
+    attempted?: ProjectSubmission | undefined;
 }
 const stage = shallowRef<ProjectEditor | { menu: string }>();
 const editor = computed(() => stage.value && "submission" in stage.value ? stage.value : undefined);
@@ -160,11 +169,14 @@ const loading = computed(() => reading.value !== undefined);
 const busy = ref(false);
 const notice = shallowRef({ text: "", error: false });
 const readError = ref("");
+const optimistic = shallowRef<OptimisticProject>();
+const proposals = new Map<string, OptimisticProject>();
 let interval: number | undefined;
 let disposed = false;
 
 const host = computed(() => catalog.value.hosts.find(({ id }) => id === selected.value));
-const items = computed(() => catalog.value.items.filter(({ hostId }) => hostId === selected.value));
+const items = computed(() => projectRows(catalog.value.items, optimistic.value)
+    .filter(({ hostId }) => hostId === selected.value));
 const current = (request = reading.value) =>
     dialog.value?.open === true && !disposed && request === reading.value;
 const action = computed(() => editor.value?.submission.action);
@@ -211,6 +223,10 @@ function resetStage() {
 
 async function refresh() {
     if (!current() || loading.value || busy.value || editor.value) return;
+    await readCatalog();
+}
+
+async function readCatalog(): Promise<ManagedProjects | undefined> {
     const request = Symbol();
     reading.value = request;
     try {
@@ -224,8 +240,10 @@ async function refresh() {
             selected.value = next.hosts[0]?.id ?? "";
         if (menu.value !== undefined && !next.items.some(({ id, actions }) => id === menu.value && actions.length))
             stage.value = undefined;
+        return next;
     } catch (error) {
         if (current(request)) readError.value = errorText(error);
+        return undefined;
     } finally {
         if (reading.value === request) reading.value = undefined;
     }
@@ -245,6 +263,7 @@ function clear() {
     busy.value = false;
     readError.value = "";
     catalog.value = empty;
+    if (optimistic.value) showOptimistic();
     resetStage();
 }
 
@@ -259,7 +278,7 @@ function cancel(event: Event) {
 }
 
 async function showList(
-    reason: "discard" | "menu" | "failedPreview",
+    reason: "discard" | "menu" | "failedPreview" | "submit",
     trigger = editor.value?.trigger,
 ) {
     const target = reason === "menu"
@@ -275,6 +294,10 @@ async function showList(
 async function edit(next: ProjectEditor) {
     stage.value = { ...next, submission: shallowReactive(next.submission) };
     notify("");
+    await focusEditor();
+}
+
+async function focusEditor() {
     await nextTick();
     const control =
         dialog.value?.querySelector<HTMLElement>("[data-project-focus]") ??
@@ -294,7 +317,7 @@ function create() {
     void edit({ submission });
 }
 
-async function withProjectAction<Result>(run: () => Promise<Result>, refreshList = false) {
+async function withProjectAction<Result>(run: () => Promise<Result>) {
     busy.value = true;
     try {
         return await run();
@@ -303,7 +326,6 @@ async function withProjectAction<Result>(run: () => Promise<Result>, refreshList
         return undefined;
     } finally {
         busy.value = false;
-        if (refreshList && current() && !editor.value) await refresh();
     }
 }
 
@@ -346,24 +368,96 @@ const operationMessages = {
 async function submit(event: SubmitEvent) {
     const entry = editor.value;
     if (!entry || busy.value) return;
-    await withProjectAction(async () => {
-        notify("正在核对项目同步…");
-        const { nativeId, ...submission } = entry.submission;
-        const result = (await ports.request(
-            "/api/projects/submit",
-            nativeId ? { ...submission, nativeId } : submission,
-            (event.submitter as HTMLElement | null) ?? undefined,
-        )) as ProjectOperationResult;
-        if (!current()) return;
-        if (typeof result?.state !== "string" || !Object.hasOwn(operationMessages, result.state)) {
-            throw new Error("项目操作回执无效，请继续核对同一次操作。");
+    if (editedAttempt(entry.submission, entry.attempted))
+        entry.submission.operationId = crypto.randomUUID();
+    const { nativeId, ...draft } = entry.submission;
+    const submission = nativeId ? { ...draft, nativeId } : draft;
+    const { operationId, action } = submission;
+    const change = action === "continue"
+        ? proposals.get(operationId)
+        : optimisticProject(submission, entry.project, editedHost.value?.label);
+    if (change) proposals.set(operationId, change);
+    busy.value = true;
+    reading.value = undefined;
+    notify("");
+    showOptimistic(change);
+    stage.value = undefined;
+    try {
+        const { result, failure } = await sendProject(submission, event.submitter as HTMLElement | null);
+        if (current()) await settle({ ...entry, attempted: submission }, result, failure);
+    } finally {
+        busy.value = false;
+        if (current()) {
+            if (editor.value) await focusEditor();
+            else await showList("submit", entry.trigger);
         }
-        stage.value = undefined;
-        notify(result.message || operationMessages[result.state], result.state === "conflict");
-        void ports.refreshed();
-        await nextTick();
-        dialog.value?.querySelector("select")?.focus();
-    }, true);
+    }
+}
+
+async function sendProject(submission: ProjectSubmission, origin: HTMLElement | null) {
+    let result: ProjectOperationResult | undefined;
+    try {
+        result = await ports.request(
+            "/api/projects/submit",
+            submission,
+            origin ?? undefined,
+        ) as ProjectOperationResult;
+    } catch (error) {
+        return { failure: errorText(error), result: undefined };
+    }
+    return typeof result?.state === "string" && Object.hasOwn(operationMessages, result.state)
+        ? { result, failure: undefined }
+        : { result: undefined, failure: "项目操作回执无效，请继续核对同一次操作。" };
+}
+
+function editedAttempt(submission: ProjectSubmission, attempted?: ProjectSubmission) {
+    return attempted?.operationId === submission.operationId &&
+        (submission.name !== attempted.name || submission.path !== attempted.path ||
+            (submission.nativeId || undefined) !== attempted.nativeId);
+}
+
+function showOptimistic(change?: OptimisticProject) {
+    optimistic.value = change;
+    ports.showProjection(change?.projection);
+}
+
+async function settle(
+    entry: ProjectEditor,
+    result: ProjectOperationResult | undefined,
+    failure: string | undefined,
+) {
+    const { operationId } = entry.submission;
+    const change = proposals.get(operationId);
+    if (result?.state === "conflict") showOptimistic();
+    const [confirmed] = await Promise.all([
+        readCatalog(),
+        ports.refreshed().catch(() => undefined),
+    ]);
+    if (!current()) return;
+    showOptimistic();
+    const outcome = result?.state ??
+        (confirmed?.items.some((row) => row.operationId === operationId) ? "pending" :
+            confirmed && confirmedProjectChange(confirmed.items, change) ? "applied" : undefined);
+    if (outcome !== "pending" && (outcome || confirmed)) proposals.delete(operationId);
+    if (outcome === "applied" || outcome === "pending") {
+        notify(result?.message || operationMessages[outcome]);
+        return;
+    }
+    await restoreDraft(entry, confirmed, outcome === "conflict");
+    notify(result?.message || failure || operationMessages.conflict, true);
+}
+
+async function restoreDraft(entry: ProjectEditor, confirmed: ManagedProjects | undefined, rejected: boolean) {
+    const submission = { ...entry.submission };
+    const { action } = submission;
+    if (action === "remove" || action === "continue") return;
+    const project = confirmed
+        ? confirmed.items.find(({ id }) => id === entry.project?.id)
+        : entry.project;
+    if (action !== "create" && !project?.actions.includes(action)) return;
+    if (rejected) submission.operationId = crypto.randomUUID();
+    if (project) submission.revision = project.revision;
+    await edit({ ...entry, submission, project });
 }
 
 onBeforeUnmount(() => {
