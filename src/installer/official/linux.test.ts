@@ -14,18 +14,27 @@ test("Linux devtools needs one IPv4 loopback listener owned by the registered pr
     assert.equal(linuxLoopbackOwner(listener, 42150, 21), false);
     assert.equal(linuxLoopbackOwner(listener.replace("127.0.0.1", "0.0.0.0"), 42150, 20), false);
     assert.equal(
-        linuxLoopbackOwner(listener.replace("pid=20", "pid=20,fd=3),(pid=21"), 42150, 20),
+        linuxLoopbackOwner(
+            listener.replace(
+                '("ChatGPT",pid=20,fd=3)',
+                '("ChatGPT",pid=20,fd=3),("other",pid=21,fd=3)',
+            ),
+            42150,
+            20,
+        ),
         false,
     );
     assert.equal(linuxLoopbackOwner(`${listener}\n${listener}`, 42150, 20), false);
 });
 
-test("the registered App can retain its debug listener alongside its bundled App Server", () => {
+test("the registered App can share its debug listener with direct children using the inherited descriptor", () => {
     const inherited =
-        'LISTEN 0 10 127.0.0.1:42150 0.0.0.0:* users:(("codex",pid=21,fd=3),("ChatGPT",pid=20,fd=3))';
+        'LISTEN 0 10 127.0.0.1:42150 0.0.0.0:* users:(("codex",pid=21,fd=3),("MainThread",pid=22,fd=3),("ChatGPT",pid=20,fd=3))';
+    const child = (owner: number) => [21, 22].includes(owner);
+    assert.equal(linuxLoopbackOwner(inherited, 42150, 20, child), true);
     assert.equal(
-        linuxLoopbackOwner(inherited, 42150, 20, (owner) => owner === 21),
-        true,
+        linuxLoopbackOwner(inherited.replace("pid=22,fd=3", "pid=22,fd=4"), 42150, 20, child),
+        false,
     );
     assert.equal(linuxLoopbackOwner(inherited, 42150, 20), false);
     assert.equal(
@@ -33,12 +42,7 @@ test("the registered App can retain its debug listener alongside its bundled App
         false,
     );
     assert.equal(
-        linuxLoopbackOwner(
-            inherited.replace("pid=21", "pid=22"),
-            42150,
-            20,
-            (owner) => owner === 21,
-        ),
+        linuxLoopbackOwner(inherited.replace("pid=21", "pid=23"), 42150, 20, child),
         false,
     );
 });
