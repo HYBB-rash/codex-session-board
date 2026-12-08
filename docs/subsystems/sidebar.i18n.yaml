@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for sidebar.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/sidebar.md
+/native-task-sidebar-contract:
+  en: 3d6decf15164d530
+  zh: 7f687e38360c8489
+/native-task-sidebar-contract/surface-and-ownership:
+  en: 2a7f7b8356c5918a
+  zh: 570f325798e2a977
+/native-task-sidebar-contract/binding-and-diagnostics:
+  en: 14972a94808fdf3b
+  zh: 7a09b647d1e6baba
+/native-task-sidebar-contract/feature-integration:
+  en: e0d7e37d56aa2b73
+  zh: 064d4a795ca0b099

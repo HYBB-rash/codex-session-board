@@ -19,6 +19,8 @@ The compatibility bridge, runtime and installer share a [record shape check](../
 
 The board uses the [native Composer contract](subsystems/composer.md) for TODO editing and submission. The installer owns build-specific bindings. Static matches and native behavior receipts carry separate evidence.
 
+The task sidebar uses the [native sidebar contract](subsystems/sidebar.md) for placement and section visibility. The window host owns repositioning and release.
+
 ## Verification
 
 Use the root npm scripts for build, type checks, lint, and unit tests. [Acceptance](../acceptance/README.md) covers comparison with the frozen model and live desktop evidence. The [release gate](../acceptance/release-gate.md) defines the candidate evidence required for delivery.
