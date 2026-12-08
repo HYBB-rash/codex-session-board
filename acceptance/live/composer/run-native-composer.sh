@@ -19,7 +19,7 @@ runuser -u tester -- env -i HOME="$profile" USER=tester PATH=/usr/bin:/bin \
     COMPOSER_LIVE_SCENARIO="$scenario" /usr/bin/bash -s <<'USER_SCRIPT'
 set -euo pipefail
 cd "$HOME/runtime"
-node dist/bin/codex-enhancer.js install
+node dist/bin/codex-enhancer.js install --copy
 case "$COMPOSER_LIVE_SCENARIO" in
     callbacks) node native-composer-callback-fixture.cjs ;;
     late)

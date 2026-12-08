@@ -44,7 +44,7 @@ function runLocked(action: string, args: readonly string[]) {
 
 function dispatch(action: string, args: readonly string[]) {
     const pointer = releasePointer(store);
-    if (!pointer) throw new Error("请先运行 npm run install:enhancer。");
+    if (!pointer) throw new Error("请先运行 npm run install。");
     const release = join(store, pointer.current);
     verifyRelease(release, "linux-official", pointer.current);
     runChild(process.execPath, [join(release, cliPath), "official", locked, action, ...args]);

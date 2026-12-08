@@ -35,7 +35,7 @@ node -e 'require(process.argv[1]).assertTestCopyStopped(process.argv[2])' \
 copy_status="$(node -p 'require(process.argv[1]).readState()?.status' \
     "$deployment/dist/installer/install.js")"
 if [[ "$copy_status" != installed ]]; then
-    node "$cli" install
+    node "$cli" install --copy
 fi
 if [[ "$candidate" != "$deployment" ]]; then
     node "$cli" update "$candidate"

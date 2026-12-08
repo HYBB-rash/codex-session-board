@@ -203,7 +203,11 @@ function switchCopyRelease(candidate?: string) {
 
 const commands: Record<string, () => void | Promise<void>> = {
     detect: () => console.log(formatDetection(detect(findSystemApp().appDir))),
-    install() {
+    async install() {
+        const options = process.argv.slice(3);
+        if (options.length === 0) return runOfficial(["install-launcher"]);
+        if (options.length !== 1 || options[0] !== "--copy")
+            throw new Error("用法：codex-enhancer install [--copy | --in-place]");
         const result = install();
         console.log(`action: ${result.action}`);
         console.log(`test copy: ${result.state.target.path}`);
@@ -252,7 +256,7 @@ async function main() {
     if (route && (route[0] === 3 || process.argv[3] === "--in-place")) return runInPlace(route);
     if (command && Object.hasOwn(commands, command)) return commands[command]?.();
     console.log(
-        `Usage: codex-enhancer detect|install [--in-place]|uninstall [--in-place]|purge-in-place-data|status [--in-place]|launch|official <${officialUsage}>|update [--in-place] <directory>|rollback [--in-place]|package <version> <output> [platform]`,
+        `Usage: codex-enhancer detect|install [--copy | --in-place]|uninstall [--in-place]|purge-in-place-data|status [--in-place]|launch|official <${officialUsage}>|update [--in-place] <directory>|rollback [--in-place]|package <version> <output> [platform]`,
     );
     console.log(
         "       codex-enhancer archive-migration preview | archive-migration apply|rollback <token>",
