@@ -7,6 +7,7 @@ export interface BoardSettings {
     projectManagement?: boolean;
     recentResults?: boolean;
     recentReplySort?: boolean;
+    cloudSessionScopes?: string[];
     syncTitles: boolean;
     pageSize: number;
     maxPages: number;
@@ -33,6 +34,10 @@ const accepts = {
     projectManagement: (value: unknown) => value === undefined || typeof value === "boolean",
     recentResults: (value: unknown) => value === undefined || typeof value === "boolean",
     recentReplySort: (value: unknown) => value === undefined || typeof value === "boolean",
+    cloudSessionScopes: (value: unknown) =>
+        value === undefined ||
+        (Array.isArray(value) &&
+            value.every((scope) => typeof scope === "string" && /^[\da-f]{64}$/.test(scope))),
     writableThreadIds: (value: unknown) =>
         value === undefined ||
         (Array.isArray(value) &&

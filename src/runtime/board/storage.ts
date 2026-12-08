@@ -59,6 +59,7 @@ function cardCache(file: string, error: string) {
 export function boardStorageChannels(directory: string, surface: "desktop" | "official") {
     const projectStorage = surface === "desktop" || process.platform === "linux";
     const records = createBoardRecords(path.join(directory, "records.json"));
+    const cloudRecords = createBoardRecords(path.join(directory, "cloud-records.json"));
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
     const legacy = createLegacyBoardRuntime(directory);
@@ -124,6 +125,20 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
         return records.settleTitle(value, importedCards(value.account));
     }
 
+    function cloudRecord(value: unknown): unknown {
+        if (typeof value === "string" && /^[\da-f]{64}$/.test(value))
+            return cloudRecords.account(value);
+        if (
+            !isRevision<RecordWrite>(value) ||
+            !/^[\da-f]{64}$/.test(value.account) ||
+            typeof value.record?.note !== "string" ||
+            value.record.version !== value.expected + 1
+        )
+            throw new Error("Invalid cloud board record");
+        cloudRecords.write(value);
+        return null;
+    }
+
     const channels = {
         "task-cache": cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
         "board-ledger": byAccount(ledger),
@@ -134,6 +149,7 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
         ...(projectStorage && {
             "board-project-journal": byAccount(projectJournal),
         }),
+        ...(surface === "desktop" && { "cloud-board-records": cloudRecord }),
     };
     return new Map(Object.entries(channels).map(([name, run]) => [`codex-enhancer:${name}`, run]));
 }

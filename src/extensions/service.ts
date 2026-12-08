@@ -3475,6 +3475,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         },
         snapshot,
         accountScope: () => (runtime.context ? (runtime.accountScope ?? undefined) : undefined),
+        cloudAccount() {
+            const { accountScope, context, settings } = runtime;
+            if (!context || !accountScope || !settings.cloudSessionScopes?.includes(accountScope))
+                return;
+            const { accountId, userId } = context;
+            return { accountScope, accountId, userId };
+        },
         watchRecentArchive(listener: (scope: string | undefined) => void) {
             const update = () => listener(recentArchiveScope());
             runtime.listeners.add(update);

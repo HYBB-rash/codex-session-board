@@ -14,6 +14,7 @@ import {
 import { mainWatchAnchor, stopMainWatch } from "../extensions/desktop/main-conversation.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
+import type { CardRecord } from "../extensions/records.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
 import type { CachedTodo } from "../extensions/todo/service.js";
@@ -22,6 +23,7 @@ import type { DesktopResults } from "../ui/archive/pilot";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { cardSelector } from "../ui/session.js";
 import type { BoardRelayRequest } from "./board/broker.js";
+import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
 import { nativeComposerAccess } from "./composer-access.js";
 import { startUiHost, type UiHost } from "./host.js";
@@ -218,6 +220,23 @@ function desktopBoard(
     );
     let mountedBoard: { close: () => void; route: string | undefined } | undefined;
     const board = connectBoard(desktop, () => mountedBoard?.close(), signal);
+    const cloud = createCloudBoard(desktop, {
+        owner: board.cloudAccount,
+        load: (account) =>
+            ipcRenderer.invoke("codex-enhancer:cloud-board-records", account) as Promise<
+                Record<string, CardRecord>
+            >,
+        save: (update) => ipcRenderer.invoke("codex-enhancer:cloud-board-records", update),
+    });
+    const stopCloudWatch = board.subscribe(() => cloud.sync());
+    signal.addEventListener(
+        "abort",
+        () => {
+            stopCloudWatch();
+            cloud.invalidate();
+        },
+        { once: true },
+    );
     const recent = connectResults(board, signal, () => mountedBoard?.route);
     relay(board, signal);
     observeDesktop(desktop, board, signal);
@@ -253,7 +272,7 @@ function desktopBoard(
             try {
                 const unmount = mountBoard(
                     panel,
-                    (path, body, origin) => {
+                    withCloudBoard(cloud, board, (path, body, origin) => {
                         if (path === "/api/new") {
                             const root = panel.firstElementChild?.shadowRoot;
                             const trigger =
@@ -272,11 +291,16 @@ function desktopBoard(
                         if (path === "/api/archive" && boardRoute)
                             return board.archiveBesideBoard(body, boardRoute);
                         return board.request(path, body);
-                    },
+                    }),
                     close,
                     {
-                        open: (id, origin) =>
-                            openConversation(
+                        async open(id, origin) {
+                            if (cloud.owns(id)) {
+                                await cloud.open(id, boardRoute);
+                                close();
+                                return true;
+                            }
+                            return openConversation(
                                 {
                                     openCard: () => board.openBesideBoard(id, boardRoute),
                                     findCardTrigger: () =>
@@ -285,7 +309,8 @@ function desktopBoard(
                                         ) ?? null,
                                 },
                                 origin,
-                            ),
+                            );
+                        },
                         close: closeConversation,
                     },
                     recent,
