@@ -631,9 +631,10 @@ const fixture = `<!doctype html>
       subscribe() {},
       proof() {},
       async watchWorkspace(id) { return watchWorkspaceRoute(router, id); },
-      mountTasks(container, open) {
+      mountTasks({ container }, open) {
         container.append(expand);
         expand.onclick = () => open(expand);
+        return () => { expand.onclick = null; };
       },
       mountPage(_id, panel, _close, _closeConversation, open, collapse) {
         openWideConversation = open;
@@ -703,6 +704,7 @@ const fixture = `<!doctype html>
     if (document.querySelector(page) || workspace.inert || document.activeElement === expand)
       throw new Error("external navigation should take over without returning launcher focus");
     wideHost.stop();
+
     result.textContent = "passed";
   } catch (error) {
     result.textContent = error.message;
@@ -715,6 +717,8 @@ const modules = [
     "./registry.js",
     "./requests.js",
     "./conversation-actions.js",
+    "../extensions/placement.js",
+    "./sidebar-tasks.js",
     "../extensions/desktop/identity.js",
     "../extensions/desktop/conversation-route.js",
 ];

@@ -10,9 +10,11 @@ import {
     workspaceRouteChanged,
     workspaceWatch,
 } from "../extensions/desktop/conversation-route.js";
+import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
 import { afterDelay, whileActive } from "./requests.js";
+import { sidebarScroll, sidebarScrollMarker, taskSidebarSurface } from "./sidebar-tasks.js";
 
 export interface UiHost {
     stop(): void;
@@ -33,10 +35,7 @@ export interface UiHostOptions {
     proof(stage: string, extra?: Record<string, unknown>): void;
     watchConversation?(target: ConversationTarget, id: string): Promise<unknown>;
     watchWorkspace?(id: string): Promise<unknown>;
-    mountTasks?(
-        container: HTMLElement,
-        expand: (origin: HTMLElement) => void,
-    ): (() => void) | undefined;
+    mountTasks?(surface: SidebarTaskSurface, expand: (origin: HTMLElement) => void): () => void;
     mountPage?(
         id: string,
         panel: HTMLElement,
@@ -74,7 +73,6 @@ const TITLEBAR_MAIN = "[data-app-shell-main-titlebar]";
 const CONVERSATION_TITLEBAR = "data-codex-enhancer-conversation-titlebar";
 const FLOATING_TITLEBAR = `[${CONVERSATION_TITLEBAR}]`;
 const PAGE_SIDEBAR = "[data-app-shell-page-sidebar]";
-const SIDEBAR_SCROLL = "[data-app-action-sidebar-scroll]";
 const ITEM = "data-codex-enhancer-item";
 const PAGE = "data-codex-enhancer-page";
 const WIDE_BOARD = "data-codex-enhancer-wide-board";
@@ -132,7 +130,7 @@ interface HostState {
         stopWatching: () => void;
         background?: HTMLElement;
     };
-    tasks?: { container: HTMLElement; unmount: (() => void) | undefined };
+    tasks?: ReturnType<typeof taskSidebarSurface>;
     applying: boolean;
     sawMount: boolean;
     reportedMissing: boolean;
@@ -300,7 +298,7 @@ function contentBox(wide = false): DOMRect | null {
     const bounds = workspace.getBoundingClientRect();
     if (wide) return bounds;
     let left = bounds.left;
-    for (const selector of [RAIL, PAGE_SIDEBAR, SIDEBAR_SCROLL]) {
+    for (const selector of [RAIL, PAGE_SIDEBAR, sidebarScroll]) {
         const element = document.querySelector(selector);
         if (!isHtmlElement(element)) continue;
         const rect = element.getBoundingClientRect();
@@ -889,7 +887,7 @@ function markActiveItem(id: string): void {
 
 function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
     const style = document.createElement("style");
-    const navigation = `${RAIL}, aside:has(${SIDEBAR_SCROLL})`;
+    const navigation = `${RAIL}, aside:has(${sidebarScroll})`;
     style.textContent = `
         body:has(> [${WIDE_BOARD}]:not([inert])) :is(${navigation}, :is(${navigation}) *) {
             visibility: hidden !important;
@@ -927,10 +925,10 @@ function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
 function collapseBoard(host: HostState) {
     const origin = host.wide?.origin;
     closePage(host);
-    placeTasks(host);
+    host.tasks?.reconcile(!!host.wide);
     (origin?.isConnected
         ? origin
-        : host.tasks?.container.shadowRoot?.getElementById("board-expand")
+        : host.tasks?.container?.shadowRoot?.getElementById("board-expand")
     )?.focus({ preventScroll: true });
 }
 
@@ -1054,7 +1052,7 @@ function render(host: HostState): void {
     if (host.applying || host.signal.aborted) return;
     host.applying = true;
     try {
-        placeTasks(host);
+        host.tasks?.reconcile(!!host.wide);
         if (host.wide) {
             place(host);
             return;
@@ -1071,24 +1069,6 @@ function render(host: HostState): void {
     } finally {
         host.applying = false;
     }
-}
-
-function placeTasks(host: HostState): void {
-    if (!host.options.mountTasks || host.wide) return;
-    const scroll = firstVisible(SIDEBAR_SCROLL);
-    if (!scroll) return;
-    if (!host.tasks) {
-        const container = document.createElement("section");
-        container.setAttribute("data-codex-enhancer-tasks", "");
-        host.tasks = {
-            container,
-            unmount: host.options.mountTasks(container, (origin) => {
-                const item = host.items.find(({ id }) => id === "session-board");
-                if (item) openPage(host, item, origin);
-            }),
-        };
-    }
-    if (host.tasks.container.parentElement !== scroll) scroll.prepend(host.tasks.container);
 }
 
 function apply(host: HostState, payload: unknown): void {
@@ -1114,6 +1094,7 @@ function watchShell(host: HostState, observer: MutationObserver): void {
             "aria-expanded",
             "aria-pressed",
             "data-app-shell-right-panel-full-width",
+            sidebarScrollMarker,
             ...CONVERSATION_MARKERS,
         ],
     });
@@ -1122,13 +1103,15 @@ function watchShell(host: HostState, observer: MutationObserver): void {
 
 function shellChanged(mutation: MutationRecord): boolean {
     if (mutation.type === "childList") return true;
+    if (mutation.attributeName === sidebarScrollMarker) return true;
     if (mutation.attributeName && CONVERSATION_MARKERS.includes(mutation.attributeName))
         return true;
     const element = mutation.target;
     return (
         isElement(element) &&
         (element.matches(`${NAVIGATION}, ${SUMMARY_TOGGLE}, ${RIGHT_PANE}, ${MAIN_LAYOUT}`) ||
-            element.querySelector(NAVIGATION) != null)
+            element.matches(sidebarScroll) ||
+            element.querySelector(`${NAVIGATION}, ${sidebarScroll}`) != null)
     );
 }
 
@@ -1138,9 +1121,8 @@ function stop(host: HostState, observer: MutationObserver): void {
         closePage(host);
     } finally {
         try {
-            host.tasks?.unmount?.();
+            host.tasks?.stop();
         } finally {
-            host.tasks?.container.remove();
             pruneItems(host);
         }
     }
@@ -1163,6 +1145,17 @@ export function startUiHost(options: UiHostOptions): UiHost {
         sawMount: false,
         reportedMissing: false,
     };
+    const mountTasks = options.mountTasks;
+    if (mountTasks) {
+        host.tasks = taskSidebarSurface(
+            (surface) =>
+                mountTasks(surface, (origin) => {
+                    const item = host.items.find(({ id }) => id === "session-board");
+                    if (item) openPage(host, item, origin);
+                }),
+            options.proof,
+        );
+    }
     const observer = new MutationObserver((mutations) => {
         if (mutations.some(shellChanged)) render(host);
     });
@@ -1195,6 +1188,7 @@ export function startUiHost(options: UiHostOptions): UiHost {
             window.addEventListener("keydown", dismiss, { capture, signal });
         }
         window.addEventListener("resize", () => render(host), { signal });
+        document.addEventListener("visibilitychange", () => render(host), { signal });
         window.addEventListener("pagehide", options.onPageHide ?? stopWatching, {
             once: true,
             signal,

@@ -1,13 +1,46 @@
+import { isRecord } from "../../object.js";
 import { sha256Hex } from "../encoding.js";
 import type { ThreadRef } from "./connection.js";
 import type { ConversationRouter } from "./conversation-route.js";
-import { type HostId, isThreadId, type ThreadId } from "./identity.js";
+import { type HostId, hostId, isThreadId, type ThreadId } from "./identity.js";
 
 export const mainWatchAnchor = "data-codex-enhancer-main-watch";
 export const mainConversationValue = "data-codex-enhancer-main-conversation";
 export const stopMainWatch = "codex-enhancer:main-conversation-stop";
 
 export type MainConversation = ThreadRef & { accountScope: string };
+export type WatchMainConversation = (
+    listener: (conversation: MainConversation | null) => void,
+) => () => void;
+
+function readPublishedConversation(container: HTMLElement): MainConversation | null {
+    const encoded = container.getAttribute(mainConversationValue);
+    if (encoded === null) return null;
+    let value: unknown;
+    try {
+        value = JSON.parse(encoded);
+    } catch {
+        return null;
+    }
+    if (!isRecord(value)) return null;
+    const { accountScope, hostId: host, threadId } = value;
+    const targetHost = typeof host === "string" ? hostId(host) : null;
+    return targetHost && typeof accountScope === "string" && isThreadId(threadId)
+        ? { accountScope, hostId: targetHost, threadId }
+        : null;
+}
+
+export function observeMainConversation(
+    container: HTMLElement,
+    listener: Parameters<WatchMainConversation>[0],
+) {
+    const publish = () => listener(readPublishedConversation(container));
+    const observer = new MutationObserver(publish);
+    publish();
+    observer.observe(container, { attributes: true, attributeFilter: [mainConversationValue] });
+    return () => observer.disconnect();
+}
+
 type RenderedConversation = { thread: ThreadRef | null; ready: boolean };
 type ResolveHost = (marker: Element, threadId: ThreadId) => HostId | null;
 

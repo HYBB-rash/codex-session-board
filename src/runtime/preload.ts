@@ -11,13 +11,19 @@ import {
     preserveBoardOnArchive,
     workspaceWatch,
 } from "../extensions/desktop/conversation-route.js";
-import { mainWatchAnchor, stopMainWatch } from "../extensions/desktop/main-conversation.js";
+import {
+    mainWatchAnchor,
+    observeMainConversation,
+    stopMainWatch,
+    type WatchMainConversation,
+} from "../extensions/desktop/main-conversation.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
 import type { CachedTodo } from "../extensions/todo/service.js";
 import type { LoadedBoardRecords } from "../migration/runtime.js";
+import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import type { DesktopResults } from "../ui/archive/pilot";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { cardSelector } from "../ui/session.js";
@@ -41,9 +47,10 @@ export type MountBoard = (
 ) => () => void;
 
 export type MountTasks = (
-    container: HTMLElement,
+    surface: SidebarTaskSurface,
     board: BoardService,
     expand: (origin: HTMLElement) => void,
+    watchMain: WatchMainConversation,
 ) => () => void;
 export type ConnectResults = (
     board: BoardService,
@@ -231,12 +238,18 @@ function desktopBoard(
         watchConversation: (target, id) =>
             desktop.navigate({ kind: "watch-conversation", target, id }),
         watchWorkspace: (id) => desktop.navigate({ kind: "watch-workspace", id }),
-        mountTasks(container, expand) {
-            const unmount = mountTasks(container, board, expand);
-            const stopWatch = bindMainWatch(container, desktop);
+        mountTasks(surface, expand) {
+            const { container } = surface;
+            const unmount = mountTasks(surface, board, expand, (listener) =>
+                observeMainConversation(container, listener),
+            );
+            const stopMain = bindMainWatch(container, desktop);
             return () => {
-                stopWatch();
-                unmount();
+                try {
+                    stopMain();
+                } finally {
+                    unmount();
+                }
             };
         },
         mountPage(id, panel, close, closeConversation, openConversation, collapse) {

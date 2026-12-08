@@ -1,0 +1,152 @@
+/// <reference lib="dom" />
+
+import { labels, oldArchiveSection } from "../extensions/placement.js";
+import type { MountSidebarTaskView } from "../sidebar/contract.js";
+
+export const sidebarScrollMarker = "data-app-action-sidebar-scroll";
+export const sidebarScroll = `[${sidebarScrollMarker}]`;
+const taskView = "data-codex-enhancer-task-view";
+const taskContainer = "data-codex-enhancer-tasks";
+const rendererBuilds = new Map([
+    ["/assets/348410.72fffc68ce.js", "26.1201.41126"],
+    ["/assets/348410.e9ea667b94.js", "26.1123.101703"],
+]);
+
+function rendererBuild() {
+    const matches = [...document.querySelectorAll<HTMLScriptElement>("script[type=module][src]")]
+        .map(({ src }) => new URL(src))
+        .filter(({ origin }) => origin === location.origin)
+        .flatMap(({ pathname }) => rendererBuilds.get(pathname) ?? []);
+    if (matches.length > 1) return "ambiguous-renderer";
+    return matches[0] ?? "legacy";
+}
+
+function visibleScrolls(checked: boolean) {
+    const selector = checked ? `aside nav ${sidebarScroll}` : sidebarScroll;
+    return [...document.querySelectorAll<HTMLElement>(selector)].filter(
+        (element) =>
+            element.getClientRects().length > 0 &&
+            getComputedStyle(element).visibility === "visible" &&
+            !element.closest("[inert], [aria-hidden='true']"),
+    );
+}
+
+function locateScroll(checked: boolean) {
+    const matches = visibleScrolls(checked);
+    const candidates = matches.length;
+    if (checked && candidates > 1) return { state: "ambiguous", candidates };
+    const scroll = matches[0];
+    return { state: scroll ? "ready" : "waiting", candidates, scroll };
+}
+
+function sectionVisibilityStyle() {
+    const labelsToHide = [
+        ...Object.values(labels),
+        oldArchiveSection,
+        "Projects",
+        "Recents",
+        "项目",
+        "最近",
+    ];
+    const headings = labelsToHide.map(
+        (label) => `[data-app-action-sidebar-section-heading="${CSS.escape(label)}"]`,
+    );
+    const style = document.createElement("style");
+    style.setAttribute("data-codex-enhancer-task-style", "");
+    style.textContent = `
+        ${sidebarScroll}:has(> [${taskContainer}][${taskView}])
+        [data-app-action-sidebar-section]:is(${headings.join(", ")}, :has([data-app-action-sidebar-thread-row])) {
+            display: none !important;
+        }
+    `;
+    return style;
+}
+
+function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: AbortSignal) {
+    const container = document.createElement("section");
+    container.setAttribute(taskContainer, "");
+    const style = sectionVisibilityStyle();
+    function remove() {
+        container.removeAttribute(taskView);
+        container.remove();
+        style.remove();
+    }
+    try {
+        document.head.append(style);
+        scroll.prepend(container);
+        const unmount = mount({
+            container,
+            setNativeSectionsHidden(hidden) {
+                if (!signal.aborted) container.toggleAttribute(taskView, hidden);
+            },
+        });
+        return {
+            container,
+            release() {
+                try {
+                    unmount();
+                } finally {
+                    remove();
+                }
+            },
+        };
+    } catch (error) {
+        remove();
+        throw error;
+    }
+}
+
+export function taskSidebarSurface(
+    mount: MountSidebarTaskView,
+    proof: (stage: string, detail: Record<string, unknown>) => void,
+) {
+    const lifetime = new AbortController();
+    let status: string | undefined;
+    let binding: ReturnType<typeof rendererBuild> | undefined;
+    let view: ReturnType<typeof mountView> | undefined;
+
+    function attach(scroll: HTMLElement) {
+        if (view) {
+            if (view.container.parentElement !== scroll) scroll.prepend(view.container);
+            return;
+        }
+        try {
+            const mounted = mountView(scroll, mount, lifetime.signal);
+            if (lifetime.signal.aborted) mounted.release();
+            else view = mounted;
+        } catch (error) {
+            status = "mount-failed";
+            lifetime.abort();
+            proof("task-sidebar-surface", { state: status, build: binding, error: String(error) });
+        }
+    }
+
+    function reconcile(suspended: boolean) {
+        if (lifetime.signal.aborted || suspended || document.readyState === "loading") return;
+        binding ??= rendererBuild();
+        const { scroll, state, candidates } =
+            binding === "ambiguous-renderer"
+                ? { state: "ambiguous", candidates: 0, scroll: undefined }
+                : locateScroll(binding !== "legacy");
+        if (scroll) attach(scroll);
+        else view?.container.remove();
+        if (!lifetime.signal.aborted && status !== state) {
+            status = state;
+            proof("task-sidebar-surface", { state, build: binding, candidates });
+        }
+    }
+
+    return {
+        get container() {
+            return view?.container;
+        },
+        reconcile,
+        stop() {
+            if (lifetime.signal.aborted) return;
+            lifetime.abort();
+            const owned = view;
+            view = undefined;
+            owned?.release();
+        },
+    };
+}
