@@ -15,7 +15,8 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
     const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     for (const request of [
         { action: "directory" },
-        { action: "head" },
+        { action: "history", archived: false, offset: 0 },
+        { action: "history", archived: true, offset: 100 },
         { action: "read", id },
         { action: "new", mode: "work", projectId: null, pageId: id, generation: id },
     ]) {

@@ -41,6 +41,11 @@ interface HistoryPage {
     total: number;
 }
 
+export interface CloudHistoryWindow {
+    rows: CloudConversation[];
+    nextOffset: number | null;
+}
+
 interface ProjectPage {
     items: unknown[];
     cursor: string | null | undefined;
@@ -92,6 +97,32 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
     };
 }
 
+export function cloudHistoryWindow(
+    page: HistoryPage,
+    archived: boolean,
+    offset: number,
+): CloudHistoryWindow {
+    const end = offset + page.items.length;
+    if (
+        !Number.isSafeInteger(page.total) ||
+        page.total < 0 ||
+        !Number.isSafeInteger(page.limit) ||
+        page.limit < 1 ||
+        page.offset !== offset ||
+        page.items.length > page.limit ||
+        (!page.items.length ? page.total > offset : page.total < end) ||
+        (page.items.length > 0 && page.items.length < page.limit && page.total !== end)
+    )
+        throw new Error("App 云端历史分页不完整");
+    const rows = page.items.map((raw) => cloudConversation(raw));
+    if (
+        rows.some((row) => row.archived !== archived) ||
+        new Set(rows.map((row) => row.id)).size !== rows.length
+    )
+        throw new Error("App 云端历史含重复或归档状态冲突");
+    return { rows, nextOffset: end < page.total ? end : null };
+}
+
 async function readHistory(read: CloudDirectoryReader, archived: boolean) {
     const rows = new Map<ThreadId, CloudConversation>();
     let offset = 0;
@@ -99,24 +130,14 @@ async function readHistory(read: CloudDirectoryReader, archived: boolean) {
         read.current();
         const page = await read.history(archived, offset);
         read.current();
-        if (
-            !Number.isSafeInteger(page.total) ||
-            !Number.isSafeInteger(page.limit) ||
-            page.limit < 1 ||
-            page.offset !== offset ||
-            page.items.length > page.limit ||
-            page.total < offset + page.items.length ||
-            (page.items.length < page.limit && page.total !== offset + page.items.length)
-        )
-            throw new Error("App 云端历史分页不完整");
-        for (const raw of page.items) {
-            const row = cloudConversation(raw);
-            if (row.archived !== archived || rows.has(row.id))
-                throw new Error("App 云端历史含重复或归档状态冲突");
+        if (page.total < offset) throw new Error("App 云端历史分页不完整");
+        const window = cloudHistoryWindow(page, archived, offset);
+        for (const row of window.rows) {
+            if (rows.has(row.id)) throw new Error("App 云端历史含重复或归档状态冲突");
             rows.set(row.id, row);
         }
-        offset += page.items.length;
         if (page.items.length < page.limit) return rows;
+        offset += page.items.length;
     }
     throw new Error("App 云端历史未到达分页终点");
 }

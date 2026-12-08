@@ -184,8 +184,9 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             replyTargets: new Set(),
             observation: createCloudObservation(
                 {
-                    head: () => desktop.cloud({ action: "head" }, owner),
-                    read: (id) => desktop.cloud({ action: "read", id }, owner),
+                    history: (archived, offset) =>
+                        desktop.cloud({ action: "history", archived, offset }, owner),
+                    read: (id) => readObservation(active, id),
                     current: () => assertVisit(active),
                     accept: (row) => acceptObservation(active, row, since),
                     ...(ports.published && { published: ports.published }),
@@ -245,11 +246,26 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         else catalog.conversations[index] = row;
     }
 
+    async function readObservation(active: Visit, id: ThreadId) {
+        const catalog = availableForObservation(active, id);
+        if (!catalog) return;
+        const previous = catalog.conversations.find((entry) => entry.id === id);
+        const row = await desktop.cloud({ action: "read", id }, active.owner);
+        assertVisit(active);
+        if (
+            availableForObservation(active, id) !== catalog ||
+            catalog.conversations.find((entry) => entry.id === id) !== previous
+        )
+            return;
+        return row;
+    }
+
     async function acceptObservation(active: Visit, row: CloudConversation, since: number) {
         assertVisit(active);
         const catalog = availableForObservation(active, row.id);
         if (!catalog) return false;
-        await recordObservation(active, row, since);
+        if (!catalog.conversations.find((entry) => entry.id === row.id)?.archived)
+            await recordObservation(active, row, since);
         assertVisit(active);
         if (availableForObservation(active, row.id) !== catalog) return false;
         acceptRow(catalog, row);

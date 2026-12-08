@@ -1,13 +1,17 @@
 import { errorText } from "../../error-text.js";
 import { emptyRecord, type Phase, phaseIsFromTurn } from "../../extensions/activity.js";
 import type { CloudActivity } from "../../extensions/cloud-activity.js";
-import { type CloudConversation, sameCloudTime } from "../../extensions/cloud-directory.js";
+import {
+    type CloudConversation,
+    type CloudHistoryWindow,
+    sameCloudTime,
+} from "../../extensions/cloud-directory.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
 
 interface ActivityPorts {
-    head(): Promise<CloudConversation[]>;
-    read(id: ThreadId): Promise<CloudConversation>;
+    history(archived: boolean, offset: number): Promise<CloudHistoryWindow>;
+    read(id: ThreadId): Promise<CloudConversation | undefined>;
     current(): void;
     accept(row: CloudConversation): Promise<boolean>;
     published?(): void;
@@ -62,21 +66,25 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
     let nextHead = 0;
     let nextDetail = 0;
     let backoffUntil = 0;
+    let archivedOffset = 0;
+    let olderActiveOffset: number | null = null;
+    let scanArchiveNext = true;
     let pending: Promise<void> | undefined;
     let error: string | undefined;
 
-    function queue(head: CloudConversation[], rows: ReadonlyMap<ThreadId, CloudConversation>) {
-        for (const entry of head) {
+    function queue(history: CloudConversation[], rows: ReadonlyMap<ThreadId, CloudConversation>) {
+        for (const entry of history) {
             const prior = rows.get(entry.id);
             if (
                 !prior ||
+                entry.archived !== prior.archived ||
                 !sameCloudTime(entry.updatedAt, prior.updatedAt) ||
                 entry.title !== prior.title ||
                 entry.running !== prior.running ||
                 entry.projectId !== prior.projectId
             )
                 changed.add(entry.id);
-            if (entry.running) running.add(entry.id);
+            if (entry.running && !entry.archived) running.add(entry.id);
         }
     }
 
@@ -91,9 +99,34 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
     async function checkHead(rows: ReadonlyMap<ThreadId, CloudConversation>, now: number) {
         if (now < nextHead) return;
         nextHead = now + headInterval;
-        const head = await ports.head();
+        const head = await ports.history(false, 0);
         ports.current();
-        queue(head, rows);
+        queue(head.rows, rows);
+        olderActiveOffset =
+            head.nextOffset === null ? null : (olderActiveOffset ?? head.nextOffset);
+        await checkOlderHistory(rows);
+    }
+
+    async function checkOlderHistory(rows: ReadonlyMap<ThreadId, CloudConversation>) {
+        const activeOffset = olderActiveOffset;
+        const archived = scanArchiveNext || activeOffset === null;
+        scanArchiveNext = !archived;
+        try {
+            const page = await ports.history(
+                archived,
+                archived ? archivedOffset : (activeOffset ?? 0),
+            );
+            ports.current();
+            queue(page.rows, rows);
+            if (archived) archivedOffset = page.nextOffset ?? 0;
+            else olderActiveOffset = page.nextOffset;
+        } catch (failure) {
+            ports.current();
+            if (rateLimited(failure)) throw failure;
+            if (archived) archivedOffset = 0;
+            else olderActiveOffset = null;
+            error = "部分云端历史变动暂不可读";
+        }
     }
 
     async function checkDetail(rows: Map<ThreadId, CloudConversation>, id: ThreadId, now: number) {
@@ -102,12 +135,14 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
         try {
             const row = await ports.read(id);
             ports.current();
-            if (!(await ports.accept(row))) return;
+            if (!row || !(await ports.accept(row))) return;
+            const previous = rows.get(id);
             rows.set(id, row);
             changed.delete(id);
             if (row.running && !row.archived) running.add(id);
             else running.delete(id);
-            if (submitted.delete(id)) ports.published?.();
+            if (submitted.delete(id) || (previous && previous.archived !== row.archived))
+                ports.published?.();
         } catch (failure) {
             ports.current();
             if (rateLimited(failure)) throw failure;

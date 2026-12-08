@@ -76,9 +76,9 @@ test("a busy cloud poll leaves room for a requested reply and backs off on rate 
     const reads: string[] = [];
     const observe = createCloudObservation(
         {
-            async head() {
-                headReads++;
-                return rows;
+            async history(archived) {
+                if (!archived) headReads++;
+                return { rows: archived ? [] : rows, nextOffset: null };
             },
             async read(id) {
                 reads.push(id);
@@ -117,7 +117,7 @@ test("polling rechecks an unfinished record after restart even when the active l
     assert.equal(saved?.state, "in_progress");
     const observer = createCloudObservation(
         {
-            head: async () => [row],
+            history: async (archived) => ({ rows: archived ? [] : [row], nextOffset: null }),
             read: async () => ({ ...row, activity: activity("turn", "review", 30) }),
             current() {},
             async accept({ activity }) {
@@ -144,9 +144,9 @@ test("a submitted cloud ID is read without waiting for the history head to list 
     });
     const observer = createCloudObservation(
         {
-            async head() {
-                heads++;
-                return [];
+            async history(archived) {
+                if (!archived) heads++;
+                return { rows: [], nextOffset: null };
             },
             async read(id) {
                 assert.equal(id, row.id);
@@ -184,7 +184,7 @@ test("a new submission cannot shorten the App rate-limit backoff", async () => {
     });
     const observer = createCloudObservation(
         {
-            async head() {
+            async history() {
                 throw new Error("429 Too many requests");
             },
             async read() {
@@ -205,4 +205,69 @@ test("a new submission cannot shorten the App rate-limit backoff", async () => {
     clock += 1000;
     await observer.run([], new Set());
     assert.equal(reads, 1);
+});
+
+test("older archive and restore changes require exact readback before publishing", async () => {
+    let clock = 1000000;
+    let publications = 0;
+    const chat = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000030",
+        is_archived: false,
+        update_time: 1,
+    });
+    const work = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000031",
+        conversation_origin: "tpp",
+        is_archived: true,
+        update_time: 1,
+    });
+    const saved = new Map([
+        [chat.id, chat],
+        [work.id, work],
+    ]);
+    const olderChat = { ...chat, archived: true };
+    const olderWork = { ...work, archived: false };
+    const reads: string[] = [];
+    const observation = createCloudObservation(
+        {
+            async history(archive, offset) {
+                if (offset === 0) return { rows: [], nextOffset: archive ? 100 : 40 };
+                return { rows: [archive ? olderChat : olderWork], nextOffset: null };
+            },
+            async read(id) {
+                reads.push(id);
+                if (id === chat.id && reads.length === 2) return chat;
+                return id === chat.id ? olderChat : olderWork;
+            },
+            current() {},
+            async accept(row) {
+                saved.set(row.id, row);
+                return true;
+            },
+            published() {
+                publications++;
+            },
+        },
+        999,
+        () => clock,
+    );
+    const tick = async () => {
+        await observation.run([...saved.values()], new Set());
+        clock += 12000;
+    };
+    await tick();
+    assert.deepEqual(reads, []);
+    await tick();
+    assert.equal(saved.get(work.id)?.archived, false);
+    assert.equal(saved.get(chat.id)?.archived, false);
+    await tick();
+    assert.deepEqual(reads, [work.id, chat.id]);
+    assert.equal(saved.get(chat.id)?.archived, false);
+    assert.equal(publications, 1);
+    await tick();
+    await tick();
+    await tick();
+    await tick();
+    assert.equal(saved.get(chat.id)?.archived, true);
+    assert.equal(publications, 2);
 });

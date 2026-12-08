@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type CloudDirectoryReader, readCloudDirectory } from "./cloud-directory.js";
+import {
+    type CloudDirectoryReader,
+    cloudHistoryWindow,
+    readCloudDirectory,
+} from "./cloud-directory.js";
 
 const chat = "00000000-0000-4000-8000-000000000001";
 const work = "00000000-0000-4000-8000-000000000002";
@@ -107,4 +111,14 @@ test("App history totals can grow until reaching the final page", async () => {
     assert.deepEqual(offsets, [0, 2, 4]);
     assert.deepEqual(directory.issues, []);
     assert.equal(directory.conversations.filter(({ archived }) => archived).length, 5);
+});
+
+test("a rolling history read restarts when the history shrinks past the requested page", () => {
+    const page = { offset: 100, limit: 100, total: 99, items: [] };
+    assert.deepEqual(cloudHistoryWindow(page, true, 100), { rows: [], nextOffset: null });
+    assert.throws(() => cloudHistoryWindow({ ...page, total: 101 }, true, 100), /分页不完整/);
+    assert.throws(
+        () => cloudHistoryWindow({ offset: 0, limit: 100, total: 1, items: [active] }, true, 0),
+        /归档状态冲突/,
+    );
 });

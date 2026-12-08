@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cloudConversation } from "../../extensions/cloud-directory.js";
 import { createDesktopConnection } from "../../extensions/desktop/connection.js";
 import { isThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
@@ -111,4 +112,68 @@ test("active cloud cards copy the same private destination as the App", async ()
     );
     assert.equal(snapshot.archivedSessions.length, 1);
     assert.equal(snapshot.archivedSessions[0]?.sessionLink, undefined);
+});
+
+test("external archive changes move cards while keeping their board records", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const before = [false, true].map((archived, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000004${index}`,
+            is_archived: archived,
+            conversation_origin: archived ? "tpp" : null,
+        }),
+    );
+    const after = before.map((row) => ({ ...row, archived: !row.archived }));
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory")
+                return { conversations: before, projects: [], issues: [], conflicts: [] };
+            if (command.action === "history")
+                return {
+                    rows: after.filter((row) => row.archived === command.archived),
+                    nextOffset: null,
+                };
+            assert.equal(command.action, "read");
+            return after.find(({ id }) => id === command.id);
+        },
+    });
+    const records = Object.fromEntries(
+        before.map((row) => [
+            JSON.stringify(["chatgpt", owner.accountScope, row.id]),
+            {
+                note: row.archived ? "Work note" : "Chat note",
+                state: "review",
+                version: 2,
+                inputVersion: 0,
+            },
+        ]),
+    );
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => records as Record<string, CardRecord>,
+        async save() {
+            assert.fail("archive detection rewrote a board record");
+        },
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: { review: "Review" },
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
+    const initial = await board.snapshot(base, false, true);
+    assert.equal(initial.sessions[0]?.cloudSource, "chat");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const current = await board.snapshot(base, false);
+    assert.deepEqual(
+        current.sessions.map(({ cloudSource, note, state }) => [cloudSource, note, state]),
+        [["work", "Work note", "review"]],
+    );
+    assert.deepEqual(
+        current.archivedSessions.map(({ cloudSource, note }) => [cloudSource, note]),
+        [["chat", "Chat note"]],
+    );
 });

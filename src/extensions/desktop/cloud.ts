@@ -3,8 +3,10 @@ import {
     type CloudConversation,
     type CloudDirectory,
     type CloudDirectoryReader,
+    type CloudHistoryWindow,
     type CloudProject,
     cloudConversation,
+    cloudHistoryWindow,
     isCloudProjectId,
     readCloudDirectory,
 } from "../cloud-directory.js";
@@ -21,7 +23,7 @@ import type { DesktopScope } from "./world.js";
 
 export type CloudRequest =
     | { action: "directory" }
-    | { action: "head" }
+    | { action: "history"; archived: boolean; offset: number }
     | { action: "read"; id: ThreadId }
     | { action: "open"; id: ThreadId; projectId: string | null; boardRoute?: string }
     | CloudDraftRequest
@@ -31,7 +33,7 @@ export type CloudCommand = DesktopAccount & { kind: "cloud" } & CloudRequest;
 
 export interface CloudReplies {
     directory: CloudDirectory;
-    head: CloudConversation[];
+    history: CloudHistoryWindow;
     read: CloudConversation;
     open: null;
     change: CloudWriteResult;
@@ -40,7 +42,18 @@ export interface CloudReplies {
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
     const { action, id, projectId, boardRoute } = value;
-    if (action === "directory" || action === "head") return { action };
+    if (action === "directory") return { action };
+    if (action === "history") {
+        const { archived, offset } = value;
+        if (
+            typeof archived !== "boolean" ||
+            typeof offset !== "number" ||
+            !Number.isSafeInteger(offset) ||
+            offset < 0
+        )
+            throw new Error("Invalid App cloud history window");
+        return { action, archived, offset };
+    }
     if (action === "new") return parseCloudDraft(value);
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read") return { action, id };
@@ -264,10 +277,15 @@ export async function cloudWorld(
 ) {
     if (command.action === "directory")
         return readCloudDirectory(cloudReader(scope, resolve, current));
-    if (command.action === "head") {
-        const page = await historyList(scope, resolve)(false, 0, 40);
+    if (command.action === "history") {
+        const { archived, offset } = command;
+        const page = await historyList(scope, resolve)(
+            archived,
+            offset,
+            !archived && offset === 0 ? 40 : 100,
+        );
         current();
-        return page.items.map((row) => cloudConversation(row));
+        return cloudHistoryWindow(page, archived, offset);
     }
     if (command.action === "read") return readCloudConversation(command, resolve, current)();
     if (command.action === "change") return cloudChange(command, scope, resolve, current);
