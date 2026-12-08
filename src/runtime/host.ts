@@ -2,7 +2,6 @@
 
 import {
     boardNewConversation,
-    type ConversationTarget,
     routeAnchor,
     routeStatus,
     stopRouteWatch,
@@ -10,6 +9,7 @@ import {
     workspaceRouteChanged,
     workspaceWatch,
 } from "../extensions/desktop/conversation-route.js";
+import type { ConversationTarget } from "../navigation/contract.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";

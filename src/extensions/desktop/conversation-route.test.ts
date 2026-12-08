@@ -106,10 +106,12 @@ function workspaceFixture(
     let draftOpen = false;
     const anchor = {
         addEventListener() {},
+        dispatchEvent() {},
         querySelector: (selector: string) =>
             draftOpen && selector === `[${boardNewConversation}]` ? draft : null,
         setAttribute: (key: string, value: string) => marker.set(key, value),
         getAttribute: (key: string) => marker.get(key) ?? null,
+        hasAttribute: (key: string) => marker.has(key),
         removeAttribute: (key: string) => marker.delete(key),
     };
     const original = Object.getOwnPropertyDescriptor(globalThis, "document");

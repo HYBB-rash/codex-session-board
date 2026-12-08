@@ -8,7 +8,6 @@ import {
     writableCloudOrigin,
 } from "../../extensions/desktop/cloud-mutation.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
-import type { ConversationTarget } from "../../extensions/desktop/conversation-route.js";
 import {
     accountKey,
     type DesktopAccount,
@@ -19,6 +18,7 @@ import type { BoardState } from "../../extensions/placement.js";
 import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
+import type { ConversationTarget } from "../../navigation/contract.js";
 import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { reconcileCloudCatalog } from "./cloud-catalog.js";

@@ -1,8 +1,11 @@
+import type {
+    ConversationIdentity,
+    ConversationTarget,
+    NavigationChange,
+    NavigationPage,
+} from "../../navigation/contract.js";
 import { isRecord } from "../../object.js";
 import { isThreadId } from "./identity.js";
-import type { DesktopCommand } from "./main.js";
-
-export type ConversationTarget = Extract<DesktopCommand, { kind: "watch-conversation" }>["target"];
 
 interface RouteState {
     historyAction?: string;
@@ -19,6 +22,8 @@ export const routeAnchor = "data-codex-enhancer-conversation-watch";
 export const routeStatus = "data-codex-enhancer-conversation-route";
 export const stopRouteWatch = "codex-enhancer:conversation-watch-stop";
 export const workspaceWatch = "data-codex-enhancer-workspace-watch";
+export const workspaceNavigation = "data-codex-enhancer-workspace-navigation";
+export const workspaceNavigationEvent = "codex-enhancer:workspace-navigation";
 export const workspaceRouteChanged = "data-codex-enhancer-workspace-route-changed";
 export const stopWorkspaceWatch = "codex-enhancer:workspace-watch-stop";
 export const boardNewConversation = "data-codex-enhancer-board-new-conversation";
@@ -27,11 +32,6 @@ export const cloudDraftProject = "data-codex-enhancer-cloud-draft-project";
 const boardDestination = "data-codex-enhancer-board-destination";
 const workspaceConversation = "data-codex-enhancer-workspace-conversation";
 const archivingConversation = "data-codex-enhancer-archiving-conversation";
-
-type ConversationIdentity = Pick<
-    Extract<ConversationTarget, { hostId: string }>,
-    "hostId" | "threadId"
->;
 
 export function cloudConversationPath(threadId: string, projectId: string | null) {
     const conversation = `/c/${threadId}`;
@@ -120,6 +120,50 @@ function cloudDraftSubmission(
     return true;
 }
 
+function navigationPage(state: RouteState | undefined, hasDraft: boolean): NavigationPage {
+    const { pathname, search } = state?.location ?? {};
+    if (typeof pathname !== "string" || typeof search !== "string") return { kind: "unavailable" };
+    const local = pathname.match(/^\/local\/([^/]+)$/)?.[1];
+    if (isThreadId(local)) {
+        const hostId = new URLSearchParams(search).get("hostId") ?? "local";
+        return { kind: "conversation", conversation: { hostId, threadId: local } };
+    }
+    const cloud = pathname.match(/^(?:\/g\/[^/]+)?\/c\/([^/]+)$/)?.[1];
+    if (isThreadId(cloud))
+        return { kind: "conversation", conversation: { cloud: true, threadId: cloud } };
+    return {
+        kind:
+            hasDraft && (pathname === "/" || local?.startsWith("client-new-thread:"))
+                ? "draft"
+                : "other",
+    };
+}
+
+function workspaceChange(
+    anchor: Element,
+    state: RouteState,
+    next: string,
+    submitted: boolean,
+): NavigationChange["reason"] {
+    const expected = anchor.getAttribute(boardDestination);
+    const archiving = anchor.getAttribute(archivingConversation);
+    const archiveFallback =
+        archiving !== null &&
+        archiving === anchor.getAttribute(workspaceConversation) &&
+        state.historyAction === "REPLACE" &&
+        next === "/";
+    anchor.setAttribute(workspaceConversation, routeConversation(state));
+    anchor.removeAttribute(archivingConversation);
+    anchor.removeAttribute(boardDestination);
+    return submitted
+        ? "draft-submitted"
+        : archiveFallback
+          ? "archive-fallback"
+          : expected !== null && (expected === next || expected === state.location?.pathname)
+            ? "requested"
+            : "native-navigation";
+}
+
 export function watchWorkspaceRoute(
     router: ConversationRouter,
     id: string,
@@ -127,11 +171,20 @@ export function watchWorkspaceRoute(
 ): boolean {
     const anchor = document.querySelector(`[${workspaceWatch}="${id}"]`);
     if (!anchor || !router.state?.location || !router.subscribe) return false;
+    if (anchor.hasAttribute(workspaceNavigation)) return true;
     const path = ({ location }: RouteState) =>
         `${location?.pathname ?? ""}${location?.search ?? ""}`;
+    const hasDraft = () => anchor.querySelector(`[${boardNewConversation}]`) !== null;
+    const publish = (state: RouteState, reason: NavigationChange["reason"]) => {
+        const update: NavigationChange = { page: navigationPage(state, hasDraft()), reason };
+        anchor.setAttribute(workspaceNavigation, JSON.stringify(update));
+        anchor.dispatchEvent(new Event(workspaceNavigationEvent));
+    };
     let previous = router.state;
-    anchor.setAttribute(workspaceConversation, routeConversation(router.state));
+    let active = true;
+    anchor.setAttribute(workspaceConversation, routeConversation(previous));
     const stop = router.subscribe((state) => {
+        if (!active) return;
         const next = path(state);
         if (next === path(previous)) {
             previous = state;
@@ -143,25 +196,20 @@ export function watchWorkspaceRoute(
             (draftSubmission(previous.location, state) ||
                 cloudDraftSubmission(draft, previous.location, state, submittedCloudId));
         previous = state;
-        const expected = anchor.getAttribute(boardDestination);
-        const archiving = anchor.getAttribute(archivingConversation);
-        const archiveFallback =
-            archiving !== null &&
-            archiving === anchor.getAttribute(workspaceConversation) &&
-            state.historyAction === "REPLACE" &&
-            next === "/";
-        anchor.setAttribute(workspaceConversation, routeConversation(state));
-        anchor.removeAttribute(archivingConversation);
-        anchor.removeAttribute(boardDestination);
-        if (
-            !submitted &&
-            !archiveFallback &&
-            expected !== next &&
-            expected !== state.location?.pathname
-        )
-            anchor.setAttribute(workspaceRouteChanged, "");
+        const reason = workspaceChange(anchor, state, next, submitted);
+        if (reason === "native-navigation") anchor.setAttribute(workspaceRouteChanged, "");
+        publish(state, reason);
     });
-    anchor.addEventListener(stopWorkspaceWatch, stop, { once: true });
+    if (typeof stop !== "function") return false;
+    anchor.addEventListener(
+        stopWorkspaceWatch,
+        () => {
+            active = false;
+            stop();
+        },
+        { once: true },
+    );
+    publish(previous, "initial");
     return true;
 }
 
