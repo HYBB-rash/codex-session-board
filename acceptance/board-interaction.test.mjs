@@ -60,29 +60,33 @@ function projectManagementFixture() {
         name: "SSH 项目",
         roots: ["/tmp/fixture"],
         revision: "observed-project",
-        actions: ["rename", "changeDirectory", "remove"],
-        native: "linked",
+        actions: ["rename", "changeDirectory", "link", "remove"],
+        native: "unlinked",
     };
     let removed = false;
     let operationId;
+    let created;
     const result = (structuredContent) => ({ content: [], structuredContent });
     return {
         [projectTools["/api/projects"]]: () =>
             result({
                 hosts,
                 enabled: true,
-                items: removed
-                    ? []
-                    : [
-                          operationId
-                              ? {
-                                    ...project,
-                                    actions: ["continue"],
-                                    native: "pending",
-                                    operationId,
-                                }
-                              : project,
-                      ],
+                items: [
+                    ...(created ? [created] : []),
+                    ...(removed
+                        ? []
+                        : [
+                              operationId
+                                  ? {
+                                        ...project,
+                                        actions: ["continue"],
+                                        native: "pending",
+                                        operationId,
+                                    }
+                                  : project,
+                          ]),
+                ],
             }),
         [projectTools["/api/projects/remove-preview"]]: ({ projectId: id, revision }) => {
             requireInBrowser(
@@ -91,7 +95,32 @@ function projectManagementFixture() {
             );
             return result({ token: "reviewed", active: 2, archived: 1 });
         },
-        [projectTools["/api/projects/submit"]]: (input) => {
+        [projectTools["/api/projects/submit"]]: async (input) => {
+            await sleep(350);
+            if (input.action === "rename") {
+                if (input.name === "回滚项目")
+                    return result({ state: "conflict", message: "故意拒绝改名" });
+                project.name = input.name;
+                return result({ state: "applied" });
+            }
+            if (input.action === "changeDirectory") {
+                project.roots = [input.path];
+                return result({ state: "applied" });
+            }
+            if (input.action === "link") {
+                project.native = "linked";
+                return result({ state: "applied" });
+            }
+            if (input.action === "create") {
+                created = {
+                    ...project,
+                    id: "created",
+                    hostId: input.hostId,
+                    name: input.name,
+                    roots: [input.path],
+                };
+                return result({ state: "applied", projectId: "created" });
+            }
             if (input.action === "remove") {
                 requireInBrowser(
                     input.projectId === projectId &&
@@ -125,7 +154,8 @@ function todoSortFixture(refreshed) {
         priority,
         hostId: "local",
         preview: id,
-        status: "checking",
+        status: "draft",
+        offline: true,
         attachmentCount: 0,
     }));
 }
@@ -147,6 +177,8 @@ function boardHost(frame, result, scope) {
     let nextUpdate;
     let columnSorts;
     let nextSort;
+    let nextArchive;
+    let nextRestore;
     let refreshed = false;
     let replyTimes = [70, undefined];
     const older = {
@@ -218,7 +250,13 @@ function boardHost(frame, result, scope) {
             return { content: [], structuredContent: { ok: true } };
         },
         async board_archive() {
-            await sleep(350);
+            const response = await nextArchive;
+            nextArchive = undefined;
+            if (response === "rejected")
+                return {
+                    content: [],
+                    structuredContent: { item: { status: "rejected", message: "归档已拒绝" } },
+                };
             session = { ...session, archived: true, canRestore: true };
             return { content: [], structuredContent: { item: { status: "archived" } } };
         },
@@ -241,7 +279,14 @@ function boardHost(frame, result, scope) {
                 },
             },
         }),
-        board_archive_restore: () => {
+        async board_archive_restore() {
+            const response = await nextRestore;
+            nextRestore = undefined;
+            if (response === "rejected")
+                return {
+                    content: [],
+                    structuredContent: { restored: false, message: "恢复已拒绝" },
+                };
             session = { ...session, archived: false };
             return { content: [], structuredContent: { restored: true } };
         },
@@ -275,6 +320,16 @@ function boardHost(frame, result, scope) {
         holdUpdate() {
             const { promise, resolve } = Promise.withResolvers();
             nextUpdate = promise;
+            return resolve;
+        },
+        holdArchive() {
+            const { promise, resolve } = Promise.withResolvers();
+            nextArchive = promise;
+            return resolve;
+        },
+        holdRestore() {
+            const { promise, resolve } = Promise.withResolvers();
+            nextRestore = promise;
             return resolve;
         },
         holdSort() {
@@ -522,37 +577,55 @@ async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
     note.dispatchEvent(new child.Event("input", { bubbles: true }));
     const release = holdUpdate();
     dialog.querySelector("#save").click();
-    await until(() => calls.length === 3, "edit did not request a save");
+    await until(
+        () =>
+            calls.length === 3 &&
+            !find("#editor[open]") &&
+            find(".card").textContent.includes(note.value),
+        "optimistic edit did not close the form and show its note",
+    );
     release("stale");
     await until(
-        () => dialog.querySelector("#notice").textContent.includes("草稿已保留"),
-        "draft lost",
+        () =>
+            find("#feedback.error")?.textContent.includes("草稿已保留") &&
+            !find(".card").textContent.includes(note.value),
+        "failed edit did not restore its note",
     );
-    requireInBrowser(note.value === "尚待核对的备注草稿", "editor replaced the draft");
+    find('article.card [data-action="adjust"]').click();
+    const reopened = await until(() => find("#editor[open]"), "failed draft could not be reopened");
     requireInBrowser(
-        !/回执|保存确认/u.test(dialog.querySelector("#notice").textContent),
-        "editor showed internal receipt details",
+        reopened.querySelector("#note").value === "尚待核对的备注草稿",
+        "editor replaced the draft",
     );
     requireQuietPlacement(find);
 }
 
 async function checkPlacement(controls, host) {
     const { find, drag, title } = controls;
-    const { calls, holdUpdate } = host;
+    const { calls, holdUpdate, current } = host;
     const column = () => find("article.card")?.closest(".column")?.dataset.state;
     async function verifyMove(from, to, response, count) {
         const release = holdUpdate();
         drag(find(`#column-${to}`), "drop");
-        await until(() => calls.length === count, "move did not request a save");
-        requireInBrowser(column() === from, "card moved before a valid receipt or snapshot");
+        await until(
+            () => calls.length === count && column() === to,
+            "card did not move immediately",
+        );
+        requireInBrowser(current().state === from, "fixture unexpectedly confirmed the move");
         requireInBrowser(
-            find(`#column-${from} .column-count`).textContent.trim() === "1" &&
-                find(`#column-${to} .column-count`).textContent.trim() === "0",
-            "pending move changed column counts",
+            find(`#column-${from} .column-count`).textContent.trim() === "0" &&
+                find(`#column-${to} .column-count`).textContent.trim() === "1",
+            "pending move did not change column counts",
         );
         requireQuietPlacement(find);
         release(response);
-        await until(() => column() === to, "confirmed card did not reach its new column");
+        await until(
+            () =>
+                current().state === to &&
+                column() === to &&
+                find('article.card [data-action="adjust"]:enabled'),
+            "confirmed move did not settle",
+        );
         requireQuietPlacement(find);
     }
     await verifyMove("review", "blocked", "saved", 1);
@@ -575,34 +648,40 @@ async function checkRemoteControl({ find, drag, title }, { calls, current }) {
     requireInBrowser(update?.args.id === current().id, "remote route was lost on save");
 }
 
-async function checkArchive({ find }, { calls, current }) {
+async function checkArchive({ find }, { calls, current, holdArchive, holdRestore }) {
     const button = find('.card-title-row [data-action="archive"]');
     requireInBrowser(
         button?.getAttribute("aria-label") === "归档会话",
         "missing title archive button",
     );
-    const column = button.closest(".column");
+    const releaseArchive = holdArchive();
     button.click();
     button.click();
-    await until(() => find(".archive-check.spinning:disabled"), "no per-card archive progress");
-    requireInBrowser(column.contains(find(".card")), "card moved before native confirmation");
-    await until(
-        () => current().archived && !find(".card"),
-        "confirmed archived card is still visible",
-    );
+    await until(() => !find(".card"), "archive did not immediately remove the card");
+    requireInBrowser(!current().archived, "fixture archived the card ahead of its receipt");
     requireInBrowser(
         calls.filter(({ name }) => name === "board_archive").length === 1,
         "duplicate write",
     );
     find("#archive-history-open").click();
     const row = `[data-archive-id="${current().id}"]`;
+    await until(() => find(row), "archive history did not immediately show the card");
+    releaseArchive("rejected");
+    await until(() => !find(row) && find(".card"), "a rejected archive did not restore the card");
+    find(".archive-heading button").click();
+    const confirmArchive = holdArchive();
+    find('.card-title-row [data-action="archive"]').click();
+    await until(() => !find(".card"), "archive retry did not remove the card");
+    confirmArchive("saved");
+    await until(() => current().archived, "archive receipt did not settle");
+    find("#archive-history-open").click();
     const search = find(".archive-history input");
     search.value = "no matching record";
     search.dispatchEvent(new Event("input", { bubbles: true }));
     await until(() => !find(row), "archive search didn't filter");
     search.value = current().title.slice(0, 3);
     search.dispatchEvent(new Event("input", { bubbles: true }));
-    await until(() => find(row), "archive search didn't find the same card");
+    await until(() => find(`${row} button:enabled`), "archive search didn't find the same card");
     find(`${row} button:first-child`).click();
     await until(
         () => find(".archive-transcript")?.textContent.includes("归档历史中的完整回复"),
@@ -610,8 +689,20 @@ async function checkArchive({ find }, { calls, current }) {
     );
     find(".archive-history > button").click();
     await until(() => find(`${row} button:last-child`), "return to archive list failed");
+    const releaseRestore = holdRestore();
     find(`${row} button:last-child`).click();
-    await until(() => !find(row) && find(".card"), "restored card didn't return");
+    await until(() => !find(row) && find(".card"), "restoring card didn't return immediately");
+    requireInBrowser(current().archived, "fixture restored the card ahead of its receipt");
+    releaseRestore("rejected");
+    await until(
+        () => find(`${row} button:last-child:enabled`) && !find(".card"),
+        "rejected restore didn't roll back",
+    );
+    find(`${row} button:last-child`).click();
+    await until(
+        () => !find(row) && find(".card") && !current().archived,
+        "restored card didn't settle",
+    );
 }
 
 function checkCardProperties(card, toggle) {
@@ -707,6 +798,30 @@ async function checkProjectManagement({ find, child }, { calls }) {
         () => manager() && find(".project-manager-bar option"),
         "project manager did not open",
     );
+    const fill = (position, value) => {
+        const input = manager().querySelectorAll(".project-manager-form input")[position];
+        input.value = value;
+        input.dispatchEvent(new child.Event("input", { bubbles: true }));
+    };
+    const selectAction = async (label) => {
+        find(".project-more").click();
+        await until(() => find(".project-action-list"), "menu did not open");
+        const button = [...manager().querySelectorAll(".project-action")].find(
+            (control) => control.textContent === label,
+        );
+        button.click();
+        return until(submit, "action form did not open");
+    };
+    create().click();
+    await until(submit, "create did not open");
+    fill(0, "新增项目");
+    fill(1, "/tmp/created");
+    submit().click();
+    await until(
+        () => find(".project-manager-row")?.textContent.includes("新增项目") && create()?.disabled,
+        "create did not immediately show the new row",
+    );
+    await until(() => !create().disabled, "create did not settle");
     changeHost("remote-control:fixture");
     await until(
         () => create().disabled && manager().textContent.includes("SSH"),
@@ -714,6 +829,49 @@ async function checkProjectManagement({ find, child }, { calls }) {
     );
     changeHost("remote-ssh:fixture");
     await until(() => find(".project-more"), "SSH project did not appear");
+    await selectAction("改名");
+    fill(0, "回滚项目");
+    submit().click();
+    await until(
+        () => find(".project-manager-row")?.textContent.includes("回滚项目") && create()?.disabled,
+        "rename waited for rejection",
+    );
+    await until(() => manager().textContent.includes("故意拒绝改名"), "expected rename conflict");
+    requireInBrowser(
+        find(".project-manager-form input").value === "回滚项目",
+        "rename discarded the draft",
+    );
+    find("[data-project-cancel]").click();
+    await until(
+        () => find(".project-manager-row")?.textContent.includes("SSH 项目"),
+        "rename did not restore the confirmed row",
+    );
+    await selectAction("改名");
+    fill(0, "完成改名");
+    submit().click();
+    await until(
+        () => find(".project-manager-row")?.textContent.includes("完成改名") && create()?.disabled,
+        "rename waited for success",
+    );
+    await until(() => !create().disabled, "rename did not settle");
+    await selectAction("改登记目录");
+    fill(0, "/tmp/relocated");
+    submit().click();
+    await until(
+        () =>
+            find(".project-manager-row")?.textContent.includes("/tmp/relocated") &&
+            create()?.disabled,
+        "directory change waited for success",
+    );
+    await until(() => !create().disabled, "directory modification did not settle");
+    await selectAction("显示在原生目录");
+    submit().click();
+    await until(
+        () => find(".project-status")?.textContent.includes("已关联原生目录") && create()?.disabled,
+        "link waited for success",
+    );
+    await until(() => !create().disabled, "link did not settle");
+    const completed = operations().length;
     await choose();
     requireInBrowser(
         manager().textContent.includes("2 个活动会话") &&
@@ -723,10 +881,14 @@ async function checkProjectManagement({ find, child }, { calls }) {
     find("[data-project-cancel]").click();
     await until(() => find(".project-more"), "cancelling did not return to the project");
     requireInBrowser(
-        operations().length === 0,
+        operations().length === completed,
         "opening or cancelling confirmation submitted deletion",
     );
     (await choose()).click();
+    await until(
+        () => !find(".project-manager-row") && create()?.disabled,
+        "remove did not hide the row before its response",
+    );
     await until(
         () => find(".project-status")?.textContent === "同步待确认",
         "pending project disappeared",
@@ -734,7 +896,8 @@ async function checkProjectManagement({ find, child }, { calls }) {
     (await choose()).click();
     await until(
         () =>
-            operations().length === 2 && manager().textContent.includes("当前主机没有可显示的项目"),
+            operations().length === completed + 2 &&
+            manager().textContent.includes("当前主机没有可显示的项目"),
         "confirmed removal did not refresh the list",
     );
 }
@@ -1349,17 +1512,17 @@ test("dragging the card title suppresses preview and navigation without disablin
     check(context, "navigation"));
 test("deferral requires a reason while blocked drag saves directly", (context) =>
     check(context, "deferral"));
-test("session placement follows confirmed data and keeps save internals off the board", (context) =>
+test("session placement updates immediately and reconciles without internal status feedback", (context) =>
     check(context, "placement"));
 test("dropping onto deferred reports a missing native section without changing the card", (context) =>
     check(context, "missing-deferred"));
 test("the board displays the paired Remote Control host and saves a card move on its route", (context) =>
     check(context, "remote-control"));
-test("a card stays put while archiving, then can be found, opened and restored in history", (context) =>
+test("archive and restore move between the board and history before confirmation and roll back on rejection", (context) =>
     check(context, "archive"));
 test("side-chat status expands without opening or moving the main card and clears when idle", (context) =>
     check(context, "side-chat"));
-test("project removal requires confirmation and resumes the same pending operation", (context) =>
+test("project changes appear before acknowledgement and removal resumes the same operation", (context) =>
     check(context, "project-management"));
 test("column sorting keeps intra-menu focus and reorders before saving, then rolls back on rejection", (context) =>
     check(context, "sorting"));
@@ -1417,7 +1580,7 @@ function isolatedWebHost() {
             if (snapshotFailure) throw new Error("snapshot unavailable");
             return {
                 accountScope: account.scope,
-                states: { review: "待审阅" },
+                states: { review: "待审阅", in_progress: "进行中" },
                 fourColumns: sessions.some(({ state }) => state === null),
                 sessions,
                 health: { connected: true },
@@ -1689,10 +1852,13 @@ async function installLifecycle() {
 async function todoRunLifecycle(host) {
     const row = () => document.querySelector('[data-todo-id="todo-1"]');
     const button = () => row()?.querySelector('[data-action="todo-run"]');
-    const starting = () => row()?.dataset.todoStatus === "starting" && button()?.disabled;
+    const starting = () =>
+        row()?.dataset.todoStatus === "starting" &&
+        button()?.disabled &&
+        row().closest(".column")?.dataset.state === "in_progress";
     (await until(() => button() && !button().disabled && button(), "missing draft TODO")).click();
     const run = await until(() => host.runs[0], "missing run request");
-    requireInBrowser(starting(), "starting TODO remained actionable");
+    await until(starting, "starting TODO did not appear in progress with actions disabled");
     host.card.title = "无关刷新";
     document.querySelector("#refresh").click();
     await until(
@@ -1721,7 +1887,10 @@ async function todoRunLifecycle(host) {
     host.todo.sequence++;
     document.querySelector("#refresh").click();
     await until(
-        () => row()?.dataset.todoStatus === "retry" && !button().disabled,
+        () =>
+            row()?.dataset.todoStatus === "retry" &&
+            !button().disabled &&
+            row().closest(".column")?.dataset.state === "todo",
         "confirmed retry snapshot did not restore the action",
     );
     button().click();
@@ -1729,7 +1898,10 @@ async function todoRunLifecycle(host) {
     host.todo.status = "checking";
     next.resolve({});
     await until(
-        () => row()?.dataset.todoStatus === "checking" && !button(),
+        () =>
+            row()?.dataset.todoStatus === "checking" &&
+            !button() &&
+            row().closest(".column")?.dataset.state === "in_progress",
         "readback did not replace the local starting state",
     );
 }
@@ -1947,7 +2119,12 @@ function priorityFixtureCards(host) {
     host.card.priorityRevision = revision("session");
     host.todo.priorityRevision = revision("todo");
     host.sessions.push({ ...host.card, id: "locked-session", priorityRevision: undefined });
-    host.todos.push({ ...host.todo, id: "locked-todo", status: "checking" });
+    host.todos.push({
+        ...host.todo,
+        id: "locked-todo",
+        status: "checking",
+        priorityRevision: undefined,
+    });
 }
 
 function readOnlyPriority(root, selector, label) {
@@ -2027,10 +2204,10 @@ async function editDesktopPriority(root, record, kind, writes) {
     trigger.click();
     requireInBrowser(
         trigger.getAttribute("aria-busy") === "true" &&
-            !trigger.dataset.priority &&
+            trigger.dataset.priority === "high" &&
             !root.querySelector(".priority-entry[aria-expanded=true]") &&
             root.activeElement === trigger,
-        "pending priority changed display, allowed another choice or lost focus",
+        "pending priority did not update the tag, allowed another choice or lost focus",
     );
     first.reject(new Error("验收写入失败"));
     await checkPriorityRetry(root, { record, kind, trigger, highest, first, writes });
@@ -2082,7 +2259,19 @@ async function checkRevokedPriority(root, selector, writes, revoke) {
     requireInBrowser(write.body.value === null, "the unset option did not clear priority");
     revoke();
     write.reject(new Error("写入权限已撤回"));
-    await until(() => live.textContent.includes("写入权限已撤回"), "permission failure vanished");
+    await until(
+        () =>
+            (live.textContent + root.querySelector("#feedback").textContent).includes(
+                "写入权限已撤回",
+            ),
+        "permission failure vanished",
+    );
+    await until(
+        () =>
+            root.querySelector(`${selector} .card-properties .priority-tag`)?.textContent.trim() ===
+            "优先级: 高",
+        "rollback did not restore the old read-only priority",
+    );
     readOnlyPriority(root, selector, "优先级: 高");
 }
 
@@ -2383,7 +2572,7 @@ async function pilotHistoryLimit(host) {
     const lost = writes.at(-1);
     lost.reject(new Error("连接暂不可用"));
     await until(
-        () => find(".card")?.textContent.includes("可用「刷新」核对"),
+        () => find("#feedback.error")?.textContent.includes("可用「刷新」核对"),
         "lost receipt guidance missing",
     );
     find("#refresh").click();
@@ -2397,10 +2586,14 @@ async function pilotHistoryLimit(host) {
     );
     retry.resolve({ item: { id: rejected.id, status: "rejected", message: "将被移出的结果" } });
     for (let index = 1; index <= 20; index++) {
+        const attempt = writes.length;
         (await until(archive, "archive did not re-enable after verified refusal")).click();
-        writes
-            .at(-1)
-            .resolve({ item: { id: rejected.id, status: "rejected", message: `结果 ${index}` } });
+        const write = await until(() => writes[attempt], "next archive request missing");
+        write.resolve({ item: { id: rejected.id, status: "rejected", message: `结果 ${index}` } });
+        await until(
+            () => find(".recent-row")?.textContent.includes(`结果 ${index}`),
+            "archive result missing",
+        );
     }
     await until(
         () => find(".recent-row")?.textContent.includes("结果 20"),
