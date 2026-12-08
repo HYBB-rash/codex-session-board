@@ -88,16 +88,25 @@ export function createBoardNewTarget(
         view.hint = pickerHint(projects, view.available, view.todo);
     }
 
-    function cloudOptions() {
+    function cloudOptions(selected?: string) {
         const projects = view.mode === "chat" ? (ports.snapshot().cloudProjects ?? []) : [];
-        project.replaceChildren(
+        const options = [
             new Option("默认工作区", ""),
             ...labelledCloudProjects(projects).map(({ id, label }) => new Option(label, id)),
-        );
-        if (!scope.search) {
-            const matching = projects.find(({ id }) => cloudProjectFilter(id) === scope.project);
-            if (matching) project.value = matching.id;
-        }
+        ];
+        if (
+            options.length !== project.options.length ||
+            options.some(
+                ({ value, text }, index) =>
+                    value !== project.options[index]?.value ||
+                    text !== project.options[index]?.text,
+            )
+        )
+            project.replaceChildren(...options);
+        const scoped = scope.search
+            ? undefined
+            : projects.find(({ id }) => cloudProjectFilter(id) === scope.project);
+        project.value = selected ?? scoped?.id ?? "";
         project.required = false;
         view.available = true;
         view.hint = "在原生输入页发送第一句话后创建会话。";
@@ -138,7 +147,7 @@ export function createBoardNewTarget(
         host.disabled = scope.host !== "all";
         todoOrigin = origin;
         view.todo = Boolean(origin);
-        view.cloudEnabled = !origin && ports.snapshot().cloudProjects !== undefined;
+        view.cloudEnabled = !origin && ports.snapshot().cloudEnabled === true;
         view.mode = "codex";
         optionsForHost();
         if (!scope.search && scope.project.startsWith("project:")) {
@@ -160,7 +169,7 @@ export function createBoardNewTarget(
             ports.announce(removedHost, true);
             return;
         }
-        if (!origin && ports.snapshot().cloudProjects !== undefined) {
+        if (!origin && ports.snapshot().cloudEnabled === true) {
             void showPicker(availableHosts(scope.host, false));
             return;
         }
@@ -340,9 +349,27 @@ export function createBoardNewTarget(
         }
     }
 
+    function updateCloudPicker(snapshot: BoardSnapshot) {
+        if (view.todo || (!dialog.open && !opening)) return;
+        view.cloudEnabled = snapshot.cloudEnabled === true;
+        if (view.mode === "codex") return;
+        if (!view.cloudEnabled) {
+            dialog.close();
+            return ports.announce("当前工作区的云端会话未启用。", true);
+        }
+        if (view.mode !== "chat") return;
+        const selected = project.value;
+        if (selected && !snapshot.cloudProjects?.some(({ id }) => id === selected)) {
+            dialog.close();
+            return ports.announce("云端项目已不可用，请重新选择。", true);
+        }
+        cloudOptions(selected);
+    }
+
     function update(snapshot: BoardSnapshot) {
         for (const draft of snapshot.pendingDrafts ?? [])
             draftRequests.set(draft.project, draft.requestId);
+        updateCloudPicker(snapshot);
     }
 
     return { view, open, optionsForHost, selectMode, submit, closed, recovery, resume, update };

@@ -1537,7 +1537,13 @@ function isolatedWebHost() {
     const card = initialCard();
     const sessions = [card];
     const newSessions = [];
-    const cloud = { projects: undefined, loading: false, issues: [], drafts: [] };
+    const cloud = {
+        enabled: undefined,
+        projects: undefined,
+        loading: false,
+        issues: [],
+        drafts: [],
+    };
     const todo = {
         id: "todo-1",
         hostId: "local",
@@ -1586,6 +1592,7 @@ function isolatedWebHost() {
                 sessions,
                 health: { connected: true },
                 projectCatalog: { loaded: true, items: projects },
+                cloudEnabled: cloud.enabled,
                 ...(cloud.projects && { cloudProjects: cloud.projects, cloudIssues: cloud.issues }),
                 ...(cloud.loading && { cloudLoading: true, cloudIssues: [] }),
                 todoSupported: true,
@@ -1704,6 +1711,7 @@ async function cloudProjectBrowsing(host) {
     const two = { id: "g-p-second", title: "同名项目" };
     const projectId = JSON.stringify(["chatgpt", one.id]);
     const selected = `project:${projectId}`;
+    host.cloud.enabled = true;
     host.cloud.projects = [one, two];
     for (const [id, cloudSource, project] of [
         ["project-chat", "chat", projectId],
@@ -1785,6 +1793,7 @@ async function cloudProjectDraft(host) {
     const find = (query) => document.querySelector(query);
     const projectId = "g-p-target";
     const selected = `project:${JSON.stringify(["chatgpt", projectId])}`;
+    host.cloud.enabled = true;
     host.cloud.projects = [{ id: projectId, title: "云端项目" }];
     find("#refresh").click();
     const project = await until(() => {
@@ -1811,6 +1820,65 @@ async function cloudProjectDraft(host) {
         () => host.cloud.drafts[0]?.mode === "chat" && host.cloud.drafts[0].projectId === projectId,
         "wrong cloud draft target submitted",
     );
+}
+
+async function earlyCloudDraft(host) {
+    const find = (query) => document.querySelector(query);
+    const project = () => find("#new-project");
+    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    const loading = () => find("main")?.textContent.includes("正在读取 Chat 和 Work 会话");
+    async function open(mode) {
+        const button = await until(
+            () => find("#new-session:enabled"),
+            "new session is unavailable",
+        );
+        button.click();
+        const source = await until(
+            () => find("#new-target[open] #new-source"),
+            "cloud sources waited for the directory",
+        );
+        requireInBrowser(source.value === "codex", "new session changed the default source");
+        source.value = mode;
+        source.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    host.cloud.enabled = true;
+    host.cloud.loading = true;
+    refresh();
+    await until(loading, "missing pending cloud directory");
+    for (const [index, mode] of ["chat", "work"].entries()) {
+        await open(mode);
+        requireInBrowser(
+            loading() && project().options.length === 1 && project().value === "",
+            "the default cloud target is unavailable during loading",
+        );
+        find("#new-target-open").click();
+        await until(() => host.cloud.drafts[index]?.mode === mode, "wrong early draft mode");
+        requireInBrowser(host.cloud.drafts[index].projectId === null, "wrong default draft target");
+    }
+    await open("chat");
+    const confirmed = { id: "g-p-confirmed", title: "刚读回的项目" };
+    host.cloud.projects = [confirmed];
+    host.cloud.loading = false;
+    refresh();
+    await until(
+        () => project().options[1]?.value === confirmed.id,
+        "confirmed project did not appear in the open picker",
+    );
+    requireInBrowser(project().value === "", "directory changed the selected default workspace");
+    project().value = confirmed.id;
+    host.cloud.projects = [...host.cloud.projects, { id: "g-p-other", title: "另一个项目" }];
+    refresh();
+    await until(() => project().options.length === 3, "updated catalogue did not appear");
+    requireInBrowser(project().value === confirmed.id, "directory changed the selected project");
+    host.cloud.projects = host.cloud.projects.filter(({ id }) => id !== confirmed.id);
+    refresh();
+    await until(() => !find("#new-target[open]"), "removed project silently changed the target");
+    await open("work");
+    host.cloud.enabled = false;
+    host.cloud.projects = undefined;
+    refresh();
+    await until(() => !find("#new-target[open]"), "disabling cloud left the cloud draft open");
+    requireInBrowser(host.cloud.drafts.length === 2, "closing the draft sent a request");
 }
 
 async function previewLifecycle(host) {
@@ -3179,6 +3247,8 @@ test("cloud project filters distinguish project identity and survive a partial c
     isolatedWebCheck(context, cloudProjectBrowsing));
 test("choosing Chat inherits a cloud project while Codex remains the default", (context) =>
     isolatedWebCheck(context, cloudProjectDraft));
+test("Chat and Work open default drafts during loading and an open picker receives confirmed projects", (context) =>
+    isolatedWebCheck(context, earlyCloudDraft));
 test("card background, keyboard title and TODO title retain their separate actions", (context) =>
     isolatedWebCheck(context, cardBindings));
 
