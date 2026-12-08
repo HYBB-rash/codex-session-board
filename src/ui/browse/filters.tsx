@@ -1,6 +1,13 @@
 import { nextTick, shallowReactive, shallowRef } from "vue";
+import type { CloudProject } from "../../extensions/cloud-directory.js";
 import type { BoardSnapshot } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
+import {
+    cloudDefaultProject,
+    cloudProjectFilter,
+    isCloudProjectFilter,
+    labelledCloudProjects,
+} from "./cloud-projects";
 import type { BoardCatalog, BrowsePorts, HostCatalog } from "./scope";
 
 interface FilterOption {
@@ -69,9 +76,9 @@ export function createBoardFilters(
     let catalogKey = "";
     let catalogOptions: FilterOption[] = [];
 
-    function projectOptions(host: string) {
+    function projectOptions(host: string, cloud?: CloudProject[]) {
         const items = catalog.hostProjects(host);
-        const key = JSON.stringify([host, items]);
+        const key = JSON.stringify([host, items, cloud]);
         if (key === catalogKey) return catalogOptions;
         const options: FilterOption[] = [{ value: "all", label: "全部项目" }];
         if (host !== "all") options.push({ value: "default", label: "默认工作区" });
@@ -82,6 +89,11 @@ export function createBoardFilters(
                 path: item.paths.join(" · "),
                 hostId: item.remote ? item.hostId : undefined,
             });
+        }
+        if (cloud) {
+            options.push({ value: cloudDefaultProject, label: "云端默认工作区" });
+            for (const { id, label } of labelledCloudProjects(cloud))
+                options.push({ value: cloudProjectFilter(id), label: `云端 · ${label}` });
         }
         catalogKey = key;
         catalogOptions = options;
@@ -117,37 +129,82 @@ export function createBoardFilters(
         };
     }
 
+    function resolveProject(
+        projects: FilterOption[],
+        snapshot: BoardSnapshot,
+        confirmed: BoardSnapshot,
+        remote: HostCatalog | undefined,
+    ) {
+        const selected = projects.find((option) => option.value === state.project);
+        if (selected) return { projects, selected };
+        const prior = view.projects.find((option) => option.value === state.project);
+        const projectingRemoval =
+            confirmed !== snapshot &&
+            confirmed.projectCatalog.items.some(({ id }) => `project:${id}` === state.project);
+        const unavailable = isCloudProjectFilter(state.project)
+            ? Boolean(snapshot.cloudIssues?.length)
+            : projectCatalogUnavailable(
+                  state.host === "local",
+                  remote,
+                  snapshot,
+                  memory !== undefined,
+              );
+        const retained = missingProject(prior, projectingRemoval, Boolean(unavailable));
+        if (retained) return { projects: [...projects, retained], selected: retained };
+        state.project = "all";
+        ports.announce("项目已移除，已回到当前主机的全部项目。");
+        return { projects, selected: projects[0] };
+    }
+
     function updateProjects(snapshot: BoardSnapshot, confirmed: BoardSnapshot) {
-        const allHosts = state.host === "all",
-            local = state.host === "local";
+        const allHosts = state.host === "all";
         const remote = catalog.hostCatalog(state.host);
-        view.projectUnavailable =
-            allHosts || (!snapshot.projectCatalog.loaded && (local || !remote));
-        let projects = projectOptions(state.host);
-        let project = projects.find((option) => option.value === state.project);
-        if (!project) {
-            const prior = view.projects.find((option) => option.value === state.project);
-            const projectingRemoval =
-                confirmed !== snapshot &&
-                confirmed.projectCatalog.items.some(({ id }) => `project:${id}` === state.project);
-            const unavailable = projectCatalogUnavailable(
-                local,
-                remote,
-                snapshot,
-                memory !== undefined,
-            );
-            project = missingProject(prior, projectingRemoval, Boolean(unavailable));
-            if (project) projects = [...projects, project];
-            else {
-                project = projects[0];
-                state.project = "all";
-                ports.announce("项目已移除，已回到当前主机的全部项目。");
-            }
-        }
+        const cloud =
+            allHosts && state.history === "active" && state.source !== "codex"
+                ? snapshot.cloudProjects
+                : undefined;
+        if (!cloud && isCloudProjectFilter(state.project)) state.project = "all";
+        view.projectUnavailable = allHosts
+            ? cloud === undefined
+            : !snapshot.projectCatalog.loaded && (state.host === "local" || !remote);
+        const { projects, selected } = resolveProject(
+            projectOptions(state.host, cloud),
+            snapshot,
+            confirmed,
+            remote,
+        );
         view.projects = projects;
         const history = histories.find((option) => option.value === state.history)?.label ?? "活动";
-        const projectScope = state.search ? "全部项目 · 搜索" : (project?.label ?? "全部项目");
+        const projectScope = state.search ? "全部项目 · 搜索" : (selected?.label ?? "全部项目");
         view.scope = `${view.hostLabel} · ${projectScope} · ${history}`;
+    }
+
+    function matchesProject(session: BoardSession) {
+        if (state.project === "all") return true;
+        if (state.project === cloudDefaultProject)
+            return Boolean(session.cloudSource) && session.projectId === null;
+        if (state.project === "default") return session.projectId === null && !session.projectIssue;
+        return `project:${session.projectId}` === state.project;
+    }
+
+    function matchesSearch(
+        session: BoardSession,
+        query: string,
+        projects: BoardSnapshot["projectCatalog"]["items"],
+    ) {
+        if (!query) return true;
+        const item = projects.find((project) => project.id === session.projectId);
+        return [
+            session.title,
+            session.cwd,
+            session.hostLabel,
+            session.cloudProject,
+            item && catalog.projectLabel(item),
+        ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(query);
     }
 
     function updateSessions({ projectCatalog }: BoardSnapshot) {
@@ -166,29 +223,9 @@ export function createBoardFilters(
             state.source === "all"
                 ? sessions
                 : sessions.filter((session) => state.source === (session.cloudSource ?? "codex"));
-        view.matching = bySource.filter((session) => {
-            if (state.search) {
-                if (!query) return true;
-                const item = projectCatalog.items.find(
-                    (project) => project.id === session.projectId,
-                );
-                return [
-                    session.title,
-                    session.cwd,
-                    session.hostLabel,
-                    session.cloudProject,
-                    item && catalog.projectLabel(item),
-                ]
-                    .filter(Boolean)
-                    .join(" ")
-                    .toLowerCase()
-                    .includes(query);
-            }
-            if (state.project === "all") return true;
-            if (state.project === "default")
-                return session.projectId === null && !session.projectIssue;
-            return `project:${session.projectId}` === state.project;
-        });
+        view.matching = state.search
+            ? bySource.filter((session) => matchesSearch(session, query, projectCatalog.items))
+            : bySource.filter(matchesProject);
     }
 
     function update(snapshot: BoardSnapshot, confirmed = snapshot) {

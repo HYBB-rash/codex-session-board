@@ -2,6 +2,7 @@ import { nextTick, shallowReactive } from "vue";
 import { errorText } from "../../../error-text.js";
 import type { CloudDraftTarget } from "../../../extensions/desktop/cloud-composer.js";
 import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
+import { cloudProjectFilter, labelledCloudProjects } from "../../browse/cloud-projects";
 import type { CatalogProject, createBoardBrowse, HostOption } from "../../browse/scope";
 import type { BoardDialogPorts, BoardSnapshot, BoardWritePorts } from "../../controller";
 import { tryBrowserStorage } from "../../shared/browser-storage";
@@ -91,8 +92,12 @@ export function createBoardNewTarget(
         const projects = view.mode === "chat" ? (ports.snapshot().cloudProjects ?? []) : [];
         project.replaceChildren(
             new Option("默认工作区", ""),
-            ...projects.map(({ id, title }) => new Option(title, id)),
+            ...labelledCloudProjects(projects).map(({ id, label }) => new Option(label, id)),
         );
+        if (!scope.search) {
+            const matching = projects.find(({ id }) => cloudProjectFilter(id) === scope.project);
+            if (matching) project.value = matching.id;
+        }
         project.required = false;
         view.available = true;
         view.hint = "在原生输入页发送第一句话后创建会话。";
@@ -159,7 +164,7 @@ export function createBoardNewTarget(
             void showPicker(availableHosts(scope.host, false));
             return;
         }
-        if (!scope.search && scope.project.startsWith("project:"))
+        if (!scope.search && scope.host !== "all" && scope.project.startsWith("project:"))
             return openSelectedProject(origin);
         if (scope.host === "local") return openDraft(null, "local", origin);
         void showPicker(availableHosts(scope.host, Boolean(origin)), origin);

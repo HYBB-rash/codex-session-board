@@ -1537,6 +1537,7 @@ function isolatedWebHost() {
     const card = initialCard();
     const sessions = [card];
     const newSessions = [];
+    const cloud = { projects: undefined, issues: [], drafts: [] };
     const todo = {
         id: "todo-1",
         hostId: "local",
@@ -1585,6 +1586,7 @@ function isolatedWebHost() {
                 sessions,
                 health: { connected: true },
                 projectCatalog: { loaded: true, items: projects },
+                ...(cloud.projects && { cloudProjects: cloud.projects, cloudIssues: cloud.issues }),
                 todoSupported: true,
                 todos,
             };
@@ -1592,6 +1594,10 @@ function isolatedWebHost() {
         "/api/new": (body) => {
             newSessions.push(body);
             return { ok: true };
+        },
+        "/api/cloud-new": (body) => {
+            cloud.drafts.push(body);
+            return true;
         },
         "/api/preview-reply": (body) => {
             requireInBrowser(body.id === card.id, "preview requested another card");
@@ -1624,6 +1630,7 @@ function isolatedWebHost() {
         account,
         sessions,
         newSessions,
+        cloud,
         todo,
         projects,
         todos,
@@ -1681,6 +1688,111 @@ async function boardDefaults(host) {
     requireInBrowser(
         hostFilter.value === "local" && !find("#column-review").textContent.includes("远程会话"),
         "refresh discarded the selected host",
+    );
+}
+
+async function cloudProjectBrowsing(host) {
+    const find = (query) => document.querySelector(query);
+    const card = (name) => find(`article[data-id="${name}"]`);
+    const select = (name, value) => {
+        const field = find(`#${name}-filter`);
+        field.value = value;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const one = { id: "g-p-first", title: "同名项目" };
+    const two = { id: "g-p-second", title: "同名项目" };
+    const projectId = JSON.stringify(["chatgpt", one.id]);
+    const selected = `project:${projectId}`;
+    host.cloud.projects = [one, two];
+    for (const [id, cloudSource, project] of [
+        ["project-chat", "chat", projectId],
+        ["project-work", "work", projectId],
+        ["cloud-default", "work", null],
+    ])
+        host.sessions.push({ ...host.card, id, title: id, cloudSource, projectId: project });
+    find("#refresh").click();
+    await until(
+        () => find("#project-filter")?.querySelector(`option[value='${selected}']`),
+        "cloud project missing",
+    );
+    const labels = [...find("#project-filter").options].filter(({ value }) =>
+        value.startsWith("project:"),
+    );
+    requireInBrowser(
+        new Set(labels.map(({ text }) => text)).size === 2,
+        "same-named projects are indistinguishable",
+    );
+    select("project", selected);
+    await until(
+        () => card("project-work") && !card("cloud-default") && !card(host.card.id),
+        "cloud project leaked other cards",
+    );
+    requireInBrowser(card("project-chat"), "project filter lost Chat");
+    select("source", "work");
+    await until(
+        () => !card("project-chat") && card("project-work"),
+        "source filter did not intersect project",
+    );
+    select("source", "all");
+    host.cloud.projects = [two];
+    host.cloud.issues = ["temporary catalogue failure"];
+    find("#refresh").click();
+    await until(
+        () => find("#project-filter").selectedOptions[0]?.text.includes("资料暂不可读"),
+        "partial catalogue discarded cloud project",
+    );
+    requireInBrowser(
+        card("project-chat") && !card("cloud-default"),
+        "partial catalogue widened a retained scope",
+    );
+    host.cloud.issues = [];
+    find("#refresh").click();
+    await until(
+        () => find("#project-filter").value === "all" && card("cloud-default"),
+        "confirmed project removal did not reset scope",
+    );
+    select("project", "cloud-default");
+    await until(
+        () => !card("project-chat") && card("cloud-default"),
+        "default cloud scope included project cards",
+    );
+    requireInBrowser(!card(host.card.id), "default cloud scope included local cards");
+    select("source", "codex");
+    await until(
+        () => find("#project-filter").disabled && card(host.card.id),
+        "Codex source kept the cloud project scope",
+    );
+}
+
+async function cloudProjectDraft(host) {
+    const find = (query) => document.querySelector(query);
+    const projectId = "g-p-target";
+    const selected = `project:${JSON.stringify(["chatgpt", projectId])}`;
+    host.cloud.projects = [{ id: projectId, title: "云端项目" }];
+    find("#refresh").click();
+    const project = await until(() => {
+        const field = find("#project-filter");
+        return [...field.options].some(({ value }) => value === selected) && field;
+    }, "cloud project filter missing");
+    project.value = selected;
+    project.dispatchEvent(new Event("change", { bubbles: true }));
+    find("#new-session").click();
+    await until(() => find("#new-target[open]"), "missing new-session picker");
+    const source = find("#new-source");
+    requireInBrowser(
+        source.value === "codex" && find("#new-host").value === "local",
+        "cloud project changed the local default",
+    );
+    source.value = "chat";
+    source.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(
+        () => find("#new-project").value === projectId,
+        "Chat did not inherit the cloud project",
+    );
+    find("#new-target-open").click();
+    await until(
+        () => host.cloud.drafts[0]?.mode === "chat" && host.cloud.drafts[0].projectId === projectId,
+        "wrong cloud draft target submitted",
     );
 }
 
@@ -2858,6 +2970,10 @@ test("remote TODO labels and project filters preserve raw and nullable project k
     isolatedWebCheck(context, todoProjectMatches));
 test("the board opens across hosts and defaults new sessions to the local workspace", (context) =>
     isolatedWebCheck(context, boardDefaults));
+test("cloud project filters distinguish project identity and survive a partial catalogue", (context) =>
+    isolatedWebCheck(context, cloudProjectBrowsing));
+test("choosing Chat inherits a cloud project while Codex remains the default", (context) =>
+    isolatedWebCheck(context, cloudProjectDraft));
 test("card background, keyboard title and TODO title retain their separate actions", (context) =>
     isolatedWebCheck(context, cardBindings));
 

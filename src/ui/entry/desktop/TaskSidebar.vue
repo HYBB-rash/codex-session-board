@@ -90,6 +90,7 @@ import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { visibleStates } from "../../../extensions/placement";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
+import { labelledCloudProjects } from "../../browse/cloud-projects";
 import {
     confirmedSidebarProject,
     currentSidebarSession,
@@ -165,9 +166,9 @@ const currentSession = computed(() => currentSidebarSession(projected.value, mai
 const followedProject = computed(() => confirmedSidebarProject(currentSession.value));
 const projects = computed(() => sidebarProjectOptions([
     ...(projected.value?.projectCatalog.items ?? []),
-    ...(projected.value?.cloudProjects ?? []).map(({id, title}) => ({
+    ...labelledCloudProjects(projected.value?.cloudProjects ?? []).map(({id, label}) => ({
         id: cloudProjectKey(id),
-        label: title,
+        label,
         hostLabel: "云端",
         paths: [],
     })),
