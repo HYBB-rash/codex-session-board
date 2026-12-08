@@ -1,7 +1,7 @@
 import { nextTick, ref, shallowRef, watch } from "vue";
 import { errorText } from "../error-text.js";
 import type { SortPreference } from "../extensions/column-sort.js";
-import type { PriorityEdit } from "../extensions/priority-types.js";
+import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/service.js";
 import { createBoardArchive } from "./archive/controls";
 import type { DesktopResults } from "./archive/pilot";
@@ -154,7 +154,7 @@ export function startBoardPage(
         return { enabled: () => enabled, toggle };
     }
 
-    async function savePriority(edit: Omit<PriorityEdit, "accountScope">) {
+    async function savePriority(edit: BoardPriorityEdit) {
         const { accountScope } = snapshot();
         if (!accountScope || !openConversation || filtersLocked())
             return "当前无法保存优先级，请稍后重试。";

@@ -12,12 +12,16 @@ const labels = { high: "高", medium: "中", low: "低" };
 const levels = [...priorityLevels, null].map((id) => ({ id, name: id ? labels[id] : "未设置" }));
 
 type PrioritySave = BoardControls["savePriority"];
-type PriorityCard = PriorityFields & Pick<BoardSession, "id" | "hostId" | "threadId" | "title">;
+type PriorityCard = PriorityFields &
+    Pick<BoardSession, "id" | "hostId" | "threadId" | "title" | "cloudSource">;
 type PriorityKind = "todo" | "session";
 
 const priorityText = (priority: Priority) => `优先级: ${priority ? labels[priority] : "未设置"}`;
-const targetId = (card: PriorityCard, kind: PriorityKind) =>
-    kind === "todo" ? card.id : card.threadId;
+function priorityTarget(card: PriorityCard, kind: PriorityKind) {
+    if (card.cloudSource) return { kind: "cloud" as const, id: card.id };
+    const id = kind === "todo" ? card.id : card.threadId;
+    return id && card.hostId ? { kind, id, hostId: card.hostId } : undefined;
+}
 
 interface PriorityFieldProps {
     card: PriorityCard;
@@ -37,13 +41,13 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
     );
 
     async function choose(value: Priority) {
-        const { hostId, priority, priorityRevision: revision } = props.card;
+        const { priority, priorityRevision: revision } = props.card;
         const { save } = props;
-        const id = targetId(props.card, props.kind);
-        if (!save || !hostId || !id || !revision || saving.value || value === (priority ?? null)) {
+        const target = priorityTarget(props.card, props.kind);
+        if (!save || !target || !revision || saving.value || value === (priority ?? null)) {
             return;
         }
-        const edit = { ...revision, kind: props.kind, hostId, id, value };
+        const edit = { ...revision, ...target, value };
         const previous = attempted;
         const retry =
             previous?.value === value &&
@@ -82,8 +86,7 @@ export const PriorityField = defineComponent({
                 !!(
                     props.save &&
                     props.card.priorityRevision &&
-                    props.card.hostId &&
-                    targetId(props.card, props.kind)
+                    priorityTarget(props.card, props.kind)
                 ),
         );
         watch(editable, (allowed) => {

@@ -13,6 +13,7 @@ import {
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
 import type { BoardState } from "../../extensions/placement.js";
+import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
 import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
@@ -60,6 +61,11 @@ function projectCard(
     const id = cardId(scope, row.id);
     const project = catalog.projects.find(({ id }) => id === row.projectId);
     const canWrite = writes && writableCloudOrigin(row.origin) && !pending;
+    const version = record?.version ?? 0;
+    const priority = {
+        priority: record?.priority ?? undefined,
+        priorityRevision: row.archived ? undefined : { storeId: scope, recordKey: id, version },
+    };
     return {
         id,
         title: row.title,
@@ -75,6 +81,7 @@ function projectCard(
         canOpen: true,
         canDefer: true,
         readOnly: row.archived,
+        ...priority,
         threadId: row.id,
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
@@ -83,7 +90,7 @@ function projectCard(
         state: record?.state && Object.hasOwn(states, record.state) ? record.state : null,
         note: record?.note ?? "",
         deferReason: record?.deferred?.reason ?? null,
-        version: record?.version ?? 0,
+        version,
         inputVersion: 0,
         sectionVersion: id,
         manual: record?.manual ?? false,
@@ -119,6 +126,7 @@ function editedRecord(edit: CloudEdit, card: BoardSession, states: Snapshot["sta
         version: card.version + 1,
         inputVersion: card.inputVersion,
         manual: true,
+        ...(card.priority && { priority: card.priority }),
         ...(reason && { deferred: { sectionVersion: card.id, reason } }),
     };
 }
@@ -142,6 +150,13 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
     };
     function assertVisit(expected: Visit) {
         if (current() !== expected) throw new Error("看板工作区已变更，请刷新");
+    }
+
+    async function confirmAccount(active: Visit) {
+        const identity = await desktop.context();
+        assertVisit(active);
+        if (accountKey(identity) !== accountKey(active.owner))
+            throw new Error("App 账号已变更，请刷新");
     }
 
     function refresh(expected: Visit) {
@@ -280,6 +295,32 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             };
         },
         changeConversation,
+        async priority(id: string, input: Partial<CloudPriorityEdit>) {
+            const { active, row } = target(id);
+            const account = active.owner.accountScope;
+            if (row.archived || input.accountScope !== account)
+                throw new Error("当前没有可修改优先级的云端会话");
+            if (
+                input.kind !== "cloud" ||
+                input.storeId !== account ||
+                input.recordKey !== id ||
+                !isPriority(input.value)
+            )
+                throw new Error("云端优先级参数无效");
+            const records = await ports.load(account);
+            const previous = records[id] ?? { note: "", version: 0, inputVersion: 0 };
+            if ((previous.priority ?? null) === input.value) return { ok: true };
+            if (previous.version !== input.version) throw new Error("卡片已更新，请刷新后重试");
+            await confirmAccount(active);
+            await ports.save({
+                account,
+                id,
+                expected: previous.version,
+                record: { ...previous, version: previous.version + 1, priority: input.value },
+            });
+            assertVisit(active);
+            return { ok: true };
+        },
         async open(id: string, boardRoute?: string): Promise<ConversationTarget> {
             const { active, catalog, row } = target(id);
             const projectId = catalog.projects.some((project) => project.id === row.projectId)
@@ -306,10 +347,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             const records = await ports.load(account);
             const previous = projectCard(account, row, catalog, base.states, records[id]);
             const record = editedRecord(edit, previous, base.states);
-            const identity = await desktop.context();
-            assertVisit(active);
-            if (accountKey(identity) !== accountKey(active.owner))
-                throw new Error("App 账号已变更，请刷新");
+            await confirmAccount(active);
             await ports.save({ account, id, expected: previous.version, record });
             assertVisit(active);
             return {
@@ -362,6 +400,7 @@ function cloudRequest(
     body: object,
 ) {
     if (path === "/api/state") return cloud.edit(board.snapshot(), body, Boolean(boardRoute));
+    if (path === "/api/priority") return cloud.priority(id, body);
     if (!boardRoute) throw new Error("请从桌面看板打开此云端操作");
     switch (path) {
         case "/api/cloud-rename":

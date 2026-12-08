@@ -1,5 +1,5 @@
 import { render } from "vue";
-import type { PriorityEdit } from "../extensions/priority-types.js";
+import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { TodoCard } from "../extensions/todo/service.js";
 import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
@@ -26,7 +26,7 @@ export interface BoardModel {
 export interface BoardDependencies {
     canSort: SortMenuProps["canChange"];
     saveSort: SortMenuProps["save"];
-    savePriority: (edit: Omit<PriorityEdit, "accountScope">) => Promise<string | undefined>;
+    savePriority: (edit: BoardPriorityEdit) => Promise<string | undefined>;
     date: (value: number) => string;
     project: (session: BoardSession) => ProjectTag;
     actions: ReturnType<typeof createBoardArchive>["cardActions"];
