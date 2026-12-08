@@ -81,7 +81,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { errorText } from "../../../error-text";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { visibleStates } from "../../../extensions/placement";
@@ -93,15 +93,17 @@ import {
     sessionsInSidebarScope,
     sidebarProjectOptions,
 } from "../../browse/sidebar-scope";
-import { confirmedSessionState, type EditorPorts, stateEdit } from "../../edit/edits";
+import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
 import type { BoardSession } from "../../session";
+import type { SessionChanges } from "../../session-changes";
 import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { groupSessionColumns } from "../../sorting";
 
-const { board, mainConversation, setEnhancerVisible, expand } = defineProps<{
+const { board, changes, mainConversation, setEnhancerVisible, expand } = defineProps<{
     board: BoardService;
+    changes: SessionChanges;
     mainConversation: Readonly<Ref<MainConversation | null>>;
     setEnhancerVisible: (visible: boolean) => void;
     expand: (origin: HTMLElement) => void;
@@ -118,7 +120,6 @@ const editor = useTemplateRef("editor");
 const viewSelector = useTemplateRef("viewSelector");
 const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
-const saving = shallowRef<BoardSession>();
 const deferring = ref(false);
 const taskStates = computed(() => model.value?.states ?? visibleStates("four"));
 let stop: (() => void) | undefined;
@@ -134,8 +135,18 @@ watch(
     { flush: "post" },
 );
 
-const groups = computed(() => {
+const projected = computed(() => {
     const snapshot = model.value;
+    if (!snapshot) return;
+    const { items, loaded } = snapshot.projectCatalog;
+    return changes.project({
+        ...snapshot,
+        health: {},
+        projectCatalog: { loaded, items: items.map(({ origin: _, ...project }) => project) },
+    });
+});
+const groups = computed(() => {
+    const snapshot = projected.value;
     if (!snapshot) return [];
     const sessions = sessionsInSidebarScope(snapshot.sessions, scope.value, currentSession.value);
     const { columns, unplaced } = groupSessionColumns(snapshot, sessions, true);
@@ -144,9 +155,9 @@ const groups = computed(() => {
         : columns;
 });
 
-const currentSession = computed(() => currentSidebarSession(model.value, mainConversation.value));
+const currentSession = computed(() => currentSidebarSession(projected.value, mainConversation.value));
 const followedProject = computed(() => confirmedSidebarProject(currentSession.value));
-const projects = computed(() => sidebarProjectOptions(model.value?.projectCatalog.items ?? []));
+const projects = computed(() => sidebarProjectOptions(projected.value?.projectCatalog.items ?? []));
 const projectNames = computed(() => new Map(projects.value.map(({ id, label }) => [id, label])));
 const fixedProjectUnavailable = computed(() =>
     scope.value.startsWith("project:") && !projects.value.some(({ value }) => value === scope.value));
@@ -185,7 +196,7 @@ function writable(card: BoardSession) {
 }
 
 function canStart(card: BoardSession) {
-    return writable(card) && !saving.value && !deferring.value;
+    return writable(card) && !changes.busy(model.value?.accountScope, card) && !deferring.value;
 }
 
 function startDrag(card: BoardSession, event: DragEvent) {
@@ -258,18 +269,20 @@ function sidebarElement<ElementType extends HTMLElement>(selector: string) {
 }
 
 async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
-    if (!sameAccount(card) || saving.value) throw new Error("当前无法保存，请刷新后重试。");
-    saving.value = card;
-    try {
-        const receipt = await board.request("/api/state", edit);
-        const confirmed = confirmedSessionState(board.snapshot(), card, receipt);
-        if (confirmed.state !== edit.state)
-            throw new Error("未能确认任务已移入目标分区，请刷新核对。");
-        if (!sameAccount(card)) return;
-        openByStatus.value[confirmed.state ?? ""] = true;
-    } finally {
-        if (saving.value === card) saving.value = undefined;
-    }
+    if (!sameAccount(card)) throw new Error("当前无法保存，请刷新后重试。");
+    if (edit.state) openByStatus.value[edit.state] = true;
+    await saveSessionEdit({
+        changes,
+        snapshot: () => model.value ?? board.snapshot(),
+        request: (path, body) => board.request(path, body),
+        invalidateSnapshot() {},
+        load: () => board.refresh().then(() => {}, () => {}),
+        accept(confirmed) {
+            if (!model.value || !sameAccount(card)) return;
+            model.value = { ...model.value, sessions: model.value.sessions.map((row) =>
+                row.id === confirmed.id ? confirmed : row) };
+        },
+    }, card, edit);
 }
 
 function cachedLabel(card: BoardSession) {
@@ -288,8 +301,12 @@ const editorPorts: EditorPorts = {
         if (!next || !writable(next)) throw new Error("这条会话暂不可修改，请检查主机连接");
         return next;
     },
-    closed(card) {
+    failed(text, card) {
+        if (sameAccount(card)) message.value = text;
+    },
+    async closed(card) {
         deferring.value = false;
+        await nextTick();
         if (!sameAccount(card)) return;
         const title = sidebarElement<HTMLButtonElement>(`[data-task-id="${CSS.escape(card.id)}"]`);
         (title?.closest("details[open]") ? title : viewSelector.value)?.focus();
@@ -302,7 +319,6 @@ onMounted(() => {
             opening++;
             endDrag();
             deferring.value = false;
-            saving.value = undefined;
             message.value = "";
             scope.value = "all";
             openByStatus.value = {};

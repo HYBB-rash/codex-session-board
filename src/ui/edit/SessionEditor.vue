@@ -76,8 +76,9 @@
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from "vue";
+import { errorText } from "../../error-text";
 import type { BoardSession } from "../session";
-import { readDraft, writeDraft } from "./drafts";
+import { failedEdit, readDraft, writeDraft } from "./drafts";
 import { type EditorPorts, stateEdit } from "./edits";
 
 const dialog = ref<HTMLDialogElement>();
@@ -108,11 +109,12 @@ async function open(
     states.value = options;
     retained = readDraft(card);
     editedNote.value = retained ?? undefined;
-    editedDeferReason.value = undefined;
+    const recovery = failedEdit(card);
+    editedDeferReason.value = recovery?.deferReason;
     title.value = card.title;
-    state.value = (typeof target === "string" ? target : fixedState) || editorState(card);
-    failed.value = false;
-    notice.value = retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。";
+    state.value = (typeof target === "string" ? target : fixedState) || recovery?.state || editorState(card);
+    failed.value = Boolean(recovery);
+    notice.value = recovery?.message ?? (retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。");
     dialog.value.showModal();
     await nextTick();
     const field = state.value === "deferred" ? "#defer-reason" : "#note";
@@ -158,18 +160,10 @@ function reasonForSave() {
     return reason;
 }
 
-function retainFailedNote(card: BoardSession) {
-    if (editedNote.value === undefined) return " 请重新核对当前状态和备注。";
-    retained = editedNote.value;
-    return writeDraft(card, retained)
-        ? " 备注草稿已保留，请重新核对后保存。"
-        : " 备注仍在编辑框中，请保留后重新核对。";
-}
-
 function applyLatest(edit: Edit, latest: BoardSession) {
     if (active.value !== edit) return;
     active.value = { ...edit, card: latest };
-    state.value = edit.fixedState || editorState(latest);
+    if (!states.value[state.value] && state.value !== "auto") state.value = edit.fixedState || editorState(latest);
     failed.value = false;
     notice.value =
         editedNote.value === undefined
@@ -186,14 +180,20 @@ async function rename() {
     if (!edit?.ports.rename || busy.value) return;
     busy.value = true;
     notice.value = "";
+    const desired = title.value.trim();
+    active.value = { ...edit, card: { ...edit.card, title: desired } };
+    const current = active.value;
     try {
-        const confirmed = await edit.ports.rename(edit.card, title.value);
-        if (active.value !== edit) return;
+        const confirmed = await edit.ports.rename(edit.card, desired);
+        if (active.value !== current) return;
         active.value = { ...edit, card: { ...edit.card, title: confirmed } };
         title.value = confirmed;
         notice.value = "会话标题已保存。";
     } catch (error) {
-        if (active.value === edit) notice.value = (error as Error).message;
+        if (active.value === current) {
+            active.value = edit;
+            notice.value = errorText(error);
+        }
     } finally {
         busy.value = false;
     }
@@ -202,30 +202,34 @@ async function rename() {
 async function submit(action: "save" | "refresh") {
     const edit = active.value;
     if (!edit || busy.value) return;
-    const saving = action === "save";
-    const reason = saving ? reasonForSave() : undefined;
-    if (reason === "") return;
-    busy.value = true;
-    if (saving) notice.value = "";
     const { card, ports } = edit;
-    try {
-        if (!saving) {
+    if (action === "refresh") {
+        busy.value = true;
+        try {
             applyLatest(edit, await ports.refresh(card));
-            return;
+        } catch (error) {
+            if (active.value === edit) notice.value = errorText(error);
+        } finally {
+            busy.value = false;
         }
-        const request = stateEdit(card, state.value === "auto" ? null : state.value, note.value, reason);
-        await ports.save(card, request);
-        if (active.value !== edit) return;
+        return;
+    }
+    const reason = reasonForSave();
+    if (reason === "") return;
+    const stateChoice = state.value;
+    const content = note.value;
+    const request = stateEdit(card, stateChoice === "auto" ? null : stateChoice, content, reason);
+    writeDraft(card, content);
+    const saving = ports.save(card, request);
+    dismiss();
+    try {
+        await saving;
         writeDraft(card, null);
-        dismiss();
+        failedEdit(card, null);
     } catch (error) {
-        if (!saving) notice.value = (error as Error).message;
-        else if (active.value === edit) {
-            failed.value = true;
-            notice.value = (error as Error).message + retainFailedNote(card);
-        }
-    } finally {
-        busy.value = false;
+        const message = `修改未保存，草稿已保留。${errorText(error)}`;
+        failedEdit(card, { state: stateChoice, deferReason: reason ?? "", message });
+        ports.failed(message, card);
     }
 }
 

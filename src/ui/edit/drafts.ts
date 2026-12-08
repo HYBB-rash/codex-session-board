@@ -38,3 +38,18 @@ export function readDraft(card: BoardSession) {
     };
     return transientNotes.get(key) ?? tryBrowserStorage(stored) ?? null;
 }
+
+interface FailedEdit {
+    state: string;
+    deferReason: string;
+    message: string;
+}
+
+const failedEdits = new Map<string, FailedEdit>();
+
+export function failedEdit(card: BoardSession, update?: FailedEdit | null) {
+    const key = draftKey(card);
+    if (update === null) failedEdits.delete(key);
+    else if (update) failedEdits.set(key, update);
+    return failedEdits.get(key);
+}

@@ -1,7 +1,10 @@
+import { nextTick } from "vue";
+import { errorText } from "../../error-text.js";
 import type { CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import type { BoardService } from "../../extensions/service.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, cardSelector, sessionRevision } from "../session";
+import { matchesSession, type SessionChanges } from "../session-changes";
 import type SessionEditor from "./SessionEditor.vue";
 
 export interface EditorPorts {
@@ -9,6 +12,7 @@ export interface EditorPorts {
     refresh(session: BoardSession): Promise<BoardSession>;
     rename?(session: BoardSession, title: string): Promise<string>;
     closed(session: BoardSession): void;
+    failed(message: string, session: BoardSession): void;
 }
 
 export type OpenEditor = InstanceType<typeof SessionEditor>["open"];
@@ -27,19 +31,12 @@ interface EditsPorts extends BoardWritePorts {
         path: "/api/sessions" | "/api/state" | "/api/cloud-rename",
         body?: object,
     ): Promise<unknown>;
-    setSaving(id?: string): void;
+    changes: SessionChanges;
+    accept(session: BoardSession): void;
     canAdjust(session: BoardSession): boolean;
 }
 
 type StateResult = Partial<Awaited<ReturnType<BoardService["update"]>>>;
-
-function matchesCard(session: BoardSession) {
-    return (row: BoardSession | undefined) =>
-        row?.id === session.id &&
-        row.accountScope === session.accountScope &&
-        (row.hostId || "local") === (session.hostId || "local") &&
-        (row.threadId || row.id) === (session.threadId || session.id);
-}
 
 export function confirmedSessionState(
     data: Pick<BoardSnapshot, "sessions" | "states">,
@@ -49,7 +46,7 @@ export function confirmedSessionState(
     const { version, inputVersion } = session;
     const result = receipt as StateResult | null;
     const confirmed = result?.session;
-    const matches = matchesCard(session);
+    const matches = (row: BoardSession) => matchesSession(session, row);
     if (
         result?.ok !== true ||
         !confirmed ||
@@ -70,63 +67,117 @@ export function confirmedSessionState(
     return confirmed;
 }
 
+export async function saveSessionEdit(
+    ports: Pick<EditsPorts, "changes" | "request" | "invalidateSnapshot" | "load"> & {
+        snapshot(): Pick<BoardSnapshot, "accountScope" | "sessions" | "states">;
+        accept(session: NonNullable<StateResult["session"]>): void;
+    },
+    session: BoardSession,
+    edit: ReturnType<typeof stateEdit>,
+) {
+    const { accountScope } = ports.snapshot();
+    const state = edit.state;
+    const note = edit.note?.trim() ?? session.note;
+    const deferReason =
+        state === "deferred" ? (edit.deferReason ?? session.deferReason ?? null) : null;
+    const done = ports.changes.patch(accountScope, session, {
+        state: state ?? session.state,
+        note,
+        deferReason,
+    });
+    ports.invalidateSnapshot();
+    try {
+        const receipt = await ports.request("/api/state", edit);
+        const data = ports.snapshot();
+        if (data.accountScope !== accountScope) throw new Error("看板账号已变更");
+        ports.accept(confirmedSessionState(data, session, receipt));
+    } catch (error) {
+        ports.invalidateSnapshot();
+        await ports.load();
+        const data = ports.snapshot();
+        const current = data.sessions.find((row) => matchesSession(session, row));
+        if (
+            data.accountScope !== accountScope ||
+            !current ||
+            current.version <= session.version ||
+            current.state !== state ||
+            current.note !== note ||
+            (state === "deferred" && (current.deferReason ?? null) !== (deferReason ?? null))
+        )
+            throw error;
+    } finally {
+        ports.invalidateSnapshot();
+        done();
+    }
+}
+
+function acceptTitle(ports: EditsPorts, session: BoardSession, title: string) {
+    const current = ports.snapshot().sessions.find((row) => matchesSession(session, row));
+    if (current?.title === session.title) ports.accept({ ...current, title });
+}
+
 export function createBoardEdits(
     root: HTMLElement,
     fallback: () => HTMLElement,
     openEditor: OpenEditor,
     ports: EditsPorts,
 ) {
-    async function save(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
-        ports.setSaving(session.id);
-        try {
-            ports.announce("");
-            ports.render();
-            ports.invalidateSnapshot();
-            const receipt = await ports.request("/api/state", edit);
-            const data = ports.snapshot();
-            const confirmed = confirmedSessionState(data, session, receipt);
-            const matches = matchesCard(session);
-            data.sessions = data.sessions.map((row) => (matches(row) ? confirmed : row));
-        } finally {
-            ports.setSaving();
-            ports.render();
-        }
-    }
     const editor: EditorPorts = {
         async rename(session, title) {
             if (ports.busy()) throw new Error("已有操作正在执行，请稍后改名。");
+            const desired = title.trim();
+            if (!desired || desired.length > 200) throw new Error("请输入 1 至 200 字的会话标题");
+            const done = ports.changes.patch(ports.snapshot().accountScope, session, {
+                title: desired,
+            });
             ports.invalidateSnapshot();
-            const receipt = (await ports.request("/api/cloud-rename", {
-                id: session.id,
-                title,
-                previousTitle: session.title,
-            })) as CloudWriteResult;
-            if (receipt.status === "confirmed") return receipt.row.title;
-            if (receipt.status === "rejected") throw new Error(receipt.message);
-            throw new Error("改名结果待核对，请关闭编辑窗口并刷新看板。");
+            try {
+                const receipt = (await ports.request("/api/cloud-rename", {
+                    id: session.id,
+                    title: desired,
+                    previousTitle: session.title,
+                })) as CloudWriteResult;
+                if (receipt.status === "confirmed") {
+                    acceptTitle(ports, session, receipt.row.title);
+                    return receipt.row.title;
+                }
+                if (receipt.status === "rejected") throw new Error(receipt.message);
+                await ports.load();
+                return desired;
+            } catch (error) {
+                await ports.load();
+                const current = ports
+                    .snapshot()
+                    .sessions.find((row) => matchesSession(session, row));
+                if (current?.title === desired) return desired;
+                throw error;
+            } finally {
+                ports.invalidateSnapshot();
+                done();
+            }
         },
         async save(session, edit) {
             if (ports.busy()) throw new Error("已有操作正在执行，请稍后保存。");
-            try {
-                await save(session, edit);
-            } catch (error) {
-                throw new Error("本次修改需要重新核对。", { cause: error });
-            }
+            await saveSessionEdit(ports, session, edit);
         },
         async refresh(session) {
             const data = (await ports.request("/api/sessions")) as BoardSnapshot;
-            const latest = data.sessions.find(matchesCard(session));
+            const latest = data.sessions.find((row) => matchesSession(session, row));
             if (!latest || !ports.canAdjust(latest))
                 throw new Error("当前会话无法编辑，请关闭并刷新。");
             return latest;
         },
-        closed(session) {
+        failed(message) {
+            ports.announce(message, true);
+        },
+        async closed(session) {
             ports.render();
-            void ports.load();
+            await nextTick();
             const surface = root.getRootNode() as ParentNode;
-            const button = surface
-                .querySelector(cardSelector(session.id))
-                ?.querySelector<HTMLButtonElement>('[data-action="adjust"]:not(:disabled)');
+            const card = surface.querySelector(cardSelector(session.id));
+            const button =
+                card?.querySelector<HTMLButtonElement>('[data-action="adjust"]:enabled') ??
+                card?.querySelector<HTMLButtonElement>(".card-title:enabled");
             (button || fallback()).focus({ preventScroll: true });
         },
     };
@@ -145,11 +196,10 @@ export function createBoardEdits(
         async move(session: BoardSession, state: string) {
             if (!ports.canAdjust(session)) return;
             try {
-                await save(session, stateEdit(session, state));
-            } catch {
-                return;
-            } finally {
-                await ports.load();
+                ports.announce("");
+                await saveSessionEdit(ports, session, stateEdit(session, state));
+            } catch (error) {
+                ports.announce(errorText(error), true);
             }
         },
     };
