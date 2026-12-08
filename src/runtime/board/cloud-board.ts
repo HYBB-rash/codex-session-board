@@ -226,7 +226,8 @@ function projectSnapshot<T extends Snapshot>(
             Boolean(pending && now >= pending.retryAt),
         );
     };
-    const cloud = live.map((row) => project(row, projects, writes));
+    const knownProjects = catalog?.projects ?? active.cached?.projects ?? [];
+    const cloud = live.map((row) => project(row, knownProjects, writes));
     const currentIds = new Set(live.map(({ id }) => id));
     for (const row of cachedOnlyConversations(active)) {
         if (currentIds.has(row.id)) continue;
@@ -647,15 +648,24 @@ export function createCloudBoard(
         return { active, row: cached, cached: true };
     }
 
+    async function readOpenProject(active: Visit, row: CloudConversation, cached: boolean) {
+        const { available } = prepareObservation(active, row.id);
+        const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
+        assertVisit(active);
+        if (cached && available() && cachedOnlyConversations(active).includes(row)) {
+            acceptExactRow(active, exact);
+            publish();
+        }
+        return exact.projectId;
+    }
+
     async function conversationProject(active: Visit, row: CloudConversation, cached: boolean) {
         if (active.cooldown.paused()) return row.projectId;
         const catalog = cached ? undefined : active.catalog;
         if (catalog?.projects.some(({ id }) => id === row.projectId)) return row.projectId;
         if (catalog && (!row.projectId || !catalog.issues.length)) return null;
         try {
-            const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
-            assertVisit(active);
-            return exact.projectId;
+            return await readOpenProject(active, row, cached);
         } catch (error) {
             assertVisit(active);
             if (!noteCatalogueLimit(active, error)) throw error;
@@ -934,7 +944,7 @@ export function createCloudBoard(
             if (base.accountScope !== account || row.archived)
                 throw new Error("当前没有可编辑的云端会话");
             const records = await ports.load(account);
-            const projects = active.catalog?.projects ?? [];
+            const projects = active.catalog?.projects ?? active.cached?.projects ?? [];
             const previous = projectCard(account, row, projects, base.states, records[id]);
             const record = editedRecord(edit, previous, base.states, records[id]);
             await confirmAccount(active);

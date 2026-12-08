@@ -364,7 +364,7 @@ for (const delay of [60000, 120001]) {
     });
 }
 
-test("saved cloud cards can open while the directory is pending using the current App project", async () => {
+test("opening saved cloud cards enables editing and restoring after an exact App read", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const chat = cloudConversation({
         id: "00000000-0000-4000-8000-00000000012a",
@@ -381,32 +381,54 @@ test("saved cloud cards can open while the directory is pending using the curren
         finishDirectory = resolve;
     });
     const requests: string[] = [];
-    let workReadable = true;
+    let workReadable = false;
+    let stored: Record<string, CardRecord> = {};
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
         async sidebar(command) {
+            if (command.kind === "context") return { ...owner, sections: [] };
             assert.equal(command.kind, "cloud");
-            if (command.action === "history") return { rows: [], nextOffset: null };
-            if (command.action === "directory") return directory;
-            if (command.action === "read") {
-                requests.push(`read:${command.id}`);
-                if (command.id === chat.id) return { ...chat, projectId: "g-p-current" };
-                if (!workReadable) throw new Error("App 无法访问此会话");
-                return work;
+            switch (command.action) {
+                case "history":
+                    return { rows: [], nextOffset: null };
+                case "directory":
+                    return directory;
+                case "read":
+                    requests.push(`read:${command.id}`);
+                    if (command.id === chat.id) return { ...chat, projectId: "g-p-current" };
+                    if (!workReadable) throw new Error("App 无法访问此会话");
+                    return work;
+                case "change": {
+                    const { change } = command;
+                    requests.push(`change:${command.id}:${change.kind}`);
+                    const row =
+                        change.kind === "rename"
+                            ? { ...work, title: change.title }
+                            : { ...chat, projectId: "g-p-current", archived: change.archived };
+                    return { status: "confirmed", row };
+                }
+                case "open":
+                    requests.push(`open:${command.id}:${command.projectId}`);
+                    return null;
+                default:
+                    assert.fail("unexpected App command");
             }
-            assert.equal(command.action, "open");
-            requests.push(`open:${command.id}:${command.projectId}`);
-            return null;
         },
     });
     const board = createCloudBoard(desktop, {
         owner: () => owner,
-        load: async () => ({}),
-        async save() {},
+        load: async () => stored,
+        async save({ id, record }) {
+            stored = { ...stored, [id]: record };
+        },
         catalogueCache: {
             async load() {
-                return { checkedAt: 500, conversations: [chat, work], projects: [] };
+                return {
+                    checkedAt: 500,
+                    conversations: [chat, work],
+                    projects: [{ id: "g-p-current", title: "Current project" }],
+                };
             },
             async save() {},
         },
@@ -425,21 +447,120 @@ test("saved cloud cards can open while the directory is pending using the curren
         const [savedChat] = loading.archivedSessions;
         assert(savedWork?.canOpen && savedWork.readOnly && !savedWork.canArchive);
         assert(savedChat?.canOpen && savedChat.readOnly && !savedChat.canRestore);
-        await board.open(savedChat.id);
-        await board.open(savedWork.id);
-        workReadable = false;
         await assert.rejects(board.open(savedWork.id), /App 无法访问此会话/);
-        assert.deepEqual(requests, [
+        const waiting = await board.snapshot(base, false, true);
+        assert(waiting.sessions[0]?.readOnly && !waiting.sessions[0]?.canRename);
+        await board.open(savedChat.id);
+        workReadable = true;
+        await board.open(savedWork.id);
+        const confirmed = await board.snapshot(base, false, true);
+        const [liveWork] = confirmed.sessions;
+        const [liveChat] = confirmed.archivedSessions;
+        assert(
+            liveWork?.canOpen && liveWork.canRename && liveWork.canArchive && !liveWork.readOnly,
+        );
+        assert(liveChat?.canOpen && liveChat.canRestore);
+        assert.equal(liveChat.cloudProject, "Current project");
+        await board.edit(base, { ...sessionRevision(liveWork), state: null, note: "Work note" });
+        assert.equal((await board.snapshot(base, false)).sessions[0]?.note, "Work note");
+        await board.changeConversation(
+            liveWork.id,
+            { kind: "rename", previousTitle: work.title, title: "Current Work" },
+            "board",
+        );
+        await board.changeConversation(
+            liveChat.id,
+            { kind: "archive", archived: false, updatedAt: liveChat.updatedAt },
+            "board",
+        );
+        assert.deepEqual(requests.slice(0, 7), [
+            `read:${work.id}`,
             `read:${chat.id}`,
             `open:${chat.id}:g-p-current`,
             `read:${work.id}`,
             `open:${work.id}:null`,
-            `read:${work.id}`,
+            `change:${work.id}:rename`,
+            `change:${chat.id}:archive`,
         ]);
     } finally {
         finishDirectory({ conversations: [chat, work], projects: [], issues: [], conflicts: [] });
-        await board.snapshot(base, true);
     }
+    const merged = await board.snapshot(base, true);
+    assert.equal(
+        merged.sessions.find(({ threadId }) => threadId === work.id)?.title,
+        "Current Work",
+    );
+    assert.equal(merged.sessions.find(({ threadId }) => threadId === work.id)?.note, "Work note");
+    assert.equal(
+        merged.sessions.find(({ threadId }) => threadId === chat.id)?.projectId,
+        '["chatgpt","g-p-current"]',
+    );
+    assert.deepEqual(merged.archivedSessions, []);
+});
+
+test("a delayed cache lookup does not replace a newer cross-window confirmation", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const chat = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000012c",
+        title: "Original Chat",
+        is_archived: false,
+    });
+    const archived = { ...chat, archived: true, title: "Confirmed Chat" };
+    let finishRead!: (value: typeof chat) => void;
+    let startRead!: () => void;
+    const started = new Promise<void>((resolve) => {
+        startRead = resolve;
+    });
+    const read = new Promise<typeof chat>((resolve) => {
+        finishRead = resolve;
+    });
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows: [], nextOffset: null };
+            if (command.action === "directory") return new Promise(() => {});
+            if (command.action === "read") {
+                startRead();
+                return read;
+            }
+            assert.equal(command.action, "open");
+            return null;
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+        async readConfirmation() {
+            return { revision: 1, row: archived };
+        },
+        catalogueCache: {
+            async load() {
+                return { checkedAt: 500, conversations: [chat], projects: [] };
+            },
+            async save() {},
+        },
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: {},
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
+    await board.snapshot(base, false);
+    const [cached] = (await board.snapshot(base, false)).sessions;
+    assert(cached?.readOnly);
+    const opening = board.open(cached.id);
+    await started;
+    await board.receiveConfirmation(1);
+    finishRead(chat);
+    await opening;
+    const current = await board.snapshot(base, false, true);
+    assert.deepEqual(current.sessions, []);
+    assert.equal(current.archivedSessions[0]?.title, archived.title);
+    assert.equal(current.archivedSessions[0]?.canRestore, true);
 });
 
 test("a rate-limited board can open saved cloud cards but cannot edit them", async () => {
