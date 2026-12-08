@@ -95,6 +95,7 @@ function workspaceFixture(
     search = "",
     initialPath = pathname,
     submittedCloudId?: Parameters<typeof watchWorkspaceRoute>[2],
+    wide = true,
 ) {
     const id = "b0000000-0000-4000-8000-000000000001";
     const marker = new Map([[workspaceWatch, id]]);
@@ -132,7 +133,7 @@ function workspaceFixture(
     });
     const { router, emit } = fixture(search);
     router.state = { location: { pathname: initialPath, search } };
-    assert.equal(watchWorkspaceRoute(router, id, submittedCloudId), true);
+    assert.equal(watchWorkspaceRoute(router, id, submittedCloudId, wide), true);
     return {
         id,
         emit,
@@ -299,3 +300,11 @@ for (const scenario of [
         assert.equal(closed(), true);
     });
 }
+
+test("a narrow board retains its navigation handle across an independent native route", async (context) => {
+    const { id, emit, closed } = workspaceFixture(context, "", pathname, undefined, false);
+    emit({ location: { pathname: "/settings", search: "" } });
+    assert.equal(closed(), false);
+    await navigateBesideBoard(id, pathname, () => emit({ location: { pathname, search: "" } }));
+    assert.equal(closed(), false);
+});

@@ -16,7 +16,7 @@ import type {
 export function bindWorkspaceNavigation(
     panel: HTMLElement,
     protect: boolean,
-    open?: (target: LocalConversationTarget, owner?: string) => Promise<unknown>,
+    open?: (target: LocalConversationTarget, owner: string) => Promise<unknown>,
 ) {
     const id = crypto.randomUUID();
     const lifetime = new AbortController();
@@ -45,7 +45,7 @@ export function bindWorkspaceNavigation(
             if (end) return end;
             if (!open) return "unavailable";
             try {
-                await open(target, protect ? id : undefined);
+                await open(target, id);
                 return end ?? "opened";
             } catch (error) {
                 if (end) return end;

@@ -1008,7 +1008,12 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
             );
     }
     if (command.kind === "watch-workspace")
-        return watchWorkspaceRoute(desktopRouter(), command.id, await cloudDraftResolver());
+        return watchWorkspaceRoute(
+            desktopRouter(),
+            command.id,
+            await cloudDraftResolver(),
+            command.retireOnNavigation,
+        );
     const modules = await loadedModules();
     if (command.kind === "watch-main-conversation") return watchMain(modules, command.id);
     const scope = appScope();

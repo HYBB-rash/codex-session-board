@@ -2,18 +2,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
 
-const publicContract = "../../composer/contract.js";
-const featureTypes = new Set(["../../extensions/service.js", "../host.js"]);
-
-function allowedImport(node) {
+function allowedImport(node, { imports, typeImports }) {
     const specifier = node.moduleSpecifier;
     return (
         !specifier ||
         (ts.isStringLiteral(specifier) &&
-            (specifier.text === publicContract ||
+            (imports.has(specifier.text) ||
                 (ts.isImportDeclaration(node) &&
                     node.importClause?.isTypeOnly &&
-                    featureTypes.has(specifier.text))))
+                    typeImports.has(specifier.text))))
     );
 }
 
@@ -26,16 +23,24 @@ function runtimeLoader(node) {
     );
 }
 
-export function composerBoundary(path, source) {
+function hasPrivateMarker(node, marker) {
+    return (
+        marker && (ts.isStringLiteralLike(node) || ts.isIdentifier(node)) && marker.test(node.text)
+    );
+}
+
+export function capabilityBoundary(path, source, options) {
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
     const errors = [];
     function reject(node) {
         const { line } = file.getLineAndCharacterOfPosition(node.getStart(file));
-        errors.push(`${path}:${line + 1}: Composer features must use the public contract`);
+        errors.push(
+            `${path}:${line + 1}: ${options.capability} features must use the public contract`,
+        );
     }
     function visit(node) {
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-            if (!allowedImport(node)) reject(node);
+            if (!allowedImport(node, options)) reject(node);
         } else if (
             ts.isImportEqualsDeclaration(node) ||
             ts.isImportTypeNode(node) ||
@@ -48,10 +53,19 @@ export function composerBoundary(path, source) {
         ) {
             reject(node);
         }
+        if (hasPrivateMarker(node, options.privateMarker)) reject(node);
         ts.forEachChild(node, visit);
     }
     visit(file);
     return errors;
+}
+
+export function composerBoundary(path, source) {
+    return capabilityBoundary(path, source, {
+        capability: "Composer",
+        imports: new Set(["../../composer/contract.js"]),
+        typeImports: new Set(["../../extensions/service.js", "../../navigation/contract.js"]),
+    });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {

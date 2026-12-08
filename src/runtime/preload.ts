@@ -313,7 +313,8 @@ function desktopBoard(
         proof,
         watchConversation: (target, id) =>
             desktop.navigate({ kind: "watch-conversation", target, id }),
-        watchWorkspace: (id) => desktop.navigate({ kind: "watch-workspace", id }),
+        watchWorkspace: (id, retireOnNavigation) =>
+            desktop.navigate({ kind: "watch-workspace", id, retireOnNavigation }),
         openTarget: (target, owner) =>
             desktop.navigate({
                 kind: "open",

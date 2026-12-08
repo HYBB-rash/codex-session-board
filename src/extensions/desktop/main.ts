@@ -162,7 +162,7 @@ export function parseDesktopCommand(value: unknown) {
     if (typeof value !== "object" || value === null)
         throw new Error("Invalid board desktop request");
     const command = value as DesktopFields;
-    const { kind, id, target, cwd, roots } = command;
+    const { kind, id, target, cwd, roots, retireOnNavigation } = command;
     switch (kind) {
         case "context":
             return { kind: "context" as const };
@@ -196,7 +196,11 @@ export function parseDesktopCommand(value: unknown) {
             return { kind: "watch-main-conversation" as const, id };
         case "watch-workspace":
             if (!isUuid(id)) throw new Error("Invalid workspace watch");
-            return { kind: "watch-workspace" as const, id };
+            return {
+                kind: "watch-workspace" as const,
+                id,
+                retireOnNavigation: retireOnNavigation !== false,
+            };
         default:
             return parseAuthenticatedCommand(command);
     }

@@ -133,7 +133,7 @@ function navigationPage(state: RouteState | undefined, hasDraft: boolean): Navig
         return { kind: "conversation", conversation: { cloud: true, threadId: cloud } };
     return {
         kind:
-            hasDraft && (pathname === "/" || local?.startsWith("client-new-thread:"))
+            pathname === "/" || (hasDraft && local?.startsWith("client-new-thread:"))
                 ? "draft"
                 : "other",
     };
@@ -168,6 +168,7 @@ export function watchWorkspaceRoute(
     router: ConversationRouter,
     id: string,
     submittedCloudId?: SubmittedCloudId,
+    retireOnNavigation = true,
 ): boolean {
     const anchor = document.querySelector(`[${workspaceWatch}="${id}"]`);
     if (!anchor || !router.state?.location || !router.subscribe) return false;
@@ -197,7 +198,8 @@ export function watchWorkspaceRoute(
                 cloudDraftSubmission(draft, previous.location, state, submittedCloudId));
         previous = state;
         const reason = workspaceChange(anchor, state, next, submitted);
-        if (reason === "native-navigation") anchor.setAttribute(workspaceRouteChanged, "");
+        if (retireOnNavigation && reason === "native-navigation")
+            anchor.setAttribute(workspaceRouteChanged, "");
         publish(state, reason);
     });
     if (typeof stop !== "function") return false;

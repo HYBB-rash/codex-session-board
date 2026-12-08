@@ -31,7 +31,7 @@ export interface UiHostOptions {
     subscribe(listener: (payload: unknown) => void, signal: AbortSignal): void;
     proof(stage: string, extra?: Record<string, unknown>): void;
     watchConversation?(target: ConversationTarget, id: string): Promise<unknown>;
-    watchWorkspace?(id: string): Promise<unknown>;
+    watchWorkspace?(id: string, wide: boolean): Promise<unknown>;
     openTarget?(target: LocalConversationTarget, owner?: string): Promise<unknown>;
     mountTasks?(surface: SidebarTaskSurface, expand: (origin: HTMLElement) => void): () => void;
     mountPage?(
@@ -820,6 +820,7 @@ async function openConversation(
         }
         const target = await waitForConversation(host, conversation, options?.draft !== undefined);
         if (!target || host.conversation !== conversation) return conversation.end;
+        if (panel.hasAttribute(workspaceRouteChanged)) return "target-changed";
         loading.remove();
         conversation.loading = null;
         place(host);
@@ -937,7 +938,7 @@ function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLE
     const workspace = bindWorkspaceNavigation(panel, !!origin, host.options.openTarget);
     host.workspace = workspace;
     const owns = () => host.workspace === workspace;
-    void host.options.watchWorkspace?.(workspace.id).then(
+    void host.options.watchWorkspace?.(workspace.id, !!origin).then(
         (watching) => {
             if (watching !== true && owns()) reportFailure(host, "Workspace router unavailable");
         },
@@ -975,6 +976,7 @@ function mountExtensionPage(
     wide: boolean,
 ) {
     const owns = () => host.workspace === workspace;
+    const active = () => owns() && !panel.hasAttribute(workspaceRouteChanged);
     try {
         const unmount = host.options.mountPage?.(
             id,
@@ -983,25 +985,25 @@ function mountExtensionPage(
                 signal: workspace.signal,
                 navigation: workspace.navigation,
                 close() {
-                    if (owns()) closePage(host);
+                    if (active()) closePage(host);
                 },
                 openConversation: (navigate, trigger, options) =>
-                    owns()
+                    active()
                         ? openConversation(host, navigate, trigger, options)
-                        : Promise.resolve(workspace.end() ?? "closed"),
+                        : Promise.resolve(workspace.end() ?? "target-changed"),
                 closeConversation() {
-                    if (owns()) closeConversation(host, true);
+                    if (active()) closeConversation(host, true);
                 },
                 setConversationExpanded(expanded) {
                     return (
-                        owns() &&
+                        active() &&
                         !!host.conversation &&
                         setConversationExpanded(host, host.conversation, expanded)
                     );
                 },
                 ...(wide && {
                     collapse: () => {
-                        if (owns()) collapseBoard(host);
+                        if (active()) collapseBoard(host);
                     },
                 }),
             },
@@ -1010,7 +1012,7 @@ function mountExtensionPage(
         if (owns()) host.unmount = unmount;
         else unmount?.();
     } catch (error) {
-        if (owns()) closePage(host);
+        if (active()) closePage(host);
         throw error;
     }
 }
