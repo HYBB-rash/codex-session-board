@@ -35,6 +35,11 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 [能力盘点](sidebar-layout-inventory-20261208.zh.md)记录原生入口、分区、导航、布局和生命周期的现有边界。[官方构建差异](sidebar-layout-builds-20261208.zh.md)关联两份索引及原文。[真实窗口与试点结论](sidebar-layout-native-20261208.zh.md)记录任务侧栏迁移、独立开发实验和收敛范围。
 
+## 原生 Navigation / Layout
+
+[现场回执](navigation-layout-native-20261208.zh.md)记录同一候选在两份官方构建上的导航、浮层和资源释放。
+[构建回执](navigation-layout-builds-20261208.zh.md)关联原文索引与定位依据，[架构审查](navigation-layout-architecture-20261208.zh.md)记录共同机制和独立 Agent 实验。
+
 ## Fedora RPM 兼容性
 
 适配新的 Codex RPM 时，先用打包后的看板运行本机会话验收，通过后再安装到日用客户端。准备一个与目标宿主同版本的 Fedora Podman 测试镜像，镜像需要有非 root 用户 `tester`、Codex RPM 的运行依赖、Xvfb、D-Bus、Node.js 22、`curl`、`jq` 和原地安装所用的系统工具。
