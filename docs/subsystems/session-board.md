@@ -14,7 +14,7 @@ SSH and paired Remote Control hosts use the same session discovery, navigation, 
 
 ## Cloud session pilot
 
-In the desktop board, open **Details** and toggle **Manage Chat and Work on this workspace's board**. The feature defaults to off. The desktop verifies the current App workspace when saving and stores the explicit choice per workspace. The previous `cloudSessionScopes` list in `session-board/config.json` applies until the user makes a choice. Disabling the feature hides cloud cards and stops new board requests for that workspace. Saved board records and operations already applied in the App are retained.
+In the desktop board, open **Details** and toggle **Manage Chat and Work on this workspace's board**. The feature defaults to off. The official window and the isolated copy use the same [workspace checks and write journal](../../src/runtime/board/cloud-host.ts). The desktop verifies the current App workspace when saving and stores the explicit choice per workspace in that launcher's board data. The previous `cloudSessionScopes` list in `session-board/config.json` applies until the user makes a choice. Disabling the feature hides cloud cards and stops new board requests for that workspace. Saved board records and operations already applied in the App are retained.
 
 On initial load and manual refresh, the desktop uses the [native App bridge](../../src/extensions/desktop/cloud.ts) to read two rounds of active, archived, and visible project sessions and merge by ID. It attempts exact reads for differences, keeps confirmed data for the same identity, and reports read gaps. Standalone web, CLI, MCP, and the native task sidebar keep their existing entry points.
 
