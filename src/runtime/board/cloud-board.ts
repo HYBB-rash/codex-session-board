@@ -8,6 +8,7 @@ import {
     cloudProjectKey,
     cloudReplyTime,
     retainCloudReplyTime,
+    sameCloudTime,
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.js";
@@ -233,7 +234,7 @@ function projectSnapshot<T extends Snapshot>(
     for (const row of cachedOnlyConversations(active)) {
         if (currentIds.has(row.id)) continue;
         const canVerify = writes && canVerifySavedCloudCard(active, row);
-        const card = project(row, active.cached?.projects ?? [], canVerify && row.archived);
+        const card = project(row, active.cached?.projects ?? [], canVerify);
         delete card.priorityRevision;
         delete card.sessionLink;
         const checkedAt = active.cached?.checkedAt;
@@ -242,6 +243,7 @@ function projectSnapshot<T extends Snapshot>(
             ...cachedCardAccess,
             ...cachedCardPresence,
             canOpen: true,
+            canArchive: card.canArchive === true && row.updatedAt !== null,
             canDefer: false,
             canRename: false,
             ...(canVerify && !row.archived && { canVerifyCloudEdit: true as const }),
@@ -265,6 +267,18 @@ function projectSnapshot<T extends Snapshot>(
 
 function canVerifySavedCloudCard(active: Visit, row: CloudConversation) {
     return writableCloudOrigin(row.origin) && !active.cooldown.paused();
+}
+
+function canChangeSavedArchive(
+    active: Visit,
+    row: CloudConversation,
+    change: Extract<CloudChange, { kind: "archive" }>,
+) {
+    if (row.archived === change.archived || !canVerifySavedCloudCard(active, row)) return false;
+    return (
+        !change.archived ||
+        (!row.running && row.updatedAt !== null && sameCloudTime(row.updatedAt, change.updatedAt))
+    );
 }
 
 function cachedOnlyConversations(active: Visit) {
@@ -704,13 +718,15 @@ export function createCloudBoard(
     }
 
     function writeTarget(id: string, change: CloudChange) {
-        const restore = change.kind === "archive" && !change.archived;
-        const result = target(id, restore);
-        if (
-            result.cached &&
-            (!result.row.archived || !canVerifySavedCloudCard(result.active, result.row))
-        )
-            throw new Error("当前无法恢复此云端会话，请刷新后重试");
+        const archive = change.kind === "archive" ? change : undefined;
+        const result = target(id, archive !== undefined);
+        if (result.cached && archive && !canChangeSavedArchive(result.active, result.row, archive))
+            return {
+                status: "rejected" as const,
+                message: archive.archived
+                    ? "当前无法归档此云端会话，请刷新后重试"
+                    : "当前无法恢复此云端会话，请刷新后重试",
+            };
         return result;
     }
 
@@ -719,7 +735,9 @@ export function createCloudBoard(
         change: CloudChange,
         boardRoute: string,
     ): Promise<CloudWriteResult> {
-        const { active, row, cached } = writeTarget(id, change);
+        const selected = writeTarget(id, change);
+        if ("status" in selected) return selected;
+        const { active, row, cached } = selected;
         const blocking = blockingWrite(active, row.id, change);
         if (blocking) return concurrentCloudWrite(change, blocking);
         active.writing.set(row.id, change);
@@ -733,11 +751,15 @@ export function createCloudBoard(
             if (current() === active) markUnsettled(active, row.id, change);
             throw error;
         } finally {
-            active.writing.delete(row.id);
-            const deferred = active.deferredConfirmations.get(row.id);
-            active.deferredConfirmations.delete(row.id);
-            if (deferred && current() === active) applyPeerConfirmation(active, deferred);
+            finishConversationWrite(active, row.id);
         }
+    }
+
+    function finishConversationWrite(active: Visit, id: ThreadId) {
+        active.writing.delete(id);
+        const deferred = active.deferredConfirmations.get(id);
+        active.deferredConfirmations.delete(id);
+        if (deferred && current() === active) applyPeerConfirmation(active, deferred);
     }
 
     function markUnsettled(active: Visit, id: ThreadId, change: CloudChange) {

@@ -52,6 +52,28 @@ test("a restore checks the current App source before sending", async () => {
     assert.equal(result.row, unsupported);
 });
 
+const archivePrechecks = [
+    { value: { ...chat, running: true }, reason: /正在执行/ },
+    { value: { ...chat, updatedAt: 30 }, reason: /有更新/ },
+];
+
+for (const { value, reason } of archivePrechecks) {
+    test(`an archive from a saved card checks the current App state for ${reason.source}`, async () => {
+        const result = await confirmCloudMutation(
+            { kind: "archive", archived: true, updatedAt: 20 },
+            {
+                read: async () => value,
+                send: async () => assert.fail("archiving a changed conversation sent a write"),
+                current() {},
+                pause: async () => assert.fail(),
+            },
+        );
+        assert.equal(result.status, "rejected");
+        assert.match(result.message, reason);
+        assert.equal(result.row, value);
+    });
+}
+
 test("an archive with a lost reply is read back without resending it", async () => {
     let reads = 0;
     let writes = 0;
