@@ -20,7 +20,8 @@
             required
             :disabled="busy"
             @change="state = ($event.target as HTMLSelectElement).value">
-            <option v-if="session?.state === null" value="" disabled>选择状态</option>
+            <option v-if="session?.cloudSource" value="auto">未归列</option>
+            <option v-else-if="session?.state === null" value="" disabled>选择状态</option>
             <option
                 v-for="(label, value) in states"
                 :key="value"
@@ -95,7 +96,7 @@ async function open(
     retained = readDraft(card);
     editedNote.value = retained ?? undefined;
     editedDeferReason.value = undefined;
-    state.value = (typeof target === "string" ? target : fixedState) || card.state || "";
+    state.value = (typeof target === "string" ? target : fixedState) || editorState(card);
     failed.value = false;
     notice.value = retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。";
     dialog.value.showModal();
@@ -154,12 +155,16 @@ function retainFailedNote(card: BoardSession) {
 function applyLatest(edit: Edit, latest: BoardSession) {
     if (active.value !== edit) return;
     active.value = { ...edit, card: latest };
-    state.value = edit.fixedState || latest.state || "";
+    state.value = edit.fixedState || editorState(latest);
     failed.value = false;
     notice.value =
         editedNote.value === undefined
             ? "已读取当前状态和备注，请核对后保存。"
             : "已读取当前状态，备注草稿已保留。请核对后保存。";
+}
+
+function editorState(card: BoardSession) {
+    return card.state ?? (card.cloudSource ? "auto" : "");
 }
 
 async function submit(action: "save" | "refresh") {
