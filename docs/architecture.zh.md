@@ -21,6 +21,8 @@
 
 任务侧栏通过[原生侧栏契约](subsystems/sidebar.zh.md)请求挂载和分区显隐。窗口宿主负责重新定位与释放。
 
+原生会话浮层与看板导航使用[导航与布局契约](subsystems/navigation.zh.md)。各窗口拥有自己的路由订阅、浮层和原生挂载资源。
+
 ## 验证
 
 构建、类型检查、lint 和单元测试使用根目录的 npm 脚本。[验收入口](../acceptance/README.md)覆盖冻结模型对照和桌面实测。[发布门槛](../acceptance/release-gate.md)定义交付需要的候选证据。

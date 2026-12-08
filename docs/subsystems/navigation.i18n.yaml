@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for navigation.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/navigation.md
+/native-navigation-and-layout-contract:
+  en: 53edccd3c560cba2
+  zh: 3d39799e88d32f96
+/native-navigation-and-layout-contract/window-and-mount-ownership:
+  en: db2aabeb341d26de
+  zh: d9d7b7f875154227
+/native-navigation-and-layout-contract/navigation:
+  en: a87548aaa56f9446
+  zh: f524e8fc8fed20b3
+/native-navigation-and-layout-contract/layout:
+  en: aee29b870b2097fe
+  zh: 9c0a3d323a3e7e33
+/native-navigation-and-layout-contract/feature-integration:
+  en: 51188b23821a5e45
+  zh: d7e2443055ba5fec

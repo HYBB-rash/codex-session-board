@@ -2,6 +2,8 @@
 
 [English](session-board.md) | 中文
 
+看板的原生挂载、路由归属与浮层资源见[导航与布局契约](navigation.zh.md)。
+
 ## 桌面负责的数据
 
 当前 Codex 窗口负责登录、宿主连接、项目、会话和原生侧栏分区。会话、TODO 交接和旧库导入共用[卡片 ID 编码](../../src/extensions/desktop/identity.ts)，以宿主和会话 ID 标识卡片。[桌面适配器](../../src/extensions/desktop/connection.ts)解码同一 ID，并区分逻辑分区及其宿主副本。[位置规则](../../src/extensions/placement.ts)将原生分区成员关系映射到看板列。

@@ -21,6 +21,8 @@ The board uses the [native Composer contract](subsystems/composer.md) for TODO e
 
 The task sidebar uses the [native sidebar contract](subsystems/sidebar.md) for placement and section visibility. The window host owns repositioning and release.
 
+Native conversation overlays and board navigation use the [navigation and layout contract](subsystems/navigation.md). Each window owns its route subscriptions, overlays, and native mount resources.
+
 ## Verification
 
 Use the root npm scripts for build, type checks, lint, and unit tests. [Acceptance](../acceptance/README.md) covers comparison with the frozen model and live desktop evidence. The [release gate](../acceptance/release-gate.md) defines the candidate evidence required for delivery.

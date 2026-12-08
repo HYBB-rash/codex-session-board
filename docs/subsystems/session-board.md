@@ -2,6 +2,8 @@
 
 English | [中文](session-board.zh.md)
 
+The [navigation and layout contract](navigation.md) defines native mounts, route ownership, and overlay resources for the board.
+
 ## Desktop ownership
 
 The current Codex window owns login, host connections, projects, threads, and native sidebar sections. Sessions, TODO handoffs, and legacy imports [encode card IDs](../../src/extensions/desktop/identity.ts) from the host and thread ID. The [desktop adapter](../../src/extensions/desktop/connection.ts) decodes the same IDs and distinguishes a logical section from its host replica. The [placement rules](../../src/extensions/placement.ts) project native section membership into board columns.
