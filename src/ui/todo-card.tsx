@@ -13,12 +13,6 @@ const statuses = {
     retry: "重试运行",
 };
 
-function actionNames(run: boolean, busy: boolean, label: string, title: string) {
-    if (run) return { name: busy ? label : `${label} ${title}`, hint: label, text: label };
-    const verb = busy ? "正在删除" : label;
-    return { name: `${verb} ${title}`, hint: "删除 TODO", text: busy ? "删除中" : label };
-}
-
 interface TodoActionProps {
     card: TodoPresentation;
     action: "todo-run" | "todo-delete";
@@ -26,9 +20,9 @@ interface TodoActionProps {
 }
 
 function TodoAction({ card, action, invoke }: TodoActionProps) {
-    const { status, deleting, unavailable, title } = card;
+    const { status, saving, unavailable, title } = card;
     const run = action === "todo-run";
-    const busy = run ? status === "starting" : deleting;
+    const busy = run && status === "starting";
     const label = run ? statuses[status] : "删除";
     if (!busy && !todoEditable(status))
         return run ? (
@@ -36,23 +30,23 @@ function TodoAction({ card, action, invoke }: TodoActionProps) {
                 {label}
             </span>
         ) : null;
-    const blocked = unavailable || (run ? card.runSettings?.issue : null);
-    const { name, hint, text } = actionNames(run, busy, label, title);
+    const issue = run ? card.runSettings?.issue : undefined;
+    const blocked = unavailable || issue;
     return (
         <button
             type="button"
             class={action}
             data-action={action}
-            disabled={busy || deleting || Boolean(blocked)}
-            title={blocked || hint}
-            aria-label={name}
+            disabled={busy || saving || Boolean(blocked)}
+            title={blocked || label}
+            aria-label={busy ? label : `${label} ${title}`}
             onClick={() => invoke(card)}>
-            {(run || busy) && (
+            {run && (
                 <span class={busy ? "todo-spinner" : "todo-play"} aria-hidden="true">
                     {busy ? "" : "▶"}
                 </span>
             )}
-            {text}
+            {label}
         </button>
     );
 }
@@ -73,8 +67,8 @@ function editFromTitle({ card, edit }: TodoCardProps, event: MouseEvent) {
 export default function TodoCard(props: TodoCardProps) {
     const { card, run, remove, savePriority } = props;
     const editable = todoEditable(card.status);
-    const canEdit = editable && !card.deleting && !card.unavailable;
-    const settings = editable && !card.deleting ? card.runSettings : undefined;
+    const canEdit = editable && !card.saving && !card.unavailable;
+    const settings = card.runSettings;
     const message = card.offline ? card.unavailable : card.message;
     const hint = settings?.issue ?? settings?.warning;
     return (
@@ -85,7 +79,7 @@ export default function TodoCard(props: TodoCardProps) {
             data-todo-host={card.hostId}
             data-todo-status={card.status}
             aria-label={card.title}
-            aria-busy={card.status === "starting" || card.deleting}>
+            aria-busy={card.status === "starting"}>
             <button
                 type="button"
                 class="card-title title"

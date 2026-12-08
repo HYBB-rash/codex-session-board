@@ -70,18 +70,32 @@
                 <p v-if="column.todo.unavailable" class="todo-create-hint">
                     {{ column.todo.unavailable }}
                 </p>
-                <TransitionGroup name="todo-card">
-                    <TodoCard
-                        v-for="card in column.todo.cards"
-                        :key="card.key"
-                        :card="card"
-                        :edit="dependencies.editTodo"
-                        :run="dependencies.runTodo"
-                        :save-priority="dependencies.nativeConversation ? dependencies.savePriority : null"
-                        :remove="dependencies.deleteTodo"/>
-                </TransitionGroup>
+                <button
+                    v-for="draft in column.todo.recovery"
+                    :key="draft.key"
+                    type="button"
+                    class="todo-create"
+                    @click="restoreTodo(draft, $event)">
+                    恢复草稿 · {{ draft.title }}
+                </button>
+                <TodoCard
+                    v-for="card in column.todo.cards"
+                    :key="card.key"
+                    :card="card"
+                    :edit="dependencies.editTodo"
+                    :run="dependencies.runTodo"
+                    :save-priority="dependencies.nativeConversation ? dependencies.savePriority : null"
+                    :remove="dependencies.deleteTodo"/>
             </template>
             <template v-else>
+                <TodoCard
+                    v-for="card in column.running"
+                    :key="card.key"
+                    :card="card"
+                    :edit="dependencies.editTodo"
+                    :run="dependencies.runTodo"
+                    :save-priority="null"
+                    :remove="dependencies.deleteTodo"/>
                 <SessionCard
                     v-for="session in column.sessions"
                     :key="session.id"
@@ -106,6 +120,7 @@ import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";
 import type { createBoardLayout } from "./layout";
 import TodoCard from "./todo-card";
+import type { TodoColumnModel } from "./todos";
 
 const props = defineProps<{
     model: BoardModel;
@@ -115,11 +130,10 @@ const props = defineProps<{
 
 const columns = computed(() => {
     const { todo, columns } = props.model;
-    const sessions = columns.map((column) => ({
-        ...column,
-        count: column.sessions.length,
-        todo: undefined,
-    }));
+    const sessions = columns.map((column) => {
+        const running = column.state === "in_progress" ? todo?.running ?? [] : [];
+        return { ...column, running, count: column.sessions.length + running.length, todo: undefined };
+    });
     if (!todo) return sessions;
     return [
         { state: todoSortColumn, label: "TODO", count: todo.cards.length, preference: todo.preference, effectiveField: undefined, recentReplySort: false, todo },
@@ -141,5 +155,9 @@ function columnDrag(state: string) {
 
 function createTodo(event: MouseEvent) {
     props.dependencies.createTodo(event.currentTarget as HTMLButtonElement);
+}
+
+function restoreTodo(draft: TodoColumnModel["recovery"][number], event: MouseEvent) {
+    draft.restore(event.currentTarget as HTMLButtonElement);
 }
 </script>
