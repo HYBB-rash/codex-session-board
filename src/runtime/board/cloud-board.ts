@@ -245,12 +245,11 @@ type CloudEdit = Partial<ReturnType<typeof sessionRevision>> & {
     deferReason?: string;
 };
 
-function editedRecord(
+function assertCloudEdit(
     edit: CloudEdit,
     card: BoardSession,
     states: Snapshot["states"],
-    before?: CardRecord,
-): CardRecord {
+): asserts edit is CloudEdit & { state: BoardState | null } {
     if (
         (edit.note !== undefined && typeof edit.note !== "string") ||
         !(
@@ -265,15 +264,29 @@ function editedRecord(
         edit.sectionVersion !== card.sectionVersion
     )
         throw new Error("云端会话已更新，请刷新");
+}
+
+function editedRecord(
+    edit: CloudEdit,
+    card: BoardSession,
+    states: Snapshot["states"],
+    before?: CardRecord,
+): CardRecord {
+    assertCloudEdit(edit, card, states);
     const reason = edit.state === "deferred" ? edit.deferReason?.trim() : undefined;
     if (edit.state === "deferred" && !reason) throw new Error("请填写待处理原因");
-    const { deferred: _deferred, reason: _reason, ...previous } = before ?? {};
-    return {
-        ...previous,
-        state: edit.state,
+    const update = {
         note: edit.note?.trim() ?? card.note,
         version: card.version + 1,
         inputVersion: card.inputVersion,
+    };
+    if (before && edit.state === card.state && reason === card.deferReason?.trim())
+        return { ...before, ...update };
+    const { deferred: _deferred, reason: _reason, ...previous } = before ?? {};
+    return {
+        ...previous,
+        ...update,
+        state: edit.state,
         manual: edit.state !== null,
         selectedAt: Date.now() / 1000,
         ...(card.priority && { priority: card.priority }),

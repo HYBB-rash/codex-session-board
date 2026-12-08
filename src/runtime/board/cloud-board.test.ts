@@ -1057,6 +1057,69 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
     }
 });
 
+test("changing only a Chat or Work note keeps its placement and confirmed phase", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const conversations = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000009${index}`,
+            conversation_origin: origin,
+            is_archived: false,
+        }),
+    );
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            if (command.kind === "context") return { ...owner, sections: [] };
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows: conversations, nextOffset: null };
+            assert.equal(command.action, "directory");
+            return { conversations, projects: [], issues: [], conflicts: [] };
+        },
+    });
+    const prior: CardRecord = {
+        state: "review",
+        manual: false,
+        reason: "Current reply was observed",
+        phaseKey: "confirmed-phase",
+        selectedAt: 10,
+        note: "",
+        inputVersion: 3,
+        version: 4,
+    };
+    const records: Record<string, CardRecord> = Object.fromEntries(
+        conversations.map(({ id }) => [JSON.stringify(["chatgpt", owner.accountScope, id]), prior]),
+    );
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => records,
+        async save({ id, record }) {
+            records[id] = record;
+        },
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: { review: "Review", blocked: "Blocked" },
+        sessions: [] as BoardSession[],
+    };
+    const { sessions } = await board.snapshot(base, true);
+    assert.equal(sessions.length, 2);
+    for (const card of sessions) {
+        const edit = { ...sessionRevision(card), state: "review", note: "Next step" };
+        const { session } = await board.edit(base, edit);
+        assert.deepEqual(records[card.id], { ...prior, version: 5, note: "Next step" });
+        assert.equal(session.reason, prior.reason);
+        const moved = await board.edit(base, {
+            ...sessionRevision(session),
+            state: "blocked",
+            note: session.note,
+        });
+        assert.equal(moved.session.manual, true);
+        assert.equal(moved.session.state, "blocked");
+        assert.equal(moved.session.note, "Next step");
+    }
+});
+
 test("a cloud card retains its note and priority when dragged from unplaced", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     assert(isThreadId(id));
