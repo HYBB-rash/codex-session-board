@@ -40,9 +40,11 @@ export function validTime(value: number | null | undefined): value is number {
 }
 
 type SortableCard = PriorityFields &
-    Pick<BoardSession, "id" | "updatedAt" | "createdAt" | "recentReplyAt">;
+    Pick<BoardSession, "id" | "updatedAt" | "createdAt" | "recentReplyAt" | "cloudSource">;
 
 export function cardSortTime(card: SortableCard, field: TimeField) {
+    if (field === "recent_reply_at" && card.cloudSource)
+        return card.recentReplyAt ?? card.createdAt;
     return card[timeProperties[field]];
 }
 

@@ -30,7 +30,7 @@
                 <div>
                     <strong>{{ session.title }}</strong>
                     <SideChatActivity v-if="session.sideChatActivity" :activity="session.sideChatActivity" />
-                    <div class="meta">{{ session.hostLabel }} · {{ project(session) || session.cwd || "默认工作区" }}</div>
+                    <div class="meta">{{ session.cloudSource ? cloudSourceLabels[session.cloudSource] : session.hostLabel }} · {{ project(session) || session.cwd || "默认工作区" }}</div>
                     <div class="meta">
                         {{ session.archivedAt ? `归档回执 ${date(session.archivedAt)}` : "归档时间未知" }}
                         <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
@@ -54,7 +54,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, shallowRef } from "vue";
 import { withInFlight } from "../../runtime/requests.js";
-import type { BoardSession } from "../session";
+import { type BoardSession, cloudSourceLabels } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
 
 interface HistoryTurn {
@@ -67,6 +67,7 @@ const props = defineProps<{
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
     read(id: string): Promise<unknown>;
+    openCloud(session: BoardSession): Promise<void>;
     restore(session: BoardSession, inline: () => boolean): Promise<string | undefined>;
 }>();
 type Reading = { session: BoardSession; turns?: HistoryTurn[]; loading: boolean };
@@ -96,6 +97,7 @@ function back() {
 }
 
 async function open(session: BoardSession) {
+    if (session.cloudSource) return props.openCloud(session);
     const current = reactive<Reading>({ session, loading: true });
     reading.value = current;
     message.value = "";

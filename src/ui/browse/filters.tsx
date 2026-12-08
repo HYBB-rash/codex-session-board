@@ -1,6 +1,6 @@
 import { nextTick, shallowReactive, shallowRef } from "vue";
 import type { BoardSnapshot } from "../controller";
-import type { BoardSession } from "../session";
+import { type BoardSession, cloudSourceLabels } from "../session";
 import type { BoardCatalog, BrowsePorts, HostCatalog } from "./scope";
 
 interface FilterOption {
@@ -14,6 +14,7 @@ const overview = {
     host: "all",
     project: "all",
     history: "active",
+    source: "all",
     search: false,
     query: "",
 };
@@ -23,6 +24,12 @@ export type BoardFilterMemory = Map<string, typeof overview>;
 const histories: FilterOption[] = [
     { value: "active", label: "活动" },
     { value: "cached", label: "历史缓存" },
+];
+
+const sources: FilterOption[] = [
+    { value: "all", label: "全部来源" },
+    { value: "codex", label: "Codex" },
+    ...Object.entries(cloudSourceLabels).map(([value, label]) => ({ value, label })),
 ];
 
 function projectCatalogUnavailable(
@@ -54,6 +61,7 @@ export function createBoardFilters(
         matching: [] as BoardSession[],
         total: 0,
         locked: false,
+        cloudEnabled: false,
         projectUnavailable: true,
     });
     const searchInput = shallowRef<HTMLInputElement>();
@@ -137,7 +145,11 @@ export function createBoardFilters(
         });
         view.total = sessions.length;
         const query = state.query.trim().toLowerCase();
-        view.matching = sessions.filter((session) => {
+        const bySource =
+            state.source === "all"
+                ? sessions
+                : sessions.filter((session) => state.source === (session.cloudSource ?? "codex"));
+        view.matching = bySource.filter((session) => {
             if (state.search) {
                 if (!query) return true;
                 const item = projectCatalog.items.find(
@@ -147,6 +159,7 @@ export function createBoardFilters(
                     session.title,
                     session.cwd,
                     session.hostLabel,
+                    session.cloudProject,
                     item && catalog.projectLabel(item),
                 ]
                     .filter(Boolean)
@@ -162,6 +175,8 @@ export function createBoardFilters(
     }
 
     function update(snapshot: BoardSnapshot) {
+        view.cloudEnabled = snapshot.cloudIssues !== undefined;
+        if (!view.cloudEnabled) state.source = "all";
         updateHosts();
         updateProjects(snapshot);
         updateSessions(snapshot);
@@ -172,7 +187,7 @@ export function createBoardFilters(
         view.locked = ports.locked();
     }
 
-    function select(field: "host" | "project" | "history", event: Event) {
+    function select(field: "host" | "project" | "history" | "source", event: Event) {
         const menu = event.currentTarget as HTMLSelectElement;
         if (ports.locked() || (field === "project" && view.projectUnavailable)) {
             menu.value = state[field];
@@ -199,6 +214,7 @@ export function createBoardFilters(
         host: { name: "主机", label: "选择主机", options: () => view.hosts },
         project: { name: "项目", label: "选择项目", options: () => view.projects },
         history: { name: "会话", label: "选择会话范围", options: () => histories },
+        source: { name: "来源", label: "选择会话来源", options: () => sources },
     };
 
     function FilterMenu({ field }: { field: keyof typeof menus }) {
@@ -233,6 +249,7 @@ export function createBoardFilters(
                 <FilterMenu field="host" />
                 <FilterMenu field="project" />
                 <FilterMenu field="history" />
+                {view.cloudEnabled && <FilterMenu field="source" />}
                 <input
                     id="search"
                     type="search"

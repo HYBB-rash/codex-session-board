@@ -14,7 +14,7 @@ export function createReplySortScope(request: BoardRequest) {
         if (!accountScope || pending) return;
         const ids = columns.flatMap((column) =>
             column.preference.field === "recent_reply_at"
-                ? column.sessions.map(({ id }) => id)
+                ? column.sessions.filter(({ cloudSource }) => !cloudSource).map(({ id }) => id)
                 : [],
         );
         const encoded = JSON.stringify(ids.sort());

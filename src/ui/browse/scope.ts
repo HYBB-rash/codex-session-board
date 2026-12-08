@@ -80,7 +80,8 @@ function nameForHost(host: HostOption, hosts: HostOption[]) {
 
 function sessionsOnHost({ sessions }: BoardSnapshot, host: string) {
     return sessions.filter(
-        ({ hostId, remote }) => host === "all" || hostValue(hostId, !remote) === host,
+        ({ cloudSource, hostId, remote }) =>
+            host === "all" || (!cloudSource && hostValue(hostId, !remote) === host),
     );
 }
 
@@ -136,6 +137,12 @@ function projectDetails(
     if (attention)
         info.push(session.projectIssue || "项目资料尚未确认更新，当前显示上次可用信息。");
     return info;
+}
+
+function presentCloudProject(session: BoardSession): ProjectTag {
+    const pending = Boolean(session.projectId && !session.cloudProject);
+    const label = session.cloudProject ?? (pending ? "云端项目不可见" : "云端默认工作区");
+    return { label, summary: label, pending, info: [label] };
 }
 
 function presentProject(session: BoardSession, snapshot: BoardSnapshot, host: string): ProjectTag {
@@ -196,6 +203,8 @@ export function createBoardBrowse(
         filters,
         catalog,
         projectPresentation: (session: BoardSession) =>
-            presentProject(session, ports.snapshot(), filters.state.host),
+            session.cloudSource
+                ? presentCloudProject(session)
+                : presentProject(session, ports.snapshot(), filters.state.host),
     };
 }
