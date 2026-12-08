@@ -5,13 +5,18 @@ import {
     routeAnchor,
     routeStatus,
     stopRouteWatch,
-    stopWorkspaceWatch,
     workspaceRouteChanged,
-    workspaceWatch,
 } from "../extensions/desktop/conversation-route.js";
-import type { ConversationTarget } from "../navigation/contract.js";
+import type {
+    ConversationTarget,
+    LocalConversationTarget,
+    NavigationEnd,
+    NavigationLayout,
+    OpenConversation,
+} from "../navigation/contract.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
+import { bindWorkspaceNavigation } from "./navigation-access.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
 import { afterDelay, whileActive } from "./requests.js";
 import { sidebarScroll, sidebarScrollMarker, taskSidebarSurface } from "./sidebar-tasks.js";
@@ -20,14 +25,6 @@ export interface UiHost {
     stop(): void;
 }
 
-export type OpenConversation = (
-    navigate:
-        | (() => Promise<unknown>)
-        | { openCard(): Promise<ConversationTarget>; findCardTrigger?(): HTMLElement | null },
-    origin?: HTMLElement,
-    options?: { draft?: "new" | "todo"; closed?(): void },
-) => Promise<boolean>;
-
 export interface UiHostOptions {
     onPageHide?(): void;
     fetchState(): Promise<unknown>;
@@ -35,14 +32,13 @@ export interface UiHostOptions {
     proof(stage: string, extra?: Record<string, unknown>): void;
     watchConversation?(target: ConversationTarget, id: string): Promise<unknown>;
     watchWorkspace?(id: string): Promise<unknown>;
+    openTarget?(target: LocalConversationTarget, owner?: string): Promise<unknown>;
     mountTasks?(surface: SidebarTaskSurface, expand: (origin: HTMLElement) => void): () => void;
     mountPage?(
         id: string,
         panel: HTMLElement,
-        close: () => void,
-        closeConversation: () => void,
-        openConversation: OpenConversation,
-        collapse?: () => void,
+        layout: NavigationLayout,
+        owner?: string,
     ): (() => void) | undefined;
 }
 
@@ -112,6 +108,7 @@ interface ConversationOverlay {
     clampedReading?: ClampedReadingPosition;
     stopWatching?: () => void;
     closed?: () => void;
+    end: NavigationEnd;
 }
 
 interface HostState {
@@ -122,6 +119,7 @@ interface HostState {
     autoOpened: boolean;
     activeId: string | null;
     panel: HTMLElement | null;
+    workspace?: ReturnType<typeof bindWorkspaceNavigation>;
     conversation: ConversationOverlay | null;
     unmount: (() => void) | undefined;
     wide?: {
@@ -579,33 +577,39 @@ function preserveReadingPosition(conversation: ConversationOverlay, relayout: ()
     }
 }
 
-function toggleConversationLayout(host: HostState, conversation: ConversationOverlay): void {
+function setConversationExpanded(
+    host: HostState,
+    conversation: ConversationOverlay,
+    expanded = !conversation.expanded,
+): boolean {
     const panel = host.panel;
-    if (host.conversation !== conversation || !panel) return;
+    if (host.conversation !== conversation || !panel) return false;
     if (conversation.scrim.getAttribute(routeStatus) !== "current") {
         syncCardRoute(host, conversation);
-        return;
+        return false;
     }
+    if (conversation.expanded === expanded) return true;
     preserveReadingPosition(conversation, () => {
-        conversation.expanded = !conversation.expanded;
+        conversation.expanded = expanded;
         conversation.actions?.setExpanded(conversation.expanded);
         panel.inert = conversation.expanded;
         panel.style.visibility = conversation.expanded ? "hidden" : "";
         place(host);
     });
     conversation.actions?.focus();
+    return true;
 }
 
 function syncCardRoute(host: HostState, conversation: ConversationOverlay): void {
     if (host.conversation !== conversation) return;
     const route = conversation.scrim.getAttribute(routeStatus);
     if (route === "changed" || (conversation.expanded && route !== "current")) {
-        closePage(host);
+        closePage(host, "target-changed");
         return;
     }
     if (route === "current") {
         conversation.actions ??= conversationActions(
-            () => toggleConversationLayout(host, conversation),
+            () => setConversationExpanded(host, conversation),
             () => dismissConversation(host),
         );
     } else {
@@ -644,10 +648,15 @@ function watchCardRoute(
     );
 }
 
-function closeConversation(host: HostState, restoreFocus = false): void {
+function closeConversation(
+    host: HostState,
+    restoreFocus = false,
+    end: NavigationEnd = "closed",
+): void {
     const conversation = host.conversation;
     if (conversation == null) return;
     host.conversation = null;
+    conversation.end = end;
     conversation.stopWatching?.();
     conversation.actions?.remove();
     conversation.style.remove();
@@ -698,6 +707,7 @@ function mountConversation(
         style,
         scrim,
         titlebar: null,
+        end: "closed",
         background,
         returnFocus,
         loading,
@@ -776,7 +786,7 @@ function returnFocusToTrigger(
     return () => {
         const current =
             isHtmlElement(trigger) && trigger.isConnected ? trigger : findCardTrigger?.();
-        current?.focus({ preventScroll: true });
+        if (current?.isConnected) current.focus({ preventScroll: true });
     };
 }
 
@@ -785,17 +795,15 @@ async function openConversation(
     navigate: Parameters<OpenConversation>[0],
     origin?: HTMLElement,
     options?: Parameters<OpenConversation>[2],
-): Promise<boolean> {
+): ReturnType<OpenConversation> {
     const panel = host.panel;
-    if (!panel) return false;
-    const box = contentBox(!!host.wide);
-    if (!box) throw new Error("当前 Codex 窗口未提供会话区域。");
+    if (!panel || !contentBox(!!host.wide)) return "unavailable";
     const start = origin?.getBoundingClientRect();
     const loading = loadingConversation();
     const findCardTrigger = typeof navigate === "function" ? undefined : navigate.findCardTrigger;
     const returnFocus = returnFocusToTrigger(panel, origin, findCardTrigger);
     const conversation = mountConversation(host, panel, loading, returnFocus, options?.closed);
-    if (!conversation) return false;
+    if (!conversation) return "unavailable";
     if (options?.draft === "new") conversation.scrim.setAttribute(boardNewConversation, "");
     conversation.scrim.focus({ preventScroll: true });
     try {
@@ -805,20 +813,21 @@ async function openConversation(
                 ? navigate().then((result) => (result === "registration" ? result : undefined))
                 : navigate.openCard(),
         ]);
+        if (host.conversation !== conversation) return conversation.end;
         if (destination === "registration") {
-            if (host.conversation === conversation) closeConversation(host);
-            return false;
+            closeConversation(host);
+            return "registration";
         }
         const target = await waitForConversation(host, conversation, options?.draft !== undefined);
-        if (!target || host.conversation !== conversation) return false;
+        if (!target || host.conversation !== conversation) return conversation.end;
         loading.remove();
         conversation.loading = null;
         place(host);
         target.focus({ preventScroll: true });
         if (destination) watchCardRoute(host, conversation, destination);
-        return true;
+        return "opened";
     } catch (error) {
-        if (host.conversation !== conversation) return false;
+        if (host.conversation !== conversation) return conversation.end;
         closeConversation(host, true);
         throw error;
     }
@@ -842,7 +851,7 @@ function dismissOnEscape(host: HostState, event: KeyboardEvent, capture: boolean
     event.preventDefault();
     if (capture) event.stopImmediatePropagation();
     if (capture && event.repeat) return;
-    if (conversation.expanded) toggleConversationLayout(host, conversation);
+    if (conversation.expanded) setConversationExpanded(host, conversation);
     else dismissConversation(host);
 }
 
@@ -896,30 +905,12 @@ function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
     `;
     document.head.append(style);
     panel.setAttribute(WIDE_BOARD, "");
-    const id = crypto.randomUUID();
-    panel.setAttribute(workspaceWatch, id);
     const observer = new MutationObserver(() => {
-        if (host.panel === panel && panel.hasAttribute(workspaceRouteChanged)) closePage(host);
+        if (host.panel === panel && panel.hasAttribute(workspaceRouteChanged))
+            closePage(host, "target-changed");
     });
     observer.observe(panel, { attributes: true, attributeFilter: [workspaceRouteChanged] });
-    host.wide = {
-        origin,
-        style,
-        stopWatching() {
-            observer.disconnect();
-            panel.removeAttribute(workspaceWatch);
-            panel.dispatchEvent(new Event(stopWorkspaceWatch));
-        },
-    };
-    void host.options.watchWorkspace?.(id).then(
-        (watching) => {
-            if (watching !== true && host.panel === panel)
-                reportFailure(host, "Workspace router unavailable");
-        },
-        (error: unknown) => {
-            if (host.panel === panel) reportFailure(host, error);
-        },
-    );
+    host.wide = { origin, style, stopWatching: () => observer.disconnect() };
 }
 
 function collapseBoard(host: HostState) {
@@ -943,25 +934,19 @@ function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLE
     const panel = host.panel;
     panel.setAttribute(PAGE, item.id);
     if (origin) widenBoard(host, panel, origin);
-    host.unmount = host.options.mountPage?.(
-        item.id,
-        panel,
-        () => {
-            if (host.panel === panel) closePage(host);
+    const workspace = bindWorkspaceNavigation(panel, !!origin, host.options.openTarget);
+    host.workspace = workspace;
+    const owns = () => host.workspace === workspace;
+    void host.options.watchWorkspace?.(workspace.id).then(
+        (watching) => {
+            if (watching !== true && owns()) reportFailure(host, "Workspace router unavailable");
         },
-        () => {
-            if (host.panel === panel) closeConversation(host, true);
+        (error: unknown) => {
+            if (owns()) reportFailure(host, error);
         },
-        (navigate, origin, options) =>
-            host.panel === panel
-                ? openConversation(host, navigate, origin, options)
-                : Promise.resolve(false),
-        origin
-            ? () => {
-                  if (host.panel === panel) collapseBoard(host);
-              }
-            : undefined,
     );
+    mountExtensionPage(host, item.id, panel, workspace, !!origin);
+    if (!owns()) return;
     if (!host.unmount) panel.append(pageContent(host, item));
     place(host);
     if (origin)
@@ -982,9 +967,59 @@ function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLE
     markActiveItem(item.id);
 }
 
-function closePage(host: HostState): void {
+function mountExtensionPage(
+    host: HostState,
+    id: string,
+    panel: HTMLElement,
+    workspace: ReturnType<typeof bindWorkspaceNavigation>,
+    wide: boolean,
+) {
+    const owns = () => host.workspace === workspace;
+    try {
+        const unmount = host.options.mountPage?.(
+            id,
+            panel,
+            {
+                signal: workspace.signal,
+                navigation: workspace.navigation,
+                close() {
+                    if (owns()) closePage(host);
+                },
+                openConversation: (navigate, trigger, options) =>
+                    owns()
+                        ? openConversation(host, navigate, trigger, options)
+                        : Promise.resolve(workspace.end() ?? "closed"),
+                closeConversation() {
+                    if (owns()) closeConversation(host, true);
+                },
+                setConversationExpanded(expanded) {
+                    return (
+                        owns() &&
+                        !!host.conversation &&
+                        setConversationExpanded(host, host.conversation, expanded)
+                    );
+                },
+                ...(wide && {
+                    collapse: () => {
+                        if (owns()) collapseBoard(host);
+                    },
+                }),
+            },
+            wide ? workspace.id : undefined,
+        );
+        if (owns()) host.unmount = unmount;
+        else unmount?.();
+    } catch (error) {
+        if (owns()) closePage(host);
+        throw error;
+    }
+}
+
+function closePage(host: HostState, end: NavigationEnd = "closed"): void {
     if (host.panel == null && host.activeId == null) return;
     host.activeId = null;
+    const workspace = host.workspace;
+    delete host.workspace;
     const wide = host.wide;
     if (wide) {
         delete host.wide;
@@ -993,10 +1028,14 @@ function closePage(host: HostState): void {
         if (wide.background) wide.background.inert = false;
     }
     try {
-        closeConversation(host);
+        closeConversation(host, false, end);
     } finally {
         try {
-            host.unmount?.();
+            try {
+                workspace?.stop(end);
+            } finally {
+                host.unmount?.();
+            }
         } finally {
             host.unmount = undefined;
             host.panel?.remove();
@@ -1013,7 +1052,7 @@ function handleClick(host: HostState, event: MouseEvent): void {
     const target = event.target;
     if (!isElement(target)) return;
     if (target.closest(`[${ITEM}]`) != null || target.closest(`[${PAGE}]`) != null) return;
-    if (target.closest(NAVIGATION)) closePage(host);
+    if (target.closest(NAVIGATION)) closePage(host, "target-changed");
 }
 
 function reportMissing(host: HostState): void {
@@ -1052,6 +1091,7 @@ function render(host: HostState): void {
     if (host.applying || host.signal.aborted) return;
     host.applying = true;
     try {
+        if (host.panel && !host.panel.isConnected) closePage(host, "target-changed");
         host.tasks?.reconcile(!!host.wide);
         if (host.wide) {
             place(host);

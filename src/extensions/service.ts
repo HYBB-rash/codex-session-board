@@ -1,5 +1,6 @@
 import { errorText } from "../error-text.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
+import type { LocalConversationTarget } from "../navigation/contract.js";
 import { afterDelay, whileActive, withInFlight, withTimeout } from "../runtime/requests.js";
 import {
     emptyRecord,
@@ -2216,7 +2217,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { after, fresh, confirmed, failure };
     }
 
-    async function open(id: string, besideBoard = false, boardRoute?: string) {
+    async function open(
+        id: string,
+        besideBoard = false,
+        boardRoute?: string,
+        dispatch?: (target: LocalConversationTarget) => Promise<void>,
+    ) {
         const { card, connection } = target(id);
         const context = await freshContext();
         await desktop.read(connection, card.threadId, false);
@@ -2227,12 +2233,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             hostId: connection.hostId,
             threadId: card.threadId,
         };
-        await desktop.navigate({
-            kind: "open",
-            ...destination,
-            ...(besideBoard ? { besideBoard: true } : {}),
-            ...(boardRoute && { boardRoute }),
-        });
+        if (dispatch) {
+            await dispatch(destination);
+        } else {
+            await desktop.navigate({
+                kind: "open",
+                ...destination,
+                ...(besideBoard ? { besideBoard: true } : {}),
+                ...(boardRoute && { boardRoute }),
+            });
+        }
         requireAccount(accountKey(context));
         return destination;
     }
@@ -3542,7 +3552,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         request,
         archiveBesideBoard: (body: object | undefined, boardRoute: string) =>
             requestArchive("/api/archive", body, undefined, boardRoute),
-        openBesideBoard: (id: string, boardRoute?: string) => open(id, true, boardRoute),
+        openBesideBoard: (
+            id: string,
+            dispatch?: (target: LocalConversationTarget) => Promise<void>,
+        ) => open(id, true, undefined, dispatch),
         createBesideBoard: (
             body: object | undefined,
             show: DraftPresenter["show"],

@@ -1,13 +1,12 @@
 import type { ComposerAccess, ComposerDraft, ComposerSession } from "../../composer/contract.js";
 import type { BoardService, TodoDraftWrite } from "../../extensions/service.js";
-import type { OpenConversation } from "../host.js";
+import type { NavigationLayout } from "../../navigation/contract.js";
 
 export function bindTodoComposer(
     composer: ComposerAccess,
     board: BoardService,
-    close: () => void,
+    layout: Pick<NavigationLayout, "openConversation" | "closeConversation">,
     changed: (write: TodoDraftWrite) => void,
-    openConversation: OpenConversation,
 ) {
     let active: ComposerSession | undefined;
     let opening = false;
@@ -107,7 +106,7 @@ export function bindTodoComposer(
                 recovery.set(requestId, saved);
                 changed(write);
                 release(session);
-                close();
+                layout.closeConversation();
                 try {
                     finish(
                         saved,
@@ -127,7 +126,7 @@ export function bindTodoComposer(
         active = session;
         try {
             let registration = false;
-            const opened = await openConversation(
+            const result = await layout.openConversation(
                 async () => {
                     const result = await session.open();
                     registration = result === "registration";
@@ -139,10 +138,10 @@ export function bindTodoComposer(
             signal.throwIfAborted();
             if (registration) {
                 release(session);
-                close();
+                layout.closeConversation();
                 return { ok: true, registration: true };
             }
-            if (!opened) throw new Error("TODO 输入栏未能打开");
+            if (result !== "opened") throw new Error("TODO 输入栏未能打开");
             return { ok: true };
         } catch (error) {
             release(session);

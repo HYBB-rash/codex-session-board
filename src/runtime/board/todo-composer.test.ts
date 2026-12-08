@@ -21,12 +21,14 @@ test("unmounted TODO composer ignores a draft that finishes opening later", asyn
             () => calls.push("proof"),
         ),
         { openTodo: () => opening } as unknown as BoardService,
-        () => calls.push("close"),
-        () => calls.push("changed"),
-        async () => {
-            calls.push("open");
-            return true;
+        {
+            closeConversation: () => calls.push("close"),
+            async openConversation() {
+                calls.push("open");
+                return "opened";
+            },
         },
+        () => calls.push("changed"),
     );
     const pending = composer.open({});
     composer.stop();
@@ -49,15 +51,16 @@ test("an unregistered SSH TODO leaves the native registration dialog and release
             context.mock.fn(),
         ),
         { openTodo: async () => draft } as unknown as BoardService,
-        close,
-        context.mock.fn(),
-        async (start, _origin, options) => {
-            assert.equal(typeof start, "function");
-            if (typeof start !== "function") return false;
-            assert.equal(await start(), "registration");
-            options?.closed?.();
-            return false;
+        {
+            closeConversation: close,
+            async openConversation(start, _origin, options) {
+                if (typeof start !== "function") assert.fail("expected TODO draft callback");
+                assert.equal(await start(), "registration");
+                options?.closed?.();
+                return "registration";
+            },
         },
+        context.mock.fn(),
     );
     const registration = { ok: true, registration: true };
     assert.deepEqual(await composer.open({}), registration);
@@ -111,11 +114,15 @@ test("TODO projects the submission before saving and keeps the semantic draft af
             stop() {},
         },
         { openTodo: async () => draft } as unknown as BoardService,
-        () => {
-            closed = true;
+        {
+            closeConversation: () => {
+                closed = true;
+            },
+            async openConversation() {
+                return "opened";
+            },
         },
         (write) => writes.push(write),
-        async () => true,
     );
     await composer.open({});
     const operation = crypto.randomUUID();

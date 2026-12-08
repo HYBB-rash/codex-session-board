@@ -14,10 +14,6 @@ import {
     isThreadId,
 } from "../extensions/desktop/connection.js";
 import {
-    preserveBoardOnArchive,
-    workspaceWatch,
-} from "../extensions/desktop/conversation-route.js";
-import {
     mainWatchAnchor,
     observeMainConversation,
     stopMainWatch,
@@ -30,15 +26,16 @@ import { type BoardService, type Card, createBoardService } from "../extensions/
 import { readSettings } from "../extensions/settings.js";
 import type { CachedTodo } from "../extensions/todo/service.js";
 import type { LoadedBoardRecords } from "../migration/runtime.js";
+import type { NavigationLayout } from "../navigation/contract.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import type { DesktopResults } from "../ui/archive/pilot";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
-import { cardSelector } from "../ui/session.js";
 import { createSessionChanges, type SessionChanges } from "../ui/session-changes";
 import type { BoardRelayRequest } from "./board/broker.js";
 import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
 import type { PendingCloudWrite } from "./board/cloud-write-journal.js";
 import { createNativeSends } from "./board/native-send.js";
+import { bindBoardNavigation } from "./board/navigation.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
 import { nativeComposerAccess } from "./composer-access.js";
 import { startUiHost, type UiHost } from "./host.js";
@@ -157,7 +154,7 @@ function observeDesktop(
 
 function connectBoard(
     desktop: DesktopConnection,
-    closePage: () => void,
+    mounted: () => { layout: NavigationLayout; owner?: string } | undefined,
     signal: AbortSignal,
 ): BoardService {
     function boardCall<Value = unknown>(operation: string, ...args: unknown[]) {
@@ -193,8 +190,13 @@ function connectBoard(
         writeLedger: (account, update) => boardCall("board-ledger", account, update),
         projectJournal: (account, value) => boardCall("board-project-journal", account, value),
         settings: async (account) => readSettings(await boardCall("board-config", account)),
-        closePage,
-        preserveBoardOnArchive,
+        closePage: () => mounted()?.layout.close(),
+        preserveBoardOnArchive(owner, target) {
+            const page = mounted();
+            return page?.owner === owner
+                ? page.layout.navigation.protectArchive(target)
+                : undefined;
+        },
         authority(account) {
             if (signal.aborted) return;
             published = account;
@@ -248,9 +250,9 @@ function desktopBoard(
         },
         signal,
     );
-    let mountedBoard: { close: () => void; route: string | undefined } | undefined;
+    let mountedBoard: { layout: NavigationLayout; owner?: string } | undefined;
     let cloudPanel: HTMLElement | undefined;
-    const board = connectBoard(desktop, () => mountedBoard?.close(), signal);
+    const board = connectBoard(desktop, () => mountedBoard, signal);
     function publishGeneration(generation?: string) {
         if (generation) cloudPanel?.setAttribute(cloudGeneration, generation);
         else cloudPanel?.removeAttribute(cloudGeneration);
@@ -299,7 +301,7 @@ function desktopBoard(
         changes.dropOtherAccounts(scope);
     });
     signal.addEventListener("abort", stopChanges, { once: true });
-    const recent = connectResults(board, signal, () => mountedBoard?.route);
+    const recent = connectResults(board, signal, () => mountedBoard?.owner);
     relay(board, signal);
     observeDesktop(desktop, board, sends, signal);
     return startUiHost({
@@ -312,6 +314,13 @@ function desktopBoard(
         watchConversation: (target, id) =>
             desktop.navigate({ kind: "watch-conversation", target, id }),
         watchWorkspace: (id) => desktop.navigate({ kind: "watch-workspace", id }),
+        openTarget: (target, owner) =>
+            desktop.navigate({
+                kind: "open",
+                ...target,
+                besideBoard: true,
+                ...(owner && { boardRoute: owner }),
+            }),
         mountTasks(surface, expand) {
             const { container } = surface;
             const unmount = mountTasks(
@@ -330,10 +339,9 @@ function desktopBoard(
                 }
             };
         },
-        mountPage(id, panel, close, closeConversation, openConversation, collapse) {
+        mountPage(id, panel, layout, owner) {
             if (id !== "session-board") return;
-            const boardRoute = panel.getAttribute(workspaceWatch) ?? undefined;
-            mountedBoard = { close, route: boardRoute };
+            mountedBoard = { layout, ...(owner && { owner }) };
             cloudPanel = panel;
             const pageId = crypto.randomUUID();
             panel.setAttribute(cloudPage, pageId);
@@ -344,78 +352,62 @@ function desktopBoard(
             const todo = bindTodoComposer(
                 nativeComposerAccess(desktop, proof),
                 board,
-                closeConversation,
+                layout,
                 (write) =>
                     window.dispatchEvent(
                         new CustomEvent("codex-enhancer:todo-draft-write", { detail: write }),
                     ),
-                openConversation,
             );
-            const newTrigger = () =>
-                panel.firstElementChild?.shadowRoot?.getElementById("new-session") ?? undefined;
+            const feature = bindBoardNavigation(layout, {
+                async request(path, body, origin) {
+                    switch (path) {
+                        case "/api/cloud-new": {
+                            const { mode, projectId } = (body ?? {}) as {
+                                mode?: unknown;
+                                projectId?: unknown;
+                            };
+                            const draft = parseCloudDraftTarget(mode, projectId);
+                            const opened = await layout.openConversation(
+                                () => cloud.openDraft(draft, pageId, owner),
+                                panel.firstElementChild?.shadowRoot?.getElementById(
+                                    "new-session",
+                                ) ?? undefined,
+                                { draft: "new" },
+                            );
+                            return opened === "opened";
+                        }
+                        case "/api/new":
+                            return board.createBesideBoard(
+                                body,
+                                () => feature.showDraft(origin),
+                                owner ? { route: owner, close: layout.close } : undefined,
+                            );
+                        case "/api/todo/open":
+                            return todo.open(body, origin, owner);
+                        case "/api/archive":
+                            if (owner) return board.archiveBesideBoard(body, owner);
+                    }
+                    return board.request(path, body);
+                },
+                open: (id) =>
+                    cloud.owns(id)
+                        ? cloud.open(id, owner)
+                        : board.openBesideBoard(id, async (target) => {
+                              if ((await layout.navigation.open(target)) !== "opened")
+                                  throw new Error("原看板已关闭或 Codex 已转到其他页面");
+                          }),
+                findTrigger: (selector) =>
+                    panel.firstElementChild?.shadowRoot?.querySelector<HTMLElement>(selector) ??
+                    null,
+            });
             try {
                 const unmount = mountBoard(
                     panel,
-                    withCloudBoard(
-                        cloud,
-                        board,
-                        (path, body, origin) => {
-                            switch (path) {
-                                case "/api/cloud-new": {
-                                    const { mode, projectId } = (body ?? {}) as {
-                                        mode?: unknown;
-                                        projectId?: unknown;
-                                    };
-                                    const draft = parseCloudDraftTarget(mode, projectId);
-                                    return openConversation(
-                                        () => cloud.openDraft(draft, pageId, boardRoute),
-                                        newTrigger(),
-                                        { draft: "new" },
-                                    );
-                                }
-                                case "/api/new":
-                                    return board.createBesideBoard(
-                                        body,
-                                        async () => {
-                                            await openConversation(
-                                                async () => {},
-                                                origin ?? newTrigger(),
-                                                { draft: "new" },
-                                            );
-                                        },
-                                        boardRoute ? { route: boardRoute, close } : undefined,
-                                    );
-                                case "/api/todo/open":
-                                    return todo.open(body, origin, boardRoute);
-                                case "/api/archive":
-                                    if (boardRoute)
-                                        return board.archiveBesideBoard(body, boardRoute);
-                            }
-                            return board.request(path, body);
-                        },
-                        pageId,
-                    ),
-                    close,
-                    {
-                        open(id, origin) {
-                            return openConversation(
-                                {
-                                    openCard: () =>
-                                        cloud.owns(id)
-                                            ? cloud.open(id, boardRoute)
-                                            : board.openBesideBoard(id, boardRoute),
-                                    findCardTrigger: () =>
-                                        panel.firstElementChild?.shadowRoot?.querySelector<HTMLElement>(
-                                            `${cardSelector(id)} [data-action="open-conversation"]`,
-                                        ) ?? null,
-                                },
-                                origin,
-                            );
-                        },
-                        close: closeConversation,
-                    },
+                    withCloudBoard(cloud, board, feature.request, pageId),
+                    layout.close,
+                    feature.conversation,
                     recent,
-                    collapse,
+                    layout.collapse,
                     changes,
                 );
                 return () => {

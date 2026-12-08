@@ -120,9 +120,9 @@ const fixture = `<!doctype html>
         anchor.setAttribute("data-codex-enhancer-conversation-route", "current");
         return true;
       },
-      mountPage(_id, panel, _close, close, open) {
-        closeConversation = close;
-        openConversation = open;
+      mountPage(_id, panel, layout) {
+        closeConversation = layout.closeConversation;
+        openConversation = async (...args) => (await layout.openConversation(...args)) === "opened";
         const content = document.createElement("div");
         const card = document.createElement("button");
         card.textContent = "Example session";
@@ -636,7 +636,9 @@ const fixture = `<!doctype html>
         expand.onclick = () => open(expand);
         return () => { expand.onclick = null; };
       },
-      mountPage(_id, panel, _close, _closeConversation, open, collapse) {
+      mountPage(_id, panel, layout) {
+        const { collapse } = layout;
+        const open = async (...args) => (await layout.openConversation(...args)) === "opened";
         openWideConversation = open;
         const content = document.createElement("div");
         const root = content.attachShadow({mode:"open"});
@@ -781,6 +783,7 @@ const modules = [
     "../sidebar/examples/section-toggle.js",
     "../extensions/desktop/identity.js",
     "../extensions/desktop/conversation-route.js",
+    "./navigation-access.js",
 ];
 const sources = Object.fromEntries(
     await Promise.all(
