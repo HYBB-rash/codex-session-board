@@ -20,6 +20,29 @@ test("Linux devtools needs one IPv4 loopback listener owned by the registered pr
     assert.equal(linuxLoopbackOwner(`${listener}\n${listener}`, 42150, 20), false);
 });
 
+test("the registered App can retain its debug listener alongside its bundled App Server", () => {
+    const inherited =
+        'LISTEN 0 10 127.0.0.1:42150 0.0.0.0:* users:(("codex",pid=21,fd=3),("ChatGPT",pid=20,fd=3))';
+    assert.equal(
+        linuxLoopbackOwner(inherited, 42150, 20, (owner) => owner === 21),
+        true,
+    );
+    assert.equal(linuxLoopbackOwner(inherited, 42150, 20), false);
+    assert.equal(
+        linuxLoopbackOwner(inherited.replace('("ChatGPT",pid=20,fd=3)', ""), 42150, 20, () => true),
+        false,
+    );
+    assert.equal(
+        linuxLoopbackOwner(
+            inherited.replace("pid=21", "pid=22"),
+            42150,
+            20,
+            (owner) => owner === 21,
+        ),
+        false,
+    );
+});
+
 test("the original launcher keeps protocol handlers and RPM desktop actions", () => {
     const source = `[Desktop Entry]\nName=Codex\nExec=codex %u\nDBusActivatable=true\nMimeType=x-scheme-handler/codex;\n[Desktop Action Update]\nExec=updater\n`;
     const entry = stockEntry(source, '"/path with spaces/node" official desktop open-original');
