@@ -1032,6 +1032,7 @@ test("external archive changes move cards while keeping their board records", as
                     nextOffset: null,
                 };
             assert.equal(command.action, "read");
+            assert.equal(command.observe, true);
             return after.find(({ id }) => id === command.id);
         },
     });

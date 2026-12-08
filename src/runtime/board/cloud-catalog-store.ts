@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -53,6 +54,16 @@ function catalogue(value: unknown): CloudCatalogueSnapshot {
     )
         throw new Error("云端目录快照含重复 ID");
     return { checkedAt, conversations: cards, projects: directories };
+}
+
+function saveRow(file: string, cached: CatalogueState, row: CloudConversation, verifiedAt: number) {
+    const rows = new Map(cached.conversations.map((item) => [item.id, item]));
+    rows.set(row.id, row);
+    atomicWrite(file, {
+        ...cached,
+        conversations: [...rows.values()],
+        confirmedAt: { ...cached.confirmedAt, [row.id]: verifiedAt },
+    });
 }
 
 export function cloudCatalogueStore(directory: string) {
@@ -116,13 +127,26 @@ export function cloudCatalogueStore(directory: string) {
                 (cached.confirmedAt[id] ?? 0) > verifiedAt
             )
                 return;
-            const rows = new Map(cached.conversations.map((item) => [item.id, item]));
-            rows.set(id, row);
-            atomicWrite(file, {
-                ...cached,
-                conversations: [...rows.values()],
-                confirmedAt: { ...cached.confirmedAt, [id]: verifiedAt },
-            });
+            saveRow(file, cached, row, verifiedAt);
+        },
+        observe(scope: string, id: ThreadId) {
+            const file = fileFor(scope);
+            const snapshot = load(file);
+            if (!snapshot) return;
+            const { checkedAt, confirmedAt } = snapshot;
+            const stamp = confirmedAt[id];
+            const previous = snapshot.conversations.find((row) => row.id === id);
+            return (value: unknown) => {
+                const cached = load(file);
+                if (!cached || cached.checkedAt !== checkedAt || cached.confirmedAt[id] !== stamp)
+                    return;
+                const current = cached.conversations.find((row) => row.id === id);
+                if (!isDeepStrictEqual(previous, current)) return;
+                const row = cachedConversation(value);
+                if (row.id !== id || isDeepStrictEqual(row, previous)) return;
+                const verifiedAt = Date.now();
+                if ((stamp ?? 0) <= verifiedAt) saveRow(file, cached, row, verifiedAt);
+            };
         },
     };
 }

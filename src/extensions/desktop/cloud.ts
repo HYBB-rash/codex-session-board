@@ -25,7 +25,7 @@ import type { DesktopScope } from "./world.js";
 export type CloudRequest =
     | { action: "directory" }
     | { action: "history"; archived: boolean; offset: number }
-    | { action: "read"; id: ThreadId }
+    | { action: "read"; id: ThreadId; observe?: true }
     | { action: "open"; id: ThreadId; projectId: string | null; boardRoute?: string }
     | CloudDraftRequest
     | CloudWrite;
@@ -42,7 +42,7 @@ export interface CloudReplies {
 }
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
-    const { action, id, projectId, boardRoute } = value;
+    const { action, id, projectId, boardRoute, observe } = value;
     if (action === "directory") return { action };
     if (action === "history") {
         const { archived, offset } = value;
@@ -57,7 +57,8 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     }
     if (action === "new") return parseCloudDraft(value);
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
-    if (action === "read") return { action, id };
+    if (action === "read")
+        return { action, id, ...(observe === true && { observe: true as const }) };
     if (action === "change") return parseCloudWrite(id, value);
     if (
         action !== "open" ||

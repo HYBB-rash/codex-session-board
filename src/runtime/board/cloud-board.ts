@@ -465,7 +465,7 @@ export function createCloudBoard(
     async function readObservation(active: Visit, id: ThreadId) {
         const { available } = prepareObservation(active, id);
         if (!available()) return;
-        const row = await desktop.cloud({ action: "read", id }, active.owner);
+        const row = await desktop.cloud({ action: "read", id, observe: true }, active.owner);
         assertVisit(active);
         return available() ? row : undefined;
     }

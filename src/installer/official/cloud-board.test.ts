@@ -268,3 +268,57 @@ test("only an exact App read for a still-pending write updates the saved cloud c
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), saved);
 });
+
+test("an observed App change survives reopening without accepting a delayed older observation", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-observed-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const before = {
+        id: boardId,
+        title: "Original",
+        projectId: null,
+        origin: null,
+        archived: false,
+        createdAt: null,
+        updatedAt: null,
+    };
+    const archived = { ...before, title: "Renamed outside the board", archived: true };
+    const restored = { ...archived, archived: false };
+    const saved = { checkedAt: 1000, projects: [], conversations: [before] };
+    const read = { ...account, kind: "cloud", action: "read", id: boardId };
+    const observe = { ...read, observe: true };
+    const { native, request } = fixture(directory);
+    native.push(account, account, archived, account);
+    await request(workspace, { accountScope: scope, enabled: true });
+    await request(catalogue, scope, saved);
+    assert.deepEqual(await request(desktop, read), archived);
+    assert.deepEqual(await request(catalogue, scope), saved);
+
+    let finishStale!: (result: typeof archived) => void;
+    native.push(
+        new Promise<typeof archived>((resolve) => {
+            finishStale = resolve;
+        }),
+    );
+    const stale = request(desktop, observe);
+    assert.equal(native.length, 0);
+    native.push(archived);
+    await request(desktop, observe);
+    const reopened = fixture(directory);
+    reopened.native.push(account);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...saved,
+        conversations: [archived],
+    });
+
+    native.push(restored);
+    await request(desktop, observe);
+    finishStale(archived);
+    await stale;
+    reopened.native.push(account, account);
+    const olderDirectory = { ...saved, checkedAt: 1001 };
+    await reopened.request(catalogue, scope, olderDirectory);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...olderDirectory,
+        conversations: [restored],
+    });
+});

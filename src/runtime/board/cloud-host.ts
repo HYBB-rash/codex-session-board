@@ -15,13 +15,9 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
         readSettings(loadSettings(account)).cloudSessionScopes?.includes(scope) === true;
 
     function pendingWrite(scope: string, id: ThreadId, receipt?: string) {
-        try {
-            return journal
-                .pending(scope)
-                ?.find((entry) => entry.id === id && (!receipt || entry.receipt === receipt));
-        } catch {
-            return undefined;
-        }
+        return journal
+            .pending(scope)
+            ?.find((entry) => entry.id === id && (!receipt || entry.receipt === receipt));
     }
 
     function saveConfirmed(
@@ -32,6 +28,22 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
         try {
             catalogue.confirm(scope, write.id, row, write.change);
         } catch {}
+    }
+
+    function readProjection(scope: string, id: ThreadId, observe?: true) {
+        try {
+            const write = pendingWrite(scope, id);
+            if (write)
+                return (row: unknown) => {
+                    if (pendingWrite(scope, id, write.receipt)) saveConfirmed(scope, write, row);
+                };
+            const applyObservation = observe && catalogue.observe(scope, id);
+            if (applyObservation)
+                return (row: unknown) => {
+                    if (!pendingWrite(scope, id)) applyObservation(row);
+                };
+        } catch {}
+        return undefined;
     }
 
     async function checkedAccount(scope: string, execute: Execute) {
@@ -47,7 +59,7 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
 
     return {
         async desktop(command: unknown, execute: Execute) {
-            const request: { readback?: { scope: string; write: PendingCloudWrite } } = {};
+            const request: { apply?: (row: unknown) => void } = {};
             const result = await boardDesktopRequest(
                 execute,
                 command,
@@ -62,15 +74,15 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
                     const scope = cloudWorkspaceScope(account);
                     if (!allowed(account, scope)) return false;
                     if (cloud.action === "read") {
-                        const write = pendingWrite(scope, cloud.id);
-                        if (write) request.readback = { scope, write };
+                        const apply = readProjection(scope, cloud.id, cloud.observe);
+                        if (apply) request.apply = apply;
                     }
                     return true;
                 },
             );
-            const readback = request.readback;
-            if (readback && pendingWrite(readback.scope, readback.write.id, readback.write.receipt))
-                saveConfirmed(readback.scope, readback.write, result);
+            try {
+                request.apply?.(result);
+            } catch {}
             return result;
         },
         pending: journal.pending,
