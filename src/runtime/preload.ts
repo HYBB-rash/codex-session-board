@@ -319,6 +319,10 @@ function desktopBoard(
         { once: true },
     );
     const changes = createSessionChanges((snapshot) => sends.project(snapshot));
+    const stopBoardSnapshots = board.subscribe(() => {
+        if (mountedBoard) changes.nativeChanged();
+    });
+    signal.addEventListener("abort", stopBoardSnapshots, { once: true });
     const applyCloudWorkspace = (value: unknown) => {
         const input = value as { accountScope?: unknown; enabled?: unknown } | null;
         if (

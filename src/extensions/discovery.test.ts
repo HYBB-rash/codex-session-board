@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { link, mkdir, mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -212,6 +213,49 @@ function fixture(testContext: TestContext, maxPages = 3) {
     });
     return { native, service, desktop, records, ledgers, settings, proofs };
 }
+
+test("the desktop board can display its verified workspace while native thread discovery is pending", {
+    timeout: 2000,
+}, async (context) => {
+    const { native, service, settings } = fixture(context);
+    const accountScope = createHash("sha256")
+        .update(JSON.stringify(["account", "user"]))
+        .digest("hex");
+    settings.cloudSessionScopes = [accountScope];
+    const listing = deferred<ThreadList>();
+    const started = deferred<void>();
+    native.list = (_host, { archived }) => {
+        if (archived) return { data: [], nextCursor: null };
+        started.resolve();
+        return listing.promise;
+    };
+    const visible: number[] = [];
+    const stop = service.subscribe(({ sessions }) => visible.push(sessions.length));
+    const refresh = service.refresh();
+    try {
+        await started.promise;
+        const early = await service.desktopSnapshot();
+        assert.equal(early.accountScope, accountScope);
+        assert.deepEqual(early.sessions, []);
+        assert.equal(service.cloudAccount()?.accountScope, accountScope);
+        assert.deepEqual(visible, [0]);
+        native.accountId = "another-account";
+        await assert.rejects(service.desktopSnapshot(), /Codex 账号已变更/);
+        native.accountId = "account";
+        listing.resolve({ data: [row(first)], nextCursor: null });
+        await refresh;
+        assert.equal(visible.at(-1), 1);
+
+        native.accountId = "another-account";
+        await assert.rejects(service.desktopSnapshot(), /Codex 账号已变更/);
+        await service.refresh();
+        assert.notEqual((await service.desktopSnapshot()).accountScope, accountScope);
+        assert.equal(service.cloudAccount(), undefined);
+    } finally {
+        listing.resolve({ data: [], nextCursor: null });
+        stop();
+    }
+});
 
 test("verified Remote Control and SSH routes expose one project and the same session when SSH disconnects", async (context) => {
     const { native, service, settings } = fixture(context);

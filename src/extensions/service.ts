@@ -513,6 +513,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         taskCache: new Map<string, Card>(),
         listeners: new Set<() => void>(),
         legacyCachedCards: [] as LegacyCachedCard[],
+        preparing: undefined as Promise<SidebarContext> | undefined,
         refreshing: undefined as Promise<void> | undefined,
         editing: new Set<string>(),
         settings: defaults,
@@ -768,17 +769,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function refresh(): Promise<void> {
         signal?.throwIfAborted();
-        runtime.refreshing ??= readBoard()
-            .then(() => publishSnapshot())
-            .catch((error: unknown) => {
-                sideChats.clear();
-                ports.authority(undefined);
-                publishSnapshot();
-                throw error;
-            })
-            .finally(() => {
-                runtime.refreshing = undefined;
-            });
+        if (!runtime.refreshing) {
+            const preparing = prepareBoardAccount();
+            runtime.preparing = preparing;
+            runtime.refreshing = preparing
+                .then(readBoardHosts)
+                .then(publishSnapshot)
+                .catch((error: unknown) => {
+                    sideChats.clear();
+                    ports.authority(undefined);
+                    publishSnapshot();
+                    throw error;
+                })
+                .finally(() => {
+                    runtime.preparing = undefined;
+                    runtime.refreshing = undefined;
+                });
+        }
         await runtime.refreshing;
     }
 
@@ -792,7 +799,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             : undefined;
     }
 
-    async function readBoard(): Promise<void> {
+    async function prepareBoardAccount(): Promise<SidebarContext> {
         const context = await desktop.context();
         const account = accountKey(context);
         const switched = runtime.context === undefined || account !== accountKey(runtime.context);
@@ -817,6 +824,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
         runtime.context = context;
         ports.authority(account);
+        if (switched) publishSnapshot();
+        return context;
+    }
+
+    async function readBoardHosts(context: SidebarContext): Promise<void> {
+        const account = accountKey(context);
         const hosts = await refreshBoardHosts(context, account);
         const readTodos = await todos.refresh(context, hosts, true);
         await priorities.refresh(requiredScope(), context, readTodos);
@@ -3463,6 +3476,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return snapshot();
     }
 
+    async function desktopSnapshot() {
+        signal?.throwIfAborted();
+        if (!runtime.context) {
+            void refresh().catch(reportFailure("board-discovery-failed"));
+            await runtime.preparing;
+        }
+        await freshContext();
+        return snapshot();
+    }
+
     function queueArchiveRead() {
         void refreshAfterCurrent("board-archive-read-failed");
     }
@@ -3494,6 +3517,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return () => runtime.listeners.delete(update);
         },
         snapshot,
+        desktopSnapshot,
         nativeSendTarget(route: HostId, threadId: ThreadId) {
             const { context } = runtime;
             const host = runtime.hosts.get(route);

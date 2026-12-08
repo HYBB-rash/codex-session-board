@@ -1024,13 +1024,10 @@ export function withCloudBoard(
 ): BoardRequest {
     return async (path, body, origin) => {
         if (path === "/api/sessions" || path === "/api/refresh") {
-            await request(path, body, origin);
-            const base = board.snapshot();
-            const snapshot = await cloud.snapshot(
-                base,
-                path === "/api/refresh",
-                Boolean(boardRoute),
-            );
+            const force = path === "/api/refresh";
+            if (force) await request(path, body, origin);
+            const base = force ? board.snapshot() : await board.desktopSnapshot();
+            const snapshot = await cloud.snapshot(base, force, Boolean(boardRoute));
             return {
                 ...snapshot,
                 ...(base.accountScope &&
