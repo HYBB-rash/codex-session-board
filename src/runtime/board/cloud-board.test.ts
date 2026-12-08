@@ -168,6 +168,86 @@ test("the visible task sidebar merges a completed cloud scan into its latest nat
     }
 });
 
+test("recent Chat and Work open and save board notes while historical reads are pending", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const [chat, work] = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000007${index}`,
+            is_archived: false,
+            conversation_origin: origin,
+        }),
+    );
+    assert(chat && work);
+    const project = { id: "g-p-confirmed", title: "Confirmed project" };
+    const exact = { ...chat, projectId: project.id };
+    let complete!: (directory: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        complete = resolve;
+    });
+    const opened: (string | null)[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            if (command.kind === "context") return { ...owner, sections: [] };
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory") return directory;
+            if (command.action === "history") return { rows: [chat, work], nextOffset: null };
+            if (command.action === "read") {
+                assert.equal(command.id, chat.id);
+                return exact;
+            }
+            assert.equal(command.action, "open");
+            assert.equal(command.id, chat.id);
+            opened.push(command.projectId);
+            return null;
+        },
+    });
+    const records: Record<string, CardRecord> = {};
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => records,
+        async save(update) {
+            records[update.id] = update.record;
+        },
+    });
+    const base = { accountScope: owner.accountScope, states: {}, sessions: [] as BoardSession[] };
+    let stop!: () => void;
+    const published = new Promise<void>((resolve) => {
+        stop = board.subscribe(resolve);
+    });
+    const full = board.snapshot(base, true);
+    try {
+        await published;
+        const recent = await board.snapshot(base, false, true);
+        assert.deepEqual(
+            recent.sessions.map(({ cloudSource }) => cloudSource),
+            ["chat", "work"],
+        );
+        const card = recent.sessions[0];
+        assert(card);
+        assert(card.canOpen && card.canRename === false && card.canArchive === false);
+        const destination = await board.open(card.id);
+        assert("cloud" in destination);
+        assert.equal(destination.projectId, project.id);
+        assert.deepEqual(opened, [project.id]);
+        await board.edit(base, {
+            ...sessionRevision(card),
+            state: null,
+            note: "Saved before history",
+        });
+        complete({ conversations: [exact, work], projects: [project], issues: [], conflicts: [] });
+        await full;
+        const current = await board.snapshot(base, false, true);
+        assert.equal(current.sessions[0]?.note, "Saved before history");
+        assert.equal(current.sessions[0]?.canRename, true);
+        assert.equal(current.sessions[0]?.cloudProject, project.title);
+    } finally {
+        stop();
+        complete({ conversations: [], projects: [], issues: [], conflicts: [] });
+    }
+});
+
 test("a cloud card retains its note and priority when dragged from unplaced", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     assert(isThreadId(id));

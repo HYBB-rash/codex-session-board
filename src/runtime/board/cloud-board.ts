@@ -3,6 +3,8 @@ import { emptyRecord } from "../../extensions/activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
+    type CloudHistoryWindow,
+    type CloudProject,
     cloudProjectKey,
 } from "../../extensions/cloud-directory.js";
 import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.js";
@@ -52,6 +54,7 @@ interface Visit {
     observation: ReturnType<typeof createCloudObservation>;
     replyTargets: Set<ThreadId>;
     catalog?: CloudDirectory;
+    recent?: CloudConversation[];
     pending?: Promise<void>;
     error?: string;
 }
@@ -84,14 +87,14 @@ function unfinishedCloudRows(
 function projectCard(
     scope: string,
     row: CloudConversation,
-    catalog: CloudDirectory,
+    projects: readonly CloudProject[],
     states: Snapshot["states"],
     record = emptyRecord,
     pending: CloudChange | undefined = undefined,
     writes = false,
 ): BoardSession {
     const id = cardId(scope, row.id);
-    const project = catalog.projects.find(({ id }) => id === row.projectId);
+    const project = projects.find(({ id }) => id === row.projectId);
     const canWrite = writes && writableCloudOrigin(row.origin) && !pending;
     const { version, note, inputVersion, state, manual, reason } = record;
     const activeActions = row.archived
@@ -139,27 +142,27 @@ function projectSnapshot<T extends Snapshot>(
     records: Record<string, CardRecord>,
     writes: boolean,
 ) {
-    const { catalog, owner } = active;
+    const { catalog, owner, recent } = active;
     const cloudLoading = !catalog && active.pending !== undefined;
-    const cloud =
-        catalog?.conversations.map((row) =>
-            projectCard(
-                owner.accountScope,
-                row,
-                catalog,
-                base.states,
-                records[cardId(owner.accountScope, row.id)],
-                active.unsettled.get(row.id),
-                writes,
-            ),
-        ) ?? [];
+    const projects = catalog?.projects ?? [];
+    const cloud = (catalog?.conversations ?? recent ?? []).map((row) =>
+        projectCard(
+            owner.accountScope,
+            row,
+            projects,
+            base.states,
+            records[cardId(owner.accountScope, row.id)],
+            active.unsettled.get(row.id),
+            writes && catalog !== undefined,
+        ),
+    );
     return {
         ...base,
         cloudLoading,
         cloudIssues: [...(catalog?.issues ?? []), active.error, active.observation.error()].filter(
             (error): error is string => Boolean(error),
         ),
-        ...(cloudLoading ? {} : { cloudProjects: catalog?.projects ?? [] }),
+        ...(cloudLoading ? {} : { cloudProjects: projects }),
         sessions: [...base.sessions, ...cloud.filter((row) => !row.archived)],
         archivedSessions: [
             ...(base.archivedSessions ?? []),
@@ -266,6 +269,12 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
     function refresh(expected: Visit) {
         if (expected.pending) return expected.pending;
         if (expected.writing.size > 0) return;
+        const head =
+            expected.catalog || expected.recent
+                ? undefined
+                : desktop
+                      .cloud({ action: "history", archived: false, offset: 0 }, expected.owner)
+                      .catch(() => undefined);
         const assertCurrent = () => assertVisit(expected);
         expected.pending = reconcileCloudCatalog(
             desktop,
@@ -278,6 +287,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 await reconcileWrites(expected, catalog);
                 assertCurrent();
                 expected.catalog = catalog;
+                delete expected.recent;
                 delete expected.error;
             })
             .catch((error: unknown) => {
@@ -287,7 +297,19 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 delete expected.pending;
                 if (current() === expected) publish();
             });
+        if (head) void publishRecent(expected, expected.pending, head);
         return expected.pending;
+    }
+
+    async function publishRecent(
+        expected: Visit,
+        scan: Promise<void>,
+        head: Promise<CloudHistoryWindow | undefined>,
+    ) {
+        const page = await head;
+        if (current() !== expected || expected.pending !== scan || !page?.rows.length) return;
+        expected.recent = page.rows;
+        publish();
     }
 
     function acceptRow(catalog: CloudDirectory, row: CloudConversation) {
@@ -390,15 +412,22 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         if (active.unsettled.get(row.id) === change) active.unsettled.delete(row.id);
     }
 
-    function target(id: string) {
+    function target(id: string, includeRecent = false) {
         const active = current();
-        const catalog = active?.catalog;
-        if (!active || !catalog) throw new Error("当前工作区没有此云端会话");
-        const row = catalog.conversations.find(
-            (item) => cardId(active.owner.accountScope, item.id) === id,
-        );
+        if (!active) throw new Error("当前工作区没有此云端会话");
+        const rows = active.catalog?.conversations ?? (includeRecent ? active.recent : undefined);
+        const row = rows?.find((item) => cardId(active.owner.accountScope, item.id) === id);
         if (!row) throw new Error("当前工作区没有此云端会话");
-        return { active, catalog, row };
+        return { active, row };
+    }
+
+    async function conversationProject(active: Visit, row: CloudConversation) {
+        const catalog = active.catalog;
+        if (catalog)
+            return catalog.projects.some(({ id }) => id === row.projectId) ? row.projectId : null;
+        const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
+        assertVisit(active);
+        return exact.projectId;
     }
 
     async function changeConversation(
@@ -486,7 +515,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 force || (!active.catalog && !active.error) ? refresh(active) : undefined;
             if (force) await refreshWork;
             assertVisit(active);
-            const records = active.catalog ? await ports.load(scope) : {};
+            const records = active.catalog || active.recent ? await ports.load(scope) : {};
             assertVisit(active);
             const catalog = active.catalog;
             if (writes && catalog && !active.pending && active.writing.size === 0)
@@ -519,7 +548,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             assertVisit(active);
         },
         async priority(id: string, input: Partial<CloudPriorityEdit>) {
-            const { active, row } = target(id);
+            const { active, row } = target(id, true);
             const account = active.owner.accountScope;
             if (row.archived || input.accountScope !== account)
                 throw new Error("当前没有可修改优先级的云端会话");
@@ -545,10 +574,9 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             return { ok: true };
         },
         async open(id: string, boardRoute?: string): Promise<ConversationTarget> {
-            const { active, catalog, row } = target(id);
-            const projectId = catalog.projects.some((project) => project.id === row.projectId)
-                ? row.projectId
-                : null;
+            const { active, row } = target(id, true);
+            const projectId = await conversationProject(active, row);
+            assertVisit(active);
             await desktop.cloud(
                 { action: "open", id: row.id, projectId, ...(boardRoute && { boardRoute }) },
                 active.owner,
@@ -558,24 +586,31 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             return { accountId, userId, threadId: row.id, projectId, cloud: true };
         },
         async edit(base: Snapshot, input: object, writes = false) {
-            const active = current();
-            const catalog = active?.catalog;
-            if (!active || !catalog || base.accountScope !== active.owner.accountScope)
-                throw new Error("看板工作区已变更，请刷新");
-            const account = active.owner.accountScope;
             const edit = input as CloudEdit;
-            const row = catalog.conversations.find((row) => cardId(account, row.id) === edit.id);
-            if (!row || row.archived) throw new Error("当前没有可编辑的云端会话");
-            const id = cardId(account, row.id);
+            const { id } = edit;
+            if (typeof id !== "string") throw new Error("当前没有可编辑的云端会话");
+            const { active, row } = target(id, true);
+            const account = active.owner.accountScope;
+            if (base.accountScope !== account || row.archived)
+                throw new Error("当前没有可编辑的云端会话");
             const records = await ports.load(account);
-            const previous = projectCard(account, row, catalog, base.states, records[id]);
+            const projects = active.catalog?.projects ?? [];
+            const previous = projectCard(account, row, projects, base.states, records[id]);
             const record = editedRecord(edit, previous, base.states, records[id]);
             await confirmAccount(active);
             await ports.save({ account, id, expected: previous.version, record });
             assertVisit(active);
             return {
                 ok: true,
-                session: projectCard(account, row, catalog, base.states, record, undefined, writes),
+                session: projectCard(
+                    account,
+                    row,
+                    projects,
+                    base.states,
+                    record,
+                    undefined,
+                    writes && active.catalog !== undefined,
+                ),
             };
         },
     };

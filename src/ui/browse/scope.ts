@@ -139,9 +139,10 @@ function projectDetails(
     return info;
 }
 
-function presentCloudProject(session: BoardSession): ProjectTag {
+function presentCloudProject(session: BoardSession, loading: boolean): ProjectTag {
     const pending = Boolean(session.projectId && !session.cloudProject);
-    const label = session.cloudProject ?? (pending ? "云端项目不可见" : "云端默认工作区");
+    const unknownProject = loading ? "云端项目资料读取中" : "云端项目不可见";
+    const label = session.cloudProject ?? (pending ? unknownProject : "云端默认工作区");
     return { label, summary: label, pending, info: [label] };
 }
 
@@ -204,7 +205,7 @@ export function createBoardBrowse(
         catalog,
         projectPresentation: (session: BoardSession) =>
             session.cloudSource
-                ? presentCloudProject(session)
+                ? presentCloudProject(session, ports.snapshot().cloudLoading === true)
                 : presentProject(session, ports.snapshot(), filters.state.host),
     };
 }
