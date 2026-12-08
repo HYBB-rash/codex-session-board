@@ -24,7 +24,7 @@ Replacing or stopping a document preload, hiding the page or failing during setu
 
 All Tasks observes the window’s active main conversation. When loading ends, the rendered instance supplies both identifiers. Account changes clear the value and retire the prior view and pending account reads. Unmounting stops observation. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
 
-Official replies belong to the originating attachment. Reconnect cancels old requests, even with reused request numbers. [Bridge teardown](../../src/installer/official/shim.test.ts) · [Same-document reconnect](../../acceptance/verify-official-preload-reconnect.cjs) · [Window reuse](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md). Two-window isolation still needs live verification.
+The official launcher tracks each App window separately. Reload and close release only its attachment and pending requests, even with reused request numbers. [Bridge teardown](../../src/installer/official/shim.test.ts) · [Same-document reconnect](../../acceptance/verify-official-preload-reconnect.cjs) · [Window reuse](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md).
 
 The macOS web listener survives renderer reattachment. The [relay](../../src/runtime/board/broker.ts) binds requests to the current attachment and account.
 

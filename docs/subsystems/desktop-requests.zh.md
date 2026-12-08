@@ -24,7 +24,7 @@ App Server 请求发往具体宿主。会话 ID 可以在不同主机重复，`r
 
 「全部任务」观察当前窗口的活动主区。加载结束后，已显示的会话实例提供宿主与会话标识。账号变更会清空选中态，停用旧会话和在途的账号读取。卸载侧栏时停止观察。[主会话观察](../../src/extensions/desktop/main-conversation.ts)
 
-官方桥接将回复绑定到发起请求的连接。即使复用请求号，重连也会取消旧请求。[桥接清理](../../src/installer/official/shim.test.ts) · [同文档重连](../../acceptance/verify-official-preload-reconnect.cjs) · [窗口复用决策](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。真实双窗口隔离仍待验证。
+官方启动器独立跟踪每个 App 窗口。窗口关闭或重载时，只释放它自己的连接和在途请求，复用请求号也适用。[桥接清理](../../src/installer/official/shim.test.ts) · [同文档重连](../../acceptance/verify-official-preload-reconnect.cjs) · [窗口复用决策](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md)。
 
 macOS 网页监听在渲染器重连期间继续运行。[请求中继](../../src/runtime/board/broker.ts)绑定当前桥接和账号。
 
