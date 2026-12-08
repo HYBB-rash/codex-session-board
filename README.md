@@ -186,6 +186,8 @@ node dist/bin/codex-session-board.js migrate --rollback MIGRATION_ID
 
 开发时运行一次 `bash scripts/install-git-hooks.sh` 安装 Git hooks。产品改动通过提交检查后，hook 会把 `package.json` 和 `package-lock.json` 的新版本号一起写入该提交。补丁号递增，达到 100 时归零并增加次版本号，次版本号达到 10 时归零并增加主版本号。已有补丁号超过 99 时，下次产品提交直接进位，例如 `0.3.251` 升为 `0.4.0`。项目上下文的计数、校验和提交规则见[上下文提交](AGENTS.md#上下文提交)。
 
+从源码运行 CLI 时，用 `npm run enhancer -- status` 先构建再查询状态。`detect`、`install`、`launch` 和 `uninstall` 等子命令也使用这个入口。Fedora 原地卸载仍按[原地安装说明](#fedora-原地安装)使用管理员权限。
+
 ```bash
 npm ci
 npm run typecheck
