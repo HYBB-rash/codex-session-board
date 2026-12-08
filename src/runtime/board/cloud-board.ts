@@ -28,7 +28,7 @@ import type { BoardService } from "../../extensions/service.js";
 import type { ConversationTarget } from "../../navigation/contract.js";
 import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
-import { reconcileCloudCatalog } from "./cloud-catalog.js";
+import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
@@ -286,18 +286,18 @@ export function createCloudBoard(
                       .catch(() => undefined);
         const assertCurrent = () => assertVisit(expected);
         const newerRows = new Map<ThreadId, CloudConversation>();
-        const result = reconcileCloudCatalog(
-            desktop,
-            expected.owner,
-            assertCurrent,
-            expected.catalog,
-        )
+        const result = reconcileCloudCatalog(desktop, expected.owner, assertCurrent)
             .then(async (catalog) => {
                 assertCurrent();
                 await reconcileWrites(expected, catalog, newerRows);
                 assertCurrent();
-                for (const row of newerRows.values()) acceptRow(catalog.conversations, row);
-                expected.catalog = catalog;
+                const previous = expected.catalog ?? {
+                    conversations: expected.recent ?? [],
+                    projects: [],
+                };
+                const next = retainConfirmedCloudCatalog(catalog, previous);
+                for (const row of newerRows.values()) acceptRow(next.conversations, row);
+                expected.catalog = next;
                 delete expected.recent;
                 delete expected.error;
             })
@@ -446,8 +446,8 @@ export function createCloudBoard(
 
     async function conversationProject(active: Visit, row: CloudConversation) {
         const catalog = active.catalog;
-        if (catalog)
-            return catalog.projects.some(({ id }) => id === row.projectId) ? row.projectId : null;
+        if (catalog?.projects.some(({ id }) => id === row.projectId)) return row.projectId;
+        if (catalog && (!row.projectId || !catalog.issues.length)) return null;
         const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
         assertVisit(active);
         return exact.projectId;

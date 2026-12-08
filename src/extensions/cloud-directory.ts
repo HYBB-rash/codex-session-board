@@ -123,8 +123,26 @@ export function cloudHistoryWindow(
     return { rows, nextOffset: end < page.total ? end : null };
 }
 
-async function readHistory(read: CloudDirectoryReader, archived: boolean) {
-    const rows = new Map<ThreadId, CloudConversation>();
+function appendPage(
+    rows: Map<ThreadId, CloudConversation>,
+    conflicts: Set<ThreadId>,
+    page: CloudConversation[],
+) {
+    const seen = new Set<ThreadId>();
+    for (const { id } of page) {
+        if (rows.has(id) || seen.has(id)) conflicts.add(id);
+        else seen.add(id);
+    }
+    if (seen.size !== page.length) throw new Error("App 云端分页含重复会话");
+    for (const row of page) rows.set(row.id, row);
+}
+
+async function readHistory(
+    read: CloudDirectoryReader,
+    archived: boolean,
+    rows: Map<ThreadId, CloudConversation>,
+    conflicts: Set<ThreadId>,
+) {
     let offset = 0;
     for (let index = 0; index < 160; index++) {
         read.current();
@@ -132,33 +150,37 @@ async function readHistory(read: CloudDirectoryReader, archived: boolean) {
         read.current();
         if (page.total < offset) throw new Error("App 云端历史分页不完整");
         const window = cloudHistoryWindow(page, archived, offset);
-        for (const row of window.rows) {
-            if (rows.has(row.id)) throw new Error("App 云端历史含重复或归档状态冲突");
-            rows.set(row.id, row);
-        }
-        if (page.items.length < page.limit) return rows;
+        appendPage(rows, conflicts, window.rows);
+        if (page.items.length < page.limit) return;
         offset += page.items.length;
     }
     throw new Error("App 云端历史未到达分页终点");
 }
 
-async function readProject(read: CloudDirectoryReader, project: CloudProject) {
-    const rows = new Map<ThreadId, CloudConversation>();
+async function readProject(
+    read: CloudDirectoryReader,
+    project: CloudProject,
+    rows: Map<ThreadId, CloudConversation>,
+    conflicts: Set<ThreadId>,
+) {
     const seen = new Set<string>();
     let cursor: string | null = null;
     for (let index = 0; index < 160; index++) {
         read.current();
         const page = await read.projectPage(project.id, cursor);
         read.current();
-        for (const raw of page.items) {
-            const row = cloudConversation(raw);
-            if (rows.has(row.id) || (row.projectId && row.projectId !== project.id))
-                throw new Error("App 云端项目含重复或归属冲突");
-            rows.set(row.id, { ...row, projectId: project.id });
-        }
-        cursor = page.cursor ?? null;
-        if (cursor === null) return rows;
-        if (!cursor || seen.has(cursor)) throw new Error("App 云端项目游标未推进");
+        const next = page.cursor ?? null;
+        if (next !== null && (!next || seen.has(next))) throw new Error("App 云端项目游标未推进");
+        const entries = page.items.map((raw) => cloudConversation(raw));
+        if (entries.some(({ projectId }) => projectId && projectId !== project.id))
+            throw new Error("App 云端项目归属冲突");
+        appendPage(
+            rows,
+            conflicts,
+            entries.map((row) => ({ ...row, projectId: project.id })),
+        );
+        if (next === null) return;
+        cursor = next;
         seen.add(cursor);
     }
     throw new Error("App 云端项目未到达分页终点");
@@ -167,9 +189,9 @@ async function readProject(read: CloudDirectoryReader, project: CloudProject) {
 function mergeRows(
     conversations: Map<ThreadId, CloudConversation>,
     conflicts: Set<ThreadId>,
-    rows: ReadonlyMap<ThreadId, CloudConversation> | undefined,
+    rows: ReadonlyMap<ThreadId, CloudConversation>,
 ) {
-    for (const [id, row] of rows ?? []) {
+    for (const [id, row] of rows) {
         if (conflicts.has(id)) continue;
         const existing = conversations.get(id);
         if (
@@ -178,7 +200,6 @@ function mergeRows(
                 (existing.projectId && row.projectId && existing.projectId !== row.projectId))
         ) {
             conflicts.add(id);
-            conversations.delete(id);
         } else {
             conversations.set(
                 id,
@@ -212,7 +233,8 @@ export async function readCloudDirectory(read: CloudDirectoryReader): Promise<Cl
         [false, "活动会话"],
         [true, "归档会话"],
     ] as const) {
-        const rows = await readStage(read, issues, label, () => readHistory(read, archived));
+        const rows = new Map<ThreadId, CloudConversation>();
+        await readStage(read, issues, label, () => readHistory(read, archived, rows, conflicts));
         mergeRows(conversations, conflicts, rows);
     }
     const projects =
@@ -222,13 +244,15 @@ export async function readCloudDirectory(read: CloudDirectoryReader): Promise<Cl
                 throw new Error("App 云端项目目录含重复 ID");
             return entries;
         })) ?? [];
-    for (const project of projects)
-        mergeRows(
-            conversations,
-            conflicts,
-            await readStage(read, issues, project.title, () => readProject(read, project)),
+    for (const project of projects) {
+        const rows = new Map<ThreadId, CloudConversation>();
+        await readStage(read, issues, project.title, () =>
+            readProject(read, project, rows, conflicts),
         );
+        mergeRows(conversations, conflicts, rows);
+    }
     read.current();
+    for (const id of conflicts) conversations.delete(id);
     return {
         conversations: [...conversations.values()],
         projects,

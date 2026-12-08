@@ -15,63 +15,77 @@ const sameRow = (a: CloudConversation, b: CloudConversation) =>
     sameCloudTime(a.createdAt, b.createdAt) &&
     sameCloudTime(a.updatedAt, b.updatedAt);
 
-function retainDetail(row: CloudConversation, cached?: CloudConversation) {
-    return cached?.activity && sameRow(cached, row) ? cached : row;
-}
-
-function reconcileRows(first: CloudDirectory, second: CloudDirectory, previous?: CloudDirectory) {
+function reconcileRows(first: CloudDirectory, second: CloudDirectory) {
     const earlier = new Map(first.conversations.map((row) => [row.id, row]));
     const latest = new Map(second.conversations.map((row) => [row.id, row]));
-    const saved = new Map(previous?.conversations.map((row) => [row.id, row]));
-    const complete = !first.issues.length && !second.issues.length;
-    const rows = complete ? new Map<ThreadId, CloudConversation>() : new Map(saved);
+    const rows = new Map<ThreadId, CloudConversation>();
     const disputed = new Set([...first.conflicts, ...second.conflicts]);
     for (const [id, row] of latest) {
         const prior = earlier.get(id);
-        if (prior && sameRow(prior, row) && !disputed.has(id))
-            rows.set(id, retainDetail(row, saved.get(id)));
+        if (prior && sameRow(prior, row) && !disputed.has(id)) rows.set(id, row);
         else disputed.add(id);
     }
     for (const id of earlier.keys()) if (!latest.has(id)) disputed.add(id);
-    for (const id of disputed) {
-        const fallback = saved.get(id);
-        if (fallback) rows.set(id, fallback);
-    }
-    return { rows, disputed, complete };
+    return { rows, disputed };
 }
+
+type ReconciledCatalog = CloudDirectory & { complete: boolean };
 
 export async function reconcileCloudCatalog(
     app: Pick<DesktopConnection, "cloud">,
     account: DesktopAccount,
     current: () => void,
-    previous?: CloudDirectory,
-): Promise<CloudDirectory> {
+): Promise<ReconciledCatalog> {
     const first = await app.cloud({ action: "directory" }, account);
     current();
     const second = await app.cloud({ action: "directory" }, account);
     current();
-    const { rows, disputed, complete } = reconcileRows(first, second, previous);
-    let unread = disputed.size;
+    const { rows, disputed } = reconcileRows(first, second);
     for (const id of [...disputed].slice(0, 12)) {
         try {
             const row = await app.cloud({ action: "read", id }, account);
             current();
             rows.set(id, row);
-            unread--;
+            disputed.delete(id);
         } catch {
             current();
         }
     }
-    const projects = new Map(
-        complete ? [] : previous?.projects.map((project) => [project.id, project]),
-    );
-    for (const project of second.projects) projects.set(project.id, project);
+    const complete = !first.issues.length && !second.issues.length;
     const issues = [...new Set([...first.issues, ...second.issues])];
-    if (unread) issues.push(`${unread} 条云端会话待核对`);
+    if (disputed.size) issues.push(`${disputed.size} 条云端会话待核对`);
+    return {
+        conversations: [...rows.values()],
+        projects: second.projects,
+        issues,
+        conflicts: [...disputed],
+        complete,
+    };
+}
+
+export function retainConfirmedCloudCatalog(
+    catalog: ReconciledCatalog,
+    saved: Pick<CloudDirectory, "conversations" | "projects">,
+): CloudDirectory {
+    const rows = new Map(catalog.conversations.map((row) => [row.id, row]));
+    const unresolved = new Set(catalog.conflicts);
+    for (const cached of saved.conversations) {
+        const current = rows.get(cached.id);
+        if (current) {
+            if (current.activity === undefined && cached.activity && sameRow(cached, current))
+                rows.set(cached.id, cached);
+        } else if (!catalog.complete || unresolved.has(cached.id)) {
+            rows.set(cached.id, cached);
+        }
+    }
+    const projects = new Map(
+        (catalog.complete ? [] : saved.projects).map((project) => [project.id, project]),
+    );
+    for (const project of catalog.projects) projects.set(project.id, project);
     return {
         conversations: [...rows.values()],
         projects: [...projects.values()],
-        issues,
-        conflicts: [],
+        issues: catalog.issues,
+        conflicts: catalog.conflicts,
     };
 }

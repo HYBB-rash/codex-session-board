@@ -86,6 +86,56 @@ test("incomplete history does not discard verified archives or project rows", as
     );
 });
 
+test("a later history page can fail without discarding validated active or archived rows", async () => {
+    const directory = await readCloudDirectory(
+        reader({
+            async history(archive, offset) {
+                if (offset > 0) throw new Error("page unavailable");
+                return { offset, limit: 1, total: 2, items: [archive ? archived : active] };
+            },
+            async projects() {
+                return [];
+            },
+        }),
+    );
+    assert.deepEqual(
+        directory.conversations.map(({ id }) => id),
+        [chat, work],
+    );
+    assert.deepEqual(directory.issues, [
+        "活动会话：page unavailable",
+        "归档会话：page unavailable",
+    ]);
+});
+
+test("a page with a repeated ID is quarantined while unaffected history and project prefixes survive", async () => {
+    const second = "00000000-0000-4000-8000-000000000003";
+    const unknown = "00000000-0000-4000-8000-000000000004";
+    const projectOnly = "00000000-0000-4000-8000-000000000005";
+    const directory = await readCloudDirectory(
+        reader({
+            async history(archive, offset) {
+                if (archive) return { offset, limit: 2, total: 1, items: [archived] };
+                const fresh = { ...active, id: offset > 0 ? unknown : second };
+                return { offset, limit: 2, total: 4, items: [fresh, active] };
+            },
+            async projectPage(_, cursor) {
+                return cursor === null
+                    ? { items: [{ ...active, id: projectOnly }], cursor: "next" }
+                    : { items: [{ ...active, id: unknown }], cursor: "next" };
+            },
+        }),
+    );
+    assert.deepEqual(directory.conflicts, [chat]);
+    assert.deepEqual(
+        directory.conversations.map(({ id }) => id),
+        [second, work, projectOnly],
+    );
+    assert.equal(directory.conversations.at(-1)?.projectId, projectId);
+    assert.match(directory.issues[0] ?? "", /活动会话.*重复/);
+    assert.match(directory.issues[1] ?? "", /Project.*游标未推进/);
+});
+
 test("App history totals can grow until reaching the final page", async () => {
     const offsets: number[] = [];
     const directory = await readCloudDirectory(

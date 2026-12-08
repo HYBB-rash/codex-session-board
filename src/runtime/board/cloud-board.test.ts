@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type CloudDirectory, cloudConversation } from "../../extensions/cloud-directory.js";
+import {
+    type CloudDirectory,
+    type CloudHistoryWindow,
+    cloudConversation,
+} from "../../extensions/cloud-directory.js";
 import type { CloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import { createDesktopConnection } from "../../extensions/desktop/connection.js";
 import { isThreadId } from "../../extensions/desktop/identity.js";
@@ -119,6 +123,110 @@ test("disabling cloud access during the initial read retires its publication", a
     assert.equal(reads(), 1);
     assert.equal(publications, 0);
 });
+
+for (const failure of ["pagination", "unread conflict"] as const) {
+    test(`the cold board retains a confirmed first-page card after ${failure} until a complete scan omits it`, async () => {
+        const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+        const projectId = failure === "pagination" ? "g-p-confirmed" : null;
+        const [chat, work] = [null, "tpp"].map((origin, index) =>
+            cloudConversation({
+                id: `00000000-0000-4000-8000-00000000010${index}`,
+                conversation_origin: origin,
+                is_archived: false,
+                gizmo_id: origin === null ? projectId : null,
+            }),
+        );
+        assert(chat && work);
+        let finishHead!: (page: CloudHistoryWindow) => void;
+        const head = new Promise<CloudHistoryWindow>((resolve) => {
+            finishHead = resolve;
+        });
+        let startJournal!: () => void;
+        const journalStarted = new Promise<void>((resolve) => {
+            startJournal = resolve;
+        });
+        let finishJournal!: () => void;
+        const journal = new Promise<void>((resolve) => {
+            finishJournal = resolve;
+        });
+        let incomplete = true;
+        const opened: (string | null)[] = [];
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {},
+            async sidebar(command) {
+                assert.equal(command.kind, "cloud");
+                switch (command.action) {
+                    case "history":
+                        return head;
+                    case "directory":
+                        return {
+                            conversations: [work],
+                            issues:
+                                incomplete && failure === "pagination" ? ["page unavailable"] : [],
+                            conflicts: incomplete && failure === "unread conflict" ? [chat.id] : [],
+                            projects: [],
+                        };
+                    case "read":
+                        assert.equal(command.id, chat.id);
+                        if (projectId) return chat;
+                        throw new Error("temporarily unavailable");
+                    case "open":
+                        assert.equal(command.id, chat.id);
+                        opened.push(command.projectId);
+                        return null;
+                    default:
+                        assert.fail("unexpected App command");
+                }
+            },
+        });
+        const board = createCloudBoard(desktop, {
+            owner: () => owner,
+            load: async () => ({}),
+            async save() {},
+            async pendingWrites() {
+                startJournal();
+                await journal;
+                return [];
+            },
+        });
+        const base = {
+            accountScope: owner.accountScope,
+            states: {},
+            sessions: [] as BoardSession[],
+        };
+        const scanning = board.snapshot(base, true);
+        try {
+            await journalStarted;
+            finishHead({ rows: [chat, work], nextOffset: 40 });
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            const early = await board.snapshot(base, false);
+            const first = early.sessions.find(({ cloudSource }) => cloudSource === "chat");
+            assert(first);
+            finishJournal();
+            const merged = await scanning;
+            assert("cloudIssues" in merged);
+            assert.deepEqual(merged.cloudIssues, [
+                failure === "pagination" ? "page unavailable" : "1 条云端会话待核对",
+            ]);
+            assert.equal(merged.sessions.length, 2);
+            assert(merged.sessions.some(({ id }) => id === first.id));
+            await board.open(first.id);
+            assert.deepEqual(opened, [projectId]);
+            incomplete = false;
+            const clean = await board.snapshot(base, true);
+            assert.deepEqual(
+                clean.sessions.map(({ cloudSource }) => cloudSource),
+                ["work"],
+            );
+            assert("cloudIssues" in clean);
+            assert.deepEqual(clean.cloudIssues, []);
+        } finally {
+            finishHead({ rows: [], nextOffset: null });
+            finishJournal();
+        }
+    });
+}
 
 test("external Chat and Work turns update visible cards before a stale initial catalogue settles", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
