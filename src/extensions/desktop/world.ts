@@ -928,6 +928,8 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     switch (command.kind) {
         case "cloud": {
             const atoms = desktopAccountAtoms(modules);
+            if (command.action === "change" && !scope.watch)
+                throw new Error("此 App 构建无法观察工作区切换");
             let retired = false;
             const detach = scope.watch?.((reader) => {
                 const identity = readDesktopAccount(reader, atoms);

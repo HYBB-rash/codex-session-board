@@ -7,13 +7,20 @@ import {
     isCloudProjectId,
     readCloudDirectory,
 } from "../cloud-directory.js";
+import {
+    type CloudWrite,
+    type CloudWriteResult,
+    confirmCloudMutation,
+    parseCloudWrite,
+} from "./cloud-mutation.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 export type CloudRequest =
     | { action: "directory" }
     | { action: "read"; id: ThreadId }
-    | { action: "open"; id: ThreadId; projectId: string | null; boardRoute?: string };
+    | { action: "open"; id: ThreadId; projectId: string | null; boardRoute?: string }
+    | CloudWrite;
 
 export type CloudCommand = DesktopAccount & { kind: "cloud" } & CloudRequest;
 
@@ -21,13 +28,18 @@ export interface CloudReplies {
     directory: CloudDirectory;
     read: CloudConversation;
     open: null;
+    change: CloudWriteResult;
 }
+
+export const cloudGeneration = "data-codex-enhancer-cloud-generation";
+export const cloudPage = "data-codex-enhancer-cloud-page";
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
     const { action, id, projectId, boardRoute } = value;
     if (action === "directory") return { action };
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read") return { action, id };
+    if (action === "change") return parseCloudWrite(id, value);
     if (
         action !== "open" ||
         (projectId !== null && !isCloudProjectId(projectId)) ||
@@ -119,6 +131,96 @@ function cloudReader(
     };
 }
 
+type Resolve = Parameters<typeof cloudReader>[1];
+
+function readCloudConversation(
+    { id, accountId, userId }: DesktopAccount & { id: ThreadId },
+    resolve: Resolve,
+    current: () => void,
+) {
+    const exact = entry<(id: string, options: object) => Promise<unknown>>(
+        resolve([
+            'safeGet("/conversation/{conversation_id}"',
+            "include_model_switcher_metadata:!1",
+            "C:function",
+        ]),
+        "C",
+    );
+    return async () => {
+        const row = cloudConversation(
+            await exact(id, {
+                expectedIdentity: { accountId, userId },
+                signal: AbortSignal.timeout(12000),
+            }),
+            true,
+        );
+        current();
+        if (row.id !== id) throw new Error("App 云端会话回执不一致");
+        return row;
+    };
+}
+
+async function cloudChange(
+    command: DesktopAccount & CloudWrite,
+    scope: DesktopScope,
+    resolve: Resolve,
+    current: () => void,
+) {
+    const { id, accountId, userId, generation, boardRoute, change } = command;
+    const assertRequestCurrent = () => {
+        current();
+        const board = document.querySelector(`[${cloudPage}="${boardRoute}"]`);
+        if (board?.getAttribute(cloudGeneration) !== generation)
+            throw new Error("云端看板已停用或工作区已变更");
+    };
+    assertRequestCurrent();
+    resolve(["assertRequestCurrent?.()", 'dispatchMessage("fetch",', "expectedIdentity"]);
+    const { Request } = resolve(["Request:()=>", '"/backend-api/"', "/__codex-api"]);
+    if (!Request || typeof (Request as { safePatch?: unknown }).safePatch !== "function")
+        throw new Error("此 App 构建的云端写入入口不可用");
+    const native = Request as Record<string, unknown>;
+    const method = change.kind === "rename" ? "safePost" : "safePatch";
+    const dispatch = entry<(route: string, options: object) => Promise<unknown>>(native, method);
+    const sidebar = resolve(['"chatgpt-archived-conversations"', "g6:()=>", "sY:()=>"]);
+    const invalidate = entry<(scope: DesktopScope) => void>(sidebar, "g6");
+    const notify = entry<(scope: DesktopScope, id: ThreadId, event: "refresh" | "archive") => void>(
+        sidebar,
+        "sY",
+    );
+    const read = readCloudConversation(command, resolve, current);
+    const result = await confirmCloudMutation(change, {
+        read,
+        send(mutation) {
+            assertRequestCurrent();
+            const rename = mutation.kind === "rename";
+            return dispatch.call(
+                native,
+                rename
+                    ? "/conversation/id/{conversation_id}/rename"
+                    : "/conversation/{conversation_id}",
+                {
+                    expectedIdentity: { accountId, userId },
+                    assertRequestCurrent,
+                    signal: AbortSignal.timeout(12000),
+                    retry: "never",
+                    requestBody: rename
+                        ? { title: mutation.title }
+                        : { is_archived: mutation.archived },
+                    parameters: { path: { conversation_id: id } },
+                },
+            );
+        },
+        current,
+        pause: (ms) => new Promise<void>((resume) => setTimeout(resume, ms)),
+    });
+    if (result.status === "confirmed") {
+        current();
+        invalidate(scope);
+        notify(scope, id, result.row.archived ? "archive" : "refresh");
+    }
+    return result;
+}
+
 export async function cloudWorld(
     command: CloudCommand,
     scope: DesktopScope,
@@ -128,27 +230,8 @@ export async function cloudWorld(
 ) {
     if (command.action === "directory")
         return readCloudDirectory(cloudReader(scope, resolve, current));
-    if (command.action === "read") {
-        const exact = entry<(id: string, options: object) => Promise<unknown>>(
-            resolve([
-                'safeGet("/conversation/{conversation_id}"',
-                "include_model_switcher_metadata:!1",
-                "C:function",
-            ]),
-            "C",
-        );
-        const { accountId, userId } = command;
-        const row = cloudConversation(
-            await exact(command.id, {
-                expectedIdentity: { accountId, userId },
-                signal: AbortSignal.timeout(12000),
-            }),
-            true,
-        );
-        current();
-        if (row.id !== command.id) throw new Error("App 云端会话回执不一致");
-        return row;
-    }
+    if (command.action === "read") return readCloudConversation(command, resolve, current)();
+    if (command.action === "change") return cloudChange(command, scope, resolve, current);
     const route = entry<(id: string, input: { gizmoId?: string }) => string>(
         resolve(['"/c/:conversationId"', '"/g/:gizmoId/c/:conversationId"', "mv:function"]),
         "mv",
