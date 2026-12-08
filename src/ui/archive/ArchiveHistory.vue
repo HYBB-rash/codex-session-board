@@ -32,16 +32,16 @@
                     <SideChatActivity v-if="session.sideChatActivity" :activity="session.sideChatActivity" />
                     <div class="meta">{{ session.cloudSource ? cloudSourceLabels[session.cloudSource] : session.hostLabel }} · {{ project(session) || session.cwd || "默认工作区" }}</div>
                     <div class="meta">
-                        {{ session.archivedAt ? `归档回执 ${date(session.archivedAt)}` : "归档时间未知" }}
+                        {{ session.archivedAt ? `归档于 ${date(session.archivedAt)}` : "归档时间未知" }}
                         <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
                         <span v-if="!session.canOpen"> · 上次确认，主机暂不可用</span>
                     </div>
                 </div>
                 <div class="archive-entry-actions">
-                    <button type="button" class="row-action" data-side-chat-focus :disabled="!session.canOpen" @click="open(session)">
+                    <button type="button" class="row-action" data-side-chat-focus :disabled="!session.canOpen || busy(session)" @click="open(session)">
                         打开
                     </button>
-                    <button type="button" class="row-action" :disabled="!session.canRestore || restoring.has(session.id)" @click="restoreArchive(session)">
+                    <button type="button" class="row-action" :disabled="!session.canRestore || busy(session) || restoring.has(session.id)" @click="restoreArchive(session)">
                         {{ restoring.has(session.id) ? "恢复中…" : "恢复" }}
                     </button>
                 </div>
@@ -64,6 +64,7 @@ interface HistoryTurn {
 
 const props = defineProps<{
     sessions(): BoardSession[];
+    busy(session: BoardSession): boolean;
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
     read(id: string): Promise<unknown>;
@@ -122,7 +123,10 @@ async function restoreArchive(session: BoardSession) {
     const inline = () => visit === opened && dialog.value?.open === true;
     message.value = "";
     await withInFlight(restoring, id, async () => {
-        const result = await props.restore(session, inline);
+        const pending = props.restore(session, inline);
+        await nextTick();
+        if (inline()) dialog.value?.querySelector("input")?.focus({ preventScroll: true });
+        const result = await pending;
         if (inline() && result) message.value = result;
     });
 }
