@@ -23,7 +23,15 @@ const boardDestination = "data-codex-enhancer-board-destination";
 const workspaceConversation = "data-codex-enhancer-workspace-conversation";
 const archivingConversation = "data-codex-enhancer-archiving-conversation";
 
-type ConversationIdentity = Pick<ConversationTarget, "hostId" | "threadId">;
+type ConversationIdentity = Pick<
+    Extract<ConversationTarget, { hostId: string }>,
+    "hostId" | "threadId"
+>;
+
+export function cloudConversationPath(threadId: string, projectId: string | null) {
+    const conversation = `/c/${threadId}`;
+    return projectId ? `/g/${projectId}${conversation}` : conversation;
+}
 
 function conversationKey(pathname: string, hostId: string): string {
     return JSON.stringify([pathname, hostId]);
@@ -109,6 +117,10 @@ function findBoardRoute(boardRoute: string) {
 function routeState(state: RouteState | undefined, target: ConversationTarget): ConversationRoute {
     const { pathname, search } = state?.location ?? {};
     if (typeof pathname !== "string" || typeof search !== "string") return "unavailable";
+    if ("cloud" in target)
+        return pathname === cloudConversationPath(target.threadId, target.projectId)
+            ? "current"
+            : "changed";
     return routeConversation(state) === targetConversation(target) ? "current" : "changed";
 }
 
@@ -140,6 +152,7 @@ export function watchConversationRoute(
     router: ConversationRouter,
     target: ConversationTarget,
     id: string,
+    retire?: (close: () => void) => (() => void) | undefined,
 ): boolean {
     const anchor = document.querySelector(`[${routeAnchor}="${id}"]`);
     if (!anchor) return false;
@@ -147,6 +160,17 @@ export function watchConversationRoute(
         anchor.setAttribute(routeStatus, route),
     );
     if (!stop) return false;
-    anchor.addEventListener(stopRouteWatch, stop, { once: true });
+    const detach = retire?.(() => {
+        stop();
+        anchor.setAttribute(routeStatus, "changed");
+    });
+    anchor.addEventListener(
+        stopRouteWatch,
+        () => {
+            stop();
+            detach?.();
+        },
+        { once: true },
+    );
     return true;
 }
