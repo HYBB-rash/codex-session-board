@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createContext, Script } from "node:vm";
-import type { BoardRelayRequest } from "../../runtime/board/broker.js";
+import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
 
 test("replacing the official bridge retires pending calls and the old renderer", async (context) => {
     const calls: number[] = [];
@@ -24,7 +24,9 @@ test("replacing the official bridge retires pending calls and the old renderer",
         __officialBridgeReply: undefined as
             | ((id: number, ok: boolean, result: unknown) => void)
             | undefined,
-        __officialBridgeReceive: undefined as ((value: BoardRelayRequest) => boolean) | undefined,
+        __officialBridgeReceive: undefined as
+            | ((channel: string, value: unknown) => boolean)
+            | undefined,
     });
     const hostListener = () => {};
     page.addEventListener("pagehide", hostListener);
@@ -43,7 +45,7 @@ test("replacing the official bridge retires pending calls and the old renderer",
     try {
         first.on(relayChannel, firstListener);
         const receiveOld = page.__officialBridgeReceive;
-        assert.equal(receiveOld?.(request), true);
+        assert.equal(receiveOld?.(relayChannel, request), true);
         assert.equal(firstListener.mock.calls[0]?.arguments[0], undefined);
         assert.equal(firstListener.mock.calls[0]?.arguments[1], request);
         const old = first.invoke("fixture:write");
@@ -51,12 +53,17 @@ test("replacing the official bridge retires pending calls and the old renderer",
         const second = install();
         const secondListener = context.mock.fn();
         second.on(relayChannel, secondListener);
-        assert.equal(receiveOld?.(request), false);
-        assert.equal(page.__officialBridgeReceive?.(request), true);
+        assert.equal(receiveOld?.(relayChannel, request), false);
+        assert.equal(page.__officialBridgeReceive?.(relayChannel, request), true);
+        const confirmation = context.mock.fn();
+        second.on(cloudConfirmationChannel, confirmation);
+        assert.equal(page.__officialBridgeReceive?.(cloudConfirmationChannel, 6), true);
+        assert.equal(confirmation.mock.calls[0]?.arguments[1], 6);
+        assert.equal(receiveOld?.(cloudConfirmationChannel, 6), false);
         assert.equal(firstListener.mock.callCount(), 1);
         assert.equal(secondListener.mock.callCount(), 1);
         second.removeListener(relayChannel, secondListener);
-        assert.equal(page.__officialBridgeReceive?.(request), false);
+        assert.equal(page.__officialBridgeReceive?.(relayChannel, request), false);
         assert.deepEqual(released, ["owned"]);
         assert.equal(getEventListeners(page, "pagehide").length, 2);
         await rejected;

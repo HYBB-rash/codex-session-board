@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { errorText } from "../../error-text.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
+import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
 import { createCloudHost } from "../../runtime/board/cloud-host.js";
 import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
@@ -43,13 +44,16 @@ export interface BridgeRequest {
     args: unknown[];
 }
 
-export function officialBoardChannels(directory: string) {
+export function officialBoardChannels(directory: string, notify?: (revision: number) => void) {
     const storage = boardStorageChannels(directory, "official");
     return {
         storage,
-        cloud: createCloudHost(directory, (account) =>
-            storage.get("codex-enhancer:board-config")?.(account),
+        cloud: createCloudHost(
+            directory,
+            (account) => storage.get("codex-enhancer:board-config")?.(account),
+            notify,
         ),
+        pages: new Set<OfficialPage>(),
     };
 }
 
@@ -102,6 +106,14 @@ function bridgeReply(
     ).catch((error: unknown) => logBoard("bridge-reply-failed", { error: String(error) }));
 }
 
+function deliverBoardEvent({ connection, binding }: OfficialPage, channel: string, value: unknown) {
+    return evaluate<boolean>(
+        connection,
+        `Boolean(${ownsBridge(binding)} && window.__officialBridgeReceive?.(${JSON.stringify(channel)}, ${JSON.stringify(value)}))`,
+        5000,
+    );
+}
+
 export async function invokeOfficialBoard(
     { connection, binding }: OfficialPage,
     { storage, cloud }: OfficialChannels,
@@ -134,6 +146,8 @@ export async function invokeOfficialBoard(
             return cloud.catalogue(args[0], args[1], execute);
         case "codex-enhancer:cloud-directory":
             return cloud.directory(args[0], args[1], execute);
+        case cloudConfirmationChannel:
+            return cloud.confirmation(args[0], args[1], execute);
         case "codex_desktop:message-from-view":
             return execute(`window.electronBridge.sendMessageFromView(${JSON.stringify(args[0])})`);
         default:
@@ -284,9 +298,11 @@ async function attachOnce(
         signal.throwIfAborted();
         await inject(page, channels, relay);
         signal.throwIfAborted();
+        channels.pages.add(page);
         ready(attached.port);
         await waitForDisconnect(attached.connection, signal);
     } finally {
+        channels.pages.delete(page);
         await evaluate(
             attached.connection,
             `${ownsBridge(binding)} && window.__officialBridgeStop?.()`,
@@ -358,15 +374,18 @@ async function runOfficialBoard(): Promise<void> {
               : null;
     if (process.platform !== "darwin" && !created) throw new Error("无法确认看板服务进程");
     const directory = path.join(stateDir, "session-board");
-    const channels = officialBoardChannels(directory);
+    const channels = officialBoardChannels(directory, (revision) => {
+        for (const page of channels.pages)
+            void deliverBoardEvent(page, cloudConfirmationChannel, revision).catch(() => {});
+    });
     const supportsRelay = process.platform !== "win32";
     const todo = supportsRelay ? todoForLaunch(launch.appDir) : undefined;
     const relay = supportsRelay
-        ? createBoardRelay<OfficialPage>(directory, async ({ connection, binding }, request) => {
-              const delivered = await evaluate<boolean>(
-                  connection,
-                  `Boolean(${ownsBridge(binding)} && window.__officialBridgeReceive?.(${JSON.stringify(request)}))`,
-                  5000,
+        ? createBoardRelay<OfficialPage>(directory, async (page, request) => {
+              const delivered = await deliverBoardEvent(
+                  page,
+                  "codex-enhancer:board-relay",
+                  request,
               );
               if (!delivered) throw new Error("Codex 看板已重新连接，请重试");
           })

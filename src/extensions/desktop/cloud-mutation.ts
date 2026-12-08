@@ -16,7 +16,7 @@ export interface CloudWrite {
 }
 
 export type CloudWriteResult =
-    | { status: "confirmed"; row: CloudConversation }
+    | { status: "confirmed"; row: CloudConversation; revision?: number }
     | { status: "rejected"; message: string; row?: CloudConversation }
     | { status: "pending" };
 

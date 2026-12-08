@@ -35,6 +35,7 @@ import type { BoardRelayRequest } from "./board/broker.js";
 import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
 import type { CloudCatalogRefresh } from "./board/cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./board/cloud-catalog-store.js";
+import { type CloudConfirmation, cloudConfirmationChannel } from "./board/cloud-confirmation.js";
 import type { PendingCloudWrite } from "./board/cloud-write-journal.js";
 import { createNativeSends } from "./board/native-send.js";
 import { bindBoardNavigation } from "./board/navigation.js";
@@ -284,6 +285,10 @@ function desktopBoard(
                 scope,
                 force,
             ) as Promise<CloudCatalogRefresh>,
+        readConfirmation: (scope, revision) =>
+            ipcRenderer.invoke(cloudConfirmationChannel, scope, revision) as Promise<
+                CloudConfirmation | undefined
+            >,
         catalogueCache: {
             load: (scope) =>
                 ipcRenderer.invoke(
@@ -320,6 +325,9 @@ function desktopBoard(
             changes.nativeChanged();
     };
     listen(signal, "codex-enhancer:cloud-workspace", applyCloudWorkspace);
+    listen(signal, cloudConfirmationChannel, (revision) => {
+        void cloud.receiveConfirmation(revision).catch(() => {});
+    });
     const sends = createNativeSends(
         desktop,
         {

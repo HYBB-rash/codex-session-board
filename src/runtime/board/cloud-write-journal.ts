@@ -29,6 +29,12 @@ export function cloudWriteJournal(directory: string) {
         );
     }
 
+    function settle(scope: string, row: PendingCloudWrite) {
+        if (active.has(JSON.stringify([scope, row.id]))) return false;
+        complete(scope, row.receipt);
+        return true;
+    }
+
     return {
         async dispatch(
             command: DesktopAccount & CloudWrite,
@@ -61,8 +67,9 @@ export function cloudWriteJournal(directory: string) {
             if (receipt === undefined) return rows;
             if (!isThreadId(receipt)) throw new Error("Invalid cloud receipt");
             const row = rows.find((entry) => entry.receipt === receipt);
-            if (row && !active.has(JSON.stringify([scope, row.id]))) complete(scope, receipt);
+            if (row) settle(scope, row);
             return undefined;
         },
+        settle,
     };
 }

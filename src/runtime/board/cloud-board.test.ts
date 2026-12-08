@@ -14,6 +14,7 @@ import { type BoardSession, sessionRevision } from "../../ui/session.js";
 import { groupSessionColumns } from "../../ui/sorting.js";
 import { createCloudBoard } from "./cloud-board.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
+import type { CloudConfirmation } from "./cloud-confirmation.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 import { createTaskSidebarBoard } from "./task-sidebar.js";
 
@@ -124,6 +125,73 @@ test("disabling cloud access during the initial read retires its publication", a
     unsubscribe();
     assert.equal(reads(), 1);
     assert.equal(publications, 0);
+});
+
+test("peer confirmations move a card immediately and protect it from older reads", async () => {
+    const accountScope = "a".repeat(64);
+    const owner = { accountId: "workspace", userId: "user", accountScope };
+    const base = {
+        accountScope,
+        states: { review: "Review" },
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
+    const before = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000081",
+        title: "Before",
+        is_archived: false,
+        conversation_origin: "tpp",
+    });
+    const archived = { ...before, title: "Confirmed", archived: true };
+    const restored = { ...archived, archived: false };
+    let finishDirectory!: (directory: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => (finishDirectory = resolve));
+    let finishLate!: (event: CloudConfirmation) => void;
+    const late = new Promise<CloudConfirmation>((resolve) => (finishLate = resolve));
+    let enabled = true;
+    const calls: string[] = [];
+    const key = JSON.stringify(["chatgpt", accountScope, before.id]);
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            calls.push(command.action);
+            if (command.action === "history") return { rows: [before], nextOffset: null };
+            if (command.action === "directory") return directory;
+            assert.fail("peer confirmations must not call App history or request a point read");
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => (enabled ? owner : undefined),
+        load: async () => ({
+            [key]: { note: "Keep", state: "review", version: 1, inputVersion: 0 },
+        }),
+        async save() {},
+        async readConfirmation(scope, revision) {
+            assert.equal(scope, accountScope);
+            if (revision === 2 || revision === 5) return { ...(await late), revision };
+            return { revision, row: revision === 1 ? archived : restored };
+        },
+    });
+    const full = board.snapshot(base, true);
+    await board.receiveConfirmation(1);
+    const archivedCard = (await board.snapshot(base, false)).archivedSessions[0];
+    assert.equal(archivedCard?.title, "Confirmed");
+    assert.equal(archivedCard?.note, "Keep");
+    const older = board.receiveConfirmation(2);
+    await board.receiveConfirmation(3);
+    finishLate({ revision: 2, row: archived });
+    await older;
+    finishDirectory({ conversations: [before], projects: [], issues: [], conflicts: [] });
+    const activeCard = (await full).sessions[0];
+    assert.equal(activeCard?.title, "Confirmed");
+    assert.equal(activeCard?.state, "review");
+    assert.deepEqual(calls, ["history", "directory", "directory"]);
+    const disable = board.receiveConfirmation(5);
+    enabled = false;
+    await disable;
+    assert.deepEqual(await board.snapshot(base, false), base);
 });
 
 for (const source of ["catalogue", "status polling"] as const) {

@@ -1,3 +1,4 @@
+import type { CloudConversation } from "../../extensions/cloud-directory.js";
 import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
 import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
 import { boardDesktopRequest } from "../../extensions/desktop/main.js";
@@ -5,17 +6,39 @@ import { readSettings } from "../../extensions/settings.js";
 import { isRecord } from "../../object.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
+import type { CloudConfirmation } from "./cloud-confirmation.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./cloud-write-journal.js";
 import { cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
 type Execute = (script: string) => Promise<unknown>;
 
-export function createCloudHost(directory: string, loadSettings: (account: string) => unknown) {
+export function createCloudHost(
+    directory: string,
+    loadSettings: (account: string) => unknown,
+    notify?: (revision: number) => void,
+) {
     const journal = cloudWriteJournal(directory);
     const catalogue = cloudCatalogueStore(directory);
     const refresh = createCloudCatalogRefresh((scope) => catalogue.snapshot(scope));
     const allowed = (account: string, scope: string) =>
         readSettings(loadSettings(account)).cloudSessionScopes?.includes(scope) === true;
+    const confirmations = new Map<number, { scope: string; value: CloudConfirmation }>();
+    let revision = 0;
+
+    function confirmed(scope: string, row: CloudConversation) {
+        if (!notify) return;
+        for (const [previous, event] of confirmations)
+            if (event.scope === scope && event.value.row.id === row.id)
+                confirmations.delete(previous);
+        if (confirmations.size >= 64) {
+            const oldest = confirmations.keys().next();
+            if (!oldest.done) confirmations.delete(oldest.value);
+        }
+        const value = { revision: ++revision, row };
+        confirmations.set(value.revision, { scope, value });
+        notify(value.revision);
+        return value.revision;
+    }
 
     function pendingWrite(scope: string, id: ThreadId, receipt?: string) {
         return journal
@@ -31,7 +54,7 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
         try {
             return catalogue.confirm(scope, write.id, row, write.change);
         } catch {
-            return false;
+            return undefined;
         }
     }
 
@@ -40,8 +63,10 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
             const write = pendingWrite(scope, id);
             if (write)
                 return (row: unknown) => {
-                    if (pendingWrite(scope, id, write.receipt) && saveConfirmed(scope, write, row))
-                        journal.pending(scope, write.receipt);
+                    if (!pendingWrite(scope, id, write.receipt)) return;
+                    const confirmedRow = saveConfirmed(scope, write, row);
+                    if (confirmedRow && journal.settle(scope, write))
+                        confirmed(scope, confirmedRow);
                 };
             const applyObservation = observe && catalogue.observe(scope, id);
             if (applyObservation)
@@ -72,7 +97,11 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
                 const scope = cloudWorkspaceScope(accountKey(change));
                 refresh.invalidate(scope);
                 const result = await journal.dispatch(change, allowed, send);
-                if (result.status === "confirmed") saveConfirmed(scope, change, result.row);
+                if (result.status === "confirmed") {
+                    const row = saveConfirmed(scope, change, result.row);
+                    const revision = row && confirmed(scope, row);
+                    if (revision !== undefined) return { ...result, revision };
+                }
                 return result;
             },
             (cloud) => {
@@ -95,6 +124,14 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
     return {
         desktop,
         pending: journal.pending,
+        async confirmation(scope: unknown, revision: unknown, execute: Execute) {
+            if (typeof scope !== "string" || typeof revision !== "number") return;
+            const event = confirmations.get(revision);
+            if (event?.scope !== scope) return;
+            const owner = await checkedOwner(scope, execute);
+            if (!allowed(accountKey(owner), scope)) return;
+            return confirmations.get(revision) === event ? event.value : undefined;
+        },
         async directory(scope: unknown, force: unknown, execute: Execute) {
             if (typeof scope !== "string" || typeof force !== "boolean")
                 throw new Error("无效的云端目录请求");

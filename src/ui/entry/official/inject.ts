@@ -1,5 +1,5 @@
 import type { BridgeRequest } from "../../../installer/official/board.js";
-import type { BoardRelayRequest } from "../../../runtime/board/broker.js";
+import { cloudConfirmationChannel } from "../../../runtime/board/cloud-confirmation.js";
 import { pendingRequests } from "../../../runtime/requests.js";
 
 declare global {
@@ -9,7 +9,7 @@ declare global {
         __officialBootstrap?: unknown;
         __officialRequire?: (name: string) => unknown;
         __officialBridgeReply?: (id: number, ok: boolean, value: unknown) => void;
-        __officialBridgeReceive?: (value: BoardRelayRequest) => boolean;
+        __officialBridgeReceive?: (channel: string, value: unknown) => boolean;
         __officialBridgeStop?: () => void;
         __officialBridgeHost?: Window["__codexEnhancerHost"];
     }
@@ -41,9 +41,11 @@ function request(
     );
 }
 
-type RelayListener = (event: unknown, value: BoardRelayRequest) => void;
-const listeners = new Set<RelayListener>();
-const relayChannel = "codex-enhancer:board-relay";
+type Listener = (event: unknown, value: unknown) => void;
+const channels = new Map<string, Set<Listener>>([
+    ["codex-enhancer:board-relay", new Set()],
+    [cloudConfirmationChannel, new Set()],
+]);
 
 const ipcRenderer = {
     send(channel: string, ...args: unknown[]): void {
@@ -56,11 +58,11 @@ const ipcRenderer = {
     invoke(channel: string, ...args: unknown[]): Promise<unknown> {
         return request("invoke", channel, args);
     },
-    on(channel: string, listener: RelayListener) {
-        if (channel === relayChannel) listeners.add(listener);
+    on(channel: string, listener: Listener) {
+        channels.get(channel)?.add(listener);
     },
-    removeListener(channel: string, listener: RelayListener) {
-        if (channel === relayChannel) listeners.delete(listener);
+    removeListener(channel: string, listener: Listener) {
+        channels.get(channel)?.delete(listener);
     },
 };
 
@@ -73,7 +75,7 @@ function stop(): void {
         if (host && host === window.__codexEnhancerHost) host.stop();
     } finally {
         pending.cancel("官方窗口已关闭");
-        listeners.clear();
+        for (const listeners of channels.values()) listeners.clear();
         if (window.__officialBridgeStop === stop) {
             delete window.__officialBridgeStop;
             window.__officialBridgeInstalled = false;
@@ -94,8 +96,9 @@ function install(): void {
         if (ok) job.resolve(value);
         else job.reject(new Error(typeof value === "string" ? value : "看板请求失败"));
     };
-    window.__officialBridgeReceive = (value) => {
-        if (window.__officialBridgeStop !== stop || listeners.size === 0) return false;
+    window.__officialBridgeReceive = (channel, value) => {
+        const listeners = channels.get(channel);
+        if (window.__officialBridgeStop !== stop || !listeners?.size) return false;
         for (const listener of listeners) listener(undefined, value);
         return true;
     };

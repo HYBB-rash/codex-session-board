@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { accountKey } from "../../extensions/desktop/identity.js";
 import type { CloudCatalogRefresh } from "../../runtime/board/cloud-catalog-refresh.js";
+import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
 import type { PendingCloudWrite } from "../../runtime/board/cloud-write-journal.js";
 import { cloudWorkspaceScope } from "../../runtime/board/storage.js";
 import type { CdpConnection } from "./attach.js";
@@ -206,6 +207,62 @@ test("a window cannot reuse a pending cloud receipt for a different edit", async
     assert.deepEqual(await second.request(desktop, request), { status: "pending" });
     assert.deepEqual(await second.request(desktop, archive), busy);
     assert.equal(second.calls(), 0);
+});
+
+test("cloud confirmation notifications contain a revision and only the current workspace can read it", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-confirmation-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const notifications: number[] = [];
+    const channels = officialBoardChannels(directory, (revision) => notifications.push(revision));
+    const first = fixture(directory, channels);
+    const other = fixture(directory, channels);
+    const row = {
+        id: boardId,
+        title: "Renamed",
+        origin: null,
+        archived: false,
+        projectId: null,
+        createdAt: null,
+        updatedAt: null,
+    };
+    const request = {
+        ...account,
+        kind: "cloud",
+        action: "change",
+        id: boardId,
+        boardRoute: boardId,
+        generation: boardId,
+        change: { kind: "rename", title: row.title, previousTitle: "Before" },
+    };
+    first.native.push(account, { status: "confirmed", row });
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    assert.deepEqual(await first.request(desktop, request), {
+        status: "confirmed",
+        row,
+        revision: 1,
+    });
+    assert.deepEqual(notifications, [1]);
+    assert.equal(await other.request(cloudConfirmationChannel, "different-scope", 1), undefined);
+    other.native.push({ ...account, userId: "different-user" });
+    await assert.rejects(other.request(cloudConfirmationChannel, scope, 1), /工作区已变更/);
+
+    const identity = deferred<typeof account>();
+    other.native.push(identity.promise);
+    const delayed = other.request(cloudConfirmationChannel, scope, 1);
+    const archived = { ...row, archived: true };
+    first.native.push({ status: "confirmed", row: archived });
+    await first.request(desktop, {
+        ...request,
+        change: { kind: "archive", archived: true, updatedAt: 0 },
+    });
+    assert.deepEqual(notifications, [1, 2]);
+    identity.resolve(account);
+    assert.equal(await delayed, undefined);
+    other.native.push(account);
+    assert.deepEqual(await other.request(cloudConfirmationChannel, scope, 2), {
+        revision: 2,
+        row: archived,
+    });
 });
 
 test("the official bridge restores cloud catalogue metadata only for the enabled App workspace", async (t) => {

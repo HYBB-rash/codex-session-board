@@ -8,6 +8,7 @@ import { runningVersion } from "../installer/release/store.js";
 import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
 import { createBoardBroker } from "./board/broker.js";
+import { cloudConfirmationChannel } from "./board/cloud-confirmation.js";
 import { createCloudHost } from "./board/cloud-host.js";
 import { boardStorageChannels } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
@@ -222,8 +223,17 @@ function registerIpc(
     });
     const directory = path.join(stateDir, "session-board");
     const storage = boardStorageChannels(directory, "desktop");
-    const cloud = createCloudHost(directory, (account) =>
-        storage.get("codex-enhancer:board-config")?.(account),
+    const cloud = createCloudHost(
+        directory,
+        (account) => storage.get("codex-enhancer:board-config")?.(account),
+        (revision) => {
+            for (const contents of appContents) {
+                if (!liveAppContents(contents)) continue;
+                try {
+                    contents.send(cloudConfirmationChannel, revision);
+                } catch {}
+            }
+        },
     );
     handleBoard(ipcMain, "codex-enhancer:board-desktop", (event, command) =>
         cloud.desktop(command, (script) => event.sender.executeJavaScript(script)),
@@ -236,6 +246,9 @@ function registerIpc(
     );
     handleBoard(ipcMain, "codex-enhancer:cloud-directory", (event, scope, force) =>
         cloud.directory(scope, force, (script) => event.sender.executeJavaScript(script)),
+    );
+    handleBoard(ipcMain, cloudConfirmationChannel, (event, scope, revision) =>
+        cloud.confirmation(scope, revision, (script) => event.sender.executeJavaScript(script)),
     );
     handleBoard(ipcMain, "codex-enhancer:cloud-workspace", async (event, input) => {
         const setting = await cloud.setWorkspace(input, (script) =>

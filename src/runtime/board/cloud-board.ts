@@ -40,6 +40,7 @@ import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
 import type { CloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
+import type { CloudConfirmation } from "./cloud-confirmation.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
 import {
     type CloudReadCooldown,
@@ -59,6 +60,7 @@ interface CloudBoardPorts {
     archiveResultTargets?(scope: string): ThreadId[];
     observeArchive?(scope: string, id: string, archived: boolean): void;
     readDirectory?(scope: string, force: boolean): Promise<CloudCatalogRefresh>;
+    readConfirmation?(scope: string, revision: number): Promise<CloudConfirmation | undefined>;
     catalogueCache?: {
         load(scope: string): Promise<CloudCatalogueSnapshot | null>;
         save(scope: string, snapshot: CloudCatalogueSnapshot): Promise<void>;
@@ -76,6 +78,8 @@ interface Visit {
     generation: string;
     writing: Map<ThreadId, CloudChange>;
     unsettled: Map<ThreadId, CloudChange>;
+    revisions: Map<ThreadId, number>;
+    deferredConfirmations: Map<ThreadId, CloudConfirmation>;
     observation: ReturnType<typeof createCloudObservation>;
     cooldown: CloudReadCooldown;
     replyTargets: Set<ThreadId>;
@@ -319,6 +323,8 @@ export function createCloudBoard(
             generation: crypto.randomUUID(),
             writing: new Map(),
             unsettled: new Map(),
+            revisions: new Map(),
+            deferredConfirmations: new Map(),
             replyTargets: new Set(),
             replyTimes: new Map(),
             observation: createCloudObservation(
@@ -638,15 +644,63 @@ export function createCloudBoard(
         try {
             const result = await dispatchConversationChange(active, row.id, boardRoute, change);
             assertVisit(active);
-            if (result.status === "pending") active.unsettled.set(row.id, change);
-            else if (result.row) acceptExactRow(active, result.row);
+            applyWriteResult(active, row.id, change, result);
             return result;
         } catch (error) {
             if (current() === active) active.unsettled.set(row.id, change);
             throw error;
         } finally {
             active.writing.delete(row.id);
+            const deferred = active.deferredConfirmations.get(row.id);
+            active.deferredConfirmations.delete(row.id);
+            if (deferred && current() === active) applyPeerConfirmation(active, deferred);
         }
+    }
+
+    function applyWriteResult(
+        active: Visit,
+        id: ThreadId,
+        change: CloudChange,
+        result: CloudWriteResult,
+    ) {
+        if (result.status === "pending") active.unsettled.set(id, change);
+        else if (result.status === "confirmed") acceptConfirmation(active, result);
+        else if (result.row) acceptExactRow(active, result.row);
+    }
+
+    function acceptConfirmation(
+        active: Visit,
+        { row, revision }: { row: CloudConversation; revision?: number },
+    ) {
+        if (revision !== undefined) {
+            if ((active.revisions.get(row.id) ?? 0) >= revision) return false;
+            active.revisions.set(row.id, revision);
+        }
+        acceptExactRow(active, row);
+        return true;
+    }
+
+    function applyPeerConfirmation(active: Visit, { row, revision }: CloudConfirmation) {
+        const previous = (active.catalog?.conversations ?? active.recent)?.find(
+            (entry) => entry.id === row.id,
+        );
+        const next = previous
+            ? {
+                  ...previous,
+                  title: row.title,
+                  archived: row.archived,
+                  updatedAt:
+                      (previous.updatedAt ?? 0) > (row.updatedAt ?? 0)
+                          ? previous.updatedAt
+                          : row.updatedAt,
+              }
+            : row;
+        if (!acceptConfirmation(active, { row: next, revision })) return;
+        const pending = active.unsettled.get(row.id);
+        if (pending && matchesCloudChange(pending, row)) active.unsettled.delete(row.id);
+        const scope = active.owner.accountScope;
+        ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
+        publish();
     }
 
     function acceptExactRow(active: Visit, row: CloudConversation) {
@@ -702,6 +756,17 @@ export function createCloudBoard(
         generation: () => current()?.generation,
         sync: () => {
             current();
+        },
+        async receiveConfirmation(revision: unknown) {
+            const active = current();
+            if (!active || typeof revision !== "number" || !Number.isSafeInteger(revision)) return;
+            const event = await ports.readConfirmation?.(active.owner.accountScope, revision);
+            if (current() !== active || !event || event.revision !== revision) return;
+            const { id } = event.row;
+            if (active.writing.has(id)) {
+                if ((active.deferredConfirmations.get(id)?.revision ?? 0) < revision)
+                    active.deferredConfirmations.set(id, event);
+            } else applyPeerConfirmation(active, event);
         },
         invalidate: () => {
             visit = undefined;

@@ -140,15 +140,16 @@ export function cloudCatalogueStore(directory: string) {
         },
         confirm(scope: string, id: ThreadId, value: unknown, change: CloudChange) {
             const row = cachedConversation(value);
-            if (row.id !== id || !matchesCloudChange(change, row)) return false;
+            if (row.id !== id || !matchesCloudChange(change, row)) return;
             const file = fileFor(scope);
             const cached = load(file);
-            if (!cached) return true;
+            if (!cached) return row;
             const previous = cached.conversations.find((row) => row.id === id);
             const verifiedAt = Date.now();
-            if ((cached.confirmedAt[id] ?? 0) > verifiedAt) return false;
-            saveRow(file, cached, retainCloudReplyTime(row, cloudReplyTime(previous)), verifiedAt);
-            return true;
+            if ((cached.confirmedAt[id] ?? 0) > verifiedAt) return;
+            const confirmed = retainCloudReplyTime(row, cloudReplyTime(previous));
+            saveRow(file, cached, confirmed, verifiedAt);
+            return confirmed;
         },
         observe(scope: string, id: ThreadId) {
             const file = fileFor(scope);
