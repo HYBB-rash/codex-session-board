@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import {
     type ConversationRoute,
     type ConversationRouter,
     navigateBesideBoard,
     observeConversationRoute,
+    preserveBoardOnArchive,
     watchWorkspaceRoute,
     workspaceRouteChanged,
     workspaceWatch,
@@ -62,7 +63,7 @@ test("the native conversation route uses the exact resolved host and reports los
     assert.equal(observeConversationRoute({}, target, assert.fail), undefined);
 });
 
-test("a board can dispatch its route once, then a native destination retires that mount", async (context) => {
+function workspaceFixture(context: TestContext, search = "") {
     const id = "b0000000-0000-4000-8000-000000000001";
     const marker = new Map([[workspaceWatch, id]]);
     const anchor = {
@@ -87,11 +88,54 @@ test("a board can dispatch its route once, then a native destination retires tha
         if (original) Object.defineProperty(globalThis, "document", original);
         else Reflect.deleteProperty(globalThis, "document");
     });
-    const { router, emit } = fixture();
+    const { router, emit } = fixture(search);
     assert.equal(watchWorkspaceRoute(router, id), true);
+    return { id, emit, closed: () => marker.has(workspaceRouteChanged) };
+}
+
+test("a board can dispatch its route once, then a native destination retires that mount", async (context) => {
+    const { id, emit, closed } = workspaceFixture(context);
     await navigateBesideBoard(id, "/", () => emit({ location: { pathname: "/", search: "" } }));
-    assert.equal(marker.has(workspaceRouteChanged), false);
+    assert.equal(closed(), false);
     const delayed = Promise.resolve().then(() => navigateBesideBoard(id, "/", assert.fail));
     emit({ location: { pathname: "/automations", search: "" } });
     await assert.rejects(delayed, /其他页面/);
 });
+
+test("the board survives Codex replacing the archived conversation with the home route", (context) => {
+    const { id, emit, closed } = workspaceFixture(context, "?hostId=local");
+    const release = preserveBoardOnArchive(id, target);
+    assert.ok(release);
+    emit({ historyAction: "REPLACE", location: { pathname: "/", search: "" } });
+    assert.equal(closed(), false);
+    release();
+    emit({ historyAction: "PUSH", location: { pathname: "/automations", search: "" } });
+    assert.equal(closed(), true);
+});
+
+for (const scenario of [
+    {
+        name: "the same ID belongs to a different host",
+        search: "?hostId=remote",
+        action: "REPLACE",
+    },
+    { name: "the user navigates home", action: "PUSH" },
+    { name: "the user goes back", action: "POP" },
+    {
+        name: "Codex replaces the page with another destination",
+        action: "REPLACE",
+        path: "/settings",
+    },
+    { name: "the archive request has ended", action: "REPLACE", settled: true },
+]) {
+    test(`archive does not retain the board when ${scenario.name}`, (context) => {
+        const { id, emit, closed } = workspaceFixture(context, scenario.search);
+        const release = preserveBoardOnArchive(id, target);
+        if (scenario.settled) release?.();
+        emit({
+            historyAction: scenario.action,
+            location: { pathname: scenario.path ?? "/", search: "" },
+        });
+        assert.equal(closed(), true);
+    });
+}

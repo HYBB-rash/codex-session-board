@@ -2195,19 +2195,21 @@ function recentFixture(mount, connect) {
             notify();
             return () => {};
         },
-        requestRecentArchive(path, body) {
+        requestRecentArchive(path, body, _scope, boardRoute) {
             if (path === "/api/archive-batches")
                 return Promise.resolve({ batches: receipts.slice() });
+            requireInBrowser(boardRoute === "board-mount", "archive lost its board route");
             const write = { path, body, ...Promise.withResolvers() };
             writes.push(write);
             return write.promise;
         },
     };
-    let recent = connect(board, observer.signal);
+    const boardRoute = () => "board-mount";
+    let recent = connect(board, observer.signal, boardRoute);
     const reconnect = () => {
         observer.abort();
         observer = new AbortController();
-        recent = connect(board, observer.signal);
+        recent = connect(board, observer.signal, boardRoute);
     };
     const panel = document.querySelector("main");
     const open = () => mount(panel, request, () => {}, { open() {}, close() {} }, recent);

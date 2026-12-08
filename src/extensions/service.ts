@@ -137,6 +137,10 @@ interface BoardPorts {
     projectJournal?(account: string, value?: ProjectJournal): Promise<unknown>;
     settings(account: string): Promise<BoardSettings>;
     closePage(): void;
+    preserveBoardOnArchive?(
+        boardRoute: string,
+        target: { hostId: HostId; threadId: ThreadId },
+    ): (() => void) | undefined;
     authority(account: string | undefined): void;
     updateStatus(start: boolean): Promise<unknown>;
     loadTaskCache?(account: string): Promise<Card[]>;
@@ -2615,7 +2619,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error("目标主机的任务状态已更新");
     }
 
-    async function archiveThread(item: ArchiveItem): Promise<void> {
+    async function archiveThread(
+        item: ArchiveItem,
+        beforeWrite?: (target: { hostId: HostId; threadId: ThreadId }) => void,
+    ): Promise<void> {
         let releaseClaim: (() => Promise<void>) | undefined;
         let submitStarted = false;
         try {
@@ -2626,6 +2633,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 throw new ArchivePreconditionError("归档核对期间连接已变更");
             requireAccount(accountKey(context));
             desktop.assertCurrent(connection);
+            beforeWrite?.({ hostId: connection.hostId, threadId: card.threadId });
             submitStarted = true;
             await desktop.writeThread(connection, "thread/archive", { threadId: card.threadId });
             await freshContext(context);
@@ -2848,7 +2856,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function requestArchive(path: string, body: object | undefined, scope?: string) {
+    async function requestArchive(
+        path: string,
+        body: object | undefined,
+        scope?: string,
+        boardRoute?: string,
+    ) {
         await freshContext();
         if (scope !== undefined && scope !== requiredScope()) throw new Error("Codex 账号已变更");
         const args = body as
@@ -2862,7 +2875,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 return { batch: await archive.check(args.id) };
             case "/api/archive":
                 if (args.batchId === undefined && args.attemptId && args.updatedAt !== undefined)
-                    return { item: await submitArchive(args as ArchiveTarget, args.attemptId) };
+                    return {
+                        item: await submitArchive(
+                            args as ArchiveTarget,
+                            args.attemptId,
+                            boardRoute,
+                        ),
+                    };
                 break;
             case "/api/archive-read":
                 return readArchived(args.id);
@@ -2872,19 +2891,27 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         throw new Error("归档请求不完整");
     }
 
-    async function submitArchive(args: ArchiveTarget, attemptId: string) {
+    async function submitArchive(args: ArchiveTarget, attemptId: string, boardRoute?: string) {
         const previous = archive.batches().find(({ id }) => id === attemptId);
         if (previous?.single && previous.items[0]?.id === args.id) return previous.items[0];
         const candidate = { ...args, sectionVersion: args.sectionVersion ?? null };
         const { card } = target(candidate.id);
         if (card.archivePending || card.archiveRestorePending)
             throw new Error("会话已有操作待核对，请稍后再试");
+        let releaseRoute: (() => void) | undefined;
         try {
             return await archive.single(
                 { ...candidate, state: card.state, title: card.title },
                 attemptId,
+                boardRoute === undefined
+                    ? undefined
+                    : (item) =>
+                          archiveThread(item, (target) => {
+                              releaseRoute = ports.preserveBoardOnArchive?.(boardRoute, target);
+                          }),
             );
         } finally {
+            releaseRoute?.();
             publishSnapshot();
         }
     }
@@ -3454,11 +3481,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (runtime.context) update();
             return () => runtime.listeners.delete(update);
         },
-        async requestRecentArchive(path: string, body: object | undefined, scope: string) {
+        async requestRecentArchive(
+            path: string,
+            body: object | undefined,
+            scope: string,
+            boardRoute?: string,
+        ) {
             const context = requiredContext();
             let result: unknown;
             try {
-                result = await requestArchive(path, body, scope);
+                result = await requestArchive(path, body, scope, boardRoute);
             } catch (error) {
                 if (
                     path !== "/api/archive-restore" ||
@@ -3477,6 +3509,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         },
         update: updateSession,
         request,
+        archiveBesideBoard: (body: object | undefined, boardRoute: string) =>
+            requestArchive("/api/archive", body, undefined, boardRoute),
         openBesideBoard: (id: string, boardRoute?: string) => open(id, true, boardRoute),
         createBesideBoard: (
             body: object | undefined,

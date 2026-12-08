@@ -70,6 +70,7 @@ interface NativeFixture {
     remoteHostNames?: SidebarContext["remoteHostNames"];
     sections?: SidebarContext["sections"];
     archive?: (id: ThreadId, host: string) => void | Promise<void>;
+    preserveBoardOnArchive?: Parameters<typeof createBoardService>[1]["preserveBoardOnArchive"];
     unarchive?: (id: ThreadId, host: string) => void;
     move?: (command: Extract<DesktopCommand, { kind: "move" }>) => void;
     list(host: string, args: ListArgs): ThreadList | Promise<ThreadList>;
@@ -204,6 +205,7 @@ function fixture(testContext: TestContext, maxPages = 3) {
         },
         settings: async () => ({ ...settings }),
         closePage: () => (native.closePage ?? (() => assert.ok(native.open)))(),
+        preserveBoardOnArchive: (route, target) => native.preserveBoardOnArchive?.(route, target),
         authority: () => {},
         proof: (stage, detail) => proofs.push({ stage, detail }),
         updateStatus: async () => assert.fail("Discovery must not change release"),
@@ -1232,6 +1234,42 @@ test("unavailable native registration preserves persistent activity and clears o
     await service.refresh();
     assert.deepEqual(active(), { items: [] });
 });
+
+for (const entry of ["board", "recent results", "public API"] as const) {
+    test(`archive route ownership follows the ${entry} request`, async (context) => {
+        const { native, service } = fixture(context);
+        archiveFixture(native);
+        const write = native.archive;
+        assert.ok(write);
+        const events: string[] = [];
+        native.preserveBoardOnArchive = (route, target) => {
+            assert.equal(route, "board-mount");
+            assert.deepEqual(target, { hostId: localHostId, threadId: second });
+            events.push("protect");
+            return () => events.push("release");
+        };
+        native.archive = (id, host) => {
+            events.push("write");
+            return write(id, host);
+        };
+        await service.refresh();
+        const card = service.snapshot().sessions.find(({ id }) => id === second);
+        const scope = service.accountScope();
+        assert.ok(card && scope);
+        const body = archiveClick(card);
+        const result =
+            entry === "board"
+                ? await service.archiveBesideBoard(body, "board-mount")
+                : entry === "recent results"
+                  ? await service.requestRecentArchive("/api/archive", body, scope, "board-mount")
+                  : await service.request("/api/archive", body);
+        assert.partialDeepStrictEqual(result, { item: { status: "archived" } });
+        assert.deepEqual(
+            events,
+            entry === "public API" ? ["write"] : ["protect", "write", "release"],
+        );
+    });
+}
 
 test("manual archive blocks waiting and stale turns and allows an explicit retry after a proven rejection", async (testContext) => {
     const { native, service } = fixture(testContext);

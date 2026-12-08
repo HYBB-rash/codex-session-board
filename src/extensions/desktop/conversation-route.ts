@@ -3,6 +3,7 @@ import type { DesktopCommand } from "./main.js";
 export type ConversationTarget = Extract<DesktopCommand, { kind: "watch-conversation" }>["target"];
 
 interface RouteState {
+    historyAction?: string;
     location?: { pathname?: string; search?: string };
 }
 
@@ -19,6 +20,24 @@ export const workspaceWatch = "data-codex-enhancer-workspace-watch";
 export const workspaceRouteChanged = "data-codex-enhancer-workspace-route-changed";
 export const stopWorkspaceWatch = "codex-enhancer:workspace-watch-stop";
 const boardDestination = "data-codex-enhancer-board-destination";
+const workspaceConversation = "data-codex-enhancer-workspace-conversation";
+const archivingConversation = "data-codex-enhancer-archiving-conversation";
+
+type ConversationIdentity = Pick<ConversationTarget, "hostId" | "threadId">;
+
+function conversationKey(pathname: string, hostId: string): string {
+    return JSON.stringify([pathname, hostId]);
+}
+
+function routeConversation(state?: RouteState): string {
+    const { pathname, search } = state?.location ?? {};
+    if (!pathname?.startsWith("/local/") || typeof search !== "string") return "";
+    return conversationKey(pathname, new URLSearchParams(search).get("hostId") ?? "local");
+}
+
+function targetConversation(target: ConversationIdentity): string {
+    return conversationKey(`/local/${encodeURIComponent(target.threadId)}`, target.hostId);
+}
 
 export function watchWorkspaceRoute(router: ConversationRouter, id: string): boolean {
     const anchor = document.querySelector(`[${workspaceWatch}="${id}"]`);
@@ -26,17 +45,37 @@ export function watchWorkspaceRoute(router: ConversationRouter, id: string): boo
     const path = ({ location }: RouteState) =>
         `${location?.pathname ?? ""}${location?.search ?? ""}`;
     let previous = path(router.state);
+    anchor.setAttribute(workspaceConversation, routeConversation(router.state));
     const stop = router.subscribe((state) => {
         const next = path(state);
         if (next === previous) return;
         previous = next;
         const expected = anchor.getAttribute(boardDestination);
+        const archiving = anchor.getAttribute(archivingConversation);
+        const archiveFallback =
+            archiving !== null &&
+            archiving === anchor.getAttribute(workspaceConversation) &&
+            state.historyAction === "REPLACE" &&
+            next === "/";
+        anchor.setAttribute(workspaceConversation, routeConversation(state));
+        anchor.removeAttribute(archivingConversation);
         anchor.removeAttribute(boardDestination);
-        if (expected !== next && expected !== state.location?.pathname)
+        if (!archiveFallback && expected !== next && expected !== state.location?.pathname)
             anchor.setAttribute(workspaceRouteChanged, "");
     });
     anchor.addEventListener(stopWorkspaceWatch, stop, { once: true });
     return true;
+}
+
+export function preserveBoardOnArchive(boardRoute: string, target: ConversationIdentity) {
+    const anchor = findBoardRoute(boardRoute);
+    const key = targetConversation(target);
+    if (anchor?.getAttribute(workspaceConversation) !== key) return;
+    anchor.setAttribute(archivingConversation, key);
+    return () => {
+        if (anchor.getAttribute(archivingConversation) === key)
+            anchor.removeAttribute(archivingConversation);
+    };
 }
 
 export async function navigateBesideBoard<T>(
@@ -56,20 +95,21 @@ export async function navigateBesideBoard<T>(
 
 export function requireBoardRoute(boardRoute?: string) {
     if (boardRoute === undefined) return null;
-    const anchor = document.querySelector(
-        `[${workspaceWatch}="${boardRoute}"]:not([${workspaceRouteChanged}])`,
-    );
+    const anchor = findBoardRoute(boardRoute);
     if (!anchor) throw new Error("原看板已关闭或 Codex 已转到其他页面");
     return anchor;
+}
+
+function findBoardRoute(boardRoute: string) {
+    return document.querySelector(
+        `[${workspaceWatch}="${boardRoute}"]:not([${workspaceRouteChanged}])`,
+    );
 }
 
 function routeState(state: RouteState | undefined, target: ConversationTarget): ConversationRoute {
     const { pathname, search } = state?.location ?? {};
     if (typeof pathname !== "string" || typeof search !== "string") return "unavailable";
-    const hostId = new URLSearchParams(search).get("hostId") ?? "local";
-    return pathname === `/local/${encodeURIComponent(target.threadId)}` && hostId === target.hostId
-        ? "current"
-        : "changed";
+    return routeConversation(state) === targetConversation(target) ? "current" : "changed";
 }
 
 export function observeConversationRoute(

@@ -38,11 +38,11 @@ export const mountEnhancerBoard: MountBoard = (
     };
 };
 
-export const connectRecentResults: ConnectResults = (board, signal) => {
+export const connectRecentResults: ConnectResults = (board, signal, boardRoute) => {
     window.__codexEnhancerRecentResults ??= createWindowResults();
     const results = window.__codexEnhancerRecentResults;
     const pilot = bindDesktopResults(results, {
-        request: board.requestRecentArchive,
+        request: (path, body, scope) => board.requestRecentArchive(path, body, scope, boardRoute()),
         owns: (account) => !signal.aborted && board.accountScope() === account,
     });
     const unsubscribe = board.watchRecentArchive((scope) => {

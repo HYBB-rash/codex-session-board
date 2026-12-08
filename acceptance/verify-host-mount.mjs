@@ -612,6 +612,14 @@ const fixture = `<!doctype html>
     nativePane.append(conversation);
     const expand = document.createElement("button");
     let openWideConversation;
+    const { watchWorkspaceRoute, preserveBoardOnArchive, workspaceWatch } =
+      dependencies.get("../extensions/desktop/conversation-route.js");
+    const archiveTarget = {hostId: "local", threadId: "archived-card"};
+    let publishRoute;
+    const router = {
+      state: {location: {pathname: "/local/archived-card", search: "?hostId=local"}},
+      subscribe(callback) { publishRoute = callback; return () => { publishRoute = null; }; },
+    };
     const wideHost = runtime.startUiHost({
       async fetchState() {
         return {items: [{id: "session-board", title: "Session Board", route: "/session-board",
@@ -619,7 +627,7 @@ const fixture = `<!doctype html>
       },
       subscribe() {},
       proof() {},
-      async watchWorkspace() { return true; },
+      async watchWorkspace(id) { return watchWorkspaceRoute(router, id); },
       mountTasks(container, open) {
         container.append(expand);
         expand.onclick = () => open(expand);
@@ -664,7 +672,16 @@ const fixture = `<!doctype html>
         !threadInput.isConnected || threadInput.value !== "unsent")
       throw new Error("collapse did not preserve native input and return focus");
     expand.click();
-    document.querySelector(page).setAttribute("data-codex-enhancer-workspace-route-changed", "");
+    const archiveBoard = document.querySelector(page);
+    const release = preserveBoardOnArchive(archiveBoard.getAttribute(workspaceWatch), archiveTarget);
+    if (!release) throw new Error("the open conversation was not identified as the archive target");
+    publishRoute({historyAction: "REPLACE", location: {pathname: "/", search: ""}});
+    await settle();
+    release();
+    if (document.querySelector(page) !== archiveBoard || !workspace.inert ||
+        getComputedStyle(rail).visibility !== "hidden")
+      throw new Error("Codex returning home during archive closed the full board");
+    publishRoute({historyAction: "PUSH", location: {pathname: "/automations", search: ""}});
     await settle();
     if (document.querySelector(page) || workspace.inert || document.activeElement === expand)
       throw new Error("external navigation should take over without returning launcher focus");

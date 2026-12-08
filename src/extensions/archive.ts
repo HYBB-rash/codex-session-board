@@ -216,6 +216,7 @@ export function createArchive(ports: ArchivePorts) {
     async function single(
         candidate: ArchiveTarget,
         attemptId: string = crypto.randomUUID(),
+        write = ports.archive,
     ): Promise<ArchiveItem> {
         const requireScope = captureScope();
         const existing = batches().find(({ id }) => id === attemptId);
@@ -232,7 +233,9 @@ export function createArchive(ports: ArchivePorts) {
         if (item.status === "awaiting") {
             if (batch.finishedAt !== null || submitted.has(item.id) || pendingItem(item.id))
                 throw new Error("这条会话已有归档记录，请先核对");
-            result = await withInFlight(submitted, item.id, () => submitItem(attemptId, item));
+            result = await withInFlight(submitted, item.id, () =>
+                submitItem(attemptId, item, write),
+            );
         }
         requireScope();
         await replace((old) => {
@@ -243,7 +246,11 @@ export function createArchive(ports: ArchivePorts) {
         return result;
     }
 
-    async function submitItem(batch: string, item: ArchiveItem): Promise<ArchiveItem> {
+    async function submitItem(
+        batch: string,
+        item: ArchiveItem,
+        write: ArchivePorts["archive"],
+    ): Promise<ArchiveItem> {
         const requireScope = captureScope();
         try {
             await ports.verify(item);
@@ -257,7 +264,7 @@ export function createArchive(ports: ArchivePorts) {
         let message: string | undefined;
         try {
             requireScope();
-            await ports.archive(item);
+            await write(item);
         } catch (error) {
             requireScope();
             if (error instanceof ArchivePreconditionError)

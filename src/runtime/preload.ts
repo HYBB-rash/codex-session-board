@@ -7,7 +7,10 @@ import {
     type DesktopConnection,
     isThreadId,
 } from "../extensions/desktop/connection.js";
-import { workspaceWatch } from "../extensions/desktop/conversation-route.js";
+import {
+    preserveBoardOnArchive,
+    workspaceWatch,
+} from "../extensions/desktop/conversation-route.js";
 import { mainWatchAnchor, stopMainWatch } from "../extensions/desktop/main-conversation.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
@@ -41,7 +44,11 @@ export type MountTasks = (
     board: BoardService,
     expand: (origin: HTMLElement) => void,
 ) => () => void;
-export type ConnectResults = (board: BoardService, signal: AbortSignal) => DesktopResults;
+export type ConnectResults = (
+    board: BoardService,
+    signal: AbortSignal,
+    boardRoute: () => string | undefined,
+) => DesktopResults;
 
 const sideChatNotification = /^(turn\/(started|completed)|thread\/status\/changed)$/;
 const boardNotification = /^(thread\/(archived|unarchived)|item\/completed)$/;
@@ -154,6 +161,7 @@ function connectBoard(
         projectJournal: (account, value) => boardCall("board-project-journal", account, value),
         settings: async (account) => readSettings(await boardCall("board-config", account)),
         closePage,
+        preserveBoardOnArchive,
         authority(account) {
             if (signal.aborted) return;
             published = account;
@@ -207,9 +215,9 @@ function desktopBoard(
         },
         signal,
     );
-    let closePage: (() => void) | undefined;
-    const board = connectBoard(desktop, () => closePage?.(), signal);
-    const recent = connectResults(board, signal);
+    let mountedBoard: { close: () => void; route: string | undefined } | undefined;
+    const board = connectBoard(desktop, () => mountedBoard?.close(), signal);
+    const recent = connectResults(board, signal, () => mountedBoard?.route);
     relay(board, signal);
     observeDesktop(desktop, board, signal);
     return startUiHost({
@@ -232,8 +240,8 @@ function desktopBoard(
         },
         mountPage(id, panel, close, closeConversation, openConversation, collapse) {
             if (id !== "session-board") return;
-            closePage = close;
             const boardRoute = panel.getAttribute(workspaceWatch) ?? undefined;
+            mountedBoard = { close, route: boardRoute };
             const todo = bindTodoComposer(
                 desktop,
                 board,
@@ -260,6 +268,8 @@ function desktopBoard(
                             );
                         }
                         if (path === "/api/todo/open") return todo.open(body, origin, boardRoute);
+                        if (path === "/api/archive" && boardRoute)
+                            return board.archiveBesideBoard(body, boardRoute);
                         return board.request(path, body);
                     },
                     close,
@@ -281,12 +291,12 @@ function desktopBoard(
                     collapse,
                 );
                 return () => {
-                    closePage = undefined;
+                    mountedBoard = undefined;
                     todo.stop();
                     unmount();
                 };
             } catch (error) {
-                closePage = undefined;
+                mountedBoard = undefined;
                 todo.stop();
                 throw error;
             }
