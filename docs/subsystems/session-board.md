@@ -106,9 +106,11 @@ When the user dismisses a native overlay, the host can return focus to the card,
 
 ## Recent results
 
-To enable the desktop pilot, set `"recentResults": true` in the board state's `session-board/config.json`. Only local sessions archived or restored from the desktop board participate. Set the value to `false` to return to the previous feedback on the next board refresh. The archive ledger and restore intents remain available throughout.
+To enable the desktop pilot, set `"recentResults": true` in the board state's `session-board/config.json`. It covers desktop board archive and restore operations for local, Chat and Work sessions. Set the value to `false` to return to the previous feedback on the next board refresh. The archive ledger and restore intents remain available throughout.
 
-The originating window keeps up to 20 confirmed outcomes in memory. Closing the board hides its bubble. Reopening the board in the same window retains the existing list, including after a same-document bridge reconnect. Changing accounts or closing the window ends retention. Archive receipts are matched by attempt and session ID. After a lost response, Refresh checks the archive ledger and can retry with the original attempt ID. Results arriving with the board closed enter the list without opening a bubble. A still-open archive dialog shows its own restore result and saves the same outcome to the list. Unconfirmed restores can still be checked through the archive dialog or the card's finish-restore action.
+The originating window keeps up to 20 confirmed outcomes in memory. Closing the board hides its bubble. Reopening the board in the same window retains the existing list, including after a same-document bridge reconnect. Changing accounts or closing the window ends retention. Local archive receipts are matched by attempt and session ID. After a lost local response, Refresh checks the archive ledger and can retry with the original attempt ID. Results arriving with the board closed enter the list without opening a bubble. A still-open archive dialog shows its own restore result and saves the same outcome to the list. Unconfirmed local restores can still be checked through the archive dialog or the card's finish-restore action.
+
+Cloud outcomes display the source label. After a lost response, the originating window reads the actual archive state by session ID and records the confirmed outcome.
 
 ## Project management
 
