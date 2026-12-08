@@ -1,8 +1,13 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { lookup, readEntry, sha256File, withArchive } from "../dist/installer/asar.js";
 import { sha256 } from "../dist/installer/file-hash.js";
-import { markerLocations, parseResource, rolesFor } from "./composer-build-syntax.mjs";
+import {
+    capabilityMarkers,
+    markerLocations,
+    parseResource,
+    rolesFor,
+} from "./composer-build-syntax.mjs";
 import { sourceMaps, tools, writeView } from "./composer-build-views.mjs";
 
 export const schemaVersion = 1;
@@ -175,7 +180,47 @@ function inspectStartup(archive, location, records, out, build) {
     return documentResource(archive, location, source, result, "startup", records, out, build);
 }
 
-export function buildIndex({ resources, out, platform, arch, distribution, reference }) {
+function roleEvidence(build, records, confirmations) {
+    const reviewed = confirmations
+        ? JSON.parse(readFileSync(confirmations, "utf8"))[build.sha256]
+        : undefined;
+    for (const { role, entry, id, sha256, basis } of reviewed ?? []) {
+        const matches = records.filter(
+            (record) =>
+                record.entry === entry &&
+                record.id === id &&
+                record.sha256 === sha256 &&
+                record.roles.includes(role),
+        );
+        if (matches.length !== 1 || typeof basis !== "string" || !basis.trim())
+            throw new Error(
+                `Manual confirmation requires one exact match and a basis: ${role} ${entry} ${id}`,
+            );
+        const [record] = matches;
+        record.confirmations = { ...record.confirmations, [role]: basis };
+    }
+    return Object.fromEntries(
+        Object.keys(capabilityMarkers).map((role) => {
+            const candidates = records.filter((record) => record.roles.includes(role));
+            const status = candidates.some((record) => record.confirmations?.[role])
+                ? "manually-located"
+                : candidates.length
+                  ? "static-candidates"
+                  : "unknown";
+            return [role, { status, candidateCount: candidates.length }];
+        }),
+    );
+}
+
+export function buildIndex({
+    resources,
+    out,
+    platform,
+    arch,
+    distribution,
+    reference,
+    confirmations,
+}) {
     const { build, archives, main } = inspectBuild(resolve(resources), {
         platform,
         arch,
@@ -204,6 +249,8 @@ export function buildIndex({ resources, out, platform, arch, distribution, refer
             "direct factory scope only; nested loader references and aliases are unresolved",
         rendererPage,
         assetCoverage,
+        roleEvidence: roleEvidence(build, records, confirmations),
+        runtimeVerification: "required",
         resources: [startup, ...renderer],
         records,
     };

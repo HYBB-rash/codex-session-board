@@ -1,0 +1,118 @@
+{
+    "85f8308dc233387d90dc35ac9031405953866f0e3c6b44b963e9828b624cf527": [
+        {
+            "role": "nativeRouter",
+            "entry": "webview/assets/async/42289.fb536d7d08.js",
+            "id": "Ywss",
+            "sha256": "f016e026aa541842781e4e67620575966dddaa671fb454dbe831878fcdc1138a",
+            "basis": "Router factory exposes navigate, state, and subscribe."
+        },
+        {
+            "role": "routerProvider",
+            "entry": "webview/assets/async/42289.fb536d7d08.js",
+            "id": "Ywss",
+            "sha256": "f016e026aa541842781e4e67620575966dddaa671fb454dbe831878fcdc1138a",
+            "basis": "Provider publishes the router through its context value."
+        },
+        {
+            "role": "draftPromotion",
+            "entry": "webview/assets/async/816708.633a6d3bc7.js",
+            "id": "aVy5",
+            "sha256": "6b7c2ab406e058bedd8559e90fbf44215f050045d2e619fa48359fd318cbd08f",
+            "basis": "First-message routing carries pendingChatStart and submittedThreadId."
+        },
+        {
+            "role": "shellWorkspace",
+            "entry": "webview/assets/async/938697.90e1a83b6b.js",
+            "id": "gxri",
+            "sha256": "7f994d3b51f1cacb9948e9c7032de5c8bc7065f8888df24a70fbd2477ad75921",
+            "basis": "JSX places the workspace beside the navigation rail and page sidebar."
+        },
+        {
+            "role": "conversationLayout",
+            "entry": "webview/assets/async/223015.1289ef1650.js",
+            "id": "laJa",
+            "sha256": "c4c734550138b5d6753a43215584c34e5a7ffa3d0deb41f556d66a99e2a85885",
+            "basis": "Main layout renders the focus area, primary surface, and titlebar slots."
+        },
+        {
+            "role": "mainTimeline",
+            "entry": "webview/assets/async/674184.8c1dcf9225.js",
+            "id": "VGpT",
+            "sha256": "8a083d2e015b87e2380e495d4e1e29d3c2fcd72f0c16b029c4138fdb6f4e2972",
+            "basis": "Timeline spreads the timeline scroll attributes and controls visibility."
+        },
+        {
+            "role": "activePage",
+            "entry": "webview/assets/async/710843.7bdff36723.js",
+            "id": "eJl1",
+            "sha256": "ffc52a4096e67a4082c28b5377a8e6a592ef6f7d0b110c34dcb5b082de165b2e",
+            "basis": "Shell selector exports define the active-page and workspace markers."
+        },
+        {
+            "role": "conversationSummary",
+            "entry": "webview/assets/async/604859.2e701414b4.js",
+            "id": "o4bv",
+            "sha256": "3b55ede1791dc6eb3cac1cb0936e0e75df0264a25682c8986a7352fcbe2c8ecb",
+            "basis": "Native summary control opens the popover marked as a picture-in-picture obstacle."
+        }
+    ],
+    "be07e1d0548e66a7fe2367600e337e04a220638cbef71e03f16cf519b32e8e78": [
+        {
+            "role": "nativeRouter",
+            "entry": "webview/assets/async/42289.d91d170487.js",
+            "id": "Ywss",
+            "sha256": "6835d50a71a6e0e8f61e01966037248a9fe75f385633ec7e06464f964fabbd42",
+            "basis": "Router factory exposes navigate, state, and subscribe."
+        },
+        {
+            "role": "routerProvider",
+            "entry": "webview/assets/async/42289.d91d170487.js",
+            "id": "Ywss",
+            "sha256": "6835d50a71a6e0e8f61e01966037248a9fe75f385633ec7e06464f964fabbd42",
+            "basis": "Provider publishes the router through its context value."
+        },
+        {
+            "role": "draftPromotion",
+            "entry": "webview/assets/async/852088.50ab00f41d.js",
+            "id": "aVy5",
+            "sha256": "1a9946e74b51caa83c17f2ea68fdab29d5224b40bc01e675f049544c2725951f",
+            "basis": "First-message routing carries pendingChatStart and submittedThreadId."
+        },
+        {
+            "role": "shellWorkspace",
+            "entry": "webview/assets/async/334728.ed05badf66.js",
+            "id": "xQ1O",
+            "sha256": "adb2ce82dd0456eb170bff6eae4013f9d152674639dc317586c012cd73139e10",
+            "basis": "JSX places the workspace beside the navigation rail and page sidebar."
+        },
+        {
+            "role": "conversationLayout",
+            "entry": "webview/assets/async/223015.407441d291.js",
+            "id": "laJa",
+            "sha256": "893c9f80196d8be97c79479cb31cf971064ff54daf5edccb33422bfb9c4a0713",
+            "basis": "Main layout renders the focus area, primary surface, and titlebar slots."
+        },
+        {
+            "role": "mainTimeline",
+            "entry": "webview/assets/async/632620.18568814ed.js",
+            "id": "Gjet",
+            "sha256": "6f37780b8348ef0c27ff7d4761331b3cfb6b00ed4d6c887aa2f54e3624c98e14",
+            "basis": "Timeline spreads the timeline scroll attributes and controls visibility."
+        },
+        {
+            "role": "activePage",
+            "entry": "webview/assets/async/400187.31a2f0e760.js",
+            "id": "eJl1",
+            "sha256": "ffc52a4096e67a4082c28b5377a8e6a592ef6f7d0b110c34dcb5b082de165b2e",
+            "basis": "Shell selector exports define the active-page and workspace markers."
+        },
+        {
+            "role": "conversationSummary",
+            "entry": "webview/assets/async/604859.b00653e6ac.js",
+            "id": "o4bv",
+            "sha256": "d92389593f183b24d470b6970a64fa18855ac3edacb9b4c43f68161eed4fe967",
+            "basis": "Native summary control opens the popover marked as a picture-in-picture obstacle."
+        }
+    ]
+}

@@ -20,18 +20,32 @@ const capabilities = {
         roles: ["sidebarSectionState"],
         rerun: ["read native sections", "move a session and read back"],
     },
-    "conversation-navigation-and-layout": {
+    "conversation-navigation": {
+        roles: [
+            "nativeRouter",
+            "routerProvider",
+            "navigationRail",
+            "draftPromotion",
+            "conversationIdentity",
+        ],
+        rerun: ["owned open", "first message promotion", "user navigation", "archive fallback"],
+    },
+    "conversation-layout": {
         roles: [
             "shellWorkspace",
             "conversationLayout",
             "conversationTitlebar",
             "mainTimeline",
-            "conversationIdentity",
+            "nativeConversationFocus",
+            "activePage",
+            "rightConversationPane",
+            "conversationSummary",
         ],
         rerun: [
-            "target identity",
-            "open and return",
-            "native input preservation",
+            "float, expand and restore",
+            "focus return",
+            "host rerender",
+            "window release",
             "ordinary session",
         ],
     },
@@ -78,8 +92,17 @@ const capabilities = {
 };
 
 function location(record) {
-    const { archive, entry, id, start, end, sha256, view } = record;
-    return { archive, entry, id, start, end, sha256, view: view.filename };
+    const { archive, entry, id, start, end, sha256, view, confirmations } = record;
+    return {
+        archive,
+        entry,
+        id,
+        start,
+        end,
+        sha256,
+        view: view.filename,
+        ...(confirmations && { confirmations }),
+    };
 }
 
 function sameResource(left, right) {
@@ -179,6 +202,8 @@ export function compareBuildIndexes(reference, candidate) {
                     return {
                         role,
                         aliasStatus: "inferred-from-static-evidence",
+                        referenceEvidence: reference.roleEvidence?.[role] ?? null,
+                        candidateEvidence: candidate.roleEvidence?.[role] ?? null,
                         ...(prior.length
                             ? {
                                   comparisons: prior.map((row) =>

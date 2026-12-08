@@ -8,7 +8,7 @@ import { buildIndex, schemaVersion } from "./composer-build-index.mjs";
 
 const usage = `Usage:
   node scripts/composer-build.mjs index --resources DIR --out DIR --platform PLATFORM --arch ARCH
-    [--distribution FILE] [--reference-index FILE]
+    [--distribution FILE] [--reference-index FILE] [--confirmations FILE]
   node scripts/composer-build.mjs diff --reference-index FILE --candidate-index FILE [--out FILE]
   node scripts/composer-build.mjs source --index FILE --archive NAME --entry PATH
     [--factory ID] [--start OFFSET] [--resources DIR]`;
@@ -36,7 +36,7 @@ function options(args, { required, optional = [] }) {
 function createIndex(args) {
     const values = options(args, {
         required: ["resources", "out", "platform", "arch"],
-        optional: ["distribution", "reference-index"],
+        optional: ["distribution", "reference-index", "confirmations"],
     });
     const reference = values["reference-index"] && readIndex(values["reference-index"]);
     return buildIndex({ ...values, reference });

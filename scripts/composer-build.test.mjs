@@ -63,7 +63,7 @@ function createFixture(context) {
     });
     const out = join(resources, "cache");
     const { path } = buildIndex({ resources, out, platform: "linux", arch: "x64" });
-    return { index: JSON.parse(readFileSync(path)), out };
+    return { index: JSON.parse(readFileSync(path)), out, resources };
 }
 
 test("the static index preserves factory variants, source provenance and unresolved expressions", (context) => {
@@ -142,4 +142,35 @@ test("sidebar matching distinguishes the marker table from a consuming factory",
     assert.equal(comparison.previousLocatorStillMatches, false);
     assert.equal(behavior.status, "requires-runtime-verification");
     assert.equal(report.automaticallyEnablesBindings, false);
+});
+
+test("manual role locations are tied to the build and exact factory without enabling behavior", (context) => {
+    const { index, resources, out } = createFixture(context);
+    const role = "taskSidebarScrollOwner";
+    const record = index.records.find(({ roles }) => roles.includes(role));
+    const confirmations = join(resources, "confirmations.json");
+    const options = { resources, out, platform: "linux", arch: "x64", confirmations };
+    const { entry, id, sha256 } = record;
+    const basis = "The shell spreads the native scroll attributes.";
+    const write = (digest) =>
+        writeFileSync(
+            confirmations,
+            JSON.stringify({
+                [index.build.sha256]: [{ role, entry, id, sha256: digest, basis }],
+            }),
+        );
+    write(sha256);
+    const confirmed = JSON.parse(readFileSync(buildIndex(options).path));
+    assert.deepEqual(confirmed.roleEvidence[role], {
+        status: "manually-located",
+        candidateCount: 1,
+    });
+    assert.equal(confirmed.roleEvidence.nativeRouter.status, "unknown");
+    assert.equal(confirmed.records.find((row) => row.id === id).confirmations[role], basis);
+    assert.equal(
+        compareBuildIndexes(index, confirmed).capabilities["task-sidebar-surface"].behavior.status,
+        "requires-runtime-verification",
+    );
+    write("wrong-digest");
+    assert.throws(() => buildIndex(options), /one exact match/);
 });
