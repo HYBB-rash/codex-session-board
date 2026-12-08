@@ -6,6 +6,7 @@ import type { ProjectTag } from "../shared/card/details";
 import type { DesktopResults } from "./pilot";
 
 interface ArchivePorts extends BoardWritePorts {
+    openCloud(session: BoardSession): Promise<void>;
     request(path: string, body?: object): Promise<unknown>;
     project(session: BoardSession): ProjectTag;
     date(timestamp?: number): string;
@@ -25,6 +26,7 @@ export function createBoardArchive(ports: ArchivePorts) {
         project: (session: BoardSession) => ports.project(session).label,
         date: ports.date,
         read: (id: string) => ports.request("/api/archive-read", { id }),
+        openCloud: ports.openCloud,
         restore: (session: BoardSession, inline: () => boolean) => restore(session, inline),
     };
 

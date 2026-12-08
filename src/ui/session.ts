@@ -25,10 +25,18 @@ export interface BoardSession
     threadId?: string;
     presence?: string;
     source?: string;
+    cloudSource?: "chat" | "work" | "unknown";
+    cloudProject?: string;
     placementReason?: string;
-    archivedAt?: number;
-    checkedAt?: number;
+    archivedAt?: number | undefined;
+    checkedAt?: number | undefined;
 }
+
+export const cloudSourceLabels = {
+    chat: "ChatGPT Chat",
+    work: "云端 Work",
+    unknown: "来源待确认",
+};
 
 export function sessionRevision({ id, version, inputVersion, sectionVersion }: BoardSession) {
     return { id, version, inputVersion, sectionVersion };

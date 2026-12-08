@@ -1,6 +1,6 @@
 import type { BoardControls, BoardModel } from "./columns";
 import { PriorityField } from "./priority";
-import type { BoardSession } from "./session";
+import { type BoardSession, cloudSourceLabels } from "./session";
 import { CardNote, CardProject } from "./shared/card/details";
 import SideChatActivity from "./shared/card/SideChatActivity";
 import { cardSortTime, type TimeField, timeLabels, validTime } from "./sorting";
@@ -73,9 +73,13 @@ function CardFooter({
     const adjustTitle = `${session.state === null ? "归列：" : "调整状态或备注："}${session.title}`;
     const value = cardSortTime(session, timeField);
     const date = validTime(value) ? dependencies.date(value) : "无时间";
+    const displayedField =
+        timeField === "recent_reply_at" && session.cloudSource && !session.recentReplyAt
+            ? "created_at"
+            : timeField;
     return (
         <div class="card-footer wrap-row">
-            <time title={`${timeLabels[timeField]}：${date}`}>{date}</time>
+            <time title={`${timeLabels[displayedField]}：${date}`}>{date}</time>
             <div class="card-actions">
                 <button
                     type="button"
@@ -208,6 +212,9 @@ export default function SessionCard(props: SessionCardProps) {
             {...gestures}>
             <CardTitle {...props} actions={actions} />
             <div class="card-properties">
+                {session.cloudSource && (
+                    <span class="project-tag">{cloudSourceLabels[session.cloudSource]}</span>
+                )}
                 <CardProject project={dependencies.project(session)} />
                 <PriorityField
                     card={session}

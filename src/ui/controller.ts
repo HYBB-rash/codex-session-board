@@ -28,6 +28,7 @@ export interface BoardSnapshot {
     states: Record<string, string>;
     sessions: BoardSession[];
     archivedSessions?: BoardSession[];
+    cloudIssues?: string[];
     health: BoardHealth;
     projectCatalog: {
         loaded: boolean;
@@ -468,6 +469,9 @@ export function startBoardPage(
         }
     }
     const archive = createBoardArchive({
+        async openCloud(session) {
+            if (openConversation) await openSession(session.id, () => openConversation(session.id));
+        },
         ...page,
         project: browse.projectPresentation,
         date,
@@ -591,6 +595,7 @@ export function startBoardPage(
         pluginUpdate,
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
+        cloudIssues: () => snapshot().cloudIssues,
         recent,
         locateResult,
         announce,
