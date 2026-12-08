@@ -3482,6 +3482,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const { accountId, userId } = context;
             return { accountScope, accountId, userId };
         },
+        watchCloudAccount(listener: () => void) {
+            signal?.throwIfAborted();
+            runtime.listeners.add(listener);
+            listener();
+            return () => runtime.listeners.delete(listener);
+        },
         watchRecentArchive(listener: (scope: string | undefined) => void) {
             const update = () => listener(recentArchiveScope());
             runtime.listeners.add(update);

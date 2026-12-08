@@ -12,6 +12,18 @@
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
+        <template v-if="session?.canRename && active?.ports.rename && !active.fixedState">
+            <label for="cloud-title">会话标题</label>
+            <input id="cloud-title" v-model="title" type="text" maxlength="200" :readonly="busy">
+            <button
+                id="cloud-rename"
+                type="button"
+                class="quiet"
+                :disabled="busy || !title.trim() || title.trim() === session.title"
+                @click="rename">
+                保存标题
+            </button>
+        </template>
         <label v-if="!active?.fixedState" for="state">状态</label>
         <select
             v-if="!active?.fixedState"
@@ -74,6 +86,7 @@ const active = shallowRef<Edit>();
 const session = computed(() => active.value?.card);
 const states = shallowRef<Record<string, string>>({});
 const state = ref("");
+const title = ref("");
 const editedNote = ref<string>();
 const editedDeferReason = ref<string>();
 const note = computed(() => editedNote.value ?? session.value?.note ?? "");
@@ -96,6 +109,7 @@ async function open(
     retained = readDraft(card);
     editedNote.value = retained ?? undefined;
     editedDeferReason.value = undefined;
+    title.value = card.title;
     state.value = (typeof target === "string" ? target : fixedState) || editorState(card);
     failed.value = false;
     notice.value = retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。";
@@ -165,6 +179,24 @@ function applyLatest(edit: Edit, latest: BoardSession) {
 
 function editorState(card: BoardSession) {
     return card.state ?? (card.cloudSource ? "auto" : "");
+}
+
+async function rename() {
+    const edit = active.value;
+    if (!edit?.ports.rename || busy.value) return;
+    busy.value = true;
+    notice.value = "";
+    try {
+        const confirmed = await edit.ports.rename(edit.card, title.value);
+        if (active.value !== edit) return;
+        active.value = { ...edit, card: { ...edit.card, title: confirmed } };
+        title.value = confirmed;
+        notice.value = "会话标题已保存。";
+    } catch (error) {
+        if (active.value === edit) notice.value = (error as Error).message;
+    } finally {
+        busy.value = false;
+    }
 }
 
 async function submit(action: "save" | "refresh") {

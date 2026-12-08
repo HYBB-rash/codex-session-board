@@ -2,6 +2,7 @@
 
 import { ipcRenderer } from "electron";
 import { errorText } from "../error-text.js";
+import { cloudGeneration, cloudPage } from "../extensions/desktop/cloud.js";
 import {
     createDesktopConnection,
     type DesktopConnection,
@@ -30,6 +31,7 @@ import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { cardSelector } from "../ui/session.js";
 import type { BoardRelayRequest } from "./board/broker.js";
 import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
+import type { PendingCloudWrite } from "./board/cloud-write-journal.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
 import { nativeComposerAccess } from "./composer-access.js";
 import { startUiHost, type UiHost } from "./host.js";
@@ -226,16 +228,28 @@ function desktopBoard(
         signal,
     );
     let mountedBoard: { close: () => void; route: string | undefined } | undefined;
+    let cloudPanel: HTMLElement | undefined;
     const board = connectBoard(desktop, () => mountedBoard?.close(), signal);
+    function publishGeneration(generation?: string) {
+        if (generation) cloudPanel?.setAttribute(cloudGeneration, generation);
+        else cloudPanel?.removeAttribute(cloudGeneration);
+    }
     const cloud = createCloudBoard(desktop, {
         owner: board.cloudAccount,
+        publishGeneration,
+        pendingWrites: (scope) =>
+            ipcRenderer.invoke("codex-enhancer:cloud-pending-writes", scope) as Promise<
+                PendingCloudWrite[]
+            >,
+        settleWrite: (scope, receipt) =>
+            ipcRenderer.invoke("codex-enhancer:cloud-pending-writes", scope, receipt),
         load: (account) =>
             ipcRenderer.invoke("codex-enhancer:cloud-board-records", account) as Promise<
                 Record<string, CardRecord>
             >,
         save: (update) => ipcRenderer.invoke("codex-enhancer:cloud-board-records", update),
     });
-    const stopCloudWatch = board.subscribe(() => cloud.sync());
+    const stopCloudWatch = board.watchCloudAccount(cloud.sync);
     signal.addEventListener(
         "abort",
         () => {
@@ -275,6 +289,10 @@ function desktopBoard(
             if (id !== "session-board") return;
             const boardRoute = panel.getAttribute(workspaceWatch) ?? undefined;
             mountedBoard = { close, route: boardRoute };
+            cloudPanel = panel;
+            const pageId = crypto.randomUUID();
+            panel.setAttribute(cloudPage, pageId);
+            publishGeneration(cloud.generation());
             const todo = bindTodoComposer(
                 nativeComposerAccess(desktop, proof),
                 board,
@@ -285,26 +303,32 @@ function desktopBoard(
             try {
                 const unmount = mountBoard(
                     panel,
-                    withCloudBoard(cloud, board, (path, body, origin) => {
-                        if (path === "/api/new") {
-                            const root = panel.firstElementChild?.shadowRoot;
-                            const trigger =
-                                origin ?? root?.getElementById("new-session") ?? undefined;
-                            return board.createBesideBoard(
-                                body,
-                                async () => {
-                                    await openConversation(async () => {}, trigger, {
-                                        draft: "new",
-                                    });
-                                },
-                                boardRoute ? { route: boardRoute, close } : undefined,
-                            );
-                        }
-                        if (path === "/api/todo/open") return todo.open(body, origin, boardRoute);
-                        if (path === "/api/archive" && boardRoute)
-                            return board.archiveBesideBoard(body, boardRoute);
-                        return board.request(path, body);
-                    }),
+                    withCloudBoard(
+                        cloud,
+                        board,
+                        (path, body, origin) => {
+                            if (path === "/api/new") {
+                                const root = panel.firstElementChild?.shadowRoot;
+                                const trigger =
+                                    origin ?? root?.getElementById("new-session") ?? undefined;
+                                return board.createBesideBoard(
+                                    body,
+                                    async () => {
+                                        await openConversation(async () => {}, trigger, {
+                                            draft: "new",
+                                        });
+                                    },
+                                    boardRoute ? { route: boardRoute, close } : undefined,
+                                );
+                            }
+                            if (path === "/api/todo/open")
+                                return todo.open(body, origin, boardRoute);
+                            if (path === "/api/archive" && boardRoute)
+                                return board.archiveBesideBoard(body, boardRoute);
+                            return board.request(path, body);
+                        },
+                        pageId,
+                    ),
                     close,
                     {
                         async open(id, origin) {
@@ -331,11 +355,17 @@ function desktopBoard(
                 );
                 return () => {
                     mountedBoard = undefined;
+                    publishGeneration();
+                    panel.removeAttribute(cloudPage);
+                    cloudPanel = undefined;
                     todo.stop();
                     unmount();
                 };
             } catch (error) {
                 mountedBoard = undefined;
+                publishGeneration();
+                panel.removeAttribute(cloudPage);
+                cloudPanel = undefined;
                 todo.stop();
                 throw error;
             }
