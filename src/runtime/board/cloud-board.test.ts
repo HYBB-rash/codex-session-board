@@ -127,6 +127,70 @@ test("disabling cloud access during the initial read retires its publication", a
     assert.equal(publications, 0);
 });
 
+test("saved cloud projects remain visible during startup and require App confirmation to open a draft", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const existing = { id: "g-p-existing", title: "Old title" };
+    const removed = { id: "g-p-removed", title: "Removed project" };
+    const current = { ...existing, title: "New title" };
+    const requests: string[] = [];
+    let resolve!: (value: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((complete) => {
+        resolve = complete;
+    });
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            assert.equal(command.accountId, owner.accountId);
+            if (command.action === "directory") return directory;
+            if (command.action === "history") return { rows: [], nextOffset: null };
+            if (command.action === "projects") {
+                requests.push("projects");
+                return [current];
+            }
+            assert.equal(command.action, "new");
+            requests.push(command.projectId ?? "default");
+            return null;
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+        catalogueCache: {
+            async load() {
+                return { checkedAt: 500, conversations: [], projects: [existing, removed] };
+            },
+            async save() {},
+        },
+    });
+    const base = { accountScope: owner.accountScope, states: {}, sessions: [] };
+    const page = "00000000-0000-4000-8000-000000000001";
+    try {
+        await board.snapshot(base, false);
+        const pending = await board.snapshot(base, false);
+        assert("cloudLoading" in pending && pending.cloudLoading);
+        assert("cloudProjects" in pending);
+        assert.deepEqual(pending.cloudProjects, [existing, removed]);
+        await board.openDraft({ mode: "chat", projectId: existing.id }, page);
+        await assert.rejects(
+            board.openDraft({ mode: "chat", projectId: removed.id }, page),
+            /云端项目已不可用/,
+        );
+        await board.openDraft({ mode: "chat", projectId: null }, page);
+        assert.deepEqual(requests, ["projects", existing.id, "projects", "default"]);
+    } finally {
+        resolve({ conversations: [], projects: [current], issues: [], conflicts: [] });
+    }
+    const settled = await board.snapshot(base, true);
+    assert("cloudProjects" in settled);
+    assert.deepEqual(settled.cloudProjects, [current]);
+    await board.openDraft({ mode: "chat", projectId: current.id }, page);
+    assert.equal(requests.length, 5);
+    assert.equal(requests.at(-1), current.id);
+});
+
 test("peer confirmations move a card immediately and protect it from older reads", async () => {
     const accountScope = "a".repeat(64);
     const owner = { accountId: "workspace", userId: "user", accountScope };

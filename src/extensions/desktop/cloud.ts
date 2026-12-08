@@ -9,6 +9,7 @@ import {
     cloudHistoryWindow,
     isCloudProjectId,
     readCloudDirectory,
+    uniqueCloudProjects,
 } from "../cloud-directory.js";
 import { isCloudRateLimited } from "../cloud-rate-limit.js";
 import { type CloudDraftRequest, parseCloudDraft, requireCloudPage } from "./cloud-composer.js";
@@ -24,6 +25,7 @@ import type { DesktopScope } from "./world.js";
 
 export type CloudRequest =
     | { action: "directory" }
+    | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number }
     | { action: "read"; id: ThreadId; observe?: true }
     | { action: "open"; id: ThreadId; projectId: string | null; boardRoute?: string }
@@ -34,6 +36,7 @@ export type CloudCommand = DesktopAccount & { kind: "cloud" } & CloudRequest;
 
 export interface CloudReplies {
     directory: CloudDirectory;
+    projects: CloudProject[];
     history: CloudHistoryWindow;
     read: CloudConversation;
     open: null;
@@ -43,19 +46,24 @@ export interface CloudReplies {
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
     const { action, id, projectId, boardRoute, observe } = value;
-    if (action === "directory") return { action };
-    if (action === "history") {
-        const { archived, offset } = value;
-        if (
-            typeof archived !== "boolean" ||
-            typeof offset !== "number" ||
-            !Number.isSafeInteger(offset) ||
-            offset < 0
-        )
-            throw new Error("Invalid App cloud history window");
-        return { action, archived, offset };
+    switch (action) {
+        case "directory":
+        case "projects":
+            return { action };
+        case "history": {
+            const { archived, offset } = value;
+            if (
+                typeof archived !== "boolean" ||
+                typeof offset !== "number" ||
+                !Number.isSafeInteger(offset) ||
+                offset < 0
+            )
+                throw new Error("Invalid App cloud history window");
+            return { action, archived, offset };
+        }
+        case "new":
+            return parseCloudDraft(value);
     }
-    if (action === "new") return parseCloudDraft(value);
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read")
         return { action, id, ...(observe === true && { observe: true as const }) };
@@ -112,13 +120,38 @@ function historyList(scope: DesktopScope, resolve: Resolve) {
         );
 }
 
+async function cloudProjects(
+    scope: DesktopScope,
+    resolve: Resolve,
+    current: () => void,
+): Promise<CloudProject[]> {
+    const { Sr } = resolve(['"chatgpt-projects"', '"/gizmos/snorlax/sidebar"', "Sr:()=>"]);
+    if (!Sr) throw new Error("App 云端项目目录不可用");
+    const query = scope.get(Sr as { value: NativeProjectList });
+    const { data, error } = await query.refetch();
+    current();
+    if (isCloudRateLimited(error)) throw error;
+    if (
+        error ||
+        !data?.pages.length ||
+        data.pages.at(-1)?.cursor != null ||
+        data.unverifiedProjectIds?.length
+    )
+        throw new Error("App 云端项目目录未核对完整");
+    return data.pages.flatMap(({ items }) =>
+        items.map(({ gizmo: { gizmo } }) => {
+            if (!isCloudProjectId(gizmo.id)) throw new Error("App 云端项目 ID 无效");
+            return { id: gizmo.id, title: gizmo.display?.name?.trim() || "未命名项目" };
+        }),
+    );
+}
+
 function cloudReader(
     scope: DesktopScope,
     resolve: Resolve,
     current: () => void,
 ): CloudDirectoryReader {
     const list = historyList(scope, resolve);
-    const { Sr } = resolve(['"chatgpt-projects"', '"/gizmos/snorlax/sidebar"', "Sr:()=>"]);
     const page = entry<(options: object) => ReturnType<CloudDirectoryReader["projectPage"]>>(
         resolve(['"chatgpt-project-conversations"', '"/gizmos/{gizmo_id}/conversations"', "Pb:"]),
         "Pb",
@@ -127,26 +160,7 @@ function cloudReader(
         history(archived, offset) {
             return list(archived, offset, 100);
         },
-        async projects(): Promise<CloudProject[]> {
-            if (!Sr) throw new Error("App 云端项目目录不可用");
-            const query = scope.get(Sr as { value: NativeProjectList });
-            const { data, error } = await query.refetch();
-            current();
-            if (isCloudRateLimited(error)) throw error;
-            if (
-                error ||
-                !data?.pages.length ||
-                data.pages.at(-1)?.cursor != null ||
-                data.unverifiedProjectIds?.length
-            )
-                throw new Error("App 云端项目目录未核对完整");
-            return data.pages.flatMap(({ items }) =>
-                items.map(({ gizmo: { gizmo } }) => {
-                    if (!isCloudProjectId(gizmo.id)) throw new Error("App 云端项目 ID 无效");
-                    return { id: gizmo.id, title: gizmo.display?.name?.trim() || "未命名项目" };
-                }),
-            );
-        },
+        projects: () => cloudProjects(scope, resolve, current),
         projectPage(projectId, cursor) {
             return page({
                 cursor,
@@ -280,6 +294,8 @@ export async function cloudWorld(
 ) {
     if (command.action === "directory")
         return readCloudDirectory(cloudReader(scope, resolve, current));
+    if (command.action === "projects")
+        return uniqueCloudProjects(await cloudProjects(scope, resolve, current));
     if (command.action === "history") {
         const { archived, offset } = command;
         const page = await historyList(scope, resolve)(

@@ -24,6 +24,12 @@ export interface CloudProject {
 
 export const cloudProjectKey = (id: string) => JSON.stringify(["chatgpt", id]);
 
+export function uniqueCloudProjects(projects: CloudProject[]) {
+    if (new Set(projects.map(({ id }) => id)).size !== projects.length)
+        throw new Error("App 云端项目目录含重复 ID");
+    return projects;
+}
+
 export interface CloudDirectory {
     conversations: CloudConversation[];
     projects: CloudProject[];
@@ -264,12 +270,9 @@ export async function readCloudDirectory(read: CloudDirectoryReader): Promise<Cl
         await readRows("活动会话", (rows) => readHistory(read, false, rows, conflicts));
         await readRows("归档会话", (rows) => readHistory(read, true, rows, conflicts));
         projects =
-            (await readStage(read, issues, "项目目录", async () => {
-                const entries = await read.projects();
-                if (entries.length !== new Set(entries.map(({ id }) => id)).size)
-                    throw new Error("App 云端项目目录含重复 ID");
-                return entries;
-            })) ?? [];
+            (await readStage(read, issues, "项目目录", async () =>
+                uniqueCloudProjects(await read.projects()),
+            )) ?? [];
         for (const project of projects)
             await readRows(project.title, (rows) => readProject(read, project, rows, conflicts));
     } catch (error) {

@@ -205,13 +205,9 @@ function projectSnapshot<T extends Snapshot>(
 ) {
     const { catalog, owner, recent } = active;
     const cloudLoading = !catalog && active.catalogRead !== undefined;
-    const projects = catalog?.projects ?? [];
+    const projects = visibleCloudProjects(active);
     const live = catalog?.conversations ?? recent ?? [];
-    const project = (
-        row: CloudConversation,
-        projects: readonly CloudProject[],
-        writes: boolean,
-    ) => {
+    const project = (row: CloudConversation, writes: boolean) => {
         const pending = active.unsettled.get(row.id);
         return projectCard(
             owner.accountScope,
@@ -224,19 +220,13 @@ function projectSnapshot<T extends Snapshot>(
             Boolean(pending && now >= pending.retryAt),
         );
     };
-    const knownProjects = catalog?.projects ?? active.cached?.projects ?? [];
-    const cloud = live.map((row) => project(row, knownProjects, writes));
+    const cloud = live.map((row) => project(row, writes));
     const currentIds = new Set(live.map(({ id }) => id));
     for (const row of cachedOnlyConversations(active)) {
         if (currentIds.has(row.id)) continue;
         const canVerify = writes && canVerifySavedCloudCard(active, row);
         cloud.push(
-            projectCachedCard(
-                project(row, active.cached?.projects ?? [], canVerify),
-                row,
-                canVerify,
-                active.cached?.checkedAt,
-            ),
+            projectCachedCard(project(row, canVerify), row, canVerify, active.cached?.checkedAt),
         );
     }
     return {
@@ -245,13 +235,21 @@ function projectSnapshot<T extends Snapshot>(
         cloudIssues: [...(catalog?.issues ?? []), active.error, active.observation.error()].filter(
             (error): error is string => Boolean(error),
         ),
-        ...(cloudLoading ? {} : { cloudProjects: projects }),
+        cloudProjects: projects,
         sessions: [...base.sessions, ...cloud.filter((row) => !row.archived)],
         archivedSessions: [
             ...(base.archivedSessions ?? []),
             ...cloud.filter((row) => row.archived),
         ],
     };
+}
+
+function visibleCloudProjects(active: Visit) {
+    const current = active.catalog?.projects ?? [];
+    const saved = active.catalogComplete ? undefined : active.cached?.projects;
+    if (!saved?.length) return current;
+    const known = new Set(current.map(({ id }) => id));
+    return [...current, ...saved.filter(({ id }) => !known.has(id))];
 }
 
 function projectCachedCard(
@@ -425,6 +423,23 @@ export function createCloudBoard(
         assertVisit(active);
         if (accountKey(identity) !== accountKey(active.owner))
             throw new Error("App 账号已变更，请刷新");
+    }
+
+    async function confirmDraftProject(active: Visit, projectId: string) {
+        const matches = ({ id }: CloudProject) => id === projectId;
+        const unavailable = "云端项目已不可用，请刷新后重新选择";
+        if (active.catalog?.projects.some(matches)) return;
+        if (!visibleCloudProjects(active).some(matches)) throw new Error(unavailable);
+        if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
+        try {
+            const projects = await desktop.cloud({ action: "projects" }, active.owner);
+            assertVisit(active);
+            if (!projects.some(matches)) throw new Error(unavailable);
+        } catch (error) {
+            assertVisit(active);
+            if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
+            throw error;
+        }
     }
 
     function noteCatalogueLimit(active: Visit, error: unknown) {
@@ -951,11 +966,8 @@ export function createCloudBoard(
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
             const active = current();
             if (!active) throw new Error("当前工作区的云端会话未启用");
-            if (
-                draft.projectId &&
-                !active.catalog?.projects.some(({ id }) => id === draft.projectId)
-            )
-                throw new Error("云端项目已不可用，请刷新后重新选择");
+            if (draft.projectId) await confirmDraftProject(active, draft.projectId);
+            assertVisit(active);
             await desktop.cloud(
                 {
                     action: "new",
@@ -1021,7 +1033,7 @@ export function createCloudBoard(
             if (base.accountScope !== account || row.archived)
                 throw new Error("当前没有可编辑的云端会话");
             const records = await ports.load(account);
-            const projects = active.catalog?.projects ?? active.cached?.projects ?? [];
+            const projects = visibleCloudProjects(active);
             const previous = projectCard(account, row, projects, base.states, records[id]);
             const record = editedRecord(edit, previous, base.states, records[id]);
             await confirmAccount(active);

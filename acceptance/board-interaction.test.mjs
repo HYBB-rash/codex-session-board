@@ -1817,6 +1817,7 @@ async function cloudProjectDraft(host) {
     const projectId = "g-p-target";
     const selected = `project:${JSON.stringify(["chatgpt", projectId])}`;
     host.cloud.enabled = true;
+    host.cloud.loading = true;
     host.cloud.projects = [{ id: projectId, title: "云端项目" }];
     find("#refresh").click();
     const project = await until(() => {
@@ -1831,6 +1832,10 @@ async function cloudProjectDraft(host) {
     requireInBrowser(
         source.value === "codex" && find("#new-host").value === "local",
         "cloud project changed the local default",
+    );
+    requireInBrowser(
+        find("main").textContent.includes("正在读取 Chat 和 Work 会话"),
+        "cached project selection waited for the directory",
     );
     source.value = "chat";
     source.dispatchEvent(new Event("change", { bubbles: true }));
