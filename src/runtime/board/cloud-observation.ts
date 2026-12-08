@@ -14,6 +14,7 @@ interface ActivityPorts {
     read(id: ThreadId): Promise<CloudConversation | undefined>;
     current(): void;
     accept(row: CloudConversation): Promise<boolean>;
+    writeTargets?(): Iterable<ThreadId>;
     published?(): void;
 }
 
@@ -160,7 +161,12 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
     function pendingDetails(now: number, sorting: ReadonlySet<ThreadId>, ready: ThreadId[]) {
         const room = detailBudget - ready.length;
         const last = (id: ThreadId) => checked.get(id) ?? 0;
-        const activity = new Set([...ready, ...running, ...changed]);
+        const activity = new Set([
+            ...ready,
+            ...(ports.writeTargets?.() ?? []),
+            ...running,
+            ...changed,
+        ]);
         const top = [...activity]
             .filter((id) => !ready.includes(id) && now - last(id) >= detailInterval)
             .sort((a, b) => last(a) - last(b));

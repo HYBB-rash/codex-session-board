@@ -276,11 +276,9 @@ export function createBoardArchive(ports: ArchivePorts) {
                 message?: string;
                 pending?: boolean;
             };
+            if (result.pending) return { unconfirmed: true };
             ports.announce(result.message ?? "会话已恢复", Boolean(result.message));
-            return {
-                result: result.message ?? "会话已恢复",
-                ...(result.pending && { unconfirmed: true }),
-            };
+            return { result: result.message ?? "会话已恢复" };
         } catch (error) {
             const reason = errorText(error);
             ports.announce(reason, true);

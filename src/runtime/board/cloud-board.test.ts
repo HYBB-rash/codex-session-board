@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cloudConversation } from "../../extensions/cloud-directory.js";
+import type { CloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import { createDesktopConnection } from "../../extensions/desktop/connection.js";
 import { isThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
 import { type BoardSession, sessionRevision } from "../../ui/session.js";
 import { createCloudBoard } from "./cloud-board.js";
+import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 test("a cloud card retains its note and priority when dragged from unplaced", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
@@ -177,3 +179,84 @@ test("external archive changes move cards while keeping their board records", as
         [["chat", "Chat note"]],
     );
 });
+
+const lostWriteCases = [
+    { change: { kind: "rename", title: "Updated", previousTitle: "Original" }, archived: false },
+    { change: { kind: "archive", archived: true, updatedAt: 0 }, archived: false },
+    { change: { kind: "archive", archived: false, updatedAt: 0 }, archived: true },
+] satisfies { change: CloudChange; archived: boolean }[];
+
+for (const { change, archived } of lostWriteCases) {
+    const operation = change.kind === "rename" ? "rename" : archived ? "restore" : "archive";
+    test(`the normal board poll reads back a lost cloud ${operation} receipt without resending`, async () => {
+        const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+        const before = cloudConversation({
+            id: "00000000-0000-4000-8000-000000000050",
+            title: "Original",
+            conversation_origin: archived ? "tpp" : null,
+            is_archived: archived,
+        });
+        const after =
+            change.kind === "rename"
+                ? { ...before, title: change.title }
+                : { ...before, archived: change.archived };
+        let journal: PendingCloudWrite | undefined;
+        let writes = 0;
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {},
+            async sidebar(command) {
+                assert.equal(command.kind, "cloud");
+                if (command.action === "directory")
+                    return { conversations: [before], projects: [], issues: [], conflicts: [] };
+                if (command.action === "history")
+                    return {
+                        rows: before.archived === command.archived ? [before] : [],
+                        nextOffset: null,
+                    };
+                if (command.action === "change") {
+                    writes++;
+                    journal = { id: command.id, change: command.change, receipt: "fixture" };
+                    if (change.kind === "rename") throw new Error("App receipt connection closed");
+                    return { status: "pending" };
+                }
+                assert.equal(command.action, "read");
+                assert.equal(command.id, before.id);
+                return after;
+            },
+        });
+        const board = createCloudBoard(desktop, {
+            owner: () => owner,
+            load: async () => ({}),
+            async save() {},
+            pendingWrites: async () => (journal ? [journal] : []),
+            async settleWrite(scope, receipt) {
+                assert.equal(scope, owner.accountScope);
+                assert.equal(receipt, journal?.receipt);
+                journal = undefined;
+            },
+        });
+        const base = {
+            accountScope: owner.accountScope,
+            states: {},
+            sessions: [] as BoardSession[],
+            archivedSessions: [] as BoardSession[],
+        };
+        const initial = await board.snapshot(base, false);
+        const card = [...initial.sessions, ...initial.archivedSessions][0];
+        assert(card);
+        const result = board.changeConversation(card.id, change, "fixture");
+        if (change.kind === "rename") await assert.rejects(result, /App receipt connection closed/);
+        else assert.deepEqual(await result, { status: "pending" });
+        assert(journal);
+        await board.snapshot(base, false, true);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const current = await board.snapshot(base, false, true);
+        const settled = (after.archived ? current.archivedSessions : current.sessions)[0];
+        assert.equal(settled?.title, after.title);
+        assert.equal(settled?.canRename, true);
+        assert.equal(settled?.archivePending, undefined);
+        assert.equal(journal, undefined);
+        assert.equal(writes, 1);
+    });
+}

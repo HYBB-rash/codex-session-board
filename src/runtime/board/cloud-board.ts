@@ -189,6 +189,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                     read: (id) => readObservation(active, id),
                     current: () => assertVisit(active),
                     accept: (row) => acceptObservation(active, row, since),
+                    writeTargets: () => active.unsettled.keys(),
                     ...(ports.published && { published: ports.published }),
                 },
                 since,
@@ -268,8 +269,26 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             await recordObservation(active, row, since);
         assertVisit(active);
         if (availableForObservation(active, row.id) !== catalog) return false;
+        await reconcileObservedWrite(active, catalog, row);
+        assertVisit(active);
+        if (availableForObservation(active, row.id) !== catalog) return false;
         acceptRow(catalog, row);
         return true;
+    }
+
+    async function reconcileObservedWrite(
+        active: Visit,
+        catalog: CloudDirectory,
+        row: CloudConversation,
+    ) {
+        const change = active.unsettled.get(row.id);
+        if (!change) return;
+        const saved = await ports.pendingWrites?.(active.owner.accountScope);
+        assertVisit(active);
+        if (availableForObservation(active, row.id) !== catalog) return;
+        const receipt = saved?.find(({ id }) => id === row.id);
+        if (receipt) active.unsettled.set(row.id, receipt.change);
+        await settleMatchingWrite(active, row, receipt?.change ?? change, receipt?.receipt);
     }
 
     function availableForObservation(active: Visit, id: ThreadId) {
@@ -299,15 +318,23 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 const row = await desktop.cloud({ action: "read", id }, expected.owner);
                 assertVisit(expected);
                 acceptRow(catalog, row);
-                if (matchesCloudChange(change, row)) {
-                    const receipt = receipts.get(id)?.receipt;
-                    if (receipt) await ports.settleWrite?.(expected.owner.accountScope, receipt);
-                    expected.unsettled.delete(id);
-                }
+                await settleMatchingWrite(expected, row, change, receipts.get(id)?.receipt);
             } catch {
                 assertVisit(expected);
             }
         }
+    }
+
+    async function settleMatchingWrite(
+        active: Visit,
+        row: CloudConversation,
+        change: CloudChange,
+        receipt?: string,
+    ) {
+        if (!matchesCloudChange(change, row)) return;
+        if (receipt) await ports.settleWrite?.(active.owner.accountScope, receipt);
+        assertVisit(active);
+        if (active.unsettled.get(row.id) === change) active.unsettled.delete(row.id);
     }
 
     function target(id: string) {
@@ -519,12 +546,11 @@ async function requestArchive(
         boardRoute,
     );
     if (result.status === "confirmed") return archived ? { item: { status: "archived" } } : {};
-    const message =
-        result.status === "rejected" ? result.message : "云端操作尚未确认，刷新后可继续核对";
-    const pending = result.status !== "rejected";
+    if (result.status === "pending")
+        return archived ? { item: { status: "awaiting" } } : { pending: true };
     return archived
-        ? { item: { status: pending ? "awaiting" : "rejected", message } }
-        : { message, pending };
+        ? { item: { status: "rejected", message: result.message } }
+        : { message: result.message };
 }
 
 function requestRename(cloud: CloudBoard, boardRoute: string, id: string, body: object) {
