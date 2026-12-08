@@ -38,3 +38,9 @@
 复验使用[已有侧栏验收的隔离启动方法](sidebar-layout-native-20261208.zh.md#复验命令)。工作目录改为 `state/acceptance/navigation-layout-20261208`，安装两份官方 DEB 的解包结果，候选改为 `0.4.99`。将候选 `dist` 和 `release.json` 分别绑定到 `/tmp/sidebar-runtime` 和 `/tmp/sidebar-release.json`，执行 `/tmp/sidebar-suite/sidebar/run-native-sidebar.sh "$build" 1`。参数 `1` 启用新增导航场景和隔离副本卸载检查。每个构建使用新 profile 和独立网络命名空间。
 
 两份官方构建的宿主结构存在已核对的变化。现场的本机会话与布局断言得到相同结果，当前范围无需额外的构建专用契约分支。未验证的平台和账号组合见[架构审查](navigation-layout-architecture-20261208.zh.md#验证界限)。
+
+## 合入主线前复验
+
+以 `af567b9e` 为主线基线变基，候选 `0.5.14` 从 `7da6ab55` 构建。整合保留了主线的云端草稿转换、TODO 写入回执恢复和看板状态投影。复用同一现场脚本，两份官方构建的九项检查与卸载均通过，两个进程退出码为 `0`。合成浏览器挂载夹具、候选构建及公开接口回归通过。
+
+生成目录 `state/acceptance/navigation-layout-rebase-20261208/` 保存候选清单 `candidates/0.5.14/candidate.json`、两次 `live-<Desktop 完整版本>.log` 和 `live-status.json`。云端路由合入由源代码和回归覆盖，现场复验使用隔离的本机会话。
