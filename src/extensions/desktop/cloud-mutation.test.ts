@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cloudConversation } from "../cloud-directory.js";
+import { confirmCloudMutation } from "./cloud-mutation.js";
+
+const chat = cloudConversation({
+    id: "10000000-0000-4000-8000-000000000000",
+    is_archived: false,
+    title: "Original",
+    update_time: 20,
+});
+
+test("a changed cloud title rejects a stale edit before dispatch", async () => {
+    const result = await confirmCloudMutation(
+        { kind: "rename", title: "Draft", previousTitle: "Old" },
+        {
+            read: async () => chat,
+            send: async () => assert.fail("a stale edit was dispatched"),
+            current() {},
+            pause: async () => assert.fail(),
+        },
+    );
+    assert.equal(result.status, "rejected");
+    assert.equal(result.row, chat);
+});
+
+test("an archive with a lost reply is read back without resending it", async () => {
+    let reads = 0;
+    let writes = 0;
+    const archived = { ...chat, archived: true };
+    const result = await confirmCloudMutation(
+        { kind: "archive", archived: true, updatedAt: 20 },
+        {
+            read: async () => (++reads === 3 ? archived : chat),
+            send: async () => {
+                writes++;
+                throw new Error("connection lost");
+            },
+            current() {},
+            pause: async () => {},
+        },
+    );
+    assert.deepEqual(result, { status: "confirmed", row: archived });
+    assert.equal(writes, 1);
+});
+
+test("a cloud write reply cannot deliver after the App workspace changes", async () => {
+    let active = true;
+    const mutation = confirmCloudMutation(
+        { kind: "archive", archived: true, updatedAt: 20 },
+        {
+            read: async () => {
+                assert(active, "readback in another workspace");
+                return chat;
+            },
+            send: async () => {
+                active = false;
+            },
+            current() {
+                if (!active) throw new Error("workspace changed");
+            },
+            pause: async () => assert.fail(),
+        },
+    );
+    await assert.rejects(mutation, /workspace changed/);
+});
