@@ -22,7 +22,7 @@ node dist/bin/codex-enhancer.js official uninstall-launcher
 
 ### 独立副本
 
-在 Linux x86_64 上试用当前工作区时，先用 Node.js 22 或更新版本运行 `npm ci` 安装依赖，再执行 `npm run install:copy`。命令打包、校验并启动独立副本，默认安装在 `~/.local/share/codex-enhancer/preview/`，也会遵循 `XDG_DATA_HOME`。更新前请完全退出测试副本，再执行同一条命令。副本的桌面配置和看板数据独立保存，日用 Codex 继续通过原图标打开。
+在 Linux x86_64 上试用当前工作区时，先用 Node.js 22 或更新版本运行 `npm ci` 安装依赖，再执行 `npm run install -- --copy`。命令打包、校验并启动独立副本，默认安装在 `~/.local/share/codex-enhancer/preview/`，也会遵循 `XDG_DATA_HOME`。更新前请完全退出测试副本，再执行同一条命令。副本的桌面配置和看板数据独立保存，日用 Codex 继续通过原图标打开。
 
 如果日用 Codex 将登录缓存写在 `CODEX_HOME/auth.json`，且副本还没有自己的缓存，该命令会让副本引用同一份登录缓存。日用 `CODEX_HOME` 默认为 `~/.codex`。两个窗口使用同一份登录凭据，账号退出或切换可能影响另一个窗口。
 
@@ -114,7 +114,7 @@ macOS 副本卸载会恢复官方签名与完整的应用包。安装器保存�
 
 ## Fedora 原地安装
 
-从本地源码部署时，在项目根目录用普通用户执行 `npm ci --include=dev` 安装依赖，再执行 `npm run install:in-place`。命令会打包当前工作区、校验归档，并在首次安装或更新系统文件时调用 `sudo`。首次安装或更新原生补丁前请完全退出 Codex，部署成功后从原图标启动。
+从本地源码部署时，在项目根目录用普通用户执行 `npm ci --include=dev` 安装依赖，再执行 `npm run install -- --in-place`。命令会打包当前工作区、校验归档，并在首次安装或更新系统文件时调用 `sudo`。首次安装或更新原生补丁前请完全退出 Codex，部署成功后从原图标启动。
 
 原地模式要求 Fedora x86_64、由 RPM 管理的 `/opt/codex-desktop`，以及 `/usr/bin/node` 22 或更新版本。当前源码支持指纹匹配的 Codex `26.1111.71704`、`26.1120.50957`、`26.1123.101703` 和 `26.1201.41126` RPM 构建。安装器还使用 Fedora 的 `rpm`、`flock`、`getfattr` 及桌面用户服务。选择与客户端构建兼容且带原地安装协议的 Linux 候选，校验 `.sha256` 后解压。退出原 Codex 的所有进程，再在解压目录执行。
 
@@ -186,7 +186,7 @@ node dist/bin/codex-session-board.js migrate --rollback MIGRATION_ID
 
 开发时运行一次 `bash scripts/install-git-hooks.sh` 安装 Git hooks。产品改动通过提交检查后，hook 会把 `package.json` 和 `package-lock.json` 的新版本号一起写入该提交。补丁号递增，达到 100 时归零并增加次版本号，次版本号达到 10 时归零并增加主版本号。已有补丁号超过 99 时，下次产品提交直接进位，例如 `0.3.251` 升为 `0.4.0`。项目上下文的计数、校验和提交规则见[上下文提交](AGENTS.md#上下文提交)。
 
-从源码运行 CLI 时，用 `npm run enhancer -- status` 先构建再查询状态。`detect`、`install`、`launch` 和 `uninstall` 等子命令也使用这个入口。Fedora 原地卸载仍按[原地安装说明](#fedora-原地安装)使用管理员权限。
+从源码运行 CLI 时，用 `npm run enhancer -- status` 先构建再查询状态。`detect`、`launch` 和 `uninstall` 等子命令也使用这个入口。Fedora 原地卸载仍按[原地安装说明](#fedora-原地安装)使用管理员权限。
 
 ```bash
 npm ci
