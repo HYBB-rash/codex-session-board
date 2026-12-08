@@ -49,13 +49,17 @@ function cloudSource(origin: CloudConversation["origin"]) {
     return origin === null ? "chat" : "unknown";
 }
 
+function pendingTitle(row: CloudConversation, change?: CloudChange) {
+    return change?.kind === "rename" ? change.title : row.title;
+}
+
 function projectCard(
     scope: string,
     row: CloudConversation,
     catalog: CloudDirectory,
     states: Snapshot["states"],
     record?: CardRecord,
-    pending = false,
+    pending: CloudChange | undefined = undefined,
     writes = false,
 ): BoardSession {
     const id = cardId(scope, row.id);
@@ -68,7 +72,7 @@ function projectCard(
     };
     return {
         id,
-        title: row.title,
+        title: pendingTitle(row, pending),
         source: "cloud",
         cloudSource: cloudSource(row.origin),
         ...(project && { cloudProject: project.title }),
@@ -77,7 +81,7 @@ function projectCard(
         canArchive: canWrite && !row.archived,
         canRestore: canWrite && row.archived,
         canRename: canWrite,
-        ...(pending && { archivePending: true, archiveMessage: "云端操作待核对" }),
+        ...(pending && { archivePending: true }),
         canOpen: true,
         canDefer: true,
         readOnly: row.archived,
@@ -280,7 +284,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                         catalog,
                         base.states,
                         records[cardId(scope, row.id)],
-                        active.unsettled.has(row.id),
+                        active.unsettled.get(row.id),
                         writes,
                     ),
                 ) ?? [];
@@ -352,7 +356,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             assertVisit(active);
             return {
                 ok: true,
-                session: projectCard(account, row, catalog, base.states, record, false, writes),
+                session: projectCard(account, row, catalog, base.states, record, undefined, writes),
             };
         },
     };
@@ -377,7 +381,10 @@ async function requestArchive(
     if (result.status === "confirmed") return archived ? { item: { status: "archived" } } : {};
     const message =
         result.status === "rejected" ? result.message : "云端操作尚未确认，刷新后可继续核对";
-    return archived ? { item: { status: "rejected", message } } : { message };
+    const pending = result.status !== "rejected";
+    return archived
+        ? { item: { status: pending ? "awaiting" : "rejected", message } }
+        : { message, pending };
 }
 
 function requestRename(cloud: CloudBoard, boardRoute: string, id: string, body: object) {
