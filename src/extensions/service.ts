@@ -498,6 +498,7 @@ function unavailableCard(id: string): string {
 }
 
 export type BoardService = ReturnType<typeof createBoardService>;
+export type { TodoDraftWrite } from "./todo/draft-write.js";
 
 export function createBoardService(desktop: DesktopConnection, ports: BoardPorts) {
     const { signal } = ports;
@@ -3474,6 +3475,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return () => runtime.listeners.delete(update);
         },
         snapshot,
+        nativeSendTarget(route: HostId, threadId: ThreadId) {
+            const { context } = runtime;
+            const host = runtime.hosts.get(route);
+            const thread = host?.active.get(threadId);
+            if (
+                !context ||
+                !thread ||
+                !host?.currentActive.has(threadId) ||
+                !mainReplyThread(thread)
+            )
+                return;
+            const id = canonicalProjectHost(route);
+            const card = buildCard(id, thread, context, isLive(host), false, route);
+            if (card.readOnly || todos.hiddenThreads().has(card.id)) return;
+            const phaseKey = runtime.records[card.id]?.phaseKey;
+            return { card, ...(phaseKey && { phaseKey }) };
+        },
         accountScope: () => (runtime.context ? (runtime.accountScope ?? undefined) : undefined),
         cloudAccount() {
             const { accountScope, context, settings } = runtime;

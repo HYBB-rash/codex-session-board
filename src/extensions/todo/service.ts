@@ -52,6 +52,18 @@ export interface CachedTodo {
 
 type TodoProject = Pick<TodoTarget, "hostId" | "projectId">;
 type TodoDestination = TodoProject & { roots: string[] };
+interface DraftTarget {
+    owner: SidebarContext;
+    current: TodoStoreTarget;
+    target: TodoDestination;
+    id: string;
+    sequence: number | undefined;
+    revision: number;
+}
+interface DraftRecovery {
+    from: DraftTarget;
+    input: TodoInput;
+}
 
 interface TodoPorts {
     scope(): string;
@@ -288,6 +300,11 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         )
             throw new Error("TODO 删除请求无效");
         const { current, owner } = await checkedTarget(request);
+        if (
+            (request.accountScope && request.accountScope !== current.scope) ||
+            (request.storeId && request.storeId !== current.id)
+        )
+            throw new Error(changed);
         const record = await store.latest(current, request.id);
         await assertCurrent(owner, current);
         return { current, record };
@@ -336,35 +353,32 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         return observeDeletion(current, record, request);
     }
 
-    async function open(request: TodoOpenRequest) {
+    async function open(request: TodoOpenRequest, recovery?: DraftRecovery) {
         if ((await desktop.navigate({ kind: "todo-native-status" })) !== true)
             throw new Error(unavailable);
         const { current, owner } = await checkedTarget(request);
         const host = current.connection.hostId;
-        const record = request.id ? await requireDraft(current, request) : undefined;
+        const record = await recordForOpen(current, request, recovery);
         const target = record
             ? await ports.verify(record.target, current.connection)
             : ports.target(request);
         if (host !== target.hostId) throw new Error("TODO 项目的执行主机已变更");
+        const input = recovery?.input ?? (await savedInput(current, record));
         const binding: TodoComposerBinding = {
             id: crypto.randomUUID(),
             hostId: host,
             projectId: target.projectId,
-            cwd: record?.input.cwd ?? target.roots[0] ?? record?.target.cwd ?? null,
-            ...(record && {
-                input: {
-                    ...record.input,
-                    attachments: await store.readAttachments(current, record.input.attachments),
-                },
-            }),
+            cwd: input?.cwd ?? target.roots[0] ?? record?.target.cwd ?? null,
+            ...(input && { input }),
         };
         await ports.fresh(owner);
-        const draft = {
+        const draft: DraftTarget = {
             owner,
             current,
             target,
-            id: record?.id ?? binding.id,
+            id: recovery?.from.id ?? request.id ?? binding.id,
             sequence: record?.sequence,
+            revision: record?.revision ?? 0,
         };
         return {
             binding,
@@ -380,6 +394,62 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                     binding,
                 }),
             save: (input: TodoInput, operation: string) => save(draft, input, operation),
+            preview: (input: TodoInput) => previewDraft(draft, input),
+            status: (operation: string) => draftStatus(draft, operation),
+            reopen: (input: TodoInput) =>
+                open({ hostId: host, projectId: target.projectId }, { from: draft, input }),
+        };
+    }
+
+    function recordForOpen(
+        current: TodoStoreTarget,
+        request: TodoOpenRequest,
+        recovery?: DraftRecovery,
+    ) {
+        if (recovery) return recordForRecovery(current, recovery.from);
+        return request.id ? requireDraft(current, request) : undefined;
+    }
+
+    async function savedInput(current: TodoStoreTarget, record: TodoRecord | undefined) {
+        if (!record) return;
+        return {
+            ...record.input,
+            attachments: await store.readAttachments(current, record.input.attachments),
+        };
+    }
+
+    function assertDraftStore(current: TodoStoreTarget, draft: DraftTarget) {
+        if (current.id !== draft.current.id || current.scope !== draft.current.scope)
+            throw new Error("TODO 草稿不属于当前账号或主机");
+    }
+
+    async function recordForRecovery(current: TodoStoreTarget, draft: DraftTarget) {
+        assertDraftStore(current, draft);
+        const record = await store.latest(current, draft.id);
+        if (record && !editable(record)) throw new Error("这条 TODO 已开始启动，请刷新后查看");
+        return record;
+    }
+
+    function previewDraft(
+        { current, target, id, revision, sequence }: DraftTarget,
+        input: TodoInput,
+    ): TodoCard {
+        checkInput(input, target);
+        return {
+            id,
+            hostId: target.hostId,
+            projectId: target.projectId,
+            cwd: input.cwd ?? target.roots[0] ?? "~",
+            accountScope: current.scope,
+            storeId: current.id,
+            sequence: (sequence ?? 0) + 1,
+            revision: revision + 1,
+            status: "draft",
+            selection: { model: input.settings.model, serviceTier: null },
+            effort: todoEffort(input.settings),
+            preview: input.text,
+            attachmentCount: input.attachments.length,
+            updatedAt: Date.now() / 1000,
         };
     }
 
@@ -397,23 +467,13 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
         return path;
     }
 
-    async function save(
-        draft: {
-            owner: SidebarContext;
-            current: TodoStoreTarget;
-            target: TodoDestination;
-            id: string;
-            sequence: number | undefined;
-        },
-        input: TodoInput,
-        operation: string,
-    ) {
+    async function save(draft: DraftTarget, input: TodoInput, operation: string) {
         const { owner, current, target, id, sequence } = draft;
         if (!uuidPattern.test(operation) || scope !== current.scope)
             throw new Error("TODO 保存绑定已失效");
         checkInput(input, target);
         const latest = await store.latest(current, id);
-        if (latest?.operation === operation) return;
+        if (latest?.operation === operation) return toCache(latest, false, current.scope)?.card;
         if (latest?.sequence !== sequence || (latest && !editable(latest)))
             throw new Error(changed);
         const destination = await ports.verify(target, current.connection);
@@ -426,7 +486,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
             ),
         );
         await ports.fresh(owner);
-        const actual = await store.publishNext(current, {
+        const next: TodoRecord = {
             id,
             sequence: latest?.sequence ?? 0,
             revision: (latest?.revision ?? 0) + 1,
@@ -447,11 +507,42 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
                 attachments,
             },
             phase: { kind: "draft" },
-        });
+        };
+        return publishDraft(draft, next);
+    }
+
+    async function publishDraft(draft: DraftTarget, next: TodoRecord) {
+        const { current, target } = draft;
+        const { operation } = next;
+        let actual: TodoRecord;
+        try {
+            actual = await store.publishNext(current, next);
+        } catch (error) {
+            const observed = await draftStatus(draft, operation).catch(() => null);
+            if (observed === undefined) throw error;
+            return observed;
+        }
         track(current.scope, actual);
         if (actual.operation !== operation) throw new Error(changed);
         online.set(target.hostId, current.connection.epoch);
         ports.changed();
+        return toCache(actual, false, current.scope)?.card;
+    }
+
+    async function draftStatus(draft: DraftTarget, operation: string) {
+        const { owner, current } = await checkedTarget({ hostId: draft.target.hostId });
+        assertDraftStore(current, draft);
+        const latest = await store.latest(current, draft.id);
+        const sequence = (draft.sequence ?? 0) + 1;
+        const winner =
+            latest && latest.sequence > sequence
+                ? await store.version(current, draft.id, sequence)
+                : latest;
+        await assertCurrent(owner, current);
+        if (!latest || winner?.sequence !== sequence || winner.operation !== operation) return;
+        track(current.scope, latest);
+        ports.changed();
+        return toCache(winner, false, current.scope)?.card;
     }
 
     async function runOptions(request: TodoRunVersion) {

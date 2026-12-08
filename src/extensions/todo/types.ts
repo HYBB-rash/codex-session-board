@@ -102,11 +102,14 @@ export interface TodoOpenRequest {
     hostId: string;
     projectId?: string | null;
     revision?: number;
+    recover?: { accountScope: string; operation: string; check?: true };
 }
 
 export interface TodoDeleteRequest extends Pick<TodoRecord, "id" | "revision" | "sequence"> {
     hostId: HostId;
     operation: string;
+    accountScope?: string;
+    storeId?: string;
 }
 
 export interface TodoRunVersion extends Pick<TodoRecord, "id" | "revision" | "sequence"> {

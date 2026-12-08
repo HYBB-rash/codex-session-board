@@ -886,6 +886,53 @@ test("an edit replaces the same draft and prevents stale saves and runs", async 
     assert.equal(current.binding.input?.text, text);
 });
 
+test("a rejected edit can reopen its submitted draft and retry against the same TODO", async () => {
+    const state = fixture();
+    const { service, request } = await saveDraft(state);
+    const edit = await service.open(request);
+    const competing = await service.open(request);
+    await competing.save(input, crypto.randomUUID());
+
+    const submitted = { ...referenceDraft, text: "Recovered edit", persisted: "Recovered edit" };
+    const projection = edit.preview(submitted);
+    assert.equal(projection.id, request.id);
+    assert.equal(projection.preview, submitted.text);
+    assert.equal(projection.attachmentCount, submitted.attachments.length);
+    const rejectedOperation = crypto.randomUUID();
+    await assert.rejects(edit.save(submitted, rejectedOperation), /已在另一端更新/);
+    assert.equal(await edit.status(rejectedOperation), undefined);
+
+    const recovered = await edit.reopen(submitted);
+    assert.notEqual(recovered.binding.id, edit.binding.id);
+    assert.deepEqual(recovered.binding.input, submitted);
+    const operation = crypto.randomUUID();
+    const saved = await recovered.save(submitted, operation);
+    assert.deepEqual(await recovered.status(operation), saved);
+    assert.equal(saved?.id, request.id);
+    assert.equal(saved?.revision, 3);
+    assert.equal(service.cards().length, 1);
+});
+
+test("an unconfirmed TODO save reconciles its original operation without republishing", async () => {
+    const state = fixture();
+    const service = state.window();
+    await service.refresh(owner, [hostId]);
+    const draft = await service.open({ hostId });
+    const operation = crypto.randomUUID();
+    const read = state.desktop.taskFiles.read;
+    state.desktop.taskFiles.read = (connection, path) => {
+        if (path.endsWith(`/${draft.binding.id}.1.json`)) throw new Error("readback lost");
+        return read(connection, path);
+    };
+    assert.equal(await draft.save(input, operation), null);
+    assert.equal(service.cards().length, 0);
+    state.desktop.taskFiles.read = read;
+    const saved = await draft.status(operation);
+    assert.equal(saved?.id, draft.binding.id);
+    assert.deepEqual(service.cards(), [{ ...saved, offline: false, connectionEpoch: 0 }]);
+    assert.equal([...state.files.keys()].filter((path) => path.endsWith(".json")).length, 1);
+});
+
 test("a confirmed deletion survives a new window and rejects stale edits and runs", async () => {
     const state = fixture();
     const { service, request } = await saveDraft(state);
