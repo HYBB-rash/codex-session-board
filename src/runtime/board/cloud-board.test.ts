@@ -448,13 +448,13 @@ test("direct editing and opening saved cloud cards use an exact App read during 
         assert(
             savedWork?.canOpen &&
                 savedWork.canVerifyCloudEdit &&
-                savedWork.readOnly &&
+                !savedWork.readOnly &&
                 !savedWork.canArchive,
         );
         assert(savedChat?.canOpen && savedChat.readOnly && savedChat.canRestore);
         await assert.rejects(board.verifyEdit(savedWork.id), /App 无法访问此会话/);
         const waiting = await board.snapshot(base, false, true);
-        assert(waiting.sessions[0]?.readOnly && !waiting.sessions[0]?.canRename);
+        assert.equal(waiting.sessions[0]?.canRename, false);
         await board.open(savedChat.id);
         workReadable = true;
         await board.verifyEdit(savedWork.id);
@@ -535,7 +535,9 @@ test("a newer cross-window archive prevents editing after a delayed cache lookup
     const board = createCloudBoard(desktop, {
         owner: () => owner,
         load: async () => ({}),
-        async save() {},
+        async save() {
+            assert.fail("an archived card cannot save placement or priority");
+        },
         async readConfirmation() {
             return { revision: 1, row: archived };
         },
@@ -548,18 +550,27 @@ test("a newer cross-window archive prevents editing after a delayed cache lookup
     });
     const base = {
         accountScope: owner.accountScope,
-        states: {},
+        states: { review: "Review" },
         sessions: [] as BoardSession[],
         archivedSessions: [] as BoardSession[],
     };
     await board.snapshot(base, false);
-    const [cached] = (await board.snapshot(base, false)).sessions;
-    assert(cached?.readOnly);
-    const editing = board.verifyEdit(cached.id);
+    const [cached] = (await board.snapshot(base, false, true)).sessions;
+    assert(cached && !cached.readOnly && cached.priorityRevision);
+    const editing = [
+        board.verifyEdit(cached.id),
+        board.edit(base, { ...sessionRevision(cached), state: "review" }),
+        board.priority(cached.id, {
+            ...cached.priorityRevision,
+            kind: "cloud",
+            value: "high",
+            accountScope: owner.accountScope,
+        }),
+    ].map((operation) => assert.rejects(operation, /无法编辑此云端会话/));
     await started;
     await board.receiveConfirmation(1);
     finishRead(chat);
-    await assert.rejects(editing, /无法编辑此云端会话/);
+    await Promise.all(editing);
     const current = await board.snapshot(base, false, true);
     assert.deepEqual(current.sessions, []);
     assert.equal(current.archivedSessions[0]?.title, archived.title);
@@ -670,7 +681,8 @@ for (const { source, archive } of cachedArchiveCases) {
             await board.snapshot(base, false);
             const waiting = await board.snapshot(base, false, true);
             const [saved, unsupported] = waiting[view.from];
-            assert(saved?.readOnly && saved[view.flag]);
+            assert(saved?.[view.flag]);
+            assert.equal(saved.readOnly, !archive);
             assert(unsupported?.readOnly && !unsupported[view.flag]);
             await refused(unsupported.id);
             if (archive) await refused(saved.id, { ...change, updatedAt: 100 });
@@ -797,7 +809,7 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
     assert.match(refused.message, /当前无法恢复此云端会话/);
     await assert.rejects(
         reopened.edit(base, { ...sessionRevision(work), state: null, note: "Draft" }),
-        /没有此云端会话/,
+        /无法编辑此云端会话/,
     );
     assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
 
@@ -1528,36 +1540,54 @@ test("changing only a Chat or Work note keeps its placement and confirmed phase"
     }
 });
 
-test("a cloud card retains its note and priority when dragged from unplaced", async () => {
-    const id = "00000000-0000-4000-8000-000000000001";
-    assert(isThreadId(id));
+test("saved Chat and Work accept placement and priority before the catalogue loads", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
-    const conversation = {
-        id,
-        title: "Cloud chat",
-        origin: null,
-        projectId: null,
-        archived: false,
-        createdAt: null,
-        updatedAt: null,
-    };
+    const conversations = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000015${index}`,
+            is_archived: false,
+            conversation_origin: origin,
+        }),
+    );
+    const [chat, work] = conversations;
+    assert(chat && work);
+    const exactReads: string[] = [];
+    let finishDirectory!: (value: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        finishDirectory = resolve;
+    });
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
         async sidebar(command) {
             if (command.kind === "context") return { ...owner, sections: [] };
             assert.equal(command.kind, "cloud");
-            assert.equal(command.action, "directory");
-            return { conversations: [conversation], projects: [], issues: [], conflicts: [] };
+            if (command.action === "history") return { rows: [], nextOffset: null };
+            if (command.action === "directory") return directory;
+            assert.equal(command.action, "read");
+            exactReads.push(command.id);
+            return conversations.find(({ id }) => id === command.id);
         },
     });
-    const records: Record<string, CardRecord> = {};
+    const records: Record<string, CardRecord> = Object.fromEntries(
+        conversations.map(({ id }) => [
+            JSON.stringify(["chatgpt", owner.accountScope, id]),
+            { note: "Keep", priority: "medium", version: 1, inputVersion: 0 },
+        ]),
+    );
     const board = createCloudBoard(desktop, {
         owner: () => owner,
         load: async () => records,
         async save(update) {
             assert.equal(update.account, owner.accountScope);
+            assert.equal(update.expected, records[update.id]?.version);
             records[update.id] = update.record;
+        },
+        catalogueCache: {
+            async load() {
+                return { checkedAt: 500, conversations, projects: [] };
+            },
+            async save() {},
         },
     });
     const base = {
@@ -1565,28 +1595,40 @@ test("a cloud card retains its note and priority when dragged from unplaced", as
         states: { review: "Review" },
         sessions: [] as BoardSession[],
     };
-    const loaded = await board.snapshot(base, true);
-    const card = loaded.sessions[0];
-    assert(card);
-    const noted = await board.edit(base, { ...sessionRevision(card), state: null, note: "Review" });
-    assert.equal(noted.session.state, null);
-    const revision = noted.session.priorityRevision;
-    assert(revision);
-    assert.deepEqual(
-        await board.priority(card.id, {
-            ...revision,
-            kind: "cloud",
-            value: "high",
-            accountScope: owner.accountScope,
-        }),
-        { ok: true },
-    );
-    const refreshed = (await board.snapshot(base, false)).sessions[0];
-    assert(refreshed);
-    const placed = await board.edit(base, { ...sessionRevision(refreshed), state: "review" });
-    assert.equal(placed.session.state, "review");
-    assert.equal(placed.session.note, "Review");
-    assert.equal(placed.session.priority, "high");
+    try {
+        await board.snapshot(base, false);
+        const waiting = await board.snapshot(base, false, true);
+        assert("cloudLoading" in waiting && waiting.cloudLoading);
+        const [savedChat, savedWork] = waiting.sessions;
+        assert(savedChat && !savedChat.readOnly && savedChat.canDefer);
+        assert(savedWork && !savedWork.readOnly && savedWork.priorityRevision);
+        assert.deepEqual(exactReads, []);
+        const placed = await board.edit(base, { ...sessionRevision(savedChat), state: "review" });
+        assert.equal(placed.session.state, "review");
+        assert.equal(placed.session.note, "Keep");
+        assert.equal(placed.session.priority, "medium");
+        assert.deepEqual(
+            await board.priority(savedWork.id, {
+                ...savedWork.priorityRevision,
+                kind: "cloud",
+                value: "high",
+                accountScope: owner.accountScope,
+            }),
+            { ok: true },
+        );
+        assert.deepEqual(exactReads, [chat.id, work.id]);
+        const placedWork = (await board.snapshot(base, false)).sessions.find(
+            ({ id }) => id === savedWork.id,
+        );
+        assert.equal(placedWork?.state, null);
+        assert.equal(placedWork.note, "Keep");
+        assert.equal(placedWork.priority, "high");
+    } finally {
+        finishDirectory({ conversations, projects: [], issues: [], conflicts: [] });
+    }
+    const merged = await board.snapshot(base, true);
+    assert.equal(merged.sessions.find(({ threadId }) => threadId === chat.id)?.state, "review");
+    assert.equal(merged.sessions.find(({ threadId }) => threadId === work.id)?.priority, "high");
 });
 
 test("active cloud cards copy the same private destination as the App", async () => {

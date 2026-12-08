@@ -29,11 +29,7 @@ import {
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
 import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
-import {
-    type BoardState,
-    cachedCardAccess,
-    cachedCardPresence,
-} from "../../extensions/placement.js";
+import { type BoardState, cachedCardPresence } from "../../extensions/placement.js";
 import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
@@ -234,21 +230,14 @@ function projectSnapshot<T extends Snapshot>(
     for (const row of cachedOnlyConversations(active)) {
         if (currentIds.has(row.id)) continue;
         const canVerify = writes && canVerifySavedCloudCard(active, row);
-        const card = project(row, active.cached?.projects ?? [], canVerify);
-        delete card.priorityRevision;
-        delete card.sessionLink;
-        const checkedAt = active.cached?.checkedAt;
-        cloud.push({
-            ...card,
-            ...cachedCardAccess,
-            ...cachedCardPresence,
-            canOpen: true,
-            canArchive: card.canArchive === true && row.updatedAt !== null,
-            canDefer: false,
-            canRename: false,
-            ...(canVerify && !row.archived && { canVerifyCloudEdit: true as const }),
-            ...(checkedAt && { checkedAt: checkedAt / 1000 }),
-        });
+        cloud.push(
+            projectCachedCard(
+                project(row, active.cached?.projects ?? [], canVerify),
+                row,
+                canVerify,
+                active.cached?.checkedAt,
+            ),
+        );
     }
     return {
         ...base,
@@ -262,6 +251,27 @@ function projectSnapshot<T extends Snapshot>(
             ...(base.archivedSessions ?? []),
             ...cloud.filter((row) => row.archived),
         ],
+    };
+}
+
+function projectCachedCard(
+    card: BoardSession,
+    row: CloudConversation,
+    canVerify: boolean,
+    checkedAt?: number,
+): BoardSession {
+    const canEdit = canVerify && !row.archived;
+    if (!canEdit) delete card.priorityRevision;
+    delete card.sessionLink;
+    return {
+        ...card,
+        ...cachedCardPresence,
+        readOnly: !canEdit,
+        canArchive: card.canArchive === true && row.updatedAt !== null,
+        canDefer: canEdit,
+        canRename: false,
+        ...(canEdit && { canVerifyCloudEdit: true as const }),
+        ...(checkedAt && { checkedAt: checkedAt / 1000 }),
     };
 }
 
@@ -681,7 +691,10 @@ export function createCloudBoard(
         return exact;
     }
 
-    async function verifySavedEditorTarget(active: Visit, row: CloudConversation) {
+    async function editableTarget(id: string) {
+        const selected = target(id, true);
+        if (!selected.cached) return selected;
+        const { active, row } = selected;
         if (row.archived || !canVerifySavedCloudCard(active, row))
             throw new Error("当前无法编辑此云端会话，请刷新后重试");
         try {
@@ -691,6 +704,10 @@ export function createCloudBoard(
             if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
             throw error;
         }
+        const confirmed = target(id);
+        if (confirmed.row.archived || !writableCloudOrigin(confirmed.row.origin))
+            throw new Error("当前无法编辑此云端会话，请刷新后重试");
+        return confirmed;
     }
 
     async function conversationProject(active: Visit, row: CloudConversation, cached: boolean) {
@@ -952,7 +969,7 @@ export function createCloudBoard(
             assertVisit(active);
         },
         async priority(id: string, input: Partial<CloudPriorityEdit>) {
-            const { active, row } = target(id);
+            const { active, row } = await editableTarget(id);
             const account = active.owner.accountScope;
             if (row.archived || input.accountScope !== account)
                 throw new Error("当前没有可修改优先级的云端会话");
@@ -990,17 +1007,15 @@ export function createCloudBoard(
             return { accountId, userId, threadId: row.id, projectId, cloud: true };
         },
         async verifyEdit(id: string) {
-            const { active, row, cached } = target(id, true);
-            if (cached) await verifySavedEditorTarget(active, row);
-            const confirmed = target(id).row;
-            if (confirmed.archived || !writableCloudOrigin(confirmed.origin))
+            const { row } = await editableTarget(id);
+            if (row.archived || !writableCloudOrigin(row.origin))
                 throw new Error("当前无法编辑此云端会话，请刷新后重试");
         },
         async edit(base: Snapshot, input: object, writes = false) {
             const edit = input as CloudEdit;
             const { id } = edit;
             if (typeof id !== "string") throw new Error("当前没有可编辑的云端会话");
-            const { active, row: live } = target(id);
+            const { active, row: live } = await editableTarget(id);
             const row = retainCloudReplyTime(live, active.replyTimes.get(live.id));
             const account = active.owner.accountScope;
             if (base.accountScope !== account || row.archived)
