@@ -954,8 +954,18 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
                 detach?.();
             }
         }
-        case "watch-conversation":
-            return watchConversationRoute(desktopRouter(), command.target, command.id);
+        case "watch-conversation": {
+            const { target, id } = command;
+            const router = desktopRouter();
+            if (!("cloud" in target)) return watchConversationRoute(router, target, id);
+            const atoms = desktopAccountAtoms(modules);
+            return watchConversationRoute(router, target, id, (retire) =>
+                scope.watch?.((reader) => {
+                    const current = readDesktopAccount(reader, atoms);
+                    if (!current || accountKey(current) !== accountKey(target)) retire();
+                }),
+            );
+        }
         case "draft":
             return boundDraft(scope, command.draftId);
         case "project-registry":

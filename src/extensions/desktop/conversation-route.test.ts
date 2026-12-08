@@ -64,6 +64,30 @@ test("the native conversation route uses the exact resolved host and reports los
     assert.equal(observeConversationRoute({}, target, assert.fail), undefined);
 });
 
+test("a cloud overlay tracks its conversation and project independently of host routes", () => {
+    const { router, emit } = fixture();
+    const projectId = "g-p-conversation-project";
+    const route = `/g/${projectId}/c/${target.threadId}`;
+    router.state = { location: { pathname: route, search: "" } };
+    const routes: ConversationRoute[] = [];
+    const stop = observeConversationRoute(
+        router,
+        {
+            accountId: target.accountId,
+            userId: target.userId,
+            cloud: true,
+            threadId: target.threadId,
+            projectId,
+        },
+        (state) => routes.push(state),
+    );
+    emit({ location: { pathname: route, search: "?model=example" } });
+    emit({ location: { pathname, search: "" } });
+    emit({ location: { pathname: route, search: "" } });
+    assert.deepEqual(routes, ["current", "changed"]);
+    stop?.();
+});
+
 function workspaceFixture(context: TestContext, search = "", initialPath = pathname) {
     const id = "b0000000-0000-4000-8000-000000000001";
     const marker = new Map([[workspaceWatch, id]]);

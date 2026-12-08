@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { IpcMainInvokeEvent } from "electron";
 import type { ComposerDraft } from "../../composer/contract.js";
+import { isCloudProjectId } from "../cloud-directory.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import { type CloudCommand, parseCloudRequest } from "./cloud.js";
 import { type DesktopAccount, isUuid, hostId as parseHostId, uuidPattern } from "./identity.js";
@@ -65,6 +66,15 @@ type DesktopFields = Record<string, unknown> & {
     expected?: ComposerDraft;
     draft?: ComposerDraft;
 };
+
+interface ConversationWatch {
+    kind: "watch-conversation";
+    id: string;
+    target: DesktopAccount & { threadId: string } & (
+            | { hostId: string }
+            | { cloud: true; projectId: string | null }
+        );
+}
 
 function parseBoardRoute({ boardRoute }: DesktopFields): { boardRoute?: string } {
     if (boardRoute === undefined) return {};
@@ -192,13 +202,23 @@ export function parseDesktopCommand(value: unknown) {
     }
 }
 
-function parseConversationWatch(id: unknown, value: unknown) {
+function parseConversationWatch(id: unknown, value: unknown): ConversationWatch {
     if (!validThreadId(id) || typeof value !== "object" || value === null)
         throw new Error("Invalid conversation watch");
-    const { accountId, userId, hostId, threadId } = value as DesktopFields;
+    const { accountId, userId, hostId, threadId, cloud, projectId } = value as DesktopFields;
     const error = "Invalid conversation watch target";
     const account = parseAccount(accountId, userId, error);
-    if (!validHostId(hostId) || !validThreadId(threadId)) throw new Error(error);
+    if (!validThreadId(threadId)) throw new Error(error);
+    if (cloud === true) {
+        if (!isUuid(threadId) || (projectId !== null && !isCloudProjectId(projectId)))
+            throw new Error(error);
+        return {
+            kind: "watch-conversation" as const,
+            id,
+            target: { ...account, cloud, projectId, threadId },
+        };
+    }
+    if (!validHostId(hostId)) throw new Error(error);
     return { kind: "watch-conversation" as const, id, target: { ...account, hostId, threadId } };
 }
 

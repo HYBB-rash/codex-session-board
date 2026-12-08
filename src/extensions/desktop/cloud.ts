@@ -14,6 +14,7 @@ import {
     confirmCloudMutation,
     parseCloudWrite,
 } from "./cloud-mutation.js";
+import { cloudConversationPath } from "./conversation-route.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -263,9 +264,7 @@ export async function cloudWorld(
         "mv",
     );
     const path = route(command.id, command.projectId ? { gizmoId: command.projectId } : {});
-    const expected = command.projectId
-        ? `/g/${command.projectId}/c/${command.id}`
-        : `/c/${command.id}`;
+    const expected = cloudConversationPath(command.id, command.projectId);
     if (path !== expected) throw new Error("App 云端会话路由无效");
     current();
     await navigate(path, command.boardRoute);

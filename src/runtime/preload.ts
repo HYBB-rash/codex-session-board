@@ -331,15 +331,13 @@ function desktopBoard(
                     ),
                     close,
                     {
-                        async open(id, origin) {
-                            if (cloud.owns(id)) {
-                                await cloud.open(id, boardRoute);
-                                close();
-                                return true;
-                            }
+                        open(id, origin) {
                             return openConversation(
                                 {
-                                    openCard: () => board.openBesideBoard(id, boardRoute),
+                                    openCard: () =>
+                                        cloud.owns(id)
+                                            ? cloud.open(id, boardRoute)
+                                            : board.openBesideBoard(id, boardRoute),
                                     findCardTrigger: () =>
                                         panel.firstElementChild?.shadowRoot?.querySelector<HTMLElement>(
                                             `${cardSelector(id)} [data-action="open-conversation"]`,

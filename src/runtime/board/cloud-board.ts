@@ -6,6 +6,7 @@ import {
     writableCloudOrigin,
 } from "../../extensions/desktop/cloud-mutation.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
+import type { ConversationTarget } from "../../extensions/desktop/conversation-route.js";
 import {
     accountKey,
     type DesktopAccount,
@@ -279,7 +280,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             };
         },
         changeConversation,
-        async open(id: string, boardRoute?: string) {
+        async open(id: string, boardRoute?: string): Promise<ConversationTarget> {
             const { active, catalog, row } = target(id);
             const projectId = catalog.projects.some((project) => project.id === row.projectId)
                 ? row.projectId
@@ -289,6 +290,8 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 active.owner,
             );
             assertVisit(active);
+            const { accountId, userId } = active.owner;
+            return { accountId, userId, threadId: row.id, projectId, cloud: true };
         },
         async edit(base: Snapshot, input: object, writes = false) {
             const active = current();

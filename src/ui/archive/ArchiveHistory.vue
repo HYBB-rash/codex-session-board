@@ -97,7 +97,10 @@ function back() {
 }
 
 async function open(session: BoardSession) {
-    if (session.cloudSource) return props.openCloud(session);
+    if (session.cloudSource) {
+        dialog.value?.close();
+        return props.openCloud(session);
+    }
     const current = reactive<Reading>({ session, loading: true });
     reading.value = current;
     message.value = "";
