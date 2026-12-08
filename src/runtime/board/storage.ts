@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { BoardLedger, LedgerWrite } from "../../extensions/ledger.js";
 import type { ProjectJournal } from "../../extensions/project-management-types.js";
 import {
+    atomicWrite,
     createBoardLedgers,
     createBoardRecords,
     createCardCache,
@@ -11,6 +13,7 @@ import {
     type RecordWrite,
     type TitleResolution,
 } from "../../extensions/records.js";
+import { withCloudWorkspace } from "../../extensions/settings.js";
 import { createLegacyBoardRuntime } from "../../migration/runtime.js";
 import { isRecord } from "../../object.js";
 
@@ -31,6 +34,18 @@ function isRevision<T extends Pick<RecordWrite, "account" | "id" | "expected">>(
 
 function readJson(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
+}
+
+export const cloudWorkspaceScope = (account: string) =>
+    createHash("sha256").update(account).digest("hex");
+
+function cloudWorkspaceFile(directory: string, scope: string) {
+    if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
+    return path.join(directory, "cloud-workspaces", `${scope}.json`);
+}
+
+export function saveCloudWorkspace(directory: string, scope: string, enabled: boolean) {
+    atomicWrite(cloudWorkspaceFile(directory, scope), enabled);
 }
 
 function isLedger(value: unknown): value is BoardLedger {
@@ -86,6 +101,14 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
     function config(account: string): unknown {
         const file = path.join(directory, "config.json");
         const settings = legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
+        if (surface === "desktop") {
+            const scope = cloudWorkspaceScope(account);
+            const preference = cloudWorkspaceFile(directory, scope);
+            if (!fs.existsSync(preference)) return settings;
+            const enabled = readJson(preference);
+            if (typeof enabled !== "boolean") throw new Error("云端工作区配置无效");
+            return withCloudWorkspace(settings, scope, enabled);
+        }
         return surface === "official" && process.platform === "darwin"
             ? { taskSidebar: true, recentResults: true, ...settings }
             : settings;

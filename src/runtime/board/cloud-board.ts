@@ -545,7 +545,19 @@ export function withCloudBoard(
     return async (path, body, origin) => {
         if (path === "/api/sessions" || path === "/api/refresh") {
             await request(path, body, origin);
-            return cloud.snapshot(board.snapshot(), path === "/api/refresh", Boolean(boardRoute));
+            const base = board.snapshot();
+            const snapshot = await cloud.snapshot(
+                base,
+                path === "/api/refresh",
+                Boolean(boardRoute),
+            );
+            return {
+                ...snapshot,
+                ...(base.accountScope &&
+                    base.accountScope === board.accountScope() && {
+                        cloudEnabled: Boolean(board.cloudAccount()),
+                    }),
+            };
         }
         if (path === "/api/reply-sort-scope") return updateCloudReplyScope(cloud, request, body);
         const id = (body as { id?: unknown } | undefined)?.id;

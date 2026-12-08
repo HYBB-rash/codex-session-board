@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import type { App, BrowserWindow, IpcMain, IpcMainEvent, Session, WebContents } from "electron";
+import { accountKey } from "../extensions/desktop/identity.js";
 import { boardDesktopRequest } from "../extensions/desktop/main.js";
 import { readSettings } from "../extensions/settings.js";
 import { readAppMetadata } from "../installer/detect.js";
@@ -11,7 +12,7 @@ import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
 import { createBoardBroker } from "./board/broker.js";
 import { cloudWriteJournal } from "./board/cloud-write-journal.js";
-import { boardStorageChannels } from "./board/storage.js";
+import { boardStorageChannels, cloudWorkspaceScope, saveCloudWorkspace } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
 import {
     createSidebarRegistry,
@@ -216,6 +217,7 @@ function registerIpc(
     ipcMain: IpcMain,
     registry: SidebarRegistry,
     BrowserWindow: ElectronModule["BrowserWindow"],
+    appContents: Set<WebContents>,
 ): void {
     ipcMain.handle("codex-enhancer:ui-items", (event) => {
         if (!trustedSender(event)) throw new Error("enhancer IPC rejected");
@@ -229,13 +231,38 @@ function registerIpc(
             storage.get("codex-enhancer:board-config")?.(account),
         ).cloudSessionScopes?.includes(scope) === true;
     handleBoard(ipcMain, "codex-enhancer:board-desktop", (event, command) =>
-        boardDesktopRequest(event, command, (change, send) =>
-            journal.dispatch(change, allowed, send),
+        boardDesktopRequest(
+            event,
+            command,
+            (change, send) => journal.dispatch(change, allowed, send),
+            (cloud) => {
+                const account = accountKey(cloud);
+                return allowed(account, cloudWorkspaceScope(account));
+            },
         ),
     );
     handleBoard(ipcMain, "codex-enhancer:cloud-pending-writes", (_event, scope, id) =>
         journal.pending(scope, id),
     );
+    handleBoard(ipcMain, "codex-enhancer:cloud-workspace", async (event, input) => {
+        if (!isRecord(input)) throw new Error("云端工作区设置无效");
+        const { accountScope, enabled } = input;
+        if (typeof accountScope !== "string" || typeof enabled !== "boolean")
+            throw new Error("云端工作区设置无效");
+        const context = await boardDesktopRequest(event, { kind: "context" });
+        if (!isRecord(context)) throw new Error("App 工作区不可用");
+        const { accountId, userId } = context;
+        if (
+            typeof accountId !== "string" ||
+            typeof userId !== "string" ||
+            cloudWorkspaceScope(accountKey({ accountId, userId })) !== accountScope
+        )
+            throw new Error("App 工作区已变更");
+        saveCloudWorkspace(directory, accountScope, enabled);
+        for (const contents of appContents)
+            if (liveAppContents(contents))
+                contents.send("codex-enhancer:cloud-workspace", { accountScope, enabled });
+    });
     for (const [channel, handle] of storage)
         handleBoard(ipcMain, channel, (_event, first, second) => handle(first, second));
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
@@ -261,7 +288,7 @@ function start(): void {
     const registered = new WeakSet<Session>();
     app.on("session-created", (ses) => installPreload(ses, "session-created", registered));
     watchContents(app, appContents, publish);
-    registerIpc(ipcMain, registry, BrowserWindow);
+    registerIpc(ipcMain, registry, BrowserWindow, appContents);
     const board = createBoardBroker();
     board.register(ipcMain);
     void board

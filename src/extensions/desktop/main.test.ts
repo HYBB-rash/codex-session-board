@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { boardDesktopRequest } from "./main.js";
+
+test("disabling a workspace stops new cloud reads and drafts before App dispatch", async () => {
+    let sent = 0;
+    const event = {
+        sender: {
+            async executeJavaScript() {
+                sent++;
+            },
+        },
+    };
+    const owner = { kind: "cloud", accountId: "workspace", userId: "user" };
+    const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    for (const request of [
+        { action: "directory" },
+        { action: "head" },
+        { action: "read", id },
+        { action: "new", mode: "work", projectId: null, pageId: id, generation: id },
+    ]) {
+        assert.throws(
+            () => boardDesktopRequest(event, { ...owner, ...request }, undefined, () => false),
+            /云端看板已停用/,
+        );
+    }
+    assert.equal(sent, 0);
+    await boardDesktopRequest(event, { kind: "context" }, undefined, () => false);
+    assert.equal(sent, 1);
+});

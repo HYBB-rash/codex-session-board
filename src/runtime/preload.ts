@@ -283,6 +283,16 @@ function desktopBoard(
         { once: true },
     );
     const changes = createSessionChanges((snapshot) => sends.project(snapshot));
+    const applyCloudWorkspace = (value: unknown) => {
+        const input = value as { accountScope?: unknown; enabled?: unknown } | null;
+        if (
+            typeof input?.accountScope === "string" &&
+            typeof input.enabled === "boolean" &&
+            board.setCloudWorkspace(input.accountScope, input.enabled)
+        )
+            changes.nativeChanged();
+    };
+    listen(signal, "codex-enhancer:cloud-workspace", applyCloudWorkspace);
     const sends = createNativeSends(
         desktop,
         {
@@ -362,6 +372,8 @@ function desktopBoard(
             const feature = bindBoardNavigation(layout, {
                 async request(path, body, origin) {
                     switch (path) {
+                        case "/api/cloud-workspace":
+                            return ipcRenderer.invoke("codex-enhancer:cloud-workspace", body);
                         case "/api/cloud-new": {
                             const { mode, projectId } = (body ?? {}) as {
                                 mode?: unknown;

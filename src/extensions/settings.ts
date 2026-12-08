@@ -64,6 +64,12 @@ export function readSettings(
     return Object.fromEntries(fields) as BoardSettings;
 }
 
+export function withCloudWorkspace(settings: BoardSettings, scope: string, enabled: boolean) {
+    const scopes = settings.cloudSessionScopes?.filter((value) => value !== scope) ?? [];
+    if (enabled) scopes.push(scope);
+    return { ...settings, cloudSessionScopes: scopes };
+}
+
 function positiveInteger(value: unknown): value is number {
     return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }

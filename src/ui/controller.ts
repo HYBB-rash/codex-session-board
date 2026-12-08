@@ -36,6 +36,7 @@ export interface BoardSnapshot {
     states: Record<string, string>;
     sessions: BoardSession[];
     archivedSessions?: BoardSession[];
+    cloudEnabled?: boolean;
     cloudIssues?: string[];
     cloudProjects?: CloudProject[];
     health: BoardHealth;
@@ -111,6 +112,8 @@ export function startBoardPage(
     const accepted = shallowRef<BoardSnapshot>();
     const saving = ref<true | string>();
     const creating = ref(false);
+    const cloudSettingPending = ref(false);
+    const cloudSettingError = ref("");
     let generation = 0;
     let readError: string | null = null;
     let reading: { generation: number; promise: Promise<void> } | undefined;
@@ -400,6 +403,26 @@ export function startBoardPage(
         return load();
     };
 
+    async function toggleCloudWorkspace(event: Event) {
+        const input = event.currentTarget as HTMLInputElement;
+        const { accountScope, cloudEnabled } = snapshot();
+        if (!accountScope || cloudEnabled === undefined || cloudSettingPending.value || busy()) {
+            input.checked = cloudEnabled === true;
+            return;
+        }
+        cloudSettingError.value = "";
+        cloudSettingPending.value = true;
+        try {
+            await request("/api/cloud-workspace", { accountScope, enabled: input.checked });
+            await reload();
+        } catch (error) {
+            if (!lifetime.signal.aborted) cloudSettingError.value = errorText(error);
+        } finally {
+            cloudSettingPending.value = false;
+            input.checked = snapshot().cloudEnabled === true;
+        }
+    }
+
     async function requestRefresh() {
         todos.reset();
         render();
@@ -662,6 +685,12 @@ export function startBoardPage(
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
         cloudIssues: () => snapshot().cloudIssues,
+        cloudWorkspace: {
+            enabled: () => snapshot().cloudEnabled,
+            pending: () => cloudSettingPending.value,
+            error: () => cloudSettingError.value,
+            toggle: toggleCloudWorkspace,
+        },
         recent,
         locateResult,
         announce,

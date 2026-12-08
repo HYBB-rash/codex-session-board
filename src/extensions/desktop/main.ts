@@ -289,12 +289,13 @@ export type DesktopNavigation = Exclude<
 >;
 
 export function boardDesktopRequest(
-    event: IpcMainInvokeEvent,
+    event: { sender: Pick<IpcMainInvokeEvent["sender"], "executeJavaScript"> },
     value: unknown,
     changeCloud?: (
         command: Extract<CloudCommand, { action: "change" }>,
         send: () => Promise<unknown>,
     ) => Promise<unknown>,
+    allowCloud?: (command: CloudCommand) => boolean,
 ): Promise<unknown> {
     const command = parseDesktopCommand(value);
     if (command.kind === "local-project-root")
@@ -304,5 +305,7 @@ export function boardDesktopRequest(
         if (!changeCloud) throw new Error("此桌面运行时未开放云端写入");
         return changeCloud(command, send);
     }
+    if (command.kind === "cloud" && allowCloud && !allowCloud(command))
+        throw new Error("此工作区的云端看板已停用");
     return send();
 }

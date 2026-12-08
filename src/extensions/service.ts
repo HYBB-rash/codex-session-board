@@ -109,7 +109,7 @@ import {
 import { createProjectRegistries } from "./project-registry.js";
 import type { CardRecord, RecordChange, RecordWrite, TitleResolution } from "./records.js";
 import { createReplySort } from "./reply-sort.js";
-import { type BoardSettings, defaults } from "./settings.js";
+import { type BoardSettings, defaults, withCloudWorkspace } from "./settings.js";
 import {
     createSideChatObserver,
     emptySideChatActivity,
@@ -503,6 +503,7 @@ export type { TodoDraftWrite } from "./todo/draft-write.js";
 
 export function createBoardService(desktop: DesktopConnection, ports: BoardPorts) {
     const { signal } = ports;
+    let cloudSettingsRevision = 0;
     const runtime = {
         hosts: new Map<HostId, HostSnapshot>(),
         context: undefined as SidebarContext | undefined,
@@ -802,10 +803,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ports.authority(undefined);
             publishSnapshot();
         }
+        const startingRevision = cloudSettingsRevision;
         const settings = await ports.settings(account);
         if (switched || settings.taskState !== runtime.settings.taskState)
             await loadAccount(account, settings.taskState !== undefined);
-        runtime.settings = settings.taskState ? { ...settings, mode: "four" } : settings;
+        runtime.settings = {
+            ...settings,
+            ...(settings.taskState && { mode: "four" }),
+            ...(!switched &&
+                startingRevision !== cloudSettingsRevision && {
+                    cloudSessionScopes: runtime.settings.cloudSessionScopes ?? [],
+                }),
+        };
         runtime.context = context;
         ports.authority(account);
         const hosts = await refreshBoardHosts(context, account);
@@ -3509,6 +3518,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 return;
             const { accountId, userId } = context;
             return { accountScope, accountId, userId };
+        },
+        setCloudWorkspace(scope: string, enabled: boolean) {
+            if (!runtime.context || runtime.accountScope !== scope) return false;
+            const current = runtime.settings.cloudSessionScopes?.includes(scope) === true;
+            if (current === enabled) return false;
+            cloudSettingsRevision++;
+            runtime.settings = withCloudWorkspace(runtime.settings, scope, enabled);
+            publishSnapshot();
+            return true;
         },
         watchCloudAccount(listener: () => void) {
             signal?.throwIfAborted();

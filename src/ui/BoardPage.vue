@@ -140,6 +140,18 @@
             先查看受影响的功能，再选择处理办法。选择主机只改变显示范围。
         </p>
         <div id="health-detail-list"></div>
+        <label v-if="conversation && board?.cloudWorkspace.enabled() !== undefined">
+            <input
+                id="cloud-workspace"
+                type="checkbox"
+                :checked="board?.cloudWorkspace.enabled()"
+                :disabled="board?.busy() || board?.cloudWorkspace.pending()"
+                @change="board?.cloudWorkspace.toggle($event)">
+            在此工作区的看板管理 Chat 和 Work
+        </label>
+        <p v-if="board?.cloudWorkspace.error()" class="notice" role="alert">
+            {{ board.cloudWorkspace.error() }}
+        </p>
         <div class="dialog-actions">
             <button id="health-close" type="button" @click="closeDialog">关闭</button>
             <button id="health-help" type="button" @click="recovery?.showModal()">连接帮助</button>
