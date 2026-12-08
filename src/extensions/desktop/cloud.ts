@@ -1,3 +1,4 @@
+import { errorText } from "../../error-text.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -165,6 +166,27 @@ async function cloudChange(
     scope: DesktopScope,
     resolve: Resolve,
     current: () => void,
+): Promise<CloudWriteResult> {
+    let handedOff = false;
+    try {
+        return await dispatchCloudChange(command, scope, resolve, current, {
+            mark() {
+                handedOff = true;
+            },
+            dispatched: () => handedOff,
+        });
+    } catch (error) {
+        if (handedOff) return { status: "pending" };
+        return { status: "rejected", message: errorText(error) };
+    }
+}
+
+async function dispatchCloudChange(
+    command: DesktopAccount & CloudWrite,
+    scope: DesktopScope,
+    resolve: Resolve,
+    current: () => void,
+    handoff: { mark(): void; dispatched(): boolean },
 ) {
     const { id, accountId, userId, generation, boardRoute, change } = command;
     const assertRequestCurrent = () => {
@@ -200,7 +222,10 @@ async function cloudChange(
                     : "/conversation/{conversation_id}",
                 {
                     expectedIdentity: { accountId, userId },
-                    assertRequestCurrent,
+                    assertRequestCurrent() {
+                        assertRequestCurrent();
+                        handoff.mark();
+                    },
                     signal: AbortSignal.timeout(12000),
                     retry: "never",
                     requestBody: rename
@@ -211,6 +236,7 @@ async function cloudChange(
             );
         },
         current,
+        dispatched: handoff.dispatched,
         pause: (ms) => new Promise<void>((resume) => setTimeout(resume, ms)),
     });
     if (result.status === "confirmed") {

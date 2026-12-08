@@ -148,7 +148,7 @@ function composerId(id: unknown) {
     return id;
 }
 
-function parseDesktopCommand(value: unknown) {
+export function parseDesktopCommand(value: unknown) {
     if (typeof value !== "object" || value === null)
         throw new Error("Invalid board desktop request");
     const command = value as DesktopFields;
@@ -264,9 +264,21 @@ export type DesktopNavigation = Exclude<
     { kind: "context" | "cloud" | "move" | "project-registry" | "data-home" | "side-chat-links" }
 >;
 
-export function boardDesktopRequest(event: IpcMainInvokeEvent, value: unknown): Promise<unknown> {
+export function boardDesktopRequest(
+    event: IpcMainInvokeEvent,
+    value: unknown,
+    changeCloud?: (
+        command: Extract<CloudCommand, { action: "change" }>,
+        send: () => Promise<unknown>,
+    ) => Promise<unknown>,
+): Promise<unknown> {
     const command = parseDesktopCommand(value);
     if (command.kind === "local-project-root")
         return matchesLocalProjectRoot(command.cwd, command.roots);
-    return event.sender.executeJavaScript(desktopWorldSource(command));
+    const send = () => event.sender.executeJavaScript(desktopWorldSource(command));
+    if (command.kind === "cloud" && command.action === "change") {
+        if (!changeCloud) throw new Error("此桌面运行时未开放云端写入");
+        return changeCloud(command, send);
+    }
+    return send();
 }
