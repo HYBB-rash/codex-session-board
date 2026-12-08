@@ -18,15 +18,23 @@
 
 标注测试调用实际宿主回调，未在标注菜单重放整条操作。窗口测试观察关闭和重开导致的实际挂载替换。同会话挂载替换、重复挂载、归属变化、旧异步响应和输入冲突的细粒度断言见 [bridge 回归](../src/installer/todo-native-bridge.test.ts)。账号和模型服务使用隔离测试数据，现场范围为 Linux x64。其他平台和真实账户未纳入本次现场验收。
 
-两份官方构建在同一离线配置的普通项目会话中都只提供 `This computer`，普通权限下拉也不可用。补验发现旧实现会把已有工作树设置静默改为本机。修复后打开会话时核对实际工作树类型与起点，宿主回退则报告部分恢复并保护保存。两份构建均验证权限恢复和工作树不可用的失败路径。可选择原生工作树时的成功往返仍待现场验收。`deb-41126-settings-availability.jsonl` 和 `deb-101703-settings-availability.jsonl` 保留了离线探测结果。
+两份官方构建在同一离线配置的普通项目会话中都只提供 `This computer`，普通权限下拉也不可用。补验发现旧实现会把已有工作树设置静默改为本机。修复后打开会话时核对实际工作树类型与起点，宿主回退则报告部分恢复并保护保存。两份构建均验证权限恢复和工作树不可用的失败路径。这轮运行结束时尚未验收可选择工作树时的成功往返。`deb-41126-settings-availability.jsonl` 和 `deb-101703-settings-availability.jsonl` 保留了离线探测结果。
+
+## 工作树补验与最终候选
+
+2026 年 12 月 8 日，在相同两个官方构建及对应 Fedora RPM 上，从 Linux 候选归档 `0.4.77` 解包，各跑七个场景，合计 28 次通过。现场依然使用断网隔离用户和新建测试数据。测试脚本为 `worktree` 场景提供单个工作树入口的功能开关，其他场景沿用默认开关。原生 Git 查询、输入框、设置与保存流程由受验应用执行。
+
+原生界面创建本机项目，Git 接受实际的 `main` 分支。通过原生 `/worktree` 建议选择工作树模式，保存的首个修订包含 `branch/main`。重开后再次保存，第二个修订中的工作树类型、分支和环境字段与首个修订一致，共产生零次模型请求。独立的 `settings` 场景依旧覆盖宿主不可用时保留原修订并报告部分恢复。环境配置路径在本次成功往返中为 `null`。
+
+本地生成目录 `state/acceptance/composer-20261208/` 中的 `candidate-0477-<包类型>-<构建>-<场景>.log` 及 `.exit` 对应本次结果。最终候选清单为 `candidates/0.4.77/candidate.json`。同一次复验还重新生成了官方构建索引、差异与原文摘要，参见 `state/acceptance/composer-builds/verified-0477/verification.log`。
 
 ## 复验命令
 
-解包上述任一 DEB，令 `COMPOSER_APP` 指向解包目录内的 `usr/lib/chatgpt`。使用具备 [Fedora 测试依赖](README.md#fedora-rpm-兼容性)的隔离镜像，设置 `FEDORA_TEST_IMAGE`。在仓库根目录运行：
+解包上述任一 DEB，令 `COMPOSER_APP` 指向解包目录内的 `usr/lib/chatgpt`。使用具备 [Fedora 测试依赖](README.md#fedora-rpm-兼容性)的隔离镜像，设置 `FEDORA_TEST_IMAGE`。`worktree` 场景还需要镜像中可以执行的 Git。在仓库根目录运行：
 
 ```bash
 npm run build
-for scenario in clean callbacks late replace settings ordinary; do
+for scenario in clean callbacks late replace settings worktree ordinary; do
     podman run --rm --pull=never --network=none --user 0:0 \
         --security-opt label=disable --security-opt seccomp=unconfined \
         --volume "$COMPOSER_APP:/codex-original:ro" \
@@ -46,10 +54,10 @@ node acceptance/check-candidate.mjs
 python3 -B acceptance/verify-typescript.py --model-only
 python3 -B -m unittest discover -s acceptance -p test_release_gate.py
 npm --prefix .agents/doc-sync run doc-sync
-python3 -B scripts/board-candidate.py build --ref 5cc661a8 --version 0.4.73
+python3 -B scripts/board-candidate.py build --ref 5171d9df --version 0.4.77
 ```
 
-本地生成目录下的 `candidates/0.4.73/candidate.json` 记录两份归档的内容、完整性检查和摘要。macOS 此次只验证打包，正式发布门槛仍需要对应宿主的完整现场凭证。
+本地生成目录下的 `candidates/0.4.77/candidate.json` 记录两份归档的内容、完整性检查和摘要。macOS 此次只验证打包，正式发布门槛仍需要对应宿主的完整现场凭证。
 
 ## 独立接入与提交
 
@@ -64,3 +72,4 @@ python3 -B scripts/board-candidate.py build --ref 5cc661a8 --version 0.4.73
 | `307cb930`、`a88a0057` | 现场驱动、回调夹具、真实窗口生命周期与延迟存储场景。 |
 | `75a33e0f` | 共用现场运行入口、原生输入往返和普通会话回归。 |
 | `af24a02e`、`5cc661a8` | 检测宿主回退、保护旧工作树设置及真实窗口的设置恢复回归。 |
+| `5171d9df` | 在两份官方构建及 Fedora 衍生版中验证原生工作树设置成功往返。 |
