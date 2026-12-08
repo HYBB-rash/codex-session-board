@@ -8,6 +8,7 @@ import {
     sidebarProjectOptions,
 } from "../../ui/browse/sidebar-scope.js";
 import type { BoardSession } from "../../ui/session.js";
+import { cloudProjectKey } from "../cloud-directory.js";
 import { projectKey } from "../project-identity.js";
 import type { HostId, ThreadId } from "./identity.js";
 
@@ -76,6 +77,43 @@ test("pending membership shows all and cached projects remain usable in a fixed 
         sessionsInSidebarScope(active, projectScope(projectKey(ssh, "same-project"))),
         [cached],
     );
+});
+
+test("following a cached Chat or Work keeps the current highlight while project membership is pending", () => {
+    const projectId = cloudProjectKey("g-p-saved");
+    const chat = session("Chat", local, {
+        cloudSource: "chat",
+        projectId,
+        presence: "cachedUnknown",
+        catalogCurrent: false,
+    });
+    const work = session("Work", local, {
+        cloudSource: "work",
+        projectId: null,
+        presence: "cachedUnknown",
+        catalogCurrent: false,
+        threadId: "a0000000-0000-4000-8000-000000000002" as ThreadId,
+    });
+    const confirmed = session("Unassigned Codex", local, { projectId: null });
+    const sessions = [chat, work, confirmed];
+    const snapshot = { accountScope, sessions };
+    for (const row of [chat, work]) {
+        const displayed = currentSidebarSession(snapshot, {
+            cloud: true,
+            accountScope,
+            threadId: row.threadId as ThreadId,
+        });
+        assert.equal(displayed, row);
+        assert.equal(confirmedSidebarProject(displayed), undefined);
+        assert.deepEqual(sessionsInSidebarScope(sessions, "follow", displayed), sessions);
+    }
+    assert.deepEqual(sessionsInSidebarScope(sessions, "unassigned"), [confirmed]);
+    assert.deepEqual(sessionsInSidebarScope(sessions, projectScope(projectId)), [chat]);
+    const { presence: _chatPresence, catalogCurrent: _chatCurrent, ...liveChat } = chat;
+    const { presence: _workPresence, catalogCurrent: _workCurrent, ...liveWork } = work;
+    const live = [liveChat, liveWork, confirmed];
+    assert.deepEqual(sessionsInSidebarScope(live, "follow", liveChat), [liveChat]);
+    assert.deepEqual(sessionsInSidebarScope(live, "follow", liveWork), [liveWork, confirmed]);
 });
 
 test("same-name projects show their host and directory with distinct option values", () => {

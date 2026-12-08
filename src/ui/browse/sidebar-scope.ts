@@ -24,8 +24,9 @@ export function currentSidebarSession(
 }
 
 export function confirmedSidebarProject(session?: BoardSession): string | null | undefined {
+    if (session?.presence === "cachedUnknown" || session?.projectIssue) return;
     if (session?.cloudSource) return session.projectId;
-    if (session?.presence !== "present" || !session.catalogCurrent || session.projectIssue) return;
+    if (session?.presence !== "present" || !session.catalogCurrent) return;
     const id = session.projectId;
     if (id === null || (typeof id === "string" && id.length > 0)) return id;
     return undefined;
