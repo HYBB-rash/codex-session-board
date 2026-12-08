@@ -175,6 +175,56 @@ test("a submitted cloud ID is read without waiting for the history head to list 
     assert.equal(published, 1);
 });
 
+test("a newly submitted ID bypasses an activity poll already waiting for history", async () => {
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000022",
+        is_archived: false,
+    });
+    let finishHistory!: () => void;
+    const history = new Promise<void>((resolve) => {
+        finishHistory = resolve;
+    });
+    let beginHistory!: () => void;
+    const reading = new Promise<void>((resolve) => {
+        beginHistory = resolve;
+    });
+    const reads: string[] = [];
+    let published = false;
+    const observer = createCloudObservation(
+        {
+            async history() {
+                beginHistory();
+                await history;
+                return { rows: [row], nextOffset: null };
+            },
+            async read(id, submitted) {
+                assert(submitted);
+                reads.push(id);
+                return row;
+            },
+            current() {},
+            accept: async () => true,
+            published() {
+                published = true;
+            },
+        },
+        999,
+        () => 1000000,
+    );
+    const regular = observer.run([], new Set());
+    try {
+        await reading;
+        assert(observer.followSubmission(row.id));
+        await observer.runSubmissions();
+        assert(published, "the activity poll blocked the exact submission read");
+        assert.deepEqual(reads, [row.id]);
+    } finally {
+        finishHistory();
+        await regular;
+    }
+    assert.deepEqual(reads, [row.id]);
+});
+
 test("a new submission cannot shorten the App rate-limit backoff", async () => {
     let clock = 1000000;
     let reads = 0;

@@ -120,6 +120,119 @@ test("disabling cloud access during the initial read retires its publication", a
     assert.equal(publications, 0);
 });
 
+test("submitted Chat and Work merge by ID even when their exact reads overtake the cold catalogue", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const [chat, work] = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000008${index}`,
+            title: "Previous title",
+            conversation_origin: origin,
+            is_archived: false,
+        }),
+    );
+    assert(chat && work);
+    let finishHistory!: () => void;
+    const history = new Promise<void>((resolve) => {
+        finishHistory = resolve;
+    });
+    let finishDirectory!: () => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        finishDirectory = () =>
+            resolve({ conversations: [chat], projects: [], issues: [], conflicts: [] });
+    });
+    let finishWork!: () => void;
+    const readingWork = new Promise<void>((resolve) => {
+        finishWork = resolve;
+    });
+    const reads: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") {
+                await history;
+                return { rows: [chat], nextOffset: null };
+            }
+            if (command.action === "directory") return directory;
+            assert.equal(command.action, "read");
+            if (command.id === work.id) await readingWork;
+            else assert.equal(command.id, chat.id);
+            reads.push(command.id);
+            return cloudConversation(
+                {
+                    conversation_id: command.id,
+                    conversation_origin: command.id === chat.id ? chat.origin : work.origin,
+                    is_archived: false,
+                    title: "App detail",
+                    async_status: 3,
+                    current_node: "prompt",
+                    mapping: {
+                        prompt: {
+                            parent: null,
+                            message: { id: "prompt", author: { role: "user" } },
+                        },
+                    },
+                },
+                true,
+            );
+        },
+    });
+    const records: Record<string, CardRecord> = {};
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => records,
+        async save({ id, record }) {
+            records[id] = record;
+        },
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: { in_progress: "Running" },
+        sessions: [] as BoardSession[],
+    };
+    const full = board.snapshot(base, true);
+    try {
+        const generation = board.generation();
+        assert(generation);
+        assert.equal(board.followSubmission("retired", chat.id), false);
+        assert(board.followSubmission(generation, chat.id));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const first = await board.snapshot(base, false);
+        assert("cloudLoading" in first && first.cloudLoading);
+        assert.deepEqual(
+            first.sessions.map(({ title, state }) => [title, state]),
+            [["App detail", "in_progress"]],
+        );
+        finishHistory();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal((await board.snapshot(base, false)).sessions[0]?.title, "App detail");
+        assert(board.followSubmission(generation, work.id));
+        finishDirectory();
+        const afterDirectory = await full;
+        assert.deepEqual(
+            afterDirectory.sessions.map(({ title }) => title),
+            ["App detail"],
+        );
+        assert.deepEqual(reads, [chat.id]);
+        finishWork();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const afterWork = await board.snapshot(base, false);
+        assert.deepEqual(
+            afterWork.sessions.map(({ cloudSource, state }) => [cloudSource, state]),
+            [
+                ["chat", "in_progress"],
+                ["work", "in_progress"],
+            ],
+        );
+        assert.deepEqual(reads, [chat.id, work.id]);
+    } finally {
+        finishHistory();
+        finishDirectory();
+        finishWork();
+    }
+});
+
 test("the visible task sidebar merges a completed cloud scan into its latest native snapshot", async () => {
     const { board, base, owner, resolve } = deferredCatalog();
     type NativeSnapshot = ReturnType<BoardService["snapshot"]>;

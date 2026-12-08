@@ -48,7 +48,7 @@ interface CloudBoardPorts {
 type Snapshot = Pick<BoardSnapshot, "accountScope" | "states" | "sessions" | "archivedSessions">;
 interface CatalogRead {
     result: Promise<void>;
-    writes: Map<ThreadId, CloudConversation>;
+    newerRows: Map<ThreadId, CloudConversation>;
 }
 interface Visit {
     owner: Owner;
@@ -237,9 +237,9 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 {
                     history: (archived, offset) =>
                         desktop.cloud({ action: "history", archived, offset }, owner),
-                    read: (id) => readObservation(active, id),
+                    read: (id, submitted) => readObservation(active, id, submitted),
                     current: () => assertVisit(active),
-                    accept: (row) => acceptObservation(active, row, since),
+                    accept: (row, submitted) => acceptObservation(active, row, since, submitted),
                     writeTargets: () => [
                         ...active.unsettled.keys(),
                         ...(ports.archiveResultTargets?.(owner.accountScope) ?? []),
@@ -280,7 +280,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                       .cloud({ action: "history", archived: false, offset: 0 }, expected.owner)
                       .catch(() => undefined);
         const assertCurrent = () => assertVisit(expected);
-        const writes = new Map<ThreadId, CloudConversation>();
+        const newerRows = new Map<ThreadId, CloudConversation>();
         const result = reconcileCloudCatalog(
             desktop,
             expected.owner,
@@ -289,9 +289,9 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         )
             .then(async (catalog) => {
                 assertCurrent();
-                await reconcileWrites(expected, catalog, writes);
+                await reconcileWrites(expected, catalog, newerRows);
                 assertCurrent();
-                for (const row of writes.values()) acceptRow(catalog.conversations, row);
+                for (const row of newerRows.values()) acceptRow(catalog.conversations, row);
                 expected.catalog = catalog;
                 delete expected.recent;
                 delete expected.error;
@@ -303,7 +303,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 delete expected.catalogRead;
                 if (current() === expected) publish();
             });
-        expected.catalogRead = { result, writes };
+        expected.catalogRead = { result, newerRows };
         if (head) void publishRecent(expected, result, head);
         return result;
     }
@@ -316,7 +316,9 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         const page = await head;
         if (current() !== expected || expected.catalogRead?.result !== scan || !page?.rows.length)
             return;
-        expected.recent = page.rows;
+        const rows = [...page.rows];
+        for (const row of expected.recent ?? []) acceptRow(rows, row);
+        expected.recent = rows;
         publish();
     }
 
@@ -326,32 +328,42 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         else rows[index] = row;
     }
 
-    async function readObservation(active: Visit, id: ThreadId) {
-        const catalog = availableForObservation(active, id);
-        if (!catalog) return;
-        const previous = catalog.conversations.find((entry) => entry.id === id);
-        const row = await desktop.cloud({ action: "read", id }, active.owner);
-        assertVisit(active);
-        if (
-            availableForObservation(active, id) !== catalog ||
-            catalog.conversations.find((entry) => entry.id === id) !== previous
-        )
-            return;
-        return row;
+    function prepareObservation(active: Visit, id: ThreadId, submitted: boolean) {
+        const catalog = active.catalog;
+        const find = () =>
+            (active.catalog?.conversations ?? active.recent)?.find((row) => row.id === id);
+        const previous = find();
+        const available = () =>
+            !active.writing.has(id) &&
+            (submitted || Boolean(catalog && active.catalog === catalog && !active.catalogRead)) &&
+            find() === previous;
+        return { available, previous };
     }
 
-    async function acceptObservation(active: Visit, row: CloudConversation, since: number) {
+    async function readObservation(active: Visit, id: ThreadId, submitted: boolean) {
+        const { available } = prepareObservation(active, id, submitted);
+        if (!available()) return;
+        const row = await desktop.cloud({ action: "read", id }, active.owner);
         assertVisit(active);
-        const catalog = availableForObservation(active, row.id);
-        if (!catalog) return false;
-        if (!catalog.conversations.find((entry) => entry.id === row.id)?.archived)
-            await recordObservation(active, row, since);
+        return available() ? row : undefined;
+    }
+
+    async function acceptObservation(
+        active: Visit,
+        row: CloudConversation,
+        since: number,
+        submitted: boolean,
+    ) {
         assertVisit(active);
-        if (availableForObservation(active, row.id) !== catalog) return false;
-        await reconcileObservedWrite(active, catalog, row);
+        const { available, previous } = prepareObservation(active, row.id, submitted);
+        if (!available()) return false;
+        if (!previous?.archived) await recordObservation(active, row, since, available);
         assertVisit(active);
-        if (availableForObservation(active, row.id) !== catalog) return false;
-        acceptRow(catalog.conversations, row);
+        if (!available()) return false;
+        await reconcileObservedWrite(active, row, available);
+        assertVisit(active);
+        if (!available()) return false;
+        acceptExactRow(active, row);
         const scope = active.owner.accountScope;
         ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
         return true;
@@ -359,56 +371,56 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
 
     async function reconcileObservedWrite(
         active: Visit,
-        catalog: CloudDirectory,
         row: CloudConversation,
+        available: () => boolean,
     ) {
         const change = active.unsettled.get(row.id);
         if (!change) return;
         const saved = await ports.pendingWrites?.(active.owner.accountScope);
         assertVisit(active);
-        if (availableForObservation(active, row.id) !== catalog) return;
+        if (!available()) return;
         const receipt = saved?.find(({ id }) => id === row.id);
         if (receipt) active.unsettled.set(row.id, receipt.change);
         await settleMatchingWrite(active, row, receipt?.change ?? change, receipt?.receipt);
     }
 
-    function availableForObservation(active: Visit, id: ThreadId) {
-        return active.catalogRead || active.writing.has(id) ? undefined : active.catalog;
-    }
-
-    async function recordObservation(active: Visit, row: CloudConversation, since: number) {
+    async function recordObservation(
+        active: Visit,
+        row: CloudConversation,
+        since: number,
+        available: () => boolean,
+    ) {
         if (!row.activity || row.archived || !writableCloudOrigin(row.origin)) return;
         const account = active.owner.accountScope;
         const id = cardId(account, row.id);
         const before = (await ports.load(account))[id];
         const next = observeCloudRecord(before, row.activity, since);
         assertVisit(active);
-        if (next && availableForObservation(active, row.id))
+        if (next && available())
             await ports.save({ account, id, expected: before?.version ?? 0, record: next });
     }
 
     async function reconcileWrites(
         expected: Visit,
         catalog: CloudDirectory,
-        writes: ReadonlyMap<ThreadId, CloudConversation>,
+        newerRows: ReadonlyMap<ThreadId, CloudConversation>,
     ) {
         const saved = await ports.pendingWrites?.(expected.owner.accountScope);
         assertVisit(expected);
-        const receipts = new Map(
-            saved?.map(({ id, change, receipt }) => [id, { change, receipt }]),
-        );
-        for (const [id, { change }] of receipts) {
-            if (!writes.has(id)) expected.unsettled.set(id, change);
-        }
+        const receipts = new Map(saved?.map(({ id, receipt }) => [id, receipt]));
+        saved?.forEach(({ id, change }) => {
+            if (!newerRows.has(id)) expected.unsettled.set(id, change);
+        });
         for (const [id, change] of expected.unsettled) {
-            if (writes.has(id)) continue;
+            if (newerRows.has(id)) continue;
             try {
                 const row = await desktop.cloud({ action: "read", id }, expected.owner);
                 assertVisit(expected);
+                if (newerRows.has(id)) continue;
                 acceptRow(catalog.conversations, row);
-                await settleMatchingWrite(expected, row, change, receipts.get(id)?.receipt);
+                await settleMatchingWrite(expected, row, change, receipts.get(id));
                 const scope = expected.owner.accountScope;
-                ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
+                ports.observeArchive?.(scope, cardId(scope, id), row.archived);
             } catch {
                 assertVisit(expected);
             }
@@ -454,12 +466,12 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         if (active.writing.has(row.id) || active.unsettled.has(row.id))
             return { status: "pending" };
         active.writing.add(row.id);
-        active.catalogRead?.writes.set(row.id, row);
+        active.catalogRead?.newerRows.set(row.id, row);
         try {
             const result = await dispatchConversationChange(active, row.id, boardRoute, change);
             assertVisit(active);
             if (result.status === "pending") active.unsettled.set(row.id, change);
-            else if (result.row) acceptWriteResult(active, result.row);
+            else if (result.row) acceptExactRow(active, result.row);
             return result;
         } catch (error) {
             if (current() === active) active.unsettled.set(row.id, change);
@@ -469,10 +481,24 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         }
     }
 
-    function acceptWriteResult(active: Visit, row: CloudConversation) {
-        const rows = active.catalog?.conversations ?? active.recent;
-        if (rows) acceptRow(rows, row);
-        active.catalogRead?.writes.set(row.id, row);
+    function acceptExactRow(active: Visit, row: CloudConversation) {
+        if (active.catalog) acceptRow(active.catalog.conversations, row);
+        else {
+            active.recent ??= [];
+            acceptRow(active.recent, row);
+        }
+        active.catalogRead?.newerRows.set(row.id, row);
+    }
+
+    function observe(active: Visit, records: Record<string, CardRecord>) {
+        const { catalog } = active;
+        if (!catalog || active.catalogRead || active.writing.size > 0)
+            return active.observation.runSubmissions();
+        return active.observation.run(
+            catalog.conversations,
+            active.replyTargets,
+            unfinishedCloudRows(catalog.conversations, active.owner.accountScope, records),
+        );
     }
 
     async function dispatchConversationChange(
@@ -537,13 +563,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             assertVisit(active);
             const records = active.catalog || active.recent ? await ports.load(scope) : {};
             assertVisit(active);
-            const catalog = active.catalog;
-            if (writes && catalog && !active.catalogRead && active.writing.size === 0)
-                void active.observation.run(
-                    catalog.conversations,
-                    active.replyTargets,
-                    unfinishedCloudRows(catalog.conversations, scope, records),
-                );
+            if (writes) void observe(active, records);
             return projectSnapshot(base, active, records, writes);
         },
         changeConversation,
