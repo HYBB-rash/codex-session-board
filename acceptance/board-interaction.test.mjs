@@ -1566,6 +1566,7 @@ function isolatedWebHost() {
     const account = { scope: todo.accountScope };
     const previewReads = [];
     const runs = [];
+    const renames = [];
     const speeds = [
         { id: "priority", name: "快速" },
         { id: "default", name: "标准" },
@@ -1607,6 +1608,11 @@ function isolatedWebHost() {
             cloud.drafts.push(body);
             return true;
         },
+        "/api/cloud-rename": (body) => {
+            const request = Promise.withResolvers();
+            renames.push({ ...request, body });
+            return request.promise;
+        },
         "/api/preview-reply": (body) => {
             requireInBrowser(body.id === card.id, "preview requested another card");
             const request = Promise.withResolvers();
@@ -1644,6 +1650,7 @@ function isolatedWebHost() {
         todos,
         previewReads,
         runs,
+        renames,
         runOptions,
         failSnapshots(failing) {
             snapshotFailure = failing;
@@ -3281,6 +3288,70 @@ test("Chat and Work open default drafts during loading and an open picker receiv
     isolatedWebCheck(context, earlyCloudDraft));
 test("card background, keyboard title and TODO title retain their separate actions", (context) =>
     isolatedWebCheck(context, cardBindings));
+
+async function confirmedCloudRename(host, source) {
+    const original = host.card.title;
+    const desired = "提交的标题";
+    const laterDraft = "后来输入的草稿";
+    const noteDraft = "尚未提交的备注";
+    Object.assign(host.card, {
+        accountScope: host.account.scope,
+        source: "cloud",
+        cloudSource: source,
+        canRename: true,
+    });
+    const find = (selector) => document.querySelector(selector);
+    const field = () => find("#editor[open] #cloud-title");
+    const save = () => find("#editor[open] #cloud-rename");
+    const notice = () => find("#editor[open] #notice").textContent;
+    const input = (node, text) => {
+        node.value = text;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    find("#refresh").click();
+    await until(() => find(".card .project-tag"), "cloud card did not render");
+    (
+        await until(() => find('.card [data-action="adjust"]:enabled'), "editor could not open")
+    ).click();
+    await until(field, "title field did not render");
+    input(field(), desired);
+    input(find("#editor #note"), noteDraft);
+    await until(() => !save().disabled, "rename was unavailable");
+    save().click();
+    const request = await until(() => host.renames[0], "rename was not sent");
+    requireInBrowser(request.body.previousTitle === original, "rename used an optimistic title");
+    Object.assign(host.card, { title: desired, confirmedCloudTitle: original, canRename: false });
+    if (source === "work") request.reject(new Error("App 回执连接已断开"));
+    else request.resolve({ status: "pending" });
+    await until(() => !field().readOnly, "the title field stayed locked");
+    requireInBrowser(!notice().includes("已保存"), "editor claimed an unconfirmed title was saved");
+    requireInBrowser(field().value === desired, "editor discarded the submitted title");
+    if (source === "work") input(field(), laterDraft);
+    delete host.card.confirmedCloudTitle;
+    host.card.canRename = true;
+    find("#refresh").click();
+    await until(
+        () => find("#editor #dialog-title").textContent.trim() === desired,
+        "editor missed the confirmed title",
+    );
+    requireInBrowser(find("#editor #note").value === noteDraft, "readback replaced the note draft");
+    requireInBrowser(host.renames.length === 1, "readback repeated the rename");
+    if (source === "work") {
+        requireInBrowser(field().value === laterDraft, "readback replaced a newer title draft");
+        requireInBrowser(
+            !notice().includes("已保存") && !save().disabled,
+            "newer draft was treated as saved",
+        );
+    } else
+        requireInBrowser(
+            notice().includes("会话标题已保存"),
+            "editor did not confirm the saved title",
+        );
+}
+
+for (const source of ["chat", "work"])
+    test(`cloud ${source} rename stays unconfirmed until the actual title is read back`, (context) =>
+        isolatedWebCheck(context, confirmedCloudRename, source));
 
 async function sessionLinkCopiesWithoutOpeningCard(host) {
     const localUrl = `codex://threads/${host.card.threadId}`;

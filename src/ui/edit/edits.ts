@@ -10,7 +10,10 @@ import type SessionEditor from "./SessionEditor.vue";
 export interface EditorPorts {
     save(session: BoardSession, edit: ReturnType<typeof stateEdit>): Promise<void>;
     refresh(session: BoardSession): Promise<BoardSession>;
-    rename?(session: BoardSession, title: string): Promise<string>;
+    rename?: {
+        submit(session: BoardSession, title: string): Promise<string | undefined>;
+        confirmedTitle(session: BoardSession): string | undefined;
+    };
     closed(session: BoardSession): void;
     failed(message: string, session: BoardSession): void;
 }
@@ -111,9 +114,8 @@ export async function saveSessionEdit(
     }
 }
 
-function acceptTitle(ports: EditsPorts, session: BoardSession, title: string) {
-    const current = ports.snapshot().sessions.find((row) => matchesSession(session, row));
-    if (current?.title === session.title) ports.accept({ ...current, title });
+function confirmedTitle(card?: BoardSession) {
+    return card?.confirmedCloudTitle ?? card?.title;
 }
 
 export function createBoardEdits(
@@ -122,39 +124,59 @@ export function createBoardEdits(
     openEditor: OpenEditor,
     ports: EditsPorts,
 ) {
-    const editor: EditorPorts = {
-        async rename(session, title) {
-            if (ports.busy()) throw new Error("已有操作正在执行，请稍后改名。");
-            const desired = title.trim();
-            if (!desired || desired.length > 200) throw new Error("请输入 1 至 200 字的会话标题");
-            const done = ports.changes.patch(ports.snapshot().accountScope, session, {
+    const currentSession = (session: BoardSession) =>
+        ports.snapshot().sessions.find((row) => matchesSession(session, row));
+    function acceptTitle(session: BoardSession, title: string) {
+        const current = currentSession(session);
+        if (current && confirmedTitle(current) === session.title)
+            ports.accept({ ...current, title, confirmedCloudTitle: title });
+        return title;
+    }
+    async function readBackTitle(session: BoardSession, desired: string) {
+        await ports.load();
+        if (confirmedTitle(currentSession(session)) === desired) return desired;
+        return undefined;
+    }
+    function renameIsPending(session: BoardSession, desired: string) {
+        const current = currentSession(session);
+        return current?.title === desired && current.confirmedCloudTitle !== undefined;
+    }
+    async function submitTitle(session: BoardSession, desired: string) {
+        let receipt: CloudWriteResult;
+        try {
+            receipt = (await ports.request("/api/cloud-rename", {
+                id: session.id,
                 title: desired,
-            });
-            ports.invalidateSnapshot();
-            try {
-                const receipt = (await ports.request("/api/cloud-rename", {
-                    id: session.id,
+                previousTitle: session.title,
+            })) as CloudWriteResult;
+        } catch (error) {
+            const confirmed = await readBackTitle(session, desired);
+            if (confirmed !== undefined || renameIsPending(session, desired)) return confirmed;
+            throw error;
+        }
+        if (receipt.status === "confirmed") return acceptTitle(session, receipt.row.title);
+        if (receipt.status === "rejected") throw new Error(receipt.message);
+        return readBackTitle(session, desired);
+    }
+    const editor: EditorPorts = {
+        rename: {
+            confirmedTitle: (session) => confirmedTitle(currentSession(session)),
+            async submit(session, title) {
+                if (ports.busy()) throw new Error("已有操作正在执行，请稍后改名。");
+                const desired = title.trim();
+                if (!desired || desired.length > 200)
+                    throw new Error("请输入 1 至 200 字的会话标题");
+                const done = ports.changes.patch(ports.snapshot().accountScope, session, {
                     title: desired,
-                    previousTitle: session.title,
-                })) as CloudWriteResult;
-                if (receipt.status === "confirmed") {
-                    acceptTitle(ports, session, receipt.row.title);
-                    return receipt.row.title;
-                }
-                if (receipt.status === "rejected") throw new Error(receipt.message);
-                await ports.load();
-                return desired;
-            } catch (error) {
-                await ports.load();
-                const current = ports
-                    .snapshot()
-                    .sessions.find((row) => matchesSession(session, row));
-                if (current?.title === desired) return desired;
-                throw error;
-            } finally {
+                });
                 ports.invalidateSnapshot();
-                done();
-            }
+                try {
+                    return await submitTitle(session, desired);
+                } finally {
+                    ports.invalidateSnapshot();
+                    done();
+                }
+            },
         },
         async save(session, edit) {
             if (ports.busy()) throw new Error("已有操作正在执行，请稍后保存。");

@@ -1490,8 +1490,13 @@ for (const { change, archived } of lostWriteCases) {
         const card = [...initial.sessions, ...initial.archivedSessions][0];
         assert(card);
         const result = board.changeConversation(card.id, change, "fixture");
-        if (change.kind === "rename") await assert.rejects(result, /App receipt connection closed/);
-        else assert.deepEqual(await result, { status: "pending" });
+        if (change.kind === "rename") {
+            await assert.rejects(result, /App receipt connection closed/);
+            const pending = (await board.snapshot(base, false)).sessions[0];
+            assert.equal(pending?.title, change.title);
+            assert.equal(pending?.confirmedCloudTitle, before.title);
+            assert.equal(pending?.archivePending, undefined);
+        } else assert.deepEqual(await result, { status: "pending" });
         assert.equal(routeProtected, false);
         assert(journal);
         assert.deepEqual(await board.changeConversation(card.id, change, "fixture"), {
@@ -1510,6 +1515,7 @@ for (const { change, archived } of lostWriteCases) {
         const current = await board.snapshot(base, false, true);
         const settled = (after.archived ? current.archivedSessions : current.sessions)[0];
         assert.equal(settled?.title, after.title);
+        assert.equal(settled?.confirmedCloudTitle, undefined);
         assert.equal(settled?.canRename, true);
         assert.equal(settled?.archivePending, undefined);
         assert.equal(journal, undefined);

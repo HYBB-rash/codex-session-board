@@ -12,14 +12,14 @@
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
-        <template v-if="session?.canRename && active?.ports.rename && !active.fixedState">
+        <template v-if="(session?.canRename || awaitingRename) && active?.ports.rename && !active.fixedState">
             <label for="cloud-title">会话标题</label>
             <input id="cloud-title" v-model="title" type="text" maxlength="200" :readonly="busy">
             <button
                 id="cloud-rename"
                 type="button"
                 class="quiet"
-                :disabled="busy || !title.trim() || title.trim() === session.title"
+                :disabled="busy || !!awaitingRename || !title.trim() || title.trim() === session?.title"
                 @click="rename">
                 保存标题
             </button>
@@ -75,7 +75,7 @@
 </dialog>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { errorText } from "../../error-text";
 import type { BoardSession } from "../session";
 import { failedEdit, readDraft, writeDraft } from "./drafts";
@@ -88,6 +88,7 @@ const session = computed(() => active.value?.card);
 const states = shallowRef<Record<string, string>>({});
 const state = ref("");
 const title = ref("");
+const awaitingRename = ref<string>();
 const editedNote = ref<string>();
 const editedDeferReason = ref<string>();
 const note = computed(() => editedNote.value ?? session.value?.note ?? "");
@@ -146,6 +147,7 @@ function closed() {
     }
     const edit = active.value;
     active.value = undefined;
+    awaitingRename.value = undefined;
     if (edit) edit.ports.closed(edit.card);
 }
 
@@ -175,20 +177,44 @@ function editorState(card: BoardSession) {
     return card.state ?? (card.cloudSource ? "auto" : "");
 }
 
+function acceptRename(edit: Edit, confirmed: string, submitted: string) {
+    awaitingRename.value = undefined;
+    active.value = { ...edit, card: { ...edit.card, title: confirmed } };
+    if (title.value.trim() === submitted) {
+        title.value = confirmed;
+        notice.value = "会话标题已保存。";
+    }
+}
+
+watch(
+    () => {
+        const edit = active.value;
+        const submitted = awaitingRename.value;
+        if (edit && submitted && edit.ports.rename?.confirmedTitle(edit.card) === submitted)
+            return submitted;
+        return undefined;
+    },
+    (confirmed) => {
+        if (confirmed && active.value) acceptRename(active.value, confirmed, confirmed);
+    },
+);
+
 async function rename() {
     const edit = active.value;
-    if (!edit?.ports.rename || busy.value) return;
+    if (!edit?.ports.rename || busy.value || awaitingRename.value) return;
     busy.value = true;
     notice.value = "";
     const desired = title.value.trim();
     active.value = { ...edit, card: { ...edit.card, title: desired } };
     const current = active.value;
     try {
-        const confirmed = await edit.ports.rename(edit.card, desired);
+        const confirmed = await edit.ports.rename.submit(edit.card, desired);
         if (active.value !== current) return;
-        active.value = { ...edit, card: { ...edit.card, title: confirmed } };
-        title.value = confirmed;
-        notice.value = "会话标题已保存。";
+        if (confirmed !== undefined) acceptRename(edit, confirmed, desired);
+        else {
+            active.value = edit;
+            awaitingRename.value = desired;
+        }
     } catch (error) {
         if (active.value === current) {
             active.value = edit;

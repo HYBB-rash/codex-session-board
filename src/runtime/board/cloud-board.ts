@@ -108,8 +108,10 @@ function cloudSource(origin: CloudConversation["origin"]) {
     return origin === null ? "chat" : "unknown";
 }
 
-function pendingTitle(row: CloudConversation, change?: CloudChange) {
-    return change?.kind === "rename" ? change.title : row.title;
+function projectTitle(row: CloudConversation, change?: CloudChange) {
+    return change?.kind === "rename"
+        ? { title: change.title, confirmedCloudTitle: row.title }
+        : { title: row.title };
 }
 
 function unfinishedCloudRows(
@@ -147,7 +149,7 @@ function projectCard(
           };
     return {
         id,
-        title: pendingTitle(row, pending),
+        ...projectTitle(row, pending),
         source: "cloud",
         cloudSource: cloudSource(row.origin),
         ...(project && { cloudProject: project.title }),
@@ -156,7 +158,7 @@ function projectCard(
         canArchive: canWrite && !row.archived && !row.running && state !== "in_progress",
         canRestore: canWrite && row.archived,
         canRename: canWrite,
-        ...(pending && { archivePending: true }),
+        ...(pending?.kind === "archive" && { archivePending: true }),
         canOpen: true,
         canDefer: true,
         readOnly: row.archived,
