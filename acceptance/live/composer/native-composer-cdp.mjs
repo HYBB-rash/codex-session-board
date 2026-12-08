@@ -205,6 +205,7 @@ async function seedIdentity(client, worktreePicker = false) {
         const accountId = "00000000-0000-0000-0000-000000000001";
         const userId = "offline-composer-fixture-user";
         const native = scope.get(a.PO);
+        window.restoreAcceptanceAccount ??= () => scope.set(a.PO, native);
         scope.set(a.PO, {
             ...native,
             authenticatedAccountId: accountId,

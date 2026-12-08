@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { mark, modelSeen, seedIdentity, until } from "./native-composer-cdp.mjs";
+
+const page = "[data-codex-enhancer-wide-board]";
+const scrim = "[data-codex-enhancer-conversation-scrim]";
+const root = `document.querySelector('${page}')?.firstElementChild?.shadowRoot`;
+const snapshot = "data-codex-enhancer-workspace-navigation";
+const event = "codex-enhancer:workspace-navigation";
+const editor = `[...document.querySelectorAll('.ProseMirror[contenteditable=true]')].find(x=>x.checkVisibility())`;
+const card = (thread, selector) =>
+    `${root}?.querySelector('.card[data-id="${thread}"] ${selector}')`;
+
+async function wideBoard(client) {
+    const expand = `document.querySelector('[data-codex-enhancer-tasks]')?.shadowRoot?.getElementById('board-expand')`;
+    await until(() => client.evaluate(`Boolean(${expand})`), "wide board button");
+    await client.evaluate(`${expand}.click()`);
+    await until(() => client.evaluate(`Boolean(${root}?.getElementById('board'))`), "wide board");
+    await until(
+        () => client.evaluate(`document.querySelector('${page}')?.hasAttribute('${snapshot}')`),
+        "workspace subscription",
+    );
+    await client.call(
+        ({ page, snapshot, event }) => {
+            const panel = document.querySelector(page);
+            const updates = [JSON.parse(panel.getAttribute(snapshot))];
+            window.navigationLive = { panel, updates };
+            panel.addEventListener(event, () =>
+                updates.push(JSON.parse(panel.getAttribute(snapshot))),
+            );
+        },
+        { page, snapshot, event },
+    );
+}
+
+async function openCard(client, thread) {
+    const title = card(thread, ".card-title");
+    await until(() => client.evaluate(`Boolean(${title})`), "wide board session card");
+    await client.evaluate(
+        `(() => { (${title}).closest('details').open = true; ${title}.focus(); ${title}.click(); })()`,
+    );
+    await until(
+        () =>
+            client.evaluate(
+                `Boolean(document.querySelector('[data-codex-enhancer-conversation-toggle]'))`,
+            ),
+        "native conversation title actions",
+    );
+}
+
+async function archiveCurrent(client, thread) {
+    await wideBoard(client);
+    await openCard(client, thread);
+    await client.evaluate(
+        `document.querySelector('[data-codex-enhancer-conversation-close]').click()`,
+    );
+    const archive = card(thread, '[data-action="archive"]');
+    await until(
+        () => client.evaluate(`Boolean(${archive} && !${archive}.disabled)`),
+        "archivable current session",
+    );
+    await client.evaluate(`${archive}.click()`);
+    const update = await until(
+        () =>
+            client.evaluate(
+                `window.navigationLive.updates.find(x=>x.reason === 'archive-fallback')`,
+            ),
+        "native archive fallback",
+    );
+    assert.equal(
+        await client.evaluate(`window.navigationLive.panel === document.querySelector('${page}')`),
+        true,
+    );
+    await until(() => client.evaluate(`!${card(thread, ".card-title")}`), "archived card removed");
+    mark("archive-retains-wide-board", { thread, update, samePanel: true });
+}
+
+async function sendBoardDraft(client) {
+    const open = `${root}?.getElementById('new-session')`;
+    await until(
+        () => client.evaluate(`Boolean(${open} && !${open}.disabled)`),
+        "board new session button",
+    );
+    await client.evaluate(`${open}.click()`);
+    await until(
+        () =>
+            client.evaluate(`(() => {
+        const root = ${root};
+        if (root?.getElementById('new-target')?.open) root.getElementById('new-target-open').click();
+        return !!document.querySelector('${scrim}') && !document.querySelector('[data-codex-enhancer-conversation-loading]') && !!${editor};
+    })()`),
+        "board-owned native draft editor",
+    );
+    await client.evaluate(
+        `window.navigationLive.scrim = document.querySelector('${scrim}'); ${editor}.focus()`,
+    );
+    const text = "navigation acceptance first message from board draft";
+    await client.send("Input.insertText", { text });
+    await until(
+        () =>
+            client.evaluate(
+                `Boolean([...document.querySelectorAll('button[aria-label="Send"]')].find(x => x.checkVisibility() && !x.disabled))`,
+            ),
+        "native draft send button",
+    );
+    await client.evaluate("window.restoreAcceptanceAccount()");
+    await client.button("Send");
+    const promoted = await until(
+        () =>
+            client.evaluate(
+                `window.navigationLive.updates.findLast(x=>x.reason === 'draft-submitted' && x.page.kind === 'conversation')`,
+            ),
+        "native draft promoted to formal conversation",
+    );
+    await until(
+        () => client.evaluate(`document.body.innerText.includes('isolated echo')`),
+        "model reply in live draft timeline",
+    );
+    assert.ok(modelSeen.some((request) => JSON.stringify(request).includes(text)));
+    assert.equal(
+        await client.evaluate(
+            `window.navigationLive.panel === document.querySelector('${page}') && window.navigationLive.scrim === document.querySelector('${scrim}')`,
+        ),
+        true,
+    );
+    mark("board-draft-promotion", { promoted, samePanel: true, sameScrim: true });
+}
+
+async function leaveByNativeNavigation(client, thread) {
+    await seedIdentity(client);
+    await client.evaluate(`document.querySelector('${scrim}').click()`);
+    await openCard(client, thread);
+    await client.evaluate(
+        `document.querySelector('[data-codex-enhancer-conversation-toggle]').click()`,
+    );
+    const point = await until(
+        () =>
+            client.call(() => {
+                const choice = [
+                    ...document.querySelectorAll(
+                        'button,a,[role="button"],[data-sidebar-destination]',
+                    ),
+                ].find(
+                    (element) =>
+                        element.checkVisibility({ visibilityProperty: true }) &&
+                        [element.getAttribute("aria-label"), element.innerText?.trim()].some(
+                            (text) => text?.toLowerCase() === "new chat",
+                        ),
+                );
+                if (!choice) return null;
+                const bounds = choice.getBoundingClientRect();
+                return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+            }),
+        "visible native New chat control in expanded layout",
+    );
+    const previous = await client.evaluate(
+        `JSON.parse(document.querySelector('${page}').getAttribute('${snapshot}'))`,
+    );
+    assert.equal(previous.page.conversation.threadId, thread);
+    await client.send("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        button: "left",
+        clickCount: 1,
+        ...point,
+    });
+    await client.send("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        button: "left",
+        clickCount: 1,
+        ...point,
+    });
+    await until(
+        () =>
+            client.evaluate(
+                `!document.querySelector('${page}') && !document.querySelector('${scrim}') && !document.querySelector('[data-app-shell-active-page="true"] [data-above-composer-conversation-id]')`,
+            ),
+        "native New Chat exits wide board",
+    );
+    const result = await client.call(() => {
+        const { panel, scrim } = window.navigationLive;
+        return {
+            retired: !panel.isConnected && !scrim.isConnected,
+            oldBoardFocused: panel.contains(document.activeElement),
+            connectedFocus: Boolean(document.activeElement?.isConnected),
+        };
+    });
+    assert.deepEqual(result, { retired: true, oldBoardFocused: false, connectedFocus: true });
+    mark("user-navigation-retires-board", { ...result, from: thread });
+}
+
+export async function navigationLifecycle(client, thread, nextThread) {
+    await archiveCurrent(client, thread);
+    await sendBoardDraft(client);
+    await leaveByNativeNavigation(client, nextThread);
+}

@@ -7,18 +7,28 @@ const task = "[data-codex-enhancer-tasks]";
 const owner = "data-codex-enhancer-main-watch";
 const style = "[data-codex-enhancer-task-style]";
 const launcher = "[data-codex-enhancer-item='session-board']";
-const expected = { tasks: 1, styles: 1, launchers: 1, watch: true };
-const released = { tasks: 0, styles: 0, launchers: 0, watch: false };
+const routeOwner = "data-codex-enhancer-workspace-watch";
+const navReady = "data-codex-enhancer-workspace-navigation";
+const expected = { tasks: 1, styles: 1, launchers: 1, watch: true, routeWatches: 0 };
+const released = {
+    tasks: 0,
+    styles: 0,
+    launchers: 0,
+    watch: false,
+    routeWatches: 0,
+    retiredBoard: true,
+};
 
-function resources({ task, owner, style, launcher }) {
+function resources({ task, owner, style, launcher, routeOwner }) {
     return {
         tasks: document.querySelectorAll(task).length,
         styles: document.querySelectorAll(style).length,
         launchers: document.querySelectorAll(launcher).length,
         watch: Boolean(document.querySelector(`[${owner}]`)),
+        routeWatches: document.querySelectorAll(`[${routeOwner}]`).length,
     };
 }
-const selectors = { task, owner, style, launcher };
+const selectors = { task, owner, style, launcher, routeOwner };
 const inspect = (client) => client.call(resources, selectors);
 
 async function ready(client) {
@@ -73,9 +83,10 @@ async function pagehideReceipt(client) {
     await client.send("Runtime.addBinding", { name: binding });
     await client.evaluate(`(() => {
         const previous = document.querySelector('${task}');
+        const panel = document.querySelector('[${routeOwner}]');
         window.addEventListener('pagehide', () => {
             const counts = (${resources})(${JSON.stringify(selectors)});
-            window.${binding}(JSON.stringify({ ...counts, watch: previous.hasAttribute('${owner}') }));
+            window.${binding}(JSON.stringify({ ...counts, watch: previous.hasAttribute('${owner}'), retiredBoard: !panel || (!panel.isConnected && !panel.hasAttribute('${routeOwner}')) }));
         }, { once: true });
     })()`);
     return {
@@ -99,10 +110,11 @@ async function reloadWindow(client) {
     const key = "sidebar-acceptance-reload";
     await client.evaluate(`(() => {
         const previous = document.querySelector('${task}');
+        const panel = document.querySelector('[${routeOwner}]');
         sessionStorage.removeItem('${key}');
         window.addEventListener('pagehide', () => {
             const counts = (${resources})(${JSON.stringify(selectors)});
-            sessionStorage.setItem('${key}', JSON.stringify({ ...counts, watch: previous.hasAttribute('${owner}') }));
+            sessionStorage.setItem('${key}', JSON.stringify({ ...counts, watch: previous.hasAttribute('${owner}'), retiredBoard: !panel || (!panel.isConnected && !panel.hasAttribute('${routeOwner}')) }));
         }, { once: true });
     })()`);
     await client.send("Page.reload");
@@ -123,6 +135,15 @@ async function openWindow(client, excluded) {
     );
 }
 
+async function armNavigation(client) {
+    if (process.env.NAVIGATION_LIVE !== "1") return;
+    await client.evaluate(`document.querySelector("${launcher}").click()`);
+    await until(
+        () => client.evaluate(`!!document.querySelector('[${routeOwner}][${navReady}]')`),
+        "active workspace watch before closing window",
+    );
+}
+
 export async function windowLifecycle(primary, firstId) {
     await ready(primary);
     await visibility(primary);
@@ -131,6 +152,7 @@ export async function windowLifecycle(primary, firstId) {
     try {
         await seedIdentity(second);
         await ready(second);
+        await armNavigation(second);
         const cleanup = await pagehideReceipt(second);
         await second.send("Page.close");
         await until(
@@ -148,6 +170,7 @@ export async function windowLifecycle(primary, firstId) {
     try {
         await seedIdentity(reopened);
         await ready(reopened);
+        await armNavigation(reopened);
         const counts = await reloadWindow(reopened);
         assert.deepEqual(await inspect(primary), expected);
         mark("native-window-reopened-and-reloaded", {

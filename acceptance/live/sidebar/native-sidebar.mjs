@@ -9,6 +9,7 @@ import {
     targets,
     until,
 } from "./native-composer-cdp.mjs";
+import { navigationLifecycle } from "./native-navigation.mjs";
 import { windowLifecycle } from "./native-sidebar-windows.mjs";
 
 const item = "[data-codex-enhancer-item='session-board']";
@@ -268,6 +269,7 @@ async function run(client) {
     await navigation(client, first);
     await nativeInput(client);
     await overlay(client, second);
+    if (process.env.NAVIGATION_LIVE === "1") await navigationLifecycle(client, second, first);
     await nativeSidebarReplacement(client);
 }
 

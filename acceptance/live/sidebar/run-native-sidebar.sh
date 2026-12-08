@@ -8,10 +8,12 @@ export HOME=/tmp/test-home USER=tester PATH=/tmp/test-node:/usr/bin:/bin
 export XDG_RUNTIME_DIR="$HOME/run" XDG_SESSION_TYPE=x11 CODEX_ENHANCER_SOURCE=/tmp/codex-original
 export CODEX_ENHANCER_LOG_STDOUT=1 CODEX_LINUX_DISABLE_USAGE_REPORTING=1 APP_CDP_PORT=19848
 export APP_BUILD="${1:?Supply the expected Desktop version}"
+export NAVIGATION_LIVE="${2:-0}"
 unset DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY XAUTHORITY XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
 install -d -m 700 "$XDG_RUNTIME_DIR" "$HOME/runtime"
 cd "$HOME/runtime"
 cp -a /tmp/sidebar-runtime dist
+if [[ -f /tmp/sidebar-release.json ]]; then install -m 644 /tmp/sidebar-release.json release.json; fi
 install -m 644 /tmp/sidebar-suite/sidebar/*.mjs /tmp/sidebar-suite/composer/native-composer-cdp.mjs .
 node dist/bin/codex-enhancer.js install --copy
 mkdir -p state/codex-home state/session-board
@@ -33,9 +35,31 @@ export DISPLAY=:78
 for _ in {1..50}; do [[ -S /tmp/.X11-unix/X78 ]] && break; sleep .1; done
 if ! dbus-run-session -- bash -c '
     openbox --sm-disable > "$HOME/openbox.log" 2>&1 &
-    node dist/bin/codex-enhancer.js launch --ozone-platform=x11 \
-        --remote-debugging-port="$APP_CDP_PORT" --remote-debugging-address=127.0.0.1
+    set -e
+    launch=$(node dist/bin/codex-enhancer.js launch --ozone-platform=x11 \
+        --remote-debugging-port="$APP_CDP_PORT" --remote-debugging-address=127.0.0.1)
+    printf "%s\n" "$launch"
     node native-sidebar.mjs
+    if [[ $NAVIGATION_LIVE == 1 ]]; then
+        for exe in /proc/[0-9]*/exe; do
+            if [[ $(readlink "$exe") == "$PWD/state/test-app/ChatGPT" ]]; then
+                pid=${exe#/proc/}
+                kill -TERM "${pid%/exe}" 2>/dev/null || :
+            fi
+        done
+        for _ in {1..60}; do
+            matching=0
+            for exe in /proc/[0-9]*/exe; do
+                if [[ $(readlink "$exe") == "$PWD/state/test-app/ChatGPT" ]]; then matching=1; fi
+            done
+            [[ $matching == 0 ]] && break
+            sleep .25
+        done
+        node dist/bin/codex-enhancer.js uninstall
+        cmp /tmp/codex-original/resources/app.asar state/test-app/resources/app.asar
+        [[ ! -e state/test-app/.codex-enhancer-link.json ]]
+        printf "%s\n" "Native copy archive restored and runtime link removed."
+    fi
 '; then
     tail -n 35 logs/runtime.jsonl logs/desktop.log >&2 || true
     exit 1
