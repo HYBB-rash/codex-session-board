@@ -2,7 +2,7 @@
 <button type="button" id="archive-history-open" class="quiet" @click="dialog?.showModal()">
     已归档会话
 </button>
-<dialog ref="dialog" class="archive-history" aria-labelledby="archive-history-title" @close="back">
+<dialog ref="dialog" class="archive-history" aria-labelledby="archive-history-title" @close="closed">
     <header class="archive-heading">
         <h2 id="archive-history-title">{{ reading?.session.title ?? "已归档会话" }}</h2>
         <button type="button" class="quiet" data-side-chat-fallback @click="dialog?.close()">关闭</button>
@@ -56,6 +56,7 @@ import { computed, nextTick, reactive, ref, shallowRef } from "vue";
 import { withInFlight } from "../../runtime/requests.js";
 import { type BoardSession, cloudSourceLabels } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
+import type { OpenCloudArchive } from "./controls";
 
 interface HistoryTurn {
     id: string;
@@ -68,7 +69,7 @@ const props = defineProps<{
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
     read(id: string): Promise<unknown>;
-    openCloud(session: BoardSession): Promise<void>;
+    openCloud: OpenCloudArchive;
     restore(session: BoardSession, inline: () => boolean): Promise<string | undefined>;
 }>();
 type Reading = { session: BoardSession; turns?: HistoryTurn[]; loading: boolean };
@@ -97,11 +98,40 @@ function back() {
     message.value = "";
 }
 
-async function open(session: BoardSession) {
-    if (session.cloudSource) {
-        dialog.value?.close();
-        return props.openCloud(session);
+function closed() {
+    if (!dialog.value?.open) back();
+}
+
+function focusArchiveRow(history: HTMLDialogElement, id: string) {
+    const row = history.querySelector<HTMLElement>(`[data-archive-id="${CSS.escape(id)}"]`);
+    const target = row?.querySelector<HTMLElement>("button:enabled") ?? history.querySelector("input");
+    target?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+    return Boolean(row);
+}
+
+async function viewCloudArchive(session: BoardSession) {
+    const history = dialog.value;
+    if (!history?.open) return;
+    const scroll = history.scrollTop;
+    back();
+    history.close();
+    let returned = false;
+    function restoreFocus() {
+        if (returned || !history?.isConnected) return;
+        returned = true;
+        if (!history.open) history.showModal();
+        history.scrollTop = scroll;
+        focusArchiveRow(history, session.id);
     }
+    const opened = await props.openCloud(session.id, restoreFocus);
+    if (opened !== true) restoreFocus();
+    if (typeof opened === "string" && history.isConnected && history.open)
+        message.value = opened;
+}
+
+async function open(session: BoardSession) {
+    if (session.cloudSource) return viewCloudArchive(session);
     const current = reactive<Reading>({ session, loading: true });
     reading.value = current;
     message.value = "";
@@ -136,13 +166,8 @@ async function showSession(id: string) {
     query.value = "";
     dialog.value?.showModal();
     await nextTick();
-    const row = [...(dialog.value?.querySelectorAll<HTMLElement>("[data-archive-id]") ?? [])]
-        .find((item) => item.getAttribute("data-archive-id") === id);
-    row?.querySelector<HTMLElement>("button:enabled")?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: "nearest" });
-    if (!row) {
+    if (dialog.value?.open && !focusArchiveRow(dialog.value, id)) {
         message.value = "当前归档列表中没有此会话。";
-        dialog.value?.querySelector("input")?.focus();
     }
 }
 

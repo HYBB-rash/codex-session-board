@@ -2467,6 +2467,95 @@ test("desktop session and TODO card priority controls support focus, failure and
         checkRevokedPriority,
     ]));
 
+async function cloudArchiveReturnFixture(mount) {
+    const archived = ["chat", "work"].map((cloudSource) => ({
+        ...initialCard(),
+        id: `cloud-${cloudSource}`,
+        title: `Archived ${cloudSource}`,
+        source: "cloud",
+        cloudSource,
+        archived: true,
+        canOpen: true,
+        canRestore: true,
+    }));
+    const snapshot = {
+        accountScope: "a".repeat(64),
+        states: {},
+        sessions: [],
+        archivedSessions: archived,
+        health: {},
+        projectCatalog: { loaded: true, items: [] },
+    };
+    const panel = document.querySelector("main");
+    const opens = [];
+    const unmount = mount(
+        panel,
+        async () => snapshot,
+        () => {},
+        {
+            open(id, _origin, restoreFocus) {
+                const pending = { id, restoreFocus, ...Promise.withResolvers() };
+                opens.push(pending);
+                return pending.promise;
+            },
+            close() {},
+        },
+    );
+    const root = panel.firstElementChild.shadowRoot;
+    const openHistory = await until(
+        () => root.querySelector("#archive-history-open"),
+        "archive history control missing",
+    );
+    const history = root.querySelector(".archive-history");
+    openHistory.click();
+    const search = history.querySelector("input");
+    search.value = "Archived chat";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    const chat = () =>
+        history.querySelector('[data-archive-id="cloud-chat"] [data-side-chat-focus]');
+    (await until(chat, "archived Chat row missing")).click();
+    requireInBrowser(!history.open && opens[0]?.id === "cloud-chat", "native Chat did not open");
+    opens[0].restoreFocus();
+    opens[0].reject(new Error("App 无法读取该会话"));
+    await until(
+        () =>
+            history.open &&
+            history.querySelector(".archive-feedback").textContent.includes("App 无法读取"),
+        "native failure did not return to archive history",
+    );
+    requireInBrowser(
+        search.value === "Archived chat" && root.activeElement === chat(),
+        "search or focus was lost",
+    );
+    search.value = "Archived work";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    const work = () =>
+        history.querySelector('[data-archive-id="cloud-work"] [data-side-chat-focus]');
+    (await until(work, "archived Work row missing")).click();
+    requireInBrowser(!history.open && opens[1]?.id === "cloud-work", "native Work did not open");
+    opens[1].resolve(true);
+    await sleep(30);
+    requireInBrowser(!history.open, "archive history obscured the native conversation");
+    opens[1].restoreFocus();
+    await until(
+        () => history.open && root.activeElement === work(),
+        "closing Work did not restore the archive row",
+    );
+    requireInBrowser(search.value === "Archived work", "closing Work cleared the archive search");
+    work().click();
+    requireInBrowser(
+        !history.open && opens[2]?.id === "cloud-work",
+        "archived Work could not reopen",
+    );
+    unmount();
+    opens[2].restoreFocus();
+    opens[2].resolve(true);
+    requireInBrowser(!history.isConnected, "disposed board restored an old history dialog");
+}
+
+test("archived cloud conversations return to the same search and row after native viewing", (context) =>
+    desktopBoardCheck(context, cloudArchiveReturnFixture, []));
+
 function recentFixture(mount, connect) {
     const scope = { value: "first" };
     const receipts = [];

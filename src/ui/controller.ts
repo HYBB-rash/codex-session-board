@@ -78,7 +78,7 @@ export interface BoardDialogPorts extends Pick<BoardWritePorts, "announce"> {
 }
 
 export interface BoardConversation {
-    open(id: string, origin?: HTMLElement): Promise<boolean>;
+    open(id: string, origin?: HTMLElement, restoreFocus?: () => void): Promise<boolean>;
     close(): void;
 }
 
@@ -207,10 +207,11 @@ export function startBoardPage(
     async function openSession(
         id: string,
         native?: () => Promise<boolean>,
+        reportError = (message: string) => announce(message, true),
     ): Promise<true | undefined> {
         if (sessionActionBlocked(id) || openingSession) return;
         if (sessionById(id)?.canOpen === false) {
-            announce("主机暂不可用，无法打开会话。", true);
+            reportError("主机暂不可用，无法打开会话。");
             return;
         }
         openingSession = true;
@@ -221,7 +222,7 @@ export function startBoardPage(
             announce("已发送会话跳转请求。");
             return true;
         } catch (error) {
-            announce(errorText(error), true);
+            reportError(errorText(error));
             return;
         } finally {
             openingSession = false;
@@ -528,8 +529,17 @@ export function startBoardPage(
         }
     }
     const archive = createBoardArchive({
-        async openCloud(session) {
-            if (openConversation) await openSession(session.id, () => openConversation(session.id));
+        async openCloud(id, restoreFocus) {
+            if (!openConversation) return "当前无法打开云端会话。";
+            let failure: string | undefined;
+            const opened = await openSession(
+                id,
+                () => openConversation(id, undefined, restoreFocus),
+                (message) => {
+                    failure = message;
+                },
+            );
+            return opened ?? failure;
         },
         ...page,
         displaySnapshot,

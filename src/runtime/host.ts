@@ -772,9 +772,12 @@ async function waitForConversation(
 
 function returnFocusToTrigger(
     panel: HTMLElement,
+    navigate: Parameters<OpenConversation>[0],
     origin?: HTMLElement,
-    findCardTrigger?: () => HTMLElement | null,
+    restoreFocus?: () => void,
 ) {
+    if (restoreFocus) return restoreFocus;
+    const findCardTrigger = typeof navigate === "function" ? undefined : navigate.findCardTrigger;
     const root = panel.firstElementChild?.shadowRoot;
     const focus = root?.activeElement ?? document.activeElement;
     const trigger =
@@ -800,8 +803,7 @@ async function openConversation(
     if (!panel || !contentBox(!!host.wide)) return "unavailable";
     const start = origin?.getBoundingClientRect();
     const loading = loadingConversation();
-    const findCardTrigger = typeof navigate === "function" ? undefined : navigate.findCardTrigger;
-    const returnFocus = returnFocusToTrigger(panel, origin, findCardTrigger);
+    const returnFocus = returnFocusToTrigger(panel, navigate, origin, options?.restoreFocus);
     const conversation = mountConversation(host, panel, loading, returnFocus, options?.closed);
     if (!conversation) return "unavailable";
     if (options?.draft === "new") conversation.scrim.setAttribute(boardNewConversation, "");

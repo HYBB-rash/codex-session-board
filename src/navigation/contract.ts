@@ -50,7 +50,7 @@ export type OpenConversation = (
         | (() => Promise<unknown>)
         | { openCard(): Promise<ConversationTarget>; findCardTrigger?(): HTMLElement | null },
     origin?: HTMLElement,
-    options?: { draft?: "new" | "todo"; closed?(): void },
+    options?: { draft?: "new" | "todo"; closed?(): void; restoreFocus?(): void },
 ) => Promise<ConversationOpenResult>;
 
 export interface NavigationLayout {
