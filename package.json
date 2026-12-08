@@ -1,6 +1,6 @@
 {
     "name": "codex-enhancer",
-    "version": "0.4.61",
+    "version": "0.4.62",
     "private": true,
     "description": "Proof of concept that loads an external runtime into a test copy of Codex Desktop and mounts an extension page in the official window.",
     "bin": {
@@ -9,16 +9,10 @@
     "scripts": {
         "build": "node scripts/build.mjs",
         "typecheck": "vue-tsc -p tsconfig.json",
-        "typecheck:ui": "npm run --silent typecheck",
-        "detect": "npm run build --silent && node dist/bin/codex-enhancer.js detect",
-        "install": "node -e \"if (process.env.npm_command === 'run-script') require('node:child_process').execSync('npm run build --silent && node dist/bin/codex-enhancer.js install', { stdio: 'inherit' })\"",
+        "enhancer": "npm run build --silent && node dist/bin/codex-enhancer.js",
         "install:enhancer": "bash scripts/install-enhancer.sh",
         "install:copy": "bash scripts/install-copy.sh",
         "install:in-place": "bash scripts/install-in-place.sh",
-        "uninstall": "npm run build --silent && node dist/bin/codex-enhancer.js uninstall",
-        "uninstall:in-place": "npm run build --silent && sudo node dist/bin/codex-enhancer.js uninstall --in-place",
-        "status": "npm run build --silent && node dist/bin/codex-enhancer.js status",
-        "launch": "npm run build --silent && node dist/bin/codex-enhancer.js launch",
         "lint": "biome check . && node scripts/format-tsx.mjs && npm run --silent lint:vue && node scripts/check-comments.mjs && node scripts/check-tsx-render.mjs",
         "lint:vue": "eslint \"src/**/*.vue\"",
         "format": "biome check --write . && node scripts/format-tsx.mjs --write && npm run --silent lint:vue -- --fix",
