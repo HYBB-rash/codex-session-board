@@ -20,9 +20,9 @@
 
 ## 编辑草稿
 
-看板和桌面任务侧栏共用[编辑器](edit/SessionEditor.vue)。保存前捕获本次编辑对象，防止旧回执清除后续草稿。重新核对更新状态和版本，保留已改的备注和搁置原因。保存成功清除草稿。取消时恢复打开时的草稿，或恢复保存失败时保留的值。[草稿键](edit/drafts.ts)包含宿主、会话和可用的账号范围。读取和清理旧键共用同一适用条件。浏览器存储不可用时保留内存副本。 [编辑确认规则](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
+看板和桌面任务侧栏共用[编辑器](edit/SessionEditor.vue)。提交时先捕获草稿并关闭编辑器。拒绝后重新打开可恢复状态、备注和搁置原因，重新核对读回最新版本。[草稿键](edit/drafts.ts)包含宿主、会话和可用的账号范围。读取和清理旧键共用同一适用条件。浏览器存储不可用时保留内存副本。 [编辑确认规则](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
 
-[浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement follows confirmed data and keeps save internals off the board` 覆盖旧保存回执和已编辑备注。它未验证两个账号使用相同宿主、会话 ID 时，一端保存失败并恰好切换账号的完整交错。
+[浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement updates immediately and reconciles without internal status feedback` 覆盖无回执时的即时落位、已生效但丢失的回执、旧回执回退和草稿恢复。
 
 ## 预览、原生路由和焦点
 

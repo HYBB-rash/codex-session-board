@@ -20,9 +20,9 @@ The [project panel](projects/ProjectManager.vue) shares text-field controls, dis
 
 ## Edit drafts
 
-The board and task sidebar share the [editor](edit/SessionEditor.vue). Capturing the edit before saving protects later drafts from old receipts. Rechecking refreshes state and revision while retaining notes and deferral reasons. Success clears the draft. Cancel restores the opening draft or the value retained after failure. [Draft keys](edit/drafts.ts) include host, conversation and available account scope. Reading and clearing legacy keys follow one rule. Unavailable browser storage falls back to memory. [Edit confirmation](../../docs/subsystems/board-edits.md) · [Record recovery](../../docs/subsystems/recovery.md)
+The board and task sidebar share the [editor](edit/SessionEditor.vue). Submitting captures the draft and closes the editor. Reopening after rejection restores the submitted state, note and deferral reason. Rechecking reads the latest revision. [Draft keys](edit/drafts.ts) include host, conversation and available account scope. Reading and clearing legacy keys follow one rule. Unavailable browser storage falls back to memory. [Edit confirmation](../../docs/subsystems/board-edits.md) · [Record recovery](../../docs/subsystems/recovery.md)
 
-The [browser regression](../../acceptance/board-interaction.test.mjs) `session placement follows confirmed data and keeps save internals off the board` covers stale receipts and edited notes. A failed save during a switch between accounts sharing host and conversation IDs still needs coverage.
+The [browser regression](../../acceptance/board-interaction.test.mjs) `session placement updates immediately and reconciles without internal status feedback` covers immediate placement while a receipt is held, a lost response after a successful write, rejection from a stale receipt, and draft recovery.
 
 ## Previews, native routes and focus
 

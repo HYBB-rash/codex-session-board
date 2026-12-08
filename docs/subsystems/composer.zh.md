@@ -18,7 +18,7 @@
 
 ## 功能接入
 
-[TODO 接入](../../src/runtime/board/todo-composer.ts)提供持久化和保存确认逻辑。[审阅扩展示例](../../src/runtime/board/composer-example.ts)演示如何在保存前校验语义草稿。接入方取得 `ComposerAccess`、宿主分配的会话 ID 和路由启动函数。保留句柄直至浮层关闭。把 `open()` 或 `status()` 的失败原因展示给编辑者。提交权冲突时可释放当前接管，或改用另一个窗口。草稿已变更时，先重新读取再恢复。
+[TODO 接入](../../src/runtime/board/todo-composer.ts)在收到语义草稿和操作 ID 后关闭输入浮层，并立即显示新建或编辑后的卡片。写入结果不明时用同一操作 ID 读回。明确拒绝时恢复已确认的卡片，可从看板恢复原生语义草稿，包括附件、引用和设置。[审阅扩展示例](../../src/runtime/board/composer-example.ts)演示如何在保存前校验语义草稿。接入方保留 `ComposerAccess` 句柄直到浮层关闭。
 
 ```typescript
 const session = claimReviewDraft(composer, sessionId, start, save);

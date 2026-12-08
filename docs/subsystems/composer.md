@@ -18,7 +18,7 @@ The renderer adapter maps native entry points to the claimed editor. Return and 
 
 ## Feature integration
 
-[TODO integration](../../src/runtime/board/todo-composer.ts) supplies persistence and handles confirmed saves. [Review extension](../../src/runtime/board/composer-example.ts) demonstrates validating a semantic draft before saving. An integration receives `ComposerAccess` and a host-provided session ID and route starter. Keep the returned handle until the overlay closes. Surface the reason from `open()` or `status()` to the person editing. An ownership conflict calls for releasing the current claim or opening another window. A changed draft requires a read before any further restore.
+The [TODO integration](../../src/runtime/board/todo-composer.ts) closes the native input overlay once it captures the semantic draft and operation ID, then immediately shows the new or edited card. An uncertain save is read back using the same operation ID. On rejection, the saved card returns and the board offers to reopen the native draft with its attachments, references and settings. The [review example](../../src/runtime/board/composer-example.ts) illustrates validation before saving. Integrations retain the `ComposerAccess` handle until the overlay closes.
 
 ```typescript
 const session = claimReviewDraft(composer, sessionId, start, save);
