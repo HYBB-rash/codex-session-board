@@ -1426,6 +1426,17 @@ for (const { change, archived } of lostWriteCases) {
         else assert.deepEqual(await result, { status: "pending" });
         assert.equal(routeProtected, false);
         assert(journal);
+        assert.deepEqual(await board.changeConversation(card.id, change, "fixture"), {
+            status: "pending",
+        });
+        const conflicting =
+            change.kind === "rename"
+                ? { ...change, title: "Other" }
+                : { ...change, archived: !change.archived };
+        assert.deepEqual(await board.changeConversation(card.id, conflicting, "fixture"), {
+            status: "rejected",
+            message: "此会话正在处理另一项操作，请稍后重试",
+        });
         await board.snapshot(base, false, true);
         await new Promise<void>((resolve) => setImmediate(resolve));
         const current = await board.snapshot(base, false, true);

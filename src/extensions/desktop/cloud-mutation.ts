@@ -62,6 +62,19 @@ export function matchesCloudChange(change: CloudChange, row: CloudConversation):
     return change.kind === "rename" ? row.title === change.title : row.archived === change.archived;
 }
 
+export function concurrentCloudWrite(
+    requested: CloudChange,
+    pending?: CloudChange,
+): CloudWriteResult {
+    const sameTarget =
+        requested.kind === "rename"
+            ? pending?.kind === "rename" && pending.title === requested.title
+            : pending?.kind === "archive" && pending.archived === requested.archived;
+    return sameTarget
+        ? { status: "pending" }
+        : { status: "rejected", message: "此会话正在处理另一项操作，请稍后重试" };
+}
+
 interface MutationPorts {
     read(): Promise<CloudConversation>;
     send(change: CloudChange): Promise<unknown>;

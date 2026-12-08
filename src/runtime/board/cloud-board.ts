@@ -11,8 +11,10 @@ import {
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.js";
-import type { CloudChange, CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import {
+    type CloudChange,
+    type CloudWriteResult,
+    concurrentCloudWrite,
     matchesCloudChange,
     writableCloudOrigin,
 } from "../../extensions/desktop/cloud-mutation.js";
@@ -72,7 +74,7 @@ interface CatalogRead {
 interface Visit {
     owner: Owner;
     generation: string;
-    writing: Set<ThreadId>;
+    writing: Map<ThreadId, CloudChange>;
     unsettled: Map<ThreadId, CloudChange>;
     observation: ReturnType<typeof createCloudObservation>;
     cooldown: CloudReadCooldown;
@@ -315,7 +317,7 @@ export function createCloudBoard(
             owner,
             cooldown,
             generation: crypto.randomUUID(),
-            writing: new Set(),
+            writing: new Map(),
             unsettled: new Map(),
             replyTargets: new Set(),
             replyTimes: new Map(),
@@ -629,9 +631,9 @@ export function createCloudBoard(
         boardRoute: string,
     ): Promise<CloudWriteResult> {
         const { active, row } = target(id);
-        if (active.writing.has(row.id) || active.unsettled.has(row.id))
-            return { status: "pending" };
-        active.writing.add(row.id);
+        const pending = active.writing.get(row.id) ?? active.unsettled.get(row.id);
+        if (pending) return concurrentCloudWrite(change, pending);
+        active.writing.set(row.id, change);
         (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
         try {
             const result = await dispatchConversationChange(active, row.id, boardRoute, change);

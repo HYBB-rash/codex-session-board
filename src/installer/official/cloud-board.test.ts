@@ -176,6 +176,38 @@ test("the official bridge journals uncertain cloud writes and rejects writes aft
     assert.equal(calls(), 3);
 });
 
+test("a window cannot reuse a pending cloud receipt for a different edit", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-conflict-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const second = fixture(directory, channels);
+    const request = {
+        ...account,
+        kind: "cloud",
+        action: "change",
+        id: boardId,
+        boardRoute: boardId,
+        generation: boardId,
+        change: { kind: "rename", previousTitle: "Old", title: "First" },
+    };
+    const dispatch = deferred<{ status: "pending" }>();
+    first.native.push(account, dispatch.promise);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    const rename = first.request(desktop, request);
+    assert.equal(first.calls(), 2);
+
+    const conflictingRename = { ...request, change: { ...request.change, title: "Other" } };
+    const archive = { ...request, change: { kind: "archive", archived: true, updatedAt: 0 } };
+    const busy = { status: "rejected", message: "此会话正在处理另一项操作，请稍后重试" };
+    assert.deepEqual(await second.request(desktop, conflictingRename), busy);
+    dispatch.resolve({ status: "pending" });
+    assert.deepEqual(await rename, { status: "pending" });
+    assert.deepEqual(await second.request(desktop, request), { status: "pending" });
+    assert.deepEqual(await second.request(desktop, archive), busy);
+    assert.equal(second.calls(), 0);
+});
+
 test("the official bridge restores cloud catalogue metadata only for the enabled App workspace", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-catalogue-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));

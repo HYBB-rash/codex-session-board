@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type {
-    CloudChange,
-    CloudWrite,
-    CloudWriteResult,
+import {
+    type CloudChange,
+    type CloudWrite,
+    type CloudWriteResult,
+    concurrentCloudWrite,
 } from "../../extensions/desktop/cloud-mutation.js";
 import {
     accountKey,
@@ -40,8 +41,8 @@ export function cloudWriteJournal(directory: string) {
             if (!allowed(accountKey(command), scope))
                 return { status: "rejected", message: "此工作区的云端看板已停用" };
             const rows = records.read(scope);
-            if (active.has(key) || rows.some((entry) => entry.id === id))
-                return { status: "pending" };
+            const pending = rows.find((entry) => entry.id === id);
+            if (active.has(key) || pending) return concurrentCloudWrite(change, pending?.change);
             active.add(key);
             const receipt = randomUUID();
             try {
