@@ -24,6 +24,34 @@ test("a changed cloud title rejects a stale edit before dispatch", async () => {
     assert.equal(result.row, chat);
 });
 
+test("a restore from stale history confirms an already active conversation without sending", async () => {
+    const result = await confirmCloudMutation(
+        { kind: "archive", archived: false, updatedAt: 0 },
+        {
+            read: async () => chat,
+            send: async () => assert.fail("restoring an active conversation sent a write"),
+            current() {},
+            pause: async () => assert.fail(),
+        },
+    );
+    assert.deepEqual(result, { status: "confirmed", row: chat });
+});
+
+test("a restore checks the current App source before sending", async () => {
+    const unsupported = { ...chat, archived: true, origin: "unknown" };
+    const result = await confirmCloudMutation(
+        { kind: "archive", archived: false, updatedAt: 0 },
+        {
+            read: async () => unsupported,
+            send: async () => assert.fail("restoring an unsupported source sent a write"),
+            current() {},
+            pause: async () => assert.fail(),
+        },
+    );
+    assert.equal(result.status, "rejected");
+    assert.equal(result.row, unsupported);
+});
+
 test("an archive with a lost reply is read back without resending it", async () => {
     let reads = 0;
     let writes = 0;

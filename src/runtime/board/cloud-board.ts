@@ -231,7 +231,8 @@ function projectSnapshot<T extends Snapshot>(
     const currentIds = new Set(live.map(({ id }) => id));
     for (const row of cachedOnlyConversations(active)) {
         if (currentIds.has(row.id)) continue;
-        const card = project(row, active.cached?.projects ?? [], false);
+        const canRestore = writes && cachedRestoreAllowed(active, row);
+        const card = project(row, active.cached?.projects ?? [], canRestore);
         delete card.priorityRevision;
         delete card.sessionLink;
         const checkedAt = active.cached?.checkedAt;
@@ -241,6 +242,7 @@ function projectSnapshot<T extends Snapshot>(
             ...cachedCardPresence,
             canOpen: true,
             canDefer: false,
+            canRename: false,
             ...(checkedAt && { checkedAt: checkedAt / 1000 }),
         });
     }
@@ -257,6 +259,10 @@ function projectSnapshot<T extends Snapshot>(
             ...cloud.filter((row) => row.archived),
         ],
     };
+}
+
+function cachedRestoreAllowed(active: Visit, row: CloudConversation) {
+    return row.archived && writableCloudOrigin(row.origin) && !active.cooldown.paused();
 }
 
 function cachedOnlyConversations(active: Visit) {
@@ -683,16 +689,24 @@ export function createCloudBoard(
         return active.writing.get(id);
     }
 
+    function writeTarget(id: string, change: CloudChange) {
+        const restore = change.kind === "archive" && !change.archived;
+        const result = target(id, restore);
+        if (result.cached && !cachedRestoreAllowed(result.active, result.row))
+            throw new Error("当前无法恢复此云端会话，请刷新后重试");
+        return result;
+    }
+
     async function changeConversation(
         id: string,
         change: CloudChange,
         boardRoute: string,
     ): Promise<CloudWriteResult> {
-        const { active, row } = target(id);
+        const { active, row, cached } = writeTarget(id, change);
         const blocking = blockingWrite(active, row.id, change);
         if (blocking) return concurrentCloudWrite(change, blocking);
         active.writing.set(row.id, change);
-        (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
+        if (!cached) (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
         try {
             const result = await dispatchConversationChange(active, row.id, boardRoute, change);
             assertVisit(active);
@@ -776,11 +790,13 @@ export function createCloudBoard(
 
     function observe(active: Visit, records: Record<string, CardRecord>) {
         const rows = active.catalog?.conversations ?? active.recent;
-        if (!rows || active.writing.size > 0) return active.observation.runSubmissions();
+        if ((!rows && !active.unsettled.size) || active.writing.size > 0)
+            return active.observation.runSubmissions();
+        const currentRows = rows ?? [];
         return active.observation.run(
-            rows,
+            currentRows,
             active.replyTargets,
-            unfinishedCloudRows(rows, active.owner.accountScope, records),
+            unfinishedCloudRows(currentRows, active.owner.accountScope, records),
             active.catalog && !active.catalogRead ? "full" : "recent",
         );
     }

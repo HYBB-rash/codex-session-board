@@ -446,7 +446,7 @@ test("opening saved cloud cards enables editing and restoring after an exact App
         const [savedWork] = loading.sessions;
         const [savedChat] = loading.archivedSessions;
         assert(savedWork?.canOpen && savedWork.readOnly && !savedWork.canArchive);
-        assert(savedChat?.canOpen && savedChat.readOnly && !savedChat.canRestore);
+        assert(savedChat?.canOpen && savedChat.readOnly && savedChat.canRestore);
         await assert.rejects(board.open(savedWork.id), /App 无法访问此会话/);
         const waiting = await board.snapshot(base, false, true);
         assert(waiting.sessions[0]?.readOnly && !waiting.sessions[0]?.canRename);
@@ -563,6 +563,118 @@ test("a delayed cache lookup does not replace a newer cross-window confirmation"
     assert.equal(current.archivedSessions[0]?.canRestore, true);
 });
 
+for (const source of ["chat", "work"] as const) {
+    test(`cached archived ${source} restores from the list while history is still loading`, async () => {
+        const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+        const archived = cloudConversation({
+            id: "00000000-0000-4000-8000-00000000014a",
+            is_archived: true,
+            conversation_origin: source === "work" ? "tpp" : null,
+        });
+        const unknown = cloudConversation({
+            id: "00000000-0000-4000-8000-00000000014b",
+            is_archived: true,
+            conversation_origin: "unknown",
+        });
+        const active = { ...archived, archived: false };
+        let finishDirectory!: (value: CloudDirectory) => void;
+        const directory = new Promise<CloudDirectory>((resolve) => {
+            finishDirectory = resolve;
+        });
+        const firstPage = new Promise<CloudHistoryWindow>(() => {});
+        const commands: string[] = [];
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {},
+            async sidebar(command) {
+                assert.equal(command.kind, "cloud");
+                switch (command.action) {
+                    case "history":
+                        return firstPage;
+                    case "directory":
+                        return directory;
+                    case "change":
+                        assert.equal(command.id, archived.id);
+                        assert.deepEqual(command.change, {
+                            kind: "archive",
+                            archived: false,
+                            updatedAt: 0,
+                        });
+                        commands.push("restore");
+                        return source === "chat"
+                            ? { status: "confirmed", row: active }
+                            : { status: "pending" };
+                    case "read":
+                        assert.equal(command.id, archived.id);
+                        commands.push("read");
+                        return active;
+                    default:
+                        assert.fail("a direct restore does not open a conversation");
+                }
+            },
+        });
+        const key = JSON.stringify(["chatgpt", owner.accountScope, archived.id]);
+        const board = createCloudBoard(desktop, {
+            owner: () => owner,
+            load: async () => ({
+                [key]: { note: "Keep", state: "review", version: 1, inputVersion: 0 },
+            }),
+            async save() {
+                assert.fail("restoring does not rewrite the board record");
+            },
+            catalogueCache: {
+                async load() {
+                    return { checkedAt: 100, conversations: [archived, unknown], projects: [] };
+                },
+                async save() {},
+            },
+        });
+        const base = {
+            accountScope: owner.accountScope,
+            states: { review: "Review" },
+            sessions: [] as BoardSession[],
+            archivedSessions: [] as BoardSession[],
+        };
+        const restore = { kind: "archive", archived: false, updatedAt: 0 } as const;
+        try {
+            await board.snapshot(base, false);
+            const waiting = await board.snapshot(base, false, true);
+            const [saved, unsupported] = waiting.archivedSessions;
+            assert(saved?.readOnly && saved.canRestore);
+            assert(unsupported?.readOnly && !unsupported.canRestore);
+            await assert.rejects(
+                board.changeConversation(unsupported.id, restore, "board"),
+                /无法恢复/,
+            );
+            const receipt = await board.changeConversation(saved.id, restore, "board");
+            assert.equal(receipt.status, source === "chat" ? "confirmed" : "pending");
+            await board.snapshot(base, false, true);
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            const restored = await board.snapshot(base, false);
+            assert.equal(restored.sessions[0]?.id, saved.id);
+            assert.equal(restored.sessions[0]?.note, "Keep");
+            assert.equal(restored.sessions[0]?.state, "review");
+            assert.deepEqual(commands, source === "chat" ? ["restore"] : ["restore", "read"]);
+        } finally {
+            finishDirectory({
+                conversations: [archived, unknown],
+                projects: [],
+                issues: [],
+                conflicts: [],
+            });
+        }
+        const merged = await board.snapshot(base, true);
+        assert.deepEqual(
+            merged.sessions.map(({ threadId }) => threadId),
+            [archived.id],
+        );
+        assert.deepEqual(
+            merged.archivedSessions.map(({ threadId }) => threadId),
+            [unknown.id],
+        );
+    });
+}
+
 test("a rate-limited board can open saved cloud cards but cannot edit them", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const oldChat = cloudConversation({
@@ -652,7 +764,7 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
             { kind: "archive", archived: false, updatedAt: chat.updatedAt },
             "board",
         ),
-        /没有此云端会话/,
+        /当前无法恢复此云端会话/,
     );
     await assert.rejects(
         reopened.edit(base, { ...sessionRevision(work), state: null, note: "Draft" }),
