@@ -364,6 +364,84 @@ for (const delay of [60000, 120001]) {
     });
 }
 
+test("saved cloud cards can open while the directory is pending using the current App project", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const chat = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000012a",
+        is_archived: true,
+        gizmo_id: "g-p-old",
+    });
+    const work = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000012b",
+        is_archived: false,
+        conversation_origin: "tpp",
+    });
+    let finishDirectory!: (value: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        finishDirectory = resolve;
+    });
+    const requests: string[] = [];
+    let workReadable = true;
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows: [], nextOffset: null };
+            if (command.action === "directory") return directory;
+            if (command.action === "read") {
+                requests.push(`read:${command.id}`);
+                if (command.id === chat.id) return { ...chat, projectId: "g-p-current" };
+                if (!workReadable) throw new Error("App 无法访问此会话");
+                return work;
+            }
+            assert.equal(command.action, "open");
+            requests.push(`open:${command.id}:${command.projectId}`);
+            return null;
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+        catalogueCache: {
+            async load() {
+                return { checkedAt: 500, conversations: [chat, work], projects: [] };
+            },
+            async save() {},
+        },
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: {},
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
+    try {
+        await board.snapshot(base, false, true);
+        const loading = await board.snapshot(base, false, true);
+        assert("cloudLoading" in loading && loading.cloudLoading);
+        const [savedWork] = loading.sessions;
+        const [savedChat] = loading.archivedSessions;
+        assert(savedWork?.canOpen && savedWork.readOnly && !savedWork.canArchive);
+        assert(savedChat?.canOpen && savedChat.readOnly && !savedChat.canRestore);
+        await board.open(savedChat.id);
+        await board.open(savedWork.id);
+        workReadable = false;
+        await assert.rejects(board.open(savedWork.id), /App 无法访问此会话/);
+        assert.deepEqual(requests, [
+            `read:${chat.id}`,
+            `open:${chat.id}:g-p-current`,
+            `read:${work.id}`,
+            `open:${work.id}:null`,
+            `read:${work.id}`,
+        ]);
+    } finally {
+        finishDirectory({ conversations: [chat, work], projects: [], issues: [], conflicts: [] });
+        await board.snapshot(base, true);
+    }
+});
+
 test("a rate-limited board can open saved cloud cards but cannot edit them", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const oldChat = cloudConversation({

@@ -238,7 +238,7 @@ function projectSnapshot<T extends Snapshot>(
             ...card,
             ...cachedCardAccess,
             ...cachedCardPresence,
-            canOpen: active.cooldown.paused(),
+            canOpen: true,
             canDefer: false,
             ...(checkedAt && { checkedAt: checkedAt / 1000 }),
         });
@@ -640,19 +640,17 @@ export function createCloudBoard(
         const rows = active.catalog?.conversations ?? active.recent;
         const matches = (item: CloudConversation) =>
             cardId(active.owner.accountScope, item.id) === id;
-        const row =
-            rows?.find(matches) ??
-            (allowCached && active.cooldown.paused()
-                ? cachedOnlyConversations(active).find(matches)
-                : undefined);
-        if (!row) throw new Error("当前工作区没有此云端会话");
-        return { active, row };
+        const row = rows?.find(matches);
+        if (row) return { active, row, cached: false };
+        const cached = allowCached ? cachedOnlyConversations(active).find(matches) : undefined;
+        if (!cached) throw new Error("当前工作区没有此云端会话");
+        return { active, row: cached, cached: true };
     }
 
-    async function conversationProject(active: Visit, row: CloudConversation) {
-        const catalog = active.catalog;
-        if (catalog?.projects.some(({ id }) => id === row.projectId)) return row.projectId;
+    async function conversationProject(active: Visit, row: CloudConversation, cached: boolean) {
         if (active.cooldown.paused()) return row.projectId;
+        const catalog = cached ? undefined : active.catalog;
+        if (catalog?.projects.some(({ id }) => id === row.projectId)) return row.projectId;
         if (catalog && (!row.projectId || !catalog.issues.length)) return null;
         try {
             const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
@@ -915,8 +913,8 @@ export function createCloudBoard(
             return { ok: true };
         },
         async open(id: string, boardRoute?: string): Promise<ConversationTarget> {
-            const { active, row } = target(id, true);
-            const projectId = await conversationProject(active, row);
+            const { active, row, cached } = target(id, true);
+            const projectId = await conversationProject(active, row, cached);
             assertVisit(active);
             await desktop.cloud(
                 { action: "open", id: row.id, projectId, ...(boardRoute && { boardRoute }) },
