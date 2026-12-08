@@ -215,6 +215,7 @@ export function createBoardFilters(
             if (session.archived) return false;
             if (state.history === "cached") return session.presence === "cachedUnknown";
             return (
+                Boolean(session.cloudSource) ||
                 session.presence !== "cachedUnknown" ||
                 session.catalogCurrent ||
                 session.archivePending

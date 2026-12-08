@@ -1716,13 +1716,29 @@ async function cloudProjectBrowsing(host) {
     for (const [id, cloudSource, project] of [
         ["project-chat", "chat", projectId],
         ["project-work", "work", projectId],
-        ["cloud-default", "work", null],
     ])
         host.sessions.push({ ...host.card, id, title: id, cloudSource, projectId: project });
+    host.sessions.push({
+        ...host.card,
+        id: "cloud-default",
+        title: "Last confirmed Work",
+        cloudSource: "work",
+        projectId: null,
+        presence: "cachedUnknown",
+        catalogCurrent: false,
+        readOnly: true,
+        canOpen: false,
+    });
     find("#refresh").click();
     await until(
-        () => find("#project-filter")?.querySelector(`option[value='${selected}']`),
-        "cloud project missing",
+        () =>
+            find("#project-filter")?.querySelector(`option[value='${selected}']`) &&
+            card("cloud-default"),
+        "cloud project or cached Work card missing from the overview",
+    );
+    requireInBrowser(
+        !card("cloud-default").querySelector('[data-action="open-conversation"]:enabled'),
+        "cached Work card opened before the App confirmed it",
     );
     const labels = [...find("#project-filter").options].filter(({ value }) =>
         value.startsWith("project:"),
