@@ -296,31 +296,41 @@ for (const delay of [60000, 120001]) {
     });
 }
 
-test("a reopened board shows read-only cached cloud cards until it can verify the current catalogue", async () => {
+test("a rate-limited board can open saved cloud cards but cannot edit them", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const oldChat = cloudConversation({
         id: "00000000-0000-4000-8000-00000000013a",
-        is_archived: false,
+        is_archived: true,
+        gizmo_id: "g-p-saved",
         title: "Saved Chat",
     });
     const oldWork = cloudConversation({
         id: "00000000-0000-4000-8000-00000000013b",
-        is_archived: true,
+        is_archived: false,
         title: "Saved Work",
         conversation_origin: "tpp",
     });
+    let currentOwner = owner;
     let clock = 1000000;
     let limited = false;
     let rows = [oldChat, oldWork];
     const cache = new Map<string, CloudCatalogueSnapshot>();
+    const opens: { id: string; projectId: string | null }[] = [];
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
+            assert.equal(command.accountId, owner.accountId);
+            assert.equal(command.userId, owner.userId);
             if (command.action === "history") {
                 if (limited) throw new Error("429 Too many requests");
                 return { rows: rows.filter(({ archived }) => !archived), nextOffset: null };
+            }
+            if (command.action === "open") {
+                assert.equal(command.boardRoute, "board");
+                opens.push({ id: command.id, projectId: command.projectId });
+                return null;
             }
             assert.equal(command.action, "directory");
             const catalogue = { projects: [], issues: [], conflicts: [] };
@@ -330,7 +340,7 @@ test("a reopened board shows read-only cached cloud cards until it can verify th
         },
     });
     const ports = {
-        owner: () => owner,
+        owner: () => currentOwner,
         load: async () => ({}),
         async save() {},
         catalogueCache: {
@@ -354,18 +364,36 @@ test("a reopened board shows read-only cached cloud cards until it can verify th
 
     const reopened = createCloudBoard(desktop, ports, () => clock);
     const paused = await reopened.snapshot(base, true, true);
-    const [chat] = paused.sessions;
-    const [work] = paused.archivedSessions;
+    const [work] = paused.sessions;
+    const [chat] = paused.archivedSessions;
     assert(chat && work);
     assert.equal(chat.title, oldChat.title);
     assert.equal(work.title, oldWork.title);
-    assert(chat.readOnly && chat.canOpen === false && chat.canRename === false);
-    assert(work.readOnly && work.canRestore === false);
-    assert.equal(chat.priorityRevision, undefined);
-    await assert.rejects(reopened.open(chat.id), /没有此云端会话/);
+    assert(chat.readOnly && chat.canOpen && chat.canRestore === false && chat.canRename === false);
+    assert(work.readOnly && work.canOpen && work.canArchive === false && work.canRename === false);
+    assert.equal(chat.presence, "cachedUnknown");
+    assert.equal(work.priorityRevision, undefined);
+    await reopened.open(chat.id, "board");
+    await reopened.open(work.id, "board");
+    assert.deepEqual(opens, [
+        { id: oldChat.id, projectId: oldChat.projectId },
+        { id: oldWork.id, projectId: null },
+    ]);
+    await assert.rejects(
+        reopened.changeConversation(
+            chat.id,
+            { kind: "archive", archived: false, updatedAt: chat.updatedAt },
+            "board",
+        ),
+        /没有此云端会话/,
+    );
+    await assert.rejects(
+        reopened.edit(base, { ...sessionRevision(work), state: null, note: "Draft" }),
+        /没有此云端会话/,
+    );
     assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
 
-    rows = [{ ...oldChat, title: "Current title" }];
+    rows = [{ ...oldWork, title: "Current title" }];
     clock += 60000;
     limited = false;
     const current = await reopened.snapshot(base, true, true);
@@ -373,7 +401,66 @@ test("a reopened board shows read-only cached cloud cards until it can verify th
     assert(live?.canOpen && live.canRename);
     assert.equal(live.title, "Current title");
     assert.deepEqual(current.archivedSessions, []);
+    await assert.rejects(reopened.open(chat.id, "board"), /没有此云端会话/);
     assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
+    currentOwner = { ...owner, accountId: "another workspace", accountScope: "b".repeat(64) };
+    await assert.rejects(reopened.open(work.id, "board"), /没有此云端会话/);
+});
+
+test("a rate-limited project lookup does not block opening a live Chat or Work card", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const work = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000013e",
+        conversation_origin: "tpp",
+        is_archived: false,
+    });
+    const chat = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000013f",
+        gizmo_id: "g-p-known",
+        is_archived: false,
+    });
+    let finishDirectory!: (value: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        finishDirectory = resolve;
+    });
+    const details: string[] = [];
+    const opens: (string | null)[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory") return directory;
+            if (command.action === "history") return { rows: [work, chat], nextOffset: null };
+            if (command.action === "read") {
+                details.push(command.id);
+                throw new Error("429 Too many requests");
+            }
+            assert.equal(command.action, "open");
+            opens.push(command.projectId);
+            return null;
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+    });
+    const base = { accountScope: owner.accountScope, states: {}, sessions: [] as BoardSession[] };
+    const scanning = board.snapshot(base, true);
+    try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const { sessions } = await board.snapshot(base, false);
+        const [workCard, chatCard] = sessions;
+        assert(workCard?.canOpen && chatCard?.canOpen);
+        await board.open(workCard.id, "board");
+        await board.open(chatCard.id, "board");
+        assert.deepEqual(details, [work.id]);
+        assert.deepEqual(opens, [null, chat.projectId]);
+    } finally {
+        finishDirectory({ conversations: [], projects: [], issues: [], conflicts: [] });
+        await scanning;
+    }
 });
 
 test("known cloud reply times sort a reopened column even when a fresh directory has only summaries", async () => {

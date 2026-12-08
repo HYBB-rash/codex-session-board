@@ -2578,6 +2578,12 @@ async function cloudArchiveReturnFixture(mount) {
         archived: true,
         canOpen: true,
         canRestore: true,
+        ...(cloudSource === "chat" && {
+            presence: "cachedUnknown",
+            catalogCurrent: false,
+            readOnly: true,
+            canRestore: false,
+        }),
     }));
     const snapshot = {
         accountScope: "a".repeat(64),
@@ -2614,7 +2620,15 @@ async function cloudArchiveReturnFixture(mount) {
     search.dispatchEvent(new Event("input", { bubbles: true }));
     const chat = () =>
         history.querySelector('[data-archive-id="cloud-chat"] [data-side-chat-focus]');
-    (await until(chat, "archived Chat row missing")).click();
+    const chatButton = await until(chat, "archived Chat row missing");
+    const chatRow = chatButton.closest("[data-archive-id]");
+    requireInBrowser(
+        !chatButton.disabled &&
+            chatRow.querySelector("button:last-child").disabled &&
+            chatRow.textContent.includes("云端待核对"),
+        "cached archived Chat lost its read-only open action or its status",
+    );
+    chatButton.click();
     requireInBrowser(!history.open && opens[0]?.id === "cloud-chat", "native Chat did not open");
     opens[0].restoreFocus();
     opens[0].reject(new Error("App 无法读取该会话"));

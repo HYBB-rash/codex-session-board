@@ -202,6 +202,7 @@ function projectSnapshot<T extends Snapshot>(
             ...card,
             ...cachedCardAccess,
             ...cachedCardPresence,
+            canOpen: active.cooldown.paused(),
             canDefer: false,
             ...(checkedAt && { checkedAt: checkedAt / 1000 }),
         });
@@ -572,11 +573,17 @@ export function createCloudBoard(
         if (active.unsettled.get(row.id) === change) active.unsettled.delete(row.id);
     }
 
-    function target(id: string) {
+    function target(id: string, allowCached = false) {
         const active = current();
         if (!active) throw new Error("当前工作区没有此云端会话");
         const rows = active.catalog?.conversations ?? active.recent;
-        const row = rows?.find((item) => cardId(active.owner.accountScope, item.id) === id);
+        const matches = (item: CloudConversation) =>
+            cardId(active.owner.accountScope, item.id) === id;
+        const row =
+            rows?.find(matches) ??
+            (allowCached && active.cooldown.paused()
+                ? cachedOnlyConversations(active).find(matches)
+                : undefined);
         if (!row) throw new Error("当前工作区没有此云端会话");
         return { active, row };
     }
@@ -584,10 +591,17 @@ export function createCloudBoard(
     async function conversationProject(active: Visit, row: CloudConversation) {
         const catalog = active.catalog;
         if (catalog?.projects.some(({ id }) => id === row.projectId)) return row.projectId;
+        if (active.cooldown.paused()) return row.projectId;
         if (catalog && (!row.projectId || !catalog.issues.length)) return null;
-        const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
-        assertVisit(active);
-        return exact.projectId;
+        try {
+            const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
+            assertVisit(active);
+            return exact.projectId;
+        } catch (error) {
+            assertVisit(active);
+            if (!noteCatalogueLimit(active, error)) throw error;
+            return row.projectId;
+        }
     }
 
     async function changeConversation(
@@ -753,7 +767,7 @@ export function createCloudBoard(
             return { ok: true };
         },
         async open(id: string, boardRoute?: string): Promise<ConversationTarget> {
-            const { active, row } = target(id);
+            const { active, row } = target(id, true);
             const projectId = await conversationProject(active, row);
             assertVisit(active);
             await desktop.cloud(
