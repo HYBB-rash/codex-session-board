@@ -99,6 +99,7 @@ export function createCloudObservation(
     let olderActiveOffset: number | null = null;
     let scanArchiveNext = true;
     let pending: Promise<void> | undefined;
+    let pendingOlder: Promise<void> | undefined;
     let pendingSubmissions: Promise<void> | undefined;
     let error: string | undefined;
 
@@ -115,26 +116,37 @@ export function createCloudObservation(
         scan: "recent" | "full",
     ) {
         const now = clock();
-        await checkHead(rows, now, scan);
+        const checkedHead = await checkHead(rows, now);
         for (const id of pendingDetails(now, sorting)) {
             if (cooldown.paused()) return;
             if (!submitted.has(id)) await checkDetail(id, now, rows);
         }
+        if (checkedHead && scan === "full" && !cooldown.paused()) scanOlder(rows);
     }
 
-    async function checkHead(
-        rows: ReadonlyMap<ThreadId, CloudConversation>,
-        now: number,
-        scan: "recent" | "full",
-    ) {
-        if (now < nextHead) return;
+    async function checkHead(rows: ReadonlyMap<ThreadId, CloudConversation>, now: number) {
+        if (now < nextHead) return false;
         nextHead = now + headInterval;
         const head = await ports.history(false, 0);
         ports.current();
         queue(head.rows, rows);
         olderActiveOffset =
             head.nextOffset === null ? null : (olderActiveOffset ?? head.nextOffset);
-        if (scan === "full" && !cooldown.paused()) await checkOlderHistory(rows);
+        return true;
+    }
+
+    function scanOlder(rows: ReadonlyMap<ThreadId, CloudConversation>) {
+        if (pendingOlder) return;
+        pendingOlder = checkOlderHistory(rows)
+            .catch(observationFailure)
+            .finally(() => {
+                pendingOlder = undefined;
+            });
+    }
+
+    function advanceOlder(archived: boolean, activeOffset: number | null, next: number | null) {
+        if (archived) archivedOffset = next ?? 0;
+        else if (olderActiveOffset === activeOffset) olderActiveOffset = next;
     }
 
     async function checkOlderHistory(rows: ReadonlyMap<ThreadId, CloudConversation>) {
@@ -148,13 +160,11 @@ export function createCloudObservation(
             );
             ports.current();
             queue(page.rows, rows);
-            if (archived) archivedOffset = page.nextOffset ?? 0;
-            else olderActiveOffset = page.nextOffset;
+            advanceOlder(archived, activeOffset, page.nextOffset);
         } catch (failure) {
             ports.current();
             if (isCloudRateLimited(failure)) throw failure;
-            if (archived) archivedOffset = 0;
-            else olderActiveOffset = null;
+            advanceOlder(archived, activeOffset, null);
             error = "部分云端历史变动暂不可读";
         }
     }
@@ -275,7 +285,8 @@ export function createCloudObservation(
                 .finally(() => {
                     pending = undefined;
                 });
-            return pending;
+            await pending;
+            await pendingOlder;
         },
     };
 }

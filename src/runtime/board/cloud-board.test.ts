@@ -1011,6 +1011,7 @@ test("active cloud cards copy the same private destination as the App", async ()
 
 test("external archive changes move cards while keeping their board records", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    let clock = 1000000;
     const before = [false, true].map((archived, index) =>
         cloudConversation({
             id: `00000000-0000-4000-8000-00000000004${index}`,
@@ -1047,13 +1048,17 @@ test("external archive changes move cards while keeping their board records", as
             },
         ]),
     );
-    const board = createCloudBoard(desktop, {
-        owner: () => owner,
-        load: async () => records as Record<string, CardRecord>,
-        async save() {
-            assert.fail("archive detection rewrote a board record");
+    const board = createCloudBoard(
+        desktop,
+        {
+            owner: () => owner,
+            load: async () => records as Record<string, CardRecord>,
+            async save() {
+                assert.fail("archive detection rewrote a board record");
+            },
         },
-    });
+        () => clock,
+    );
     const base = {
         accountScope: owner.accountScope,
         states: { review: "Review" },
@@ -1062,6 +1067,9 @@ test("external archive changes move cards while keeping their board records", as
     };
     const initial = await board.snapshot(base, true, true);
     assert.equal(initial.sessions[0]?.cloudSource, "chat");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    clock += 8000;
+    await board.snapshot(base, false, true);
     await new Promise<void>((resolve) => setImmediate(resolve));
     const current = await board.snapshot(base, false);
     assert.deepEqual(
