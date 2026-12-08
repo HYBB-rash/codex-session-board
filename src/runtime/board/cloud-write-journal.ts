@@ -4,7 +4,9 @@ import {
     type CloudChange,
     type CloudWrite,
     type CloudWriteResult,
+    cloudWriteRetryDelayMs,
     concurrentCloudWrite,
+    sameCloudWriteTarget,
 } from "../../extensions/desktop/cloud-mutation.js";
 import {
     accountKey,
@@ -14,9 +16,14 @@ import {
 } from "../../extensions/desktop/identity.js";
 import { createCardCache } from "../../extensions/records.js";
 
-export type PendingCloudWrite = { id: ThreadId; change: CloudChange; receipt: string };
+export type PendingCloudWrite = {
+    id: ThreadId;
+    change: CloudChange;
+    receipt: string;
+    retryAt?: number;
+};
 
-export function cloudWriteJournal(directory: string) {
+export function cloudWriteJournal(directory: string, clock = Date.now) {
     const records = createCardCache<PendingCloudWrite>(join(directory, "cloud-writes.json"));
     const active = new Set<string>();
     const scopeFor = (account: DesktopAccount) =>
@@ -39,7 +46,7 @@ export function cloudWriteJournal(directory: string) {
         async dispatch(
             command: DesktopAccount & CloudWrite,
             allowed: (account: string, scope: string) => boolean,
-            send: () => Promise<unknown>,
+            send: (change: CloudChange) => Promise<unknown>,
         ): Promise<CloudWriteResult> {
             const scope = scopeFor(command);
             const { id, change } = command;
@@ -48,12 +55,22 @@ export function cloudWriteJournal(directory: string) {
                 return { status: "rejected", message: "此工作区的云端看板已停用" };
             const rows = records.read(scope);
             const pending = rows.find((entry) => entry.id === id);
-            if (active.has(key) || pending) return concurrentCloudWrite(change, pending?.change);
+            const retry =
+                command.retryPending &&
+                pending &&
+                clock() >= (pending.retryAt ?? 0) &&
+                sameCloudWriteTarget(change, pending.change);
+            if (active.has(key) || (pending && !retry))
+                return concurrentCloudWrite(change, pending?.change);
             active.add(key);
             const receipt = randomUUID();
+            const original = pending?.change ?? change;
             try {
-                records.save(scope, [...rows, { id, change, receipt }]);
-                const result = (await send()) as CloudWriteResult;
+                records.save(scope, [
+                    ...rows.filter((row) => row !== pending),
+                    { id, change: original, receipt, retryAt: clock() + cloudWriteRetryDelayMs },
+                ]);
+                const result = (await send(original)) as CloudWriteResult;
                 if (result.status !== "pending") complete(scope, receipt);
                 return result;
             } finally {

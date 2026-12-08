@@ -7,12 +7,15 @@ export type CloudChange =
     | { kind: "rename"; title: string; previousTitle: string }
     | { kind: "archive"; archived: boolean; updatedAt: number };
 
+export const cloudWriteRetryDelayMs = 15000;
+
 export interface CloudWrite {
     action: "change";
     id: ThreadId;
     boardRoute: string;
     generation: string;
     change: CloudChange;
+    retryPending?: true;
 }
 
 export type CloudWriteResult =
@@ -21,19 +24,23 @@ export type CloudWriteResult =
     | { status: "pending" };
 
 export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): CloudWrite {
-    const { boardRoute, generation, change: rawChange } = input;
+    const { boardRoute, generation, change: rawChange, retryPending } = input;
     const change = object(rawChange);
     if (!isThreadId(boardRoute) || !isThreadId(generation) || !change)
         throw new Error("Invalid App cloud write owner");
+    const owner = {
+        action: "change" as const,
+        id,
+        boardRoute,
+        generation,
+        ...(retryPending === true && { retryPending: true as const }),
+    };
     const { kind, title, previousTitle, archived, updatedAt } = change;
     if (kind === "rename" && typeof title === "string" && typeof previousTitle === "string") {
         const trimmed = title.trim();
         if (trimmed && trimmed.length <= 200 && previousTitle.length <= 2000)
             return {
-                action: "change",
-                id,
-                boardRoute,
-                generation,
+                ...owner,
                 change: { kind, title: trimmed, previousTitle },
             };
     }
@@ -45,10 +52,7 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
         updatedAt >= 0
     )
         return {
-            action: "change",
-            id,
-            boardRoute,
-            generation,
+            ...owner,
             change: { kind, archived, updatedAt },
         };
     throw new Error("Invalid App cloud conversation change");
@@ -62,15 +66,17 @@ export function matchesCloudChange(change: CloudChange, row: CloudConversation):
     return change.kind === "rename" ? row.title === change.title : row.archived === change.archived;
 }
 
+export function sameCloudWriteTarget(requested: CloudChange, pending?: CloudChange): boolean {
+    return requested.kind === "rename"
+        ? pending?.kind === "rename" && pending.title === requested.title
+        : pending?.kind === "archive" && pending.archived === requested.archived;
+}
+
 export function concurrentCloudWrite(
     requested: CloudChange,
     pending?: CloudChange,
 ): CloudWriteResult {
-    const sameTarget =
-        requested.kind === "rename"
-            ? pending?.kind === "rename" && pending.title === requested.title
-            : pending?.kind === "archive" && pending.archived === requested.archived;
-    return sameTarget
+    return sameCloudWriteTarget(requested, pending)
         ? { status: "pending" }
         : { status: "rejected", message: "此会话正在处理另一项操作，请稍后重试" };
 }

@@ -138,13 +138,17 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         account: AccountResults,
         attempt: CloudArchiveAttempt,
         submit: () => Promise<unknown>,
+        retry = false,
     ): Promise<{ result?: string; unconfirmed?: boolean }> {
-        if (!owns(account) || account.cloudArchives.has(attempt.target.id)) return {};
-        account.cloudArchives.set(attempt.target.id, attempt);
+        if (!owns(account)) return {};
+        const previous = account.cloudArchives.get(attempt.target.id);
+        if (previous && (!retry || previous.archived !== attempt.archived)) return {};
+        const current = previous ? { ...attempt, key: previous.key } : attempt;
+        account.cloudArchives.set(attempt.target.id, current);
         const outcome = await submit()
-            .then((reply) => cloudArchiveOutcome(reply, attempt))
+            .then((reply) => cloudArchiveOutcome(reply, current))
             .catch(() => undefined);
-        return outcome ? settleCloud(account, attempt, outcome) : { unconfirmed: true };
+        return outcome ? settleCloud(account, current, outcome) : { unconfirmed: true };
     }
 
     function cloudArchiveTargets(scope: string) {

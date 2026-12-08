@@ -210,7 +210,7 @@ export function createBoardArchive(ports: ArchivePorts) {
 
     async function submitCloud(
         { pilot, account }: NonNullable<ReturnType<typeof pilotFor>>,
-        { id, title, cloudSource, threadId }: BoardSession,
+        { id, title, cloudSource, threadId, cloudWriteRetry }: BoardSession,
         archived: boolean,
         body: object,
         key: string = crypto.randomUUID(),
@@ -227,6 +227,7 @@ export function createBoardArchive(ports: ArchivePorts) {
                 inline,
             },
             () => ports.windowRequest(archived ? "/api/archive" : "/api/archive-restore", body),
+            cloudWriteRetry === true,
         );
     }
 
@@ -330,8 +331,14 @@ export function createBoardArchive(ports: ArchivePorts) {
 
     function finished(data: BoardSnapshot, id: string, entry: PendingArchive) {
         if (entry.owner && !ports.desktopResults?.owns(entry.owner)) return true;
+        const current = (entry.archived ? data.sessions : data.archivedSessions)?.find(
+            (row) => row.id === id,
+        );
         return (
-            !entry.submitting && (observed(data, id, entry.archived) || archiveRejected(id, entry))
+            !entry.submitting &&
+            (observed(data, id, entry.archived) ||
+                archiveRejected(id, entry) ||
+                current?.cloudWriteRetry)
         );
     }
 

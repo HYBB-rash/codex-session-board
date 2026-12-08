@@ -28,6 +28,7 @@ export interface BoardSession
     cloudSource?: "chat" | "work" | "unknown";
     cloudProject?: string;
     confirmedCloudTitle?: string;
+    cloudWriteRetry?: true;
     canRename?: boolean;
     placementReason?: string;
     archivedAt?: number | undefined;

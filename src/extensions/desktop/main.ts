@@ -292,7 +292,7 @@ export function boardDesktopRequest(
     value: unknown,
     changeCloud?: (
         command: Extract<CloudCommand, { action: "change" }>,
-        send: () => Promise<unknown>,
+        send: (change: Extract<CloudCommand, { action: "change" }>["change"]) => Promise<unknown>,
     ) => Promise<unknown>,
     allowCloud?: (command: CloudCommand) => boolean,
 ): Promise<unknown> {
@@ -302,7 +302,9 @@ export function boardDesktopRequest(
     const send = () => execute(desktopWorldSource(command));
     if (command.kind === "cloud" && command.action === "change") {
         if (!changeCloud) throw new Error("此桌面运行时未开放云端写入");
-        return changeCloud(command, send);
+        return changeCloud(command, (change) =>
+            execute(desktopWorldSource({ ...command, change })),
+        );
     }
     if (command.kind === "cloud" && allowCloud && !allowCloud(command))
         throw new Error("此工作区的云端看板已停用");

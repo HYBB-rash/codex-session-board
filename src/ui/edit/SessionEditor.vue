@@ -19,7 +19,7 @@
                 id="cloud-rename"
                 type="button"
                 class="quiet"
-                :disabled="busy || !!awaitingRename || !title.trim() || title.trim() === session?.title"
+                :disabled="busy || renameLocked || !title.trim() || title.trim() === session?.title"
                 @click="rename">
                 保存标题
             </button>
@@ -89,6 +89,11 @@ const states = shallowRef<Record<string, string>>({});
 const state = ref("");
 const title = ref("");
 const awaitingRename = ref<string>();
+const renameLocked = computed(() => {
+    if (!awaitingRename.value) return false;
+    const edit = active.value;
+    return title.value.trim() !== awaitingRename.value || !edit?.ports.rename?.canRetry(edit.card);
+});
 const editedNote = ref<string>();
 const editedDeferReason = ref<string>();
 const note = computed(() => editedNote.value ?? session.value?.note ?? "");
@@ -201,7 +206,8 @@ watch(
 
 async function rename() {
     const edit = active.value;
-    if (!edit?.ports.rename || busy.value || awaitingRename.value) return;
+    if (!edit?.ports.rename || busy.value || renameLocked.value) return;
+    awaitingRename.value = undefined;
     busy.value = true;
     notice.value = "";
     const desired = title.value.trim();

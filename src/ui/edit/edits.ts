@@ -13,6 +13,7 @@ export interface EditorPorts {
     rename?: {
         submit(session: BoardSession, title: string): Promise<string | undefined>;
         confirmedTitle(session: BoardSession): string | undefined;
+        canRetry(session: BoardSession): boolean;
     };
     closed(session: BoardSession): void;
     failed(message: string, session: BoardSession): void;
@@ -161,6 +162,7 @@ export function createBoardEdits(
     const editor: EditorPorts = {
         rename: {
             confirmedTitle: (session) => confirmedTitle(currentSession(session)),
+            canRetry: (session) => currentSession(session)?.cloudWriteRetry === true,
             async submit(session, title) {
                 if (ports.busy()) throw new Error("已有操作正在执行，请稍后改名。");
                 const desired = title.trim();

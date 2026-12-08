@@ -14,8 +14,10 @@ import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.j
 import {
     type CloudChange,
     type CloudWriteResult,
+    cloudWriteRetryDelayMs,
     concurrentCloudWrite,
     matchesCloudChange,
+    sameCloudWriteTarget,
     writableCloudOrigin,
 } from "../../extensions/desktop/cloud-mutation.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
@@ -73,11 +75,12 @@ interface CatalogRead {
     result: Promise<void>;
     newerRows: Map<ThreadId, CloudConversation>;
 }
+type UnsettledWrite = { change: CloudChange; retryAt: number };
 interface Visit {
     owner: Owner;
     generation: string;
     writing: Map<ThreadId, CloudChange>;
-    unsettled: Map<ThreadId, CloudChange>;
+    unsettled: Map<ThreadId, UnsettledWrite>;
     revisions: Map<ThreadId, number>;
     deferredConfirmations: Map<ThreadId, CloudConfirmation>;
     observation: ReturnType<typeof createCloudObservation>;
@@ -114,6 +117,24 @@ function projectTitle(row: CloudConversation, change?: CloudChange) {
         : { title: row.title };
 }
 
+function cloudWriteActions(
+    row: CloudConversation,
+    state: CardRecord["state"],
+    writes: boolean,
+    pending?: CloudChange,
+    retryable = false,
+) {
+    const canWrite = writes && writableCloudOrigin(row.origin);
+    const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
+    return {
+        canArchive: archive && !row.archived && !row.running && state !== "in_progress",
+        canRestore: archive && row.archived,
+        canRename: canWrite && (!pending || (retryable && pending.kind === "rename")),
+        ...(pending?.kind === "archive" && !retryable && { archivePending: true }),
+        ...(canWrite && retryable && { cloudWriteRetry: true as const }),
+    };
+}
+
 function unfinishedCloudRows(
     rows: CloudConversation[],
     scope: string,
@@ -135,10 +156,10 @@ function projectCard(
     record = emptyRecord,
     pending: CloudChange | undefined = undefined,
     writes = false,
+    retryable = false,
 ): BoardSession {
     const id = cardId(scope, row.id);
     const project = projects.find(({ id }) => id === row.projectId);
-    const canWrite = writes && writableCloudOrigin(row.origin) && !pending;
     const recentReplyAt = cloudReplyTime(row);
     const { version, note, inputVersion, state, manual, reason } = record;
     const activeActions = row.archived
@@ -149,16 +170,13 @@ function projectCard(
           };
     return {
         id,
-        ...projectTitle(row, pending),
+        ...projectTitle(row, retryable ? undefined : pending),
         source: "cloud",
         cloudSource: cloudSource(row.origin),
         ...(project && { cloudProject: project.title }),
         projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
         archived: row.archived,
-        canArchive: canWrite && !row.archived && !row.running && state !== "in_progress",
-        canRestore: canWrite && row.archived,
-        canRename: canWrite,
-        ...(pending?.kind === "archive" && { archivePending: true }),
+        ...cloudWriteActions(row, state, writes, pending, retryable),
         canOpen: true,
         canDefer: true,
         readOnly: row.archived,
@@ -185,21 +203,29 @@ function projectSnapshot<T extends Snapshot>(
     active: Visit,
     records: Record<string, CardRecord>,
     writes: boolean,
+    now: number,
 ) {
     const { catalog, owner, recent } = active;
     const cloudLoading = !catalog && active.catalogRead !== undefined;
     const projects = catalog?.projects ?? [];
     const live = catalog?.conversations ?? recent ?? [];
-    const project = (row: CloudConversation, projects: readonly CloudProject[], writes: boolean) =>
-        projectCard(
+    const project = (
+        row: CloudConversation,
+        projects: readonly CloudProject[],
+        writes: boolean,
+    ) => {
+        const pending = active.unsettled.get(row.id);
+        return projectCard(
             owner.accountScope,
             retainCloudReplyTime(row, active.replyTimes.get(row.id)),
             projects,
             base.states,
             records[cardId(owner.accountScope, row.id)],
-            active.unsettled.get(row.id),
+            pending?.change,
             writes,
+            Boolean(pending && now >= pending.retryAt),
         );
+    };
     const cloud = live.map((row) => project(row, projects, writes));
     const currentIds = new Set(live.map(({ id }) => id));
     for (const row of cachedOnlyConversations(active)) {
@@ -535,14 +561,14 @@ export function createCloudBoard(
         row: CloudConversation,
         available: () => boolean,
     ) {
-        const change = active.unsettled.get(row.id);
-        if (!change) return;
+        const original = active.unsettled.get(row.id);
+        if (!original) return;
         const saved = await ports.pendingWrites?.(active.owner.accountScope);
         assertVisit(active);
         if (!available()) return;
         const receipt = saved?.find(({ id }) => id === row.id);
-        if (receipt) active.unsettled.set(row.id, receipt.change);
-        await settleMatchingWrite(active, row, receipt?.change ?? change, receipt?.receipt);
+        const current = receipt ? rememberWrite(active, receipt) : original;
+        await settleMatchingWrite(active, row, current, receipt?.receipt);
     }
 
     async function recordObservation(
@@ -569,8 +595,8 @@ export function createCloudBoard(
         const saved = await ports.pendingWrites?.(expected.owner.accountScope);
         assertVisit(expected);
         const receipts = new Map(saved?.map(({ id, receipt }) => [id, receipt]));
-        saved?.forEach(({ id, change }) => {
-            if (!newerRows.has(id)) expected.unsettled.set(id, change);
+        saved?.forEach((write) => {
+            if (!newerRows.has(write.id)) rememberWrite(expected, write);
         });
         for (const [id, change] of expected.unsettled) {
             if (expected.cooldown.paused()) return;
@@ -590,16 +616,22 @@ export function createCloudBoard(
         }
     }
 
+    function rememberWrite(active: Visit, write: PendingCloudWrite) {
+        const pending = { change: write.change, retryAt: write.retryAt ?? 0 };
+        active.unsettled.set(write.id, pending);
+        return pending;
+    }
+
     async function settleMatchingWrite(
         active: Visit,
         row: CloudConversation,
-        change: CloudChange,
+        pending: UnsettledWrite,
         receipt?: string,
     ) {
-        if (!matchesCloudChange(change, row)) return;
+        if (!matchesCloudChange(pending.change, row)) return;
         if (receipt) await ports.settleWrite?.(active.owner.accountScope, receipt);
         assertVisit(active);
-        if (active.unsettled.get(row.id) === change) active.unsettled.delete(row.id);
+        if (active.unsettled.get(row.id) === pending) active.unsettled.delete(row.id);
     }
 
     function target(id: string, allowCached = false) {
@@ -633,14 +665,24 @@ export function createCloudBoard(
         }
     }
 
+    function blockingWrite(active: Visit, id: ThreadId, change: CloudChange) {
+        const unsettled = active.unsettled.get(id);
+        if (
+            unsettled &&
+            (clock() < unsettled.retryAt || !sameCloudWriteTarget(change, unsettled.change))
+        )
+            return unsettled.change;
+        return active.writing.get(id);
+    }
+
     async function changeConversation(
         id: string,
         change: CloudChange,
         boardRoute: string,
     ): Promise<CloudWriteResult> {
         const { active, row } = target(id);
-        const pending = active.writing.get(row.id) ?? active.unsettled.get(row.id);
-        if (pending) return concurrentCloudWrite(change, pending);
+        const blocking = blockingWrite(active, row.id, change);
+        if (blocking) return concurrentCloudWrite(change, blocking);
         active.writing.set(row.id, change);
         (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
         try {
@@ -649,7 +691,7 @@ export function createCloudBoard(
             applyWriteResult(active, row.id, change, result);
             return result;
         } catch (error) {
-            if (current() === active) active.unsettled.set(row.id, change);
+            if (current() === active) markUnsettled(active, row.id, change);
             throw error;
         } finally {
             active.writing.delete(row.id);
@@ -659,14 +701,22 @@ export function createCloudBoard(
         }
     }
 
+    function markUnsettled(active: Visit, id: ThreadId, change: CloudChange) {
+        active.unsettled.set(id, { change, retryAt: clock() + cloudWriteRetryDelayMs });
+    }
+
     function applyWriteResult(
         active: Visit,
         id: ThreadId,
         change: CloudChange,
         result: CloudWriteResult,
     ) {
-        if (result.status === "pending") active.unsettled.set(id, change);
-        else if (result.status === "confirmed") acceptConfirmation(active, result);
+        if (result.status === "pending") {
+            markUnsettled(active, id, change);
+            return;
+        }
+        active.unsettled.delete(id);
+        if (result.status === "confirmed") acceptConfirmation(active, result);
         else if (result.row) acceptExactRow(active, result.row);
     }
 
@@ -699,7 +749,7 @@ export function createCloudBoard(
             : row;
         if (!acceptConfirmation(active, { row: next, revision })) return;
         const pending = active.unsettled.get(row.id);
-        if (pending && matchesCloudChange(pending, row)) active.unsettled.delete(row.id);
+        if (pending && matchesCloudChange(pending.change, row)) active.unsettled.delete(row.id);
         const scope = active.owner.accountScope;
         ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
         publish();
@@ -739,7 +789,14 @@ export function createCloudBoard(
                 : undefined;
         try {
             return await desktop.cloud(
-                { action: "change", id, boardRoute, generation: active.generation, change },
+                {
+                    action: "change",
+                    id,
+                    boardRoute,
+                    generation: active.generation,
+                    change,
+                    retryPending: true,
+                },
                 active.owner,
             );
         } finally {
@@ -808,7 +865,7 @@ export function createCloudBoard(
                 active.catalog || active.recent || active.cached ? await ports.load(scope) : {};
             assertVisit(active);
             if (writes) void observe(active, records);
-            return projectSnapshot(base, active, records, writes);
+            return projectSnapshot(base, active, records, writes, clock());
         },
         changeConversation,
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
