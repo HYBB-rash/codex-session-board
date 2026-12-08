@@ -914,6 +914,26 @@ async function desktopCloudCommand(
                 (markers) => exported(modules, markers),
                 current,
                 (route, start) => navigateBesideBoard(route, "/", start),
+                (id, settled) => {
+                    const serverId = cloudServerIdAtom(modules);
+                    if (!serverId) return undefined;
+                    return scope.watch?.((reader) => {
+                        const identity = readDesktopAccount(reader, atoms);
+                        if (!identity || accountKey(identity) !== accountKey(account)) {
+                            settled(null);
+                            return;
+                        }
+                        const result = reader.get(serverId, id);
+                        if (!isThreadId(result)) return;
+                        try {
+                            current();
+                        } catch {
+                            settled(null);
+                            return;
+                        }
+                        settled(result);
+                    });
+                },
             );
             current();
             return null;
@@ -930,15 +950,19 @@ async function desktopCloudCommand(
     }
 }
 
+function cloudServerIdAtom(modules: DesktopModules) {
+    const native: { jS?: DesktopAtom<unknown> } = exported(
+        modules,
+        ["jS:()=>", "jT:()=>", "BC:()=>", "qG:()=>", "Lk:()=>"],
+        false,
+    );
+    return native.jS;
+}
+
 async function cloudDraftResolver() {
     try {
         const modules = await loadedModules();
-        const native: { jS?: DesktopAtom<unknown> } = exported(
-            modules,
-            ["jS:()=>", "jT:()=>", "BC:()=>", "qG:()=>", "Lk:()=>"],
-            false,
-        );
-        const serverId = native.jS;
+        const serverId = cloudServerIdAtom(modules);
         if (!serverId) return undefined;
         const scope = appScope();
         const atoms = desktopAccountAtoms(modules);

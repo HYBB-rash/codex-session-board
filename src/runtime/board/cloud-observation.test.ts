@@ -132,3 +132,77 @@ test("polling rechecks an unfinished record after restart even when the active l
     await observer.run([row], new Set(), new Set([row.id]));
     assert.equal(saved?.state, "review");
 });
+
+test("a submitted cloud ID is read without waiting for the history head to list it", async () => {
+    let clock = 1000000;
+    let heads = 0;
+    let published = 0;
+    let visible = false;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000020",
+        is_archived: false,
+    });
+    const observer = createCloudObservation(
+        {
+            async head() {
+                heads++;
+                return [];
+            },
+            async read(id) {
+                assert.equal(id, row.id);
+                return row;
+            },
+            current() {},
+            async accept(found) {
+                assert.equal(found.id, row.id);
+                visible = true;
+                return true;
+            },
+            published() {
+                assert(visible);
+                published++;
+            },
+        },
+        999,
+        () => clock,
+    );
+    await observer.run([], new Set());
+    assert.equal(observer.followSubmission(row.id), true);
+    assert.equal(observer.followSubmission(row.id), false);
+    clock += 1000;
+    await observer.run([], new Set());
+    assert.equal(heads, 1);
+    assert.equal(published, 1);
+});
+
+test("a new submission cannot shorten the App rate-limit backoff", async () => {
+    let clock = 1000000;
+    let reads = 0;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000021",
+        is_archived: false,
+    });
+    const observer = createCloudObservation(
+        {
+            async head() {
+                throw new Error("429 Too many requests");
+            },
+            async read() {
+                reads++;
+                return row;
+            },
+            current() {},
+            accept: async () => true,
+        },
+        999,
+        () => clock,
+    );
+    await observer.run([], new Set());
+    observer.followSubmission(row.id);
+    clock += 59000;
+    await observer.run([], new Set());
+    assert.equal(reads, 0);
+    clock += 1000;
+    await observer.run([], new Set());
+    assert.equal(reads, 1);
+});

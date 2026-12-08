@@ -5,11 +5,13 @@ import {
     cloudDraftProject,
     isCloudDraftId,
 } from "./conversation-route.js";
-import { isThreadId } from "./identity.js";
+import { isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 export const cloudGeneration = "data-codex-enhancer-cloud-generation";
 export const cloudPage = "data-codex-enhancer-cloud-page";
+const cloudSubmittedConversation = "data-codex-enhancer-cloud-submitted-conversation";
+const stopCloudDraftWatch = "codex-enhancer:cloud-draft-watch-stop";
 
 export type CloudDraftTarget =
     | { mode: "chat"; projectId: string | null }
@@ -70,12 +72,64 @@ type NativeCloudComposer = (
     },
 ) => unknown;
 
+type WatchCloudDraft = (
+    id: string,
+    settled: (id: ThreadId | null) => void,
+) => (() => void) | undefined;
+
+function publishCloudSubmission(
+    panel: Element,
+    generation: string,
+    id: string,
+    watch: WatchCloudDraft,
+) {
+    const lifetime = new AbortController();
+    let detach: (() => void) | undefined;
+    const stop = () => {
+        lifetime.abort();
+        const release = detach;
+        detach = undefined;
+        release?.();
+    };
+    panel.addEventListener(stopCloudDraftWatch, stop, { signal: lifetime.signal });
+    detach = watch(id, (serverId) => {
+        if (
+            serverId &&
+            !lifetime.signal.aborted &&
+            panel.isConnected &&
+            panel.getAttribute(cloudGeneration) === generation
+        )
+            panel.setAttribute(cloudSubmittedConversation, `${generation}:${serverId}`);
+        queueMicrotask(stop);
+    });
+    if (!detach) stop();
+}
+
+export function observeCloudSubmissions(
+    panel: Element,
+    accept: (generation: string, id: ThreadId) => void,
+) {
+    const observer = new MutationObserver(() => {
+        const publication = panel.getAttribute(cloudSubmittedConversation);
+        if (!publication) return;
+        panel.removeAttribute(cloudSubmittedConversation);
+        const [generation, id] = publication.split(":");
+        if (isThreadId(generation) && isThreadId(id)) accept(generation, id);
+    });
+    observer.observe(panel, { attributes: true, attributeFilter: [cloudSubmittedConversation] });
+    return () => {
+        observer.disconnect();
+        panel.dispatchEvent(new Event(stopCloudDraftWatch));
+    };
+}
+
 export function openCloudComposer(
     draft: CloudDraftRequest,
     scope: DesktopScope,
     resolve: (markers: string[]) => Record<string, unknown>,
     current: () => void,
     navigate: (route: string | undefined, start: () => unknown) => Promise<unknown>,
+    watch: WatchCloudDraft,
 ) {
     const { startNewConversation: start } = resolve(nativeNewConversationMarkers);
     if (typeof start !== "function") throw new Error("此 App 构建未提供云端输入页入口");
@@ -83,6 +137,7 @@ export function openCloudComposer(
     const panel = requireCloudPage(draft.pageId, draft.generation);
     const popup = panel.querySelector(`[${boardNewConversation}]`);
     if (!popup) throw new Error("原看板的新建会话浮层已关闭");
+    panel.dispatchEvent(new Event(stopCloudDraftWatch));
     return navigate(draft.boardRoute, () =>
         (start as NativeCloudComposer)(scope, {
             activeProject: null,
@@ -93,6 +148,7 @@ export function openCloudComposer(
                 if (!isCloudDraftId(id)) return;
                 popup.setAttribute(cloudDraftConversation, id);
                 if (draft.projectId) popup.setAttribute(cloudDraftProject, draft.projectId);
+                if (!isThreadId(id)) publishCloudSubmission(panel, draft.generation, id, watch);
             },
         }),
     );

@@ -10,11 +10,13 @@ interface ActivityPorts {
     read(id: ThreadId): Promise<CloudConversation>;
     current(): void;
     accept(row: CloudConversation): Promise<boolean>;
+    published?(): void;
 }
 
 const headInterval = 12000;
 const detailInterval = 8000;
 const detailBudget = 3;
+const submittedLifetime = 120000;
 
 export function observeCloudRecord(
     saved: CardRecord | undefined,
@@ -56,8 +58,10 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
     const checked = new Map<ThreadId, number>();
     const changed = new Set<ThreadId>();
     const running = new Set<ThreadId>();
+    const submitted = new Map<ThreadId, number>();
     let nextHead = 0;
     let nextDetail = 0;
+    let backoffUntil = 0;
     let pending: Promise<void> | undefined;
     let error: string | undefined;
 
@@ -76,29 +80,34 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
         }
     }
 
-    async function poll(
-        rows: ReadonlyMap<ThreadId, CloudConversation>,
-        sorting: ReadonlySet<ThreadId>,
-    ) {
+    async function poll(rows: Map<ThreadId, CloudConversation>, sorting: ReadonlySet<ThreadId>) {
         const now = clock();
-        if (now >= nextHead) {
-            nextHead = now + headInterval;
-            queue(await ports.head(), rows);
-            ports.current();
-        }
-        for (const id of pendingDetails(now, sorting)) await checkDetail(id, now);
+        const ready = submittedTargets(now);
+        if (ready.length === 0) await checkHead(rows, now);
+        for (const id of pendingDetails(now, sorting, ready)) await checkDetail(rows, id, now);
+        if (ready.length > 0) await checkHead(rows, now);
     }
 
-    async function checkDetail(id: ThreadId, now: number) {
+    async function checkHead(rows: ReadonlyMap<ThreadId, CloudConversation>, now: number) {
+        if (now < nextHead) return;
+        nextHead = now + headInterval;
+        const head = await ports.head();
+        ports.current();
+        queue(head, rows);
+    }
+
+    async function checkDetail(rows: Map<ThreadId, CloudConversation>, id: ThreadId, now: number) {
         ports.current();
         checked.set(id, now);
         try {
             const row = await ports.read(id);
             ports.current();
             if (!(await ports.accept(row))) return;
+            rows.set(id, row);
             changed.delete(id);
             if (row.running && !row.archived) running.add(id);
             else running.delete(id);
+            if (submitted.delete(id)) ports.published?.();
         } catch (failure) {
             ports.current();
             if (rateLimited(failure)) throw failure;
@@ -106,18 +115,25 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
         }
     }
 
-    function pendingDetails(now: number, sorting: ReadonlySet<ThreadId>) {
+    function submittedTargets(now: number) {
+        for (const [id, expires] of submitted) if (expires <= now) submitted.delete(id);
+        return [...submitted.keys()]
+            .filter((id) => now - (checked.get(id) ?? 0) >= detailInterval)
+            .slice(0, detailBudget);
+    }
+
+    function pendingDetails(now: number, sorting: ReadonlySet<ThreadId>, ready: ThreadId[]) {
+        const room = detailBudget - ready.length;
         const last = (id: ThreadId) => checked.get(id) ?? 0;
-        const activity = new Set([...running, ...changed]);
+        const activity = new Set([...ready, ...running, ...changed]);
         const top = [...activity]
-            .filter((id) => now - last(id) >= detailInterval)
+            .filter((id) => !ready.includes(id) && now - last(id) >= detailInterval)
             .sort((a, b) => last(a) - last(b));
         const history = [...sorting]
             .filter((id) => !activity.has(id) && now - last(id) >= 60000)
             .sort((a, b) => last(a) - last(b));
-        const reserved =
-            history.length > 0 && top.length >= detailBudget ? detailBudget - 1 : detailBudget;
-        return [...top.slice(0, reserved), ...history].slice(0, detailBudget);
+        const reserved = room > 0 && history.length > 0 && top.length >= room ? room - 1 : room;
+        return [...ready, ...top.slice(0, reserved), ...history].slice(0, detailBudget);
     }
 
     function indexCatalog(rows: CloudConversation[], unfinished: ReadonlySet<ThreadId>) {
@@ -133,6 +149,13 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
 
     return {
         error: () => error,
+        followSubmission(id: ThreadId) {
+            if (submitted.has(id)) return false;
+            const now = clock();
+            submitted.set(id, now + submittedLifetime);
+            nextDetail = Math.max(backoffUntil, Math.min(now, nextDetail));
+            return true;
+        },
         run(
             rows: CloudConversation[],
             sorting: ReadonlySet<ThreadId>,
@@ -148,8 +171,9 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
                         ? "App 云端状态读取限流，稍后自动核对"
                         : errorText(failure);
                     if (rateLimited(failure)) {
-                        nextHead = clock() + 60000;
-                        nextDetail = nextHead;
+                        backoffUntil = clock() + 60000;
+                        nextHead = backoffUntil;
+                        nextDetail = backoffUntil;
                     }
                 })
                 .finally(() => {

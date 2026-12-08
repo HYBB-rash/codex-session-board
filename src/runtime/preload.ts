@@ -5,6 +5,7 @@ import { errorText } from "../error-text.js";
 import {
     cloudGeneration,
     cloudPage,
+    observeCloudSubmissions,
     parseCloudDraftTarget,
 } from "../extensions/desktop/cloud-composer.js";
 import {
@@ -257,6 +258,7 @@ function desktopBoard(
     const cloud = createCloudBoard(desktop, {
         owner: board.cloudAccount,
         publishGeneration,
+        published: () => changes.nativeChanged(),
         pendingWrites: (scope) =>
             ipcRenderer.invoke("codex-enhancer:cloud-pending-writes", scope) as Promise<
                 PendingCloudWrite[]
@@ -336,6 +338,9 @@ function desktopBoard(
             const pageId = crypto.randomUUID();
             panel.setAttribute(cloudPage, pageId);
             publishGeneration(cloud.generation());
+            const stopCloudSubmissions = observeCloudSubmissions(panel, (generation, id) => {
+                if (cloud.followSubmission(generation, id)) changes.nativeChanged();
+            });
             const todo = bindTodoComposer(
                 nativeComposerAccess(desktop, proof),
                 board,
@@ -418,6 +423,7 @@ function desktopBoard(
                     publishGeneration();
                     panel.removeAttribute(cloudPage);
                     cloudPanel = undefined;
+                    stopCloudSubmissions();
                     todo.stop();
                     unmount();
                 };
@@ -426,6 +432,7 @@ function desktopBoard(
                 publishGeneration();
                 panel.removeAttribute(cloudPage);
                 cloudPanel = undefined;
+                stopCloudSubmissions();
                 todo.stop();
                 throw error;
             }

@@ -29,6 +29,7 @@ type Owner = DesktopAccount & { accountScope: string };
 interface CloudBoardPorts {
     owner(): Owner | undefined;
     publishGeneration?(generation?: string): void;
+    published?(): void;
     pendingWrites?(scope: string): Promise<PendingCloudWrite[]>;
     settleWrite?(scope: string, receipt: string): Promise<void>;
     load(scope: string): Promise<Record<string, CardRecord>>;
@@ -179,6 +180,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                     read: (id) => desktop.cloud({ action: "read", id }, owner),
                     current: () => assertVisit(active),
                     accept: (row) => acceptObservation(active, row, since),
+                    ...(ports.published && { published: ports.published }),
                 },
                 since,
             ),
@@ -332,6 +334,10 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         invalidate: () => {
             visit = undefined;
             ports.publishGeneration?.();
+        },
+        followSubmission(generation: string, id: ThreadId) {
+            const active = current();
+            return active?.generation === generation && active.observation.followSubmission(id);
         },
         setReplyTargets(account: unknown, ids: string[]) {
             const visit = current();
