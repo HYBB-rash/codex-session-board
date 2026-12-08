@@ -14,7 +14,7 @@ SSH and paired Remote Control hosts use the same session discovery, navigation, 
 
 The isolated desktop build accepts the board snapshot's `accountScope` in `cloudSessionScopes` in `session-board/config.json`. The feature defaults to off. On initial load and manual refresh, the desktop uses the [native App bridge](../../src/extensions/desktop/cloud.ts) to read two rounds of active, archived, and visible project sessions and merge by ID. It attempts exact reads for differences, keeps confirmed data for the same identity, and reports read gaps. Standalone web, CLI, MCP, and the native task sidebar keep their existing entry points.
 
-Cloud cards are keyed by workspace and session ID and appear with local and SSH sessions in the overview, with source tags and filters. New sessions start unplaced. The [desktop record channel](../../src/runtime/board/storage.ts) stores manual placement and notes separately. Archive history lists existing cloud archives. Opening a card opens the native App conversation. Cloud rename, archive, and restore are pending.
+Cloud cards are keyed by workspace and session ID and appear with local and SSH sessions in the overview, with source tags and filters. New sessions start unplaced and can receive a note there. Dragging a card keeps its note. The [desktop record channel](../../src/runtime/board/storage.ts) stores cloud notes and placement. Archive history lists existing cloud archives. Opening a card opens the native App conversation. Cloud rename, archive, and restore are pending.
 
 ## Local state and public operations
 
