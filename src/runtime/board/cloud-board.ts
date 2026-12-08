@@ -217,7 +217,11 @@ function editedRecord(
     };
 }
 
-export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPorts) {
+export function createCloudBoard(
+    desktop: DesktopConnection,
+    ports: CloudBoardPorts,
+    clock = Date.now,
+) {
     let visit: Visit | undefined;
     const listeners = new Set<() => void>();
     function publish() {
@@ -226,7 +230,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
     }
 
     function startVisit(owner: Owner): Visit {
-        const since = Date.now() / 1000;
+        const since = clock() / 1000;
         const active: Visit = {
             owner,
             generation: crypto.randomUUID(),
@@ -237,9 +241,9 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 {
                     history: (archived, offset) =>
                         desktop.cloud({ action: "history", archived, offset }, owner),
-                    read: (id, submitted) => readObservation(active, id, submitted),
+                    read: (id) => readObservation(active, id),
                     current: () => assertVisit(active),
-                    accept: (row, submitted) => acceptObservation(active, row, since, submitted),
+                    accept: (row) => acceptObservation(active, row, since),
                     writeTargets: () => [
                         ...active.unsettled.keys(),
                         ...(ports.archiveResultTargets?.(owner.accountScope) ?? []),
@@ -247,6 +251,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                     published: publish,
                 },
                 since,
+                clock,
             ),
         };
         return active;
@@ -314,12 +319,12 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         head: Promise<CloudHistoryWindow | undefined>,
     ) {
         const page = await head;
-        if (current() !== expected || expected.catalogRead?.result !== scan || !page?.rows.length)
-            return;
+        if (current() !== expected || expected.catalogRead?.result !== scan || !page) return;
         const rows = [...page.rows];
         for (const row of expected.recent ?? []) acceptRow(rows, row);
         expected.recent = rows;
-        publish();
+        expected.observation.seedHistoryHead(page);
+        if (page.rows.length) publish();
     }
 
     function acceptRow(rows: CloudConversation[], row: CloudConversation) {
@@ -328,34 +333,25 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         else rows[index] = row;
     }
 
-    function prepareObservation(active: Visit, id: ThreadId, submitted: boolean) {
-        const catalog = active.catalog;
+    function prepareObservation(active: Visit, id: ThreadId) {
         const find = () =>
             (active.catalog?.conversations ?? active.recent)?.find((row) => row.id === id);
         const previous = find();
-        const available = () =>
-            !active.writing.has(id) &&
-            (submitted || Boolean(catalog && active.catalog === catalog && !active.catalogRead)) &&
-            find() === previous;
+        const available = () => !active.writing.has(id) && find() === previous;
         return { available, previous };
     }
 
-    async function readObservation(active: Visit, id: ThreadId, submitted: boolean) {
-        const { available } = prepareObservation(active, id, submitted);
+    async function readObservation(active: Visit, id: ThreadId) {
+        const { available } = prepareObservation(active, id);
         if (!available()) return;
         const row = await desktop.cloud({ action: "read", id }, active.owner);
         assertVisit(active);
         return available() ? row : undefined;
     }
 
-    async function acceptObservation(
-        active: Visit,
-        row: CloudConversation,
-        since: number,
-        submitted: boolean,
-    ) {
+    async function acceptObservation(active: Visit, row: CloudConversation, since: number) {
         assertVisit(active);
-        const { available, previous } = prepareObservation(active, row.id, submitted);
+        const { available, previous } = prepareObservation(active, row.id);
         if (!available()) return false;
         if (!previous?.archived) await recordObservation(active, row, since, available);
         assertVisit(active);
@@ -394,7 +390,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         const account = active.owner.accountScope;
         const id = cardId(account, row.id);
         const before = (await ports.load(account))[id];
-        const next = observeCloudRecord(before, row.activity, since);
+        const next = observeCloudRecord(before, row.activity, since, clock() / 1000);
         assertVisit(active);
         if (next && available())
             await ports.save({ account, id, expected: before?.version ?? 0, record: next });
@@ -491,13 +487,13 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
     }
 
     function observe(active: Visit, records: Record<string, CardRecord>) {
-        const { catalog } = active;
-        if (!catalog || active.catalogRead || active.writing.size > 0)
-            return active.observation.runSubmissions();
+        const rows = active.catalog?.conversations ?? active.recent;
+        if (!rows || active.writing.size > 0) return active.observation.runSubmissions();
         return active.observation.run(
-            catalog.conversations,
+            rows,
             active.replyTargets,
-            unfinishedCloudRows(catalog.conversations, active.owner.accountScope, records),
+            unfinishedCloudRows(rows, active.owner.accountScope, records),
+            active.catalog && !active.catalogRead ? "full" : "recent",
         );
     }
 

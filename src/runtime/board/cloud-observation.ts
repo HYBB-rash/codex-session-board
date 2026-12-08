@@ -11,9 +11,9 @@ import type { CardRecord } from "../../extensions/records.js";
 
 interface ActivityPorts {
     history(archived: boolean, offset: number): Promise<CloudHistoryWindow>;
-    read(id: ThreadId, submitted: boolean): Promise<CloudConversation | undefined>;
+    read(id: ThreadId): Promise<CloudConversation | undefined>;
     current(): void;
-    accept(row: CloudConversation, submitted: boolean): Promise<boolean>;
+    accept(row: CloudConversation): Promise<boolean>;
     writeTargets?(): Iterable<ThreadId>;
     published?(): void;
 }
@@ -22,6 +22,27 @@ const headInterval = 12000;
 const detailInterval = 8000;
 const detailBudget = 3;
 const submittedLifetime = 120000;
+
+function summaryChanged(row: CloudConversation, previous?: CloudConversation) {
+    return (
+        !previous ||
+        row.archived !== previous.archived ||
+        !sameCloudTime(row.updatedAt, previous.updatedAt) ||
+        row.title !== previous.title ||
+        row.running !== previous.running ||
+        row.projectId !== previous.projectId ||
+        row.origin !== previous.origin
+    );
+}
+
+function cardChanged(row: CloudConversation, previous?: CloudConversation) {
+    return (
+        summaryChanged(row, previous) ||
+        row.activity?.turnId !== previous?.activity?.turnId ||
+        row.activity?.phase?.key !== previous?.activity?.phase?.key ||
+        row.activity?.replyAt !== previous?.activity?.replyAt
+    );
+}
 
 export function observeCloudRecord(
     saved: CardRecord | undefined,
@@ -64,6 +85,7 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
     const changed = new Set<ThreadId>();
     const running = new Set<ThreadId>();
     const submitted = new Map<ThreadId, number>();
+    let initialHeadAt: number | undefined;
     let nextHead = 0;
     let nextDetail = 0;
     let backoffUntil = 0;
@@ -76,30 +98,29 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
 
     function queue(history: CloudConversation[], rows: ReadonlyMap<ThreadId, CloudConversation>) {
         for (const entry of history) {
-            const prior = rows.get(entry.id);
-            if (
-                !prior ||
-                entry.archived !== prior.archived ||
-                !sameCloudTime(entry.updatedAt, prior.updatedAt) ||
-                entry.title !== prior.title ||
-                entry.running !== prior.running ||
-                entry.projectId !== prior.projectId
-            )
-                changed.add(entry.id);
+            if (summaryChanged(entry, rows.get(entry.id))) changed.add(entry.id);
             if (entry.running && !entry.archived) running.add(entry.id);
         }
     }
 
-    async function poll(rows: Map<ThreadId, CloudConversation>, sorting: ReadonlySet<ThreadId>) {
+    async function poll(
+        rows: Map<ThreadId, CloudConversation>,
+        sorting: ReadonlySet<ThreadId>,
+        scan: "recent" | "full",
+    ) {
         const now = clock();
-        await checkHead(rows, now);
+        await checkHead(rows, now, scan);
         for (const id of pendingDetails(now, sorting)) {
             if (clock() < backoffUntil) return;
             if (!submitted.has(id)) await checkDetail(id, now, rows);
         }
     }
 
-    async function checkHead(rows: ReadonlyMap<ThreadId, CloudConversation>, now: number) {
+    async function checkHead(
+        rows: ReadonlyMap<ThreadId, CloudConversation>,
+        now: number,
+        scan: "recent" | "full",
+    ) {
         if (now < nextHead) return;
         nextHead = now + headInterval;
         const head = await ports.history(false, 0);
@@ -107,7 +128,7 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
         queue(head.rows, rows);
         olderActiveOffset =
             head.nextOffset === null ? null : (olderActiveOffset ?? head.nextOffset);
-        await checkOlderHistory(rows);
+        if (scan === "full") await checkOlderHistory(rows);
     }
 
     async function checkOlderHistory(rows: ReadonlyMap<ThreadId, CloudConversation>) {
@@ -136,17 +157,15 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
         ports.current();
         checked.set(id, now);
         try {
-            const firstRead = rows === undefined;
-            const row = await ports.read(id, firstRead);
+            const row = await ports.read(id);
             ports.current();
-            if (!row || !(await ports.accept(row, firstRead))) return;
+            if (!row || !(await ports.accept(row))) return;
             const previous = rows?.get(id);
             rows?.set(id, row);
             changed.delete(id);
             if (row.running && !row.archived) running.add(id);
             else running.delete(id);
-            if (submitted.delete(id) || (previous && previous.archived !== row.archived))
-                ports.published?.();
+            if (submitted.delete(id) || cardChanged(row, previous)) ports.published?.();
         } catch (failure) {
             ports.current();
             if (rateLimited(failure)) throw failure;
@@ -230,17 +249,25 @@ export function createCloudObservation(ports: ActivityPorts, since: number, cloc
             return true;
         },
         runSubmissions,
+        seedHistoryHead(page: CloudHistoryWindow) {
+            initialHeadAt = clock();
+            olderActiveOffset = page.nextOffset;
+        },
         async run(
             rows: CloudConversation[],
             sorting: ReadonlySet<ThreadId>,
             unfinished: ReadonlySet<ThreadId> = new Set(),
+            scan: "recent" | "full" = "full",
         ) {
             await runSubmissions();
             if (pending || clock() < nextDetail) return pending;
+            if (scan === "recent" && initialHeadAt !== undefined)
+                nextHead = Math.max(nextHead, initialHeadAt + headInterval);
+            initialHeadAt = undefined;
             nextDetail = clock() + detailInterval;
             error = undefined;
             const indexed = indexCatalog(rows, unfinished);
-            pending = poll(indexed, sorting)
+            pending = poll(indexed, sorting, scan)
                 .catch(observationFailure)
                 .finally(() => {
                     pending = undefined;

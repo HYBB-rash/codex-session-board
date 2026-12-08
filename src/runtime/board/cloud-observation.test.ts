@@ -236,8 +236,7 @@ test("a newly submitted ID bypasses an activity poll already waiting for history
                 await history;
                 return { rows: [row], nextOffset: null };
             },
-            async read(id, submitted) {
-                assert(submitted);
+            async read(id) {
                 reads.push(id);
                 return row;
             },

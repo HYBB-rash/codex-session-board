@@ -120,6 +120,121 @@ test("disabling cloud access during the initial read retires its publication", a
     assert.equal(publications, 0);
 });
 
+test("external Chat and Work turns update visible cards before a stale initial catalogue settles", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    let clock = 1000000;
+    const original = [null, "tpp"].map((conversation_origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000009${index}`,
+            is_archived: false,
+            conversation_origin,
+            update_time: 990,
+        }),
+    );
+    let head = original;
+    let finish!: () => void;
+    const scanning = new Promise<void>((resolve) => {
+        finish = resolve;
+    });
+    const pages: [boolean, number][] = [];
+    const details: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            switch (command.action) {
+                case "directory":
+                    await scanning;
+                    return { conversations: original, projects: [], issues: [], conflicts: [] };
+                case "history":
+                    pages.push([command.archived, command.offset]);
+                    return { rows: head, nextOffset: 40 };
+                case "read": {
+                    details.push(command.id);
+                    const row = head.find(({ id }) => id === command.id);
+                    assert(row);
+                    return {
+                        ...row,
+                        activity: {
+                            turnId: "browser-turn",
+                            replyAt: null,
+                            phase: {
+                                key: `["browser-turn","${row.running ? "in_progress" : "blocked"}",[]]`,
+                                turnId: "browser-turn",
+                                state: row.running ? "in_progress" : "blocked",
+                                at: clock / 1000,
+                                terminal: !row.running,
+                                reason: "",
+                            },
+                        },
+                    };
+                }
+                default:
+                    assert.fail("unexpected App command");
+            }
+        },
+    });
+    const records: Record<string, CardRecord> = {};
+    const board = createCloudBoard(
+        desktop,
+        {
+            owner: () => owner,
+            load: async () => records,
+            async save({ id, record }) {
+                records[id] = record;
+            },
+        },
+        () => clock,
+    );
+    const base = {
+        accountScope: owner.accountScope,
+        states: { in_progress: "Running", blocked: "Blocked" },
+        sessions: [] as BoardSession[],
+    };
+    let publications = 0;
+    const stop = board.subscribe(() => publications++);
+    const full = board.snapshot(base, true);
+    try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const initial = await board.snapshot(base, false, true);
+        assert(initial.sessions.every(({ state }) => state === null));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(pages, [[false, 0]], "the first page was fetched twice");
+        assert.deepEqual(details, []);
+        clock += 12000;
+        head = original.map((row) => ({ ...row, running: row.origin === null, updatedAt: 1012 }));
+        await board.snapshot(base, false, true);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const updated = await board.snapshot(base, false);
+        const placement = (snapshot: typeof base) =>
+            snapshot.sessions.map(({ cloudSource, state }) => [cloudSource, state]);
+        assert("cloudLoading" in updated && updated.cloudLoading);
+        assert.deepEqual(placement(updated), [
+            ["chat", "in_progress"],
+            ["work", "blocked"],
+        ]);
+        assert.deepEqual(pages, [
+            [false, 0],
+            [false, 0],
+        ]);
+        assert.deepEqual(
+            details,
+            original.map(({ id }) => id),
+        );
+        assert.equal(publications, 3, "both confirmed turns must be published");
+        finish();
+        assert.deepEqual(placement(await full), placement(updated));
+        assert.deepEqual(
+            (await board.snapshot(base, false)).sessions.map(({ updatedAt }) => updatedAt),
+            [1012, 1012],
+        );
+    } finally {
+        finish();
+        stop();
+    }
+});
+
 test("submitted Chat and Work merge by ID even when their exact reads overtake the cold catalogue", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const [chat, work] = [null, "tpp"].map((origin, index) =>
