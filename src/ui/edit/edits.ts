@@ -1,3 +1,4 @@
+import type { CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import type { BoardService } from "../../extensions/service.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, cardSelector, sessionRevision } from "../session";
@@ -6,6 +7,7 @@ import type SessionEditor from "./SessionEditor.vue";
 export interface EditorPorts {
     save(session: BoardSession, edit: ReturnType<typeof stateEdit>): Promise<void>;
     refresh(session: BoardSession): Promise<BoardSession>;
+    rename?(session: BoardSession, title: string): Promise<string>;
     closed(session: BoardSession): void;
 }
 
@@ -21,7 +23,10 @@ export function stateEdit(
 }
 
 interface EditsPorts extends BoardWritePorts {
-    request(path: "/api/sessions" | "/api/state", body?: object): Promise<unknown>;
+    request(
+        path: "/api/sessions" | "/api/state" | "/api/cloud-rename",
+        body?: object,
+    ): Promise<unknown>;
     setSaving(id?: string): void;
     canAdjust(session: BoardSession): boolean;
 }
@@ -88,6 +93,18 @@ export function createBoardEdits(
         }
     }
     const editor: EditorPorts = {
+        async rename(session, title) {
+            if (ports.busy()) throw new Error("已有操作正在执行，请稍后改名。");
+            ports.invalidateSnapshot();
+            const receipt = (await ports.request("/api/cloud-rename", {
+                id: session.id,
+                title,
+                previousTitle: session.title,
+            })) as CloudWriteResult;
+            if (receipt.status === "confirmed") return receipt.row.title;
+            if (receipt.status === "rejected") throw new Error(receipt.message);
+            throw new Error("改名结果待核对，请关闭编辑窗口并刷新看板。");
+        },
         async save(session, edit) {
             if (ports.busy()) throw new Error("已有操作正在执行，请稍后保存。");
             try {

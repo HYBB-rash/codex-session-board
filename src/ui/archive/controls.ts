@@ -120,6 +120,10 @@ export function createBoardArchive(ports: ArchivePorts) {
                 ports.announce("已归档会话");
             else announceRejection(item);
         } catch (error) {
+            if (session.cloudSource) {
+                ports.announce(errorText(error), true);
+                return;
+            }
             uncertain.set(id, { attemptId, message: `未收到归档回执：${errorText(error)}` });
             await reconcileLostReceipts();
         }
