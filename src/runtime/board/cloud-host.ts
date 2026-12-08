@@ -116,28 +116,35 @@ export function createCloudHost(
                 const current = () => requireEnabled(account, scope);
                 const verify = () => checkedOwner(scope, execute);
                 current();
-                if (cloud.action === "history" && !cloud.archived && cloud.offset === 0) {
-                    return refresh.head(
-                        scope,
-                        () => send() as Promise<CloudHistoryWindow>,
-                        current,
-                        verify,
-                    );
+                switch (cloud.action) {
+                    case "history": {
+                        if (cloud.offset !== 0) return send();
+                        const readHead = cloud.archived ? refresh.archivedHead : refresh.head;
+                        return readHead(
+                            scope,
+                            () => send() as Promise<CloudHistoryWindow>,
+                            current,
+                            verify,
+                        );
+                    }
+                    case "projects":
+                        return refresh.projects(
+                            scope,
+                            () => send() as Promise<CloudProject[]>,
+                            current,
+                            verify,
+                        );
+                    case "read": {
+                        const apply = readProjection(scope, cloud.id, cloud.observe);
+                        const result = await send();
+                        try {
+                            apply?.(result);
+                        } catch {}
+                        return result;
+                    }
+                    default:
+                        return send();
                 }
-                if (cloud.action === "projects")
-                    return refresh.projects(
-                        scope,
-                        () => send() as Promise<CloudProject[]>,
-                        current,
-                        verify,
-                    );
-                const apply =
-                    cloud.action === "read" && readProjection(scope, cloud.id, cloud.observe);
-                const result = await send();
-                try {
-                    if (apply) apply(result);
-                } catch {}
-                return result;
             },
         });
     }

@@ -257,6 +257,115 @@ test("a cold board can open a project draft before history returns", async () =>
     assert.deepEqual(complete.cloudProjects, [late]);
 });
 
+test("opening archive history reads the first archived page and preserves a restore across catalogue loading", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const chat = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000016a",
+        is_archived: true,
+    });
+    const work = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000016b",
+        is_archived: true,
+        conversation_origin: "tpp",
+    });
+    let finishDirectory!: (value: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        finishDirectory = resolve;
+    });
+    let finishActive!: (value: CloudHistoryWindow) => void;
+    const active = new Promise<CloudHistoryWindow>((resolve) => {
+        finishActive = resolve;
+    });
+    let archivedReads = 0;
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory") return directory;
+            if (command.action === "history") {
+                if (!command.archived) return active;
+                assert.equal(command.offset, 0);
+                archivedReads++;
+                return { rows: [chat, work], nextOffset: 100 };
+            }
+            assert.equal(command.action, "change");
+            assert.equal(command.id, work.id);
+            assert.equal(command.change.kind, "archive");
+            assert.equal(command.change.archived, false);
+            return { status: "confirmed", row: { ...work, archived: false } };
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({
+            [JSON.stringify(["chatgpt", owner.accountScope, work.id])]: {
+                note: "Keep",
+                version: 1,
+                inputVersion: 0,
+            },
+        }),
+        async save() {},
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: {},
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
+    const activeChat = { ...chat, archived: false };
+    try {
+        await board.snapshot(base, false);
+        assert.equal(archivedReads, 0);
+        await board.archivedHead("other scope");
+        assert.equal(archivedReads, 0);
+        await Promise.all([
+            board.archivedHead(owner.accountScope),
+            board.archivedHead(owner.accountScope),
+        ]);
+        const early = await board.snapshot(base, false, true);
+        assert("cloudLoading" in early && early.cloudLoading);
+        assert.deepEqual(
+            early.archivedSessions.map(({ threadId }) => threadId),
+            [chat.id, work.id],
+        );
+        const [, archivedWork] = early.archivedSessions;
+        assert(archivedWork?.canOpen && archivedWork.canRestore);
+        assert.equal(archivedWork.note, "Keep");
+        assert.equal(archivedReads, 1);
+        finishActive({ rows: [activeChat], nextOffset: null });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const merged = await board.snapshot(base, false);
+        assert.deepEqual(
+            merged.sessions.map(({ threadId }) => threadId),
+            [chat.id],
+        );
+        assert.deepEqual(
+            merged.archivedSessions.map(({ threadId }) => threadId),
+            [work.id],
+        );
+        const result = await board.changeConversation(
+            archivedWork.id,
+            { kind: "archive", archived: false, updatedAt: 0 },
+            "board",
+        );
+        assert.equal(result.status, "confirmed");
+    } finally {
+        finishDirectory({
+            conversations: [activeChat, work],
+            projects: [],
+            issues: [],
+            conflicts: [],
+        });
+    }
+    const settled = await board.snapshot(base, true);
+    assert.equal(settled.archivedSessions.length, 0);
+    assert.deepEqual(
+        settled.sessions.map(({ threadId }) => threadId),
+        [chat.id, work.id],
+    );
+});
+
 test("peer confirmations move a card immediately and protect it from older reads", async () => {
     const accountScope = "a".repeat(64);
     const owner = { accountId: "workspace", userId: "user", accountScope };

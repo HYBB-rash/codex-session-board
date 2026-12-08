@@ -25,6 +25,7 @@ type WorkspaceRead = {
     recent?: Fresh<CloudCatalogRefresh>;
     deferred?: Fresh<{ first: CloudDirectory; checkedAt: number }>;
     head: EarlyRead<CloudHistoryWindow>;
+    archivedHead: EarlyRead<CloudHistoryWindow>;
     projects: EarlyRead<CloudProject[]>;
 };
 
@@ -43,6 +44,7 @@ export function createCloudCatalogRefresh(
             cooldown: createCloudReadCooldown(clock),
             revision: 0,
             head: {},
+            archivedHead: {},
             projects: {},
         };
         workspaces.set(scope, state);
@@ -177,6 +179,7 @@ export function createCloudCatalogRefresh(
 
     return {
         head: earlyReader((state) => state.head),
+        archivedHead: earlyReader((state) => state.archivedHead),
         projects: earlyReader((state) => state.projects),
         async read(
             scope: string,
@@ -217,10 +220,10 @@ export function createCloudCatalogRefresh(
             state.revision++;
             delete state.recent;
             delete state.deferred;
-            delete state.head.recent;
-            delete state.head.pending;
-            delete state.projects.recent;
-            delete state.projects.pending;
+            for (const read of [state.head, state.archivedHead, state.projects]) {
+                delete read.recent;
+                delete read.pending;
+            }
         },
         retire: (scope: string) => workspaces.delete(scope),
     };

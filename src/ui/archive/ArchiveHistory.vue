@@ -1,5 +1,5 @@
 <template>
-<button type="button" id="archive-history-open" class="quiet" @click="dialog?.showModal()">
+<button type="button" id="archive-history-open" class="quiet" @click="showHistory">
     已归档会话
 </button>
 <dialog ref="dialog" class="archive-history" aria-labelledby="archive-history-title" @close="closed">
@@ -24,7 +24,7 @@
     </template>
     <template v-else>
         <input v-model="query" type="search" placeholder="搜索标题、主机或项目" aria-label="搜索已归档会话">
-        <p v-if="!matches.length">{{ query ? "没有匹配的会话。" : "暂无已归档会话。" }}</p>
+        <p v-if="!matches.length">{{ loadingArchive ? "正在读取归档会话…" : query ? "没有匹配的会话。" : "暂无已归档会话。" }}</p>
         <ul v-else class="archive-entries">
             <li v-for="session in matches" :key="session.id" :data-archive-id="session.id" data-side-chat-host>
                 <div>
@@ -66,6 +66,7 @@ interface HistoryTurn {
 
 const props = defineProps<{
     sessions(): BoardSession[];
+    loadCloud(): Promise<void> | undefined;
     busy(session: BoardSession): boolean;
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
@@ -77,6 +78,7 @@ type Reading = { session: BoardSession; turns?: HistoryTurn[]; loading: boolean 
 const dialog = ref<HTMLDialogElement>();
 const query = ref("");
 const reading = shallowRef<Reading>();
+const loadingArchive = ref(false);
 const message = ref("");
 const restoring = reactive(new Set<string>());
 let visit = 0;
@@ -101,6 +103,21 @@ function back() {
 
 function closed() {
     if (!dialog.value?.open) back();
+}
+
+async function showHistory() {
+    dialog.value?.showModal();
+    if (loadingArchive.value) return;
+    const loading = props.loadCloud();
+    if (!loading) return;
+    loadingArchive.value = true;
+    try {
+        await loading;
+    } catch (error) {
+        if (dialog.value?.open) message.value = error instanceof Error ? error.message : String(error);
+    } finally {
+        loadingArchive.value = false;
+    }
 }
 
 function focusArchiveRow(history: HTMLDialogElement, id: string) {

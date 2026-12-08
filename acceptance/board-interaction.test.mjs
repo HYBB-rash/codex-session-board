@@ -2602,15 +2602,25 @@ async function cloudArchiveReturnFixture(mount) {
         accountScope: "a".repeat(64),
         states: {},
         sessions: [],
-        archivedSessions: archived,
+        archivedSessions: [],
+        cloudEnabled: true,
+        cloudLoading: true,
         health: {},
         projectCatalog: { loaded: true, items: [] },
     };
     const panel = document.querySelector("main");
     const opens = [];
+    const head = Promise.withResolvers();
+    const reads = [];
     const unmount = mount(
         panel,
-        async () => snapshot,
+        async (path, body) => {
+            if (path === "/api/cloud-archive-head") {
+                reads.push(body.accountScope);
+                await head.promise;
+            }
+            return snapshot;
+        },
         () => {},
         {
             open(id, _origin, restoreFocus) {
@@ -2623,11 +2633,21 @@ async function cloudArchiveReturnFixture(mount) {
     );
     const root = panel.firstElementChild.shadowRoot;
     const openHistory = await until(
-        () => root.querySelector("#archive-history-open"),
+        () =>
+            root.querySelector("main")?.textContent.includes("正在读取 Chat 和 Work 会话") &&
+            root.querySelector("#archive-history-open"),
         "archive history control missing",
     );
     const history = root.querySelector(".archive-history");
+    requireInBrowser(!reads.length, "the archive head was requested before opening history");
     openHistory.click();
+    await until(
+        () => reads.length === 1 && history.textContent.includes("正在读取归档会话…"),
+        "opening history did not start a separate read",
+    );
+    requireInBrowser(reads[0] === snapshot.accountScope, "archive read used the wrong workspace");
+    snapshot.archivedSessions = archived;
+    head.resolve();
     const search = history.querySelector("input");
     search.value = "Archived chat";
     search.dispatchEvent(new Event("input", { bubbles: true }));

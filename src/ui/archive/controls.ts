@@ -69,6 +69,15 @@ export function createBoardArchive(ports: ArchivePorts) {
     let readingReceipts = false;
     const history = {
         sessions: () => ports.displaySnapshot().archivedSessions ?? [],
+        loadCloud() {
+            const { accountScope, cloudEnabled } = ports.snapshot();
+            if (!accountScope || cloudEnabled !== true) return;
+            return ports.request("/api/cloud-archive-head", { accountScope }).then(() => {
+                if (ports.snapshot().accountScope !== accountScope) return;
+                ports.invalidateSnapshot();
+                return ports.load();
+            });
+        },
         project: (session: BoardSession) => ports.project(session).label,
         date: ports.date,
         busy: (session: BoardSession) => ports.changes.busy(ports.snapshot().accountScope, session),
