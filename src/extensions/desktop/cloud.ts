@@ -8,6 +8,7 @@ import {
     isCloudProjectId,
     readCloudDirectory,
 } from "../cloud-directory.js";
+import { type CloudDraftRequest, parseCloudDraft, requireCloudPage } from "./cloud-composer.js";
 import {
     type CloudWrite,
     type CloudWriteResult,
@@ -23,6 +24,7 @@ export type CloudRequest =
     | { action: "head" }
     | { action: "read"; id: ThreadId }
     | { action: "open"; id: ThreadId; projectId: string | null; boardRoute?: string }
+    | CloudDraftRequest
     | CloudWrite;
 
 export type CloudCommand = DesktopAccount & { kind: "cloud" } & CloudRequest;
@@ -33,14 +35,13 @@ export interface CloudReplies {
     read: CloudConversation;
     open: null;
     change: CloudWriteResult;
+    new: null;
 }
-
-export const cloudGeneration = "data-codex-enhancer-cloud-generation";
-export const cloudPage = "data-codex-enhancer-cloud-page";
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
     const { action, id, projectId, boardRoute } = value;
     if (action === "directory" || action === "head") return { action };
+    if (action === "new") return parseCloudDraft(value);
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read") return { action, id };
     if (action === "change") return parseCloudWrite(id, value);
@@ -200,9 +201,7 @@ async function dispatchCloudChange(
     const { id, accountId, userId, generation, boardRoute, change } = command;
     const assertRequestCurrent = () => {
         current();
-        const board = document.querySelector(`[${cloudPage}="${boardRoute}"]`);
-        if (board?.getAttribute(cloudGeneration) !== generation)
-            throw new Error("云端看板已停用或工作区已变更");
+        requireCloudPage(boardRoute, generation);
     };
     assertRequestCurrent();
     resolve(["assertRequestCurrent?.()", 'dispatchMessage("fetch",', "expectedIdentity"]);
@@ -257,7 +256,7 @@ async function dispatchCloudChange(
 }
 
 export async function cloudWorld(
-    command: CloudCommand,
+    command: Exclude<CloudCommand, { action: "new" }>,
     scope: DesktopScope,
     resolve: (markers: string[]) => Record<string, unknown>,
     current: () => void,

@@ -22,6 +22,8 @@ export const workspaceWatch = "data-codex-enhancer-workspace-watch";
 export const workspaceRouteChanged = "data-codex-enhancer-workspace-route-changed";
 export const stopWorkspaceWatch = "codex-enhancer:workspace-watch-stop";
 export const boardNewConversation = "data-codex-enhancer-board-new-conversation";
+export const cloudDraftConversation = "data-codex-enhancer-cloud-draft-conversation";
+export const cloudDraftProject = "data-codex-enhancer-cloud-draft-project";
 const boardDestination = "data-codex-enhancer-board-destination";
 const workspaceConversation = "data-codex-enhancer-workspace-conversation";
 const archivingConversation = "data-codex-enhancer-archiving-conversation";
@@ -80,7 +82,49 @@ function draftSubmission(
     );
 }
 
-export function watchWorkspaceRoute(router: ConversationRouter, id: string): boolean {
+type SubmittedCloudId = (draftId: string) => string | undefined;
+const cloudDraftPrefix = "local-chatgpt:";
+
+export function isCloudDraftId(id: unknown): id is string {
+    return (
+        typeof id === "string" &&
+        (isThreadId(id) ||
+            (id.startsWith(cloudDraftPrefix) && isThreadId(id.slice(cloudDraftPrefix.length))))
+    );
+}
+
+function cloudRouteId(path: string | undefined, project: string | null) {
+    const match = path?.match(/^\/(?:g\/([^/]+)\/)?c\/([^/]+)$/);
+    const id = match?.[2]?.replace(/%3a/i, ":");
+    return !match?.[1] || match[1] === project ? id : undefined;
+}
+
+function cloudDraftSubmission(
+    draft: Element,
+    previous: RouteState["location"],
+    { historyAction, location }: RouteState,
+    submittedId?: SubmittedCloudId,
+): boolean {
+    const id = draft.getAttribute(cloudDraftConversation);
+    if (!isCloudDraftId(id) || (historyAction !== "REPLACE" && historyAction !== "PUSH"))
+        return false;
+    const project = draft.getAttribute(cloudDraftProject);
+    const { initialChatGptConversationId } = isRecord(previous?.state) ? previous.state : {};
+    const fromHome = previous?.pathname === "/" && initialChatGptConversationId === id;
+    if (!fromHome && cloudRouteId(previous?.pathname, project) !== id) return false;
+    const next = cloudRouteId(location?.pathname, project);
+    if (next === id && !isThreadId(next)) return true;
+    if (!isThreadId(next) || (next !== id && next !== submittedId?.(id))) return false;
+    draft.removeAttribute(cloudDraftConversation);
+    draft.removeAttribute(cloudDraftProject);
+    return true;
+}
+
+export function watchWorkspaceRoute(
+    router: ConversationRouter,
+    id: string,
+    submittedCloudId?: SubmittedCloudId,
+): boolean {
     const anchor = document.querySelector(`[${workspaceWatch}="${id}"]`);
     if (!anchor || !router.state?.location || !router.subscribe) return false;
     const path = ({ location }: RouteState) =>
@@ -93,9 +137,11 @@ export function watchWorkspaceRoute(router: ConversationRouter, id: string): boo
             previous = state;
             return;
         }
+        const draft = anchor.querySelector(`[${boardNewConversation}]`);
         const submitted =
-            anchor.querySelector(`[${boardNewConversation}]`) !== null &&
-            draftSubmission(previous.location, state);
+            draft !== null &&
+            (draftSubmission(previous.location, state) ||
+                cloudDraftSubmission(draft, previous.location, state, submittedCloudId));
         previous = state;
         const expected = anchor.getAttribute(boardDestination);
         const archiving = anchor.getAttribute(archivingConversation);

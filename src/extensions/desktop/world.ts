@@ -11,7 +11,8 @@ import type {
     NativeProjectValue,
 } from "../project-management-types.js";
 import type { TodoComposerBinding } from "../todo/types.js";
-import { cloudWorld } from "./cloud.js";
+import { type CloudCommand, cloudWorld } from "./cloud.js";
+import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
@@ -544,11 +545,7 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
         command.projectId === null && command.hostId === "local" ? {} : workspaceModule(modules);
     const activeProject = composerProject(command, workspace, scope);
     if (activeProject === undefined) return registerRemoteProject(command, modules);
-    const composer: ComposerModule = exported(modules, [
-        "startNewConversation:",
-        "defaultCloudEnvironment",
-        "default_new_chats_to_work",
-    ]);
+    const composer: ComposerModule = exported(modules, nativeNewConversationMarkers);
     const start = composer.startNewConversation;
     if (!start) throw new Error("当前 Codex 版本未提供原生输入页入口");
     const options = {
@@ -889,6 +886,80 @@ export function isNativeDesktopWindow(): boolean {
     );
 }
 
+async function desktopCloudCommand(
+    command: CloudCommand,
+    modules: DesktopModules,
+    scope: DesktopScope,
+    account: DesktopAccount,
+) {
+    const atoms = desktopAccountAtoms(modules);
+    if (command.action === "change" && !scope.watch)
+        throw new Error("此 App 构建无法观察工作区切换");
+    let retired = false;
+    const detach = scope.watch?.((reader) => {
+        const identity = readDesktopAccount(reader, atoms);
+        if (!identity || accountKey(account) !== accountKey(identity)) retired = true;
+    });
+    const current = () => {
+        const identity = readDesktopAccount(scope, atoms);
+        if (retired || !identity) throw new Error("Codex account retired");
+        assertDesktopAccount(account, identity, () => scope === appScope());
+    };
+    try {
+        current();
+        if (command.action === "new") {
+            await openCloudComposer(
+                command,
+                scope,
+                (markers) => exported(modules, markers),
+                current,
+                (route, start) => navigateBesideBoard(route, "/", start),
+            );
+            current();
+            return null;
+        }
+        return await cloudWorld(
+            command,
+            scope,
+            (markers) => exported(modules, markers),
+            current,
+            (path, route) => navigateBesideBoard(route, path, () => desktopRouter().navigate(path)),
+        );
+    } finally {
+        detach?.();
+    }
+}
+
+async function cloudDraftResolver() {
+    try {
+        const modules = await loadedModules();
+        const native: { jS?: DesktopAtom<unknown> } = exported(
+            modules,
+            ["jS:()=>", "jT:()=>", "BC:()=>", "qG:()=>", "Lk:()=>"],
+            false,
+        );
+        const serverId = native.jS;
+        if (!serverId) return undefined;
+        const scope = appScope();
+        const atoms = desktopAccountAtoms(modules);
+        const owner = readDesktopAccount(scope, atoms);
+        if (!owner) return undefined;
+        return (id: string) => {
+            try {
+                const account = readDesktopAccount(scope, atoms);
+                if (!account || accountKey(account) !== accountKey(owner) || scope !== appScope())
+                    return undefined;
+                const result = scope.get(serverId, id);
+                return isThreadId(result) ? result : undefined;
+            } catch {
+                return undefined;
+            }
+        };
+    } catch {
+        return undefined;
+    }
+}
+
 export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     if (!isNativeDesktopWindow()) throw new Error("Codex desktop window is unavailable");
     switch (command.kind) {
@@ -912,7 +983,8 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
                 command.draft,
             );
     }
-    if (command.kind === "watch-workspace") return watchWorkspaceRoute(desktopRouter(), command.id);
+    if (command.kind === "watch-workspace")
+        return watchWorkspaceRoute(desktopRouter(), command.id, await cloudDraftResolver());
     const modules = await loadedModules();
     if (command.kind === "watch-main-conversation") return watchMain(modules, command.id);
     const scope = appScope();
@@ -926,34 +998,8 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
     const owner = command.kind === "watch-conversation" ? command.target : command;
     assertDesktopAccount(owner, account, () => scope === appScope());
     switch (command.kind) {
-        case "cloud": {
-            const atoms = desktopAccountAtoms(modules);
-            if (command.action === "change" && !scope.watch)
-                throw new Error("此 App 构建无法观察工作区切换");
-            let retired = false;
-            const detach = scope.watch?.((reader) => {
-                const identity = readDesktopAccount(reader, atoms);
-                if (!identity || accountKey(account) !== accountKey(identity)) retired = true;
-            });
-            const current = () => {
-                const identity = readDesktopAccount(scope, atoms);
-                if (retired || !identity) throw new Error("Codex account retired");
-                assertDesktopAccount(account, identity, () => scope === appScope());
-            };
-            try {
-                current();
-                return await cloudWorld(
-                    command,
-                    scope,
-                    (markers) => exported(modules, markers),
-                    current,
-                    (path, route) =>
-                        navigateBesideBoard(route, path, () => desktopRouter().navigate(path)),
-                );
-            } finally {
-                detach?.();
-            }
-        }
+        case "cloud":
+            return desktopCloudCommand(command, modules, scope, account);
         case "watch-conversation": {
             const { target, id } = command;
             const router = desktopRouter();

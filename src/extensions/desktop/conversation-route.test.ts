@@ -4,6 +4,8 @@ import {
     boardNewConversation,
     type ConversationRoute,
     type ConversationRouter,
+    cloudDraftConversation,
+    cloudDraftProject,
     navigateBesideBoard,
     observeConversationRoute,
     preserveBoardOnArchive,
@@ -88,14 +90,24 @@ test("a cloud overlay tracks its conversation and project independently of host 
     stop?.();
 });
 
-function workspaceFixture(context: TestContext, search = "", initialPath = pathname) {
+function workspaceFixture(
+    context: TestContext,
+    search = "",
+    initialPath = pathname,
+    submittedCloudId?: Parameters<typeof watchWorkspaceRoute>[2],
+) {
     const id = "b0000000-0000-4000-8000-000000000001";
     const marker = new Map([[workspaceWatch, id]]);
+    const draftAttributes = new Map<string, string>();
+    const draft = {
+        getAttribute: (key: string) => draftAttributes.get(key) ?? null,
+        removeAttribute: (key: string) => draftAttributes.delete(key),
+    };
     let draftOpen = false;
     const anchor = {
         addEventListener() {},
         querySelector: (selector: string) =>
-            draftOpen && selector === `[${boardNewConversation}]` ? {} : null,
+            draftOpen && selector === `[${boardNewConversation}]` ? draft : null,
         setAttribute: (key: string, value: string) => marker.set(key, value),
         getAttribute: (key: string) => marker.get(key) ?? null,
         removeAttribute: (key: string) => marker.delete(key),
@@ -118,7 +130,7 @@ function workspaceFixture(context: TestContext, search = "", initialPath = pathn
     });
     const { router, emit } = fixture(search);
     router.state = { location: { pathname: initialPath, search } };
-    assert.equal(watchWorkspaceRoute(router, id), true);
+    assert.equal(watchWorkspaceRoute(router, id, submittedCloudId), true);
     return {
         id,
         emit,
@@ -126,11 +138,69 @@ function workspaceFixture(context: TestContext, search = "", initialPath = pathn
         setDraftOpen: (open: boolean) => {
             draftOpen = open;
         },
+        bindCloudDraft(conversation: string, project?: string) {
+            draftOpen = true;
+            draftAttributes.set(cloudDraftConversation, conversation);
+            if (project) draftAttributes.set(cloudDraftProject, project);
+        },
     };
 }
 
 const draftId = `client-new-thread:${target.threadId}`;
 const pending = { pendingChatStart: true, submittedThreadId: draftId };
+
+test("a cloud board draft retains the board only for its own native conversation", (context) => {
+    const { emit, closed, bindCloudDraft } = workspaceFixture(context, "", "/");
+    const project = "g-p-example";
+    bindCloudDraft(target.threadId, project);
+    const state = { initialChatGptConversationId: target.threadId, chatGptProjectId: project };
+    emit({ location: { pathname: "/", search: "", state } });
+    emit({
+        historyAction: "REPLACE",
+        location: { pathname: `/g/${project}/c/${target.threadId}`, search: "" },
+    });
+    assert.equal(closed(), false);
+    emit({ historyAction: "PUSH", location: { pathname: `/c/${target.threadId}`, search: "" } });
+    assert.equal(closed(), true);
+});
+
+test("the board follows a ChatGPT draft from its temporary route to its assigned conversation", (context) => {
+    const draft = `local-chatgpt:${target.threadId}`;
+    const project = "g-p-example";
+    let serverId: string | undefined;
+    const { emit, closed, bindCloudDraft } = workspaceFixture(context, "", "/", (id) =>
+        id === draft ? serverId : undefined,
+    );
+    bindCloudDraft(draft, project);
+    emit({ location: { pathname: "/", state: { initialChatGptConversationId: draft } } });
+    emit({
+        historyAction: "PUSH",
+        location: { pathname: `/g/${project}/c/${encodeURIComponent(draft)}` },
+    });
+    assert.equal(closed(), false);
+    serverId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    emit({ historyAction: "REPLACE", location: { pathname: `/c/${serverId}` } });
+    assert.equal(closed(), false);
+    emit({ historyAction: "PUSH", location: { pathname: `/g/${project}/c/${serverId}` } });
+    assert.equal(closed(), true);
+});
+
+test("a cloud draft cannot keep the board open when an unrelated chat is visited", (context) => {
+    const { emit, closed, bindCloudDraft } = workspaceFixture(context, "", "/");
+    bindCloudDraft(target.threadId);
+    emit({
+        location: {
+            pathname: "/",
+            search: "",
+            state: { initialChatGptConversationId: target.threadId },
+        },
+    });
+    emit({
+        historyAction: "PUSH",
+        location: { pathname: "/c/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", search: "" },
+    });
+    assert.equal(closed(), true);
+});
 
 test("an open board draft retains the board through submission and promotion to a thread", (context) => {
     const { emit, closed, setDraftOpen } = workspaceFixture(context, "", "/");
