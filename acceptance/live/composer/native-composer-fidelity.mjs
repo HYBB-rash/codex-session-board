@@ -33,19 +33,21 @@ import {
     ui,
     visiblePlan,
 } from "./native-composer-ui.mjs";
+import { roundTripWorktree } from "./native-composer-worktree.mjs";
 
 const web = "http://127.0.0.1:18767";
 const png =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 async function checkTodo() {
-    const identity = await seedIdentity(first);
+    const scenario = process.env.COMPOSER_LIVE_SCENARIO;
+    const identity = await seedIdentity(first, scenario === "worktree");
     mark("identity-fixture", identity);
     await until(async () => (await fetch(`${web}/api/sessions`)).ok, "real desktop board broker");
-    const scenario = process.env.COMPOSER_LIVE_SCENARIO;
     if (scenario === "late") return pendingSave();
     if (scenario === "replace") return replaceEditor();
     if (scenario === "settings") return replaySettings();
+    if (scenario === "worktree") return roundTripWorktree();
     await newTodo();
     assert.equal(await editorText(), "");
     mark("opened-ready", true);
