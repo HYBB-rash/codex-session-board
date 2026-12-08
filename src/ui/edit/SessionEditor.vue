@@ -32,7 +32,7 @@
             required
             :disabled="busy"
             @change="state = ($event.target as HTMLSelectElement).value">
-            <option v-if="session?.cloudSource" value="auto">未归列</option>
+            <option v-if="session?.cloudSource" value="auto">自动归列</option>
             <option v-else-if="session?.state === null" value="" disabled>选择状态</option>
             <option
                 v-for="(label, value) in states"

@@ -1,4 +1,8 @@
-import type { CloudConversation, CloudDirectory } from "../../extensions/cloud-directory.js";
+import {
+    type CloudConversation,
+    type CloudDirectory,
+    sameCloudTime,
+} from "../../extensions/cloud-directory.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { DesktopAccount, ThreadId } from "../../extensions/desktop/identity.js";
 
@@ -7,8 +11,13 @@ const sameRow = (a: CloudConversation, b: CloudConversation) =>
     a.projectId === b.projectId &&
     a.origin === b.origin &&
     a.archived === b.archived &&
-    a.createdAt === b.createdAt &&
-    a.updatedAt === b.updatedAt;
+    a.running === b.running &&
+    sameCloudTime(a.createdAt, b.createdAt) &&
+    sameCloudTime(a.updatedAt, b.updatedAt);
+
+function retainDetail(row: CloudConversation, cached?: CloudConversation) {
+    return cached?.activity && sameRow(cached, row) ? cached : row;
+}
 
 function reconcileRows(first: CloudDirectory, second: CloudDirectory, previous?: CloudDirectory) {
     const earlier = new Map(first.conversations.map((row) => [row.id, row]));
@@ -19,7 +28,8 @@ function reconcileRows(first: CloudDirectory, second: CloudDirectory, previous?:
     const disputed = new Set([...first.conflicts, ...second.conflicts]);
     for (const [id, row] of latest) {
         const prior = earlier.get(id);
-        if (prior && sameRow(prior, row) && !disputed.has(id)) rows.set(id, row);
+        if (prior && sameRow(prior, row) && !disputed.has(id))
+            rows.set(id, retainDetail(row, saved.get(id)));
         else disputed.add(id);
     }
     for (const id of earlier.keys()) if (!latest.has(id)) disputed.add(id);

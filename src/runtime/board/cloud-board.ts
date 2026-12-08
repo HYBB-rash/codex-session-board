@@ -1,4 +1,5 @@
 import { errorText } from "../../error-text.js";
+import { emptyRecord } from "../../extensions/activity.js";
 import type { CloudConversation, CloudDirectory } from "../../extensions/cloud-directory.js";
 import type { CloudChange, CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import {
@@ -10,6 +11,7 @@ import type { ConversationTarget } from "../../extensions/desktop/conversation-r
 import {
     accountKey,
     type DesktopAccount,
+    isThreadId,
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
 import type { BoardState } from "../../extensions/placement.js";
@@ -19,6 +21,7 @@ import type { BoardService } from "../../extensions/service.js";
 import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { reconcileCloudCatalog } from "./cloud-catalog.js";
+import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
@@ -36,6 +39,8 @@ interface Visit {
     generation: string;
     writing: Set<ThreadId>;
     unsettled: Map<ThreadId, CloudChange>;
+    observation: ReturnType<typeof createCloudObservation>;
+    replyTargets: Set<ThreadId>;
     catalog?: CloudDirectory;
     pending?: Promise<void>;
     error?: string;
@@ -53,21 +58,34 @@ function pendingTitle(row: CloudConversation, change?: CloudChange) {
     return change?.kind === "rename" ? change.title : row.title;
 }
 
+function unfinishedCloudRows(
+    rows: CloudConversation[],
+    scope: string,
+    records: Record<string, CardRecord>,
+) {
+    return new Set(
+        rows.flatMap(({ id }) => {
+            const record = records[cardId(scope, id)];
+            return record?.state === "in_progress" && !record.manual ? [id] : [];
+        }),
+    );
+}
+
 function projectCard(
     scope: string,
     row: CloudConversation,
     catalog: CloudDirectory,
     states: Snapshot["states"],
-    record?: CardRecord,
+    record = emptyRecord,
     pending: CloudChange | undefined = undefined,
     writes = false,
 ): BoardSession {
     const id = cardId(scope, row.id);
     const project = catalog.projects.find(({ id }) => id === row.projectId);
     const canWrite = writes && writableCloudOrigin(row.origin) && !pending;
-    const version = record?.version ?? 0;
+    const { version, note, inputVersion, state, manual, reason } = record;
     const priority = {
-        priority: record?.priority ?? undefined,
+        priority: record.priority ?? undefined,
         priorityRevision: row.archived ? undefined : { storeId: scope, recordKey: id, version },
     };
     return {
@@ -78,7 +96,7 @@ function projectCard(
         ...(project && { cloudProject: project.title }),
         projectId: row.projectId ? JSON.stringify(["chatgpt", row.projectId]) : null,
         archived: row.archived,
-        canArchive: canWrite && !row.archived,
+        canArchive: canWrite && !row.archived && !row.running && state !== "in_progress",
         canRestore: canWrite && row.archived,
         canRename: canWrite,
         ...(pending && { archivePending: true }),
@@ -90,14 +108,15 @@ function projectCard(
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
         createdAt: row.createdAt,
-        recentReplyAt: null,
-        state: record?.state && Object.hasOwn(states, record.state) ? record.state : null,
-        note: record?.note ?? "",
-        deferReason: record?.deferred?.reason ?? null,
+        ...(row.activity && { recentReplyAt: row.activity.replyAt }),
+        state: state && Object.hasOwn(states, state) ? state : null,
+        note,
+        deferReason: record.deferred?.reason ?? null,
         version,
-        inputVersion: 0,
+        inputVersion,
         sectionVersion: id,
-        manual: record?.manual ?? false,
+        manual: manual ?? false,
+        ...(reason && { reason }),
     };
 }
 
@@ -107,7 +126,12 @@ type CloudEdit = Partial<ReturnType<typeof sessionRevision>> & {
     deferReason?: string;
 };
 
-function editedRecord(edit: CloudEdit, card: BoardSession, states: Snapshot["states"]): CardRecord {
+function editedRecord(
+    edit: CloudEdit,
+    card: BoardSession,
+    states: Snapshot["states"],
+    before?: CardRecord,
+): CardRecord {
     if (
         (edit.note !== undefined && typeof edit.note !== "string") ||
         !(
@@ -124,12 +148,15 @@ function editedRecord(edit: CloudEdit, card: BoardSession, states: Snapshot["sta
         throw new Error("云端会话已更新，请刷新");
     const reason = edit.state === "deferred" ? edit.deferReason?.trim() : undefined;
     if (edit.state === "deferred" && !reason) throw new Error("请填写待处理原因");
+    const { deferred: _deferred, reason: _reason, ...previous } = before ?? {};
     return {
+        ...previous,
         state: edit.state,
         note: edit.note?.trim() ?? card.note,
         version: card.version + 1,
         inputVersion: card.inputVersion,
-        manual: true,
+        manual: edit.state !== null,
+        selectedAt: Date.now() / 1000,
         ...(card.priority && { priority: card.priority }),
         ...(reason && { deferred: { sectionVersion: card.id, reason } }),
     };
@@ -137,17 +164,30 @@ function editedRecord(edit: CloudEdit, card: BoardSession, states: Snapshot["sta
 
 export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPorts) {
     let visit: Visit | undefined;
+    function startVisit(owner: Owner): Visit {
+        const since = Date.now() / 1000;
+        const active: Visit = {
+            owner,
+            generation: crypto.randomUUID(),
+            writing: new Set(),
+            unsettled: new Map(),
+            replyTargets: new Set(),
+            observation: createCloudObservation(
+                {
+                    head: () => desktop.cloud({ action: "head" }, owner),
+                    read: (id) => desktop.cloud({ action: "read", id }, owner),
+                    current: () => assertVisit(active),
+                    accept: (row) => acceptObservation(active, row, since),
+                },
+                since,
+            ),
+        };
+        return active;
+    }
     const current = () => {
         const owner = ports.owner();
         if (owner?.accountScope !== visit?.owner.accountScope) {
-            visit = owner
-                ? {
-                      owner,
-                      generation: crypto.randomUUID(),
-                      writing: new Set(),
-                      unsettled: new Map(),
-                  }
-                : undefined;
+            visit = owner ? startVisit(owner) : undefined;
             ports.publishGeneration?.(visit?.generation);
         }
         return visit;
@@ -192,6 +232,32 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
         const index = catalog.conversations.findIndex((entry) => entry.id === row.id);
         if (index < 0) catalog.conversations.push(row);
         else catalog.conversations[index] = row;
+    }
+
+    async function acceptObservation(active: Visit, row: CloudConversation, since: number) {
+        assertVisit(active);
+        const catalog = availableForObservation(active, row.id);
+        if (!catalog) return false;
+        await recordObservation(active, row, since);
+        assertVisit(active);
+        if (availableForObservation(active, row.id) !== catalog) return false;
+        acceptRow(catalog, row);
+        return true;
+    }
+
+    function availableForObservation(active: Visit, id: ThreadId) {
+        return active.pending || active.writing.has(id) ? undefined : active.catalog;
+    }
+
+    async function recordObservation(active: Visit, row: CloudConversation, since: number) {
+        if (!row.activity || row.archived || !writableCloudOrigin(row.origin)) return;
+        const account = active.owner.accountScope;
+        const id = cardId(account, row.id);
+        const before = (await ports.load(account))[id];
+        const next = observeCloudRecord(before, row.activity, since);
+        assertVisit(active);
+        if (next && availableForObservation(active, row.id))
+            await ports.save({ account, id, expected: before?.version ?? 0, record: next });
     }
 
     async function reconcileWrites(expected: Visit, catalog: CloudDirectory) {
@@ -266,6 +332,18 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             visit = undefined;
             ports.publishGeneration?.();
         },
+        setReplyTargets(account: unknown, ids: string[]) {
+            const visit = current();
+            if (!visit || visit.owner.accountScope !== account) return;
+            const targets = new Set<ThreadId>();
+            for (const key of ids) {
+                const value: unknown = JSON.parse(key);
+                if (!Array.isArray(value)) continue;
+                const [source, scope, id] = value;
+                if (source === "chatgpt" && scope === account && isThreadId(id)) targets.add(id);
+            }
+            visit.replyTargets = targets;
+        },
         async snapshot<T extends Snapshot>(base: T, force: boolean, writes = false) {
             const active = current();
             if (!active || active.owner.accountScope !== base.accountScope) return base;
@@ -276,6 +354,12 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             ]);
             assertVisit(active);
             const catalog = active.catalog;
+            if (writes && catalog && !active.pending && active.writing.size === 0)
+                void active.observation.run(
+                    catalog.conversations,
+                    active.replyTargets,
+                    unfinishedCloudRows(catalog.conversations, scope, records),
+                );
             const cloud =
                 catalog?.conversations.map((row) =>
                     projectCard(
@@ -290,7 +374,11 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
                 ) ?? [];
             return {
                 ...base,
-                cloudIssues: [...(catalog?.issues ?? []), ...(active.error ? [active.error] : [])],
+                cloudIssues: [
+                    ...(catalog?.issues ?? []),
+                    active.error,
+                    active.observation.error(),
+                ].filter((error): error is string => Boolean(error)),
                 sessions: [...base.sessions, ...cloud.filter((row) => !row.archived)],
                 archivedSessions: [
                     ...(base.archivedSessions ?? []),
@@ -350,7 +438,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             const id = cardId(account, row.id);
             const records = await ports.load(account);
             const previous = projectCard(account, row, catalog, base.states, records[id]);
-            const record = editedRecord(edit, previous, base.states);
+            const record = editedRecord(edit, previous, base.states, records[id]);
             await confirmAccount(active);
             await ports.save({ account, id, expected: previous.version, record });
             assertVisit(active);
@@ -431,9 +519,25 @@ export function withCloudBoard(
             await request(path, body, origin);
             return cloud.snapshot(board.snapshot(), path === "/api/refresh", Boolean(boardRoute));
         }
+        if (path === "/api/reply-sort-scope") return updateCloudReplyScope(cloud, request, body);
         const id = (body as { id?: unknown } | undefined)?.id;
         if (body && typeof id === "string" && cloud.owns(id))
             return cloudRequest(cloud, board, boardRoute, id, path, body);
         return request(path, body, origin);
     };
+}
+
+async function updateCloudReplyScope(cloud: CloudBoard, request: BoardRequest, body?: object) {
+    const input = body as { ids?: unknown; accountScope?: unknown };
+    const ids: unknown = typeof input?.ids === "string" ? JSON.parse(input.ids) : null;
+    if (!Array.isArray(ids) || ids.length > 20000 || !ids.every((id) => typeof id === "string"))
+        return request("/api/reply-sort-scope", body);
+    const cloudIds = ids.filter(cloud.owns);
+    const localIds = ids.filter((id) => !cloud.owns(id));
+    const result = await request("/api/reply-sort-scope", {
+        ...input,
+        ids: JSON.stringify(localIds),
+    });
+    cloud.setReplyTargets(input.accountScope, cloudIds);
+    return result;
 }
