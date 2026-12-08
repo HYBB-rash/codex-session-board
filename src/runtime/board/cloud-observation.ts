@@ -20,6 +20,13 @@ interface ActivityPorts {
     published?(): void;
 }
 
+interface DetailBatch {
+    rows: Map<ThreadId, CloudConversation>;
+    sorting: ReadonlySet<ThreadId>;
+    scan: "recent" | "full";
+    remaining: number;
+}
+
 const headInterval = 12000;
 const detailInterval = 8000;
 const detailBudget = 3;
@@ -89,7 +96,7 @@ export function createCloudObservation(
     cooldown = createCloudReadCooldown(clock),
 ) {
     const checked = new Map<ThreadId, number>();
-    const changed = new Set<ThreadId>();
+    const changed = new Map<ThreadId, CloudConversation>();
     const running = new Set<ThreadId>();
     const submitted = new Map<ThreadId, number>();
     let initialHeadAt: number | undefined;
@@ -98,41 +105,64 @@ export function createCloudObservation(
     let archivedOffset = 0;
     let olderActiveOffset: number | null = null;
     let scanArchiveNext = true;
+    let currentBatch: DetailBatch | undefined;
     let pending: Promise<void> | undefined;
+    let pendingHead: Promise<void> | undefined;
     let pendingOlder: Promise<void> | undefined;
     let pendingSubmissions: Promise<void> | undefined;
     let error: string | undefined;
 
     function queue(history: CloudConversation[], rows: ReadonlyMap<ThreadId, CloudConversation>) {
         for (const entry of history) {
-            if (summaryChanged(entry, rows.get(entry.id))) changed.add(entry.id);
+            if (summaryChanged(entry, rows.get(entry.id))) changed.set(entry.id, entry);
             if (entry.running && !entry.archived) running.add(entry.id);
         }
     }
 
-    async function poll(
-        rows: Map<ThreadId, CloudConversation>,
-        sorting: ReadonlySet<ThreadId>,
-        scan: "recent" | "full",
-    ) {
-        const now = clock();
-        const checkedHead = await checkHead(rows, now);
-        for (const id of pendingDetails(now, sorting)) {
+    async function readDetails(batch: DetailBatch, ids: ThreadId[]) {
+        for (const id of ids) {
             if (cooldown.paused()) return;
-            if (!submitted.has(id)) await checkDetail(id, now, rows);
+            if (submitted.has(id)) continue;
+            batch.remaining--;
+            await checkDetail(id, clock(), batch.rows);
         }
-        if (checkedHead && scan === "full" && !cooldown.paused()) scanOlder(rows);
     }
 
-    async function checkHead(rows: ReadonlyMap<ThreadId, CloudConversation>, now: number) {
-        if (now < nextHead) return false;
-        nextHead = now + headInterval;
+    function checkDetails(batch: DetailBatch) {
+        if (pending || cooldown.paused() || !batch.remaining) return pending;
+        const ids = pendingDetails(clock(), batch.sorting).slice(0, batch.remaining);
+        if (!ids.length) return;
+        pending = readDetails(batch, ids)
+            .catch(observationFailure)
+            .finally(() => {
+                pending = undefined;
+            });
+        return pending;
+    }
+
+    async function readHead() {
         const head = await ports.history(false, 0);
         ports.current();
-        queue(head.rows, rows);
+        const batch = currentBatch;
+        if (!batch) return;
+        queue(head.rows, batch.rows);
         olderActiveOffset =
             head.nextOffset === null ? null : (olderActiveOffset ?? head.nextOffset);
-        return true;
+        await pending;
+        if (batch === currentBatch) await checkDetails(batch);
+        const latest = currentBatch;
+        if (latest?.scan === "full" && !cooldown.paused()) scanOlder(latest.rows);
+    }
+
+    function checkHead(now: number) {
+        if (pendingHead || now < nextHead) return pendingHead;
+        nextHead = now + headInterval;
+        pendingHead = readHead()
+            .catch(observationFailure)
+            .finally(() => {
+                pendingHead = undefined;
+            });
+        return pendingHead;
     }
 
     function scanOlder(rows: ReadonlyMap<ThreadId, CloudConversation>) {
@@ -172,13 +202,15 @@ export function createCloudObservation(
     async function checkDetail(id: ThreadId, now: number, rows?: Map<ThreadId, CloudConversation>) {
         ports.current();
         checked.set(id, now);
+        const requested = changed.get(id);
         try {
             const row = await ports.read(id);
             ports.current();
             if (!row || !(await ports.accept(row))) return;
             const previous = rows?.get(id);
             rows?.set(id, row);
-            changed.delete(id);
+            const newer = changed.get(id);
+            if (!newer || newer === requested || !summaryChanged(newer, row)) changed.delete(id);
             if (row.running && !row.archived) running.add(id);
             else running.delete(id);
             if (submitted.delete(id) || cardChanged(row, previous)) ports.published?.();
@@ -202,7 +234,7 @@ export function createCloudObservation(
             ...submitted.keys(),
             ...(ports.writeTargets?.() ?? []),
             ...running,
-            ...changed,
+            ...changed.keys(),
         ]);
         const top = [...activity]
             .filter((id) => !submitted.has(id) && now - last(id) >= detailInterval)
@@ -221,7 +253,8 @@ export function createCloudObservation(
             indexed.set(row.id, row);
             if (row.archived) continue;
             if (row.running || unfinished.has(row.id)) running.add(row.id);
-            if (!checked.has(row.id) && (row.updatedAt ?? 0) >= since) changed.add(row.id);
+            if (!checked.has(row.id) && !changed.has(row.id) && (row.updatedAt ?? 0) >= since)
+                changed.set(row.id, row);
         }
         return indexed;
     }
@@ -277,15 +310,19 @@ export function createCloudObservation(
             if (scan === "recent" && initialHeadAt !== undefined)
                 nextHead = Math.max(nextHead, initialHeadAt + headInterval);
             initialHeadAt = undefined;
-            nextDetail = clock() + detailInterval;
+            const now = clock();
+            nextDetail = now + detailInterval;
             error = undefined;
-            const indexed = indexCatalog(rows, unfinished);
-            pending = poll(indexed, sorting, scan)
-                .catch(observationFailure)
-                .finally(() => {
-                    pending = undefined;
-                });
-            await pending;
+            const batch = {
+                rows: indexCatalog(rows, unfinished),
+                sorting,
+                scan,
+                remaining: detailBudget,
+            };
+            currentBatch = batch;
+            const head = checkHead(now);
+            await checkDetails(batch);
+            await head;
             await pendingOlder;
         },
     };

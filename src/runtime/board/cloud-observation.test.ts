@@ -146,69 +146,112 @@ test("a busy cloud poll leaves room for a requested reply and backs off on rate 
     assert.equal(headReads, 1);
 });
 
-test("a slow older history page does not hold running turns or their next detail check", async () => {
+for (const page of ["recent", "archived"] as const) {
+    test(`a slow ${page} page does not hold running turns or their next detail check`, async () => {
+        let clock = 1000000;
+        const row = cloudConversation({
+            id: "00000000-0000-4000-8000-000000000008",
+            is_archived: false,
+            async_status: 3,
+        });
+        let finishPage!: () => void;
+        const slowPage = new Promise<void>((resolve) => {
+            finishPage = resolve;
+        });
+        const historyReads: string[] = [];
+        const observed: Phase["state"][] = [];
+        const observer = createCloudObservation(
+            {
+                async history(archived) {
+                    const source = archived ? "archived" : "recent";
+                    historyReads.push(source);
+                    if (source === page) {
+                        await slowPage;
+                        throw new Error("429 Too many requests");
+                    }
+                    return { rows: [row], nextOffset: null };
+                },
+                async read() {
+                    const running = clock === 1000000;
+                    return {
+                        ...row,
+                        running,
+                        activity: activity(
+                            "current",
+                            running ? "in_progress" : "review",
+                            clock / 1000,
+                        ),
+                    };
+                },
+                current() {},
+                async accept({ activity }) {
+                    assert(activity?.phase);
+                    observed.push(activity.phase.state);
+                    return true;
+                },
+            },
+            999,
+            () => clock,
+        );
+        const first = observer.run([row], new Set());
+        let next: Promise<void> | undefined;
+        try {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            assert.deepEqual(observed, ["in_progress"]);
+            clock += 16000;
+            next = observer.run([row], new Set());
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            assert.deepEqual(observed, ["in_progress", "review"]);
+        } finally {
+            finishPage();
+            await Promise.all([first, next]);
+        }
+        assert.match(observer.error() ?? "", /限流/);
+        clock += 16000;
+        await observer.run([row], new Set());
+        assert.deepEqual(
+            historyReads,
+            page === "recent" ? ["recent"] : ["recent", "archived", "recent"],
+        );
+        assert.deepEqual(observed, ["in_progress", "review"]);
+    });
+}
+
+test("a recent list change still gets checked when an earlier detail read finishes afterward", async () => {
     let clock = 1000000;
     const row = cloudConversation({
-        id: "00000000-0000-4000-8000-000000000008",
+        id: "00000000-0000-4000-8000-00000000000a",
+        title: "Original",
         is_archived: false,
-        async_status: 3,
     });
-    let finishOlder!: () => void;
-    const slowPage = new Promise<void>((resolve) => {
-        finishOlder = resolve;
+    const renamed = { ...row, title: "Changed" };
+    let finishRead!: (value: typeof row) => void;
+    const firstDetail = new Promise<typeof row>((resolve) => {
+        finishRead = resolve;
     });
-    let olderReads = 0;
-    let headReads = 0;
-    const observed: Phase["state"][] = [];
+    let reads = 0;
+    const accepted: string[] = [];
     const observer = createCloudObservation(
         {
-            async history(archived) {
-                if (archived) {
-                    olderReads++;
-                    await slowPage;
-                    throw new Error("429 Too many requests");
-                }
-                headReads++;
-                return { rows: [row], nextOffset: null };
-            },
-            async read() {
-                const running = clock === 1000000;
-                return {
-                    ...row,
-                    running,
-                    activity: activity("current", running ? "in_progress" : "review", clock / 1000),
-                };
-            },
+            history: async () => ({ rows: [renamed], nextOffset: null }),
+            read: async () => (++reads === 1 ? firstDetail : renamed),
             current() {},
-            async accept({ activity }) {
-                assert(activity?.phase);
-                observed.push(activity.phase.state);
+            async accept(row) {
+                accepted.push(row.title);
                 return true;
             },
         },
         999,
         () => clock,
     );
-    const first = observer.run([row], new Set());
-    let next: Promise<void> | undefined;
-    try {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        assert.equal(olderReads, 1);
-        assert.deepEqual(observed, ["in_progress"]);
-        clock += 16000;
-        next = observer.run([row], new Set());
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        assert.equal(olderReads, 1);
-        assert.deepEqual(observed, ["in_progress", "review"]);
-    } finally {
-        finishOlder();
-        await Promise.all([first, next]);
-    }
-    assert.match(observer.error() ?? "", /限流/);
-    clock += 16000;
-    await observer.run([row], new Set());
-    assert.equal(headReads, 2);
-    assert.deepEqual(observed, ["in_progress", "review"]);
+    const first = observer.run([row], new Set(), new Set([row.id]), "recent");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    finishRead(row);
+    await first;
+    assert.deepEqual(accepted, ["Original"]);
+    clock += 8000;
+    await observer.run([row], new Set(), new Set(), "recent");
+    assert.deepEqual(accepted, ["Original", "Changed"]);
 });
 
 test("polling rechecks an unfinished record after restart even when the active list shows idle", async () => {
