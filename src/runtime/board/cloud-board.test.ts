@@ -168,7 +168,7 @@ test("the visible task sidebar merges a completed cloud scan into its latest nat
     }
 });
 
-test("recent Chat and Work open and save board notes while historical reads are pending", async () => {
+test("recent cloud cards accept writes and retain exact receipts across a stale directory read", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const [chat, work] = [null, "tpp"].map((origin, index) =>
         cloudConversation({
@@ -184,23 +184,50 @@ test("recent Chat and Work open and save board notes while historical reads are 
     const directory = new Promise<CloudDirectory>((resolve) => {
         complete = resolve;
     });
+    let finishRestore!: () => void;
+    const restoring = new Promise<void>((resolve) => {
+        finishRestore = resolve;
+    });
     const opened: (string | null)[] = [];
+    const reads: string[] = [];
+    const changes: CloudChange[] = [];
+    const archived = { ...work, archived: true };
+    const archive: CloudChange = { kind: "archive", archived: true, updatedAt: 0 };
+    let staleReceipts: PendingCloudWrite[] = [];
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
         async sidebar(command) {
             if (command.kind === "context") return { ...owner, sections: [] };
             assert.equal(command.kind, "cloud");
-            if (command.action === "directory") return directory;
-            if (command.action === "history") return { rows: [chat, work], nextOffset: null };
-            if (command.action === "read") {
-                assert.equal(command.id, chat.id);
-                return exact;
+            switch (command.action) {
+                case "directory":
+                    return directory;
+                case "history":
+                    return { rows: command.archived ? [] : [chat, work], nextOffset: null };
+                case "read":
+                    reads.push(command.id);
+                    assert.equal(command.id, chat.id);
+                    return exact;
+                case "change": {
+                    const { change, id } = command;
+                    changes.push(change);
+                    if (change.kind === "rename") {
+                        assert.equal(id, chat.id);
+                        return { status: "confirmed", row: { ...exact, title: change.title } };
+                    }
+                    assert.equal(id, work.id);
+                    if (change.archived) return { status: "confirmed", row: archived };
+                    await restoring;
+                    return { status: "confirmed", row: work };
+                }
+                case "open":
+                    assert.equal(command.id, chat.id);
+                    opened.push(command.projectId);
+                    return null;
+                default:
+                    assert.fail("unexpected cloud command");
             }
-            assert.equal(command.action, "open");
-            assert.equal(command.id, chat.id);
-            opened.push(command.projectId);
-            return null;
         },
     });
     const records: Record<string, CardRecord> = {};
@@ -210,8 +237,14 @@ test("recent Chat and Work open and save board notes while historical reads are 
         async save(update) {
             records[update.id] = update.record;
         },
+        pendingWrites: async () => staleReceipts,
     });
-    const base = { accountScope: owner.accountScope, states: {}, sessions: [] as BoardSession[] };
+    const base = {
+        accountScope: owner.accountScope,
+        states: {},
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
     let stop!: () => void;
     const published = new Promise<void>((resolve) => {
         stop = board.subscribe(resolve);
@@ -224,9 +257,9 @@ test("recent Chat and Work open and save board notes while historical reads are 
             recent.sessions.map(({ cloudSource }) => cloudSource),
             ["chat", "work"],
         );
-        const card = recent.sessions[0];
-        assert(card);
-        assert(card.canOpen && card.canRename === false && card.canArchive === false);
+        const [card, workCard] = recent.sessions;
+        assert(card && workCard);
+        assert(card.canOpen && card.canRename && workCard.canArchive);
         const destination = await board.open(card.id);
         assert("cloud" in destination);
         assert.equal(destination.projectId, project.id);
@@ -236,14 +269,48 @@ test("recent Chat and Work open and save board notes while historical reads are 
             state: null,
             note: "Saved before history",
         });
+        const rename: CloudChange = { kind: "rename", title: "Renamed", previousTitle: card.title };
+        const confirmed = await Promise.race([
+            Promise.all([
+                board.changeConversation(card.id, rename, "board"),
+                board.changeConversation(workCard.id, archive, "board"),
+            ]),
+            new Promise<null>((resolve) => setImmediate(() => resolve(null))),
+        ]);
+        assert.deepEqual(
+            confirmed?.map(({ status }) => status),
+            ["confirmed", "confirmed"],
+        );
+        const beforeDirectory = await board.snapshot(base, false);
+        assert.equal(beforeDirectory.sessions[0]?.title, "Renamed");
+        assert.equal(beforeDirectory.archivedSessions[0]?.id, workCard.id);
+        const archivedCard = (await board.snapshot(base, false, true)).archivedSessions[0];
+        assert(archivedCard?.canRestore);
+        const restore: CloudChange = { ...archive, archived: false };
+        const restored = board.changeConversation(archivedCard.id, restore, "board");
+        staleReceipts = [{ id: work.id, change: archive, receipt: "archive" }];
         complete({ conversations: [exact, work], projects: [project], issues: [], conflicts: [] });
-        await full;
-        const current = await board.snapshot(base, false, true);
+        const current = await full;
         assert.equal(current.sessions[0]?.note, "Saved before history");
-        assert.equal(current.sessions[0]?.canRename, true);
         assert.equal(current.sessions[0]?.cloudProject, project.title);
+        assert.deepEqual(
+            current.sessions.map(({ title }) => title),
+            ["Renamed"],
+        );
+        assert.equal(current.archivedSessions[0]?.id, workCard.id);
+        assert.deepEqual(reads, [chat.id]);
+        finishRestore();
+        assert.equal((await restored).status, "confirmed");
+        const final = await board.snapshot(base, false);
+        assert.deepEqual(
+            final.sessions.map(({ id }) => id),
+            [card.id, workCard.id],
+        );
+        assert.deepEqual(final.archivedSessions, []);
+        assert.deepEqual(changes, [rename, archive, restore]);
     } finally {
         stop();
+        finishRestore();
         complete({ conversations: [], projects: [], issues: [], conflicts: [] });
     }
 });
