@@ -374,7 +374,10 @@ function desktopBoard(
                 async request(path, body, origin) {
                     switch (path) {
                         case "/api/cloud-workspace":
-                            return ipcRenderer.invoke("codex-enhancer:cloud-workspace", body);
+                            applyCloudWorkspace(
+                                await ipcRenderer.invoke("codex-enhancer:cloud-workspace", body),
+                            );
+                            return;
                         case "/api/cloud-new": {
                             const { mode, projectId } = (body ?? {}) as {
                                 mode?: unknown;

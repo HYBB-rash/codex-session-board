@@ -101,17 +101,16 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
     function config(account: string): unknown {
         const file = path.join(directory, "config.json");
         const settings = legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
-        if (surface === "desktop") {
-            const scope = cloudWorkspaceScope(account);
-            const preference = cloudWorkspaceFile(directory, scope);
-            if (!fs.existsSync(preference)) return settings;
-            const enabled = readJson(preference);
-            if (typeof enabled !== "boolean") throw new Error("云端工作区配置无效");
-            return withCloudWorkspace(settings, scope, enabled);
-        }
-        return surface === "official" && process.platform === "darwin"
-            ? { taskSidebar: true, recentResults: true, ...settings }
-            : settings;
+        const configured =
+            surface === "official" && process.platform === "darwin"
+                ? { taskSidebar: true, recentResults: true, ...settings }
+                : settings;
+        const scope = cloudWorkspaceScope(account);
+        const preference = cloudWorkspaceFile(directory, scope);
+        if (!fs.existsSync(preference)) return configured;
+        const enabled = readJson(preference);
+        if (typeof enabled !== "boolean") throw new Error("云端工作区配置无效");
+        return withCloudWorkspace(configured, scope, enabled);
     }
 
     function projectJournal(account: string, value?: unknown): ProjectJournal | null {
@@ -172,7 +171,7 @@ export function boardStorageChannels(directory: string, surface: "desktop" | "of
         ...(projectStorage && {
             "board-project-journal": byAccount(projectJournal),
         }),
-        ...(surface === "desktop" && { "cloud-board-records": cloudRecord }),
+        "cloud-board-records": cloudRecord,
     };
     return new Map(Object.entries(channels).map(([name, run]) => [`codex-enhancer:${name}`, run]));
 }

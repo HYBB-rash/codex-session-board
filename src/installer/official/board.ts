@@ -4,10 +4,9 @@ import { mkdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { errorText } from "../../error-text.js";
-import type { DesktopCommand } from "../../extensions/desktop/world.js";
-import { desktopWorldSource } from "../../extensions/desktop/world-source.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
+import { createCloudHost } from "../../runtime/board/cloud-host.js";
 import { boardStorageChannels } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
@@ -33,7 +32,17 @@ export interface BridgeRequest {
     args: unknown[];
 }
 
-type OfficialStorage = ReturnType<typeof boardStorageChannels>;
+export function officialBoardChannels(directory: string) {
+    const storage = boardStorageChannels(directory, "official");
+    return {
+        storage,
+        cloud: createCloudHost(directory, (account) =>
+            storage.get("codex-enhancer:board-config")?.(account),
+        ),
+    };
+}
+
+type OfficialChannels = ReturnType<typeof officialBoardChannels>;
 
 type OfficialPage = { connection: CdpConnection; binding: string };
 type OfficialRelay = ReturnType<typeof createBoardRelay<OfficialPage>>;
@@ -82,21 +91,34 @@ function bridgeReply(
     ).catch((error: unknown) => logBoard("bridge-reply-failed", { error: String(error) }));
 }
 
-async function invoke(
-    connection: CdpConnection,
-    storage: OfficialStorage,
+export async function invokeOfficialBoard(
+    { connection, binding }: OfficialPage,
+    { storage, cloud }: OfficialChannels,
     channel: string,
     args: unknown[],
 ): Promise<unknown> {
     const run = storage.get(channel);
     if (run) return run(args[0], args[1]);
+    const execute = (script: string) =>
+        evaluate(
+            connection,
+            `(() => {
+                if (!(${ownsBridge(binding)})) throw new Error("Codex 看板已重新连接，请重试");
+                return (${script});
+            })()`,
+            30000,
+        );
     switch (channel) {
         case "codex-enhancer:ui-items":
             return { items: [item], autoOpen: false };
         case "codex-enhancer:board-update":
             return boardUpdateStatus(args[0] === true);
         case "codex-enhancer:board-desktop":
-            return evaluate(connection, desktopWorldSource(args[0] as DesktopCommand), 30000);
+            return cloud.desktop(args[0], execute);
+        case "codex-enhancer:cloud-workspace":
+            return cloud.setWorkspace(args[0], execute);
+        case "codex-enhancer:cloud-pending-writes":
+            return cloud.pending(args[0], args[1]);
         case "codex_desktop:message-from-view":
             return evaluate(
                 connection,
@@ -110,7 +132,7 @@ async function invoke(
 
 function receive(
     page: OfficialPage,
-    storage: OfficialStorage,
+    channels: OfficialChannels,
     relay: OfficialRelay | undefined,
     value: unknown,
 ): void {
@@ -147,7 +169,7 @@ function receive(
         return;
     }
     if (request.method !== "invoke") return;
-    void invoke(connection, storage, request.channel, request.args).then(
+    void invokeOfficialBoard(page, channels, request.channel, request.args).then(
         (result) => bridgeReply(connection, binding, request.id, true, result),
         (error: unknown) => bridgeReply(connection, binding, request.id, false, errorText(error)),
     );
@@ -155,7 +177,7 @@ function receive(
 
 async function inject(
     page: OfficialPage,
-    storage: OfficialStorage,
+    channels: OfficialChannels,
     relay: OfficialRelay | undefined,
 ): Promise<void> {
     const { connection, binding } = page;
@@ -164,7 +186,7 @@ async function inject(
     const added = await connection.call("Runtime.addBinding", { name: binding });
     if (added.error) throw new Error(added.error.message ?? "无法建立看板桥接");
     connection.onEvent((method, params) => {
-        if (method === "Runtime.bindingCalled") receive(page, storage, relay, params);
+        if (method === "Runtime.bindingCalled") receive(page, channels, relay, params);
     });
     const shim = readFileSync(path.join(outputDir, "official", "inject.js"), "utf8");
     await evaluate(
@@ -237,7 +259,7 @@ function waitForDisconnect(
 
 async function attachOnce(
     appPid: number,
-    storage: OfficialStorage,
+    channels: OfficialChannels,
     signal: AbortSignal,
     todo: ReturnType<typeof prepareOfficialTodo>,
     relay: OfficialRelay | undefined,
@@ -258,7 +280,7 @@ async function attachOnce(
                 logBoard("todo-install-failed", { error: errorText(error) });
             });
         }
-        await inject(page, storage, relay);
+        await inject(page, channels, relay);
         writeBoard({
             pid: process.pid,
             appPid,
@@ -295,7 +317,7 @@ async function runOfficialBoard(): Promise<void> {
     const launch = readLaunch();
     if (!launch) throw new Error("请先通过看板启动器启动官方 Codex");
     const directory = path.join(stateDir, "session-board");
-    const storage = boardStorageChannels(directory, "official");
+    const channels = officialBoardChannels(directory);
     const supportsRelay = process.platform !== "win32";
     const todo = supportsRelay ? todoForLaunch(launch.appDir) : undefined;
     const relay = supportsRelay
@@ -322,7 +344,7 @@ async function runOfficialBoard(): Promise<void> {
             process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
         while (!controller.signal.aborted && ownsApp()) {
             try {
-                await attachOnce(launch.pid, storage, controller.signal, todo, relay);
+                await attachOnce(launch.pid, channels, controller.signal, todo, relay);
                 failures = 0;
             } catch (error) {
                 failures++;

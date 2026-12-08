@@ -2,17 +2,14 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import type { App, BrowserWindow, IpcMain, IpcMainEvent, Session, WebContents } from "electron";
-import { accountKey } from "../extensions/desktop/identity.js";
-import { boardDesktopRequest } from "../extensions/desktop/main.js";
-import { readSettings } from "../extensions/settings.js";
 import { readAppMetadata } from "../installer/detect.js";
 import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js";
 import { runningVersion } from "../installer/release/store.js";
 import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
 import { createBoardBroker } from "./board/broker.js";
-import { cloudWriteJournal } from "./board/cloud-write-journal.js";
-import { boardStorageChannels, cloudWorkspaceScope, saveCloudWorkspace } from "./board/storage.js";
+import { createCloudHost } from "./board/cloud-host.js";
+import { boardStorageChannels } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
 import {
     createSidebarRegistry,
@@ -225,43 +222,21 @@ function registerIpc(
     });
     const directory = path.join(stateDir, "session-board");
     const storage = boardStorageChannels(directory, "desktop");
-    const journal = cloudWriteJournal(directory);
-    const allowed = (account: string, scope: string) =>
-        readSettings(
-            storage.get("codex-enhancer:board-config")?.(account),
-        ).cloudSessionScopes?.includes(scope) === true;
+    const cloud = createCloudHost(directory, (account) =>
+        storage.get("codex-enhancer:board-config")?.(account),
+    );
     handleBoard(ipcMain, "codex-enhancer:board-desktop", (event, command) =>
-        boardDesktopRequest(
-            event,
-            command,
-            (change, send) => journal.dispatch(change, allowed, send),
-            (cloud) => {
-                const account = accountKey(cloud);
-                return allowed(account, cloudWorkspaceScope(account));
-            },
-        ),
+        cloud.desktop(command, (script) => event.sender.executeJavaScript(script)),
     );
     handleBoard(ipcMain, "codex-enhancer:cloud-pending-writes", (_event, scope, id) =>
-        journal.pending(scope, id),
+        cloud.pending(scope, id),
     );
     handleBoard(ipcMain, "codex-enhancer:cloud-workspace", async (event, input) => {
-        if (!isRecord(input)) throw new Error("云端工作区设置无效");
-        const { accountScope, enabled } = input;
-        if (typeof accountScope !== "string" || typeof enabled !== "boolean")
-            throw new Error("云端工作区设置无效");
-        const context = await boardDesktopRequest(event, { kind: "context" });
-        if (!isRecord(context)) throw new Error("App 工作区不可用");
-        const { accountId, userId } = context;
-        if (
-            typeof accountId !== "string" ||
-            typeof userId !== "string" ||
-            cloudWorkspaceScope(accountKey({ accountId, userId })) !== accountScope
-        )
-            throw new Error("App 工作区已变更");
-        saveCloudWorkspace(directory, accountScope, enabled);
+        const setting = await cloud.setWorkspace(input, (script) =>
+            event.sender.executeJavaScript(script),
+        );
         for (const contents of appContents)
-            if (liveAppContents(contents))
-                contents.send("codex-enhancer:cloud-workspace", { accountScope, enabled });
+            if (liveAppContents(contents)) contents.send("codex-enhancer:cloud-workspace", setting);
     });
     for (const [channel, handle] of storage)
         handleBoard(ipcMain, channel, (_event, first, second) => handle(first, second));

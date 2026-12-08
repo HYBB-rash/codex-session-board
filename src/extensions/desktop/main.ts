@@ -1,6 +1,5 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import type { IpcMainInvokeEvent } from "electron";
 import type { ComposerDraft } from "../../composer/contract.js";
 import { isCloudProjectId } from "../cloud-directory.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
@@ -289,7 +288,7 @@ export type DesktopNavigation = Exclude<
 >;
 
 export function boardDesktopRequest(
-    event: { sender: Pick<IpcMainInvokeEvent["sender"], "executeJavaScript"> },
+    execute: (script: string) => Promise<unknown>,
     value: unknown,
     changeCloud?: (
         command: Extract<CloudCommand, { action: "change" }>,
@@ -300,7 +299,7 @@ export function boardDesktopRequest(
     const command = parseDesktopCommand(value);
     if (command.kind === "local-project-root")
         return matchesLocalProjectRoot(command.cwd, command.roots);
-    const send = () => event.sender.executeJavaScript(desktopWorldSource(command));
+    const send = () => execute(desktopWorldSource(command));
     if (command.kind === "cloud" && command.action === "change") {
         if (!changeCloud) throw new Error("此桌面运行时未开放云端写入");
         return changeCloud(command, send);
