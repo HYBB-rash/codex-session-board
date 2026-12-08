@@ -1,4 +1,4 @@
-import { nextTick, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { errorText } from "../error-text.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
@@ -15,8 +15,15 @@ import { createBoardHealth } from "./health/banner";
 import type { BoardHealth } from "./health/report";
 import { createPluginUpdate } from "./plugin-update";
 import type ReplyPreview from "./preview/ReplyPreview.vue";
+import type { ProjectProjection } from "./projects/optimistic";
 import { createReplySortScope } from "./reply-sort-scope";
 import { type BoardSession, cardSelector, sessionDate as date } from "./session";
+import {
+    createSessionChanges,
+    matchesSession,
+    priorityConfirmed,
+    projectPriority,
+} from "./session-changes";
 import { createSessionLinkCopy } from "./session-link";
 import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns, type ReplyColumnCache } from "./sorting";
@@ -89,6 +96,7 @@ export function startBoardPage(
     entry = openConversation ? "desktop" : "web",
     desktopResults?: DesktopResults,
     filterMemory?: BoardFilterMemory,
+    changes = createSessionChanges(),
 ) {
     const lifetime = new AbortController();
     const rootNode = root.getRootNode() as ShadowRoot | Document;
@@ -113,6 +121,8 @@ export function startBoardPage(
     }
 
     const snapshot = () => accepted.value ?? empty;
+    const display = computed(() => changes.project(snapshot()));
+    const displaySnapshot = () => display.value;
     const savingNow = () => saving.value !== undefined;
     const creatingNow = () => creating.value;
     const setSaving = (value?: true | string) => {
@@ -154,19 +164,39 @@ export function startBoardPage(
         return { enabled: () => enabled, toggle };
     }
 
-    async function savePriority(edit: BoardPriorityEdit) {
+    async function savePriority(edit: BoardPriorityEdit): Promise<string | undefined> {
         const { accountScope } = snapshot();
         if (!accountScope || !openConversation || filtersLocked())
             return "当前无法保存优先级，请稍后重试。";
+        let finish: () => void;
         try {
-            await request("/api/priority", { ...edit, accountScope });
-            announce("已保存优先级");
-            return undefined;
+            finish = changes.priority(accountScope, edit);
         } catch (error) {
-            return `未能确认优先级已保存。${errorText(error)}`;
-        } finally {
-            await reload();
+            return errorText(error);
         }
+        invalidateSnapshot();
+        try {
+            const result = await request("/api/priority", { ...edit, accountScope });
+            if ((result as { ok?: boolean } | null)?.ok !== true)
+                throw new Error("优先级写入需要重新核对。");
+            invalidateSnapshot();
+            if (snapshot().accountScope === accountScope)
+                accepted.value = projectPriority(snapshot(), edit, true);
+            announce("已保存优先级");
+            void load();
+        } catch (error) {
+            await reload();
+            const confirmed = priorityConfirmed(snapshot(), edit, accountScope);
+            if (!confirmed) {
+                const message = `未能确认优先级已保存。${errorText(error)}`;
+                announce(message, true);
+                return message;
+            }
+        } finally {
+            finish();
+            await nextTick();
+        }
+        return undefined;
     }
 
     async function openSession(
@@ -286,7 +316,7 @@ export function startBoardPage(
     let replyAccount: string | undefined;
 
     function boardModel(unread: boolean): BoardModel {
-        const data = snapshot();
+        const data = displaySnapshot();
         const { matching } = browse.filters.view;
         const sorted = prioritySort.enabled();
         if (replyAccount !== data.accountScope) replyColumns.clear();
@@ -316,13 +346,13 @@ export function startBoardPage(
     }
 
     const render = (resetState: string | null = null) => {
-        if (lifetime.signal.aborted || dragActive() || editorOpen()) return;
-        browse.filters.update(snapshot());
+        if (lifetime.signal.aborted || dragActive()) return;
+        browse.filters.update(displaySnapshot(), snapshot());
         const reading = health.read();
         board.update(boardModel(reading.unread), resetState);
         health.render(reading);
     };
-    const readsLocked = () => savingNow() || filtersLocked();
+    const readsLocked = () => savingNow();
 
     function invalidateSnapshot() {
         return ++generation;
@@ -401,7 +431,7 @@ export function startBoardPage(
             browse.filters.restore(next.accountScope);
         accepted.value = next;
         archive.update();
-        preview()?.update(next.sessions);
+        preview()?.update(displaySnapshot().sessions);
         newTarget.update(next);
         todos.update();
         render();
@@ -410,6 +440,9 @@ export function startBoardPage(
     const unmount = () => {
         if (accepted.value?.accountScope) browse.filters.remember(accepted.value.accountScope);
         stopResults?.();
+        stopChanges();
+        stopNativeChanges();
+        archive.dispose();
         unmountResults?.();
         lifetime.abort();
         invalidateSnapshot();
@@ -437,6 +470,7 @@ export function startBoardPage(
         rootNode,
         {
             ...page,
+            snapshot: displaySnapshot,
             locked: filtersLocked,
             changed: render,
         },
@@ -473,20 +507,34 @@ export function startBoardPage(
             if (openConversation) await openSession(session.id, () => openConversation(session.id));
         },
         ...page,
+        displaySnapshot,
+        changes,
         project: browse.projectPresentation,
         date,
         dragActive,
         editorOpen,
         ...(desktopResults && { desktopResults }),
     });
+    function accept(session: BoardSession) {
+        const data = snapshot();
+        accepted.value = {
+            ...data,
+            sessions: data.sessions.map((row) => (matchesSession(session, row) ? session : row)),
+        };
+    }
+
     const edits = createBoardEdits(root, () => byId("host-filter"), openEditor, {
         ...page,
-        setSaving,
-        canAdjust: (session) => archive.cardActions(session).canAdjust,
+        changes,
+        accept,
+        canAdjust: (session) =>
+            archive.cardActions(session).canAdjust &&
+            !changes.busy(snapshot().accountScope, session),
     });
     const todos = createBoardTodos({
         ...page,
         browse,
+        displaySnapshot,
         locked: filtersLocked,
         deleted({ id, hostId }) {
             const data = snapshot();
@@ -520,7 +568,8 @@ export function startBoardPage(
             ...dialog,
             projects: () => snapshot().projectCatalog.items,
             projectLabel: browse.catalog.projectLabel,
-            setSaving,
+            changes,
+            accept,
         },
     );
     const sessionLinks = entry === "mcp" ? undefined : createSessionLinkCopy(root, lifetime.signal);
@@ -538,12 +587,17 @@ export function startBoardPage(
     };
     const stopResults =
         desktopResults &&
-        watch(
-            () => recent()?.entries.value,
-            () => render(),
-        );
+        watch([() => desktopResults.active.value, () => recent()?.entries.value], () => {
+            archive.update();
+            render();
+        });
+    const stopChanges = watch([changes.entries, changes.projects, changes.nativeRevision], () => {
+        preview()?.update(displaySnapshot().sessions);
+        render();
+    });
+    const stopNativeChanges = watch(changes.nativeRevision, () => void reload());
     const pluginUpdate = createPluginUpdate(request);
-    browse.filters.update(snapshot());
+    browse.filters.update(displaySnapshot(), snapshot());
     const poll = window.setInterval(load, 4000);
     window.addEventListener(
         "beforeunload",
@@ -555,6 +609,16 @@ export function startBoardPage(
         { signal: lifetime.signal },
     );
     window.addEventListener("codex-enhancer:todo-changed", reload, { signal: lifetime.signal });
+    window.addEventListener(
+        "codex-enhancer:todo-draft-write",
+        (event) => {
+            todos.draftWrite(
+                (event as CustomEvent<import("../extensions/service").TodoDraftWrite>).detail,
+            );
+            void load();
+        },
+        { signal: lifetime.signal },
+    );
     if (initial) applySnapshot(initial);
     else void load();
 
@@ -614,6 +678,10 @@ export function startBoardPage(
             selectedHost: () => browse.filters.state.host,
             locked: filtersLocked,
             refreshed: reload,
+            showProjection(projection?: ProjectProjection) {
+                if (!lifetime.signal.aborted)
+                    changes.showProjects(snapshot().accountScope, projection);
+            },
         },
     };
 }

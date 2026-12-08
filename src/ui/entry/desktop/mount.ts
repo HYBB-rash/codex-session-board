@@ -19,6 +19,7 @@ export const mountEnhancerBoard: MountBoard = (
     conversation,
     desktopResults,
     collapse,
+    changes,
 ) => {
     const container = document.createElement("div");
     container.style.height = "100%";
@@ -29,6 +30,7 @@ export const mountEnhancerBoard: MountBoard = (
         close,
         conversation,
         filterMemory: windowFilters,
+        ...(changes && { changes }),
         ...(collapse && { collapse }),
         ...(desktopResults && { desktopResults }),
     });

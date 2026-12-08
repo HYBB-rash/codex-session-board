@@ -29,9 +29,11 @@ import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import type { DesktopResults } from "../ui/archive/pilot";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { cardSelector } from "../ui/session.js";
+import { createSessionChanges, type SessionChanges } from "../ui/session-changes";
 import type { BoardRelayRequest } from "./board/broker.js";
 import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
 import type { PendingCloudWrite } from "./board/cloud-write-journal.js";
+import { createNativeSends } from "./board/native-send.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
 import { nativeComposerAccess } from "./composer-access.js";
 import { startUiHost, type UiHost } from "./host.js";
@@ -48,6 +50,7 @@ export type MountBoard = (
     conversation: BoardConversation,
     recent?: DesktopResults,
     collapse?: () => void,
+    changes?: SessionChanges,
 ) => () => void;
 
 export type MountTasks = (
@@ -55,6 +58,7 @@ export type MountTasks = (
     board: BoardService,
     expand: (origin: HTMLElement) => void,
     watchMain: WatchMainConversation,
+    changes: SessionChanges,
 ) => () => void;
 export type ConnectResults = (
     board: BoardService,
@@ -110,14 +114,19 @@ function listen(signal: AbortSignal, channel: string, receive: (data: unknown) =
 function observeDesktop(
     desktop: DesktopConnection,
     board: BoardService,
+    sends: ReturnType<typeof createNativeSends>,
     signal: AbortSignal,
 ): void {
     const receive = (data: unknown) => {
         const packet = desktop.receive(data);
+        sends.receive(data);
         if (!packet) return;
         if (packet.type === "codex-app-server-connection-changed")
             board.sideChatConnectionChanged(packet.hostId, packet.state === "connected");
-        if (packet.type === "mcp-notification") notifyBoard(board, packet, signal);
+        if (packet.type === "mcp-notification") {
+            notifyBoard(board, packet, signal);
+            if (packet.method === "turn/started") refreshObservedBoard(board, signal);
+        }
     };
     window.addEventListener(
         "message",
@@ -125,6 +134,13 @@ function observeDesktop(
             if (source === window && origin === location.origin) receive(data);
         },
         { signal },
+    );
+    window.addEventListener(
+        "codex-message-from-view",
+        (event) => {
+            sends.outgoing((event as CustomEvent<unknown>).detail);
+        },
+        { signal, capture: true },
     );
     listen(signal, "codex_desktop:message-for-view", receive);
     const timer = window.setInterval(() => {
@@ -258,9 +274,28 @@ function desktopBoard(
         },
         { once: true },
     );
+    const changes = createSessionChanges((snapshot) => sends.project(snapshot));
+    const sends = createNativeSends(
+        desktop,
+        {
+            target: board.nativeSendTarget,
+            refresh: board.refresh,
+            changed: changes.nativeChanged,
+        },
+        signal,
+    );
+    let changeAccount: string | undefined;
+    const stopChanges = board.watchCloudAccount(() => {
+        const scope = board.accountScope();
+        if (changeAccount === scope) return;
+        changeAccount = scope;
+        sends.clear();
+        changes.dropOtherAccounts(scope);
+    });
+    signal.addEventListener("abort", stopChanges, { once: true });
     const recent = connectResults(board, signal, () => mountedBoard?.route);
     relay(board, signal);
-    observeDesktop(desktop, board, signal);
+    observeDesktop(desktop, board, sends, signal);
     return startUiHost({
         onPageHide: stop,
         fetchState: () => ipcRenderer.invoke("codex-enhancer:ui-items"),
@@ -273,8 +308,12 @@ function desktopBoard(
         watchWorkspace: (id) => desktop.navigate({ kind: "watch-workspace", id }),
         mountTasks(surface, expand) {
             const { container } = surface;
-            const unmount = mountTasks(surface, board, expand, (listener) =>
-                observeMainConversation(container, listener),
+            const unmount = mountTasks(
+                surface,
+                board,
+                expand,
+                (listener) => observeMainConversation(container, listener),
+                changes,
             );
             const stopMain = bindMainWatch(container, desktop);
             return () => {
@@ -297,7 +336,10 @@ function desktopBoard(
                 nativeComposerAccess(desktop, proof),
                 board,
                 closeConversation,
-                () => window.dispatchEvent(new Event("codex-enhancer:todo-changed")),
+                (write) =>
+                    window.dispatchEvent(
+                        new CustomEvent("codex-enhancer:todo-draft-write", { detail: write }),
+                    ),
                 openConversation,
             );
             try {
@@ -350,6 +392,7 @@ function desktopBoard(
                     },
                     recent,
                     collapse,
+                    changes,
                 );
                 return () => {
                     mountedBoard = undefined;

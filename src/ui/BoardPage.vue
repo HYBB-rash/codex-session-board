@@ -281,6 +281,7 @@ onMounted(() => {
         props.entry,
         props.desktopResults,
         props.filterMemory,
+        props.changes,
     );
 });
 onBeforeUnmount(() => {

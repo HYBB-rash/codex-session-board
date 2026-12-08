@@ -5,7 +5,7 @@ import boardStyles from "../../page.css?inline";
 import TaskSidebar from "./TaskSidebar.vue";
 import taskStyles from "./tasks.css?inline";
 
-export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain) => {
+export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain, changes) => {
     const { container } = surface;
     const root = container.attachShadow({ mode: "open" });
     const styles = document.createElement("style");
@@ -18,6 +18,7 @@ export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain) 
     });
     const app = createApp(TaskSidebar, {
         board,
+        changes,
         mainConversation,
         expand,
         setEnhancerVisible: (visible: boolean) => surface.setNativeSectionsHidden(visible),

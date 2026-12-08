@@ -6,6 +6,7 @@ import ColumnSort from "./ColumnSort.vue";
 import type { BoardConversation, BoardRequest, BoardSnapshot } from "./controller";
 import type { BoardInstall } from "./install";
 import sharedStyles from "./page.css?inline";
+import type { SessionChanges } from "./session-changes";
 
 function componentStyles(component: object) {
     return (component as { styles: string[] }).styles;
@@ -25,6 +26,7 @@ export interface BoardPageOptions {
     entry?: "mcp";
     desktopResults?: DesktopResults;
     filterMemory?: BoardFilterMemory;
+    changes?: SessionChanges;
 }
 
 export function mountBoardPage(
