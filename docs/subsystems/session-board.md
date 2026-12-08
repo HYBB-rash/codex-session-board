@@ -10,6 +10,12 @@ The board's **Codex remote connections** button opens the current window's nativ
 
 SSH and paired Remote Control hosts use the same session discovery, navigation, editing, archive, and restore paths. In host-task mode, edits become available after the current connection confirms the remote task journal. If that read fails, the board can still display and open confirmed sessions and shows the journal error in connection details. With project management enabled, a verified Remote Control alias for an SSH owner can continue to open sessions after SSH disconnects. Edits to those cards resume when the owning SSH route is confirmed again.
 
+## Cloud session pilot
+
+The isolated desktop build accepts the board snapshot's `accountScope` in `cloudSessionScopes` in `session-board/config.json`. The feature defaults to off. On initial load and manual refresh, the desktop uses the [native App bridge](../../src/extensions/desktop/cloud.ts) to read two rounds of active, archived, and visible project sessions and merge by ID. It attempts exact reads for differences, keeps confirmed data for the same identity, and reports read gaps. Standalone web, CLI, MCP, and the native task sidebar keep their existing entry points.
+
+Cloud cards are keyed by workspace and session ID and appear with local and SSH sessions in the overview, with source tags and filters. New sessions start unplaced. The [desktop record channel](../../src/runtime/board/storage.ts) stores manual placement and notes separately. Archive history lists existing cloud archives. Opening a card opens the native App conversation. Cloud rename, archive, and restore are pending.
+
 ## Local state and public operations
 
 See [board records and recovery](recovery.md) for commit ownership by storage mode and lost archive or restore replies.
