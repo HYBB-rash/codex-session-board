@@ -19,3 +19,5 @@
 状态和备注先落盘。改名失败不能撤销已保存的编辑，旧标题回执也不能清掉新意图。`syncTitle` 从当前原生标题推导前缀，已经符合时跳过改名，实际发出改名后读回完整标题。`resolveTitle` 仅结清当前账号、记录和版本对应的任务，失败保留待办供重试。即使改名已经成功，回执丢失也不能导致重开后重复写。核对[服务](../../src/extensions/service.ts)、[记录更新](../../src/extensions/records.ts)和[标题回归](../../src/extensions/title-sync.test.ts)的 `restart reconciles a lost rename receipt without repeating an applied write`。原生位置不再匹配时，现实现可跳过写入；仅凭待办消失不能证明实际改名。
 
 标题回归覆盖改名已生效但响应丢失，也覆盖 RPC 返回成功却仍读到旧标题。后一种情况下保留待办，直到原生读回确认新标题。
+
+Chat 和 Work 的标题编辑可以先显示输入的标题。收到 App 的确认，或从快照读回相同的已确认标题后，编辑器才显示已保存。等待读回时，打开的编辑器保留标题和备注草稿。确认较早提交的标题时保留后来输入的标题。
