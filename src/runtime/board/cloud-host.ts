@@ -29,8 +29,10 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
         row: unknown,
     ) {
         try {
-            catalogue.confirm(scope, write.id, row, write.change);
-        } catch {}
+            return catalogue.confirm(scope, write.id, row, write.change);
+        } catch {
+            return false;
+        }
     }
 
     function readProjection(scope: string, id: ThreadId, observe?: true) {
@@ -38,7 +40,8 @@ export function createCloudHost(directory: string, loadSettings: (account: strin
             const write = pendingWrite(scope, id);
             if (write)
                 return (row: unknown) => {
-                    if (pendingWrite(scope, id, write.receipt)) saveConfirmed(scope, write, row);
+                    if (pendingWrite(scope, id, write.receipt) && saveConfirmed(scope, write, row))
+                        journal.pending(scope, write.receipt);
                 };
             const applyObservation = observe && catalogue.observe(scope, id);
             if (applyObservation)

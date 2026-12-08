@@ -282,7 +282,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     assert.deepEqual(await reopened.request(catalogue, scope), currentRead);
 });
 
-test("only an exact App read for a still-pending write updates the saved cloud catalogue", async (t) => {
+test("another window can confirm a pending cloud archive and immediately restore it", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-readback-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const before = {
@@ -306,39 +306,46 @@ test("only an exact App read for a still-pending write updates the saved cloud c
         change: { kind: "archive", updatedAt: 0, archived: true },
     };
     const read = { ...account, kind: "cloud", action: "read", id: boardId };
-    const { native, request } = fixture(directory);
-    native.push(account, account, { status: "pending" });
-    await request(workspace, { accountScope: scope, enabled: true });
-    await request(catalogue, scope, saved);
-    assert.deepEqual(await request(desktop, write), { status: "pending" });
-    const [pendingWrite] = (await request(pending, scope)) as PendingCloudWrite[];
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const other = fixture(directory, channels);
+    const dispatch = deferred<{ status: "pending" }>();
+    first.native.push(account, account, dispatch.promise);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    await first.request(catalogue, scope, saved);
+    const archive = first.request(desktop, write);
+    const [pendingWrite] = (await other.request(pending, scope)) as PendingCloudWrite[];
     assert(pendingWrite);
 
-    native.push(before, account);
-    await request(desktop, read);
-    assert.deepEqual(await request(catalogue, scope), saved);
-    let finishStale!: (result: typeof archived) => void;
-    native.push(
-        new Promise<typeof archived>((resolve) => {
-            finishStale = resolve;
-        }),
-    );
-    const staleRead = request(desktop, read);
-    assert.equal(native.length, 0);
+    other.native.push(archived);
+    await other.request(desktop, read);
+    assert.deepEqual(await other.request(pending, scope), [pendingWrite]);
+    dispatch.resolve({ status: "pending" });
+    assert.deepEqual(await archive, { status: "pending" });
 
-    native.push(archived);
-    assert.deepEqual(await request(desktop, read), archived);
+    other.native.push(before, { ...archived, id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" });
+    await other.request(desktop, read);
+    await other.request(desktop, read);
+    assert.deepEqual(await other.request(pending, scope), [pendingWrite]);
+
+    const delayed = deferred<typeof archived>();
+    other.native.push(delayed.promise, archived);
+    const staleRead = other.request(desktop, read);
+    assert.deepEqual(await other.request(desktop, { ...read, observe: true }), archived);
     const reopened = fixture(directory);
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...saved,
         conversations: [archived],
     });
-    assert.deepEqual(await reopened.request(pending, scope), [pendingWrite]);
-    await request(pending, scope, pendingWrite.receipt);
-    native.push({ status: "confirmed", row: before });
-    await request(desktop, { ...write, change: { ...write.change, archived: false } });
-    finishStale(archived);
+    assert.deepEqual(await reopened.request(pending, scope), []);
+    const restore = { status: "confirmed", row: before };
+    other.native.push(restore);
+    assert.deepEqual(
+        await other.request(desktop, { ...write, change: { ...write.change, archived: false } }),
+        restore,
+    );
+    delayed.resolve(archived);
     assert.deepEqual(await staleRead, archived);
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), saved);
