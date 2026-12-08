@@ -64,6 +64,9 @@
                         <span class="task-title-text">{{ card.title }}</span>
                         <small v-if="showProjectNames" class="task-project-name">{{ projectName(card) }}</small>
                     </button>
+                    <span v-if="card.cloudSource" class="project-tag task-source">
+                        {{ cloudSourceLabels[card.cloudSource] }}
+                    </span>
                     <span
                         v-if="card.remote"
                         class="task-remote"
@@ -83,32 +86,34 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, type Ref, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { errorText } from "../../../error-text";
+import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { visibleStates } from "../../../extensions/placement";
-import type { BoardService } from "../../../extensions/service";
+import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import {
     confirmedSidebarProject,
     currentSidebarSession,
+    projectScope,
     type SidebarScope,
     sessionsInSidebarScope,
     sidebarProjectOptions,
 } from "../../browse/sidebar-scope";
 import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
-import type { BoardSession } from "../../session";
+import { type BoardSession, cloudSourceLabels } from "../../session";
 import type { SessionChanges } from "../../session-changes";
 import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { groupSessionColumns } from "../../sorting";
 
 const { board, changes, mainConversation, setEnhancerVisible, expand } = defineProps<{
-    board: BoardService;
+    board: TaskSidebarBoard;
     changes: SessionChanges;
     mainConversation: Readonly<Ref<MainConversation | null>>;
     setEnhancerVisible: (visible: boolean) => void;
     expand: (origin: HTMLElement) => void;
 }>();
-const model = shallowRef<ReturnType<BoardService["snapshot"]>>();
+const model = shallowRef<ReturnType<TaskSidebarBoard["snapshot"]>>();
 const viewKey = "codex-enhancer:task-sidebar-view";
 const savedView = tryBrowserStorage(() => localStorage.getItem(viewKey));
 const view = ref<"enhancer" | "native">(savedView === "native" ? "native" : "enhancer");
@@ -131,6 +136,7 @@ watch(
     (visible) => {
         if (!visible) endDrag();
         setEnhancerVisible(visible);
+        if (visible) void board.refresh().catch(() => {});
     },
     { flush: "post" },
 );
@@ -157,7 +163,15 @@ const groups = computed(() => {
 
 const currentSession = computed(() => currentSidebarSession(projected.value, mainConversation.value));
 const followedProject = computed(() => confirmedSidebarProject(currentSession.value));
-const projects = computed(() => sidebarProjectOptions(projected.value?.projectCatalog.items ?? []));
+const projects = computed(() => sidebarProjectOptions([
+    ...(projected.value?.projectCatalog.items ?? []),
+    ...(projected.value?.cloudProjects ?? []).map(({id, title}) => ({
+        id: cloudProjectKey(id),
+        label: title,
+        hostLabel: "云端",
+        paths: [],
+    })),
+]));
 const projectNames = computed(() => new Map(projects.value.map(({ id, label }) => [id, label])));
 const fixedProjectUnavailable = computed(() =>
     scope.value.startsWith("project:") && !projects.value.some(({ value }) => value === scope.value));
@@ -184,7 +198,7 @@ async function open(id: string) {
     const attempt = ++opening;
     message.value = "";
     try {
-        await board.request("/api/open", { id });
+        await board.open(id);
     } catch (error) {
         if (scope && board.accountScope() === scope && attempt === opening && showEnhancer.value)
             message.value = errorText(error);
@@ -274,9 +288,15 @@ async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
     await saveSessionEdit({
         changes,
         snapshot: () => model.value ?? board.snapshot(),
-        request: (path, body) => board.request(path, body),
+        request: (_path, body) => board.save(body),
         invalidateSnapshot() {},
-        load: () => board.refresh().then(() => {}, () => {}),
+        load: async () => {
+            try {
+                const snapshot = await board.refresh();
+                if (sameAccount(card) && snapshot.accountScope === card.accountScope)
+                    model.value = snapshot;
+            } catch {}
+        },
         accept(confirmed) {
             if (!model.value || !sameAccount(card)) return;
             model.value = { ...model.value, sessions: model.value.sessions.map((row) =>
@@ -294,8 +314,8 @@ function cachedLabel(card: BoardSession) {
 const editorPorts: EditorPorts = {
     save,
     async refresh(card) {
-        await board.refresh();
-        const next = board.snapshot().sessions.find(({ id, accountScope }) =>
+        const snapshot = await board.refresh();
+        const next = snapshot.sessions.find(({ id, accountScope }) =>
             id === card.id && accountScope === card.accountScope,
         );
         if (!next || !writable(next)) throw new Error("这条会话暂不可修改，请检查主机连接");
@@ -323,8 +343,13 @@ onMounted(() => {
             scope.value = "all";
             openByStatus.value = {};
         }
+        if (!board.cloudEnabled(snapshot.accountScope) && model.value?.cloudProjects?.some(
+            ({id}) => scope.value === projectScope(cloudProjectKey(id)),
+        )) scope.value = "all";
+        if (dragged.value && !snapshot.sessions.some(({id}) => id === dragged.value?.id))
+            endDrag();
         model.value = snapshot;
-    });
+    }, () => view.value === "enhancer");
 });
 onUnmounted(() => {
     opening++;

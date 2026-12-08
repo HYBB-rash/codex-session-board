@@ -18,12 +18,13 @@ export function currentSidebarSession(
         (session) =>
             !session.archived &&
             session.accountScope === current.accountScope &&
-            session.hostId === current.hostId &&
-            session.threadId === current.threadId,
+            session.threadId === current.threadId &&
+            ("cloud" in current ? Boolean(session.cloudSource) : session.hostId === current.hostId),
     );
 }
 
 export function confirmedSidebarProject(session?: BoardSession): string | null | undefined {
+    if (session?.cloudSource) return session.projectId;
     if (session?.presence !== "present" || !session.catalogCurrent || session.projectIssue) return;
     const id = session.projectId;
     if (id === null || (typeof id === "string" && id.length > 0)) return id;

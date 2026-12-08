@@ -20,6 +20,8 @@ export interface CloudProject {
     title: string;
 }
 
+export const cloudProjectKey = (id: string) => JSON.stringify(["chatgpt", id]);
+
 export interface CloudDirectory {
     conversations: CloudConversation[];
     projects: CloudProject[];

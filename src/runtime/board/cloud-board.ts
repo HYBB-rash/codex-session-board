@@ -1,6 +1,10 @@
 import { errorText } from "../../error-text.js";
 import { emptyRecord } from "../../extensions/activity.js";
-import type { CloudConversation, CloudDirectory } from "../../extensions/cloud-directory.js";
+import {
+    type CloudConversation,
+    type CloudDirectory,
+    cloudProjectKey,
+} from "../../extensions/cloud-directory.js";
 import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.js";
 import type { CloudChange, CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import {
@@ -96,7 +100,7 @@ function projectCard(
         source: "cloud",
         cloudSource: cloudSource(row.origin),
         ...(project && { cloudProject: project.title }),
-        projectId: row.projectId ? JSON.stringify(["chatgpt", row.projectId]) : null,
+        projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
         archived: row.archived,
         canArchive: canWrite && !row.archived && !row.running && state !== "in_progress",
         canRestore: canWrite && row.archived,
@@ -478,7 +482,7 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
     };
 }
 
-type CloudBoard = ReturnType<typeof createCloudBoard>;
+export type CloudBoard = ReturnType<typeof createCloudBoard>;
 
 async function requestArchive(
     cloud: CloudBoard,

@@ -36,6 +36,7 @@ import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
 import type { PendingCloudWrite } from "./board/cloud-write-journal.js";
 import { createNativeSends } from "./board/native-send.js";
 import { bindBoardNavigation } from "./board/navigation.js";
+import { createTaskSidebarBoard, type TaskSidebarBoard } from "./board/task-sidebar.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
 import { nativeComposerAccess } from "./composer-access.js";
 import { startUiHost, type UiHost } from "./host.js";
@@ -57,7 +58,7 @@ export type MountBoard = (
 
 export type MountTasks = (
     surface: SidebarTaskSurface,
-    board: BoardService,
+    board: TaskSidebarBoard,
     expand: (origin: HTMLElement) => void,
     watchMain: WatchMainConversation,
     changes: SessionChanges,
@@ -336,7 +337,7 @@ function desktopBoard(
             const { container } = surface;
             const unmount = mountTasks(
                 surface,
-                board,
+                createTaskSidebarBoard(board, cloud),
                 expand,
                 (listener) => observeMainConversation(container, listener),
                 changes,

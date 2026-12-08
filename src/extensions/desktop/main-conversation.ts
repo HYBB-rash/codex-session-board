@@ -1,14 +1,15 @@
 import { isRecord } from "../../object.js";
 import { sha256Hex } from "../encoding.js";
 import type { ThreadRef } from "./connection.js";
-import type { ConversationRouter } from "./conversation-route.js";
+import { type ConversationRouter, cloudThreadOnRoute } from "./conversation-route.js";
 import { type HostId, hostId, isThreadId, type ThreadId } from "./identity.js";
 
 export const mainWatchAnchor = "data-codex-enhancer-main-watch";
 export const mainConversationValue = "data-codex-enhancer-main-conversation";
 export const stopMainWatch = "codex-enhancer:main-conversation-stop";
 
-export type MainConversation = ThreadRef & { accountScope: string };
+type MainThread = ThreadRef | { cloud: true; threadId: ThreadId };
+export type MainConversation = MainThread & { accountScope: string };
 export type WatchMainConversation = (
     listener: (conversation: MainConversation | null) => void,
 ) => () => void;
@@ -23,11 +24,11 @@ function readPublishedConversation(container: HTMLElement): MainConversation | n
         return null;
     }
     if (!isRecord(value)) return null;
-    const { accountScope, hostId: host, threadId } = value;
+    const { accountScope, hostId: host, threadId, cloud } = value;
+    if (typeof accountScope !== "string" || !isThreadId(threadId)) return null;
+    if (cloud === true) return { accountScope, cloud, threadId };
     const targetHost = typeof host === "string" ? hostId(host) : null;
-    return targetHost && typeof accountScope === "string" && isThreadId(threadId)
-        ? { accountScope, hostId: targetHost, threadId }
-        : null;
+    return targetHost ? { accountScope, hostId: targetHost, threadId } : null;
 }
 
 export function observeMainConversation(
@@ -41,7 +42,7 @@ export function observeMainConversation(
     return () => observer.disconnect();
 }
 
-type RenderedConversation = { thread: ThreadRef | null; ready: boolean };
+type RenderedConversation = { thread: MainThread | null; ready: boolean };
 type ResolveHost = (marker: Element, threadId: ThreadId) => HostId | null;
 
 const mainSurface = "main[data-app-shell-main-surface]";
@@ -66,7 +67,30 @@ function activeMainSurface() {
 function readMainConversation(
     surface: Element | null,
     resolveHost: ResolveHost,
+    cloudId?: ThreadId,
 ): RenderedConversation {
+    const thread = cloudId
+        ? renderedCloudThread(surface, cloudId)
+        : renderedLocalThread(surface, resolveHost);
+    const loading = [...(surface?.querySelectorAll(openingSkeleton) ?? [])].some((skeleton) => {
+        const area = skeleton.closest(`[${focusArea}]`)?.getAttribute(focusArea);
+        return (area === undefined || area === "main") && visible(skeleton);
+    });
+    return { thread, ready: thread !== null && !loading };
+}
+
+function renderedCloudThread(surface: Element | null, threadId: ThreadId): MainThread | null {
+    const markers = [...(surface?.querySelectorAll(`[${conversationId}]`) ?? [])].filter(
+        (marker) =>
+            !marker.closest(inactivePage) &&
+            marker.closest(activePage) &&
+            marker.closest(`[${focusArea}]`)?.getAttribute(focusArea) === "main" &&
+            marker.getAttribute(conversationId) === `chatgpt:${threadId}`,
+    );
+    return markers.length === 1 ? { cloud: true, threadId } : null;
+}
+
+function renderedLocalThread(surface: Element | null, resolveHost: ResolveHost): ThreadRef | null {
     const timelines = [...(surface?.querySelectorAll(timelineSelector) ?? [])].filter(
         (timeline) =>
             timeline.closest(activePage) &&
@@ -77,21 +101,13 @@ function readMainConversation(
         timelines.length === 1 ? timelines[0]?.querySelector(`[${conversationId}]`) : null;
     const threadId = marker?.getAttribute(conversationId);
     const hostId = marker && isThreadId(threadId) ? resolveHost(marker, threadId) : null;
-    const thread = hostId && isThreadId(threadId) ? { hostId, threadId } : null;
-    const loading = [...(surface?.querySelectorAll(openingSkeleton) ?? [])].some((skeleton) => {
-        const area = skeleton.closest(`[${focusArea}]`)?.getAttribute(focusArea);
-        return (area === undefined || area === "main") && visible(skeleton);
-    });
-    return { thread, ready: thread !== null && !loading };
+    return hostId && isThreadId(threadId) ? { hostId, threadId } : null;
 }
 
-function sameThread(left: ThreadRef | null, right: ThreadRef | null) {
-    return (
-        left !== null &&
-        right !== null &&
-        left.hostId === right.hostId &&
-        left.threadId === right.threadId
-    );
+function sameThread(left: MainThread | null, right: MainThread | null) {
+    if (!left || !right || left.threadId !== right.threadId) return false;
+    if ("cloud" in left) return "cloud" in right;
+    return "hostId" in right && left.hostId === right.hostId;
 }
 
 export function trackMainConversation(
@@ -101,8 +117,8 @@ export function trackMainConversation(
     scopeFor: (account: string) => Promise<string> = sha256Hex,
 ) {
     let owner: { account: string | undefined; scope?: string } | undefined;
-    let previous: ThreadRef | null = null;
-    let retired: ThreadRef | null = null;
+    let previous: MainThread | null = null;
+    let retired: MainThread | null = null;
     let stopped = false;
 
     function accountOwner(account: string | undefined) {
@@ -185,7 +201,12 @@ export function watchMainConversation(
     const events = new AbortController();
     const tracker = trackMainConversation(
         readAccount,
-        () => readMainConversation(activeMainSurface(), resolveHost),
+        () =>
+            readMainConversation(
+                activeMainSurface(),
+                resolveHost,
+                cloudThreadOnRoute(router.state?.location?.pathname),
+            ),
         (current) => {
             if (!current) anchor.removeAttribute(mainConversationValue);
             else {

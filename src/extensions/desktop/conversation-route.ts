@@ -84,6 +84,7 @@ function draftSubmission(
 
 type SubmittedCloudId = (draftId: string) => string | undefined;
 const cloudDraftPrefix = "local-chatgpt:";
+const cloudRoute = /^\/(?:g\/([^/]+)\/)?c\/([^/]+)$/;
 
 export function isCloudDraftId(id: unknown): id is string {
     return (
@@ -94,9 +95,14 @@ export function isCloudDraftId(id: unknown): id is string {
 }
 
 function cloudRouteId(path: string | undefined, project: string | null) {
-    const match = path?.match(/^\/(?:g\/([^/]+)\/)?c\/([^/]+)$/);
+    const match = path?.match(cloudRoute);
     const id = match?.[2]?.replace(/%3a/i, ":");
     return !match?.[1] || match[1] === project ? id : undefined;
+}
+
+export function cloudThreadOnRoute(path: string | undefined) {
+    const id = path?.match(cloudRoute)?.[2];
+    return isThreadId(id) ? id : undefined;
 }
 
 function cloudDraftSubmission(
@@ -128,9 +134,8 @@ function navigationPage(state: RouteState | undefined, hasDraft: boolean): Navig
         const hostId = new URLSearchParams(search).get("hostId") ?? "local";
         return { kind: "conversation", conversation: { hostId, threadId: local } };
     }
-    const cloud = pathname.match(/^(?:\/g\/[^/]+)?\/c\/([^/]+)$/)?.[1];
-    if (isThreadId(cloud))
-        return { kind: "conversation", conversation: { cloud: true, threadId: cloud } };
+    const cloud = cloudThreadOnRoute(pathname);
+    if (cloud) return { kind: "conversation", conversation: { cloud: true, threadId: cloud } };
     return {
         kind:
             pathname === "/" || (hasDraft && local?.startsWith("client-new-thread:"))

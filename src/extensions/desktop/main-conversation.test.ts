@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ThreadRef } from "./connection.js";
 import { hostId, isThreadId, localHostId } from "./identity.js";
 import { type MainConversation, trackMainConversation } from "./main-conversation.js";
 
@@ -12,10 +11,11 @@ const remoteHost = hostId("remote-ssh:fixture");
 assert(remoteHost);
 const remote = { hostId: remoteHost, threadId: first };
 const other = { hostId: localHostId, threadId: second };
+type Rendered = ReturnType<Parameters<typeof trackMainConversation>[1]>;
 
 function fixture() {
     let account: string | undefined = "first";
-    let view: { thread: ThreadRef | null; ready: boolean } = { thread: local, ready: true };
+    let view: Rendered = { thread: local, ready: true };
     let result: MainConversation | null = null;
     const pending = new Map<string, (value: string) => void>();
     const watch = trackMainConversation(
@@ -33,7 +33,7 @@ function fixture() {
             account = next;
             watch.refresh();
         },
-        show(thread: ThreadRef | null, ready = thread !== null) {
+        show(thread: Rendered["thread"], ready = thread !== null) {
             view = { thread, ready };
             watch.refresh();
         },
@@ -59,6 +59,18 @@ test("only the rendered main conversation is published through rapid transitions
     assert.deepEqual(watch.current(), { ...other, accountScope: "scope-first" });
     watch.show(null);
     assert.equal(watch.current(), null);
+});
+
+test("a rendered cloud conversation with the same ID is distinct from the retired local view", async () => {
+    const watch = fixture();
+    await watch.confirm("first");
+    watch.changeAccount("second");
+    const cloud = { cloud: true as const, threadId: first };
+    watch.show(cloud, false);
+    await watch.confirm("second");
+    assert.equal(watch.current(), null);
+    watch.show(cloud);
+    assert.deepEqual(watch.current(), { ...cloud, accountScope: "scope-second" });
 });
 
 test("account changes retire the retained view and ignore late confirmations", async () => {
