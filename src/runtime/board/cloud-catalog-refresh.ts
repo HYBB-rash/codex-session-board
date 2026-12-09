@@ -207,15 +207,15 @@ export function createCloudCatalogRefresh(
         historyReadForOffset(state.archivedPages, offset),
     );
     return {
-        history(
+        async history(
             scope: string,
             readApp: () => Promise<CloudHistoryWindow>,
             assertWorkspace: () => void,
             verifyWindow: () => Promise<unknown>,
             { archived, offset, observe }: { archived: boolean; offset: number; observe?: true },
         ) {
-            if (!archived && offset === 0)
-                return readActiveHead(
+            if (!archived && offset === 0) {
+                const head = await readActiveHead(
                     scope,
                     async (readStartedAt) => ({ ...(await readApp()), readStartedAt }),
                     assertWorkspace,
@@ -223,6 +223,8 @@ export function createCloudCatalogRefresh(
                     offset,
                     observe ? observedHeadReuseMs : undefined,
                 );
+                return observe ? head : { rows: head.rows, nextOffset: head.nextOffset };
+            }
             const read = archived ? readArchivedPage : readActivePage;
             return read(scope, readApp, assertWorkspace, verifyWindow, offset);
         },

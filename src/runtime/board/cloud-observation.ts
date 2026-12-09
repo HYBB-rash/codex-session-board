@@ -362,7 +362,6 @@ export function createCloudObservation(
         },
         runSubmissions,
         seedHistoryHead(page: CloudHistoryWindow) {
-            if (!freshHead(page)) return;
             initialHeadAt = clock();
             olderActiveOffset = page.nextOffset;
             const batch = currentBatch;
