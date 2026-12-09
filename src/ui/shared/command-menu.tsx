@@ -1,5 +1,5 @@
 import { defineComponent, ref, type SetupContext, useId, watch } from "vue";
-import { usePositionedMenu } from "./positioned-menu";
+import { DropdownPanel, usePositionedMenu } from "./positioned-menu";
 
 export interface Command {
     id: string;
@@ -35,15 +35,11 @@ export const CommandMenu = defineComponent(
                     disabled={unavailable()}>
                     ⋯
                 </button>
-                <div
-                    {...panel.menuBindings}
-                    {...{ popover: "auto" }}
-                    data-enhancer-dropdown=""
+                <DropdownPanel
+                    bindings={panel.menuBindings}
                     id={id}
-                    class="dropdown-panel"
-                    role="menu"
-                    tabindex={-1}
-                    aria-label={props.label}>
+                    label={props.label}
+                    kind="menu">
                     {props.commands.map((item) => (
                         <button
                             type="button"
@@ -65,7 +61,7 @@ export const CommandMenu = defineComponent(
                             {item.name}
                         </button>
                     ))}
-                </div>
+                </DropdownPanel>
             </>
         );
     },

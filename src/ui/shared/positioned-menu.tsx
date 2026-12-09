@@ -18,15 +18,12 @@ export function RadioMenu<Value extends string | null>(
     { slots: { default: leading } }: SetupContext,
 ) {
     return (
-        <div
-            {...props.bindings}
+        <DropdownPanel
+            bindings={props.bindings}
             id={props.id}
-            class={["dropdown-panel", props.optionsClass]}
-            tabindex={-1}
-            data-enhancer-dropdown=""
-            {...{ popover: "auto" }}
-            role="menu"
-            aria-label={props.label}>
+            label={props.label}
+            kind="menu"
+            extraClass={props.optionsClass}>
             {leading?.()}
             <RadioOptions
                 title={props.title}
@@ -34,6 +31,35 @@ export function RadioMenu<Value extends string | null>(
                 selected={props.selected}
                 choose={props.choose}
             />
+        </DropdownPanel>
+    );
+}
+
+export function DropdownPanel(
+    {
+        bindings,
+        id,
+        label,
+        kind,
+        extraClass,
+    }: {
+        bindings: ReturnType<typeof usePositionedMenu>["menuBindings"];
+        id: string;
+        label: string;
+        kind: "menu" | "dialog" | "listbox";
+        extraClass?: string | undefined;
+    },
+    { slots: { default: content } }: SetupContext,
+) {
+    return (
+        <div
+            {...bindings}
+            {...{ popover: "auto", role: kind, "aria-label": label }}
+            id={id}
+            data-enhancer-dropdown=""
+            tabindex={-1}
+            class={["dropdown-panel", extraClass]}>
+            {content?.()}
         </div>
     );
 }

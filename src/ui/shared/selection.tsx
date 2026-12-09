@@ -10,7 +10,13 @@ import {
     useId,
     watch,
 } from "vue";
-import { DropdownArrow, isComposing, nextOption, usePositionedMenu } from "./positioned-menu";
+import {
+    DropdownArrow,
+    DropdownPanel,
+    isComposing,
+    nextOption,
+    usePositionedMenu,
+} from "./positioned-menu";
 import { choiceDomId, SearchInput, searchChoices } from "./selection-search";
 import { SelectionValidity } from "./selection-validity";
 
@@ -108,9 +114,25 @@ export const Selection = defineComponent(
                 ?.scrollIntoView({ block: "nearest" });
         }
 
+        const label = computed(() => selectionLabel(selected.value, props.placeholder));
+        const title = computed(() =>
+            [label.value, selected.value?.description].filter(Boolean).join(" · "),
+        );
+        const popup = computed(() =>
+            props.search
+                ? {
+                      id,
+                      kind: "dialog" as const,
+                      class: "dropdown-search-panel",
+                      bindings: { ...panel.menuBindings, onKeydown: searchKey },
+                  }
+                : { id: listId, kind: "listbox" as const, bindings: panel.menuBindings },
+        );
+
         return () => {
             const search = props.search;
-            const value = selectionLabel(selected.value, props.placeholder);
+            const value = label.value;
+            const surface = popup.value;
             const list = (
                 <ChoiceList
                     id={listId}
@@ -127,18 +149,14 @@ export const Selection = defineComponent(
                 <>
                     <button
                         {...attrs}
-                        {...panel.triggerBindings(
-                            search ? id : listId,
-                            open,
-                            search ? "dialog" : "listbox",
-                        )}
+                        {...panel.triggerBindings(surface.id, open, surface.kind)}
                         ref={trigger}
                         class={["dropdown-trigger", attrs.class]}
                         type="button"
                         disabled={Boolean(props.disabled)}
                         data-value={props.selected ?? ""}
                         aria-label={`${props.label}，${value}`}
-                        title={[value, selected.value?.description].filter(Boolean).join(" · ")}
+                        title={title.value}
                         aria-invalid={invalid.value || undefined}
                         aria-describedby={invalid.value ? `${id}-error` : undefined}>
                         <span class="dropdown-value">{value}</span>
@@ -156,14 +174,12 @@ export const Selection = defineComponent(
                             trigger.value?.focus();
                         }}
                     />
-                    <div
-                        {...panel.menuBindings}
-                        {...{ popover: "auto" }}
-                        data-enhancer-dropdown=""
-                        tabindex={-1}
-                        id={search ? id : listId}
-                        class={["dropdown-panel", search && "dropdown-search-panel"]}
-                        {...popupAttributes(search, props.label, searchKey)}>
+                    <DropdownPanel
+                        bindings={surface.bindings}
+                        id={surface.id}
+                        label={props.label}
+                        kind={surface.kind}
+                        extraClass={surface.class}>
                         {search && (
                             <SearchInput
                                 id={id}
@@ -183,7 +199,7 @@ export const Selection = defineComponent(
                                 {query.value.trim() ? "没有匹配的选项" : "没有可选项"}
                             </p>
                         )}
-                    </div>
+                    </DropdownPanel>
                 </>
             );
         };
@@ -205,16 +221,6 @@ export const Selection = defineComponent(
 
 function selectionLabel(option: Choice | undefined, placeholder = "请选择") {
     return option ? [option.name, option.group?.name].filter(Boolean).join(" · ") : placeholder;
-}
-
-function popupAttributes(
-    search: string | undefined,
-    label: string,
-    searchKey: (event: KeyboardEvent) => void,
-) {
-    return search
-        ? { role: "dialog", "aria-label": label, onKeydown: searchKey }
-        : { role: "listbox", "aria-label": label };
 }
 
 function useChoiceFocus<Value extends string>(

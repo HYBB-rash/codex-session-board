@@ -15,6 +15,7 @@ const tests = spawnSync(
         "scripts/check-composer-boundary.test.mjs",
         "scripts/check-navigation-boundary.test.mjs",
         "scripts/check-session-boundary.test.mjs",
+        "scripts/check-dropdown-boundary.test.mjs",
         "scripts/composer-build.test.mjs",
     ],
     { stdio: "inherit" },
