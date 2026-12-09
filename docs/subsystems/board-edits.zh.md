@@ -24,4 +24,4 @@ Codex 宿主把无归因中断留在恢复区，直到查明同一轮次的中�
 
 ## 遗留标题任务
 
-宿主模式启用 `syncTitles` 时仍可能记录标题任务。核对过程读回标题，需要改名时记录错误。这个实现缺口与[运行时视觉投影](../product-principles.zh.md#visual-projection)不符。后续应退役任务调度、重试状态和前缀处理，保留用户标题及旧记录兼容。[任务与读回](../../src/extensions/service.ts) · [遗留前缀处理](../../src/extensions/activity.ts)
+读取旧账本时略过标题任务，不发起批量改写。下一次合法提交沿用原版本校验，保存现行字段。旧标题即使带有形似状态的文本，也按完整标题显示，因为无法证明这些文字由 Enhancer 写入。[旧记录解码](../../src/migration/session-placement.ts) · [兼容验收](../../acceptance/session-architecture-20261210.zh.md#退役持久标题同步)

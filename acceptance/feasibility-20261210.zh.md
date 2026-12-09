@@ -98,7 +98,7 @@ Chat 与 Work 都使用 App 工作区、偏移分页、两轮目录核对、单�
 
 ## F5 标题投影与乐观反馈
 
-**真实重命名已证明可写，也已证明现行做法会吞掉用户正文。** E6 先读 `Initial`，用户改为 `User edit`，然后提交从旧正文计算出的 `[待审阅] Initial`。原生接受请求，读回成功并丢失 `User edit`。本构建生成的 `ThreadSetNameParams` 只定义 `threadId` 和 `name`，探针附带的 `expectedName` 未阻止改写。这个顺序就是并发读写的一种可重复交错。现有 `syncTitle` 在发送前会检查本地意图仍新鲜，但无法取消已经发往宿主的旧请求或裁定外部标题的竞争。`projectedTitle` 按已知样式剥掉全部前导前缀，可能剥掉用户故意使用的正文。本轮直接调用编译后的 `projectedTitle("【待处理】正文", "review")`，得到 `[待审阅] 正文`。[Codex 改名](../src/extensions/service.ts#L2048) · [前缀规则](../src/extensions/activity.ts#L105)
+**原生重命名可写入，基线自动投影算法可能覆盖用户正文。** E6 先读 `Initial`，用户改为 `User edit`，然后提交从旧正文计算出的 `[待审阅] Initial`。原生接受请求，读回成功并丢失 `User edit`。本构建生成的 `ThreadSetNameParams` 只定义 `threadId` 和 `name`，探针附带的 `expectedName` 未阻止改写。基线 `syncTitle` 只能检查发送前的本地意图，已发送请求和外部标题竞争由原生处理。直接调用当时的 `projectedTitle("【待处理】正文", "review")` 得到 `[待审阅] 正文`，证实用户主动输入的同形前缀也会被去除。[后续退役验收](session-architecture-20261210.zh.md#退役持久标题同步)
 
 Chat、Work 的 `confirmCloudMutation` 会核对 `previousTitle`，原生请求只携带目标标题和身份字段，没有显示经过服务端裁定的标题版本。身份保护与前后读回有价值，但仍留出读写间隙。分别核对真实 API 是否提供条件写或所有正式写入均经过同一协调者。增强进程内锁、缩短读写时差或先重试都无法挡住其他正式客户端的写入。[以前一标题作预检](../src/extensions/desktop/cloud-mutation.ts#L131) · [真实写入适配](../src/extensions/desktop/cloud.ts#L317)
 

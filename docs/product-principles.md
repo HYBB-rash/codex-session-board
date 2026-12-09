@@ -43,7 +43,7 @@ A session under active management has exactly one of four lifecycle states, deri
 
 ## 4. Visual projection and state consistency
 
-- Show the authoritative lifecycle state through runtime visuals in the enhanced UI. The user owns the full session title. State changes never persist changes to that title or derive state from it. Legacy title synchronization is compatibility work pending cleanup. Its success is outside the product contract.
+- Show the authoritative lifecycle state through runtime visuals in the enhanced UI. The user owns the full session title. State changes never persist changes to that title or derive state from it.
 - Users may freely edit, rename, or delete native sections. Native sections cannot serve as the authoritative state source or a required dependency of state management. Remove the old native section picker from the UI launched through Enhancer. The official standalone launch keeps its own UI.
 - Optimistic UI feedback is allowed. Present an admissible change immediately and retain unconfirmed intent, causality, versions, and recovery information internally. Confirmation depends on reliable acknowledgments, readback, and appropriate retries. After a definite failure and exhaustion of the retry policy, verify the current state, correct the optimistic display, and explain the failure in a lightweight toast.
 - Rollback, compensation, delayed acknowledgments, and retries must preserve newer authoritative records, user operations, agent execution facts, and user title text. If a fact has already occurred and its projection fails, preserve the fact. Validate the boundaries of compensation and surface conflicts instead of silently discarding them.

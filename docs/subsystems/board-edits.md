@@ -24,4 +24,4 @@ Native archive preflight checks recent turn evidence and available directory rev
 
 ## Legacy title jobs
 
-Host mode can still record title jobs when `syncTitles` is enabled. Reconciliation reads the title and records an error when a rename would be needed. This is an implementation gap against [runtime visual projection](../product-principles.md#visual-projection). Follow-up cleanup should retire scheduling, retry status, and prefix handling while preserving user titles and compatibility with old records. [Jobs and readback](../../src/extensions/service.ts) · [Legacy prefix handling](../../src/extensions/activity.ts)
+The decoder ignores old title jobs without a bulk rewrite. The next valid commit retains revision checks and saves current fields. A title may contain text that resembles a state label. Its origin is unknown, so the UI displays it in full. [Decoder](../../src/migration/session-placement.ts) · [Compatibility evidence](../../acceptance/session-architecture-20261210.zh.md#退役持久标题同步)
