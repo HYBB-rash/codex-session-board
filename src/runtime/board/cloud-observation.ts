@@ -231,16 +231,13 @@ export function createCloudObservation(
 
     function pendingDetails(now: number, { sorting, unfinished }: DetailBatch) {
         const last = (id: ThreadId) => checked.get(id) ?? 0;
-        const activity = new Set([
-            ...submitted.keys(),
-            ...(ports.writeTargets?.() ?? []),
-            ...running,
-            ...unfinished,
-            ...changed.keys(),
-        ]);
+        const tracked = new Set([...(ports.writeTargets?.() ?? []), ...running, ...unfinished]);
+        const activity = new Set([...submitted.keys(), ...tracked, ...changed.keys()]);
         const top = [...activity]
             .filter((id) => !submitted.has(id) && now - last(id) >= detailInterval)
             .sort((a, b) => last(a) - last(b));
+        const firstTracked = top.findIndex((id) => tracked.has(id));
+        if (firstTracked > 0) top.unshift(...top.splice(firstTracked, 1));
         const history = [...sorting]
             .filter((id) => !activity.has(id) && now - last(id) >= 60000)
             .sort((a, b) => last(a) - last(b));

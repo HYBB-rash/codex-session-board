@@ -307,6 +307,44 @@ test("a new active conversation is discovered while an unrelated detail read is 
     assert.deepEqual(reads, [running.id, external.id]);
 });
 
+test("an unfinished card can retry while newly discovered history consumes the detail budget", async () => {
+    let clock = 1000000;
+    const rows = Array.from({ length: 7 }, (_, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000002${index}`,
+            is_archived: false,
+        }),
+    );
+    const unfinished = rows[0];
+    assert(unfinished);
+    const reads: string[] = [];
+    const observer = createCloudObservation(
+        {
+            history: async () => ({ rows, nextOffset: null }),
+            async read(id) {
+                reads.push(id);
+                if (reads.length === 1) return undefined;
+                return rows.find((row) => row.id === id);
+            },
+            current() {},
+            accept: async () => true,
+        },
+        999,
+        () => clock,
+    );
+    const tracked = new Set([unfinished.id]);
+    await observer.run([unfinished], new Set(), tracked, "recent");
+    assert.deepEqual(
+        reads.slice(0, 3),
+        rows.slice(0, 3).map(({ id }) => id),
+    );
+
+    clock += 8000;
+    await observer.run([unfinished], new Set(), tracked, "recent");
+    assert.equal(reads.length, 6);
+    assert.deepEqual(reads.slice(3), [unfinished.id, rows[3]?.id, rows[4]?.id]);
+});
+
 test("polling rechecks an unfinished record after restart even when the active list shows idle", async () => {
     const row = cloudConversation({
         id: "00000000-0000-4000-8000-000000000009",
