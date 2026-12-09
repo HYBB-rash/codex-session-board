@@ -222,7 +222,7 @@ export function createCloudObservation(
 
     function activityDetailDue(id: ThreadId, now: number) {
         const gap = running.has(id) ? runningReadGap : detailInterval;
-        return !submitted.has(id) && now - (checked.get(id) ?? 0) >= gap;
+        return !activeDetails.has(id) && !submitted.has(id) && now - (checked.get(id) ?? 0) >= gap;
     }
 
     async function readDetails(batch: DetailBatch, ids: ThreadId[]) {
@@ -240,39 +240,30 @@ export function createCloudObservation(
         if (pending || !canReadDetails() || !batch.remaining) return pending;
         const ids = pendingDetails(clock(), batch).slice(0, batch.remaining);
         if (!ids.length) return;
-        return trackDetails(readDetails(batch, ids));
-    }
-
-    function trackDetails(reading: Promise<void>) {
-        pending = reading.catch(observationFailure).finally(() => {
-            pending = undefined;
-        });
+        pending = readDetails(batch, ids)
+            .catch(observationFailure)
+            .finally(() => {
+                pending = undefined;
+            });
         return pending;
     }
 
     function recheckRunning(now: number) {
         const batch = currentBatch;
         if (
-            pending ||
             !canReadDetails() ||
             !batch ||
             batch.recheckedRunning ||
             now < nextDetail - runningRecheckDelay
         )
-            return pending;
+            return;
         const last = (id: ThreadId) => checked.get(id) ?? 0;
         const id = [...running]
-            .filter(
-                (id) =>
-                    checked.has(id) &&
-                    !submitted.has(id) &&
-                    !activeDetails.has(id) &&
-                    now - last(id) >= runningReadGap,
-            )
+            .filter((id) => checked.has(id) && activityDetailDue(id, now))
             .sort((a, b) => last(a) - last(b))[0];
         if (!id) return;
         batch.recheckedRunning = true;
-        return trackDetails(checkDetail(id, now, batch.rows));
+        return checkDetail(id, now, batch.rows).catch(observationFailure);
     }
 
     function freshHead({ readStartedAt }: CloudHistoryWindow) {
@@ -287,7 +278,7 @@ export function createCloudObservation(
         const ids = rows
             .filter((entry) => summaryChanged(entry, batch.rows.get(entry.id)))
             .map(({ id }) => id)
-            .filter((id) => !activeDetails.has(id) && activityDetailDue(id, now))
+            .filter((id) => activityDetailDue(id, now))
             .sort((a, b) => (checked.get(a) ?? 0) - (checked.get(b) ?? 0));
         return readDetails(batch, ids);
     }
@@ -593,6 +584,7 @@ export function createCloudObservation(
             .filter(
                 (id) =>
                     !activity.has(id) &&
+                    !activeDetails.has(id) &&
                     cloudReplyTime(rows.get(id)) === undefined &&
                     now - last(id) >= 60000,
             )
@@ -654,7 +646,7 @@ export function createCloudObservation(
         const now = clock();
         if (pending || now < nextDetail) {
             if (scan !== "details") void checkHead(now);
-            return recheckRunning(now);
+            return recheckRunning(now) ?? pending;
         }
         nextDetail = now + detailInterval;
         error = undefined;

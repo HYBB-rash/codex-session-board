@@ -359,6 +359,76 @@ test("an open board rechecks a running turn between regular detail cycles", asyn
     assert.deepEqual(phases, ["in_progress", "in_progress", "review"]);
 });
 
+for (const heldRead of ["regular", "early"] as const) {
+    test(`a slow ${heldRead} detail does not hold another running cloud card`, async () => {
+        const started = 1000000;
+        let clock = started;
+        const rows = [null, "tpp"].map((origin, index) =>
+            cloudConversation({
+                id: `00000000-0000-4000-8000-00000000007${index}`,
+                conversation_origin: origin,
+                is_archived: false,
+                async_status: 3,
+            }),
+        );
+        const [chat, work] = rows;
+        assert(chat && work);
+        const [slow, other] = heldRead === "regular" ? [work, chat] : [chat, work];
+        const firstRows = [slow, other];
+        const initialReads = firstRows.map(({ id }) => id);
+        const elapsed = heldRead === "regular" ? 8000 : 4000;
+        const entered = latch();
+        const hold = latch();
+        const reads: string[] = [];
+        const completed: string[] = [];
+        const observer = createCloudObservation(
+            {
+                history: async () => ({ rows, nextOffset: null }),
+                async read(id) {
+                    reads.push(id);
+                    const row = id === chat.id ? chat : work;
+                    const running = clock === started;
+                    if (id === slow.id && !running) {
+                        entered.resolve();
+                        await hold.promise;
+                    }
+                    return {
+                        ...row,
+                        running,
+                        activity: activity(id, running ? "in_progress" : "review", clock / 1000),
+                    };
+                },
+                current() {},
+                async accept(row) {
+                    if (row.activity?.phase?.state === "review") completed.push(row.id);
+                    return true;
+                },
+            },
+            999,
+            () => clock,
+        );
+        await observer.run(firstRows, new Set(), new Set(), "recent");
+        assert.deepEqual(reads, initialReads);
+        clock += elapsed;
+        const earlier = observer.run(firstRows, new Set(), new Set(), "recent");
+        let later: Promise<void> | undefined;
+        try {
+            await entered.promise;
+            assert.deepEqual(reads, [...initialReads, slow.id]);
+            clock += 4000;
+            later = observer.run(firstRows, new Set(), new Set(), "recent");
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            assert.deepEqual(completed, [other.id]);
+            assert.deepEqual(reads, [...initialReads, slow.id, other.id]);
+        } finally {
+            hold.resolve();
+            await Promise.all([earlier, later]);
+        }
+        assert.deepEqual(completed, [other.id, slow.id]);
+        assert.deepEqual(reads, [...initialReads, slow.id, other.id]);
+    });
+}
+
 for (const page of ["recent", "archived"] as const) {
     test(`a slow ${page} page does not hold running turns or their next detail check`, async () => {
         let clock = 1000000;
