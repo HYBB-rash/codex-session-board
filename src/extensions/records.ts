@@ -2,15 +2,16 @@ import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, atomicWrite } from "../installer/system-files.js";
+import { readCardRecord } from "../migration/session-placement.js";
 import { isExecutionPhase, type Phase, settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
-import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
+import { type BoardState, labels } from "./placement.js";
 import type { Priority } from "./priority-types.js";
 import type { ProjectJournal } from "./project-management-types.js";
 
 export interface CardRecord {
-    state?: BoardState | null;
+    legacyPlacement?: BoardState | null;
     execution?: Phase;
     decision?: "defer";
     note: string;
@@ -266,12 +267,15 @@ function storeCard(record: CardRecord, previous?: StoredCardRecord, event?: Reco
 }
 
 function validManagedCommit(previous: CardRecord | undefined, record: CardRecord) {
-    const old = previous && migrateArchiveRecord(previous);
+    const old = previous && readCardRecord(previous);
     if (record.title?.state !== undefined) return false;
     if (old?.execution && !record.execution) return false;
-    if (record.state !== old?.state && (record.state !== undefined || !record.execution))
+    if (
+        record.legacyPlacement !== old?.legacyPlacement &&
+        (record.legacyPlacement !== undefined || !record.execution)
+    )
         return false;
-    if (record.state !== undefined && record.manual !== old?.manual) return false;
+    if (record.legacyPlacement !== undefined && record.manual !== old?.manual) return false;
     if (record.decision === "defer" && record.execution?.state !== "review")
         return (
             old?.decision === record.decision && isDeepStrictEqual(old.execution, record.execution)
@@ -292,12 +296,13 @@ export function createBoardRecords(file: string, managed = false) {
         const saved = ownRow(accounts, key);
         const cards = Object.entries(saved ?? {}).map(([id, { changes: _changes, ...record }]) => [
             id,
-            migrateArchiveRecord(record),
+            readCardRecord(record),
         ]);
         return { ...imported, ...Object.fromEntries(cards) };
     }
 
     function write(update: RecordWrite, imported: Record<string, CardRecord> = {}): void {
+        if (Object.hasOwn(update.record, "state")) throw new Error("无效的会话生命周期提交");
         if (!validRecordChange(update.change, update.record) || !validLifecycle(update.record))
             throw new Error("无效的看板变更记录");
         const apply = (previous: CardRecord | undefined) => {

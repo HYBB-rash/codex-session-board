@@ -1,5 +1,4 @@
 import type { HostId, LogicalSectionId, SidebarContext, Thread } from "./desktop/connection.js";
-import type { CardRecord } from "./records.js";
 
 export const labels = {
     unknown: "待判断",
@@ -19,16 +18,6 @@ export const cachedCardPresence = { catalogCurrent: false, presence: "cachedUnkn
 
 export function migratedState<T>(state: T): Exclude<T, "to_archive"> | "review" {
     return state === "to_archive" ? "review" : (state as Exclude<T, "to_archive">);
-}
-
-export function migrateArchiveRecord(record: CardRecord): CardRecord {
-    return {
-        ...record,
-        ...(record.state !== undefined && { state: migratedState(record.state) }),
-        ...(record.title?.state !== undefined && {
-            title: { ...record.title, state: migratedState(record.title.state) },
-        }),
-    };
 }
 
 export function visibleStates(mode: BoardMode): Record<string, string> {

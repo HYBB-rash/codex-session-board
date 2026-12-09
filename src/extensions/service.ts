@@ -3088,7 +3088,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const previous = current ?? runtime.migrationRecords[id] ?? emptyRecord;
         await commitRecord(context, id, current?.version ?? 0, {
             ...previous,
-            state: "review",
+            legacyPlacement: "review",
         });
     }
 
@@ -3291,10 +3291,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const record: CardRecord = {
             ...old,
             version: 1,
-            state,
+            legacyPlacement: state,
             ...(reason ? { deferred: { reason, sectionVersion: position.version } } : {}),
         };
-        const source = migrationFields({ ...previous, state });
+        const source = migrationFields({ ...previous, legacyPlacement: state });
         const existing = runtime.records[id];
         const destination = existing ? migrationFields(existing) : undefined;
         const needsReview =

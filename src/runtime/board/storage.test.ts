@@ -87,10 +87,22 @@ test("cloud storage preserves old placement on a note edit and refuses a new raw
         "codex-enhancer:cloud-board-records",
     );
     assert(records);
-    const record = { ...old, state: "review", version: 4, note: "New note" };
+    const record = {
+        legacyPlacement: "review",
+        inputVersion: 1,
+        manual: true,
+        version: 4,
+        note: "New note",
+    };
     const write = { account, id, expected: 3, record };
-    assert.throws(() => records({ ...write, record: { ...record, state: "blocked" } }), /生命周期/);
-    assert.throws(() => records({ ...write, record: { ...record, state: undefined } }), /生命周期/);
+    assert.throws(
+        () => records({ ...write, record: { ...record, legacyPlacement: "blocked" } }),
+        /生命周期/,
+    );
+    assert.throws(
+        () => records({ ...write, record: { ...record, legacyPlacement: undefined } }),
+        /生命周期/,
+    );
     records(write);
     assert.deepEqual(records(account), { [id]: record });
 });

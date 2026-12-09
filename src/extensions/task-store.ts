@@ -1,3 +1,4 @@
+import { readCardRecord } from "../migration/session-placement.js";
 import { isExecutionPhase } from "./activity.js";
 import type {
     DesktopConnection,
@@ -6,7 +7,6 @@ import type {
     SidebarContext,
 } from "./desktop/connection.js";
 import { isUuid, uuidPattern } from "./desktop/identity.js";
-import { labels, migrateArchiveRecord, migratedState } from "./placement.js";
 import type { CardRecord } from "./records.js";
 
 const revisionName = /^([0-9a-f-]{36})\.(\d+)\.json$/;
@@ -109,7 +109,6 @@ export function cacheHostTarget<Current>(
 
 function parseRevision(value: Partial<Revision> | null, version: number) {
     const record = value?.record;
-    const state = migratedState(record?.state ?? null);
     if (
         !record ||
         record.version !== version ||
@@ -118,14 +117,13 @@ function parseRevision(value: Partial<Revision> | null, version: number) {
         record.inputVersion < 0 ||
         (record.execution !== undefined && !isExecutionPhase(record.execution)) ||
         (record.decision !== undefined && record.decision !== "defer") ||
-        (state !== null && (typeof state !== "string" || !Object.hasOwn(labels, state))) ||
         (record.deferred && typeof record.deferred.reason !== "string") ||
         !isUuid(value?.operation) ||
         typeof value.confirmedAt !== "number" ||
         !Number.isFinite(value.confirmedAt)
     )
         throw new Error("目标主机的任务记录无效");
-    return { record: migrateArchiveRecord(record), operation: value.operation };
+    return { record: readCardRecord(record), operation: value.operation };
 }
 
 export function createHostStore<Stored, Observed>(
@@ -238,6 +236,7 @@ export function createTaskStore(desktop: DesktopConnection) {
     async function write(current: Target, thread: string, record: CardRecord) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
+        if (Object.hasOwn(record, "state")) throw new Error("无效的会话生命周期提交");
         const operation = crypto.randomUUID();
         const body = { record, operation, confirmedAt: Date.now() / 1000 };
         const observed = await journal.revision(current, thread, version, body);

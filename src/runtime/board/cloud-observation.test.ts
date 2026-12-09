@@ -36,7 +36,7 @@ function activity(turnId: string, state: Phase["state"], at: number): CloudActiv
 
 test("cloud activity keeps old history and manual choices while accepting a new phase", () => {
     const existing: CardRecord = {
-        state: "deferred",
+        legacyPlacement: "deferred",
         deferred: { sectionVersion: "old", reason: "later" },
         version: 4,
         inputVersion: 0,
@@ -61,7 +61,13 @@ test("cloud activity keeps old history and manual choices while accepting a new 
 test("a manual edit protects its column against a completion older than the selection", () => {
     const current = observeCloudRecord(undefined, activity("turn", "in_progress", 55), 50, 60);
     assert(current);
-    const manual = { ...current, manual: true, state: "deferred" as const, selectedAt: 70 };
+    const { execution: _execution, ...legacy } = current;
+    const manual = {
+        ...legacy,
+        manual: true,
+        legacyPlacement: "deferred" as const,
+        selectedAt: 70,
+    };
     assert.equal(
         projected(observeCloudRecord(manual, activity("turn", "review", 65), 50, 80) ?? manual),
         "deferred",
@@ -86,7 +92,13 @@ test("a confirmed turn started and finished during closure replaces the saved ru
         assert.equal(updated?.priority, "high");
         assert.equal(observeCloudRecord(updated, result, 180, 200), undefined);
 
-        const manual = { ...saved, state: "deferred" as const, manual: true, selectedAt: 160 };
+        const { execution: _execution, ...legacy } = saved;
+        const manual = {
+            ...legacy,
+            legacyPlacement: "deferred" as const,
+            manual: true,
+            selectedAt: 160,
+        };
         assert.equal(projected(observeCloudRecord(manual, result, 180, 200) ?? manual), "deferred");
     }
 });
@@ -103,11 +115,20 @@ test("an earlier or undated prompt cannot replace a saved running turn with hist
     assert.equal(projected(confirmed), "review");
 });
 
+test("historical placement cannot override a verified execution phase", () => {
+    const current = observeCloudRecord(undefined, activity("running", "in_progress", 25), 20, 30);
+    assert(current);
+    assert.equal(
+        projected({ ...current, legacyPlacement: "deferred", manual: true }),
+        "in_progress",
+    );
+});
+
 test("a repeated App terminal result repairs an older ledger that saved the phase without moving", () => {
     const result = { ...activity("already-finished", "review", 150), promptAt: 110 };
     assert(result.phase);
     const inconsistent: CardRecord = {
-        state: "in_progress",
+        legacyPlacement: "in_progress",
         inputKey: "already-finished",
         phaseKey: result.phase.key,
         cloudPhaseAt: 150,

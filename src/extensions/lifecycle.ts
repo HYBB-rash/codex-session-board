@@ -36,17 +36,16 @@ export function acceptsHostPhase(phase: Phase, current: CardRecord, since: numbe
 export type LifecycleState = Phase["state"] | "deferred";
 
 export function lifecycleState(record: CardRecord): LifecycleState | null {
+    const execution = record.execution?.state;
+    if (execution === "in_progress" || execution === "blocked") return execution;
     if (record.decision === "defer") return "deferred";
-    const state =
-        record.manual && record.state !== undefined
-            ? record.state
-            : (record.execution?.state ?? record.state ?? null);
+    const state = execution ?? record.legacyPlacement ?? null;
     return state === "unknown" || state === "completed" ? "review" : state;
 }
 
 export function executionRecord(record: CardRecord, execution: Phase): CardRecord {
     const {
-        state: _state,
+        legacyPlacement: _legacyPlacement,
         reason: _reason,
         decision: _decision,
         deferred: _deferred,
@@ -121,7 +120,10 @@ export function cloudEditEvidence(
     const freshInput = activity.turnId !== before.inputKey;
     if (at === null || at > now || staleExecution(phase, before.execution)) return "unverified";
     if (supersededPhase(activity, at, latestCloudPhaseAt(before), freshInput)) return "unverified";
-    if (phase.key === before.phaseKey && phase.state === (before.execution?.state ?? before.state))
+    if (
+        phase.key === before.phaseKey &&
+        phase.state === (before.execution?.state ?? before.legacyPlacement)
+    )
         return phase;
     return (
         cloudPlacement({ ...before, manual: false }, activity, freshInput, 0, now) ?? "unverified"

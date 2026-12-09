@@ -669,7 +669,7 @@ test("peer confirmations move a card immediately and protect it from older reads
     const board = createCloudBoard(desktop, {
         owner: () => (enabled ? owner : undefined),
         load: async () => ({
-            [key]: { note: "Keep", state: "review", version: 1, inputVersion: 0 },
+            [key]: { note: "Keep", legacyPlacement: "review", version: 1, inputVersion: 0 },
         }),
         async save() {},
         async readConfirmation(scope, revision) {
@@ -1168,7 +1168,7 @@ for (const { source, archive } of cachedArchiveCases) {
         const board = createCloudBoard(desktop, {
             owner: () => owner,
             load: async () => ({
-                [key]: { note: "Keep", state: "review", version: 1, inputVersion: 0 },
+                [key]: { note: "Keep", legacyPlacement: "review", version: 1, inputVersion: 0 },
             }),
             async save() {
                 assert.fail("changing archive state does not rewrite the board record");
@@ -1261,7 +1261,7 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
         version: 4,
         inputVersion: 2,
         phaseKey: "confirmed-phase",
-        state: "review",
+        legacyPlacement: "review",
         manual: true,
         priority: "high",
     };
@@ -1550,7 +1550,7 @@ test("known cloud reply times sort a reopened column even when a fresh directory
     const records: Record<string, CardRecord> = Object.fromEntries(
         rows.map(({ id }) => [
             JSON.stringify(["chatgpt", owner.accountScope, id]),
-            { state: "review", note: "", inputVersion: 0, version: 0 },
+            { legacyPlacement: "review", note: "", inputVersion: 0, version: 0 },
         ]),
     );
     const board = createCloudBoard(desktop, {
@@ -1716,7 +1716,7 @@ test("cached unfinished cloud cards recheck before the first page and catalogue 
             key(index),
             {
                 note: `Keep ${index}`,
-                state: "in_progress",
+                legacyPlacement: "in_progress",
                 phaseKey: JSON.stringify([`turn-${index}`, "in_progress", []]),
                 inputKey: `turn-${index}`,
                 inputVersion: 1,
@@ -1842,7 +1842,7 @@ test("a reopened board reconciles newly completed turns and older inconsistent l
     const oldTurn = "running-before-close";
     const turnId = "completed-during-close";
     const running: CardRecord = {
-        state: "in_progress",
+        legacyPlacement: "in_progress",
         inputKey: oldTurn,
         phaseKey: JSON.stringify([oldTurn, "in_progress", []]),
         cloudPhaseAt: 900,
@@ -2415,7 +2415,7 @@ test("loaded Chat and Work phases update their cards during App limits without r
         keys.map((id) => [
             id,
             {
-                state: "in_progress",
+                legacyPlacement: "in_progress",
                 inputKey: savedTurn,
                 phaseKey: JSON.stringify([savedTurn, "in_progress", []]),
                 cloudPhaseAt: 995,
@@ -2598,7 +2598,8 @@ test("loaded Chat and Work phases update their cards during App limits without r
     assert(manualKey);
     const manual = records[manualKey];
     assert(manual);
-    records[manualKey] = { ...manual, state: "deferred", manual: true, selectedAt: 1010 };
+    const { execution: _historicalExecution, ...legacy } = manual;
+    records[manualKey] = { ...legacy, legacyPlacement: "deferred", manual: true, selectedAt: 1010 };
     clock = 1012000;
     const finished = rows.map(({ title }, index) => [
         title,
@@ -3044,7 +3045,7 @@ test("Chat and Work keep their observed phase on note edits and remain archivabl
         },
     });
     const prior: CardRecord = {
-        state: "review",
+        legacyPlacement: "review",
         manual: false,
         reason: "Current reply was observed",
         phaseKey: "confirmed-phase",
@@ -3319,7 +3320,7 @@ test("external archive changes move cards while keeping their board records", as
             JSON.stringify(["chatgpt", owner.accountScope, row.id]),
             {
                 note: row.archived ? "Work note" : "Chat note",
-                state: "review",
+                legacyPlacement: "review",
                 version: 2,
                 inputVersion: 0,
             },
