@@ -2050,7 +2050,7 @@ test("external Chat and Work turns update visible cards before a stale initial c
     );
     const base = {
         accountScope: owner.accountScope,
-        states: { in_progress: "Running", blocked: "Blocked" },
+        states: { in_progress: "Running", blocked: "Blocked", review: "Review" },
         sessions: [] as BoardSession[],
     };
     let publications = 0;
@@ -2059,7 +2059,19 @@ test("external Chat and Work turns update visible cards before a stale initial c
     try {
         await new Promise<void>((resolve) => setImmediate(resolve));
         const initial = await board.snapshot(base, false, true);
-        assert(initial.sessions.every(({ state }) => state === null));
+        assert.deepEqual(
+            initial.sessions.map(({ cloudSource, state, version, reason }) => [
+                cloudSource,
+                state,
+                version,
+                reason,
+            ]),
+            [
+                ["chat", "review", 0, undefined],
+                ["work", "review", 0, undefined],
+            ],
+        );
+        assert.deepEqual(records, {});
         await new Promise<void>((resolve) => setImmediate(resolve));
         assert.deepEqual(pages, [[false, 0]], "the first page was fetched twice");
         assert.deepEqual(details, []);

@@ -35,11 +35,11 @@ export function acceptsHostPhase(phase: Phase, current: CardRecord, since: numbe
 
 export type LifecycleState = Phase["state"] | "deferred";
 
-export function lifecycleState(record: CardRecord): LifecycleState | null {
+export function lifecycleState(record: CardRecord, historical = false): LifecycleState | null {
     const execution = record.execution?.state;
     if (execution === "in_progress" || execution === "blocked") return execution;
     if (record.decision === "defer") return "deferred";
-    const state = execution ?? record.legacyPlacement ?? null;
+    const state = execution ?? record.legacyPlacement ?? (historical ? "review" : null);
     return state === "unknown" || state === "completed" ? "review" : state;
 }
 

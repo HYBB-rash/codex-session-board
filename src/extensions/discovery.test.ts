@@ -426,7 +426,9 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
     assert.deepEqual(contested.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
     await service.refresh();
     const after = service.snapshot().sessions;
-    assert.equal(after.find(({ hostId }) => hostId === independentHost)?.state, null);
+    const independent = after.find(({ hostId }) => hostId === independentHost);
+    assert.equal(independent?.state, "review");
+    assert.equal(independent?.version, 0);
     const updated = after.filter(({ hostId }) => hostId !== independentHost);
     assert.equal(updated.length, 2);
     assert.ok(updated.every(({ state }) => state === "deferred"));
@@ -686,19 +688,72 @@ test("host task migration previews and preserves existing shared records", async
     assert.equal(service.snapshot().sessions[0]?.note, "Original note");
 });
 
+test("host history starts in review without declaring that a turn completed", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const historical = row(first);
+    const live = row(second, { updatedAt: Date.now() / 1000, status: { type: "active" } });
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : [historical, live],
+        nextCursor: null,
+    });
+    native.read = (_host, id) => (id === first ? historical : live);
+    await service.refresh();
+    const { sessions, recoveringSessions } = service.snapshot();
+    assert.deepEqual(
+        sessions.map(({ id, state, version }) => ({ id, state, version })),
+        [{ id: first, state: "review", version: 0 }],
+    );
+    assert.equal(sessions[0]?.reason, undefined);
+    assert.equal(recoveringSessions[0]?.id, second);
+    await assert.rejects(service.request("/api/open", { id: second }), /核对/);
+    const files = await readdir(directory, { recursive: true });
+    assert.ok(!files.some((file) => file.endsWith(".json")));
+    assert(sessions[0]);
+    const { id, version, inputVersion, sectionVersion } = sessions[0];
+    await service.update({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "save-note",
+        note: "Keep",
+    });
+    historical.status = { type: "active" };
+    await service.refresh();
+    assert.equal(service.snapshot().sessions.length, 0);
+    assert.equal(
+        service.snapshot().recoveringSessions.find((card) => card.id === first)?.lastState,
+        "review",
+    );
+    const startedAt = Date.now() / 1000;
+    native.history = (id) =>
+        id === first ? [{ id: "confirmed-turn", status: "inProgress", startedAt, items: [] }] : [];
+    await service.refresh();
+    const restored = service.snapshot().sessions[0];
+    assert.equal(restored?.state, "in_progress");
+    assert.equal(restored?.note, "Keep");
+});
+
 test("host deferral requires evidence that execution stopped", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
     settings.taskState = "host";
-    const thread = row(first, { status: { type: "systemError" } });
+    const thread = row(first, { status: { type: "idle" } });
     native.read = () => thread;
-    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : [structuredClone(thread)],
+        nextCursor: null,
+    });
     await service.refresh();
     const [card] = service.snapshot().sessions;
     assert(card);
     const { id, version, inputVersion, sectionVersion } = card;
     const edit = { id, version, inputVersion, sectionVersion, intent: "defer" } as const;
+    thread.status = { type: "systemError" };
     await assert.rejects(service.update(edit), /执行尚未结束/);
     assert.equal(service.snapshot().sessions[0]?.version, version);
     thread.status = { type: "notLoaded" };

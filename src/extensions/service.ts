@@ -615,15 +615,33 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function taskState(
-        context: SidebarContext,
-        thread: Thread,
-        position: Placement,
+    function legacyTaskState(context: SidebarContext, thread: Thread, position: Placement) {
+        return thread.section?.name === oldArchiveSection
+            ? "review"
+            : presentState(context, position, runtime.settings.mode);
+    }
+
+    function hostLifecycleState(
+        thread: Thread | undefined,
         record: CardRecord,
+        id: string,
+        archived = false,
     ) {
-        const previousArchive = thread.section?.name === oldArchiveSection ? "review" : null;
-        if (hostTasks()) return lifecycleState(record);
-        return previousArchive ?? presentState(context, position, runtime.settings.mode);
+        if (!thread) return null;
+        if (archived || runtime.settings.taskState !== "host") return lifecycleState(record);
+        if (thread.status.type === "active" || thread.status.type === "systemError") {
+            const observed = runtime.historyReads.get(id);
+            if (
+                !record.execution ||
+                record.execution.terminal ||
+                observed?.turnId !== record.execution.turnId
+            )
+                return null;
+        }
+        const historical =
+            thread.status.type === "idle" ||
+            (thread.status.type === "notLoaded" && thread.updatedAt < runtime.observationSince);
+        return lifecycleState(record, historical);
     }
 
     function taskDeferred(record: CardRecord, position: Placement): string | null {
@@ -923,10 +941,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function rememberHostTasks(hostId: HostId, host: HostSnapshot, context: SidebarContext) {
         if (!host.scanComplete || !isLive(host)) return;
-        const confirmed = (card: Card) =>
-            (!hostTasks() ||
-                (!host.taskError && host.tasks && !host.tasks.failures.has(card.threadId))) &&
-            (!card.archived || archiveWasRead(host));
+        const confirmed = (card: Card) => {
+            if (
+                hostTasks() &&
+                (host.taskError || !host.tasks || host.tasks.failures.has(card.threadId))
+            )
+                return false;
+            if (card.archived) return archiveWasRead(host);
+            return !host.currentActive.has(card.threadId) || !recoveryReason(card);
+        };
         runtime.taskCache.forEach((card, id) => {
             if (
                 card.hostId === hostId &&
@@ -1460,7 +1483,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const id = encodeCardId(hostId, thread.id);
         const record = runtime.records[id] ?? emptyRecord;
         const position = taskPlacement(context, hostId, thread);
-        const state = taskState(context, thread, position, record);
+        const state = hostTasks()
+            ? hostLifecycleState(thread, record, id, archived)
+            : legacyTaskState(context, thread, position);
         const taskRoute = route === hostId;
         const { writable, ...access } = cardAccess(hostId, thread.id, taskRoute, state);
         const activity =
@@ -1887,14 +1912,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         });
     }
 
-    function recoveryReason(card: Card): string | undefined {
-        if (runtime.settings.taskState !== "host" || card.archived) return;
-        const host = runtime.hosts.get(card.hostId);
-        if (!confirmedThreads(host)?.has(card.threadId)) return host?.error ?? "会话目录待核对";
+    function activeRecoveryReason(hostId: HostId, threadId: ThreadId): string | undefined {
+        if (runtime.settings.taskState !== "host") return;
+        const host = runtime.hosts.get(hostId);
+        if (!confirmedThreads(host)?.has(threadId)) return host?.error ?? "会话目录待核对";
         if (host?.taskError) return host.taskError;
         if (!host?.tasks || host.tasks.store.connection.epoch !== host.connection?.epoch)
             return "宿主账本待核对";
-        return host.tasks.failures.has(card.threadId) ? "宿主任务记录暂不可读取" : undefined;
+        if (host.tasks.failures.has(threadId)) return "宿主任务记录暂不可读取";
+        const thread = host.active.get(threadId);
+        const id = encodeCardId(hostId, threadId);
+        const record = runtime.records[id] ?? emptyRecord;
+        return hostLifecycleState(thread, record, id) ? undefined : "会话执行状态待核对";
+    }
+
+    function recoveryReason(card: Card) {
+        return card.archived ? undefined : activeRecoveryReason(card.hostId, card.threadId);
     }
 
     function requireRecovered(card: Card) {
@@ -3528,7 +3561,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (
             canonicalProjectHost(host) !== host ||
             !confirmedThreads(snapshot)?.has(id) ||
-            (hostTasks() && !canEditHostTasks(snapshot, id))
+            (hostTasks() && !canEditHostTasks(snapshot, id)) ||
+            activeRecoveryReason(host, id)
         )
             throw new Error("会话目前不可修改，请刷新看板");
     }

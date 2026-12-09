@@ -137,6 +137,7 @@ interface CatalogRead {
 type UnsettledWrite = { change: CloudChange; retryAt: number };
 interface Visit {
     owner: Owner;
+    since: number;
     generation: string;
     writing: Map<ThreadId, CloudChange>;
     unsettled: Map<ThreadId, UnsettledWrite>;
@@ -248,6 +249,16 @@ function activeCloudActions(
     };
 }
 
+function historicalCloudRow(since: number, row: CloudConversation) {
+    return (
+        !row.archived &&
+        writableCloudOrigin(row.origin) &&
+        row.updatedAt !== null &&
+        row.updatedAt < since &&
+        !cloudConversationRunning(row)
+    );
+}
+
 function projectCard(
     { owner: { accountScope: scope }, generation }: Visit,
     row: CloudConversation,
@@ -257,12 +268,13 @@ function projectCard(
     pending: CloudChange | undefined = undefined,
     writes = false,
     retryable = false,
+    historical = false,
 ): BoardSession {
     const id = cardId(scope, row.id);
     const project = projects.find(({ id }) => id === row.projectId);
     const recentReplyAt = cloudReplyTime(row);
     const { version, note, inputVersion, manual } = record;
-    const state = lifecycleState(record);
+    const state = lifecycleState(record, historical);
     const reason = record.execution?.reason ?? record.reason;
     return {
         id,
@@ -310,7 +322,7 @@ function projectSnapshot<T extends Snapshot>(
     const cloudLoading = !catalog && active.catalogRead !== undefined;
     const projects = visibleCloudProjects(active);
     const live = visibleCloudConversations(active);
-    const project = (row: CloudConversation, writes: boolean) => {
+    const project = (row: CloudConversation, writes: boolean, catalogued = false) => {
         const pending = active.unsettled.get(row.id);
         return projectCard(
             active,
@@ -321,9 +333,10 @@ function projectSnapshot<T extends Snapshot>(
             pending?.change,
             writes,
             Boolean(pending && now >= pending.retryAt),
+            catalogued && historicalCloudRow(active.since, row),
         );
     };
-    const cloud = live.map((row) => project(row, writes));
+    const cloud = live.map((row) => project(row, writes, true));
     for (const row of active.submittedDrafts.values()) cloud.push(project(row, false));
     const currentIds = new Set([...live.map(({ id }) => id), ...active.submittedDrafts.keys()]);
     for (const row of cachedOnlyConversations(active)) {
@@ -495,6 +508,7 @@ export function createCloudBoard(
         cooldowns.set(owner.accountScope, cooldown);
         const active: Visit = {
             owner,
+            since,
             cooldown,
             generation: crypto.randomUUID(),
             writing: new Map(),
@@ -1570,6 +1584,8 @@ export function createCloudBoard(
                 record,
                 undefined,
                 canWrite,
+                false,
+                !cached && historicalCloudRow(active.since, row),
             );
             return {
                 ok: true,
