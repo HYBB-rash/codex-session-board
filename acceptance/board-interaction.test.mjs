@@ -777,16 +777,12 @@ async function checkSideChat({ find }, { calls, sideChat }) {
 
 async function checkProjectManagement({ find, child }, { calls }) {
     const manager = () => find("#project-manager[open]");
-    const create = () => find(".project-manager-bar button");
+    const create = () => find(".project-manager-bar button.primary");
     const submit = () => find(".project-manager-form button[type=submit]");
     const operations = () =>
         calls.filter(({ name }) => name === projectTools["/api/projects/submit"]);
-    const changeHost = (id) => {
-        const select = find(".project-manager-bar select");
-        select.value = id;
-        select.dispatchEvent(new child.Event("change", { bubbles: true }));
-    };
-    const option = () => find(".project-action-list .project-action:last-child");
+    const changeHost = (id) => chooseOption(find("#project-manager-host"), id);
+    const option = () => find('.dropdown-panel:popover-open [role="menuitem"]:last-child');
     const choose = async () => {
         find(".project-more").click();
         const action = await until(option, "project menu did not open");
@@ -796,7 +792,7 @@ async function checkProjectManagement({ find, child }, { calls }) {
 
     find("#manage-projects").click();
     await until(
-        () => manager() && find(".project-manager-bar option"),
+        () => manager() && choiceValues(find("#project-manager-host")).length,
         "project manager did not open",
     );
     const fill = (position, value) => {
@@ -806,10 +802,10 @@ async function checkProjectManagement({ find, child }, { calls }) {
     };
     const selectAction = async (label) => {
         find(".project-more").click();
-        await until(() => find(".project-action-list"), "menu did not open");
-        const button = [...manager().querySelectorAll(".project-action")].find(
-            (control) => control.textContent === label,
-        );
+        await until(() => find('.dropdown-panel[role="menu"]:popover-open'), "menu did not open");
+        const button = [
+            ...manager().querySelectorAll('.dropdown-panel:popover-open [role="menuitem"]'),
+        ].find((control) => control.textContent === label);
         button.click();
         return until(submit, "action form did not open");
     };
@@ -3539,7 +3535,8 @@ async function projectListReadLifetime(_host, staleFirst) {
     const old = await openRead();
     manager().querySelector(".project-manager-header button").click();
     await until(
-        () => !manager().open && busy() === "false" && !manager().querySelector("option"),
+        () =>
+            !manager().open && busy() === "false" && !choices(find("#project-manager-host")).length,
         "project list did not clear",
     );
     const current = await openRead();
@@ -3553,7 +3550,9 @@ async function projectListReadLifetime(_host, staleFirst) {
     }
     current.resolve(result("当前主机"));
     await until(
-        () => busy() === "false" && manager().querySelector("option")?.textContent === "当前主机",
+        () =>
+            busy() === "false" &&
+            choices(find("#project-manager-host"))[0]?.textContent === "当前主机",
         "the reopened catalog did not settle",
     );
     if (!staleFirst) {

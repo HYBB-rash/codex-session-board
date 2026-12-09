@@ -37,16 +37,15 @@ body {
 }
 button,
 input,
-select,
 textarea {
     font: inherit;
     color: inherit;
 }
-:is(button, select),
+button,
 input[type="search"],
-dialog :is(select, textarea),
+dialog textarea,
 .project-manager-form input,
-:is(.health-host, .project-action-list) {
+.health-host {
     border: 1px solid var(--line);
     border-radius: 8px;
 }
@@ -156,7 +155,6 @@ textarea {
     resize: vertical;
     min-height: 90px;
 }
-select,
 input[type="search"] {
     height: 34px;
     background: var(--bg);
@@ -168,7 +166,6 @@ dialog form > .dropdown-trigger {
     min-height: 34px;
     background: var(--subtle);
 }
-dialog select,
 dialog textarea,
 .project-manager-form input {
     width: 100%;
@@ -1348,7 +1345,7 @@ dialog label {
 .project-manager-bar label {
     margin: 0;
 }
-.project-manager-bar select {
+.project-manager-bar > .dropdown-trigger {
     min-width: 0;
     max-width: 100%;
     text-overflow: ellipsis;
@@ -1373,32 +1370,25 @@ dialog label {
     color: var(--muted);
     margin: 4px 0;
 }
-.project-actions {
-    display: grid;
-    justify-items: end;
-}
 .project-more {
     min-width: 36px;
     min-height: 32px;
     font-size: 17px;
 }
-.project-action-list {
-    display: grid;
-    align-items: stretch;
-    padding: 4px;
+.dropdown-command::before {
+    display: none;
 }
-.project-action-list .project-action {
-    justify-content: start;
+.dropdown-option.dropdown-danger {
+    color: var(--danger);
 }
 .health.error,
 .feedback.error,
 .todo-delete:hover:not(:disabled),
-#reply-status.error,
-.project-action-list .project-danger {
+#reply-status.error {
     color: var(--danger);
 }
 .project-manager-form input,
-.project-manager-form select {
+.project-manager-form > .dropdown-trigger {
     display: block;
     margin-top: 6px;
     padding: 7px 9px;
@@ -1419,7 +1409,7 @@ dialog label {
     gap: 8px;
     margin-top: 16px;
 }
-:is(button, select, input, textarea, summary):focus-visible {
+:is(button, input, textarea, summary):focus-visible {
     outline: 2px solid var(--ink);
     outline-offset: 2px;
 }

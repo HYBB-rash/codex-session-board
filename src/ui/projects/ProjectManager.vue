@@ -43,18 +43,12 @@
                 <p class="reason">移除项目登记并解除会话归属，保留会话历史和文件。</p>
             </template>
             <template v-if="action === 'link'">
-                <label v-if="editedProject?.candidates?.length">
-                    原生项目入口
-                    <select v-model="editor.submission.nativeId" required :disabled="busy" data-project-focus>
-                        <option value="" disabled>请选择要关联的入口</option>
-                        <option
-                            v-for="candidate in editedProject.candidates"
-                            :key="candidate.id"
-                            :value="candidate.id">
-                            {{ candidate.name }} · {{ candidate.path }}
-                        </option>
-                    </select>
-                </label>
+                <template v-if="nativeOptions.length">
+                    <label for="project-native-entry">原生项目入口</label>
+                    <Selection id="project-native-entry" label="原生项目入口" placeholder="请选择要关联的入口"
+                               :options="nativeOptions" :selected="editor.submission.nativeId || null" :search="projectSearch"
+                               :required="true" :disabled="busy" data-project-focus @choose="editor.submission.nativeId = $event" />
+                </template>
                 <p class="reason">关联后，原有会话仍归属于远端项目。</p>
             </template>
             <p v-if="action === 'continue'" class="reason">
@@ -72,14 +66,9 @@
         </form>
         <template v-else>
             <div class="project-manager-bar wrap-row">
-                <label>
-                    主机
-                    <select v-model="selected" :disabled="busy || !catalog.hosts.length" @change="resetStage">
-                        <option v-for="entry in catalog.hosts" :key="entry.id" :value="entry.id">
-                            {{ entry.label }}
-                        </option>
-                    </select>
-                </label>
+                <label for="project-manager-host">主机</label>
+                <Selection id="project-manager-host" label="主机" :options="hostOptions" :selected="selected"
+                           :disabled="busy || !catalog.hosts.length" @choose="selectHost" />
                 <button
                     type="button"
                     class="primary"
@@ -105,9 +94,7 @@
                     </div>
                     <ProjectActions
                         :project="item"
-                        :expanded="menu === item.id"
                         :disabled="busy || Boolean(readError)"
-                        @toggle="stage = menu === item.id ? undefined : { menu: item.id }"
                         @select="(action, target) => choose(action, item, target)" />
                 </li>
             </ul>
@@ -131,7 +118,9 @@ import type {
     ProjectRemovalPreview,
     ProjectSubmission,
 } from "../../extensions/project-management-types";
+import { nativeProjectFacts, projectChoices, projectSearch } from "../browse/project-choices";
 import type { BoardRequest } from "../controller";
+import { Selection } from "../shared/selection";
 import { actionLabels, type ExistingProjectAction, ProjectActions } from "./actions";
 import {
     confirmedProjectChange,
@@ -161,9 +150,7 @@ interface ProjectEditor {
     trigger?: HTMLButtonElement | null | undefined;
     attempted?: ProjectSubmission | undefined;
 }
-const stage = shallowRef<ProjectEditor | { menu: string }>();
-const editor = computed(() => stage.value && "submission" in stage.value ? stage.value : undefined);
-const menu = computed(() => stage.value && "menu" in stage.value ? stage.value.menu : undefined);
+const editor = shallowRef<ProjectEditor>();
 const reading = shallowRef<symbol>();
 const loading = computed(() => reading.value !== undefined);
 const busy = ref(false);
@@ -191,6 +178,19 @@ const editedHost = computed(() => {
     const id = editor.value?.submission.hostId ?? editedProject.value?.hostId;
     return catalog.value.hosts.find((item) => item.id === id);
 });
+const hostOptions = computed(() => catalog.value.hosts.map(({ id, label }) => ({ id, name: label })));
+const nativeOptions = computed(() => {
+    const host = editedHost.value;
+    if (!host) return [];
+    return projectChoices((editedProject.value?.candidates ?? []).map((candidate) => nativeProjectFacts(candidate, host)), ({ id }) => id);
+});
+
+function selectHost(id: string) {
+    if (busy.value || !catalog.value.hosts.some((host) => host.id === id)) return;
+    selected.value = id;
+    resetStage();
+}
+
 const title = computed(() => {
     const currentAction = action.value;
     if (!currentAction) return "项目管理";
@@ -217,7 +217,7 @@ function notify(text: string, error = false) {
 }
 
 function resetStage() {
-    stage.value = undefined;
+    editor.value = undefined;
     notify("");
 }
 
@@ -238,8 +238,6 @@ async function readCatalog(): Promise<ManagedProjects | undefined> {
         readError.value = "";
         if (!next.hosts.some(({ id }) => id === selected.value))
             selected.value = next.hosts[0]?.id ?? "";
-        if (menu.value !== undefined && !next.items.some(({ id, actions }) => id === menu.value && actions.length))
-            stage.value = undefined;
         return next;
     } catch (error) {
         if (current(request)) readError.value = errorText(error);
@@ -272,27 +270,21 @@ function close() {
 }
 
 function cancel(event: Event) {
-    if (!busy.value && !editor.value && !menu.value) return;
+    if (!busy.value && !editor.value) return;
     event.preventDefault();
-    if (!busy.value) void showList(editor.value ? "discard" : "menu");
+    if (!busy.value) void showList("discard");
 }
 
-async function showList(
-    reason: "discard" | "menu" | "failedPreview" | "submit",
-    trigger = editor.value?.trigger,
-) {
-    const target = reason === "menu"
-        ? dialog.value?.querySelector<HTMLButtonElement>('.project-more[aria-expanded="true"]')
-        : trigger;
-    stage.value = undefined;
+async function showList(reason: "discard" | "failedPreview" | "submit", trigger = editor.value?.trigger) {
+    editor.value = undefined;
     if (reason === "discard") notify("");
     await nextTick();
-    const fallback = reason === "menu" ? undefined : dialog.value?.querySelector("select");
-    (target?.isConnected ? target : fallback)?.focus();
+    const fallback = dialog.value?.querySelector<HTMLElement>("#project-manager-host");
+    (trigger?.isConnected ? trigger : fallback)?.focus();
 }
 
 async function edit(next: ProjectEditor) {
-    stage.value = { ...next, submission: shallowReactive(next.submission) };
+    editor.value = { ...next, submission: shallowReactive(next.submission) };
     notify("");
     await focusEditor();
 }
@@ -333,18 +325,15 @@ function defaultNativeId(candidates: ManagedProject["candidates"]) {
     return candidates?.length === 1 ? candidates[0]?.id ?? "" : "";
 }
 
-async function choose(action: ExistingProjectAction, project: ManagedProject, origin: HTMLElement) {
+async function choose(action: ExistingProjectAction, project: ManagedProject, trigger: HTMLButtonElement) {
     if (busy.value || readError.value) return;
-    const trigger = origin
-        .closest(".project-actions")
-        ?.querySelector<HTMLButtonElement>(".project-more");
     const operationId = action === "continue" ? project.operationId : crypto.randomUUID();
     if (!operationId) return;
     const preview = action === "remove"
         ? await withProjectAction(() => ports.request(
             "/api/projects/remove-preview",
             { projectId: project.id, revision: project.revision },
-            origin,
+            trigger,
         ) as Promise<ProjectRemovalPreview>)
         : undefined;
     if (!current()) return;
@@ -381,7 +370,7 @@ async function submit(event: SubmitEvent) {
     reading.value = undefined;
     notify("");
     showOptimistic(change);
-    stage.value = undefined;
+    editor.value = undefined;
     try {
         const { result, failure } = await sendProject(submission, event.submitter as HTMLElement | null);
         if (current()) await settle({ ...entry, attempted: submission }, result, failure);

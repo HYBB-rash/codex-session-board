@@ -43,6 +43,18 @@ export function cloudProjectFacts({ id, title }: CloudProject): ProjectFacts {
     return { id, name: title, host: { id: "cloud", name: "云端" }, description: "" };
 }
 
+export function nativeProjectFacts(
+    candidate: { id: string; name: string; path: string },
+    host: { id: string; label: string },
+): ProjectFacts {
+    return {
+        id: candidate.id,
+        name: candidate.name,
+        host: { id: host.id, name: host.label },
+        description: candidate.path,
+    };
+}
+
 export function projectChoices<Value extends string>(
     projects: readonly ProjectFacts[],
     value: (project: ProjectFacts) => Value,

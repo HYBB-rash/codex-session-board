@@ -1,4 +1,5 @@
 import type { ManagedProject } from "../../extensions/project-management-types";
+import { CommandMenu } from "../shared/command-menu";
 
 export type ExistingProjectAction = ManagedProject["actions"][number];
 
@@ -13,46 +14,26 @@ const actionOrder = Object.keys(actionLabels) as ExistingProjectAction[];
 
 interface ProjectActionProps {
     project: ManagedProject;
-    expanded: boolean;
     disabled: boolean;
-    onToggle(): void;
-    onSelect(action: ExistingProjectAction, origin: HTMLButtonElement): void;
+    onSelect(action: ExistingProjectAction, trigger: HTMLButtonElement): void;
 }
 
-export function ProjectActions(props: ProjectActionProps) {
-    const { project, expanded, disabled, onToggle, onSelect } = props;
-    const actions = actionOrder.filter((action) => project.actions.includes(action));
+export function ProjectActions({ project, disabled, onSelect }: ProjectActionProps) {
+    const commands = actionOrder
+        .filter((action) => project.actions.includes(action))
+        .map((id) => ({
+            id,
+            name: actionLabels[id],
+            dangerous: id === "remove",
+        }));
     return (
-        <div class="project-actions">
-            <button
-                type="button"
-                class="quiet project-more"
-                aria-label={`${project.name}的操作`}
-                aria-expanded={expanded}
-                disabled={disabled || !actions.length}
-                onClick={onToggle}>
-                ⋯
-            </button>
-            {expanded && (
-                <div class="project-action-list">
-                    {actions.map((action) => (
-                        <button
-                            key={action}
-                            type="button"
-                            class={[
-                                "quiet project-action",
-                                { "project-danger": action === "remove" },
-                            ]}
-                            disabled={disabled}
-                            onClick={(event) =>
-                                onSelect(action, event.currentTarget as HTMLButtonElement)
-                            }>
-                            {actionLabels[action]}
-                        </button>
-                    ))}
-                </div>
-            )}
-        </div>
+        <CommandMenu
+            {...{ class: "quiet project-more" }}
+            label={`${project.name}的操作`}
+            commands={commands}
+            disabled={disabled}
+            onExecute={(command, trigger) => onSelect(command.id, trigger)}
+        />
     );
 }
 ProjectActions.inheritAttrs = false;
