@@ -18,6 +18,8 @@ App 工作区的缓存与目录分页可能落后于单条详情和写入回执�
 
 App 仍能核对草稿与正式会话的对应关系时，首轮可以从同一工作区的消息缓存读回。首条消息仍在等待确认时继续观察，读到实际运行或完结才自动归列。随后用同一轮次核对详情，避免旧结果覆盖已确认状态。关闭输入浮层后仍可读回 App 保留的首轮消息。[首轮读回](../../src/extensions/desktop/cloud-loaded-activity.ts) · [观察时序](../../src/runtime/board/cloud-observation.ts)
 
+App 界面的结束标记也可能出现在失败或状态切换时。已观察的运行轮次出现模糊的结束标记后，先检查 App 内存是否有同轮次的明确终态。确认中断或失败后可归到已阻塞，回复排序继续使用上一次成功回复的时间。[终态判断](../../src/extensions/cloud-activity.ts) · [界面提示](../../src/extensions/desktop/cloud-turn-watch.ts)
+
 <a id="column-sort"></a>
 
 ## 栏目排序

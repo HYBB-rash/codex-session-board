@@ -18,6 +18,8 @@ A Chat or Work draft started from the board can appear once the App assigns its 
 
 While the App can verify the draft-to-conversation assignment, the board can read the first turn from the same workspace's message cache. It waits briefly for acknowledgement and places the card based on observed running or completed state. Later detail checks follow that same turn to keep older results from replacing a verified phase. Closing the composer overlay still permits readback from the first-turn messages the App retains. [First-turn readback](../../src/extensions/desktop/cloud-loaded-activity.ts) · [Observation timing](../../src/runtime/board/cloud-observation.ts)
 
+The App's completion marker can also appear on failure or during a state transition. An ambiguous completion marker on a previously observed running turn first checks App memory for explicit terminal evidence of that turn. A verified interruption or failure can move the card to Blocked. Reply order still uses the last successful reply time. [Terminal evidence](../../src/extensions/cloud-activity.ts) · [Interface hints](../../src/extensions/desktop/cloud-turn-watch.ts)
+
 <a id="column-sort"></a>
 
 ## Column sorting
