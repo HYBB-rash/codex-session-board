@@ -33,6 +33,7 @@ function initialCard() {
         hostId: "local",
         title: "验收会话",
         state: "review",
+        lifecycleManaged: true,
         note: "验收前备注",
         version: 3,
         inputVersion: 2,
@@ -171,6 +172,7 @@ function boardHost(frame, result, scope) {
     if (remoteHost)
         session = {
             ...session,
+            state: "deferred",
             ...remoteHost,
             id: JSON.stringify([remoteHost.hostId, session.threadId]),
             remote: true,
@@ -291,7 +293,14 @@ function boardHost(frame, result, scope) {
             session = { ...session, archived: false };
             return { content: [], structuredContent: { restored: true } };
         },
-        async board_update({ state, note = session.note, deferReason }) {
+        async board_update({ intent, note = session.note, deferReason, ...args }) {
+            requireInBrowser(!Object.hasOwn(args, "state"), "request assigned lifecycle state");
+            const state =
+                intent === "defer"
+                    ? "deferred"
+                    : intent === "resume-automatic"
+                      ? "review"
+                      : session.state;
             const response = await nextUpdate;
             nextUpdate = undefined;
             if (response === "stale")
@@ -479,7 +488,8 @@ function assertSavedCard({ name, args }, original) {
     requireInBrowser(
         name === "board_update" &&
             args.id === original.id &&
-            args.state === "deferred" &&
+            args.intent === "defer" &&
+            !Object.hasOwn(args, "state") &&
             args.note === original.note &&
             args.deferReason === "等回复" &&
             args.version === original.version &&
@@ -510,14 +520,7 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     };
     requireInBrowser(dialog.querySelector("#state").dataset.value === "deferred", "wrong target");
     requireInBrowser(dialog.querySelector("#note").value === initial.note, "lost the saved note");
-    requireInBrowser(!dialog.querySelector("form").checkValidity(), "empty reason is accepted");
-    setReason("　 ");
-    dialog.querySelector("#save").click();
-    await until(() => find("#notice")?.textContent, "whitespace reason is accepted");
-    requireInBrowser(
-        calls.length === 0 && current() === initial,
-        "whitespace reason saved state or notes",
-    );
+    requireInBrowser(dialog.querySelector("form").checkValidity(), "empty reason is rejected");
     requireInBrowser(column() === initial.state, "unsaved card moved");
     dialog.querySelector("#cancel").click();
     await until(() => !find("#editor[open]"), "cancel did not close the form");
@@ -538,9 +541,15 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
     );
     drag(title(), "dragstart");
     drop("blocked");
-    await until(() => calls.length === 2 && column() === "blocked", "blocked drop did not save");
+    requireInBrowser(calls.length === 1 && column() === "deferred", "blocked drop saved");
     requireInBrowser(!find("#editor[open]"), "blocked drop opened a reason form");
-    requireInBrowser(current().note === initial.note, "blocked drop lost the saved note");
+    drag(title(), "dragstart");
+    drop("review");
+    await until(
+        () => calls.length === 2 && column() === "review",
+        "automatic placement did not resume",
+    );
+    requireInBrowser(current().note === initial.note, "resuming lost the saved note");
 }
 
 async function checkMissingDeferredSection({ find, drag, transfer }, { calls, current }) {
@@ -549,11 +558,11 @@ async function checkMissingDeferredSection({ find, drag, transfer }, { calls, cu
     requireInBrowser(destination, "deferred column is absent");
     Object.defineProperty(transfer, "dropEffect", { value: "none", writable: true });
     const cancelled = !drag(destination, "dragover");
-    requireInBrowser(cancelled && transfer.dropEffect === "move", "browser would suppress drop");
+    requireInBrowser(cancelled && transfer.dropEffect === "none", "browser accepted the drop");
     drag(destination, "drop");
     await until(
-        () => find("#feedback.error")?.textContent.includes("「待处理」分区"),
-        "missing sidebar section was not reported",
+        () => find("#feedback.error")?.textContent.includes("不能移入此状态列"),
+        "ineligible deferral was not reported",
     );
     requireInBrowser(!find("#editor[open]"), "opened an editor for an unavailable destination");
     requireInBrowser(
@@ -608,6 +617,10 @@ async function checkPlacement(controls, host) {
     async function verifyMove(from, to, response, count) {
         const release = holdUpdate();
         drag(find(`#column-${to}`), "drop");
+        if (to === "deferred") {
+            const editor = await until(() => find("#editor[open]"), "deferral editor did not open");
+            editor.querySelector("#save").click();
+        }
         await until(
             () => calls.length === count && column() === to,
             "card did not move immediately",
@@ -629,9 +642,9 @@ async function checkPlacement(controls, host) {
         );
         requireQuietPlacement(find);
     }
-    await verifyMove("review", "blocked", "saved", 1);
+    await verifyMove("review", "deferred", "saved", 1);
     drag(title(), "dragstart");
-    await verifyMove("blocked", "review", "lost", 2);
+    await verifyMove("deferred", "review", "lost", 2);
     requireInBrowser(calls.length === 2, "lost receipt triggered a second write");
     await checkPlacementDraft(controls, host);
 }
@@ -643,8 +656,8 @@ async function checkRemoteControl({ find, drag, title }, { calls, current }) {
     requireInBrowser(host?.textContent.includes("测试 MacBook"), "missing paired host");
     find("#health-more").click();
     drag(title(), "dragstart");
-    drag(find("#column-blocked .column-heading"), "drop");
-    await until(() => current().state === "blocked", "remote card could not be moved");
+    drag(find("#column-review .column-heading"), "drop");
+    await until(() => current().state === "review", "remote card could not resume");
     const update = calls.find(({ name }) => name === "board_update");
     requireInBrowser(update?.args.id === current().id, "remote route was lost on save");
 }
@@ -1636,11 +1649,11 @@ test("MCP preview respects private and public reply priority and rejects tool er
     check(context, "mcp-preview"));
 test("dragging the card title suppresses preview and navigation without disabling nearby controls", (context) =>
     check(context, "navigation"));
-test("deferral requires a reason while blocked drag saves directly", (context) =>
+test("deferral accepts an optional reason and blocked drag cannot assign state", (context) =>
     check(context, "deferral"));
 test("session placement updates immediately and reconciles without internal status feedback", (context) =>
     check(context, "placement"));
-test("dropping onto deferred reports a missing native section without changing the card", (context) =>
+test("dropping an ineligible card onto deferred leaves the card unchanged", (context) =>
     check(context, "missing-deferred"));
 test("the board displays the paired Remote Control host and saves a card move on its route", (context) =>
     check(context, "remote-control"));

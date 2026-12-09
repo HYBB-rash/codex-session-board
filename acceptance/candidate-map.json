@@ -1,7 +1,7 @@
 {
     "schema_version": 1,
     "upstream_commit": "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc",
-    "operation_registry_sha256": "aca7b518b375a217831c8ead3c7e7efe93cfff32a8b28ca58f04ef69a5297e15",
+    "operation_registry_sha256": "8195c0114e01ca1c4f561810fde671d53ec3a4fecf6873874d267f3083a3b73e",
     "evidence": {
         "native-move": {
             "file": "acceptance/session-board-native-checkpoint.md",

@@ -211,7 +211,7 @@ export function createBoardFixture(directory, states, hooks = {}) {
     }
 
     function manualRequest(state, current) {
-        if (!hostTasks) return { state };
+        if (!hostTasks) return state === current ? { intent: "save-note" } : { state };
         if (state === "deferred") return { intent: "defer", deferReason: "验收搁置原因" };
         if (state === current) return { intent: "save-note" };
         if (current === "deferred" && state === "review") return { intent: "resume-automatic" };

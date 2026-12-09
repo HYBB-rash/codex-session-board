@@ -179,6 +179,7 @@ await check("legacy_archive_placement_is_shown_in_review", async () => {
     try {
         const board = createBoardFixture(directory, [...input.states, ["to_archive", "待归档"]]);
         await board.step("running", 1000);
+        await board.nativeMove("completed", 1010);
         await board.step("manual:completed", 1010);
         const before = board.persisted();
         await board.nativeMove("to_archive", Date.now() / 1000 + 1);
