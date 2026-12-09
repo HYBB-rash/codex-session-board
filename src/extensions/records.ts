@@ -59,6 +59,10 @@ export interface TitleResolution extends RecordRevision {
     failure?: string;
 }
 
+function ownRow<Row>(rows: Record<string, Row>, id: string): Row | undefined {
+    return Object.hasOwn(rows, id) ? rows[id] : undefined;
+}
+
 function readRecord<T>(file: string): Record<string, T> {
     const contents = allowErrno(() => readFileSync(file, "utf8"), "ENOENT");
     return contents ? (JSON.parse(contents.value) as Record<string, T>) : {};
@@ -185,6 +189,20 @@ function applyLedgerWrite({ expected, next }: LedgerWrite, current: BoardLedger)
     };
 }
 
+function withRecordLock<T>(file: string, update: () => T): T {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    const lock = `${file}.lock.sqlite`;
+    allowErrno(() => closeSync(openSync(lock, "wx", 0o600)), "EEXIST");
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const database = new sqlite.DatabaseSync(lock);
+    try {
+        database.exec("PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE");
+        return update();
+    } finally {
+        database.close();
+    }
+}
+
 export function createBoardLedgers(file: string) {
     function effectiveLedger(saved: BoardLedger | undefined, imported: BoardLedger): BoardLedger {
         if (!saved) return imported;
@@ -216,13 +234,7 @@ export function createBoardLedgers(file: string) {
         update: LedgerWrite,
         seed?: () => BoardLedger | undefined,
     ): LedgerReceipt {
-        mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-        const lock = `${file}.lock.sqlite`;
-        allowErrno(() => closeSync(openSync(lock, "wx", 0o600)), "EEXIST");
-        const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
-        const database = new sqlite.DatabaseSync(lock);
-        try {
-            database.exec("PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE");
+        return withRecordLock(file, () => {
             const imported = seed?.() ?? emptyLedger();
             const accounts = readRecord<BoardLedger>(file);
             const current = effectiveLedger(accounts[account], imported);
@@ -230,9 +242,7 @@ export function createBoardLedgers(file: string) {
             if (!next) return { committed: false, ledger: current };
             atomicWrite(file, { ...accounts, [account]: changedLedger(next, imported) });
             return { committed: true, ledger: load(account, imported) };
-        } finally {
-            database.close();
-        }
+        });
     }
 
     return { load, save };
@@ -257,7 +267,7 @@ export function createBoardRecords(file: string) {
         imported: Record<string, CardRecord> = {},
     ): Record<string, CardRecord> {
         const accounts = read();
-        const saved = Object.hasOwn(accounts, key) ? accounts[key] : undefined;
+        const saved = ownRow(accounts, key);
         const cards = Object.entries(saved ?? {}).map(([id, { changes: _changes, ...record }]) => [
             id,
             migrateArchiveRecord(record),
@@ -284,16 +294,18 @@ export function createBoardRecords(file: string) {
         apply: (current: CardRecord | undefined) => CardRecord | undefined,
         event?: RecordChange,
     ): boolean {
-        const accounts = read();
-        const rows = Object.hasOwn(accounts, account) ? (accounts[account] ?? {}) : {};
-        const saved = Object.hasOwn(rows, id) ? rows[id] : undefined;
-        const current = saved ?? (Object.hasOwn(imported, id) ? imported[id] : undefined);
-        if ((current?.version ?? 0) !== expected) return false;
-        const record = apply(current);
-        if (!record) return false;
-        const stored = storeCard(record, saved, event);
-        atomicWrite(file, { ...accounts, [account]: { ...rows, [id]: stored } });
-        return true;
+        return withRecordLock(file, () => {
+            const accounts = read();
+            const rows = ownRow(accounts, account) ?? {};
+            const saved = ownRow(rows, id);
+            const current = saved ?? ownRow(imported, id);
+            if ((current?.version ?? 0) !== expected) return false;
+            const record = apply(current);
+            if (!record) return false;
+            const stored = storeCard(record, saved, event);
+            atomicWrite(file, { ...accounts, [account]: { ...rows, [id]: stored } });
+            return true;
+        });
     }
     return { account, write, settleTitle };
 }

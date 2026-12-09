@@ -84,22 +84,27 @@ export function boardStorageChannels(
     const legacy = createLegacyBoardRuntime(directory);
     const importedCards = (account: string) => legacy.forAccount(account)?.board.cards;
 
+    function withSqlite(channel: string, args: unknown[], run: () => unknown): unknown {
+        if (process.getBuiltinModule("node:sqlite")) return run();
+        return JSON.parse(
+            execFileSync(process.execPath, ["--experimental-sqlite", __filename, directory], {
+                input: JSON.stringify([channel, args]),
+                encoding: "utf8",
+                maxBuffer: Infinity,
+                windowsHide: true,
+                env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+            }),
+        ) as unknown;
+    }
+
     function ledger(account: string, value?: unknown): unknown {
         const imported = () => legacy.forAccount(account)?.ledger;
         if (value === undefined) return ledgers.load(account, imported());
         if (!isFields<LedgerWrite>(value) || !isLedger(value.expected) || !isLedger(value.next))
             throw new Error("Invalid board ledger");
-        if (require.main !== module && !process.getBuiltinModule("node:sqlite"))
-            return JSON.parse(
-                execFileSync(process.execPath, ["--experimental-sqlite", __filename, directory], {
-                    input: JSON.stringify([account, value]),
-                    encoding: "utf8",
-                    maxBuffer: Infinity,
-                    windowsHide: true,
-                    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-                }),
-            ) as unknown;
-        return ledgers.save(account, value, imported);
+        return withSqlite("board-ledger", [account, value], () =>
+            ledgers.save(account, value, imported),
+        );
     }
 
     function config(account: string): unknown {
@@ -138,8 +143,10 @@ export function boardStorageChannels(
             value.record.version !== value.expected + 1
         )
             throw new Error("Invalid board record");
-        records.write(value, importedCards(value.account));
-        return null;
+        return withSqlite("board-records", [value], () => {
+            records.write(value, importedCards(value.account));
+            return null;
+        });
     }
 
     function titleResult(value: unknown): unknown {
@@ -148,7 +155,9 @@ export function boardStorageChannels(
             (value.failure !== undefined && typeof value.failure !== "string")
         )
             throw new Error("Invalid board title result");
-        return records.settleTitle(value, importedCards(value.account));
+        return withSqlite("board-title-result", [value], () =>
+            records.settleTitle(value, importedCards(value.account)),
+        );
     }
 
     function cloudRecord(value: unknown): unknown {
@@ -161,7 +170,10 @@ export function boardStorageChannels(
             value.record.version !== value.expected + 1
         )
             throw new Error("Invalid cloud board record");
-        cloudRecords.write(value);
+        withSqlite("cloud-board-records", [value], () => {
+            cloudRecords.write(value);
+            return null;
+        });
         cloudRecordsChanged?.();
         return null;
     }
@@ -182,8 +194,13 @@ export function boardStorageChannels(
 }
 
 if (require.main === module) {
-    const [account, update] = JSON.parse(fs.readFileSync(0, "utf8")) as [string, LedgerWrite];
+    const [channel, [first, second]] = JSON.parse(fs.readFileSync(0, "utf8")) as [
+        string,
+        [unknown, unknown?],
+    ];
     const channels = boardStorageChannels(process.argv[2] as string, "official");
-    const ledger = channels.get("codex-enhancer:board-ledger");
-    process.stdout.write(JSON.stringify(ledger?.(account, update)));
+    const run = channels.get(`codex-enhancer:${channel}`);
+    if (!run || !process.getBuiltinModule("node:sqlite"))
+        throw new Error("Invalid board storage worker");
+    process.stdout.write(JSON.stringify(run(first, second)));
 }
