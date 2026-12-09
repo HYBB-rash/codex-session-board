@@ -74,13 +74,12 @@ import {
     type LedgerWrite,
 } from "./ledger.js";
 import {
-    applySessionIntent,
     canDeferLifecycle,
     canUseHostPhase,
+    decideHostWrite,
     type EditEvidence,
-    executionRecord,
+    type HostLifecycleWrite,
     lifecycleState,
-    observeHostPhase,
 } from "./lifecycle.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
@@ -1455,13 +1454,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 latest,
                 !hostTasks() && leftDeferred(current, context, connection.hostId, thread),
             );
-            const execution =
-                verified?.phase &&
-                observeHostPhase(next ?? current, verified.phase, verified.orderedTurns);
-            const record = execution || next;
-            if (!record) return;
-            delete record.pendingPhaseKey;
-            await commitRecord(context, id, current.version, record, undefined, connection);
+            const lifecycle: HostLifecycleWrite | undefined = verified?.phase
+                ? { kind: "observe", phase: verified.phase, orderedTurns: verified.orderedTurns }
+                : undefined;
+            const record = decideHostWrite(next ?? current, lifecycle);
+            if (record === current) return;
+            const { pendingPhaseKey: _pending, ...confirmed } = record;
+            await commitRecord(context, id, current.version, confirmed, {
+                source: connection,
+                lifecycle,
+            });
         });
     }
 
@@ -2086,14 +2088,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const from = taskPlacement(context, card.hostId, before);
         const evidence = lifecycle?.phase ?? "unverified";
         const input = newInputRevision(current, latest);
-        if (input) {
+        if (input && edit.intent !== "resume-automatic") {
             await commitRecord(
                 context,
                 card.id,
                 current.version,
                 { ...current, ...input },
-                undefined,
-                connection,
+                { source: connection },
             );
             publishThread(card.hostId, before);
             throw new Error("卡片位置或输入已更新，请刷新后重试");
@@ -2123,11 +2124,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const resolved = await resolveEdit(edit);
         const { card, connection, context, before, current, from } = resolved;
         const state = presentState(context, from, runtime.settings.mode);
-        const record = shared
+        const { record, lifecycle } = shared
             ? editHostRecord(edit, resolved, intent, from)
-            : legacyNoteRecord(edit, resolved);
+            : { record: legacyNoteRecord(edit, resolved), lifecycle: undefined };
         const change = shared ? undefined : { kind: "manual" as const, state };
-        await commitRecord(context, card.id, current.version, record, change, connection);
+        if (!sameJsonValue(current, record))
+            await commitRecord(context, card.id, current.version, record, {
+                change,
+                source: connection,
+                lifecycle,
+            });
         publishThread(card.hostId, before);
         return {
             ok: true as const,
@@ -2137,21 +2143,30 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function editHostRecord(
         edit: Edit,
-        { current, evidence }: Awaited<ReturnType<typeof resolveEdit>>,
+        { current, evidence, latest }: Awaited<ReturnType<typeof resolveEdit>>,
         intent: SessionIntent,
         position: Placement,
-    ): CardRecord {
-        const changed = applySessionIntent(
-            current,
+    ) {
+        const lifecycle: HostLifecycleWrite = {
+            kind: "intent",
             intent,
             evidence,
-            position.version,
-            edit.deferReason,
-        );
+            scope: position.version,
+            ...(edit.deferReason !== undefined && { reason: edit.deferReason }),
+            at: Date.now() / 1000,
+        };
+        const changed = decideHostWrite(current, lifecycle);
         return {
-            ...changed,
-            note: edit.note?.trim() ?? current.note,
-            ...(current.inputKey && { confirmedInputKey: current.inputKey }),
+            lifecycle,
+            record: {
+                ...changed,
+                ...(intent === "resume-automatic" &&
+                    typeof evidence === "object" &&
+                    newInputRevision(current, latest)),
+                note: edit.note?.trim() ?? current.note,
+                ...(intent !== "resume-automatic" &&
+                    current.inputKey && { confirmedInputKey: current.inputKey }),
+            },
         };
     }
 
@@ -2179,6 +2194,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         record: CardRecord,
         account: string,
         source?: HostConnection,
+        lifecycle?: HostLifecycleWrite,
     ) {
         const { hostId, threadId } = cardThread(id);
         const connection = source ?? desktop.capture(hostId);
@@ -2186,7 +2202,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         desktop.assertCurrent(connection);
         const target = currentTaskTarget(connection, threadId);
         try {
-            const confirmed = await taskStore.write(target, threadId, record, runtime.records[id]);
+            const confirmed = await taskStore.write(
+                target,
+                threadId,
+                record,
+                runtime.records[id],
+                lifecycle,
+            );
             rememberRecord(account, id, confirmed, true);
         } catch (error) {
             if (isTaskConflict(error)) {
@@ -2205,14 +2227,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: string,
         expected: number,
         draft: CardDraft,
-        change?: RecordChange,
-        source?: HostConnection,
+        {
+            change,
+            source,
+            lifecycle,
+        }: {
+            change?: RecordChange | undefined;
+            source?: HostConnection;
+            lifecycle?: HostLifecycleWrite | undefined;
+        } = {},
     ): Promise<void> {
         await freshContext(context);
         if (source) desktop.assertCurrent(source);
         const account = accountKey(context);
         const record = { ...draft, version: expected + 1 };
-        if (hostTasks()) return commitHostRecord(id, record, account, source);
+        if (hostTasks()) return commitHostRecord(id, record, account, source, lifecycle);
         await ports.save({ account, id, expected, record, ...(change ? { change } : {}) });
         rememberRecord(account, id, record);
     }
@@ -2393,16 +2422,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const id = encodeCardId(connection.hostId, threadId);
         const target = currentTaskTarget(connection, threadId);
         if ((await taskStore.heads(target)).versions.has(threadId)) return;
-        const { thread, latest } = await inspectThread(connection, threadId);
-        const phase = runtimePhase(thread.status, latest);
-        if (!phase) return;
+        const { phase, orderedTurns } = await inspectLifecycle(connection, threadId, emptyRecord);
+        if (typeof phase !== "object") return;
         await verifyConnection(connection, owner);
-        await commitRecord(
-            owner,
-            id,
-            0,
-            executionRecord({ ...emptyRecord, phaseKey: phase.key }, phase),
-        );
+        const lifecycle = { kind: "observe", phase, orderedTurns } as const;
+        await commitRecord(owner, id, 0, decideHostWrite(emptyRecord, lifecycle), {
+            source: connection,
+            lifecycle,
+        });
     }
 
     function persistDraft(record: DraftRecord): Promise<DraftRecord> {
@@ -3082,10 +3109,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (state === "review") return;
         if (state) throw new Error("会话已在看板移入其他位置");
         const previous = current ?? runtime.migrationRecords[id] ?? emptyRecord;
-        await commitRecord(context, id, current?.version ?? 0, {
-            ...previous,
-            legacyPlacement: "review",
-        });
+        const lifecycle = { kind: "migrate-archive" } as const;
+        const placement = decideHostWrite(current ?? emptyRecord, lifecycle);
+        await commitRecord(
+            context,
+            id,
+            current?.version ?? 0,
+            { ...placement, note: previous.note, inputVersion: previous.inputVersion },
+            { lifecycle },
+        );
     }
 
     async function migrateArchiveHost(
@@ -3385,7 +3417,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         for (const item of candidates) {
             requireAccount(account);
             try {
-                await commitRecord(context, item.id, 0, item.record);
+                const lifecycle = {
+                    kind: "import",
+                    placement: item.record.legacyPlacement ?? null,
+                    ...(item.record.deferred && { defer: item.record.deferred }),
+                } as const;
+                await commitRecord(context, item.id, 0, item.record, { lifecycle });
                 imported.push(item.id);
             } catch (error) {
                 pending.push({ id: item.id, error: errorText(error) });

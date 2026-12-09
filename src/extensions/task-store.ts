@@ -1,6 +1,6 @@
 import { readCardRecord } from "../migration/session-placement.js";
 import { sameJsonValue } from "../object.js";
-import { isExecutionPhase } from "./activity.js";
+import { emptyRecord, isExecutionPhase } from "./activity.js";
 import type {
     DesktopConnection,
     HostConnection,
@@ -8,6 +8,7 @@ import type {
     SidebarContext,
 } from "./desktop/connection.js";
 import { isUuid, uuidPattern } from "./desktop/identity.js";
+import { decideHostWrite, type HostLifecycleWrite, sameLifecycle } from "./lifecycle.js";
 import type { CardRecord } from "./records.js";
 
 const revisionName = /^([0-9a-f-]{36})\.(\d+)\.json$/;
@@ -269,10 +270,15 @@ export function createTaskStore(desktop: DesktopConnection) {
         thread: string,
         record: CardRecord,
         previous?: CardRecord,
+        lifecycle?: HostLifecycleWrite,
     ) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
-        if (Object.hasOwn(record, "state") || Object.hasOwn(record, "title"))
+        if (
+            Object.hasOwn(record, "state") ||
+            Object.hasOwn(record, "title") ||
+            !sameLifecycle(decideHostWrite(previous ?? emptyRecord, lifecycle), record)
+        )
             throw new Error("无效的会话生命周期提交");
         if (version !== (previous?.version ?? 0) + 1) throw taskConflict();
         await verify(current, thread, previous);

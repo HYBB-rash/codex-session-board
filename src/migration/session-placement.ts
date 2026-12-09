@@ -21,7 +21,20 @@ export function readCardRecord(raw: CardRecord & { state?: unknown; title?: unkn
 export function readLegacyTaskCandidates(records: Record<string, CardRecord>) {
     return Object.fromEntries(
         Object.entries(records).map(
-            ([id, { execution: _execution, decision: _decision, ...record }]) => [id, record],
+            ([
+                id,
+                {
+                    execution: _execution,
+                    decision: _decision,
+                    manual: _manual,
+                    manualTurnId: _manualTurnId,
+                    phaseKey: _phaseKey,
+                    cloudPhaseAt: _cloudPhaseAt,
+                    selectedAt: _selectedAt,
+                    reason: _reason,
+                    ...record
+                },
+            ]) => [id, record],
         ),
     );
 }

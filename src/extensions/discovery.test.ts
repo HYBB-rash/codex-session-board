@@ -21,6 +21,7 @@ import type { ManagedProjects, ProjectJournal } from "./project-management-types
 import type { CardRecord } from "./records.js";
 import { createBoardService } from "./service.js";
 import { defaults, readSettings } from "./settings.js";
+import { createTaskStore } from "./task-store.js";
 
 const remoteName = "remote-ssh-discovered:fixture";
 const independentHost = "remote-ssh-discovered:independent";
@@ -391,6 +392,25 @@ async function taskFilesFixture(testContext: TestContext, native: NativeFixture)
     native.dataHome = (host) => join(directory, host === independentHost ? "other" : "one");
     return directory;
 }
+
+test("the host ledger rejects a direct lifecycle write and accepts ordinary records", async (context) => {
+    const { native, desktop } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    const store = createTaskStore(desktop);
+    const identity = await desktop.context();
+    desktop.knownHosts();
+    const target = await store.target(desktop.capture(localHostId), "a".repeat(64), identity);
+    const record: CardRecord = { note: "Keep", version: 1, inputVersion: 0 };
+    await assert.rejects(store.write(target, first, { ...record, decision: "defer" }), /生命周期/);
+    await assert.rejects(
+        store.write(target, first, { ...record, legacyPlacement: "review" }),
+        /生命周期/,
+    );
+    assert.equal((await store.heads(target)).versions.size, 0);
+    assert.deepEqual(await store.write(target, first, record), record);
+    assert.deepEqual(await store.read(target, first, 1), record);
+});
 
 test("host tasks share confirmed status across aliases and isolate equal IDs on other hosts", async (testContext) => {
     const { native, service, settings, desktop } = fixture(testContext);

@@ -1,4 +1,5 @@
-import { emptyRecord, type Phase, phaseIsFromTurn } from "./activity.js";
+import { sameJsonValue } from "../object.js";
+import { emptyRecord, isExecutionPhase, type Phase, phaseIsFromTurn } from "./activity.js";
 import { type CloudActivity, cloudTime } from "./cloud-activity.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
@@ -71,7 +72,7 @@ export function applySessionIntent(
     if (intent === "save-note") return record;
     const current = typeof evidence === "object" ? evidence : null;
     const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
-    if (intent === "resume-automatic") return base;
+    if (intent === "resume-automatic") return evidence === "idle" ? resumeIdle(base) : base;
     if (evidence === "busy" || !canDeferLifecycle(current?.state ?? lifecycleState(record)))
         throw new Error("执行尚未结束，不能更改会话状态");
     if (evidence !== "idle" && current?.state !== "review")
@@ -84,6 +85,73 @@ export function applySessionIntent(
         selectedAt: now,
         ...(deferral && { deferred: { sectionVersion: scope, reason: deferral } }),
     };
+}
+
+function resumeIdle(record: CardRecord): CardRecord {
+    if (record.execution || (!record.manual && !record.decision)) return record;
+    const { decision: _decision, deferred: _deferred, selectedAt: _selection, ...idle } = record;
+    if (idle.legacyPlacement === "deferred") delete idle.legacyPlacement;
+    return { ...idle, manual: false };
+}
+
+const lifecycleKeys = [
+    "legacyPlacement",
+    "execution",
+    "decision",
+    "manual",
+    "manualTurnId",
+    "phaseKey",
+    "cloudPhaseAt",
+    "selectedAt",
+    "reason",
+    "deferred",
+] as const satisfies readonly (keyof CardRecord)[];
+
+export function sameLifecycle(left: CardRecord, right: CardRecord) {
+    return lifecycleKeys.every((key) => sameJsonValue(left[key], right[key]));
+}
+
+export type HostLifecycleWrite =
+    | { kind: "observe"; phase: Phase; orderedTurns: readonly string[] }
+    | {
+          kind: "intent";
+          intent: SessionIntent;
+          evidence: EditEvidence;
+          scope: string;
+          reason?: string;
+          at: number;
+      }
+    | { kind: "import"; placement: BoardState | null; defer?: CardRecord["deferred"] }
+    | { kind: "migrate-archive" };
+
+export function decideHostWrite(before: CardRecord, change?: HostLifecycleWrite): CardRecord {
+    switch (change?.kind) {
+        case undefined:
+            return before;
+        case "observe":
+            if (!isExecutionPhase(change.phase)) break;
+            return observeHostPhase(before, change.phase, change.orderedTurns) ?? before;
+        case "intent":
+            return applySessionIntent(
+                before,
+                change.intent,
+                change.evidence,
+                change.scope,
+                change.reason,
+                change.at,
+            );
+        case "import":
+            if (before.version !== 0 || lifecycleState(before)) break;
+            return {
+                ...before,
+                legacyPlacement: change.placement,
+                ...(change.defer && { deferred: change.defer }),
+            };
+        case "migrate-archive":
+            if (lifecycleState(before)) break;
+            return { ...before, legacyPlacement: "review" };
+    }
+    throw new Error("无效的会话生命周期提交");
 }
 
 function supersededPhase(
