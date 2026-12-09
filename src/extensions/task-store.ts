@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { readCardRecord } from "../migration/session-placement.js";
 import { isExecutionPhase } from "./activity.js";
 import type {
@@ -18,8 +19,8 @@ const ensurePrivateDirectory =
 
 const conflictName = "TaskConflict";
 
-function taskConflict() {
-    return Object.assign(new Error("任务已在另一端更新，请刷新后再保存"), {
+function taskConflict(message = "任务已在另一端更新，请刷新后再保存") {
+    return Object.assign(new Error(message), {
         name: conflictName,
     });
 }
@@ -220,8 +221,15 @@ export function createTaskStore(desktop: DesktopConnection) {
         files.unwatch(connection, watchId),
     );
 
+    async function verifiedNames(current: Target) {
+        const names = await journal.fileNames(current);
+        if (!names.includes("identity") || (await journal.read(current, "identity")) !== current.id)
+            throw taskConflict("目标主机账本归属已变更，请重新连接后核对");
+        return names;
+    }
+
     async function heads(current: Target) {
-        const names = new Set(await journal.fileNames(current));
+        const names = new Set(await verifiedNames(current));
         const claims = new Map<string, ArchiveClaim>();
         for (const [id, head] of journalHeads(names, "claim"))
             claims.set(id, { ...head, settled: names.has(`${head.name}${settledClaimSuffix}`) });
@@ -233,15 +241,31 @@ export function createTaskStore(desktop: DesktopConnection) {
         return (await journal.revision(current, thread, version)).record;
     }
 
-    async function write(current: Target, thread: string, record: CardRecord) {
+    async function verify(current: Target, thread: string, previous?: CardRecord) {
+        const versions = journalVersions(await verifiedNames(current));
+        const head = versions.get(thread)?.sequence ?? 0;
+        if (head !== (previous?.version ?? 0)) throw taskConflict();
+        if (head && !isDeepStrictEqual(await read(current, thread, head), previous))
+            throw taskConflict();
+    }
+
+    async function write(
+        current: Target,
+        thread: string,
+        record: CardRecord,
+        previous?: CardRecord,
+    ) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
         if (Object.hasOwn(record, "state") || Object.hasOwn(record, "title"))
             throw new Error("无效的会话生命周期提交");
+        if (version !== (previous?.version ?? 0) + 1) throw taskConflict();
+        await verify(current, thread, previous);
         const operation = crypto.randomUUID();
         const body = { record, operation, confirmedAt: Date.now() / 1000 };
         const observed = await journal.revision(current, thread, version, body);
         if (observed.operation !== operation) throw taskConflict();
+        return observed.record;
     }
 
     async function archiveClaim(current: Target, threadId: string) {
@@ -259,9 +283,10 @@ export function createTaskStore(desktop: DesktopConnection) {
 
     async function settleArchiveClaim(current: Target, claim: ArchiveClaim) {
         if (claim.settled) return;
+        await verifiedNames(current);
         await journal.publish(current, `${claim.name}${settledClaimSuffix}`, "settled");
         claim.settled = true;
     }
 
-    return { target, heads, read, write, archiveClaim, settleArchiveClaim };
+    return { target, heads, read, verify, write, archiveClaim, settleArchiveClaim };
 }

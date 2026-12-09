@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { errorText } from "../error-text.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
 import { readLegacyTaskCandidates } from "../migration/session-placement.js";
@@ -1000,7 +1001,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         for (const threadId of threads) {
             const version = versions.get(threadId)?.sequence ?? 0;
             const id = encodeCardId(store.connection.hostId, threadId);
-            if (version <= (runtime.records[id]?.version ?? 0)) continue;
+            if (version === (runtime.records[id]?.version ?? 0) && !previous?.has(threadId))
+                continue;
             const failure = await readTaskVersion(
                 store,
                 threadId,
@@ -1022,9 +1024,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: string,
         retry?: TaskReadFailure,
     ): Promise<TaskReadFailure | undefined> {
+        if (version < (runtime.records[id]?.version ?? 0)) return { version, retryAt: 0 };
         if (retry?.version === version && retry.retryAt > Date.now()) return retry;
         try {
             const record = await taskStore.read(store, threadId, version);
+            const confirmed = runtime.records[id];
+            if (confirmed?.version === version && !isDeepStrictEqual(record, confirmed))
+                throw new Error("同版本的宿主任务读回已变更");
             rememberRecord(account, id, record, true);
             return undefined;
         } catch {
@@ -2088,12 +2094,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         desktop.assertCurrent(connection);
         const target = currentTaskTarget(connection, threadId);
         try {
-            await taskStore.write(target, threadId, record);
+            const confirmed = await taskStore.write(target, threadId, record, runtime.records[id]);
+            rememberRecord(account, id, confirmed, true);
         } catch (error) {
-            if (isTaskConflict(error)) void refresh().catch(() => undefined);
+            if (isTaskConflict(error)) {
+                const tasks = runtime.hosts.get(hostId)?.tasks;
+                if (tasks?.store === target)
+                    tasks.failures.set(threadId, { version: record.version - 1, retryAt: 0 });
+                void refresh().catch(() => undefined);
+            }
             throw error;
         }
-        rememberRecord(account, id, record, true);
         publishSnapshot();
     }
 
@@ -2572,7 +2583,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         requireAccount(accountKey(context));
         const position = taskPlacement(context, card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
-        if (hostTasks()) await verifySharedVersion(connection, card.threadId, record.version);
+        if (hostTasks())
+            await taskStore.verify(
+                currentTaskTarget(connection, card.threadId),
+                card.threadId,
+                record,
+            );
         if (!sameCardRevision(item, { ...record, sectionVersion: position.version }))
             throw new NewInputError("卡片状态、位置或输入已更新，请刷新后重试");
         verifyArchiveInput(item, before, latest);
@@ -2603,16 +2619,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (latest?.startedAt ?? 0) > item.updatedAt
         )
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
-    }
-
-    async function verifySharedVersion(
-        connection: HostConnection,
-        threadId: ThreadId,
-        version: number,
-    ) {
-        const target = currentTaskTarget(connection, threadId);
-        if (((await taskStore.heads(target)).versions.get(threadId)?.sequence ?? 0) !== version)
-            throw new Error("目标主机的任务状态已更新");
     }
 
     async function archiveThread(

@@ -447,6 +447,84 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
     );
 });
 
+test("host writes stop when the ledger identity changes on a live route", async (context) => {
+    const { native, service, settings, desktop } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    native.hosts = [remoteName];
+    const thread = row(first, { status: { type: "idle" } });
+    native.list = (host, { archived }) => ({
+        data: archived || host !== remoteName ? [] : [thread],
+        nextCursor: null,
+    });
+    native.read = () => thread;
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card && !card.readOnly);
+    const { id, version, inputVersion, sectionVersion, accountScope } = card;
+    const edit = { id, version, inputVersion, sectionVersion, intent: "save-note" as const };
+    const ledger = join(directory, "one", `enhancer-tasks-v1-${accountScope}`);
+    await writeFile(join(ledger, "identity"), crypto.randomUUID());
+    await assert.rejects(service.update({ ...edit, note: "stale authority" }), /账本归属已变更/);
+    assert.deepEqual(await readdir(ledger), ["identity"]);
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    await service.refresh();
+    const [rebound] = service.snapshot().sessions;
+    assert(rebound && !rebound.readOnly);
+    assert.notEqual(rebound.sectionVersion, sectionVersion);
+    await assert.rejects(service.update(edit), /位置或输入已更新/);
+});
+
+test("a missing confirmed host revision blocks stale writes until readback recovers", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const thread = row(first, { status: { type: "idle" } });
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    const edit = ({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+    }: ReturnType<typeof service.snapshot>["sessions"][number]) => ({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "save-note" as const,
+    });
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card);
+    const { session } = await service.update({ ...edit(card), note: "committed" });
+    const ledger = join(directory, "one", `enhancer-tasks-v1-${card.accountScope}`);
+    const current = join(ledger, `${first}.${session.version}.json`);
+    const original = await readFile(current);
+    await unlink(current);
+    await assert.rejects(
+        service.update({ ...edit(session), note: "stale revision" }),
+        /任务已在另一端更新/,
+    );
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, card.id);
+    assert.deepEqual(await readdir(ledger), ["identity"]);
+    const substituted = JSON.parse(original.toString("utf8"));
+    substituted.record.note = "same version, different contents";
+    await writeFile(current, JSON.stringify(substituted));
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, card.id);
+    await writeFile(current, original);
+    await service.request("/api/refresh");
+    assert.equal(service.snapshot().recoveringSessions.length, 0);
+    assert.equal(service.snapshot().sessions[0]?.note, "committed");
+});
+
 test("an unreadable host task recovers separately from other sessions on the same host", async (context) => {
     const { native, service, settings } = fixture(context);
     const directory = await taskFilesFixture(context, native);
