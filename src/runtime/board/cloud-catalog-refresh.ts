@@ -264,7 +264,6 @@ export function createCloudCatalogRefresh(
             owner,
         );
         current();
-        if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
         recordHealthyRead(state, head.readStartedAt ?? startedAt);
     }
 
@@ -282,6 +281,7 @@ export function createCloudCatalogRefresh(
             current();
             await checkRecovery(state, app, owner, current);
             current();
+            if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
             delete state.deferred;
             catalog = await reconcileCloudCatalog(
                 app,

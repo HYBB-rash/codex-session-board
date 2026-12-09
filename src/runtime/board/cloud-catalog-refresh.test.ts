@@ -285,6 +285,29 @@ test("a failed recovery page does not discard the previously completed directory
     assert.deepEqual(calls, ["directory", "directory", "history", "history", "directory"]);
 });
 
+test("a directory about to start obeys a limit another window has just observed", async () => {
+    const refresh = createCloudCatalogRefresh(() => null);
+    let deny!: (error: Error) => void;
+    const detail = new Promise<never>((_resolve, reject) => {
+        deny = reject;
+    });
+    const failedDetail = assert.rejects(
+        refresh.detail(scope, () => detail, current),
+        /429/,
+    );
+    deny(new Error("App read returned 429"));
+    const catalog = await refresh.read(
+        scope,
+        false,
+        { cloud: async () => assert.fail("the workspace is now paused") },
+        { accountId: "workspace", userId: "user" },
+        current,
+    );
+    await failedDetail;
+    assert.equal(catalog.catalog.complete, false);
+    assert(catalog.pausedUntil > Date.now());
+});
+
 test("windows share one in-flight project list independently of the activity page", async () => {
     const refresh = createCloudCatalogRefresh(() => null);
     const project = { id: "g-p-first", title: "First" };
