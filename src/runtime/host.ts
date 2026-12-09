@@ -661,9 +661,7 @@ function closeConversation(
     conversation.actions?.remove();
     conversation.style.remove();
     conversation.titlebar?.removeAttribute(CONVERSATION_TITLEBAR);
-    for (const animation of conversation.loading?.getAnimations({ subtree: true }) ?? [])
-        animation.cancel();
-    conversation.loading?.remove();
+    clearConversationLoading(conversation);
     conversation.scrim.remove();
     if (conversation.background) conversation.background.inert = false;
     if (conversation.expanded && host.panel) {
@@ -732,22 +730,26 @@ function loadingConversation(): HTMLElement {
     return loading;
 }
 
-async function animateConversation(
-    loading: HTMLElement,
-    scrim: HTMLElement,
-    origin?: DOMRect,
-): Promise<void> {
+function animateConversation(loading: HTMLElement, scrim: HTMLElement, origin?: DOMRect) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const from =
         origin?.width && origin.height
             ? { ...rectangleStyle(origin), borderRadius: "10px", boxShadow: "none" }
             : { opacity: 0, transform: "scale(.96)" };
-    const motion = loading.animate([from, {}], {
+    loading.animate([from, {}], {
         duration: 360,
         easing: "cubic-bezier(.22,.78,.24,1)",
     });
     scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 });
-    await motion.finished;
+}
+
+function clearConversationLoading(conversation: ConversationOverlay) {
+    const { loading, scrim } = conversation;
+    if (!loading) return;
+    for (const animation of [...loading.getAnimations({ subtree: true }), ...scrim.getAnimations()])
+        animation.cancel();
+    loading.remove();
+    conversation.loading = null;
 }
 
 async function waitForConversation(
@@ -809,12 +811,10 @@ async function openConversation(
     if (options?.draft === "new") conversation.scrim.setAttribute(boardNewConversation, "");
     conversation.scrim.focus({ preventScroll: true });
     try {
-        const [, destination] = await Promise.all([
-            animateConversation(loading, conversation.scrim, start),
-            typeof navigate === "function"
-                ? navigate().then((result) => (result === "registration" ? result : undefined))
-                : navigate.openCard(),
-        ]);
+        animateConversation(loading, conversation.scrim, start);
+        const destination = await (typeof navigate === "function"
+            ? navigate().then((result) => (result === "registration" ? result : undefined))
+            : navigate.openCard());
         if (host.conversation !== conversation) return conversation.end;
         if (destination === "registration") {
             closeConversation(host);
@@ -823,8 +823,7 @@ async function openConversation(
         const target = await waitForConversation(host, conversation, options?.draft !== undefined);
         if (!target || host.conversation !== conversation) return conversation.end;
         if (panel.hasAttribute(workspaceRouteChanged)) return "target-changed";
-        loading.remove();
-        conversation.loading = null;
+        clearConversationLoading(conversation);
         place(host);
         target.focus({ preventScroll: true });
         if (destination) watchCardRoute(host, conversation, destination);

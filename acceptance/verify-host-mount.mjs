@@ -487,8 +487,18 @@ const fixture = `<!doctype html>
     composer.setAttribute("data-thread-find-composer", "");
     const emptyConversation = openConversation(() => Promise.resolve(), card);
     const emptyShell = openPage.querySelector(loading);
-    emptyShell.getAnimations()[0].finish();
-    if (!await emptyConversation) throw new Error("a conversation with only a composer did not open");
+    const stalledMotion = emptyShell.getAnimations()[0];
+    const stalledScrim = openPage.querySelector(scrim).getAnimations()[0];
+    stalledMotion.pause();
+    stalledScrim.pause();
+    const openedWhilePaused = await Promise.race([
+      emptyConversation,
+      new Promise(resolve => setTimeout(() => resolve(false), 900)),
+    ]);
+    if (!openedWhilePaused || emptyShell.isConnected)
+      throw new Error("a paused animation blocked a conversation with a ready composer");
+    if (stalledMotion.playState !== "idle" || stalledScrim.playState !== "idle")
+      throw new Error("opening the ready composer left a paused entrance animation");
     closeConversation();
     if (openPage.querySelector(scrim) || document.activeElement !== card)
       throw new Error("closing the conversation did not restore board focus");
