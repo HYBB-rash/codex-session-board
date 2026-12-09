@@ -10,7 +10,7 @@ Another window may use the same request ID, and another host may have the same s
 
 Reconnect can reuse the host ID, and preload reentry can reuse the document. Each generation releases its own waits and listeners so callbacks cannot publish into a newer context. A write already handed to the host can still finish. Follow [recovery](recovery.md) to read back after timeout or teardown. [Connection generation](../../src/extensions/desktop/connection.ts) · [Same-document reentry regression](../../acceptance/verify-preload-reentry.cjs)
 
-The task sidebar follows the main conversation actually displayed in its window. Navigation acceptance can precede display, and side chats and other windows have their own conversations. Highlighting uses the mounted main conversation identity in this window. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts) · [Native acceptance](../../acceptance/task-sidebar.zh.md)
+The task sidebar follows the main conversation actually displayed in its window. Navigation acceptance can precede display, and side chats and other windows have their own conversations. Highlighting uses the mounted main conversation identity in this window. If the visible cloud conversation is missing from history, the sidebar reads it by ID from the App so it can highlight the conversation and follow its project while history loads. Switching conversations discards a sidebar lookup that is still queued. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts) · [Native acceptance](../../acceptance/task-sidebar.zh.md)
 
 <a id="instance-account"></a>
 
