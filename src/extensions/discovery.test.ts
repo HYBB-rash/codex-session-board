@@ -437,9 +437,9 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
         state: "disconnected",
     });
     await service.refresh();
-    const cached = service.snapshot().sessions.find(({ hostId }) => hostId === remoteName);
-    assert.equal(cached?.state, "deferred");
-    assert.equal(cached?.readOnly, true);
+    const offline = service.snapshot().sessions.find(({ hostId }) => hostId === remoteName);
+    assert.equal(offline, undefined);
+    await assert.rejects(service.update(edit(remote, "offline edit")), /找不到该会话/);
     assert.equal(
         service.snapshot().sessions.find(({ hostId }) => hostId === "local")?.readOnly,
         false,
@@ -530,8 +530,8 @@ test("a paired Remote Control host can edit, archive and restore its own task wi
 
     native.hosts.pop();
     await service.refresh();
-    assert.equal(service.snapshot().sessions[0]?.canOpen, false);
-    await assert.rejects(service.request("/api/open", { id: card.id }), /缓存/);
+    assert.equal(service.snapshot().sessions.length, 0);
+    await assert.rejects(service.request("/api/open", { id: card.id }), /找不到该会话/);
     native.hosts.push(controlHost);
     await service.refresh();
     const [reconnected] = service.snapshot().sessions;

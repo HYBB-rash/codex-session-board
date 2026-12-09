@@ -25,7 +25,7 @@ function offlineCard(row: unknown, requireIdentity = false) {
 function readOnlySnapshot(value: unknown, capturedAt: number) {
     const current = object<"states" | "projectCatalog">(value);
     if (!current) return null;
-    const { sessions, health, archivedSessions, todoSupported } = current;
+    const { sessions, health, archivedSessions, todoSupported, hostTaskState } = current;
     const states = object<"to_archive">(current.states);
     const projectCatalog = object(current.projectCatalog);
     if (!states || !Array.isArray(sessions) || !object(health) || !projectCatalog) return null;
@@ -37,7 +37,10 @@ function readOnlySnapshot(value: unknown, capturedAt: number) {
         states: visibleStates,
         health: {
             ...cachedHealth(health),
-            error: "Codex 窗口离线，显示此前读取的只读快照",
+            error:
+                hostTaskState === true
+                    ? "Codex 窗口离线"
+                    : "Codex 窗口离线，显示此前读取的只读快照",
             lastSuccessAt: capturedAt / 1000,
             scanComplete: false,
             runtimeVerified: false,
@@ -47,11 +50,14 @@ function readOnlySnapshot(value: unknown, capturedAt: number) {
             capturedAt,
         },
         projectCatalog: { ...projectCatalog, cached: true, pending: false },
-        sessions: cards,
+        sessions: hostTaskState === true ? [] : cards,
         ...(typeof todoSupported === "boolean" && { todoSupported: false }),
-        archivedSessions: Array.isArray(archivedSessions)
-            ? archivedSessions.map((row) => offlineCard(row)).filter((card) => card !== null)
-            : archivedSessions,
+        archivedSessions:
+            hostTaskState === true
+                ? []
+                : Array.isArray(archivedSessions)
+                  ? archivedSessions.map((row) => offlineCard(row)).filter((card) => card !== null)
+                  : archivedSessions,
         offline: true,
     };
 }

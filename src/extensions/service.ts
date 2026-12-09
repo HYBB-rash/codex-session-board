@@ -1375,7 +1375,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (runtimePhase(current.status, latest)?.key !== phase.key)
             throw new Error("会话执行状态已变更，等待重新观察");
         const record = executionRecord(next, phase);
-        if (runtime.settings.syncTitles) record.title = { state: lifecycleState(record) };
+        if (runtime.settings.syncTitles) record.title = {};
         return record;
     }
 
@@ -1735,6 +1735,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         for (const card of runtime.taskCache.values()) {
             if (
                 discovered.has(card.id) ||
+                hiddenOfflineCard(card.hostId) ||
                 hostManagementError(card.hostId) ||
                 canonicalProjectHost(card.hostId) !== card.hostId
             )
@@ -1751,12 +1752,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             .filter(
                 ({ hostId, threadId }) =>
                     !discovered.has(encodeCardId(hostId, threadId)) &&
+                    !hiddenOfflineCard(hostId) &&
                     !hostManagementError(hostId) &&
                     canonicalProjectHost(hostId) === hostId,
             )
             .map((card) => cachedLegacyCard(card, states));
         const hidden = todos.hiddenThreads();
         return [...discovered.values(), ...cached].filter(({ id }) => !hidden.has(id));
+    }
+
+    function hiddenOfflineCard(hostId: HostId) {
+        return hostTasks() && !desktop.connected(hostId);
     }
 
     function discoveredCards(context: SidebarContext) {
@@ -1781,6 +1787,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
     ) {
         const connected = isLive(host);
+        if (!connected && hiddenOfflineCard(route)) return;
         const project = (thread: Thread, archived: boolean) => {
             const directory = archived ? currentArchives(host) : host.currentActive;
             const present = connected && directory?.has(thread.id) === true;
@@ -1980,9 +1987,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             note: edit.note?.trim() ?? current.note,
             ...(current.inputKey && { confirmedInputKey: current.inputKey }),
             ...(runtime.settings.syncTitles &&
-                lifecycleState(changed) !== lifecycleState(current) && {
-                    title: { state: lifecycleState(changed) },
-                }),
+                lifecycleState(changed) !== lifecycleState(current) && { title: {} }),
         };
     }
 
@@ -2072,7 +2077,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function syncTitle(
         connection: HostConnection,
-        { threadId, id, record, title: { state } }: TitleJob,
+        { threadId, id, record, title }: TitleJob,
         deadline: number,
     ): Promise<Thread | undefined> {
         const available = () => runtime.records[id] === record && !runtime.editing.has(id);
@@ -2085,19 +2090,44 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
         if (!available()) return;
         const current = before.name || before.preview.split("\n")[0] || threadId;
-        const title = projectedTitle(current, state);
-        if (title === current) return before;
+        if (hostTasks()) {
+            if (projectedTitle(current, lifecycleState(record)) === current) return before;
+            throw new Error("宿主未提供可校验旧标题的条件写入");
+        }
+        return syncLegacyTitle(
+            connection,
+            before,
+            title.state ?? null,
+            current,
+            deadline,
+            owner,
+            available,
+        );
+    }
+
+    async function syncLegacyTitle(
+        connection: HostConnection,
+        before: Thread,
+        state: BoardState | null,
+        current: string,
+        deadline: number,
+        owner: SidebarContext,
+        available: () => boolean,
+    ) {
+        const threadId = before.id;
+        const desired = projectedTitle(current, state);
+        if (desired === current) return before;
         const context = await freshContext(owner);
         if (!available() || !runtime.settings.syncTitles) return;
         const position = placement(context, connection.hostId, before);
         if (!position.managed || presentState(context, position, runtime.settings.mode) !== state)
             return before;
-        const fields = { threadId, name: title };
+        const fields = { threadId, name: desired };
         const timeout = remainingTitleTime(deadline);
         await desktop.writeThread(connection, "thread/name/set", fields, timeout);
         const after = await desktop.read(connection, threadId, false, remainingTitleTime(deadline));
         await freshContext(owner);
-        if (after.name !== title) throw new Error("Codex 尚未读回更新后的标题");
+        if (after.name !== desired) throw new Error("Codex 尚未读回更新后的标题");
         return after;
     }
 
@@ -2361,8 +2391,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!hostTasks()) return;
         const id = encodeCardId(connection.hostId, threadId);
         const target = currentTaskTarget(connection);
-        if (!(await taskStore.heads(target)).versions.has(threadId))
-            await commitRecord(owner, id, 0, { ...emptyRecord, state: "in_progress" });
+        if ((await taskStore.heads(target)).versions.has(threadId)) return;
+        const { thread, latest } = await inspectThread(connection, threadId);
+        const phase = runtimePhase(thread.status, latest);
+        if (!phase) return;
+        await verifyConnection(connection, owner);
+        await commitRecord(
+            owner,
+            id,
+            0,
+            executionRecord({ ...emptyRecord, phaseKey: phase.key }, phase),
+        );
     }
 
     function persistDraft(record: DraftRecord): Promise<DraftRecord> {
@@ -2856,18 +2895,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         thread: Thread,
         state: BoardState,
     ) {
-        const { hostId } = connection;
         if (!hostTasks())
             return thread.section?.name === labels[state]
                 ? thread
                 : moveCard(state, connection, context, thread);
-        const id = encodeCardId(hostId, thread.id);
-        const record = runtime.records[id] ?? emptyRecord;
-        if (record.state === state) return thread;
-        if (record.state && record.state !== "review") return thread;
-        if (state === "review" && (!thread.section || thread.section.name === oldArchiveSection))
-            thread = await moveCard(state, connection, context, thread);
-        await commitRecord(context, id, record.version, { ...record, state });
         return thread;
     }
 

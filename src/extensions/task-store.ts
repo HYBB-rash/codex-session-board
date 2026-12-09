@@ -1,3 +1,4 @@
+import { isExecutionPhase } from "./activity.js";
 import type {
     DesktopConnection,
     HostConnection,
@@ -115,6 +116,8 @@ function parseRevision(value: Partial<Revision> | null, version: number) {
         typeof record.note !== "string" ||
         !Number.isSafeInteger(record.inputVersion) ||
         record.inputVersion < 0 ||
+        (record.execution !== undefined && !isExecutionPhase(record.execution)) ||
+        (record.decision !== undefined && record.decision !== "defer") ||
         (state !== null && (typeof state !== "string" || !Object.hasOwn(labels, state))) ||
         (record.deferred && typeof record.deferred.reason !== "string") ||
         !isUuid(value?.operation) ||

@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, replacePrivateJson } from "../installer/system-files.js";
-import { type Phase, settleCardTitle } from "./activity.js";
+import { isExecutionPhase, type Phase, settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
@@ -28,7 +28,7 @@ export interface CardRecord {
     selectedAt?: number;
     reason?: string;
     deferred?: { sectionVersion: string; reason: string };
-    title?: { state: BoardState | null; error?: string };
+    title?: { state?: BoardState | null; error?: string };
 }
 
 interface RecordRevision {
@@ -104,6 +104,13 @@ export function createProjectJournals(file: string) {
 
 function mergeDrafts(imported: DraftRecord[] = [], saved: DraftRecord[] = []): DraftRecord[] {
     return [...new Map([...imported, ...saved].map((draft) => [draftKey(draft), draft])).values()];
+}
+
+function validLifecycle({ execution, decision }: CardRecord): boolean {
+    return (
+        (execution === undefined || isExecutionPhase(execution)) &&
+        (decision === undefined || decision === "defer")
+    );
 }
 
 function validRecordChange(value: unknown, record: CardRecord): boolean {
@@ -277,7 +284,8 @@ export function createBoardRecords(file: string) {
     }
 
     function write(update: RecordWrite, imported: Record<string, CardRecord> = {}): void {
-        if (!validRecordChange(update.change, update.record)) throw new Error("无效的看板变更记录");
+        if (!validRecordChange(update.change, update.record) || !validLifecycle(update.record))
+            throw new Error("无效的看板变更记录");
         if (!change(update, imported, () => update.record, update.change))
             throw new Error("卡片已更新，请刷新后重试");
     }

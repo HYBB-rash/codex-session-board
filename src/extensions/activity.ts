@@ -98,6 +98,20 @@ export function runtimePhase(status: Thread["status"], turn: Turn | undefined): 
     };
 }
 
+export function isExecutionPhase(value: unknown): value is Phase {
+    if (!value || typeof value !== "object") return false;
+    const { key, turnId, state, at, terminal, reason } = value as Partial<Phase>;
+    return (
+        typeof key === "string" &&
+        typeof turnId === "string" &&
+        Boolean(turnId) &&
+        (state === "in_progress" || state === "blocked" || state === "review") &&
+        (at === null || validTime(at)) &&
+        typeof terminal === "boolean" &&
+        typeof reason === "string"
+    );
+}
+
 export function phaseIsFromTurn(key: string | undefined, turnId: string): boolean {
     return key?.startsWith(`${JSON.stringify([turnId]).slice(0, -1)},`) ?? false;
 }

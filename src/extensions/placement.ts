@@ -25,7 +25,7 @@ export function migrateArchiveRecord(record: CardRecord): CardRecord {
     return {
         ...record,
         ...(record.state !== undefined && { state: migratedState(record.state) }),
-        ...(record.title && {
+        ...(record.title?.state !== undefined && {
             title: { ...record.title, state: migratedState(record.title.state) },
         }),
     };
