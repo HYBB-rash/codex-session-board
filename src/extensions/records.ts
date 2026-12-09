@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { allowErrno, publishFile } from "../installer/system-files.js";
+import { allowErrno, replacePrivateJson } from "../installer/system-files.js";
 import { settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
@@ -313,14 +312,4 @@ export function createBoardRecords(file: string) {
 export function atomicWrite(target: string, value: unknown): void {
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
     replacePrivateJson(target, value);
-}
-
-export function replacePrivateJson(target: string, value: unknown): void {
-    const file = `${target}.${randomUUID()}.tmp`;
-    try {
-        publishFile(file, target, JSON.stringify(value), 0o600);
-    } catch (error) {
-        allowErrno(() => unlinkSync(file), "ENOENT");
-        throw error;
-    }
 }

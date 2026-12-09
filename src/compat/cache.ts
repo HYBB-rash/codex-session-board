@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { cachedCardAccess, cachedCardPresence, migratedState } from "../extensions/placement.js";
-import { replacePrivateJson } from "../extensions/records.js";
 import { emptySideChatActivity } from "../extensions/side-chat.js";
+import { replacePrivateJson } from "../installer/system-files.js";
 import { object } from "./operations.js";
 import { readPrivateJson } from "./service/private-file.js";
 

@@ -1,6 +1,6 @@
 {
     "name": "codex-enhancer",
-    "version": "0.6.27",
+    "version": "0.6.28",
     "private": true,
     "description": "Proof of concept that loads an external runtime into a test copy of Codex Desktop and mounts an extension page in the official window.",
     "bin": {
@@ -11,7 +11,7 @@
         "typecheck": "vue-tsc -p tsconfig.json",
         "enhancer": "npm run build --silent && node dist/bin/codex-enhancer.js",
         "install": "node scripts/npm-install.mjs",
-        "lint": "biome check . && node scripts/format-tsx.mjs && npm run --silent lint:vue && node scripts/check-comments.mjs && node scripts/check-tsx-render.mjs && node scripts/check-composer-boundary.mjs && node scripts/check-navigation-boundary.mjs",
+        "lint": "biome check . && node scripts/format-tsx.mjs && npm run --silent lint:vue && node scripts/check-comments.mjs && node scripts/check-tsx-render.mjs && node scripts/check-composer-boundary.mjs && node scripts/check-navigation-boundary.mjs && node scripts/check-session-boundary.mjs",
         "lint:vue": "eslint \"src/**/*.vue\"",
         "format": "biome check --write . && node scripts/format-tsx.mjs --write && npm run --silent lint:vue -- --fix",
         "test": "node scripts/test.mjs"

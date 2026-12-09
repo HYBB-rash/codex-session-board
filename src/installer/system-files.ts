@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -94,6 +95,16 @@ export function publishFile(
 ): void {
     fs.writeFileSync(staging, contents, { flag, mode, flush: true });
     fs.renameSync(staging, destination);
+}
+
+export function replacePrivateJson(target: string, value: unknown): void {
+    const file = `${target}.${randomUUID()}.tmp`;
+    try {
+        publishFile(file, target, JSON.stringify(value), 0o600);
+    } catch (error) {
+        allowErrno(() => fs.unlinkSync(file), "ENOENT");
+        throw error;
+    }
 }
 
 export function syncPath(item: string): void {
