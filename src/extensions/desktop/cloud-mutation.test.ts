@@ -94,6 +94,35 @@ test("an archive with a lost reply is read back without resending it", async () 
     assert.equal(writes, 1);
 });
 
+test("a project move verifies the previous project and reads an uncertain result back by ID", async () => {
+    const change = { kind: "project", projectId: "g-p-other", previousProjectId: null } as const;
+    const moved = { ...chat, projectId: change.projectId };
+    let reads = 0;
+    let writes = 0;
+    const result = await confirmCloudMutation(change, {
+        read: async () => (++reads >= 3 ? moved : chat),
+        async send(sent, previous) {
+            assert.deepEqual(sent, change);
+            assert.equal(previous, chat);
+            writes++;
+            throw new Error("reply lost");
+        },
+        current() {},
+        pause: async () => {},
+    });
+    assert.deepEqual(result, { status: "confirmed", row: moved });
+    assert.equal(writes, 1);
+    const changedElsewhere = { ...chat, projectId: "g-p-newer" };
+    const rejected = await confirmCloudMutation(change, {
+        read: async () => changedElsewhere,
+        send: async () => assert.fail("moved a conversation from an outdated project"),
+        current() {},
+        pause: async () => assert.fail(),
+    });
+    assert.equal(rejected.status, "rejected");
+    assert.equal(rejected.row, changedElsewhere);
+});
+
 test("a cloud write reply cannot deliver after the App workspace changes", async () => {
     let active = true;
     const mutation = confirmCloudMutation(

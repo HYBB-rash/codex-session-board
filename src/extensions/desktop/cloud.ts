@@ -21,6 +21,7 @@ import {
     confirmCloudMutation,
     parseCloudWrite,
 } from "./cloud-mutation.js";
+import { type CloudProjectTargets, readCloudProjectTargets } from "./cloud-project-actions.js";
 import { cloudConversationPath, isCloudDraftId } from "./conversation-route.js";
 import { type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -30,6 +31,7 @@ export type CloudRequest =
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number; observe?: true }
     | { action: "read"; id: ThreadId; observe?: true }
+    | { action: "project-targets"; id: ThreadId }
     | { action: "loaded-activity"; id: ThreadId; hint: CloudTurnHint; waitForTerminal?: true }
     | { action: "submitted-activity"; id: ThreadId; draftId: string }
     | {
@@ -49,6 +51,7 @@ export interface CloudReplies {
     projects: CloudProject[];
     history: CloudHistoryWindow;
     read: CloudConversation;
+    "project-targets": CloudProjectTargets;
     "loaded-activity": CloudActivity | null;
     "submitted-activity": CloudActivity | null;
     open: null;
@@ -104,6 +107,7 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read")
         return { action, id, ...(observe === true && { observe: true as const }) };
+    if (action === "project-targets") return { action, id };
     if (action === "loaded-activity") return parseLoadedActivity(id, value);
     if (action === "submitted-activity") return { action, id, draftId: parseLoadedDraft(draftId) };
     if (action === "change") return parseCloudWrite(id, value);
@@ -301,7 +305,15 @@ async function dispatchCloudChange(
     const read = readCloudConversation(command, resolve, current);
     const result = await confirmCloudMutation(change, {
         read,
-        send(mutation) {
+        async send(mutation, before) {
+            if (mutation.kind === "project") {
+                const targets = await readCloudProjectTargets(scope, resolve, before, current);
+                const allowed =
+                    mutation.projectId === null
+                        ? targets.canRemove
+                        : targets.projects.some(({ id }) => id === mutation.projectId);
+                if (!allowed) throw new Error("App 当前不允许将此会话移到所选位置");
+            }
             assertRequestCurrent();
             const rename = mutation.kind === "rename";
             return dispatch.call(
@@ -317,9 +329,7 @@ async function dispatchCloudChange(
                     },
                     signal: AbortSignal.timeout(12000),
                     retry: "never",
-                    requestBody: rename
-                        ? { title: mutation.title }
-                        : { is_archived: mutation.archived },
+                    requestBody: cloudMutationBody(mutation),
                     parameters: { path: { conversation_id: id } },
                 },
             );
@@ -334,6 +344,12 @@ async function dispatchCloudChange(
         notify(scope, id, result.row.archived ? "archive" : "refresh");
     }
     return result;
+}
+
+function cloudMutationBody(change: CloudWrite["change"]) {
+    if (change.kind === "rename") return { title: change.title };
+    if (change.kind === "project") return { gizmo_id: change.projectId ?? "" };
+    return { is_archived: change.archived };
 }
 
 export async function cloudWorld(
@@ -358,6 +374,13 @@ export async function cloudWorld(
         return cloudHistoryWindow(page, archived, offset);
     }
     if (command.action === "read") return readCloudConversation(command, resolve, current)();
+    if (command.action === "project-targets")
+        return readCloudProjectTargets(
+            scope,
+            resolve,
+            await readCloudConversation(command, resolve, current)(),
+            current,
+        );
     if (command.action === "change") return cloudChange(command, scope, resolve, current);
     const route = entry<(id: string, input: { gizmoId?: string }) => string>(
         resolve(['"/c/:conversationId"', '"/g/:gizmoId/c/:conversationId"', "mv:function"]),

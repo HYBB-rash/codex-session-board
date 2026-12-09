@@ -1,11 +1,12 @@
 import { errorText } from "../../error-text.js";
 import { object } from "../../object.js";
-import { type CloudConversation, sameCloudTime } from "../cloud-directory.js";
+import { type CloudConversation, isCloudProjectId, sameCloudTime } from "../cloud-directory.js";
 import { isThreadId, type ThreadId } from "./identity.js";
 
 export type CloudChange =
     | { kind: "rename"; title: string; previousTitle: string }
-    | { kind: "archive"; archived: boolean; updatedAt: number };
+    | { kind: "archive"; archived: boolean; updatedAt: number }
+    | { kind: "project"; projectId: string | null; previousProjectId: string | null };
 
 export const cloudWriteRetryDelayMs = 15000;
 
@@ -35,7 +36,8 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
         generation,
         ...(retryPending === true && { retryPending: true as const }),
     };
-    const { kind, title, previousTitle, archived, updatedAt } = change;
+    const { kind, title, previousTitle, archived, updatedAt, projectId, previousProjectId } =
+        change;
     if (kind === "rename" && typeof title === "string" && typeof previousTitle === "string") {
         const trimmed = title.trim();
         if (trimmed && trimmed.length <= 200 && previousTitle.length <= 2000)
@@ -55,6 +57,12 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
             ...owner,
             change: { kind, archived, updatedAt },
         };
+    if (
+        kind === "project" &&
+        (projectId === null || isCloudProjectId(projectId)) &&
+        (previousProjectId === null || isCloudProjectId(previousProjectId))
+    )
+        return { ...owner, change: { kind, projectId, previousProjectId } };
     throw new Error("Invalid App cloud conversation change");
 }
 
@@ -63,13 +71,17 @@ export function writableCloudOrigin(origin: string | null): boolean {
 }
 
 export function matchesCloudChange(change: CloudChange, row: CloudConversation): boolean {
-    return change.kind === "rename" ? row.title === change.title : row.archived === change.archived;
+    if (change.kind === "rename") return row.title === change.title;
+    if (change.kind === "project") return row.projectId === change.projectId;
+    return row.archived === change.archived;
 }
 
 export function sameCloudWriteTarget(requested: CloudChange, pending?: CloudChange): boolean {
-    return requested.kind === "rename"
-        ? pending?.kind === "rename" && pending.title === requested.title
-        : pending?.kind === "archive" && pending.archived === requested.archived;
+    if (requested.kind === "rename")
+        return pending?.kind === "rename" && pending.title === requested.title;
+    if (requested.kind === "project")
+        return pending?.kind === "project" && pending.projectId === requested.projectId;
+    return pending?.kind === "archive" && pending.archived === requested.archived;
 }
 
 export function concurrentCloudWrite(
@@ -83,7 +95,7 @@ export function concurrentCloudWrite(
 
 interface MutationPorts {
     read(): Promise<CloudConversation>;
-    send(change: CloudChange): Promise<unknown>;
+    send(change: CloudChange, before: CloudConversation): Promise<unknown>;
     current(): void;
     pause(ms: number): Promise<void>;
     dispatched?(): boolean;
@@ -93,6 +105,9 @@ function rejection(change: CloudChange, row: CloudConversation): string | undefi
     if (!writableCloudOrigin(row.origin)) return "此云端会话的来源尚未支持写入";
     if (change.kind === "rename" && row.title !== change.previousTitle)
         return "会话标题已更新，请核对当前标题后重新提交";
+    if (change.kind === "project" && row.projectId !== change.previousProjectId)
+        return "会话的项目归属已更新，请核对后重新提交";
+    if (change.kind === "project" && row.archived) return "请先恢复会话，再调整项目";
     if (change.kind === "archive" && change.archived && row.running)
         return "会话正在执行，请等本轮结束后归档";
     if (
@@ -120,7 +135,7 @@ export async function confirmCloudMutation(
     const message = rejection(change, before);
     if (message) return { status: "rejected", row: before, message };
     try {
-        await ports.send(change);
+        await ports.send(change, before);
     } catch (error) {
         if (ports.dispatched?.() === false)
             return { status: "rejected", message: errorText(error) };

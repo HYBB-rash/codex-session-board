@@ -755,6 +755,7 @@ test("direct editing and opening saved cloud cards use an exact App read during 
                     return work;
                 case "change": {
                     const { change } = command;
+                    assert(change.kind !== "project");
                     requests.push(`change:${command.id}:${change.kind}`);
                     const row =
                         change.kind === "rename"
@@ -2552,6 +2553,7 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
                         assert.equal(id, chat.id);
                         return { status: "confirmed", row: { ...exact, title: change.title } };
                     }
+                    assert.equal(change.kind, "archive");
                     assert.equal(id, work.id);
                     if (change.archived) return { status: "confirmed", row: archived };
                     await restoring;
