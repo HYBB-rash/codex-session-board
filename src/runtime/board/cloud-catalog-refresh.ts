@@ -22,10 +22,14 @@ export type CloudCatalogRefresh = {
 };
 
 type Fresh<T> = { value: T; expiresAt: number };
-type EarlyRead<T> = { pending?: Promise<T>; recent?: Fresh<T> & { startedAt: number } };
+type EarlyRead<T> = {
+    pending?: { result: Promise<T>; startedAt: number };
+    recent?: Fresh<T> & { startedAt: number };
+};
 type ObservedRead = { sender: object; pending: Promise<CloudConversation> };
 type WorkspaceRead = {
     cooldown: ReturnType<typeof createCloudReadCooldown>;
+    lastHealthyReadStartedAt: number;
     revision: number;
     pending?: Promise<CloudCatalogRefresh>;
     recent?: Fresh<CloudCatalogRefresh>;
@@ -51,14 +55,17 @@ export function createCloudCatalogRefresh(
     function recentEarlyRead<T>(
         entry: EarlyRead<T>["recent"],
         reuseSinceStart: number | undefined,
+        notBefore: number,
     ) {
-        if (!entry || reuseSinceStart === undefined) return fresh(entry);
+        if (!entry || entry.startedAt < notBefore) return;
+        if (reuseSinceStart === undefined) return fresh(entry);
         return clock() - entry.startedAt < reuseSinceStart ? entry.value : undefined;
     }
 
     function workspace(scope: string, assertWorkspace: () => void) {
         const state: WorkspaceRead = workspaces.get(scope) ?? {
             cooldown: createCloudReadCooldown(clock),
+            lastHealthyReadStartedAt: 0,
             revision: 0,
             activeHead: {},
             activePages: new Map<number, EarlyRead<CloudHistoryWindow>>(),
@@ -83,6 +90,10 @@ export function createCloudCatalogRefresh(
         };
     }
 
+    function recordHealthyRead(state: WorkspaceRead, startedAt: number) {
+        state.lastHealthyReadStartedAt = Math.max(state.lastHealthyReadStartedAt, startedAt);
+    }
+
     function startEarlyRead<T>(
         state: WorkspaceRead,
         read: EarlyRead<T>,
@@ -95,6 +106,7 @@ export function createCloudCatalogRefresh(
             .then((value) => {
                 current();
                 if (state.revision !== revision) throw new Error("云端会话目录已变更");
+                recordHealthyRead(state, startedAt);
                 read.recent = { value, startedAt, expiresAt: clock() + earlyReadReuseMs };
                 return value;
             })
@@ -102,9 +114,9 @@ export function createCloudCatalogRefresh(
                 throw readFailure(state, error, current);
             })
             .finally(() => {
-                if (read.pending === pending) delete read.pending;
+                if (read.pending?.result === pending) delete read.pending;
             });
-        read.pending = pending;
+        read.pending = { result: pending, startedAt };
         return pending;
     }
 
@@ -121,9 +133,11 @@ export function createCloudCatalogRefresh(
         current: () => void,
     ) {
         if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
+        const startedAt = clock();
         try {
             const result = await readApp();
             current();
+            recordHealthyRead(state, startedAt);
             return result;
         } catch (error) {
             throw readFailure(state, error, current);
@@ -159,9 +173,14 @@ export function createCloudCatalogRefresh(
         return read;
     }
 
-    async function joinEarlyRead<T>(pending: Promise<T>, current: () => void) {
+    async function joinEarlyRead<T>(
+        pending: Promise<T>,
+        current: () => void,
+        valid?: () => boolean,
+    ) {
         try {
-            return await pending;
+            const value = await pending;
+            return valid?.() === false ? undefined : value;
         } catch (error) {
             current();
             if (isCloudRateLimited(error)) throw error;
@@ -198,13 +217,20 @@ export function createCloudCatalogRefresh(
                 return value;
             }
             const observedRevision = state.revision;
-            const existing = read.pending && (await joinEarlyRead(read.pending, current));
+            const joined = read.pending;
+            const existing =
+                joined &&
+                (await joinEarlyRead(
+                    joined.result,
+                    current,
+                    () => joined.startedAt >= state.cooldown.until(),
+                ));
             if (existing !== undefined) return shared(existing, observedRevision);
             if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
             const revision = state.revision;
-            const recent = recentEarlyRead(read.recent, reuseSinceStart);
+            const recent = recentEarlyRead(read.recent, reuseSinceStart, state.cooldown.until());
             if (recent !== undefined) return shared(recent, revision);
-            const pending = read.pending;
+            const pending = read.pending?.result;
             const value = await (pending ?? startEarlyRead(state, read, readApp, current));
             assertRevision(revision);
             return pending ? shared(value, revision) : value;
@@ -225,6 +251,23 @@ export function createCloudCatalogRefresh(
             : recent;
     }
 
+    async function checkRecovery(
+        state: WorkspaceRead,
+        app: Pick<DesktopConnection, "cloud">,
+        owner: DesktopAccount,
+        current: () => void,
+    ) {
+        if (state.lastHealthyReadStartedAt >= state.cooldown.until()) return;
+        const startedAt = clock();
+        const head = await app.cloud(
+            { action: "history", archived: false, offset: 0, observe: true },
+            owner,
+        );
+        current();
+        if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
+        recordHealthyRead(state, head.readStartedAt ?? startedAt);
+    }
+
     async function scan(
         state: WorkspaceRead,
         app: Pick<DesktopConnection, "cloud">,
@@ -234,10 +277,12 @@ export function createCloudCatalogRefresh(
         const deferred = fresh(state.deferred);
         const checkedAt = deferred?.checkedAt ?? clock();
         const revision = state.revision;
-        delete state.deferred;
         let catalog: ReconciledCatalog;
         try {
             current();
+            await checkRecovery(state, app, owner, current);
+            current();
+            delete state.deferred;
             catalog = await reconcileCloudCatalog(
                 app,
                 owner,
@@ -248,7 +293,7 @@ export function createCloudCatalogRefresh(
         } catch (error) {
             current();
             if (!isCloudRateLimited(error)) throw error;
-            state.cooldown.pause();
+            state.cooldown.pauseAfter(error);
             catalog = paused();
         }
         current();

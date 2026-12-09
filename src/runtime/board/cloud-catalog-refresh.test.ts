@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cloudConversation } from "../../extensions/cloud-directory.js";
+import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
-import { cloudReadCooldownMs } from "./cloud-read-cooldown.js";
+import { cloudReadCooldownMs, cloudReadPauseError } from "./cloud-read-cooldown.js";
 
 const scope = "workspace";
 const current = () => {};
@@ -166,6 +167,122 @@ test("a limit on the active first page pauses both further windows and directory
     clock += cloudReadCooldownMs;
     const recovered = await refresh.history(scope, async () => page, current, verify, activeHead);
     assert.deepEqual(recovered, page);
+});
+
+test("a workspace proves recovery on its active head before restarting the full directory scan", async () => {
+    let clock = 1000;
+    const refresh = createCloudCatalogRefresh(
+        () => null,
+        () => clock,
+    );
+    const owner = { accountId: "workspace", userId: "user" };
+    const catalog = { conversations: [], projects: [], issues: [], conflicts: [] };
+    const dispatched: string[] = [];
+    let throttled = true;
+    const app = {
+        async cloud(command: { action: string }) {
+            dispatched.push(command.action);
+            if (throttled) throw new Error("HTTP 429");
+            return (command.action === "history" ? page : catalog) as never;
+        },
+    } satisfies Pick<DesktopConnection, "cloud">;
+    await assert.rejects(
+        refresh.history(scope, () => app.cloud({ action: "history" }), current, verify, activeHead),
+        /429/,
+    );
+    dispatched.length = 0;
+    clock += cloudReadCooldownMs;
+    const stillLimited = await refresh.read(scope, false, app, owner, current);
+    assert.deepEqual(dispatched, ["history"]);
+    assert.equal(stillLimited.pausedUntil, clock + cloudReadCooldownMs);
+    assert.equal(stillLimited.catalog.complete, false);
+
+    dispatched.length = 0;
+    clock += cloudReadCooldownMs;
+    throttled = false;
+    assert.equal((await refresh.read(scope, false, app, owner, current)).catalog.complete, true);
+    assert.deepEqual(dispatched, ["history", "directory", "directory"]);
+
+    dispatched.length = 0;
+    await refresh.read(scope, true, app, owner, current);
+    assert.deepEqual(dispatched, ["directory", "directory"]);
+});
+
+test("a page that began before the limit cannot stand in for a fresh recovery page", async () => {
+    let clock = 1000;
+    const refresh = createCloudCatalogRefresh(
+        () => null,
+        () => clock,
+    );
+    let finish!: (value: typeof page) => void;
+    const slow = new Promise<typeof page>((resolve) => {
+        finish = resolve;
+    });
+    const observed = { ...activeHead, observe: true as const };
+    const original = refresh.history(scope, () => slow, current, verify, observed);
+    await assert.rejects(
+        refresh.detail(
+            scope,
+            async () => {
+                throw new Error("HTTP 429");
+            },
+            current,
+        ),
+        /429/,
+    );
+
+    clock += cloudReadCooldownMs;
+    let recoveryReads = 0;
+    const recovering = refresh.history(
+        scope,
+        async () => {
+            recoveryReads++;
+            return page;
+        },
+        current,
+        verify,
+        observed,
+    );
+    finish(page);
+    assert.equal((await original).readStartedAt, 1000);
+    assert.equal((await recovering).readStartedAt, clock);
+    assert.equal(recoveryReads, 1);
+});
+
+test("a failed recovery page does not discard the previously completed directory pass", async () => {
+    let clock = 1000;
+    const refresh = createCloudCatalogRefresh(
+        () => null,
+        () => clock,
+    );
+    const owner = { accountId: "workspace", userId: "user" };
+    const catalog = { conversations: [], projects: [], issues: [], conflicts: [] };
+    const calls: string[] = [];
+    let directoryReads = 0;
+    let recoveryReads = 0;
+    const app = {
+        async cloud({ action }: { action: string }) {
+            calls.push(action);
+            if (action === "history") {
+                if (++recoveryReads === 1) throw cloudReadPauseError(clock + 5000);
+                return page as never;
+            }
+            return (++directoryReads === 2 ? { ...catalog, rateLimited: true } : catalog) as never;
+        },
+    } satisfies Pick<DesktopConnection, "cloud">;
+    const run = () => refresh.read(scope, false, app, owner, current);
+    const initial = await run();
+    assert.equal(initial.catalog.complete, false);
+    clock = initial.pausedUntil;
+    const waiting = await run();
+    assert.equal(waiting.catalog.complete, false);
+    assert.equal(waiting.pausedUntil, clock + 5000);
+    clock = waiting.pausedUntil;
+    const recovered = await run();
+    assert.equal(recovered.catalog.complete, true);
+    assert.equal(recovered.checkedAt, initial.checkedAt);
+    assert.deepEqual(await run(), recovered);
+    assert.deepEqual(calls, ["directory", "directory", "history", "history", "directory"]);
 });
 
 test("windows share one in-flight project list independently of the activity page", async () => {
