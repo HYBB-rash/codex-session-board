@@ -1233,6 +1233,9 @@ async function check(context, scope) {
         checkCardProperties,
         checkSideChat,
         checkProjectManagement,
+        choices,
+        chooseOption,
+        choiceValues,
         checkSortMenuFocus,
         checkScopedBoardStyles,
         checkColumnSort,
@@ -1434,12 +1437,31 @@ async function checkHiddenActivity({ find }, hidden) {
     );
 }
 
+function choices(trigger) {
+    const panel = trigger
+        ?.getRootNode()
+        .getElementById(trigger.getAttribute("aria-controls") ?? "");
+    return [...(panel?.querySelectorAll("[data-option-id]") ?? [])];
+}
+
+function chooseOption(trigger, id) {
+    if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+    const option = choices(trigger).find((node) => node.getAttribute("data-option-id") === id);
+    requireInBrowser(
+        option && !option.disabled && option.checkVisibility(),
+        `missing available option ${id}`,
+    );
+    option.click();
+}
+
+function choiceValues(trigger) {
+    return choices(trigger).map((option) => option.getAttribute("data-option-id"));
+}
+
 async function checkFilteredCounts({ child, find }) {
     const select = async (field, value) => {
         const menu = find(`#${field}-filter`);
-        menu.value = value;
-        requireInBrowser(menu.value === value, `missing ${field} option ${value}`);
-        menu.dispatchEvent(new child.Event("change", { bubbles: true }));
+        chooseOption(menu, value);
         await Promise.resolve();
     };
     await select("host", "local");
@@ -1565,6 +1587,8 @@ function visibilityFixturePage() {
         requireStatusCounts,
         checkHiddenActivity,
         checkFilteredCounts,
+        choices,
+        chooseOption,
         checkVisibilityPersistence,
         checkNarrowVisibility,
         checkScopedBoardStyles,
@@ -1792,8 +1816,8 @@ async function boardDefaults(host) {
     find("#refresh").click();
     await until(() => find("#column-review")?.textContent.includes("远程会话"), "missing remote");
     requireInBrowser(
-        find("#host-filter").value === "all" &&
-            find("#project-filter").selectedOptions[0]?.text === "全部项目" &&
+        find("#host-filter").dataset.value === "all" &&
+            find("#project-filter").textContent.trim() === "全部项目" &&
             find("#column-review").textContent.includes(host.card.title),
         "board did not open with both hosts",
     );
@@ -1807,18 +1831,19 @@ async function boardDefaults(host) {
     find("#new-target-open").click();
     await until(() => host.newSessions.length === 1, "missing new session request");
     requireInBrowser(
-        Object.keys(host.newSessions[0]).length === 0 && find("#host-filter").value === "all",
+        Object.keys(host.newSessions[0]).length === 0 &&
+            find("#host-filter").dataset.value === "all",
         "local composer inherited a project or changed the list",
     );
     const hostFilter = find("#host-filter");
     await until(() => !hostFilter.disabled, "filters stayed locked after opening composer");
-    hostFilter.value = "local";
-    hostFilter.dispatchEvent(new Event("change", { bubbles: true }));
+    chooseOption(hostFilter, "local");
     host.card.title = "刷新后的本机会话";
     find("#refresh").click();
     await until(() => find("#column-review").textContent.includes(host.card.title), "no refresh");
     requireInBrowser(
-        hostFilter.value === "local" && !find("#column-review").textContent.includes("远程会话"),
+        hostFilter.dataset.value === "local" &&
+            !find("#column-review").textContent.includes("远程会话"),
         "refresh discarded the selected host",
     );
 }
@@ -1828,8 +1853,7 @@ async function cloudProjectBrowsing(host) {
     const card = (name) => find(`article[data-id="${name}"]`);
     const select = (name, value) => {
         const field = find(`#${name}-filter`);
-        field.value = value;
-        field.dispatchEvent(new Event("change", { bubbles: true }));
+        chooseOption(field, value);
     };
     const one = { id: "g-p-first", title: "同名项目" };
     const two = { id: "g-p-second", title: "同名项目" };
@@ -1855,20 +1879,18 @@ async function cloudProjectBrowsing(host) {
     });
     find("#refresh").click();
     await until(
-        () =>
-            find("#project-filter")?.querySelector(`option[value='${selected}']`) &&
-            card("cloud-default"),
+        () => choiceValues(find("#project-filter")).includes(selected) && card("cloud-default"),
         "cloud project or cached Work card missing from the overview",
     );
     requireInBrowser(
         !card("cloud-default").querySelector('[data-action="open-conversation"]:enabled'),
         "cached Work card opened before the App confirmed it",
     );
-    const labels = [...find("#project-filter").options].filter(({ value }) =>
-        value.startsWith("project:"),
+    const labels = choices(find("#project-filter")).filter((option) =>
+        option.dataset.optionId.startsWith("project:"),
     );
     requireInBrowser(
-        new Set(labels.map(({ text }) => text)).size === 2,
+        new Set(labels.map(({ textContent }) => textContent)).size === 2,
         "same-named projects are indistinguishable",
     );
     select("project", selected);
@@ -1892,7 +1914,7 @@ async function cloudProjectBrowsing(host) {
         "initial cloud directory loading was not visible",
     );
     requireInBrowser(
-        find("#project-filter").value === selected && !card(host.card.id),
+        find("#project-filter").dataset.value === selected && !card(host.card.id),
         "initial cloud directory widened the selected project",
     );
     host.sessions.push(...cloudCards);
@@ -1903,7 +1925,7 @@ async function cloudProjectBrowsing(host) {
     await until(
         () =>
             card("project-chat") &&
-            find("#project-filter").selectedOptions[0]?.text.includes("资料暂不可读"),
+            find("#project-filter").textContent.trim().includes("资料暂不可读"),
         "partial catalogue discarded cloud project",
     );
     requireInBrowser(
@@ -1913,7 +1935,7 @@ async function cloudProjectBrowsing(host) {
     host.cloud.issues = [];
     find("#refresh").click();
     await until(
-        () => find("#project-filter").value === "all" && card("cloud-default"),
+        () => find("#project-filter").dataset.value === "all" && card("cloud-default"),
         "confirmed project removal did not reset scope",
     );
     select("project", "cloud-default");
@@ -1924,7 +1946,8 @@ async function cloudProjectBrowsing(host) {
     requireInBrowser(!card(host.card.id), "default cloud scope included local cards");
     select("source", "codex");
     await until(
-        () => find("#project-filter").disabled && card(host.card.id),
+        () =>
+            !choiceValues(find("#project-filter")).includes("cloud-default") && card(host.card.id),
         "Codex source kept the cloud project scope",
     );
 }
@@ -1943,10 +1966,9 @@ async function cloudProjectDraft(host) {
     find("#refresh").click();
     const project = await until(() => {
         const field = find("#project-filter");
-        return [...field.options].some(({ value }) => value === selected) && field;
+        return choiceValues(field).includes(selected) && field;
     }, "cloud project filter missing");
-    project.value = selected;
-    project.dispatchEvent(new Event("change", { bubbles: true }));
+    chooseOption(project, selected);
     find("#new-session").click();
     await until(() => find("#new-target[open]"), "missing new-session picker");
     const source = find("#new-source");
@@ -2373,9 +2395,7 @@ async function todoProjectMatches(host) {
     const hostId = "remote-ssh:fixture";
     const select = (field, value) => {
         const element = document.querySelector(`#${field}-filter`);
-        element.value = value;
-        requireInBrowser(element.value === value && !element.disabled, `unavailable ${value}`);
-        element.dispatchEvent(new Event("change", { bubbles: true }));
+        chooseOption(element, value);
     };
     const projects = [
         { id: "bare", label: "旧项目" },
@@ -2389,7 +2409,7 @@ async function todoProjectMatches(host) {
     );
     (await until(() => document.querySelector("#refresh"), "missing refresh")).click();
     await until(
-        () => document.querySelector(`#host-filter option[value="host:${hostId}"]`),
+        () => choiceValues(document.querySelector("#host-filter")).includes(`host:${hostId}`),
         "missing host",
     );
     select("host", `host:${hostId}`);
@@ -2463,7 +2483,7 @@ async function isolatedWebCheck(context, scenario, ...args) {
         readFile(new URL("sw.js", assets)),
     ]);
     const setup = `
-        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, priorityFixtureCards, readOnlyPriority, scenario].join("\n")}
+        ${[requireInBrowser, initialCard, until, sleep, isolatedWebHost, priorityFixtureCards, readOnlyPriority, choices, chooseOption, choiceValues, scenario].join("\n")}
         const host = isolatedWebHost();
         addEventListener("DOMContentLoaded", () => ${scenario.name}(host, ...${JSON.stringify(args)}).then(
             () => document.querySelector("output").textContent = "passed",
@@ -2696,6 +2716,9 @@ async function desktopBoardCheck(context, fixture, helpers, budget) {
         until,
         sleep,
         isolatedWebHost,
+        choices,
+        chooseOption,
+        choiceValues,
         ...helpers,
         fixture,
     ].join("\n");
@@ -2973,8 +2996,7 @@ async function olderCloudSearchFixture(mount) {
     const group = root.querySelector("#unplaced");
     requireInBrowser(!group.open, "overview had an expanded unplaced group");
     toggle.click();
-    source.value = "codex";
-    source.dispatchEvent(new Event("change", { bubbles: true }));
+    chooseOption(source, "codex");
     const search = root.querySelector("#search");
     search.value = "Older Work sample";
     search.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2983,8 +3005,7 @@ async function olderCloudSearchFixture(mount) {
         !root.querySelector("#cloud-active-more"),
         "Codex search offered cloud history",
     );
-    source.value = "work";
-    source.dispatchEvent(new Event("change", { bubbles: true }));
+    chooseOption(source, "work");
     const more = await until(
         () => root.querySelector("#cloud-active-more"),
         "cloud search missed pagination",

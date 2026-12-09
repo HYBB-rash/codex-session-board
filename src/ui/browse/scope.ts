@@ -2,6 +2,7 @@ import type { BoardSnapshot } from "../controller";
 import type { BoardSession } from "../session";
 import type { ProjectTag } from "../shared/card/details";
 import { type BoardFilterMemory, createBoardFilters } from "./filters";
+import { localProjectFacts } from "./project-choices";
 
 export interface HostIdentity {
     hostId?: string;
@@ -70,7 +71,9 @@ function optionsForHosts({ health, sessions, projectCatalog }: BoardSnapshot) {
 }
 
 function projectsOnHost({ projectCatalog }: BoardSnapshot, host: string) {
-    return projectCatalog.items.filter(({ hostId, remote }) => hostValue(hostId, !remote) === host);
+    return host === "all"
+        ? projectCatalog.items
+        : projectCatalog.items.filter(({ hostId, remote }) => hostValue(hostId, !remote) === host);
 }
 
 function nameForHost(host: HostOption, hosts: HostOption[]) {
@@ -87,12 +90,7 @@ function sessionsOnHost({ sessions }: BoardSnapshot, host: string) {
 }
 
 function labelForProject(item: CatalogProject, snapshot: BoardSnapshot) {
-    const name = (entry: CatalogProject) => {
-        const suffix = ` · ${entry.hostLabel}`;
-        return entry.remote && entry.label.endsWith(suffix)
-            ? entry.label.slice(0, -suffix.length)
-            : entry.label;
-    };
+    const name = (entry: CatalogProject) => localProjectFacts(entry).name;
     const itemName = name(item);
     const duplicates = projectsOnHost(snapshot, hostValue(item.hostId, !item.remote)).filter(
         (candidate) => name(candidate) === itemName,
@@ -190,6 +188,7 @@ export function createBoardBrowse(
 ) {
     const catalog = createBoardCatalog(ports.snapshot);
     const filters = createBoardFilters(
+        root,
         catalog,
         {
             ...ports,

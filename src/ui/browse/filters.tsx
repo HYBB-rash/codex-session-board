@@ -1,21 +1,16 @@
-import { nextTick, shallowReactive, shallowRef } from "vue";
+import { nextTick, shallowReactive, shallowRef, type VNode } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
 import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
+import { type Choice, Selection } from "../shared/selection";
+import { cloudDefaultProject, cloudProjectFilter, isCloudProjectFilter } from "./cloud-projects";
 import {
-    cloudDefaultProject,
-    cloudProjectFilter,
-    isCloudProjectFilter,
-    labelledCloudProjects,
-} from "./cloud-projects";
+    cloudProjectFacts,
+    localProjectFacts,
+    projectChoices,
+    projectSearch,
+} from "./project-choices";
 import type { BoardCatalog, BrowsePorts, HostCatalog } from "./scope";
-
-interface FilterOption {
-    value: string;
-    label: string;
-    path?: string;
-    hostId?: string | undefined;
-}
 
 const overview = {
     host: "all",
@@ -28,15 +23,15 @@ const overview = {
 
 export type BoardFilterMemory = Map<string, typeof overview>;
 
-const histories: FilterOption[] = [
-    { value: "active", label: "活动" },
-    { value: "cached", label: "历史缓存" },
+const histories: Choice[] = [
+    { id: "active", name: "活动" },
+    { id: "cached", name: "历史缓存" },
 ];
 
-const sources: FilterOption[] = [
-    { value: "all", label: "全部来源" },
-    { value: "codex", label: "Codex" },
-    ...Object.entries(cloudSourceLabels).map(([value, label]) => ({ value, label })),
+const sources: Choice[] = [
+    { id: "all", name: "全部来源" },
+    { id: "codex", name: "Codex" },
+    ...Object.entries(cloudSourceLabels).map(([id, name]) => ({ id, name })),
 ];
 
 function projectCatalogUnavailable(
@@ -55,14 +50,15 @@ function projectCatalogUnavailable(
 }
 
 export function createBoardFilters(
+    root: Document | ShadowRoot,
     catalog: BoardCatalog,
     ports: Omit<BrowsePorts, "snapshot">,
     memory?: BoardFilterMemory,
 ) {
     const state = shallowReactive({ ...overview });
     const view = shallowReactive({
-        hosts: [] as FilterOption[],
-        projects: [] as FilterOption[],
+        hosts: [] as Choice[],
+        projects: [] as Choice[],
         hostLabel: "全部主机",
         scope: "",
         matching: [] as BoardSession[],
@@ -74,72 +70,72 @@ export function createBoardFilters(
     });
     const searchInput = shallowRef<HTMLInputElement>();
     const loadingCloud = shallowRef(false);
-    const projectMenu = shallowRef<HTMLSelectElement>();
     let catalogKey = "";
-    let catalogOptions: FilterOption[] = [];
+    let catalogOptions: Choice[] = [];
 
     function projectOptions(host: string, cloud?: CloudProject[]) {
         const items = catalog.hostProjects(host);
         const key = JSON.stringify([host, items, cloud]);
         if (key === catalogKey) return catalogOptions;
-        const options: FilterOption[] = [{ value: "all", label: "全部项目" }];
-        if (host !== "all") options.push({ value: "default", label: "默认工作区" });
-        for (const item of items) {
-            options.push({
-                value: `project:${item.id}`,
-                label: catalog.projectLabel(item),
-                path: item.paths.join(" · "),
-                hostId: item.remote ? item.hostId : undefined,
-            });
-        }
-        if (cloud) {
-            options.push({ value: cloudDefaultProject, label: "云端默认工作区" });
-            for (const { id, label } of labelledCloudProjects(cloud))
-                options.push({ value: cloudProjectFilter(id), label: `云端 · ${label}` });
-        }
+        const options: Choice[] = [{ id: "all", name: "全部项目" }];
+        if (host !== "all") options.push({ id: "default", name: "默认工作区" });
+        if (cloud) options.push({ id: cloudDefaultProject, name: "云端默认工作区" });
+        options.push(
+            ...projectChoices(
+                items.map((item) => localProjectFacts(item)),
+                ({ id }) => `project:${id}`,
+            ),
+        );
+        if (cloud)
+            options.push(
+                ...projectChoices(cloud.map(cloudProjectFacts), ({ id }) => cloudProjectFilter(id)),
+            );
         catalogKey = key;
         catalogOptions = options;
         return options;
     }
 
     function updateHosts() {
-        const hosts: FilterOption[] = [
-            { value: "all", label: "全部主机" },
+        const hosts: Choice[] = [
+            { id: "all", name: "全部主机" },
             ...catalog.hostOptions().map((host) => ({
-                value: host.value,
-                label: catalog.hostName(host) + (host.enabled === false ? " · 未连接" : ""),
+                id: host.value,
+                name: catalog.hostName(host) + (host.enabled === false ? " · 未连接" : ""),
             })),
         ];
-        const currentHost = hosts.find((option) => option.value === state.host);
+        const currentHost = hosts.find((option) => option.id === state.host);
         view.hostLabel =
-            currentHost?.label ?? `${view.hostLabel.replace(/ · 已移除$/, "")} · 已移除`;
-        if (!currentHost) hosts.push({ value: state.host, label: view.hostLabel });
+            currentHost?.name ?? `${view.hostLabel.replace(/ · 已移除$/, "")} · 已移除`;
+        if (!currentHost) hosts.push({ id: state.host, name: view.hostLabel });
         view.hosts = hosts;
     }
 
     function missingProject(
-        prior: FilterOption | undefined,
+        prior: Choice | undefined,
         projectingRemoval: boolean,
         unavailable: boolean,
     ) {
-        if (projectingRemoval) return prior ?? { value: state.project, label: "项目" };
+        if (projectingRemoval)
+            return { ...prior, id: state.project, name: prior?.name ?? "项目", disabled: true };
         if (!unavailable) return undefined;
-        const previous = prior?.label ?? "上次选择的项目";
+        const previous = prior?.name ?? "上次选择的项目";
         return {
-            value: state.project,
-            label: `${previous.replace(/ · 资料暂不可读$/, "")} · 资料暂不可读`,
+            ...prior,
+            id: state.project,
+            disabled: true,
+            name: `${previous.replace(/ · 资料暂不可读$/, "")} · 资料暂不可读`,
         };
     }
 
     function resolveProject(
-        projects: FilterOption[],
+        projects: Choice[],
         snapshot: BoardSnapshot,
         confirmed: BoardSnapshot,
         remote: HostCatalog | undefined,
     ) {
-        const selected = projects.find((option) => option.value === state.project);
+        const selected = projects.find((option) => option.id === state.project);
         if (selected) return { projects, selected };
-        const prior = view.projects.find((option) => option.value === state.project);
+        const prior = view.projects.find((option) => option.id === state.project);
         const projectingRemoval =
             confirmed !== snapshot &&
             confirmed.projectCatalog.items.some(({ id }) => `project:${id}` === state.project);
@@ -174,7 +170,9 @@ export function createBoardFilters(
         const cloud = scopedCloudProjects(snapshot);
         if (!cloud && isCloudProjectFilter(state.project)) state.project = "all";
         view.projectUnavailable = allHosts
-            ? cloud === undefined
+            ? cloud === undefined &&
+              !snapshot.projectCatalog.loaded &&
+              !catalog.hostProjects("all").length
             : !snapshot.projectCatalog.loaded && (state.host === "local" || !remote);
         const { projects, selected } = resolveProject(
             projectOptions(state.host, cloud),
@@ -183,8 +181,8 @@ export function createBoardFilters(
             remote,
         );
         view.projects = projects;
-        const history = histories.find((option) => option.value === state.history)?.label ?? "活动";
-        const projectScope = state.search ? "全部项目 · 搜索" : (selected?.label ?? "全部项目");
+        const history = histories.find((option) => option.id === state.history)?.name ?? "活动";
+        const projectScope = state.search ? "全部项目 · 搜索" : (selected?.name ?? "全部项目");
         view.scope = `${view.hostLabel} · ${projectScope} · ${history}`;
     }
 
@@ -252,13 +250,11 @@ export function createBoardFilters(
         view.locked = ports.locked();
     }
 
-    function select(field: "host" | "project" | "history" | "source", event: Event) {
-        const menu = event.currentTarget as HTMLSelectElement;
-        if (ports.locked() || (field === "project" && view.projectUnavailable)) {
-            menu.value = state[field];
+    function select(field: keyof typeof menus, value: string) {
+        if (ports.locked() || (field === "project" && view.projectUnavailable)) return;
+        if (!menus[field].options().some((option) => option.id === value && !option.disabled))
             return;
-        }
-        state[field] = menu.value;
+        state[field] = value;
         if (field === "host") {
             state.project = "all";
             if (state.host === "local") state.history = "active";
@@ -272,7 +268,8 @@ export function createBoardFilters(
         state.search = !state.search;
         ports.changed();
         await nextTick();
-        (state.search ? searchInput : projectMenu).value?.focus();
+        if (state.search) searchInput.value?.focus();
+        else root.querySelector<HTMLElement>("#project-filter")?.focus();
     }
 
     async function loadOlderCloudPage(event: MouseEvent) {
@@ -298,29 +295,23 @@ export function createBoardFilters(
         source: { name: "来源", label: "选择会话来源", options: () => sources },
     };
 
-    function FilterMenu({ field }: { field: keyof typeof menus }) {
+    function FilterMenu({ field }: { field: keyof typeof menus }): VNode {
         const project = field === "project";
-        const Wrapper = project ? "div" : "label";
         const id = `${field}-filter`;
         const { name, label, options } = menus[field];
         return (
-            <Wrapper class="filter-field" for={project ? undefined : id}>
-                {project ? <span>{name}</span> : name}
-                <select
+            <label class="filter-field" for={id} hidden={project && state.search}>
+                {name}
+                <Selection
                     id={id}
-                    aria-label={label}
-                    ref={project ? projectMenu : undefined}
-                    hidden={project && state.search}
-                    value={state[field]}
+                    label={label}
+                    options={options()}
+                    selected={state[field]}
+                    {...(project && { search: projectSearch })}
                     disabled={view.locked || (project && view.projectUnavailable)}
-                    onChange={(event) => select(field, event)}>
-                    {options().map(({ value, label, path, hostId }) => (
-                        <option key={value} value={value} title={path} data-host-id={hostId}>
-                            {label}
-                        </option>
-                    ))}
-                </select>
-            </Wrapper>
+                    onChoose={(value) => select(field, value)}
+                />
+            </label>
         );
     }
 
