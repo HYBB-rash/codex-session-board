@@ -8,7 +8,7 @@
 
 ## 云端目录与写入确认
 
-App 工作区的缓存与目录分页可能落后于单条详情和写入回执。合并结果时要保留读取期间确认的更新，目录缺页时无法从未列出推断删除。窗口共享读取、节流及写入协调前须先确认自身工作区。写入待核对时先逐条读回，避免旧目录或重试覆盖用户在 App 中已完成的变更。[工作区读写](../../src/runtime/board/cloud-host.ts) · [云端观察](../../src/runtime/board/cloud-observation.ts) · [写入台账](../../src/runtime/board/cloud-write-journal.ts)
+App 工作区的缓存与目录分页可能落后于单条详情和写入回执。合并结果时要保留读取期间确认的更新，目录缺页时无法从未列出推断删除。窗口共享读取或协调写入前须先确认自身工作区。App 的详情、历史、项目或目录读取遇到限流后，同一工作区的这些读取共用一个恢复时间。其他窗口稍后遇到暂停时沿用已有时间。写入待核对时先逐条读回，避免旧目录或重试覆盖用户在 App 中已完成的变更。[工作区读写](../../src/runtime/board/cloud-host.ts) · [云端观察](../../src/runtime/board/cloud-observation.ts) · [写入台账](../../src/runtime/board/cloud-write-journal.ts)
 
 原生界面的新轮次提示可以早于 App 详情就绪，用来加快读回。结清状态仍依赖 App 证实的是同一轮。合并历史时需保留更晚确认的轮次，浮层关闭后仍可能有待核对的观察。[会话观察](../../src/runtime/board/cloud-observation.ts)
 
