@@ -1634,6 +1634,8 @@ function isolatedWebHost() {
         loading: false,
         issues: [],
         drafts: [],
+        projectMoves: [],
+        projectTargets: undefined,
     };
     const todo = {
         id: "todo-1",
@@ -1698,6 +1700,15 @@ function isolatedWebHost() {
         "/api/cloud-new": (body) => {
             cloud.drafts.push(body);
             return true;
+        },
+        "/api/cloud-project-targets": (body) => {
+            requireInBrowser(body.id === card.id, "project lookup used another card");
+            return cloud.projectTargets;
+        },
+        "/api/cloud-project-move": (body) => {
+            const request = Promise.withResolvers();
+            cloud.projectMoves.push({ ...request, body });
+            return request.promise;
         },
         "/api/cloud-rename": (body) => {
             const request = Promise.withResolvers();
@@ -3552,6 +3563,80 @@ test("choosing Chat or Work inherits a cloud project while Codex remains the def
     isolatedWebCheck(context, cloudProjectDraft));
 test("Chat and Work open default drafts during loading and an open picker receives confirmed projects", (context) =>
     isolatedWebCheck(context, earlyCloudDraft));
+
+async function moveCloudProject(host) {
+    const find = (selector) => document.querySelector(selector);
+    const action = () => find('[data-action="assign-project"]:enabled');
+    const picker = () => find("#project-assignment[open] #assignment-project:enabled");
+    const card = host.card;
+    host.cloud.enabled = true;
+    host.cloud.projects = [
+        { id: "g-p-old", title: "原项目" },
+        { id: "g-p-allowed", title: "可用项目" },
+        { id: "g-p-private", title: "受限项目" },
+    ];
+    host.cloud.projectTargets = {
+        current: "g-p-old",
+        projects: [host.cloud.projects[1]],
+        canRemove: true,
+    };
+    Object.assign(card, {
+        source: "cloud",
+        cloudSource: "work",
+        cloudProject: "原项目",
+        projectId: JSON.stringify(["chatgpt", "g-p-old"]),
+        canChangeCloudProject: true,
+    });
+    find("#refresh").click();
+
+    async function open() {
+        (await until(action, "cloud card has no project action")).click();
+        const menu = await until(
+            () => picker()?.options.length && picker(),
+            "App destinations did not appear",
+        );
+        requireInBrowser(
+            Array.from(menu.options, ({ value }) => value).join(",") ===
+                ",cloud-default,g-p-allowed" && menu.value === "",
+            "ineligible destinations were selectable",
+        );
+        return menu;
+    }
+
+    (await open()).value = "g-p-allowed";
+    find("#assignment-save").click();
+    const move = await until(() => host.cloud.projectMoves[0], "move was not dispatched");
+    requireInBrowser(
+        move.body.id === card.id &&
+            move.body.projectId === "g-p-allowed" &&
+            move.body.previousProjectId === "g-p-old",
+        "move used the wrong source or destination",
+    );
+    await until(
+        () => find(`article[data-id="${card.id}"]`).textContent.includes("可用项目"),
+        "selected destination did not appear before the receipt",
+    );
+    move.resolve({ status: "rejected", message: "App 拒绝了这次调整" });
+    await until(
+        () => find(`article[data-id="${card.id}"]`).textContent.includes("原项目") && action(),
+        "rejected project move did not restore the prior card",
+    );
+
+    (await open()).value = "cloud-default";
+    find("#assignment-save").click();
+    const remove = await until(() => host.cloud.projectMoves[1], "remove was not dispatched");
+    requireInBrowser(remove.body.projectId === null, "default workspace had a project ID");
+    Object.assign(card, { projectId: null, cloudProject: undefined });
+    remove.resolve({ status: "confirmed", row: { projectId: null } });
+    await until(
+        () => !find(`article[data-id="${card.id}"]`).textContent.includes("原项目") && action(),
+        "confirmed removal retained the old project",
+    );
+    requireInBrowser(host.cloud.projectMoves.length === 2, "a write was replayed");
+}
+
+test("cloud project adjustment respects App destinations and restores a rejected move", (context) =>
+    isolatedWebCheck(context, moveCloudProject));
 test("card background, keyboard title and TODO title retain their separate actions", (context) =>
     isolatedWebCheck(context, cardBindings));
 

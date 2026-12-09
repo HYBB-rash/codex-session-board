@@ -32,6 +32,7 @@ export interface BoardSession
     canVerifyCloudEdit?: true;
     canEditCloudNote?: true;
     canRename?: boolean;
+    canChangeCloudProject?: boolean;
     placementReason?: string;
     archivedAt?: number | undefined;
     checkedAt?: number | undefined;

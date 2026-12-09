@@ -12,6 +12,7 @@ import {
     type CloudProject,
     cloudProjectKey,
     cloudReplyTime,
+    isCloudProjectId,
     retainCloudReplyTime,
     sameCloudTime,
 } from "../../extensions/cloud-directory.js";
@@ -194,6 +195,8 @@ function cloudWriteActions(
         canArchive: archive && !row.archived && !row.running && state !== "in_progress",
         canRestore: archive && row.archived,
         canRename: canWrite && (!pending || (retryable && pending.kind === "rename")),
+        canChangeCloudProject:
+            canWrite && !row.archived && (!pending || (retryable && pending.kind === "project")),
         ...(pending?.kind === "archive" && !retryable && { archivePending: true }),
         ...(canWrite && retryable && { cloudWriteRetry: true as const }),
     };
@@ -373,6 +376,7 @@ function projectCachedCard(
         canArchive: card.canArchive === true && row.updatedAt !== null,
         canDefer: canEdit,
         canRename: false,
+        canChangeCloudProject: false,
         ...(canEdit && { canVerifyCloudEdit: true as const }),
         ...(writes && canEditSavedNote(active, row) && { canEditCloudNote: true as const }),
         ...(checkedAt && { checkedAt: checkedAt / 1000 }),
@@ -1080,6 +1084,7 @@ export function createCloudBoard(
                   ...previous,
                   title: row.title,
                   archived: row.archived,
+                  projectId: row.projectId,
                   updatedAt:
                       (previous.updatedAt ?? 0) > (row.updatedAt ?? 0)
                           ? previous.updatedAt
@@ -1326,6 +1331,15 @@ export function createCloudBoard(
         nextActivePage(scope: unknown) {
             return loadHistoryPage(scope, false, ({ activeNextOffset }) => activeNextOffset);
         },
+        async projectTargets(id: string) {
+            const { active, row } = target(id);
+            const result = await desktop.cloud(
+                { action: "project-targets", id: row.id },
+                active.owner,
+            );
+            assertVisit(active);
+            return result;
+        },
         changeConversation,
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
             const active = current();
@@ -1494,6 +1508,23 @@ function requestRename(cloud: CloudBoard, boardRoute: string, id: string, body: 
     );
 }
 
+function requestCloudProject(cloud: CloudBoard, boardRoute: string, id: string, body: object) {
+    const { projectId, previousProjectId } = body as {
+        projectId?: unknown;
+        previousProjectId?: unknown;
+    };
+    if (
+        (projectId !== null && !isCloudProjectId(projectId)) ||
+        (previousProjectId !== null && !isCloudProjectId(previousProjectId))
+    )
+        throw new Error("云端会话的项目选择无效");
+    return cloud.changeConversation(
+        id,
+        { kind: "project", projectId, previousProjectId },
+        boardRoute,
+    );
+}
+
 function cloudRequest(
     cloud: CloudBoard,
     board: BoardService,
@@ -1510,6 +1541,10 @@ function cloudRequest(
             return cloud.verifyEdit(id);
         case "/api/cloud-rename":
             return requestRename(cloud, boardRoute, id, body);
+        case "/api/cloud-project-targets":
+            return cloud.projectTargets(id);
+        case "/api/cloud-project-move":
+            return requestCloudProject(cloud, boardRoute, id, body);
         case "/api/archive":
         case "/api/archive-restore":
             return requestArchive(cloud, boardRoute, id, path === "/api/archive", body);

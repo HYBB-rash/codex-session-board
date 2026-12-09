@@ -168,10 +168,11 @@
         @keydown.esc.capture="board?.assignment.guardCancel($event)"
         @close="board?.assignment.closed()">
         <form id="assignment-form" @submit.prevent="board?.assignment.submit()">
-            <h2 id="assignment-title">确认新会话的项目归属</h2>
+            <h2 id="assignment-title">{{ board?.assignment.view.cloud ? "调整云端会话项目" : "确认新会话的项目归属" }}</h2>
             <p id="assignment-thread" class="dialog-title muted-caption">{{ board?.assignment.view.thread }}</p>
-            <label for="assignment-project">归入项目</label><select id="assignment-project" required :disabled="board?.assignment.saving()"></select>
-            <p class="reason">
+            <label for="assignment-project">{{ board?.assignment.view.cloud ? "目标位置" : "归入项目" }}</label><select id="assignment-project" required :disabled="board?.assignment.saving() || board?.assignment.view.loading"></select>
+            <p v-if="board?.assignment.view.loading" class="reason">正在向 App 核对可选项目。</p>
+            <p v-if="!board?.assignment.view.cloud" class="reason">
                 请核对这是你刚发送第一句话的会话。这里只登记项目，不发送消息；失败后仍处理同一会话。
             </p>
             <div id="assignment-error" class="notice" role="alert">{{ board?.assignment.view.error }}</div>
@@ -180,8 +181,8 @@
                     type="button" id="assignment-cancel" :disabled="board?.assignment.saving()"
                     @click="!board?.assignment.saving() && closeDialog($event)">取消</button>
                 <button
-                    type="submit" id="assignment-save" class="primary" :disabled="board?.assignment.saving()">
-                    确认归入项目
+                    type="submit" id="assignment-save" class="primary" :disabled="board?.assignment.saving() || board?.assignment.view.loading || Boolean(board?.assignment.view.cloud && board?.assignment.view.error)">
+                    {{ board?.assignment.view.cloud ? "确认调整" : "确认归入项目" }}
                 </button>
             </div>
         </form>

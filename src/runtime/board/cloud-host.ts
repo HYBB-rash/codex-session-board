@@ -4,6 +4,7 @@ import type {
     CloudProject,
 } from "../../extensions/cloud-directory.js";
 import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
+import type { CloudProjectTargets } from "../../extensions/desktop/cloud-project-actions.js";
 import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
 import { boardDesktopRequest } from "../../extensions/desktop/main.js";
 import { readSettings } from "../../extensions/settings.js";
@@ -131,6 +132,12 @@ export function createCloudHost(
                             () => send() as Promise<CloudProject[]>,
                             current,
                             verify,
+                        );
+                    case "project-targets":
+                        return refresh.detail(
+                            scope,
+                            () => send() as Promise<CloudProjectTargets>,
+                            current,
                         );
                     case "read": {
                         const apply = readProjection(scope, cloud.id, cloud.observe);
