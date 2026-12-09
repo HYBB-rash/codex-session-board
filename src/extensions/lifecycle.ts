@@ -4,33 +4,32 @@ import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
 import type { SessionIntent } from "./session-intent.js";
 
-function followsHostSelection(phase: Phase, current: CardRecord): boolean {
-    if (!phaseIsFromTurn(current.phaseKey, phase.turnId)) return false;
-    if (!phase.terminal) return true;
-    return (
-        phase.at !== null &&
-        current.selectedAt !== undefined &&
-        current.selectedAt < phase.at &&
-        phase.at <= Date.now() / 1000
-    );
-}
-
 function staleExecution(phase: Phase, previous?: Phase): boolean {
     if (!previous) return false;
     if (previous.terminal && previous.turnId === phase.turnId && !phase.terminal) return true;
     return previous.at !== null && phase.at !== null && phase.at < previous.at;
 }
 
-export function acceptsHostPhase(phase: Phase, current: CardRecord, since: number): boolean {
-    if (phase.key === current.phaseKey || staleExecution(phase, current.execution)) return false;
-    if (current.decision === "defer" && (phase.at ?? 0) <= (current.selectedAt ?? since))
-        return false;
-    if (phase.turnId === current.manualTurnId) return followsHostSelection(phase, current);
-    if (!phase.terminal) return true;
-    return (
-        phaseIsFromTurn(current.phaseKey, phase.turnId) ||
-        (phase.at !== null && phase.at >= Math.floor(since))
-    );
+export function canUseHostPhase(
+    phase: Phase,
+    current: CardRecord,
+    orderedTurns: readonly string[],
+) {
+    const previous = current.execution;
+    if (!previous) return !phase.terminal || current.decision !== "defer";
+    if (previous.turnId === phase.turnId)
+        return !previous.terminal || (phase.terminal && phase.key === previous.key);
+    return orderedTurns[0] === phase.turnId && orderedTurns.indexOf(previous.turnId) > 0;
+}
+
+export function observeHostPhase(
+    current: CardRecord,
+    phase: Phase,
+    orderedTurns: readonly string[],
+): CardRecord | undefined {
+    if (!canUseHostPhase(phase, current, orderedTurns) || current.execution?.key === phase.key)
+        return;
+    return executionRecord({ ...current, phaseKey: phase.key }, phase);
 }
 
 export type LifecycleState = Phase["state"] | "deferred";
@@ -70,10 +69,7 @@ export function applySessionIntent(
     now = Date.now() / 1000,
 ): CardRecord {
     if (intent === "save-note") return record;
-    const current =
-        typeof evidence === "object" && !staleExecution(evidence, record.execution)
-            ? evidence
-            : null;
+    const current = typeof evidence === "object" ? evidence : null;
     const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
     if (intent === "resume-automatic") return base;
     if (evidence === "busy" || !canDeferLifecycle(current?.state ?? lifecycleState(record)))

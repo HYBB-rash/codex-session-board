@@ -58,10 +58,7 @@ export function runtimeState(
     if (status.type === "active") return activeTurn(status.activeFlags ?? [], turn.status);
     if (status.type === "systemError")
         return { state: "blocked", reason: "执行遇到系统异常，需要处理后继续。" };
-    const observedTerminal =
-        status.type === "idle" ||
-        (status.type === "notLoaded" &&
-            (turn.status === "completed" || validTime(turn.completedAt)));
+    const observedTerminal = status.type === "idle" || status.type === "notLoaded";
     if (!observedTerminal) return null;
     if (turn.status === "completed")
         return { state: "review", reason: "本轮执行已结束，等待你审阅结果。" };
@@ -74,14 +71,13 @@ export function runtimeState(
 
 export function unattributedInterruption(turn: Turn | undefined): boolean {
     if (turn?.status !== "interrupted") return false;
-    const message = turn.error?.message;
-    return typeof message !== "string" || !message.trim();
+    return turn.error?.codexErrorInfo == null;
 }
 
 export function runtimePhase(status: Thread["status"], turn: Turn | undefined): Phase | null {
     if (!turn?.id) return null;
     const terminal = status.type === "idle" || status.type === "notLoaded";
-    if (terminal && (!validTime(turn.completedAt) || unattributedInterruption(turn))) return null;
+    if (terminal && unattributedInterruption(turn)) return null;
     const decision = runtimeState(status, turn);
     if (!decision) return null;
     const flags = status.type === "active" ? [...new Set(status.activeFlags)].sort() : [];
@@ -92,7 +88,11 @@ export function runtimePhase(status: Thread["status"], turn: Turn | undefined): 
     return {
         ...decision,
         turnId: turn.id,
-        key: JSON.stringify([turn.id, decision.state, flags]),
+        key: JSON.stringify([
+            turn.id,
+            decision.state,
+            status.type === "systemError" ? ["systemError"] : flags,
+        ]),
         at: validTime(time) ? time : null,
         terminal,
     };

@@ -79,7 +79,7 @@ export interface Turn {
     itemsView?: string;
     startedAt?: number | null;
     completedAt?: number | null;
-    error?: { message: string } | null;
+    error?: { message: string; codexErrorInfo?: unknown } | null;
     items: {
         id: string;
         type: string;
@@ -693,13 +693,14 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             itemsView: "summary" | "notLoaded" | "full",
             cursor: string | null = null,
             timeoutMs?: number,
+            limit = 1,
         ): Promise<Page<Turn>> {
             return page(
                 connection,
                 "thread/turns/list",
                 {
                     threadId,
-                    limit: 1,
+                    limit,
                     sortDirection: "desc",
                     itemsView,
                     cursor,

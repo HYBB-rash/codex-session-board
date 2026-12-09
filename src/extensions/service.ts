@@ -74,12 +74,13 @@ import {
     type LedgerWrite,
 } from "./ledger.js";
 import {
-    acceptsHostPhase,
     applySessionIntent,
     canDeferLifecycle,
+    canUseHostPhase,
     type EditEvidence,
     executionRecord,
     lifecycleState,
+    observeHostPhase,
 } from "./lifecycle.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
@@ -194,6 +195,7 @@ interface HistoryRead {
     turnId?: string | null;
     inputKey?: string | null;
     unattributedInterruptionAt?: number | null;
+    phaseUncertain?: boolean;
 }
 
 function projectSubmission(body: object | undefined): ProjectSubmission {
@@ -307,6 +309,7 @@ function unconfirmedHostPhase(
     observed: HistoryRead | undefined,
     since: number,
 ) {
+    if (observed?.phaseUncertain) return true;
     if (status === "active" || status === "systemError")
         return !execution || execution.terminal || observed?.turnId !== execution.turnId;
     if (status === "idle" && execution?.state === "in_progress") return true;
@@ -325,26 +328,13 @@ function newInputRevision(current: CardRecord, turn: Turn | undefined) {
     return { inputKey, inputVersion: current.inputVersion + 1 };
 }
 
-function observedRecord(
-    current: CardRecord,
-    turn: Turn | undefined,
-    phase: Phase | null,
-    leftDeferPlacement: boolean,
-) {
+function observedRecord(current: CardRecord, turn: Turn | undefined, leftDeferPlacement: boolean) {
     const input = newInputRevision(current, turn);
-    const phaseChanged = phase !== null && current.phaseKey !== phase.key;
     const answer = turn && finalAnswer(turn) ? turn.id : undefined;
-    if (
-        !input &&
-        !phaseChanged &&
-        !leftDeferPlacement &&
-        (!answer || answer === current.previewTurnId)
-    )
-        return;
+    if (!input && !leftDeferPlacement && (!answer || answer === current.previewTurnId)) return;
     const next: CardRecord = {
         ...current,
         ...input,
-        ...(phase ? { phaseKey: phase.key } : {}),
         ...(answer ? { previewTurnId: answer } : {}),
     };
     if (leftDeferPlacement) delete next.deferred;
@@ -459,7 +449,9 @@ function canWrite(settings: BoardSettings, threadId: ThreadId): boolean {
     return settings.writableThreadIds?.includes(threadId) ?? true;
 }
 
-function runtimeArchiveBlock(status: Thread["status"]): string | undefined {
+function runtimeArchiveBlock(status: Thread["status"], latest?: Turn): string | undefined {
+    if (latest?.status === "inProgress") return "最新轮次正在执行";
+    if (unattributedInterruption(latest)) return "尚未核对最新轮次的中断原因";
     if (status.activeFlags?.includes("waitingOnApproval")) return "会话正在等待批准";
     if (status.activeFlags?.includes("waitingOnUserInput")) return "会话正在等待输入";
     if (status.type === "active") return "会话正在执行";
@@ -1446,26 +1438,60 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return;
         }
         await withInFlight(runtime.editing, id, async () => {
-            const latest = await readObservedTurn(connection, thread.id, id, historyTimeout);
             const current = runtime.records[id] ?? emptyRecord;
-            const accepted =
-                historyTimeout === undefined ? acceptedHostPhase(thread, latest, current) : null;
+            const read = await readObservedTurn(connection, thread.id, id, historyTimeout);
+            const verified = await verifyHostObservation(
+                connection,
+                thread,
+                id,
+                current,
+                read,
+                historyTimeout,
+            );
+            if (verified?.uncertain) return;
+            const latest = verified ? verified.latest : read;
             const next = observedRecord(
                 current,
                 latest,
-                accepted,
                 !hostTasks() && leftDeferred(current, context, connection.hostId, thread),
             );
-            if (!next) return;
-            const record = accepted ? await applyPhase(connection, thread, accepted, next) : next;
+            const execution =
+                verified?.phase &&
+                observeHostPhase(next ?? current, verified.phase, verified.orderedTurns);
+            const record = execution || next;
+            if (!record) return;
             delete record.pendingPhaseKey;
             await commitRecord(context, id, current.version, record, undefined, connection);
         });
     }
 
-    function acceptedHostPhase(thread: Thread, latest: Turn | undefined, current: CardRecord) {
-        const phase = hostTasks() ? runtimePhase(thread.status, latest) : null;
-        return phase && acceptsHostPhase(phase, current, runtime.observationSince) ? phase : null;
+    async function verifyHostObservation(
+        connection: HostConnection,
+        thread: Thread,
+        id: string,
+        current: CardRecord,
+        read: Turn | undefined,
+        timeout?: number,
+    ) {
+        if (
+            !hostTasks() ||
+            (!current.execution && (timeout !== undefined || !runtimePhase(thread.status, read)))
+        )
+            return;
+        const {
+            thread: fresh,
+            latest,
+            phase,
+            orderedTurns,
+        } = await inspectLifecycle(connection, thread.id, current, timeout);
+        const uncertain =
+            phase === "unverified" ||
+            phase === "busy" ||
+            (phase === "idle" && current.execution !== undefined);
+        const observed = runtime.historyReads.get(id);
+        if (observed) runtime.historyReads.set(id, { ...observed, phaseUncertain: uncertain });
+        if (!uncertain) publishThread(connection.hostId, fresh);
+        return { latest, phase: typeof phase === "object" ? phase : null, orderedTurns, uncertain };
     }
 
     async function readObservedTurn(
@@ -1478,6 +1504,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             const latest = (await desktop.turns(connection, threadId, "summary", null, timeout))
                 .data[0];
+            desktop.assertCurrent(connection);
             runtime.historyReads.set(id, {
                 sequence,
                 turnId: latest?.id ?? null,
@@ -1491,18 +1518,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             runtime.historyReads.set(id, { sequence, error: errorText(error) });
             throw error;
         }
-    }
-
-    async function applyPhase(
-        connection: HostConnection,
-        thread: Thread,
-        phase: Phase,
-        next: CardRecord,
-    ): Promise<CardRecord> {
-        const { thread: current, latest } = await inspectThread(connection, thread.id);
-        if (runtimePhase(current.status, latest)?.key !== phase.key)
-            throw new Error("会话执行状态已变更，等待重新观察");
-        return executionRecord(next, phase);
     }
 
     function buildCard(
@@ -2024,6 +2039,32 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { thread, latest };
     }
 
+    async function inspectLifecycle(
+        connection: HostConnection,
+        id: ThreadId,
+        current: CardRecord,
+        timeout?: number,
+    ) {
+        const before = await desktop.read(connection, id, false, timeout);
+        const { data } = await desktop.turns(
+            connection,
+            id,
+            "summary",
+            null,
+            timeout,
+            current.execution ? 16 : 1,
+        );
+        const thread = await desktop.read(connection, id, false, timeout);
+        desktop.assertCurrent(connection);
+        const latest = data[0];
+        const first = hostEditEvidence(before.status, latest);
+        const last = hostEditEvidence(thread.status, latest);
+        const orderedTurns = data.map(({ id }) => id);
+        const ordered = typeof last !== "object" || canUseHostPhase(last, current, orderedTurns);
+        const phase: EditEvidence = ordered && isDeepStrictEqual(first, last) ? last : "unverified";
+        return { thread, latest: ordered ? latest : undefined, phase, orderedTurns };
+    }
+
     async function updateSession(edit: Edit) {
         if (runtime.editing.has(edit.id)) throw new Error("该卡片正在保存");
         return withInFlight(runtime.editing, edit.id, () => updateCard(edit));
@@ -2034,10 +2075,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (card.readOnly) throw new Error("此会话目前只读");
         const submittedSection = nativeSectionVersion(edit.sectionVersion);
         const context = await freshContext();
-        const { thread: before, latest } = await inspectThread(connection, card.threadId);
+        const current = runtime.records[edit.id] ?? emptyRecord;
+        const lifecycle =
+            hostTasks() && edit.intent !== "save-note"
+                ? await inspectLifecycle(connection, card.threadId, current)
+                : undefined;
+        const { thread: before, latest } =
+            lifecycle ?? (await inspectThread(connection, card.threadId));
         await verifyConnection(connection, context);
         const from = taskPlacement(context, card.hostId, before);
-        const current = runtime.records[edit.id] ?? emptyRecord;
+        const evidence = lifecycle?.phase ?? "unverified";
         const input = newInputRevision(current, latest);
         if (input) {
             await commitRecord(
@@ -2057,7 +2104,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !sameCardRevision({ ...edit, sectionVersion: submittedSection }, revision)
         )
             throw new Error("卡片位置或输入已更新，请刷新后重试");
-        return { card, connection, context, before, from, latest, current };
+        return {
+            card,
+            connection,
+            context,
+            before,
+            from,
+            latest,
+            current,
+            evidence,
+        };
     }
 
     async function updateCard(edit: Edit) {
@@ -2081,11 +2137,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function editHostRecord(
         edit: Edit,
-        { current, before, latest }: Awaited<ReturnType<typeof resolveEdit>>,
+        { current, evidence }: Awaited<ReturnType<typeof resolveEdit>>,
         intent: SessionIntent,
         position: Placement,
     ): CardRecord {
-        const evidence = hostEditEvidence(before.status, latest);
         const changed = applySessionIntent(
             current,
             intent,
@@ -2638,9 +2693,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function verifyArchiveInput(item: ArchiveItem, before: Thread, latest: Turn | undefined) {
-        const blocked = runtimeArchiveBlock(before.status);
+        const blocked = runtimeArchiveBlock(before.status, latest);
         if (blocked) throw new ArchivePreconditionError(blocked);
-        if (latest?.status === "inProgress") throw new ArchivePreconditionError("最新轮次正在执行");
         if (item.turnId !== undefined && item.turnId !== (latest?.id ?? null))
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
         if (item.inputKey !== undefined && item.inputKey !== turnInput(latest))
