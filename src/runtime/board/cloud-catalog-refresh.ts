@@ -1,11 +1,12 @@
 import type {
+    CloudConversation,
     CloudDirectory,
     CloudHistoryWindow,
     CloudProject,
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
-import type { DesktopAccount } from "../../extensions/desktop/identity.js";
+import type { DesktopAccount, ThreadId } from "../../extensions/desktop/identity.js";
 import { type ReconciledCatalog, reconcileCloudCatalog } from "./cloud-catalog.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import {
@@ -22,6 +23,7 @@ export type CloudCatalogRefresh = {
 
 type Fresh<T> = { value: T; expiresAt: number };
 type EarlyRead<T> = { pending?: Promise<T>; recent?: Fresh<T> & { startedAt: number } };
+type ObservedRead = { sender: object; pending: Promise<CloudConversation> };
 type WorkspaceRead = {
     cooldown: ReturnType<typeof createCloudReadCooldown>;
     revision: number;
@@ -31,6 +33,7 @@ type WorkspaceRead = {
     activeHead: EarlyRead<CloudHistoryWindow>;
     activePages: Map<number, EarlyRead<CloudHistoryWindow>>;
     archivedPages: Map<number, EarlyRead<CloudHistoryWindow>>;
+    observedDetails: Map<ThreadId, ObservedRead>;
     projects: EarlyRead<CloudProject[]>;
 };
 
@@ -60,6 +63,7 @@ export function createCloudCatalogRefresh(
             activeHead: {},
             activePages: new Map<number, EarlyRead<CloudHistoryWindow>>(),
             archivedPages: new Map<number, EarlyRead<CloudHistoryWindow>>(),
+            observedDetails: new Map(),
             projects: {},
         };
         workspaces.set(scope, state);
@@ -69,6 +73,14 @@ export function createCloudCatalogRefresh(
         };
         current();
         return { state, current };
+    }
+
+    function revisionGuard(state: WorkspaceRead, current: () => void) {
+        const revision = state.revision;
+        return () => {
+            current();
+            if (state.revision !== revision) throw new Error("云端会话目录已变更");
+        };
     }
 
     function startEarlyRead<T>(
@@ -101,6 +113,50 @@ export function createCloudCatalogRefresh(
         if (!isCloudRateLimited(error)) return error;
         state.cooldown.pauseAfter(error);
         return cloudReadPauseError(state.cooldown.until());
+    }
+
+    async function readDetail<T>(
+        state: WorkspaceRead,
+        readApp: () => Promise<T>,
+        current: () => void,
+    ) {
+        if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
+        try {
+            const result = await readApp();
+            current();
+            return result;
+        } catch (error) {
+            throw readFailure(state, error, current);
+        }
+    }
+
+    async function observeDetail(
+        scope: string,
+        id: ThreadId,
+        sender: object,
+        readApp: () => Promise<CloudConversation>,
+        assertWorkspace: () => void,
+        verifyWindow: () => Promise<unknown>,
+    ) {
+        const { state, current } = workspace(scope, assertWorkspace);
+        const assertRevision = revisionGuard(state, current);
+        for (
+            let existing = state.observedDetails.get(id);
+            existing && existing.sender !== sender;
+            existing = state.observedDetails.get(id)
+        ) {
+            const row = await joinEarlyRead(existing.pending, current);
+            assertRevision();
+            if (row === undefined) continue;
+            await verifyWindow();
+            assertRevision();
+            return row;
+        }
+        const read = readDetail(state, readApp, assertRevision).finally(() => {
+            if (state.observedDetails.get(id)?.pending === read) state.observedDetails.delete(id);
+        });
+        state.observedDetails.set(id, { sender, pending: read });
+        return read;
     }
 
     async function joinEarlyRead<T>(pending: Promise<T>, current: () => void) {
@@ -216,17 +272,11 @@ export function createCloudCatalogRefresh(
         historyReadForOffset(state.archivedPages, offset),
     );
     return {
-        async detail<T>(scope: string, readApp: () => Promise<T>, assertWorkspace: () => void) {
+        detail<T>(scope: string, readApp: () => Promise<T>, assertWorkspace: () => void) {
             const { state, current } = workspace(scope, assertWorkspace);
-            if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
-            try {
-                const result = await readApp();
-                current();
-                return result;
-            } catch (error) {
-                throw readFailure(state, error, current);
-            }
+            return readDetail(state, readApp, current);
         },
+        observeDetail,
         async history(
             scope: string,
             readApp: () => Promise<CloudHistoryWindow>,
@@ -291,6 +341,7 @@ export function createCloudCatalogRefresh(
             state.activeHead = {};
             state.activePages.clear();
             state.archivedPages.clear();
+            state.observedDetails.clear();
             delete state.projects.recent;
             delete state.projects.pending;
         },

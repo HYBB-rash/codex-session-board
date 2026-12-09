@@ -139,6 +139,53 @@ test("a cloud detail rate limit pauses other windows and the catalogue until one
     assert.equal(second.calls(), 5);
 });
 
+test("official windows share only in-flight observations of the same cloud conversation", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-exact-read-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const second = fixture(directory, channels);
+    const changedWindow = fixture(directory, channels);
+    const id = "00000000-0000-4000-8000-000000000026";
+    const otherId = "00000000-0000-4000-8000-000000000027";
+    const observation = { ...account, kind: "cloud", action: "read", id, observe: true };
+    const row = { id, title: "confirmed snapshot" };
+    const pending = deferred<typeof row>();
+    first.native.push(account, pending.promise);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    const initial = first.request(desktop, observation);
+    const shared = second.request(desktop, observation);
+    void shared.catch(() => {});
+    changedWindow.native.push({ ...account, userId: "other-user" });
+    const rejected = assert.rejects(changedWindow.request(desktop, observation), /工作区已变更/);
+    assert.equal(second.calls(), 0);
+    assert.equal(changedWindow.calls(), 0);
+
+    second.native.push({ id: otherId }, { ...row, title: "interactive read" });
+    assert.deepEqual(await second.request(desktop, { ...observation, id: otherId }), {
+        id: otherId,
+    });
+    assert.deepEqual(await second.request(desktop, { ...observation, observe: undefined }), {
+        ...row,
+        title: "interactive read",
+    });
+    second.native.push(account);
+    pending.resolve(row);
+    assert.deepEqual(await initial, row);
+    assert.deepEqual(await shared, row);
+    await rejected;
+    assert.equal(changedWindow.calls(), 1, "only the receiver's identity should be checked");
+    assert.equal(first.calls(), 2);
+    assert.equal(second.calls(), 3);
+
+    second.native.push({ ...row, title: "newer snapshot" });
+    assert.deepEqual(await second.request(desktop, observation), {
+        ...row,
+        title: "newer snapshot",
+    });
+    assert.equal(second.calls(), 4, "the completed observation must not be reused");
+});
+
 test("a remaining App window can take over a failed scan and cannot reuse it across identities", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-directory-owner-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));

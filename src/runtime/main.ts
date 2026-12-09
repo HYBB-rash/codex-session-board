@@ -242,7 +242,7 @@ function registerIpc(
         (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
     );
     handleBoard(ipcMain, "codex-enhancer:board-desktop", (event, command) =>
-        cloud.desktop(command, (script) => event.sender.executeJavaScript(script)),
+        cloud.desktop(command, (script) => event.sender.executeJavaScript(script), event.sender),
     );
     handleBoard(ipcMain, "codex-enhancer:cloud-pending-writes", (_event, scope, id) =>
         cloud.pending(scope, id),

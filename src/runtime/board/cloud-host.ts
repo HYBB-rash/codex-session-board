@@ -97,7 +97,7 @@ export function createCloudHost(
         if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
     }
 
-    async function desktop(command: unknown, execute: Execute) {
+    async function desktop(command: unknown, execute: Execute, sender?: object) {
         return boardDesktopRequest(execute, command, {
             async change(change, send) {
                 const scope = cloudWorkspaceScope(accountKey(change));
@@ -134,7 +134,10 @@ export function createCloudHost(
                         );
                     case "read": {
                         const apply = readProjection(scope, cloud.id, cloud.observe);
-                        const result = await refresh.detail(scope, send, current);
+                        const read = () => send() as Promise<CloudConversation>;
+                        const result = await (cloud.observe && sender
+                            ? refresh.observeDetail(scope, cloud.id, sender, read, current, verify)
+                            : refresh.detail(scope, read, current));
                         try {
                             apply?.(result);
                         } catch {}
