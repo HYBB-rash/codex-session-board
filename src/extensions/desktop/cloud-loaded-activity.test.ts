@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readLoadedCloudActivity } from "./cloud-loaded-activity.js";
+import { readLoadedCloudActivity, waitForLoadedCloudActivity } from "./cloud-loaded-activity.js";
 import { isThreadId } from "./identity.js";
+import type { DesktopScope } from "./world.js";
 
-test("loaded App messages confirm only the same conversation's visible and acknowledged turn", () => {
+function loadedTurn() {
     const id = "00000000-0000-4000-8000-000000000001";
     assert(isThreadId(id));
     const prompt = "00000000-0000-4000-8000-000000000002";
@@ -32,13 +33,18 @@ test("loaded App messages confirm only the same conversation's visible and ackno
             },
         },
     };
-    const scope = {
-        get<T>(atom: { value: T }, key?: string) {
+    const scope: DesktopScope = {
+        get<T>(atom: { value: T }, key?: string): T {
             assert.equal(key, id);
             return atom.value;
         },
         set: undefined,
     };
+    return { id, prompt, atoms, scope };
+}
+
+test("loaded App messages confirm only the same conversation's visible and acknowledged turn", () => {
+    const { id, prompt, atoms, scope } = loadedTurn();
     const read = (turnId = prompt, terminal = true) =>
         readLoadedCloudActivity(scope, atoms, id, { turnId, terminal });
     assert.equal(read()?.phase?.state, "review");
@@ -66,4 +72,79 @@ test("loaded App messages confirm only the same conversation's visible and ackno
     atoms.iU.value = null;
     atoms.Jv.value.prompt.message.create_time = 0;
     assert.equal(read(prompt, false), null);
+});
+
+function optimisticTurn() {
+    const { id, prompt, atoms, scope } = loadedTurn();
+    atoms.iU.value = prompt;
+    atoms.Od.value = "prompt";
+    let update: Parameters<NonNullable<DesktopScope["watch"]>>[0] | undefined;
+    scope.watch = (listener) => {
+        assert.equal(update, undefined);
+        update = listener;
+        update(scope);
+        return () => {
+            update = undefined;
+        };
+    };
+    const pending = (signal: AbortSignal) =>
+        waitForLoadedCloudActivity(scope, atoms, id, { turnId: prompt, terminal: false }, signal);
+    const changed = () => update?.(scope);
+    return { id, prompt, atoms, scope, pending, changed, watching: () => Boolean(update) };
+}
+
+test("a visible optimistic turn is confirmed on the App acknowledgement without another hint", async () => {
+    const { atoms, pending, changed, watching } = optimisticTurn();
+    const result = pending(new AbortController().signal);
+    assert(watching());
+    atoms.H.value = true;
+    changed();
+    await Promise.resolve();
+    assert(watching(), "running by itself is still optimistic");
+    atoms.iU.value = null;
+    changed();
+    assert.equal((await result)?.phase.state, "in_progress");
+    assert.equal(watching(), false);
+});
+
+test("the acknowledgement wait releases its App watcher on departure or timeout", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { atoms, pending, changed, watching } = optimisticTurn();
+    const departure = new AbortController();
+    let result = pending(departure.signal);
+    assert(watching());
+    departure.abort();
+    assert.equal(await result, null);
+    assert.equal(watching(), false);
+
+    result = pending(new AbortController().signal);
+    assert(watching());
+    t.mock.timers.tick(1250);
+    assert.equal(await result, null);
+    assert.equal(watching(), false);
+    atoms.H.value = true;
+    atoms.iU.value = null;
+    changed();
+});
+
+test("unrelated and terminal hints do not wait for an optimistic turn", async () => {
+    const { id, prompt, atoms, scope, watching } = optimisticTurn();
+    const signal = new AbortController().signal;
+    const oldTurn = "00000000-0000-4000-8000-000000000008";
+    const stale = waitForLoadedCloudActivity(
+        scope,
+        atoms,
+        id,
+        { turnId: oldTurn, terminal: false },
+        signal,
+    );
+    const terminal = waitForLoadedCloudActivity(
+        scope,
+        atoms,
+        id,
+        { turnId: prompt, terminal: true },
+        signal,
+    );
+    assert.equal(watching(), false);
+    assert.deepEqual(await Promise.all([stale, terminal]), [null, null]);
 });

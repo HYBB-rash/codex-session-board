@@ -13,7 +13,7 @@ import type {
 import type { TodoComposerBinding } from "../todo/types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
-import { readLoadedCloudActivity } from "./cloud-loaded-activity.js";
+import { waitForLoadedCloudActivity } from "./cloud-loaded-activity.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
@@ -888,6 +888,50 @@ export function isNativeDesktopWindow(): boolean {
     );
 }
 
+async function visibleCloudActivity(
+    { id, hint }: Extract<CloudCommand, { action: "loaded-activity" }>,
+    modules: DesktopModules,
+    scope: DesktopScope,
+    lifetime: AbortController,
+    current: () => void,
+) {
+    const router = desktopRouter();
+    const path = router.state?.location?.pathname;
+    const page = renderedCloudPage(id);
+    if (cloudThreadOnRoute(path) !== id || !page) return null;
+    const native = exported(
+        modules,
+        [
+            "jS:()=>",
+            "jT:()=>",
+            "BC:()=>",
+            "qG:()=>",
+            "Lk:()=>",
+            "Jv:()=>",
+            "Od:()=>",
+            "H:()=>",
+            "iU:()=>",
+        ],
+        false,
+    );
+    const stopRoute = router.subscribe?.((state) => {
+        if (state.location?.pathname !== path) lifetime.abort();
+    });
+    window.addEventListener("pagehide", () => lifetime.abort(), { signal: lifetime.signal });
+    try {
+        const activity = await waitForLoadedCloudActivity(scope, native, id, hint, lifetime.signal);
+        current();
+        return !lifetime.signal.aborted &&
+            router.state?.location?.pathname === path &&
+            renderedCloudPage(id) === page
+            ? activity
+            : null;
+    } finally {
+        stopRoute?.();
+        lifetime.abort();
+    }
+}
+
 async function desktopCloudCommand(
     command: CloudCommand,
     modules: DesktopModules,
@@ -897,10 +941,14 @@ async function desktopCloudCommand(
     const atoms = desktopAccountAtoms(modules);
     if (command.action === "change" && !scope.watch)
         throw new Error("此 App 构建无法观察工作区切换");
+    const lifetime = new AbortController();
     let retired = false;
     const detach = scope.watch?.((reader) => {
         const identity = readDesktopAccount(reader, atoms);
-        if (!identity || accountKey(account) !== accountKey(identity)) retired = true;
+        if (!identity || accountKey(account) !== accountKey(identity)) {
+            retired = true;
+            lifetime.abort();
+        }
     });
     const current = () => {
         const identity = readDesktopAccount(scope, atoms);
@@ -909,32 +957,8 @@ async function desktopCloudCommand(
     };
     try {
         current();
-        if (command.action === "loaded-activity") {
-            const { id, hint } = command;
-            if (
-                cloudThreadOnRoute(desktopRouter().state?.location?.pathname) !== id ||
-                !renderedCloudPage(id)
-            )
-                return null;
-            const native = exported(
-                modules,
-                [
-                    "jS:()=>",
-                    "jT:()=>",
-                    "BC:()=>",
-                    "qG:()=>",
-                    "Lk:()=>",
-                    "Jv:()=>",
-                    "Od:()=>",
-                    "H:()=>",
-                    "iU:()=>",
-                ],
-                false,
-            );
-            const activity = readLoadedCloudActivity(scope, native, id, hint);
-            current();
-            return activity;
-        }
+        if (command.action === "loaded-activity")
+            return await visibleCloudActivity(command, modules, scope, lifetime, current);
         if (command.action === "new") {
             await openCloudComposer(
                 command,

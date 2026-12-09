@@ -1115,6 +1115,56 @@ test("a loaded running turn still checks for an exact receipt of the same turn",
     assert.deepEqual(observed, [running]);
 });
 
+test("a completion hint replaces an App acknowledgement wait without reading exact detail", async () => {
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000026",
+        is_archived: false,
+    });
+    const running = activity("current-turn", "in_progress", 1000);
+    const finished = { ...activity("current-turn", "review", 1001), replyAt: 1001 };
+    let acknowledge!: (result: CloudActivity) => void;
+    const pending = new Promise<CloudActivity>((resolve) => {
+        acknowledge = resolve;
+    });
+    const checks: boolean[] = [];
+    const accepted: CloudActivity[] = [];
+    let exactReads = 0;
+    const observer = createCloudObservation(
+        {
+            async history() {
+                assert.fail("history was requested");
+            },
+            read: async () => {
+                exactReads++;
+                return row;
+            },
+            current() {},
+            accept: async () => true,
+            loadedActivity: {
+                async read(_id, hint) {
+                    checks.push(hint.terminal);
+                    return hint.terminal ? finished : pending;
+                },
+                async accept(_id, result) {
+                    accepted.push(result);
+                    return true;
+                },
+            },
+        },
+        999,
+        () => 1002000,
+    );
+    const start = { turnId: "current-turn", terminal: false };
+    assert(observer.followSubmission(row.id, start));
+    assert(observer.followSubmission(row.id, { ...start, terminal: true }));
+    assert.equal(observer.followSubmission(row.id, start), false);
+    acknowledge(running);
+    await observer.runSubmissions();
+    assert.deepEqual(checks, [false, true]);
+    assert.deepEqual(accepted, [finished]);
+    assert.equal(exactReads, 0);
+});
+
 test("a new submission cannot shorten the App rate-limit backoff", async () => {
     let clock = 1000000;
     let reads = 0;

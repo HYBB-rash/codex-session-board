@@ -342,10 +342,11 @@ export function createCloudObservation(
                 ports.current();
                 if (submitted.get(id) !== submission || !isLoadedCloudActivity(activity, hint))
                     return false;
-                if (!(await port.accept(id, activity))) return false;
+                if (!(await port.accept(id, activity)) || submitted.get(id) !== submission)
+                    return false;
                 checked.set(id, clock());
                 if (hint.terminal) {
-                    if (submitted.get(id) === submission) submitted.delete(id);
+                    submitted.delete(id);
                     running.delete(id);
                 } else {
                     submission.loadedRunning = true;
@@ -354,6 +355,17 @@ export function createCloudObservation(
                 ports.published?.();
                 return true;
             });
+    }
+
+    async function checkLoadedActivity(
+        id: ThreadId,
+        submission: FollowedSubmission | undefined,
+        reading: Promise<boolean>,
+    ) {
+        if (await reading) return true;
+        const latest = submitted.get(id);
+        if (latest === submission) return false;
+        return (await acceptLoadedActivity(id, latest)) ?? false;
     }
 
     async function checkExactDetail(
@@ -388,7 +400,7 @@ export function createCloudObservation(
         const submission = submitted.get(id);
         try {
             const loaded = acceptLoadedActivity(id, submission);
-            if (loaded && (await loaded)) return;
+            if (loaded && (await checkLoadedActivity(id, submission, loaded))) return;
             if (!cooldown.paused()) await checkExactDetail(id, now, rows);
         } catch (failure) {
             ports.current();
@@ -517,7 +529,8 @@ export function createCloudObservation(
             const previous = existing?.hint;
             if (
                 existing &&
-                (!hint || (previous?.turnId === hint.turnId && previous.terminal === hint.terminal))
+                (!hint ||
+                    (previous?.turnId === hint.turnId && (previous.terminal || !hint.terminal)))
             )
                 return false;
             submitted.set(id, { expiresAt: clock() + submittedLifetime, hint });
