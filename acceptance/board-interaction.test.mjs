@@ -1824,8 +1824,8 @@ async function boardDefaults(host) {
     find("#new-session").click();
     await until(() => find("#new-target[open]"), "missing target picker");
     requireInBrowser(
-        find("#new-host").value === "local" &&
-            find("#new-project").selectedOptions[0]?.text === "本机默认工作区",
+        find("#new-host").dataset.value === "local" &&
+            find("#new-project").textContent.trim() === "本机默认工作区",
         "new session did not default to the local workspace",
     );
     find("#new-target-open").click();
@@ -1973,17 +1973,16 @@ async function cloudProjectDraft(host) {
     await until(() => find("#new-target[open]"), "missing new-session picker");
     const source = find("#new-source");
     requireInBrowser(
-        source.value === "codex" && find("#new-host").value === "local",
+        source.dataset.value === "codex" && find("#new-host").dataset.value === "local",
         "cloud project changed the local default",
     );
     requireInBrowser(
         find("main").textContent.includes("正在读取 Chat 和 Work 会话"),
         "cached project selection waited for the directory",
     );
-    source.value = "chat";
-    source.dispatchEvent(new Event("change", { bubbles: true }));
+    chooseOption(source, "chat");
     await until(
-        () => find("#new-project").value === projectId,
+        () => find("#new-project").dataset.value === projectId,
         "Chat did not inherit the cloud project",
     );
     find("#new-target-open").click();
@@ -1993,22 +1992,30 @@ async function cloudProjectDraft(host) {
     );
     (await until(() => find("#new-session:enabled"), "could not reopen picker")).click();
     const workSource = await until(() => find("#new-target[open] #new-source"), "missing picker");
-    requireInBrowser(workSource.value === "codex", "cloud draft changed the default source");
-    const choose = (mode) => {
-        workSource.value = mode;
-        workSource.dispatchEvent(new Event("change", { bubbles: true }));
-    };
+    requireInBrowser(
+        workSource.dataset.value === "codex",
+        "cloud draft changed the default source",
+    );
+    const choose = (mode) => chooseOption(workSource, mode);
     choose("work");
     const destination = find("#new-project");
     await until(
-        () => destination.checkVisibility() && destination.value === projectId,
+        () => destination.checkVisibility() && destination.dataset.value === projectId,
         "Work did not inherit the visible cloud project",
     );
-    destination.value = otherProjectId;
+    chooseOption(destination, otherProjectId);
     choose("chat");
-    requireInBrowser(destination.value === otherProjectId, "switching to Chat lost the project");
+    await until(() => workSource.dataset.value === "chat", "Chat selection was not applied");
+    requireInBrowser(
+        destination.dataset.value === otherProjectId,
+        "switching to Chat lost the project",
+    );
     choose("work");
-    requireInBrowser(destination.value === otherProjectId, "switching to Work lost the project");
+    await until(() => workSource.dataset.value === "work", "Work selection was not applied");
+    requireInBrowser(
+        destination.dataset.value === otherProjectId,
+        "switching to Work lost the project",
+    );
     find("#new-target-open").click();
     await until(
         () =>
@@ -2033,9 +2040,12 @@ async function earlyCloudDraft(host) {
             () => find("#new-target[open] #new-source"),
             "cloud sources waited for the directory",
         );
-        requireInBrowser(source.value === "codex", "new session changed the default source");
-        source.value = mode;
-        source.dispatchEvent(new Event("change", { bubbles: true }));
+        requireInBrowser(
+            source.dataset.value === "codex",
+            "new session changed the default source",
+        );
+        chooseOption(source, mode);
+        await until(() => source.dataset.value === mode, "draft type did not change");
     }
     host.cloud.enabled = true;
     host.cloud.loading = true;
@@ -2044,7 +2054,7 @@ async function earlyCloudDraft(host) {
     for (const [index, mode] of ["chat", "work"].entries()) {
         await open(mode);
         requireInBrowser(
-            loading() && project().options.length === 1 && project().value === "",
+            loading() && choiceValues(project()).length === 1 && project().dataset.value === "",
             "the default cloud target is unavailable during loading",
         );
         find("#new-target-open").click();
@@ -2056,16 +2066,22 @@ async function earlyCloudDraft(host) {
     host.cloud.projects = [confirmed];
     refresh();
     await until(
-        () => project().options[1]?.value === confirmed.id,
+        () => choiceValues(project())[1] === confirmed.id,
         "confirmed project did not appear in the open picker",
     );
     requireInBrowser(loading(), "project display waited for history");
-    requireInBrowser(project().value === "", "directory changed the selected default workspace");
-    project().value = confirmed.id;
+    requireInBrowser(
+        project().dataset.value === "",
+        "directory changed the selected default workspace",
+    );
+    chooseOption(project(), confirmed.id);
     host.cloud.projects = [...host.cloud.projects, { id: "g-p-other", title: "另一个项目" }];
     refresh();
-    await until(() => project().options.length === 3, "updated catalogue did not appear");
-    requireInBrowser(project().value === confirmed.id, "directory changed the selected project");
+    await until(() => choiceValues(project()).length === 3, "updated catalogue did not appear");
+    requireInBrowser(
+        project().dataset.value === confirmed.id,
+        "directory changed the selected project",
+    );
     host.cloud.loading = false;
     host.cloud.projects = host.cloud.projects.filter(({ id }) => id !== confirmed.id);
     refresh();

@@ -590,22 +590,16 @@ export function startBoardPage(
                 };
         },
     });
-    const newTarget = createBoardNewTarget(
-        byId("new-target"),
-        byId("new-host"),
-        byId("new-project"),
-        byId("draft-recovery"),
-        {
-            ...dialog,
-            browse,
-            todo: todos,
-            setCreating: (value) => {
-                creating.value = value;
-            },
-            dragActive,
-            editorOpen,
+    const newTarget = createBoardNewTarget(byId("new-target"), byId("draft-recovery"), {
+        ...dialog,
+        browse,
+        todo: todos,
+        setCreating: (value) => {
+            creating.value = value;
         },
-    );
+        dragActive,
+        editorOpen,
+    });
     const assignment = createProjectAssignment(
         byId("project-assignment"),
         byId("assignment-project"),

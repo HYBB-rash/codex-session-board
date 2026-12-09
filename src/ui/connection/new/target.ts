@@ -2,10 +2,12 @@ import { nextTick, shallowReactive } from "vue";
 import { errorText } from "../../../error-text.js";
 import type { CloudDraftTarget } from "../../../extensions/desktop/cloud-composer.js";
 import type { DraftInput, DraftResult } from "../../../extensions/drafts.js";
-import { cloudProjectFilter, labelledCloudProjects } from "../../browse/cloud-projects";
+import { cloudProjectFilter } from "../../browse/cloud-projects";
+import { cloudProjectFacts, localProjectFacts, projectChoices } from "../../browse/project-choices";
 import type { CatalogProject, createBoardBrowse, HostOption } from "../../browse/scope";
 import type { BoardDialogPorts, BoardSnapshot, BoardWritePorts } from "../../controller";
 import { tryBrowserStorage } from "../../shared/browser-storage";
+import type { Choice } from "../../shared/selection";
 import type { createBoardTodos } from "../../todos";
 
 type DraftRequest = DraftInput & { projectId: string };
@@ -43,16 +45,20 @@ function pickerHint(projects: CatalogProject[], available: boolean, todo: boolea
 
 export function createBoardNewTarget(
     dialog: HTMLDialogElement,
-    host: HTMLSelectElement,
-    project: HTMLSelectElement,
     recoveryDialog: HTMLDialogElement,
     ports: TargetPorts,
 ) {
     const { catalog, filters } = ports.browse;
-    const { hostOptions, hostProjects, hostName, projectLabel } = catalog;
+    const { hostOptions, hostProjects, hostName } = catalog;
     const { state: scope } = filters;
     const view = shallowReactive({
+        active: false,
         todo: false,
+        host: "",
+        project: null as string | null,
+        hosts: [] as Choice[],
+        projects: [] as Choice[],
+        hostLocked: false,
         cloudEnabled: false,
         mode: "codex" as "codex" | CloudDraftTarget["mode"],
         available: false,
@@ -74,40 +80,43 @@ export function createBoardNewTarget(
         return connection?.connected === true && connection.catalog?.cached === false;
     }
 
-    function optionsForHost() {
-        if (view.mode !== "codex") return cloudOptions();
-        const projects = hostProjects(host.value);
-        const options = projects
-            .filter(todoOrigin ? ports.todo.canCreateProject : canCreateSessionProject)
-            .map((item) => new Option(projectLabel(item), item.id));
-        if (host.value === "local")
-            options.unshift(new Option(todoOrigin ? "默认工作区" : "本机默认工作区", ""));
-        project.replaceChildren(...options);
-        project.required = host.value !== "local";
+    function optionsForHost(keepSelection = false) {
+        const projects = hostProjects(view.host);
+        const available = projects.filter(
+            todoOrigin ? ports.todo.canCreateProject : canCreateSessionProject,
+        );
+        const options = projectChoices(
+            available.map((item) => localProjectFacts(item)),
+            ({ id }) => id,
+        );
+        if (view.host === "local")
+            options.unshift({ id: "", name: todoOrigin ? "默认工作区" : "本机默认工作区" });
+        view.projects = options;
+        if (!keepSelection) view.project = options[0]?.id ?? null;
         view.available = options.length > 0;
         view.hint = pickerHint(projects, view.available, view.todo);
     }
 
-    function cloudOptions(selected?: string) {
+    function selectHost(value: string) {
+        if (view.hostLocked || !view.hosts.some(({ id }) => id === value)) return;
+        view.host = value;
+        optionsForHost();
+    }
+
+    function selectProject(value: string) {
+        if (view.projects.some(({ id }) => id === value)) view.project = value;
+    }
+
+    function cloudOptions(selected?: string | null) {
         const projects = ports.snapshot().cloudProjects ?? [];
-        const options = [
-            new Option("默认工作区", ""),
-            ...labelledCloudProjects(projects).map(({ id, label }) => new Option(label, id)),
+        view.projects = [
+            { id: "", name: "默认工作区" },
+            ...projectChoices(projects.map(cloudProjectFacts), ({ id }) => id),
         ];
-        if (
-            options.length !== project.options.length ||
-            options.some(
-                ({ value, text }, index) =>
-                    value !== project.options[index]?.value ||
-                    text !== project.options[index]?.text,
-            )
-        )
-            project.replaceChildren(...options);
         const scoped = scope.search
             ? undefined
             : projects.find(({ id }) => cloudProjectFilter(id) === scope.project);
-        project.value = selected ?? scoped?.id ?? "";
-        project.required = false;
+        view.project = selected ?? scoped?.id ?? "";
         view.available = true;
         view.hint = "在原生输入页发送第一句话后创建会话。";
     }
@@ -115,7 +124,7 @@ export function createBoardNewTarget(
     function selectMode(mode: string) {
         if (mode !== "codex" && (!view.cloudEnabled || (mode !== "chat" && mode !== "work")))
             return;
-        const selected = view.mode === "codex" ? undefined : project.value;
+        const selected = view.mode === "codex" ? undefined : view.project;
         view.mode = mode;
         if (mode === "codex") optionsForHost();
         else cloudOptions(selected);
@@ -145,8 +154,10 @@ export function createBoardNewTarget(
             ports.announce(origin ? "没有可用的 TODO 执行主机。" : removedHost, true);
             return;
         }
-        host.replaceChildren(...hosts.map((item) => new Option(hostName(item), item.value)));
-        host.disabled = scope.host !== "all";
+        view.hosts = hosts.map((item) => ({ id: item.value, name: hostName(item) }));
+        view.host = hosts[0]?.value ?? "";
+        view.hostLocked = scope.host !== "all";
+        view.active = true;
         todoOrigin = origin;
         view.todo = Boolean(origin);
         view.cloudEnabled = !origin && ports.snapshot().cloudEnabled === true;
@@ -154,13 +165,15 @@ export function createBoardNewTarget(
         optionsForHost();
         if (!scope.search && scope.project.startsWith("project:")) {
             const selected = scope.project.slice("project:".length);
-            if ([...project.options].some((option) => option.value === selected))
-                project.value = selected;
+            selectProject(selected);
         }
         opening = true;
         await nextTick();
         opening = false;
-        if (!dialog.isConnected || ports.locked()) return;
+        if (!dialog.isConnected || ports.locked()) {
+            view.active = false;
+            return;
+        }
         dialog.showModal();
         ports.updateFilterLock();
     }
@@ -196,20 +209,22 @@ export function createBoardNewTarget(
     }
 
     function submit() {
-        if (!dialog.open || !view.available || !project.reportValidity()) return;
+        if (!dialog.open || !view.available || view.project === null) return;
         if (view.mode !== "codex") return submitCloud(view.mode);
-        const selected = project.value;
-        if (!selected && host.value !== "local") return;
-        if (selected && !selectedProject(host.value, selected, Boolean(todoOrigin)))
+        const selected = view.project;
+        if (!selected && view.host !== "local") return;
+        if (!availableHosts(scope.host, view.todo).some(({ value }) => value === view.host))
+            return ports.announce(removedHost, true);
+        if (selected && !selectedProject(view.host, selected, Boolean(todoOrigin)))
             return ports.announce("项目暂不可用，请刷新后重新选择。", true);
         const origin = todoOrigin;
         todoOrigin = undefined;
         dialog.close();
-        openDraft(selected || null, hostId(host.value), origin);
+        openDraft(selected || null, hostId(view.host), origin);
     }
 
     function submitCloud(mode: CloudDraftTarget["mode"]) {
-        const projectId = project.value || null;
+        const projectId = view.project || null;
         dialog.close();
         void createCloud({ mode, projectId });
     }
@@ -232,7 +247,10 @@ export function createBoardNewTarget(
     }
 
     function closed() {
-        if (!dialog.open) todoOrigin = undefined;
+        if (!dialog.open) {
+            todoOrigin = undefined;
+            view.active = false;
+        }
         ports.dialogClosed();
     }
 
@@ -348,15 +366,28 @@ export function createBoardNewTarget(
         }
     }
 
-    function updateCloudPicker(snapshot: BoardSnapshot) {
-        if (view.todo || (!dialog.open && !opening)) return;
-        view.cloudEnabled = snapshot.cloudEnabled === true;
-        if (view.mode === "codex") return;
+    function updatePicker(snapshot: BoardSnapshot) {
+        if (!dialog.open && !opening) return;
+        view.cloudEnabled = !view.todo && snapshot.cloudEnabled === true;
+        if (view.mode === "codex") {
+            view.hosts = availableHosts(scope.host, view.todo).map((item) => ({
+                id: item.value,
+                name: hostName(item),
+            }));
+            if (!view.hosts.some(({ id }) => id === view.host)) {
+                view.projects = [];
+                view.available = false;
+                view.hint = "目标主机暂不可用，请重新选择。";
+                return;
+            }
+            optionsForHost(true);
+            return;
+        }
         if (!view.cloudEnabled) {
             dialog.close();
             return ports.announce("当前工作区的云端会话未启用。", true);
         }
-        const selected = project.value;
+        const selected = view.project;
         if (selected && !snapshot.cloudProjects?.some(({ id }) => id === selected)) {
             dialog.close();
             return ports.announce("云端项目已不可用，请重新选择。", true);
@@ -367,8 +398,19 @@ export function createBoardNewTarget(
     function update(snapshot: BoardSnapshot) {
         for (const draft of snapshot.pendingDrafts ?? [])
             draftRequests.set(draft.project, draft.requestId);
-        updateCloudPicker(snapshot);
+        updatePicker(snapshot);
     }
 
-    return { view, open, optionsForHost, selectMode, submit, closed, recovery, resume, update };
+    return {
+        view,
+        open,
+        selectHost,
+        selectProject,
+        selectMode,
+        submit,
+        closed,
+        recovery,
+        resume,
+        update,
+    };
 }
