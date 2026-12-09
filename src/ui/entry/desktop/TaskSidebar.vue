@@ -207,7 +207,7 @@ function writable(card: BoardSession) {
 }
 
 function canStart(card: BoardSession) {
-    return writable(card) && !changes.busy(model.value?.accountScope, card) && !deferring.value;
+    return card.lifecycleManaged === true && writable(card) && !changes.busy(model.value?.accountScope, card) && !deferring.value;
 }
 
 function startDrag(card: BoardSession, event: DragEvent) {

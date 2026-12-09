@@ -43,7 +43,6 @@ function createPublicBoardFixture(directory, states, settings) {
         newInput: false,
         incomplete: false,
         laterTurn: false,
-        rejectMove: false,
     };
 
     function transport(packet, desktop, forward) {
@@ -64,14 +63,12 @@ function createPublicBoardFixture(directory, states, settings) {
 
     function sidebar(command, forward) {
         controls.commands.push(command);
-        if (command.kind === "move" && controls.rejectMove)
-            throw new Error("fixture move rejected");
         return forward(command);
     }
 
-    function edit(state, note) {
+    function edit(intent, note) {
         const { id, version, inputVersion, sectionVersion } = board.card();
-        return { id, state, note, version, inputVersion, sectionVersion };
+        return { id, intent, note, version, inputVersion, sectionVersion };
     }
 
     const board = createBoardFixture(directory, states, {
@@ -242,7 +239,7 @@ test("MCP App and the web page read each other's saved board state", async (cont
             "X-CSRF-Token": requestToken,
             Origin: new URL(url).origin,
         },
-        body: JSON.stringify(board.edit("review", "网页保存的备注")),
+        body: JSON.stringify(board.edit("save-note", "网页保存的备注")),
     });
     assert.equal(response.status, 200);
     const webSaved = (await response.json()).session;
@@ -253,7 +250,7 @@ test("MCP App and the web page read each other's saved board state", async (cont
     assert.equal(webSaved.note, "网页保存的备注");
     const [readBack, saved] = await mcp.call([
         call("board_snapshot"),
-        call("board_update", board.edit("blocked", "MCP 保存的备注")),
+        call("board_update", board.edit("save-note", "MCP 保存的备注")),
     ]);
     assert.deepEqual(readBack.structuredContent.sessions, [webSaved]);
     assert.equal(saved.structuredContent.ok, true);
@@ -261,7 +258,7 @@ test("MCP App and the web page read each other's saved board state", async (cont
     assert.equal(mcpSaved.id, initial.id);
     assert.equal(mcpSaved.version, webSaved.version + 1);
     assert.equal(mcpSaved.inputVersion, webSaved.inputVersion);
-    assert.equal(mcpSaved.state, "blocked");
+    assert.equal(mcpSaved.state, "review");
     assert.equal(mcpSaved.note, "MCP 保存的备注");
     board.reopen();
     await board.service.refresh();
@@ -420,8 +417,8 @@ test("recent reply sorting is scoped, responds to completion, and preserves roll
 
 test("MCP saves use the live state and input revisions across HTTP", async (context) => {
     const { board, client, mcpUpdate } = await liveBoard(context);
-    const stale = board.edit("blocked", "stale");
-    const saved = await client.request("/api/state", board.edit("review", "saved"));
+    const stale = board.edit("save-note", "stale");
+    const saved = await client.request("/api/state", board.edit("save-note", "saved"));
     assert.equal(saved.ok, true);
     assert.equal(saved.session.version, stale.version + 1);
     assert.equal(saved.session.inputVersion, stale.inputVersion);
@@ -429,7 +426,7 @@ test("MCP saves use the live state and input revisions across HTTP", async (cont
     const before = board.persisted();
     assertRejected(await mcpUpdate(stale));
     assert.deepEqual(board.persisted(), before);
-    const outdatedInput = board.edit("blocked", "would overwrite");
+    const outdatedInput = board.edit("save-note", "would overwrite");
     board.controls.newInput = true;
     assertRejected(await mcpUpdate(outdatedInput));
     const after = board.card();
@@ -447,6 +444,20 @@ test("MCP saves use the live state and input revisions across HTTP", async (cont
     assert.equal(board.card().followUp, true);
 });
 
+test("compatibility mode rejects lifecycle assignment without moving the native session", async (context) => {
+    const { board, client, mcpUpdate } = await liveBoard(context);
+    const { intent, ...edit } = board.edit("save-note", "overposted");
+    const raw = { ...edit, state: "blocked" };
+    const before = board.persisted();
+    await assert.rejects(client.request("/api/state", raw), /参数无效|操作意图/);
+    assert.equal((await mcpUpdate(raw)).isError, true);
+    assert.equal((await mcpUpdate({ ...raw, intent })).isError, true);
+    await assert.rejects(board.service.request("/api/state", raw), /操作意图/);
+    await assert.rejects(client.request("/api/state", { ...edit, intent: "defer" }), /迁移/);
+    assert.deepEqual(board.persisted(), before);
+    assert.equal(board.card().state, "review");
+});
+
 test("HTTP and MCP host-task edits cannot assign a lifecycle state or defer active execution", async (context) => {
     const { board, client, mcpUpdate } = await liveBoard(context, {
         taskState: "host",
@@ -458,7 +469,7 @@ test("HTTP and MCP host-task edits cannot assign a lifecycle state or defer acti
     const before = board.persisted();
     await assert.rejects(
         client.request("/api/state", { ...revision, state: "review" }),
-        /操作意图/,
+        /参数无效/,
     );
     const overposted = await mcpUpdate({ ...revision, intent: "save-note", state: "blocked" });
     assert.equal(overposted.isError, true);
@@ -476,58 +487,40 @@ test("HTTP and MCP host-task edits cannot assign a lifecycle state or defer acti
     assert.equal(saved.session.note, "Keep");
 });
 
-test("deferral requires a fresh reason and follows the confirmed native placement", async (context) => {
-    const { board, client, mcpUpdate } = await liveBoard(context);
-    const edit = board.edit("deferred", "已有备注");
-    assert.equal(board.card().canDefer, true);
-    assert.ok(
-        !board.service.snapshot().health.sectionBindings.some(({ state }) => state === "deferred"),
-    );
+test("deferral survives restart without moving the native session", async (context) => {
+    const { board, client, mcpUpdate } = await liveBoard(context, {
+        taskState: "host",
+        mode: "four",
+    });
+    await board.step("finished", 1010);
     const before = board.persisted();
-    await assert.rejects(client.request("/api/state", edit), /请填写搁置原因/);
-    const blank = await mcpUpdate({ ...edit, deferReason: "　\t\n" });
-    assert.equal(blank.isError, true);
-    assert.match(blank.content[0].text, /请填写搁置原因/);
-    assert.deepEqual(board.persisted(), before);
-
-    const deferred = await mcpUpdate({ ...edit, deferReason: " 等回复 " });
+    const edit = board.edit("defer", "已有备注");
+    assert.equal(board.card().canDefer, true);
+    const deferred = await mcpUpdate(edit);
     assert.equal(deferred.structuredContent.session.state, "deferred");
-    assert.equal(deferred.structuredContent.session.deferReason, "等回复");
     assert.equal(deferred.structuredContent.session.note, "已有备注");
+    assertRejected(await mcpUpdate({ ...edit, deferReason: "过期理由" }));
+    const filled = await client.request("/api/state", {
+        ...board.edit("defer"),
+        deferReason: " 等回复 ",
+    });
+    assert.equal(filled.session.deferReason, "等回复");
     board.reopen();
     await board.service.refresh();
-    assert.equal(board.card().deferReason, "等回复");
-    const old = board.edit("deferred");
-    const enteredAt = JSON.parse(old.sectionVersion)[2];
-    await board.nativeMove("review", enteredAt);
-    await board.nativeMove("deferred", enteredAt);
-    assert.equal(board.card().deferReason, null);
-    assert.equal(board.card().note, "已有备注");
-    await assert.rejects(
-        client.request("/api/state", { ...old, deferReason: "过期理由" }),
-        /卡片位置或输入已更新/,
-    );
-    await assert.rejects(client.request("/api/state", board.edit("deferred")), /请填写搁置原因/);
-    const checkpoint = board.persisted().writes;
-    const filled = await client.request("/api/state", {
-        ...board.edit("deferred"),
-        deferReason: "等新的回复",
-    });
-    assert.equal(filled.session.deferReason, "等新的回复");
-    assert.equal(board.persisted().writes, checkpoint);
-    await board.step("input", 1010);
     assert.equal(board.card().state, "deferred");
-    assert.equal(board.card().deferReason, "等新的回复");
-    assert.equal(board.persisted().writes, checkpoint);
-    await board.nativeMove("review", enteredAt);
-    assert.equal(board.card().deferReason, undefined);
+    assert.equal(board.card().deferReason, "等回复");
     assert.equal(board.card().note, "已有备注");
+    assert.equal(board.persisted().writes, before.writes);
+    assert.equal(
+        board.controls.commands.some(({ kind }) => kind === "move"),
+        false,
+    );
 });
 
 test("new-input notices survive incomplete observations and clear only on manual confirmation", async (context) => {
     const { board, client } = await liveBoard(context);
-    const { session } = await client.request("/api/state", board.edit("review", "keep my note"));
-    const fresh = board.edit("review", "keep my note");
+    const { session } = await client.request("/api/state", board.edit("save-note", "keep my note"));
+    const fresh = board.edit("save-note", "keep my note");
     board.controls.newInput = true;
     board.controls.laterTurn = true;
     await assert.rejects(client.request("/api/state", fresh), /卡片位置或输入已更新/);
@@ -544,7 +537,7 @@ test("new-input notices survive incomplete observations and clear only on manual
     assert.equal(board.card().state, "review");
     assert.equal(board.card().note, "keep my note");
     board.controls.incomplete = false;
-    const { session: confirmed } = await client.request("/api/state", board.edit("review"));
+    const { session: confirmed } = await client.request("/api/state", board.edit("save-note"));
     assert.equal(confirmed.inputVersion, pending.inputVersion);
     assert.equal(confirmed.followUp, false);
     assert.equal(confirmed.note, "keep my note");
@@ -553,30 +546,35 @@ test("new-input notices survive incomplete observations and clear only on manual
     assert.equal(board.card().followUp, false);
 });
 
-test("disabling title sync still saves state and never renames", async (context) => {
+test("disabling title sync still saves notes and never renames", async (context) => {
     const { board, mcpUpdate } = await liveBoard(context);
-    const saved = await mcpUpdate(board.edit("in_progress", "keep my note"));
+    const saved = await mcpUpdate(board.edit("save-note", "keep my note"));
     assert.equal(saved.isError, undefined);
     assert.equal(saved.structuredContent.ok, true);
     assert.equal(saved.structuredContent.titleEnabled, false);
-    assert.equal(saved.structuredContent.session.state, "in_progress");
+    assert.equal(saved.structuredContent.session.state, "review");
     assert.equal(saved.structuredContent.session.note, "keep my note");
-    const moved = await mcpUpdate(board.edit("blocked"));
+    await board.nativeMove("blocked", 1010);
+    const moved = await mcpUpdate(board.edit("save-note"));
     assert.equal(moved.structuredContent.session.state, "blocked");
     assert.equal(moved.structuredContent.session.note, "keep my note");
     assert.equal(board.card().title, "验收会话");
     assert.equal(board.card().titleSyncPending, undefined);
     assert.equal(board.controls.nativeMethods.includes("thread/name/set"), false);
-    assert.equal(board.controls.commands.filter(({ kind }) => kind === "move").length, 2);
+    assert.equal(board.controls.commands.filter(({ kind }) => kind === "move").length, 0);
 });
 
 test("manual confirmations append durable change records and rejected saves leave them alone", async (context) => {
     const { board, client, mcpUpdate } = await liveBoard(context);
-    const stale = board.edit("review", "initial");
+    const stale = board.edit("save-note", "initial");
     const { session: first } = await client.request("/api/state", stale);
-    const { structuredContent: second } = await mcpUpdate(board.edit("blocked"));
+    await board.nativeMove("blocked", 1010);
+    const { structuredContent: second } = await mcpUpdate(board.edit("save-note"));
     assert.equal(second.session.note, "initial");
-    const { session: third } = await client.request("/api/state", board.edit("blocked", "　\t\n"));
+    const { session: third } = await client.request(
+        "/api/state",
+        board.edit("save-note", "　\t\n"),
+    );
     assert.equal(third.note, "");
     assert.deepEqual(
         changes(board)
@@ -593,10 +591,9 @@ test("manual confirmations append durable change records and rejected saves leav
     );
     const committed = changes(board);
     assertRejected(await mcpUpdate(stale));
-    board.controls.rejectMove = true;
     await assert.rejects(
-        client.request("/api/state", board.edit("review", "failed")),
-        /fixture move rejected/,
+        client.request("/api/state", { ...board.edit("save-note", "failed"), state: "review" }),
+        /参数无效/,
     );
     const afterFailure = changes(board);
     assert.deepEqual(afterFailure, committed);
@@ -609,7 +606,7 @@ test("manual confirmations append durable change records and rejected saves leav
 
 test("observed stages leave legacy sidebar placement and change history unchanged", async (context) => {
     const { board, client } = await liveBoard(context);
-    await client.request("/api/state", board.edit("review", "keep"));
+    await client.request("/api/state", board.edit("save-note", "keep"));
     const committed = changes(board);
     await board.step("input", 1010);
     assert.equal(board.card().state, "review");
@@ -631,7 +628,7 @@ test("only loopback and same-origin token-authorized writes reach the board", as
         fetch(`${origin}/api/state`, {
             method: "POST",
             headers: { "Content-Type": "application/json", ...headers },
-            body: JSON.stringify(board.edit("review", "requested")),
+            body: JSON.stringify(board.edit("save-note", "requested")),
         });
     for (const headers of [
         { Origin: origin },

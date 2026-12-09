@@ -766,10 +766,16 @@ function assertOfflineCard(cached: BoardCard | undefined): asserts cached is Boa
 }
 
 async function assertReadOnly(service: BoardService, cached: BoardCard) {
+    const { id, version, inputVersion, sectionVersion } = cached;
     for (const action of ["/api/open", "/api/preview-reply", "/api/state", "/api/archive"]) {
         await assert.rejects(
             service.request(action, {
-                ...cached,
+                id,
+                version,
+                inputVersion,
+                sectionVersion,
+                updatedAt: cached.updatedAt,
+                intent: "save-note",
                 attemptId: crypto.randomUUID(),
             }),
             /只显示缓存/,

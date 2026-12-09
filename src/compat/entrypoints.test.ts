@@ -27,7 +27,7 @@ const exec = promisify(execFile);
 const version = "test";
 const state = {
     id: "thread",
-    state: "review",
+    intent: "save-note",
     note: "",
     version: 2,
     inputVersion: 3,

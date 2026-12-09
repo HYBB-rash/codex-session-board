@@ -100,8 +100,11 @@ function editWasSaved(
 }
 
 function sessionEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
-    if (!session.lifecycleManaged) return edit;
     const { state, deferReason, ...revision } = edit;
+    if (!session.lifecycleManaged) {
+        if (state !== undefined && state !== session.state) throw new Error("此会话仅可编辑备注");
+        return { ...revision, intent: "save-note", note: edit.note ?? session.note };
+    }
     if (state === "deferred") return { ...revision, intent: "defer", deferReason };
     if (state === undefined || state === session.state)
         return { ...revision, intent: "save-note", note: edit.note ?? session.note };
@@ -120,7 +123,7 @@ export async function saveSessionEdit(
 ) {
     const request = sessionEditRequest(session, edit);
     const { accountScope } = ports.snapshot();
-    const state = edit.state;
+    const state = request.intent === "save-note" ? undefined : edit.state;
     const note = edit.note?.trim() ?? session.note;
     const deferReason =
         state === "deferred" ? (edit.deferReason ?? session.deferReason ?? null) : null;

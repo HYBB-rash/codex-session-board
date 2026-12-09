@@ -60,12 +60,11 @@ const byId = requiredText("id");
 const editCard = fields(
     {
         ...cardVersion,
-        state: { ...nullableText, enum: [...states, null] },
         intent: oneOf(...sessionIntents),
         note: { ...text, maxLength: 2000 },
         deferReason: { ...text, maxLength: 2000 },
     },
-    cardRequired,
+    [...cardRequired, "intent"],
 );
 const sortColumn = fields(
     {
@@ -109,7 +108,7 @@ const setupConnection = fields(
 
 const definitions: Record<string, Definition> = {
     Snapshot: ["GET", "/api/sessions", "读取会话状态"],
-    Update: ["POST", "/api/state", "确认工作状态", editCard],
+    Update: ["POST", "/api/state", "提交会话操作意图", editCard],
     Sort: ["POST", "/api/column-sort", "设置栏目排序", sortColumn],
     ReplySortScope: [
         "POST",

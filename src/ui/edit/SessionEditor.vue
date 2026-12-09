@@ -8,7 +8,7 @@
     @cancel.prevent="cancel"
     @close="closed">
     <form id="edit-form" @submit.prevent="submit('save')">
-        <h2 id="editor-heading">{{ active?.fixedState ? "移入待处理" : "调整工作状态" }}</h2>
+        <h2 id="editor-heading">{{ active?.fixedState ? "移入待处理" : session?.lifecycleManaged ? "调整工作状态" : "编辑备注" }}</h2>
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
@@ -24,16 +24,15 @@
                 保存标题
             </button>
         </template>
-        <label v-if="!active?.fixedState" for="state">状态</label>
-        <Selection v-if="!active?.fixedState" id="state" label="状态" placeholder="选择状态"
+        <label v-if="session?.lifecycleManaged && !active?.fixedState" for="state">状态</label>
+        <Selection v-if="session?.lifecycleManaged && !active?.fixedState" id="state" label="状态" placeholder="选择状态"
                    :options="stateOptions" :selected="state || null" :required="true" :disabled="busy" @choose="state = $event" />
-        <template v-if="state === 'deferred'">
-            <label for="defer-reason">{{ session?.lifecycleManaged ? "搁置原因（可选）" : "搁置原因（必填）" }}</label>
+        <template v-if="session?.lifecycleManaged && state === 'deferred'">
+            <label for="defer-reason">搁置原因（可选）</label>
             <textarea
                 id="defer-reason"
                 :value="deferReason"
                 maxlength="2000"
-                :required="!session?.lifecycleManaged"
                 :readonly="busy"
                 @input="editedDeferReason = ($event.target as HTMLTextAreaElement).value"></textarea>
         </template>
@@ -53,7 +52,7 @@
             </button>
             <button id="cancel" type="button" :disabled="busy" @click="cancel">取消</button>
             <button id="save" type="submit" class="primary" :disabled="busy">
-                保存状态
+                {{ session?.lifecycleManaged ? "保存状态" : "保存备注" }}
             </button>
         </div>
     </form>
@@ -154,15 +153,9 @@ function closed() {
 }
 
 function reasonForSave() {
+    if (!session.value?.lifecycleManaged) return;
     if (!Object.hasOwn(states.value, state.value) && state.value !== "auto") return "";
-    if (state.value !== "deferred") return;
-    const reason = deferReason.value.trim();
-    if (!reason && session.value?.lifecycleManaged) return;
-    if (!reason) {
-        notice.value = "请填写搁置原因";
-        dialog.value?.querySelector<HTMLTextAreaElement>("#defer-reason")?.focus();
-    }
-    return reason;
+    return state.value === "deferred" ? deferReason.value.trim() || undefined : undefined;
 }
 
 function applyLatest(edit: Edit, latest: BoardSession) {
@@ -249,7 +242,7 @@ async function submit(action: "save" | "refresh") {
     if (reason === "") return;
     const stateChoice = state.value;
     const content = note.value;
-    const target = stateChoice === "auto" ? null : stateChoice;
+    const target = card.lifecycleManaged ? (stateChoice === "auto" ? null : stateChoice) : undefined;
     const request = stateEdit(card, target, content, reason);
     writeDraft(card, content);
     const saving = ports.save(card, request);

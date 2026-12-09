@@ -15,12 +15,6 @@ function scrollAtPoint(viewport: HTMLElement, point: { x: number; y: number }) {
     }
 }
 
-function unavailableDropMessage(session: BoardSession, state: string) {
-    if (state === "deferred" && !session.lifecycleManaged)
-        return "无法移入待处理。请确认 Codex 原生侧栏有且只有一个「待处理」分区，然后刷新看板。";
-    return "当前不能移入此状态列。";
-}
-
 export function createCardDrag(viewport: HTMLElement, dependencies: BoardDependencies) {
     const dragged = shallowRef<BoardSession | null>(null);
     const destination = ref<string | null>(null);
@@ -81,7 +75,7 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         event.preventDefault();
         const session = dragged.value;
         const accepts =
-            (!session.lifecycleManaged || canChooseSessionState(session, state)) &&
+            canChooseSessionState(session, state) &&
             (session.state !== state || (state === "deferred" && !session.deferReason));
         destination.value = accepts ? state : null;
         event.dataTransfer.dropEffect = accepts ? "move" : "none";
@@ -102,13 +96,12 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         end();
         if (!dependencies.actions(session).canAdjust) return;
         if (!canChooseSessionState(session, state)) {
-            dependencies.announce(unavailableDropMessage(session, state), true);
+            dependencies.announce("当前不能移入此状态列。", true);
             dependencies.refresh();
             return;
         }
         if (state === "deferred" && (session.state !== state || !session.deferReason)) {
             dependencies.edit(session.id, state, session);
-            if (!session.lifecycleManaged) dependencies.announce("请填写搁置原因后保存。");
             return;
         }
         if (session.state === state) {

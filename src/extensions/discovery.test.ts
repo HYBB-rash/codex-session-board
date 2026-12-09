@@ -628,7 +628,10 @@ test("a late host phase cannot undo a manual deferral made on that turn", async 
     assert.ok(running);
     const { id, version, inputVersion, sectionVersion } = running;
     const revision = { id, version, inputVersion, sectionVersion };
-    await assert.rejects(service.update({ ...revision, state: "review" }), /操作意图/);
+    await assert.rejects(
+        service.request("/api/state", { ...revision, state: "review" }),
+        /操作意图/,
+    );
     await assert.rejects(service.update({ ...revision, intent: "defer" }), /执行尚未结束/);
     assert.equal(service.snapshot().sessions[0]?.version, version);
     turn = { ...turn, status: "completed", completedAt: startedAt + 30 };
@@ -859,7 +862,14 @@ test("an in-flight same-column edit cannot persist after the active Codex accoun
     const { id, version, inputVersion, sectionVersion } = card;
     const paused = pauseRead(native);
     const pending = assert.rejects(
-        service.update({ id, version, inputVersion, sectionVersion, state: null, note: "旧账号" }),
+        service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "save-note",
+            note: "旧账号",
+        }),
         /Codex 账号已变更/,
     );
     await paused.started;
@@ -872,7 +882,7 @@ test("an in-flight same-column edit cannot persist after the active Codex accoun
     await assert.rejects(
         service.request(
             "/api/state",
-            { id, version, inputVersion, sectionVersion, state: null, note: "旧账号" },
+            { id, version, inputVersion, sectionVersion, intent: "save-note", note: "旧账号" },
             '["account","user"]',
         ),
         /Codex 账号已变更/,
@@ -933,7 +943,7 @@ test("a stale card cannot save or register an archive after a switch to identica
     const revisions = { id, version, inputVersion, sectionVersion };
     const archiveRequest = { ...revisions, attemptId: crypto.randomUUID(), updatedAt };
     await assert.rejects(
-        service.request("/api/state", { ...revisions, state: null, note: "旧账号草稿" }),
+        service.request("/api/state", { ...revisions, intent: "save-note", note: "旧账号草稿" }),
         /卡片位置或输入已更新/,
     );
     await assert.rejects(service.request("/api/archive", archiveRequest), /卡片位置或输入已更新/);
@@ -951,7 +961,11 @@ test("a stale card cannot save or register an archive after a switch to identica
     assert.equal(records[first], undefined);
     assert.equal(ledgers.size, 0);
     const submitted = { ...revisions, sectionVersion: current.sectionVersion };
-    await service.request("/api/state", { ...submitted, state: null, note: "当前账号备注" });
+    await service.request("/api/state", {
+        ...submitted,
+        intent: "save-note",
+        note: "当前账号备注",
+    });
     assert.equal(service.snapshot().sessions[0]?.note, "当前账号备注");
 });
 
@@ -2171,7 +2185,7 @@ test("a paginated scan retains concurrent confirmed writes and leaves other miss
             version,
             inputVersion,
             sectionVersion,
-            state: null,
+            intent: "save-note",
             note: "saved",
         });
     } finally {

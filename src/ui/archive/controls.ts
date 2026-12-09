@@ -123,7 +123,7 @@ export function createBoardArchive(ports: ArchivePorts) {
             readOnly,
             spinning,
             archiveMessage,
-            canAdjust: !readOnly && available,
+            canAdjust: !readOnly && available && session.lifecycleManaged === true,
             canOpenEditor: available && (!readOnly || session.canVerifyCloudEdit === true),
             canSubmit:
                 Boolean(connectedPilot) &&

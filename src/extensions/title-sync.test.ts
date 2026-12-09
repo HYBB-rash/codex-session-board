@@ -178,11 +178,11 @@ function fixture(testContext: TestContext) {
     return { reopen, names, threads, native, records, seed, config };
 }
 
-function save(service: BoardService, state: "review" | "in_progress", note: string) {
+function save(service: BoardService, note: string) {
     const card = service.snapshot().sessions.find(({ threadId }) => threadId === first);
     assert.ok(card);
     const { id, version, inputVersion, sectionVersion } = card;
-    return service.update({ id, state, note, version, inputVersion, sectionVersion });
+    return service.update({ id, intent: "save-note", note, version, inputVersion, sectionVersion });
 }
 
 function deferred<Value>() {
@@ -229,12 +229,12 @@ test("manual saves sync the latest full title and strip only leading state prefi
     assert.ok(row);
     row.name = `[待审阅]【进行中】 ✨ [构建] 新标题中段 [已阻塞] ${"完整标题".repeat(90)}`;
     const expected = `[待审阅] ✨ [构建] 新标题中段 [已阻塞] ${"完整标题".repeat(90)}`;
-    const saved = await save(service, "review", "新备注");
+    const saved = await save(service, "新备注");
     assert.equal(saved.session.title, expected);
     assert.equal(saved.session.note, "新备注");
     assert.equal(saved.session.version, 1);
     assert.equal(saved.session.titleSyncPending, undefined);
-    await save(service, "review", "再次保存");
+    await save(service, "再次保存");
     assert.deepEqual(names, [{ threadId: first, name: expected }]);
 });
 
@@ -249,6 +249,7 @@ test("foreground save supersedes a running title job without waiting for its rep
         if (names.length === 1) {
             inFlight.resolve();
             await reply.promise;
+            return;
         }
         row.name = name;
     };
@@ -256,19 +257,19 @@ test("foreground save supersedes a running title job without waiting for its rep
     const scan = service.refresh();
     await inFlight.promise;
     try {
-        const saved = await save(service, "in_progress", "较新的备注");
-        assert.equal(saved.session.state, "in_progress");
+        const saved = await save(service, "较新的备注");
+        assert.equal(saved.session.state, "review");
         assert.equal(saved.session.titleSyncPending, true);
         assert.equal(names.length, 1);
-        assert.equal(records.account(account)[first]?.title?.state, "in_progress");
+        assert.equal(records.account(account)[first]?.title?.state, "review");
     } finally {
         reply.resolve();
         await scan;
     }
-    assert.equal(records.account(account)[first]?.title?.state, "in_progress");
+    assert.equal(records.account(account)[first]?.title?.state, "review");
     await service.refresh();
     assert.equal(names.length, 2);
-    assert.match(names[1]?.name ?? "", /^\[进行中\]/);
+    assert.match(names[1]?.name ?? "", /^\[待审阅\]/);
     const current = records.account(account)[first];
     assert.equal(current?.note, "较新的备注");
     assert.equal(current?.version, 2);
@@ -284,7 +285,7 @@ test("restart reconciles a lost rename receipt without repeating an applied writ
     };
     const service = reopen();
     await service.refresh();
-    const saved = await save(service, "review", "断开前保存的备注");
+    const saved = await save(service, "断开前保存的备注");
     assert.equal(saved.session.state, "review");
     assert.equal(saved.session.titleSyncPending, true);
     assert.match(saved.session.titleSyncError ?? "", /response lost/);
@@ -296,7 +297,6 @@ test("restart reconciles a lost rename receipt without repeating an applied writ
         note: "断开前保存的备注",
         version: saved.session.version,
         inputVersion: saved.session.inputVersion,
-        selectedAt: records.account(account)[first]?.selectedAt,
     });
     assert.equal(reopened.snapshot().sessions[0]?.titleSyncPending, undefined);
 });
@@ -308,11 +308,11 @@ test("a successful rename reply keeps the title pending until native readback co
     native.rename = async () => {};
     const service = reopen();
     await service.refresh();
-    const saved = await save(service, "in_progress", "等待标题读回");
+    const saved = await save(service, "等待标题读回");
     assert.equal(saved.session.title, original);
     assert.equal(saved.session.titleSyncPending, true);
     assert.match(saved.session.titleSyncError ?? "", /尚未读回/);
-    assert.equal(records.account(account)[first]?.title?.state, "in_progress");
+    assert.equal(records.account(account)[first]?.title?.state, "review");
 
     native.rename = rename;
     const restarted = reopen();
@@ -335,8 +335,8 @@ test("a rejected native rename preserves the saved card and is retried after reo
     };
     const service = reopen();
     await service.refresh();
-    const saved = await save(service, "in_progress", "标题失败后保留的备注");
-    assert.equal(saved.session.state, "in_progress");
+    const saved = await save(service, "标题失败后保留的备注");
+    assert.equal(saved.session.state, "review");
     assert.equal(saved.session.note, "标题失败后保留的备注");
     assert.equal(saved.session.titleSyncPending, true);
     assert.match(saved.session.titleSyncError ?? "", /rejected before writing/);
@@ -344,7 +344,7 @@ test("a rejected native rename preserves the saved card and is retried after reo
     const pending = records.account(account)[first];
     assert.equal(pending?.note, saved.session.note);
     assert.equal(pending?.version, saved.session.version);
-    assert.equal(pending?.title?.state, "in_progress");
+    assert.equal(pending?.title?.state, "review");
     assert.match(pending?.title?.error ?? "", /rejected before writing/);
 
     native.rename = rename;
@@ -353,7 +353,7 @@ test("a rejected native rename preserves the saved card and is retried after reo
     const card = phaseCard(restarted);
     assert.equal(names.length, 2);
     assert.deepEqual(names[0], names[1]);
-    assert.match(card.title, /^\[进行中\]/);
+    assert.match(card.title, /^\[待审阅\]/);
     assert.equal(card.titleSyncPending, undefined);
     assert.equal(card.state, saved.session.state);
     assert.equal(card.note, saved.session.note);
@@ -407,7 +407,7 @@ test("reopening ignores a saved native move intent and keeps manual placement", 
     config.syncTitles = false;
     const initial = reopen();
     await initial.refresh();
-    await save(initial, "review", "保留备注");
+    await save(initial, "保留备注");
     const previous = records.account(account)[first];
     assert.ok(previous);
     records.write({
@@ -438,7 +438,7 @@ test("passive history and queued text cannot start or finish a turn", async (tes
     const service = reopen();
     await service.refresh();
     const row = phaseThread(threads);
-    await save(service, "review", "人工决定");
+    await save(service, "人工决定");
     const previous = phaseCard(service);
     native.moved = () => assert.fail("没有真实执行，不得移卡");
     running(row, "queued", Date.now() / 1000);
@@ -477,7 +477,7 @@ test("first native input advances the same revision before a save or a history s
         ];
     }
 
-    await assert.rejects(save(service, "in_progress", "陈旧表单"), /卡片位置或输入已更新/);
+    await assert.rejects(save(service, "陈旧表单"), /卡片位置或输入已更新/);
     const refreshed = phaseCard(service);
     assert.equal(refreshed.note, initial.note);
     assert.equal(refreshed.state, initial.state);
@@ -488,7 +488,7 @@ test("first native input advances the same revision before a save or a history s
     const store = records.account(account);
     assert.equal(store[first]?.inputKey, store[second]?.inputKey);
     assert.equal(store[first]?.inputVersion, store[second]?.inputVersion);
-    const saved = await save(service, "review", "确认新输入");
+    const saved = await save(service, "确认新输入");
     assert.equal(saved.session.inputVersion, refreshed.inputVersion);
     const record = records.account(account)[first];
     assert.ok(record?.inputKey);
@@ -506,7 +506,7 @@ test("a hanging native context respects the shared three-second title budget", {
         records.account(account)[first]?.title ? outcome.promise : context;
     const started = performance.now();
     try {
-        const saved = await save(service, "review", "状态先提交");
+        const saved = await save(service, "状态先提交");
         assert.ok(performance.now() - started < 3500);
         assert.equal(saved.session.titleSyncPending, true);
         assert.match(saved.session.titleSyncError ?? "", /标题同步超时/);
