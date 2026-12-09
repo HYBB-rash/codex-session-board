@@ -2,6 +2,8 @@
 
 [English](architecture.md) | 中文
 
+[产品原则](product-principles.zh.md)定义目标行为。本文记录实现归属、约束与验证依据。
+
 ## 官方窗口与扩展的边界
 
 实时会话操作沿用当前 Codex 窗口的登录、连接和原生分区映射。窗口能显示某条会话，只能作为定位线索。执行写入还要从该账号和目标主机取得可核对的身份。[复用连接的决策](../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md) · [桌面请求与连接归属](subsystems/desktop-requests.zh.md)
@@ -14,4 +16,4 @@
 
 ## 看板状态的边界
 
-[会话看板](subsystems/session-board.zh.md)协调 Codex 宿主与 App 工作区的数据。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
+[会话看板](subsystems/session-board.zh.md)协调 Codex 宿主与 App 工作区的数据。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Chat / Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。

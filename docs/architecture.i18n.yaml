@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/architecture.md
 /codex-enhancer-architecture:
-  en: 4392451283370afa
-  zh: bece81567cad8529
+  en: cfdcba0007de7a55
+  zh: ba3d0aca9e119457
 /codex-enhancer-architecture/official-window-and-extension-boundary:
   en: cc47d7f4ba4b090c
   zh: 01adb6114c515c94
@@ -12,5 +12,5 @@
   en: 4d43379059cfbe80
   zh: 7c75216c4c38642f
 /codex-enhancer-architecture/board-state-boundary:
-  en: f8a9c90885c518b7
-  zh: fe52b7a82b299c02
+  en: 742a2bf257a5a617
+  zh: 55f77dc9d115ec77

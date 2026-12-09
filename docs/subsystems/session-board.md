@@ -4,7 +4,7 @@ English | [中文](session-board.zh.md)
 
 ## Desktop ownership
 
-The same session ID can belong to different Codex data directories. A verified fallback route can open a session from the same source. Task-state writes require the current connection to verify the target journal. Remote project writes also require SSH to that source. A successful read or open only establishes read access for that route. [Host and session identity](../../src/extensions/desktop/identity.ts) · [Project directory](../../src/extensions/project-management.ts) · [Public access](../../src/compat/README.md#public-access)
+The same session ID can belong to different Codex data directories. A verified fallback route can open a session from the same source. Task-state writes require the current connection to verify the target journal. Remote project writes also require SSH to that source. A successful read or open only establishes read access for that route. See the [product capability rules](../product-principles.md#connectivity-and-recovery). [Host and session identity](../../src/extensions/desktop/identity.ts) · [Project directory](../../src/extensions/project-management.ts) · [Public access](../../src/compat/README.md#public-access)
 
 ## Cloud catalog and write confirmation
 

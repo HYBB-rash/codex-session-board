@@ -18,4 +18,4 @@ The previous plugin discovered backends and kept its own SSH and probe lifecycle
 
 ## Consequences
 
-When a host disconnects, live operations depend on the desktop reconnecting. Cached data can support display. Changes to the desktop bridge need acceptance on an actual window with both local and remote hosts.
+When a host disconnects, live operations depend on the desktop reconnecting. Legacy cache display is an implementation gap against the [product recovery contract](../../../../docs/product-principles.md#connectivity-and-recovery). Changes to the desktop bridge need acceptance on an actual window with both local and remote hosts.

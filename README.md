@@ -1,6 +1,6 @@
 # Codex Enhancer 会话看板
 
-从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接，状态列对应 Codex 原生侧栏分区。Fedora、macOS 和 Windows 可从独立的增强入口接入现有 Codex 窗口。
+从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接。旧兼容模式沿用 Codex 原生侧栏分区。Fedora、macOS 和 Windows 可从独立的增强入口接入现有 Codex 窗口。目标行为见[产品原则](docs/product-principles.zh.md)。
 
 ## 安装和打开
 
@@ -50,7 +50,7 @@ node dist/bin/codex-enhancer.js install --copy
 node dist/bin/codex-enhancer.js launch
 ```
 
-安装器把客户端复制到本目录的 `state/`，只给副本的启动入口加 Loader。登录后，从侧栏打开「会话看板」。通过 Codex 的远程连接设置连接主机。状态列使用同名的原生侧栏分区，缺少分区时先在原生侧栏登记。远程项目尚未在该桌面登记目录时，「新建会话」和「新建 TODO」会打开 Codex 的项目登记对话框。确认登记后，回到看板选同一主机和项目即可打开 TODO 输入页。
+安装器把客户端复制到本目录的 `state/`，只给副本的启动入口加 Loader。登录后，从侧栏打开「会话看板」。通过 Codex 的远程连接设置连接主机。旧兼容模式的状态列使用同名的原生侧栏分区，缺少时可在原生侧栏登记。远程项目尚未在该桌面登记目录时，「新建会话」和「新建 TODO」会打开 Codex 的项目登记对话框。确认登记后，回到看板选同一主机和项目即可打开 TODO 输入页。
 
 安装前可用 `CODEX_ENHANCER_SOURCE` 指定 Codex 客户端所在目录，启动时可用 `CODEX_CLI_PATH` 指定客户端使用的 Codex 命令路径。Linux 副本默认使用客户端随包命令，在 `XDG_RUNTIME_DIR` 下使用独立的桌面 socket。用 `CODEX_ENHANCER_BRIDGE_SOCKET` 可指定该副本的 socket 路径。相对命令和 socket 路径以调用启动器的目录为准。
 
@@ -114,6 +114,8 @@ macOS 副本卸载会恢复官方签名与完整的应用包。安装器保存�
 
 ## Fedora 原地安装
 
+以下用于旧原地安装的维护与恢复。当前产品的官方入口和增强入口边界见[产品原则](docs/product-principles.zh.md#1-产品边界)。
+
 从本地源码部署时，在项目根目录用普通用户执行 `npm ci --include=dev` 安装依赖，再执行 `npm run install -- --in-place`。命令会打包当前工作区、校验归档，并在首次安装或更新系统文件时调用 `sudo`。首次安装或更新原生补丁前请完全退出 Codex，部署成功后从原图标启动。
 
 原地模式要求 Fedora x86_64、由 RPM 管理的 `/opt/codex-desktop`，以及 `/usr/bin/node` 22 或更新版本。当前源码支持指纹匹配的 Codex `26.1111.71704`、`26.1120.50957`、`26.1123.101703` 和 `26.1201.41126` RPM 构建。安装器还使用 Fedora 的 `rpm`、`flock`、`getfattr` 及桌面用户服务。选择与客户端构建兼容且带原地安装协议的 Linux 候选，校验 `.sha256` 后解压。退出原 Codex 的所有进程，再在解压目录执行。
@@ -143,7 +145,7 @@ sudo /usr/bin/node dist/bin/codex-enhancer.js uninstall --in-place
 
 ## 网页、PWA 和 CLI
 
-Enhancer 副本和 macOS 官方窗口启动器默认在 `http://127.0.0.1:18767/` 提供网页看板。可以从浏览器的应用安装入口安装。网页、MCP 和 CLI 的会话操作由运行中的 Codex 窗口执行。连接断开时，缓存只用于展示。
+Enhancer 副本和 macOS 官方窗口启动器默认在 `http://127.0.0.1:18767/` 提供网页看板。可以从浏览器的应用安装入口安装。网页、MCP 和 CLI 的会话操作由运行中的 Codex 窗口执行。兼容入口仍可能返回断线前的只读快照。这是待收敛的兼容行为，目标离线与恢复规则见[产品原则](docs/product-principles.zh.md#connectivity-and-recovery)。
 
 ```bash
 node dist/bin/codex-session-board.js serve
@@ -158,7 +160,7 @@ MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--s
 
 ## 设置与迁移
 
-在 `state/session-board/config.json` 设置 `mode`（`four`、`five` 或 `legacy`）和 `syncTitles`。默认显示进行中、待审阅、待处理、已阻塞和未归列区，标题同步默认关闭。卡片标题右侧的「归档会话」执行单条 Codex 归档，顶部「已归档会话」用于查找、查看和恢复由看板归档的会话。旧配置中的定时间隔不生效。
+在 `state/session-board/config.json` 可为兼容模式设置 `mode`（`four`、`five` 或 `legacy`）。现有界面默认显示四个生命周期列和未归列区。旧 `syncTitles` 开关默认关闭，仅保留作兼容。卡片标题右侧的「归档会话」执行单条 Codex 归档，顶部「已归档会话」用于查找、查看和恢复由看板归档的会话。旧配置中的定时间隔不生效。
 
 macOS 官方窗口默认显示任务分区切换、项目范围、宽版看板入口和「近期结果」。可分别用 `taskSidebar: false` 和 `recentResults: false` 关闭任务侧栏和近期结果。已有状态和备注沿用原有存储，切换到主机共享任务状态时按[主机任务迁移流程](scripts/host-task-migration.md)核对后启用。
 
@@ -171,7 +173,7 @@ codex-enhancer archive-migration apply <预览返回的token>
 
 `apply` 确认迁移已启用。再次运行 `preview` 可查看剩余卡片和逐卡回执。迁移按宿主把仍在旧分区的活动会话移到「待审阅」，离线宿主接入后继续。分区重名、缺失或会话已经移动时，在清单或连接详情中报告冲突。历史批次只参与读回。有明确移动回执和位置版本的会话才能自动回退。需要回退时先关闭旧版两个定时归档设置，再重新生成预览，用新 token 执行 `codex-enhancer archive-migration rollback <token>`。回退会停止后续自动迁移。位置已变化或回执丢失后仅由读回确认的会话，请依据清单人工核对。
 
-旧原生分区模式下，使用「待处理」前要在 Codex 原生侧栏创建同名分区。看板通过当前 Codex 连接移卡，由 Codex 在首次需要时补建目标主机的分区。从看板移入时填写搁置原因，从原生侧栏直接移入后可以在看板补填。回到「待审阅」时手动移卡。
+旧原生分区模式下，使用「待处理」前要在 Codex 原生侧栏创建同名分区。看板通过当前 Codex 连接移卡，由 Codex 在首次需要时补建目标主机的分区。旧分区中的人工落位与备注属于兼容数据。当前搁置资格及原因规则见[生命周期](docs/product-principles.zh.md#3-单一生命周期状态)。
 
 `pageSize` 和 `maxPages` 默认均为 100，达到分页上限时会报告扫描未完成。`historyPerPoll` 默认为 20，控制每轮每台主机的历史补读数量。
 

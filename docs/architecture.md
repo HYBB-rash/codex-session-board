@@ -2,6 +2,8 @@
 
 English | [中文](architecture.zh.md)
 
+[Product principles](product-principles.md) define target behavior. This overview records implementation ownership, constraints, and evidence.
+
 ## Official window and extension boundary
 
 Live session operations use the current Codex window's sign-in, connections, and native section mapping. A session displayed by the window is a navigation clue. Writes require an identity verifiable against the account and target host. [Connection reuse decision](../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md) · [Desktop requests and connection ownership](subsystems/desktop-requests.md)
@@ -14,4 +16,4 @@ Native mount points and editor bindings depend on the actual desktop build. Stat
 
 ## Board state boundary
 
-The [session board](subsystems/session-board.md) reconciles data from Codex hosts and App workspaces. The [edit](subsystems/board-edits.md) and [recovery](subsystems/recovery.md) contracts describe ordering constraints across these sources and the board's persistent state. See [source navigation](../src/README.md) for entry points and [acceptance](../acceptance/README.md) for native results.
+The [session board](subsystems/session-board.md) reconciles data from Codex hosts and App workspaces. The [product ownership rules](product-principles.md#session-ownership) distinguish the owning Codex host from the installation-local management record for Chat and Work. The [edit](subsystems/board-edits.md) and [recovery](subsystems/recovery.md) contracts describe ordering constraints across these sources and the board's persistent state. See [source navigation](../src/README.md) for entry points and [acceptance](../acceptance/README.md) for native results.

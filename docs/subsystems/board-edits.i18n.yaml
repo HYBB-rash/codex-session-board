@@ -2,15 +2,15 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/board-edits.md
-/input-manual-placement-and-titles:
-  en: 97ae4dd9f4488155
-  zh: b4ee2d6c5871d7de
-/input-manual-placement-and-titles/when-input-counts-as-confirmed:
+/input-and-manual-placement:
+  en: 91f113e36eae9765
+  zh: 981424715c09102c
+/input-and-manual-placement/when-input-counts-as-confirmed:
   en: 9f1c1c356b06ede1
   zh: 354618f8c6bdeab7
-/input-manual-placement-and-titles/lifecycle-ownership:
-  en: b2d0f137e0f67f3a
-  zh: 1241012390091d3f
-/input-manual-placement-and-titles/title-synchronization-boundary:
-  en: 6156deadbcf6cf2a
-  zh: bcd2f9da9c1d85c9
+/input-and-manual-placement/lifecycle-ownership:
+  en: fa5df2daf7346440
+  zh: fa4fecd4cc0610d6
+/input-and-manual-placement/legacy-title-jobs:
+  en: b007f05d41d9217a
+  zh: 7759990c3ad71510

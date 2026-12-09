@@ -4,7 +4,7 @@
 
 ## 桌面负责的数据
 
-同一个会话 ID 可属于不同 Codex 数据目录。会话可从已核实的同源备用路由打开。任务状态写入要求当前连接确认目标台账，远端项目写入还要求同源 SSH。读取和打开成功只证明该路由有读取权限。[宿主与会话身份](../../src/extensions/desktop/identity.ts) · [项目目录](../../src/extensions/project-management.ts) · [公开入口授权](../../src/compat/README.zh.md#public-access)
+同一个会话 ID 可属于不同 Codex 数据目录。会话可从已核实的同源备用路由打开。任务状态写入要求当前连接确认目标台账，远端项目写入还要求同源 SSH。读取和打开成功只证明该路由有读取权限。能力边界见[产品原则](../product-principles.zh.md#connectivity-and-recovery)。[宿主与会话身份](../../src/extensions/desktop/identity.ts) · [项目目录](../../src/extensions/project-management.ts) · [公开入口授权](../../src/compat/README.zh.md#public-access)
 
 ## 云端目录与写入确认
 

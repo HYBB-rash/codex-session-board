@@ -3,29 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/product-principles.md
 /codex-enhancer-product-principles-and-invariants:
-  en: e08bd54e7634d5b3
-  zh: 15df3222425ff264
+  en: e898e6f19edc95dd
+  zh: 52aef430135edb73
 /codex-enhancer-product-principles-and-invariants/1-product-boundaries:
-  en: 97b384e237330748
-  zh: 952c8a96d9fd6437
+  en: 4012317bc3b604ed
+  zh: 5926efc03775d01a
 /codex-enhancer-product-principles-and-invariants/2-session-identity-and-management-ownership:
-  en: 9418af2f0eab2542
-  zh: 491ac005211087a0
+  en: 780bde508ee1d504
+  zh: c9d4a16b1830aa44
 /codex-enhancer-product-principles-and-invariants/3-a-single-lifecycle-state:
-  en: 49ddd5de3fc6731a
-  zh: 98d4cff7b5bf635c
-/codex-enhancer-product-principles-and-invariants/4-native-ui-and-state-consistency:
-  en: f7340bb055169a81
-  zh: e297ea2f9d30f4c6
+  en: ce257f72df705a52
+  zh: 034fbc151b446a9e
+/codex-enhancer-product-principles-and-invariants/4-visual-projection-and-state-consistency:
+  en: 1ad7d22fa1114e1f
+  zh: c51b70d4ac356661
 /codex-enhancer-product-principles-and-invariants/5-archiving-is-separate-from-completion:
-  en: 91768497c689465b
-  zh: 03aea8dc0624559e
-/codex-enhancer-product-principles-and-invariants/6-capability-requirements-connectivity-and-recovery:
-  en: efa978eec84b123b
-  zh: 5cef61c1b770b4eb
+  en: 0745592ad8b0a390
+  zh: 7a9110dee4d92fae
+/codex-enhancer-product-principles-and-invariants/6-capabilities-connectivity-and-recovery:
+  en: c5bea7904db4feaf
+  zh: f9eb312ad4b7e7ce
 /codex-enhancer-product-principles-and-invariants/7-interaction-continuity:
-  en: 372c850a8baf4828
-  zh: c3d1a4f55853f44f
+  en: fb70455bfeba77ef
+  zh: 30037aaf1b6779b6
 /codex-enhancer-product-principles-and-invariants/8-development-and-review-constraints:
   en: f705611b410582fe
   zh: 8dbb9ff6383e1e81

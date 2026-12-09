@@ -44,6 +44,6 @@ node dist/bin/codex-enhancer.js task-migration preview > migration-readback.json
 
 ## 验收边界
 
-使用 Codex 已连接的 SSH 或已配对的 Remote Control 主机进行隔离任务验收。分别核对目录读取、状态和备注写入、归档恢复、断线只读及重连读回。两种连接疑似指向同一主机时，分别核对实际数据目录及台账归属。
+使用 Codex 已连接的 SSH 或已配对的 Remote Control 主机进行隔离任务验收。依据[产品原则](../docs/product-principles.zh.md)分别核对目录读取、状态与备注写入、归档恢复、离线隐藏及重连逐会话读回。按路由核对实际数据目录及台账归属，再验证已证明能访问同一权威记录的管理写入。
 `auth.json`、真实任务记录及含备注的迁移预览属于本地测试数据，候选包无需携带它们。
 缺少归档回执且原生目录尚未确认时，重开后从会话所属主机复验待核对项，并检查原生写入次数。

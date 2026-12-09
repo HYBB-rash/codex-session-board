@@ -10,7 +10,7 @@ Drafts, sorting, and restores for one account can all commit a whole ledger. The
 
 ## Archive and readback
 
-An applied native write can lose its receipt. That outcome requires different recovery from a definitive rejection. Archive records intent before calling the host. On reopening, an unconfirmed operation only reads the target catalog. A claim binds one archive attempt. After restore the same input can be archived again, while the old operation ID only checks its original outcome. Cached state can display a session, but current confirmation comes from the host. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
+An applied native write can lose its receipt. That outcome requires different recovery from a definitive rejection. Archive records intent before calling the host. On reopening, an unconfirmed operation only reads the target catalog. A claim binds one archive attempt. After restore the same input can be archived again, while the old operation ID only checks its original outcome. Cached state cannot confirm a native archive. Verify the result with the host. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
 
 ## Restore and verification
 
@@ -18,4 +18,4 @@ Native unarchive and board placement are separate commits. Capturing both placem
 
 ## Host session recovery
 
-On the same host, reading the ledger directory and reading each task are separate confirmation boundaries. An individual read failure retains the last confirmed summary and suspends that session’s management routes. The failure is scoped to the ledger and revision so routine observation can back off. Manual refresh, a newer revision, or a new connection generation can verify the task again. The recovery list offers the historical summary and a recheck. Opening a native overlay requires an enforceable read-only capability. [Host eligibility](../../src/extensions/service.ts) · [Session recovery regression](../../src/extensions/discovery.test.ts)
+On the same host, reading the ledger directory and reading each task are separate confirmation boundaries. An individual read failure retains the last confirmed summary and suspends that session’s management routes. The failure is scoped to the ledger and revision so routine observation can back off. Manual refresh, a newer revision, or a new connection generation can verify the task again. The current host recovery list offers a historical summary and a recheck. View options and the write restrictions for an optional native overlay are defined in the [product recovery contract](../product-principles.md#connectivity-and-recovery). [Host eligibility](../../src/extensions/service.ts) · [Session recovery regression](../../src/extensions/discovery.test.ts)

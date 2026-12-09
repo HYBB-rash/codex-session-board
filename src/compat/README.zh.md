@@ -16,4 +16,4 @@
 
 [服务实例与看板账号](../../docs/subsystems/desktop-requests.zh.md#instance-account)由[客户端凭证核验](client.ts)和 `dispatch` 检查。端口可被替代进程复用。`dispatch` 在实时回执或桌面断线后核对账号，其余请求错误原样传回。[私有凭证读取器](service/private-file.ts)只将打开文件时的 `ENOENT` 视为凭证缺失。 [实例测试](service/identity.test.ts) · [账号切换回归](entrypoints.test.ts)
 
-桌面不可用时，只有快照操作可以读取账号匹配的[离线缓存](cache.ts)。活动和已归档卡片共用[只读字段](../extensions/placement.ts)，并清除过期的侧边会话活动。活动卡片无效时拒绝整个快照。无效的归档行会被跳过，旧归档对象可以缺少 ID 或标题。预览和写入仍需要桌面。`offline account-specific snapshots never reissue writes or previews` 验证了此边界。[传输夹具](../../acceptance/public-operations.test.mjs) · [现场验收清单](../../acceptance/candidate-map.json)
+旧快照入口仍可读取账号匹配的[离线缓存](cache.ts)。目标离线行为见[产品原则](../../docs/product-principles.zh.md#connectivity-and-recovery)。活动和已归档卡片共用[只读字段](../extensions/placement.ts)，并清除过期的侧边会话活动。活动卡片无效时拒绝整个快照。无效的归档行会被跳过，旧归档对象可以缺少 ID 或标题。预览和写入仍需要桌面。`offline account-specific snapshots never reissue writes or previews` 验证了此边界。[传输夹具](../../acceptance/public-operations.test.mjs) · [现场验收清单](../../acceptance/candidate-map.json)
