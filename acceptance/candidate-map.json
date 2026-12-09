@@ -165,7 +165,7 @@
         },
         "runtime-manual-selection": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "reopening a manual host task distinguishes older completions from a new completion"
+            "test": "a reopened host checks the native turn order and keeps repeated recovery idempotent"
         },
         "host-manual-live-phase": {
             "file": "src/extensions/discovery.test.ts",
@@ -173,7 +173,7 @@
         },
         "host-manual-completion": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "reopening a manual host task distinguishes older completions from a new completion"
+            "test": "a reopened host checks the native turn order and keeps repeated recovery idempotent"
         },
         "host-manual-late-phase": {
             "file": "src/extensions/discovery.test.ts",

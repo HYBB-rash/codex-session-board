@@ -392,6 +392,7 @@ async function verifyHostRecovery(client, request, card, unaffected) {
     const prior = JSON.parse(await readFile(join(ledger, `${id}.${version}.json`), "utf8"));
     assert.equal(prior.record.title, undefined);
     const nextFile = join(ledger, `${id}.${version + 1}.json`);
+    await verifyHostLedgerIdentity(request, card, ledger, nextFile);
     await writeFile(nextFile, "damaged fixture revision", { flag: "wx" });
     const blocked = await request("/api/refresh", {});
     assert.ok(blocked.sessions.some((row) => row.id === unaffected && !row.readOnly));
@@ -423,6 +424,36 @@ async function verifyHostRecovery(client, request, card, unaffected) {
     );
     await dom(client, item).click();
     mark("native-host-recovery", { id, unaffected, lastState: recovery.lastState, restored: true });
+}
+
+async function verifyHostLedgerIdentity(request, card, ledger, nextFile) {
+    const { id, version, inputVersion, sectionVersion } = card;
+    const identity = join(ledger, "identity");
+    const original = await readFile(identity, "utf8");
+    try {
+        await writeFile(identity, crypto.randomUUID());
+        await assert.rejects(
+            request("/api/state", {
+                id,
+                version,
+                inputVersion,
+                sectionVersion,
+                intent: "save-note",
+                note: "wrong ledger",
+            }),
+            /账本归属已变更|正在恢复/,
+        );
+        await assert.rejects(readFile(nextFile), { code: "ENOENT" });
+        const blocked = await request("/api/refresh", {});
+        assert.ok(blocked.recoveringSessions.some((row) => row.id === id));
+    } finally {
+        await writeFile(identity, original);
+    }
+    const recovered = await request("/api/refresh", {});
+    const restored = recovered.sessions.find((row) => row.id === id);
+    assert.equal(restored?.version, version);
+    assert.equal(restored?.note, card.note);
+    mark("native-host-ledger-identity-changed", { rejected: true, version });
 }
 
 async function verifyNativeStop(client) {

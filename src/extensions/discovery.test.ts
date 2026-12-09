@@ -594,7 +594,9 @@ test("a missing confirmed host revision blocks stale writes until readback recov
     await writeFile(current, JSON.stringify(substituted));
     await service.refresh();
     assert.equal(service.snapshot().recoveringSessions[0]?.id, card.id);
-    await writeFile(current, original);
+    const restored = JSON.parse(original.toString("utf8"));
+    restored.record = Object.fromEntries(Object.entries(restored.record).reverse());
+    await writeFile(current, JSON.stringify(restored));
     await service.request("/api/refresh");
     assert.equal(service.snapshot().recoveringSessions.length, 0);
     assert.equal(service.snapshot().sessions[0]?.note, "committed");
