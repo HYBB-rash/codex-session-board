@@ -19,10 +19,11 @@ export function observeCloudTurn(surface: HTMLElement, notify: (hint: CloudTurnH
         }
         if (!last || last.terminal || id === last.turnId) return;
         const turn = view.querySelector(`[data-turn-key="${last.turnId}"]`);
-        if (
+        const cancelled = turn?.querySelector('[data-talvt-turn-state="cancelled"]');
+        const complete =
             turn?.querySelector('[data-talvt-turn-state="complete"]') &&
-            turn.querySelector("[data-final-response]")
-        ) {
+            turn.querySelector("[data-final-response]");
+        if (cancelled || complete) {
             last = { ...last, terminal: true };
             notify(last);
         }
