@@ -23,6 +23,7 @@ export function RadioMenu<Value extends string | null>(
             id={props.id}
             class={["dropdown-panel", props.optionsClass]}
             tabindex={-1}
+            data-enhancer-dropdown=""
             {...{ popover: "auto" }}
             role="menu"
             aria-label={props.label}>

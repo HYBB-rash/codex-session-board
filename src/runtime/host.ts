@@ -875,7 +875,17 @@ function dismissOnEscape(host: HostState, event: KeyboardEvent, capture: boolean
     if (event.key !== "Escape" || event.defaultPrevented || !conversation) return;
     if (capture !== Boolean(host.wide || conversation.actions) || (capture && event.isComposing))
         return;
-    if (isElement(event.target) && event.target.closest("dialog, [role=dialog], [role=menu]"))
+    if (
+        event
+            .composedPath()
+            .some(
+                (node) =>
+                    isElement(node) &&
+                    node.matches(
+                        "dialog, [role=dialog], [role=menu], [data-enhancer-dropdown], .dropdown-trigger[aria-expanded=true]",
+                    ),
+            )
+    )
         return;
     if (
         capture &&
