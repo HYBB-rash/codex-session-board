@@ -45,6 +45,7 @@ import {
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
 import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
+import { observeCloudRecord, wasCloudRunning } from "../../extensions/lifecycle.js";
 import { type BoardState, cachedCardPresence } from "../../extensions/placement.js";
 import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
@@ -62,12 +63,7 @@ import {
 import type { CloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { CloudConfirmation } from "./cloud-confirmation.js";
-import {
-    cloudHeadIntervalMs,
-    createCloudObservation,
-    observeCloudRecord,
-    wasCloudRunning,
-} from "./cloud-observation.js";
+import { cloudHeadIntervalMs, createCloudObservation } from "./cloud-observation.js";
 import {
     type CloudReadCooldown,
     cloudReadRateLimitMessage,

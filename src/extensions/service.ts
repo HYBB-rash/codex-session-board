@@ -6,7 +6,6 @@ import {
     emptyRecord,
     finalAnswer,
     type Phase,
-    phaseIsFromTurn,
     projectedTitle,
     runtimePhase,
     settleCardTitle,
@@ -73,6 +72,7 @@ import {
     type LedgerReceipt,
     type LedgerWrite,
 } from "./ledger.js";
+import { acceptsHostPhase, executionRecord } from "./lifecycle.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
     type BoardState,
@@ -311,27 +311,6 @@ function remainingTitleTime(deadline: number): number {
     const remaining = deadline - performance.now();
     if (remaining < 1) throw new Error("Codex 标题同步超时");
     return Math.floor(remaining);
-}
-
-function followsHostSelection(phase: Phase, current: CardRecord): boolean {
-    if (!phaseIsFromTurn(current.phaseKey, phase.turnId)) return false;
-    if (!phase.terminal) return true;
-    return (
-        phase.at !== null &&
-        current.selectedAt !== undefined &&
-        current.selectedAt < phase.at &&
-        phase.at <= Date.now() / 1000
-    );
-}
-
-function isNewPhase(phase: Phase, current: CardRecord, since: number): boolean {
-    if (phase.key === current.phaseKey) return false;
-    if (phase.turnId === current.manualTurnId) return followsHostSelection(phase, current);
-    if (!phase.terminal) return true;
-    return (
-        phaseIsFromTurn(current.phaseKey, phase.turnId) ||
-        (phase.at !== null && phase.at >= Math.floor(since))
-    );
 }
 
 function moveDestination(
@@ -1341,7 +1320,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 !hostTasks() && leftDeferred(current, context, connection.hostId, thread),
             );
             if (!next) return;
-            if (phase && isNewPhase(phase, current, runtime.observationSince))
+            if (phase && acceptsHostPhase(phase, current, runtime.observationSince))
                 await applyPhase(connection, thread, phase, next);
             delete next.pendingPhaseKey;
             await commitRecord(context, id, current.version, next);
@@ -1381,9 +1360,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { thread: current, latest } = await inspectThread(connection, thread.id);
         if (runtimePhase(current.status, latest)?.key !== phase.key)
             throw new Error("会话执行状态已变更，等待重新观察");
-        next.state = phase.state;
-        next.manual = false;
-        next.reason = phase.reason;
+        Object.assign(next, executionRecord(phase));
         delete next.manualTurnId;
         delete next.deferred;
         if (runtime.settings.syncTitles) next.title = { state: phase.state };

@@ -1,9 +1,7 @@
 import { errorText } from "../../error-text.js";
-import { emptyRecord, type Phase, phaseIsFromTurn } from "../../extensions/activity.js";
 import {
     type CloudActivity,
     type CloudTurnHint,
-    cloudTime,
     isLoadedCloudActivity,
     type LoadedCloudActivity,
 } from "../../extensions/cloud-activity.js";
@@ -15,7 +13,6 @@ import {
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
-import type { CardRecord } from "../../extensions/records.js";
 import { cloudReadRateLimitMessage, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 
 interface ActivityPorts {
@@ -125,94 +122,6 @@ function cardChanged(row: CloudConversation, previous?: CloudConversation) {
         row.activity?.phase?.key !== previous?.activity?.phase?.key ||
         row.activity?.replyAt !== previous?.activity?.replyAt
     );
-}
-
-function supersededPhase(
-    activity: CloudActivity,
-    phaseAt: number | null,
-    latest: number,
-    freshInput: boolean,
-) {
-    const observedAt = phaseAt ?? cloudTime(activity.promptAt);
-    return (freshInput || activity.phase?.terminal) && observedAt !== null && observedAt < latest;
-}
-
-export function wasCloudRunning(
-    record?: CardRecord,
-): record is CardRecord & { state: "in_progress" } {
-    return record?.state === "in_progress" && !record.manual;
-}
-
-export function observeCloudRecord(
-    saved: CardRecord | undefined,
-    activity: CloudActivity,
-    since: number,
-    now = Date.now() / 1000,
-): CardRecord | undefined {
-    const before = saved ?? emptyRecord;
-    const { turnId, phase } = activity;
-    const freshInput = turnId !== null && turnId !== before.inputKey;
-    const freshPhase = phase !== null && phase.key !== before.phaseKey;
-    const at = cloudTime(phase?.at);
-    const latest = before.cloudPhaseAt ?? 0;
-    if (supersededPhase(activity, at, latest, freshInput)) return undefined;
-    const placement = cloudPlacement(before, activity, freshInput, since, now);
-    if (freshPhase && phase.terminal && wasCloudRunning(before) && !placement) return undefined;
-    const laterPhaseAt = at !== null && at <= now && at > latest;
-    if (!freshInput && !freshPhase && !laterPhaseAt && !placement) return undefined;
-    const next = {
-        ...before,
-        ...(freshInput && { inputKey: turnId, inputVersion: before.inputVersion + 1 }),
-        ...(phase && { phaseKey: phase.key }),
-        ...(laterPhaseAt && { cloudPhaseAt: at }),
-        version: before.version + 1,
-    };
-    if (!placement) return next;
-    const { deferred: _deferred, ...record } = next;
-    return { ...record, state: placement.state, reason: placement.reason, manual: false };
-}
-
-function cloudPlacement(
-    before: CardRecord,
-    { phase, promptAt }: CloudActivity,
-    freshInput: boolean,
-    since: number,
-    now: number,
-) {
-    if (!phase) return undefined;
-    const observedAt = phase.at !== null && phase.at <= now ? phase.at : 0;
-    if (phase.key === before.phaseKey)
-        return wasCloudRunning(before) &&
-            before.inputKey === phase.turnId &&
-            phase.terminal &&
-            observedAt > 0 &&
-            before.cloudPhaseAt !== undefined &&
-            observedAt >= before.cloudPhaseAt
-            ? phase
-            : undefined;
-    return replacesCloudPlacement(before, phase, freshInput, since, observedAt, promptAt)
-        ? phase
-        : undefined;
-}
-
-function replacesCloudPlacement(
-    before: CardRecord,
-    phase: Phase,
-    freshInput: boolean,
-    since: number,
-    observedAt: number,
-    promptAt?: number,
-) {
-    const sameTurn =
-        phaseIsFromTurn(before.phaseKey, phase.turnId) ||
-        (!before.phaseKey && before.inputKey === phase.turnId);
-    if (before.manual) return observedAt > (before.selectedAt ?? since) && (sameTurn || freshInput);
-    if (!phase.terminal || sameTurn) return true;
-    const startedAt = cloudTime(promptAt);
-    const after = before.cloudPhaseAt ?? 0;
-    if (wasCloudRunning(before) && after > 0 && startedAt !== null)
-        return startedAt > after && startedAt <= observedAt;
-    return observedAt >= since;
 }
 
 export function createCloudObservation(

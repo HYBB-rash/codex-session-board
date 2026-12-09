@@ -3,9 +3,10 @@ import { test } from "node:test";
 import type { Phase } from "../../extensions/activity.js";
 import { type CloudActivity, cloudActivity } from "../../extensions/cloud-activity.js";
 import { cloudConversation } from "../../extensions/cloud-directory.js";
+import { observeCloudRecord } from "../../extensions/lifecycle.js";
 import type { CardRecord } from "../../extensions/records.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
-import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
+import { createCloudObservation } from "./cloud-observation.js";
 import { cloudReadPauseError, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 
 function latch() {
