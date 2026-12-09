@@ -13,9 +13,11 @@ import type {
 import type { TodoComposerBinding } from "../todo/types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
+import { readLoadedCloudCompletion } from "./cloud-loaded-completion.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
+    cloudThreadOnRoute,
     navigateBesideBoard,
     requireBoardRoute,
     watchConversationRoute,
@@ -23,7 +25,7 @@ import {
 } from "./conversation-route.js";
 import { accountKey, type DesktopAccount, hostId, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopCommand } from "./main.js";
-import { mainWatchAnchor, watchMainConversation } from "./main-conversation.js";
+import { mainWatchAnchor, renderedCloudPage, watchMainConversation } from "./main-conversation.js";
 
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
@@ -907,6 +909,32 @@ async function desktopCloudCommand(
     };
     try {
         current();
+        if (command.action === "loaded-completion") {
+            const { id, turnId } = command;
+            if (
+                cloudThreadOnRoute(desktopRouter().state?.location?.pathname) !== id ||
+                !renderedCloudPage(id)
+            )
+                return null;
+            const native = exported(
+                modules,
+                [
+                    "jS:()=>",
+                    "jT:()=>",
+                    "BC:()=>",
+                    "qG:()=>",
+                    "Lk:()=>",
+                    "Jv:()=>",
+                    "Od:()=>",
+                    "H:()=>",
+                    "iU:()=>",
+                ],
+                false,
+            );
+            const activity = readLoadedCloudCompletion(scope, native, id, turnId);
+            current();
+            return activity;
+        }
         if (command.action === "new") {
             await openCloudComposer(
                 command,

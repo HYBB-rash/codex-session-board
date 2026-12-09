@@ -1911,6 +1911,115 @@ test("submitted Chat and Work merge by ID even when their exact reads overtake t
     }
 });
 
+test("loaded Chat and Work completions update only their already followed phase during App limits", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const turnId = "00000000-0000-4000-8000-000000000075";
+    const rows = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000007${index}`,
+            conversation_origin: origin,
+            title: `Title ${index}`,
+            is_archived: false,
+            async_status: 3,
+        }),
+    );
+    const keys = rows.map(({ id }) => JSON.stringify(["chatgpt", owner.accountScope, id]));
+    const records: Record<string, CardRecord> = Object.fromEntries(
+        keys.map((id) => [
+            id,
+            { state: "in_progress", inputKey: turnId, inputVersion: 1, version: 1, note: "Keep" },
+        ]),
+    );
+    const reads: string[] = [];
+    let pendingReads = 0;
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows, nextOffset: null };
+            assert.equal(command.action, "loaded-completion");
+            assert.equal(command.turnId, turnId);
+            reads.push(command.id);
+            return {
+                turnId,
+                replyAt: 1001,
+                phase: {
+                    turnId,
+                    key: JSON.stringify([turnId, "review", []]),
+                    state: "review",
+                    at: 1001,
+                    terminal: true,
+                    reason: "",
+                },
+            };
+        },
+    });
+    let generation: string | undefined;
+    let clock = 1000000;
+    const board = createCloudBoard(
+        desktop,
+        {
+            owner: () => owner,
+            publishGeneration: (value) => {
+                generation = value;
+            },
+            readDirectory: async () => ({
+                catalog: {
+                    conversations: rows,
+                    projects: [],
+                    issues: [],
+                    conflicts: [],
+                    complete: false,
+                    completedFirstPass: undefined,
+                },
+                checkedAt: clock,
+                pausedUntil: 1060000,
+            }),
+            load: async () => records,
+            async save({ id, expected, record }) {
+                assert.equal(records[id]?.version, expected);
+                records[id] = record;
+            },
+            pendingWrites: async () => {
+                pendingReads++;
+                return [];
+            },
+            observeArchive: () => assert.fail("loaded completion changed archive observation"),
+        },
+        () => clock,
+    );
+    const base = {
+        accountScope: owner.accountScope,
+        states: { review: "Review", in_progress: "Running" },
+        sessions: [] as BoardSession[],
+    };
+    await board.snapshot(base, true);
+    assert(generation);
+    const initialPendingReads = pendingReads;
+    clock = 1002000;
+    for (const { id } of rows)
+        assert(
+            board.followTurn(generation, { ...owner, threadId: id }, { turnId, terminal: true }),
+        );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const { sessions } = await board.snapshot(base, false);
+    assert.deepEqual(
+        reads,
+        rows.map(({ id }) => id),
+    );
+    assert.equal(pendingReads, initialPendingReads);
+    assert.deepEqual(
+        sessions.map(({ title, state, note, recentReplyAt }) => [
+            title,
+            state,
+            note,
+            recentReplyAt,
+        ]),
+        rows.map(({ title }) => [title, "review", "Keep", 1001]),
+    );
+});
+
 test("the visible task sidebar merges a completed cloud scan into its latest native snapshot", async () => {
     const { board, base, owner, resolve } = deferredCatalog();
     type NativeSnapshot = ReturnType<BoardService["snapshot"]>;

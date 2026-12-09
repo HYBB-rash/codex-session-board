@@ -1048,6 +1048,14 @@ test("a cloud completion hint prompts a direct check and waits for a terminal re
                 observed.push(found.activity);
                 return true;
             },
+            loadedCompletion: {
+                async read() {
+                    return { ...activity("previous-turn", "review", 999), replyAt: 999 };
+                },
+                async accept() {
+                    assert.fail("the loaded completion belonged to another turn");
+                },
+            },
         },
         999,
         () => clock,

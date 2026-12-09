@@ -1,6 +1,10 @@
 import { errorText } from "../../error-text.js";
 import { emptyRecord, type Phase, phaseIsFromTurn } from "../../extensions/activity.js";
-import type { CloudActivity, CloudTurnHint } from "../../extensions/cloud-activity.js";
+import {
+    type CloudActivity,
+    type CloudTurnHint,
+    isLoadedCloudCompletion,
+} from "../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudHistoryWindow,
@@ -17,6 +21,13 @@ interface ActivityPorts {
     read(id: ThreadId): Promise<CloudConversation | undefined>;
     current(): void;
     accept(row: CloudConversation): Promise<boolean>;
+    loadedCompletion?: {
+        read(id: ThreadId, turnId: string): Promise<CloudActivity | null>;
+        accept(
+            id: ThreadId,
+            activity: CloudActivity & { turnId: string; replyAt: number },
+        ): Promise<boolean>;
+    };
     writeTargets?(): Iterable<ThreadId>;
     published?(): void;
 }
@@ -316,29 +327,56 @@ export function createCloudObservation(
         return matches;
     }
 
+    async function acceptLoadedCompletion(id: ThreadId, submission: FollowedSubmission) {
+        const port = ports.loadedCompletion;
+        if (!submission.hint?.terminal || !port) return false;
+        const { turnId } = submission.hint;
+        const activity = await port.read(id, turnId).catch(() => null);
+        ports.current();
+        if (submitted.get(id) !== submission || !isLoadedCloudCompletion(activity, turnId))
+            return false;
+        if (!(await port.accept(id, activity))) return false;
+        if (submitted.get(id) === submission) submitted.delete(id);
+        checked.set(id, clock());
+        running.delete(id);
+        ports.published?.();
+        return true;
+    }
+
+    async function checkExactDetail(
+        id: ThreadId,
+        now: number,
+        rows?: Map<ThreadId, CloudConversation>,
+    ) {
+        const requested = changed.get(id);
+        const requestedSubmission = submitted.get(id);
+        const row = await ports.read(id);
+        ports.current();
+        const submission = submitted.get(id);
+        if (
+            !confirmSubmission(row, requestedSubmission, submission, now) ||
+            !(await ports.accept(row))
+        )
+            return;
+        checked.set(id, clock());
+        const previous = rows?.get(id);
+        rows?.set(id, row);
+        const newer = changed.get(id);
+        if (!newer || newer === requested || !summaryChanged(newer, row)) changed.delete(id);
+        if (row.running && !row.archived) running.add(id);
+        else running.delete(id);
+        publishDetail(row, previous, submission);
+    }
+
     async function checkDetail(id: ThreadId, now: number, rows?: Map<ThreadId, CloudConversation>) {
         ports.current();
         activeDetails.add(id);
         checked.set(id, now);
-        const requested = changed.get(id);
-        const requestedSubmission = submitted.get(id);
+        const submission = submitted.get(id);
         try {
-            const row = await ports.read(id);
-            ports.current();
-            const submission = submitted.get(id);
-            if (
-                !confirmSubmission(row, requestedSubmission, submission, now) ||
-                !(await ports.accept(row))
-            )
+            if (submission?.hint?.terminal && (await acceptLoadedCompletion(id, submission)))
                 return;
-            checked.set(id, clock());
-            const previous = rows?.get(id);
-            rows?.set(id, row);
-            const newer = changed.get(id);
-            if (!newer || newer === requested || !summaryChanged(newer, row)) changed.delete(id);
-            if (row.running && !row.archived) running.add(id);
-            else running.delete(id);
-            publishDetail(row, previous, submission);
+            if (!cooldown.paused()) await checkExactDetail(id, now, rows);
         } catch (failure) {
             ports.current();
             if (isCloudRateLimited(failure)) observationFailure(failure);
@@ -354,6 +392,7 @@ export function createCloudObservation(
             .filter(
                 ([id, submission]) =>
                     !activeDetails.has(id) &&
+                    (!cooldown.paused() || (ports.loadedCompletion && submission.hint?.terminal)) &&
                     now >= (submission.earlyRecheckAt ?? (checked.get(id) ?? 0) + detailInterval),
             )
             .slice(0, slots)
@@ -418,8 +457,8 @@ export function createCloudObservation(
     }
 
     async function runSubmissions() {
-        if (canReadDetails()) {
-            const slots = concurrentDetails - activeDetails.size;
+        const slots = concurrentDetails - activeDetails.size;
+        if (slots > 0) {
             for (const id of submittedTargets(clock(), slots)) checkSubmission(id);
         }
         await Promise.all(pendingSubmissions);

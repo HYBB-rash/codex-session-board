@@ -1,6 +1,6 @@
 import { errorText } from "../../error-text.js";
 import { emptyRecord } from "../../extensions/activity.js";
-import type { CloudTurnHint } from "../../extensions/cloud-activity.js";
+import type { CloudActivity, CloudTurnHint } from "../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -436,6 +436,14 @@ export function createCloudBoard(
                     read: (id) => readObservation(active, id),
                     current: () => assertVisit(active),
                     accept: (row) => acceptObservation(active, row, since),
+                    loadedCompletion: {
+                        read: async (id, turnId) =>
+                            loadedObservationTarget(active, id)
+                                ? desktop.cloud({ action: "loaded-completion", id, turnId }, owner)
+                                : null,
+                        accept: (id, activity) =>
+                            acceptLoadedObservation(active, id, activity, since),
+                    },
                     writeTargets: () => [
                         ...active.unsettled.keys(),
                         ...(ports.archiveResultTargets?.(owner.accountScope) ?? []),
@@ -667,6 +675,40 @@ export function createCloudBoard(
         return true;
     }
 
+    function loadedObservationTarget(active: Visit, id: ThreadId) {
+        const { previous, available } = prepareObservation(active, id);
+        if (
+            !previous ||
+            previous.archived ||
+            !writableCloudOrigin(previous.origin) ||
+            active.unsettled.has(id) ||
+            !available()
+        )
+            return undefined;
+        return { previous, available: () => available() && !active.unsettled.has(id) };
+    }
+
+    async function acceptLoadedObservation(
+        active: Visit,
+        id: ThreadId,
+        activity: CloudActivity & { turnId: string; replyAt: number },
+        since: number,
+    ) {
+        assertVisit(active);
+        if (activity.replyAt > clock() / 1000) return false;
+        const target = loadedObservationTarget(active, id);
+        if (!target) return false;
+        const { previous, available } = target;
+        const previousReply = active.replyTimes.get(id) ?? cloudReplyTime(previous);
+        if (previousReply != null && previousReply > activity.replyAt) return false;
+        const row = { ...previous, activity };
+        if (!(await recordObservation(active, row, since, available, activity.turnId)))
+            return false;
+        acceptRow(active.catalog?.conversations ?? active.recent ?? [], row);
+        active.replyTimes.set(id, activity.replyAt);
+        return true;
+    }
+
     async function reconcileObservedWrite(
         active: Visit,
         row: CloudConversation,
@@ -687,15 +729,19 @@ export function createCloudBoard(
         row: CloudConversation,
         since: number,
         available: () => boolean,
+        followedTurn?: string,
     ) {
-        if (!row.activity || row.archived || !writableCloudOrigin(row.origin)) return;
+        if (!row.activity || row.archived || !writableCloudOrigin(row.origin)) return false;
         const account = active.owner.accountScope;
         const id = cardId(account, row.id);
         const before = (await ports.load(account))[id];
+        if (followedTurn && before?.inputKey !== followedTurn) return false;
         const next = observeCloudRecord(before, row.activity, since, clock() / 1000);
         assertVisit(active);
         if (next && available())
             await ports.save({ account, id, expected: before?.version ?? 0, record: next });
+        assertVisit(active);
+        return available();
     }
 
     async function reconcileWrites(
