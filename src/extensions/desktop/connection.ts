@@ -79,6 +79,7 @@ export interface Turn {
     itemsView?: string;
     startedAt?: number | null;
     completedAt?: number | null;
+    error?: { message: string } | null;
     items: {
         id: string;
         type: string;

@@ -11,6 +11,7 @@ import {
     runtimePhase,
     settleCardTitle,
     turnInput,
+    unattributedInterruption,
 } from "./activity.js";
 import {
     type ArchiveItem,
@@ -194,6 +195,7 @@ interface HistoryRead {
     error?: string;
     turnId?: string | null;
     inputKey?: string | null;
+    unattributedInterruptionAt?: number | null;
 }
 
 function projectSubmission(body: object | undefined): ProjectSubmission {
@@ -305,11 +307,19 @@ function hostEditEvidence(status: Thread["status"], turn: Turn | undefined): Edi
 function unconfirmedHostPhase(
     status: string,
     execution: Phase | undefined,
-    observedTurn?: string | null,
+    observed: HistoryRead | undefined,
+    since: number,
 ) {
-    if (status === "idle") return execution?.state === "in_progress";
-    if (status !== "active" && status !== "systemError") return false;
-    return !execution || execution.terminal || observedTurn !== execution.turnId;
+    if (status === "active" || status === "systemError")
+        return !execution || execution.terminal || observed?.turnId !== execution.turnId;
+    if (status === "idle" && execution?.state === "in_progress") return true;
+    const interruptedAt = observed?.unattributedInterruptionAt;
+    if (interruptedAt === undefined) return false;
+    return (
+        interruptedAt === null ||
+        interruptedAt >= Math.floor(since) ||
+        (execution !== undefined && observed?.turnId === execution.turnId)
+    );
 }
 
 function newInputRevision(current: CardRecord, turn: Turn | undefined) {
@@ -640,7 +650,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!thread) return null;
         if (archived || runtime.settings.taskState !== "host") return lifecycleState(record);
         const status = thread.status.type;
-        if (unconfirmedHostPhase(status, record.execution, runtime.historyReads.get(id)?.turnId))
+        if (
+            unconfirmedHostPhase(
+                status,
+                record.execution,
+                runtime.historyReads.get(id),
+                runtime.observationSince,
+            )
+        )
             return null;
         const historical =
             status === "idle" ||
@@ -1440,6 +1457,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 sequence,
                 turnId: latest?.id ?? null,
                 inputKey: turnInput(latest),
+                ...(unattributedInterruption(latest) && {
+                    unattributedInterruptionAt: latest?.completedAt ?? null,
+                }),
             });
             return latest;
         } catch (error) {

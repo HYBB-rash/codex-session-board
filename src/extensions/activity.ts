@@ -78,10 +78,16 @@ export function runtimeState(
     return null;
 }
 
+export function unattributedInterruption(turn: Turn | undefined): boolean {
+    if (turn?.status !== "interrupted") return false;
+    const message = turn.error?.message;
+    return typeof message !== "string" || !message.trim();
+}
+
 export function runtimePhase(status: Thread["status"], turn: Turn | undefined): Phase | null {
     if (!turn?.id) return null;
     const terminal = status.type === "idle" || status.type === "notLoaded";
-    if (terminal && !validTime(turn.completedAt)) return null;
+    if (terminal && (!validTime(turn.completedAt) || unattributedInterruption(turn))) return null;
     const decision = runtimeState(status, turn);
     if (!decision) return null;
     const flags = status.type === "active" ? [...new Set(status.activeFlags)].sort() : [];

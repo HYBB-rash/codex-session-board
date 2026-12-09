@@ -753,6 +753,58 @@ test("host history starts in review without declaring that a turn completed", as
     assert.match(service.snapshot().sessions[0]?.reason ?? "", /审阅/);
 });
 
+test("an interruption needs a known cause before it can replace the running phase", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const startedAt = Date.now() / 1000;
+    const thread = row(first, { status: { type: "active" }, updatedAt: startedAt });
+    let turn: Turn = { id: "target-turn", status: "inProgress", startedAt, items: [] };
+    const unknown = row(second, { status: { type: "idle" }, updatedAt: startedAt });
+    native.read = (_host, id) => (id === first ? thread : unknown);
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : [thread, unknown],
+        nextCursor: null,
+    });
+    native.history = (id) =>
+        id === first
+            ? [turn]
+            : [
+                  {
+                      id: "other-interruption",
+                      status: "interrupted",
+                      completedAt: startedAt,
+                      items: [],
+                  },
+              ];
+    await service.refresh();
+    const running = service.snapshot().sessions[0];
+    assert.equal(running?.state, "in_progress");
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, second);
+    const files = (await readdir(directory, { recursive: true })).filter((file) =>
+        file.endsWith(".json"),
+    );
+    thread.status = { type: "idle" };
+    turn = { ...turn, status: "interrupted", completedAt: Date.now() / 1000 };
+    service.notice(localHostId, first);
+    await service.refresh();
+    assert.equal(service.snapshot().sessions.length, 0);
+    assert.equal(service.snapshot().recoveringSessions[0]?.lastState, "in_progress");
+    assert.deepEqual(
+        (await readdir(directory, { recursive: true })).filter((file) => file.endsWith(".json")),
+        files,
+    );
+    await assert.rejects(service.request("/api/open", { id: first }), /恢复/);
+
+    turn = { ...turn, error: { message: "The host reported an error" } };
+    service.notice(localHostId, first);
+    await service.refresh();
+    const failed = service.snapshot().sessions[0];
+    assert.equal(failed?.state, "blocked");
+    assert.equal(failed?.version, (running?.version ?? 0) + 1);
+});
+
 test("host deferral requires evidence that execution stopped", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
@@ -954,6 +1006,7 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         assert.equal(card().state, "in_progress");
         now += 3000;
         turn.status = outcome;
+        turn.error = outcome === "interrupted" ? { message: "Host interruption failed" } : null;
         turn.completedAt = now / 1000;
         session.status = { type: "idle" };
         await refresh();
