@@ -185,6 +185,27 @@ test("a turn started elsewhere after archive dispatch requires native readback",
     assert.equal(sent, 1);
 });
 
+test("an external title after dispatch is read back and a retry cannot overwrite it", async () => {
+    const external = { ...chat, title: "Other client's title" };
+    const change = { kind: "rename", title: "Enhancer title", previousTitle: chat.title } as const;
+    let row = chat;
+    let sent = 0;
+    const ports = {
+        read: async () => row,
+        async send() {
+            sent++;
+            row = external;
+        },
+        current() {},
+        pause: async () => {},
+    };
+    assert.deepEqual(await confirmCloudMutation(change, ports), { status: "pending" });
+    const retry = await confirmCloudMutation(change, ports);
+    assert.equal(retry.status, "rejected");
+    assert.equal(retry.row, external);
+    assert.equal(sent, 1);
+});
+
 test("a project move verifies the previous project and reads an uncertain result back by ID", async () => {
     const change = { kind: "project", projectId: "g-p-other", previousProjectId: null } as const;
     const moved = { ...chat, projectId: change.projectId };
