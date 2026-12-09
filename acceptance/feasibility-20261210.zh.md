@@ -65,7 +65,9 @@ Codex 保留原生草稿、发送与主会话身份观察。E6 中 `thread/start
 
 **发现和状态判定已有可复用接口，现行实现无法通过停止归因和全量覆盖门槛。** Codex 用分主机和连接代次的 `thread/list`、`thread/loaded/list`、`thread/read`、`thread/turns/list`，以通知和定期扫描补全。`listedThreads` 有页数上限，`thread/list` 有交互来源过滤且只读状态库，实时观察还按热度和预算分配。需证明可访问会话来源集合、游标边界、已加载与未加载数据覆盖，不能将预算截断当成目录完结。[目录与轮次](../src/extensions/desktop/connection.ts#L661) · [宿主扫描](../src/extensions/service.ts#L991)
 
-Codex `runtimeState` 根据 `activeFlags` 区分审批和输入等待，`completed` 进入待审阅，`failed`、`systemError` 与 `interrupted` 进入已阻塞。E6 记录明确调用 `turn/interrupt` 后才有同轮 `interrupted` 通知。刚收到 `turn/start` 受理时，中断甚至可能被拒绝。建议把原生接受、实际阶段和终态分开核对，建立可跨客户端或重启关联的停止原因，再映射主动停止。没有可靠因果时进入待核对。审批或输入提交维持已确认阶段，直至宿主证实恢复。[阶段映射](../src/extensions/activity.ts#L51)
+调查基线的 Codex `runtimeState` 根据 `activeFlags` 区分审批和输入等待，`completed` 进入待审阅，`failed`、`systemError` 与 `interrupted` 进入已阻塞。E6 记录明确调用 `turn/interrupt` 后才有同轮 `interrupted` 通知。刚收到 `turn/start` 受理时，中断甚至可能被拒绝。审批或输入提交维持已确认阶段，直至宿主证实恢复。[阶段映射](../src/extensions/activity.ts)
+
+后续探针在 Linux Desktop `26.1201.41126` 点击原生「停止」，原生 App Server 日志记录成功回执，`originWebcontentsId=null`，同一线程及轮次随后收到 `interrupted`。增强层的 `codex-message-from-view` 观察入口未收到对应请求。该版本生成的 `TurnInterruptParams` 要求线程和轮次 ID，`TurnInterruptResponse` 是空对象，`TurnCompletedNotification` 的 `Turn` 有状态及可空错误字段，未提供发起者。隔离线程历史只记录泛化的 `turn_aborted` 和 `interrupted`。这些读回仍不足以确认停止归因，现行 Codex 宿主任务模式将新发生的无归因中断移入恢复区。探针日志为 `/tmp/enhancer-stop-probe.n7JOjJ/native.log`，App Server schema 为 `/tmp/enhancer-stop-schema.PSxtcD/v2/`。[恢复区实测](session-architecture-20261210.zh.md#原生中断归因)
 
 Codex 人工选择已有 `followsHostSelection`、`isNewPhase` 等规则，云端 `observeCloudRecord` 也会用已知轮次、阶段时间和人工选择防止旧终态覆盖。E2 覆盖人工搁置后旧事件、确认的新阶段、迟到详情与重复回执。现行时间比较还依赖时钟和当前轮次关系，需在重连、跨设备偏差及同一轮内反复等待的场景，以来源提供的因果或明确顺序验证。首次纳入且已确认来源通过时，确无历史证据可保守归待审阅，应单独记录该归类依据。已有未归类与旧 `unknown` 只作兼容处理。[Codex 阶段约束](../src/extensions/service.ts#L316) · [云端阶段约束](../src/runtime/board/cloud-observation.ts#L146) · [分区兼容](../src/extensions/placement.ts#L104)
 
