@@ -6,7 +6,7 @@ import { cloudConversation } from "../../extensions/cloud-directory.js";
 import type { CardRecord } from "../../extensions/records.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
-import { cloudReadPauseError } from "./cloud-read-cooldown.js";
+import { cloudReadPauseError, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 
 function latch() {
     let resolve!: () => void;
@@ -835,6 +835,49 @@ test("a submitted cloud ID is read without waiting for the history head to list 
     assert.equal(published, 2);
     assert.equal(installed[0]?.state, "review");
     assert.equal(installed[0]?.inputVersion, 1);
+});
+
+test("only the visible cloud conversation keeps its queued read through an App limit", async () => {
+    let clock = 1000000;
+    const cooldown = createCloudReadCooldown(() => clock);
+    cooldown.pause();
+    const rows = [null, "tpp"].map((conversation_origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000008${index}`,
+            conversation_origin,
+            is_archived: false,
+        }),
+    );
+    const [previous, current] = rows;
+    assert(previous && current);
+    const reads: string[] = [];
+    const published: string[] = [];
+    const observer = createCloudObservation(
+        {
+            history: async () => ({ rows: [], nextOffset: null }),
+            async read(id) {
+                reads.push(id);
+                return rows.find((row) => row.id === id);
+            },
+            current() {},
+            async accept(row) {
+                published.push(row.id);
+                return true;
+            },
+        },
+        999,
+        () => clock,
+        cooldown,
+    );
+    observer.followVisibleConversation(previous.id);
+    observer.followVisibleConversation(current.id);
+    assert.deepEqual(reads, []);
+    clock = cooldown.until() + 1;
+    await observer.runSubmissions();
+    assert.deepEqual(published, [current.id]);
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.deepEqual(reads, [current.id], "viewing a conversation does not wait for a new turn");
 });
 
 test("a newly submitted ID bypasses an activity poll already waiting for history", async () => {

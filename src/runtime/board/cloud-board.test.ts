@@ -5,13 +5,14 @@ import {
     type CloudHistoryWindow,
     cloudConversation,
     cloudHistoryWindow,
+    cloudProjectKey,
 } from "../../extensions/cloud-directory.js";
 import type { CloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import {
     createDesktopConnection,
     nativeRequestTimeoutMs,
 } from "../../extensions/desktop/connection.js";
-import { isThreadId } from "../../extensions/desktop/identity.js";
+import { isThreadId, type ThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
 import { type BoardSession, sessionRevision } from "../../ui/session.js";
@@ -2502,6 +2503,105 @@ test("the visible task sidebar merges a completed cloud scan into its latest nat
     } finally {
         stop();
         resolve();
+    }
+});
+
+test("a visible Chat or Work reaches the sidebar before history lists it", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const project = "g-p-current";
+    const rows = [null, "tpp"].map((conversation_origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000008${index}`,
+            title: `Existing ${index}`,
+            conversation_origin,
+            gizmo_id: project,
+            is_archived: false,
+            update_time: 800,
+        }),
+    );
+    const [chat, work] = rows;
+    assert(chat && work);
+    let release!: () => void;
+    const held = new Promise<void>((done) => {
+        release = done;
+    });
+    const reads: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            assert.equal(command.accountId, owner.accountId);
+            if (command.action === "history") {
+                await held;
+                return { rows: [], nextOffset: null };
+            }
+            assert.equal(command.action, "read");
+            assert.equal(command.observe, true);
+            reads.push(command.id);
+            return rows.find(({ id }) => id === command.id);
+        },
+    });
+    const board = createCloudBoard(
+        desktop,
+        {
+            owner: () => owner,
+            load: async () => ({}),
+            async save() {
+                assert.fail("opening old history changed its board record");
+            },
+            async readDirectory() {
+                await held;
+                return {
+                    catalog: {
+                        conversations: [],
+                        projects: [],
+                        issues: [],
+                        conflicts: [],
+                        complete: true,
+                        completedFirstPass: undefined,
+                    },
+                    checkedAt: 1000000,
+                    pausedUntil: 0,
+                };
+            },
+        },
+        () => 1000000,
+    );
+    const base = {
+        accountScope: owner.accountScope,
+        states: { in_progress: "In progress" },
+        sessions: [] as BoardSession[],
+    };
+    const visible = (scope: string, id: ThreadId) => ({ accountScope: scope, threadId: id });
+    const full = board.snapshot(base, true);
+    try {
+        assert.deepEqual((await board.snapshot(base, false)).sessions, []);
+        board.followVisibleConversation(visible("b".repeat(64), chat.id));
+        assert.deepEqual(reads, []);
+        for (const { id } of rows) {
+            const selected = visible(owner.accountScope, id);
+            board.followVisibleConversation(selected);
+            await new Promise<void>((done) => setImmediate(done));
+            board.followVisibleConversation(selected);
+        }
+        const beforeHistory = await board.snapshot(base, false);
+        assert("cloudLoading" in beforeHistory && beforeHistory.cloudLoading);
+        assert.deepEqual(reads, [chat.id, work.id]);
+        assert.deepEqual(
+            beforeHistory.sessions.map(({ cloudSource, projectId, state }) => [
+                cloudSource,
+                projectId,
+                state,
+            ]),
+            [
+                ["chat", cloudProjectKey(project), null],
+                ["work", cloudProjectKey(project), null],
+            ],
+        );
+    } finally {
+        release();
+        await full;
     }
 });
 

@@ -64,6 +64,7 @@ interface FollowedSubmission {
     expiresAt: number;
     hint: CloudTurnHint | undefined;
     draftId?: string;
+    visibleOnly?: true;
     earlyRecheckAt?: number | null;
     loadedAt?: number;
     lastRow?: CloudConversation;
@@ -78,7 +79,7 @@ function hasLoadedCompletion(submission: FollowedSubmission | undefined, turnId:
 }
 
 function awaitingFirstPhase(row: CloudConversation, submission: FollowedSubmission) {
-    return !submission.hint && !row.archived && !row.activity?.phase;
+    return !submission.visibleOnly && !submission.hint && !row.archived && !row.activity?.phase;
 }
 
 function pendingDraftPhase(submission: FollowedSubmission) {
@@ -224,6 +225,7 @@ export function createCloudObservation(
     const changed = new Map<ThreadId, CloudConversation>();
     const running = new Set<ThreadId>();
     const submitted = new Map<ThreadId, FollowedSubmission>();
+    let visibleConversation: ThreadId | undefined;
     const activeDetails = new Set<ThreadId>();
     const activeInspections = new Map<ThreadId, Promise<void>>();
     const applying = new Map<ThreadId, Promise<unknown>>();
@@ -705,11 +707,28 @@ export function createCloudObservation(
     return {
         error: () => (cooldown.paused() ? cloudReadRateLimitMessage : error),
         inspectLoadedCompletion,
+        followVisibleConversation(id?: ThreadId) {
+            if (
+                visibleConversation !== id &&
+                visibleConversation &&
+                submitted.get(visibleConversation)?.visibleOnly
+            )
+                submitted.delete(visibleConversation);
+            visibleConversation = id;
+            if (!id || submitted.has(id)) return;
+            submitted.set(id, {
+                expiresAt: clock() + submittedLifetime,
+                hint: undefined,
+                visibleOnly: true,
+            });
+            void runSubmissions();
+        },
         followSubmission(id: ThreadId, hint?: CloudTurnHint, draftId?: string) {
             const existing = submitted.get(id);
             const previous = existing?.hint;
             if (
                 existing &&
+                !existing.visibleOnly &&
                 (!hint ||
                     (previous?.turnId === hint.turnId && (previous.terminal || !hint.terminal)))
             )
@@ -719,7 +738,7 @@ export function createCloudObservation(
                 hint,
                 ...(draftId && { draftId }),
             });
-            if (hint || draftId) checked.delete(id);
+            if (hint || draftId || existing?.visibleOnly) checked.delete(id);
             if (hint?.terminal && detailSlotBusy(id))
                 void inspectLoadedCompletion(id, hint.turnId, true)?.catch(() => {});
             void runSubmissions();

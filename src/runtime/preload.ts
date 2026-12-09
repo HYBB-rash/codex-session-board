@@ -249,6 +249,7 @@ function bindMainWatch(container: HTMLElement, desktop: DesktopConnection) {
 
 function bindTaskCloudWatch(
     container: HTMLElement,
+    followVisible: (target?: Extract<MainConversation, { cloud: true }>) => void,
     notify: (
         target: Extract<MainConversation, { cloud: true }>,
         hint: CloudTurnHint,
@@ -262,10 +263,17 @@ function bindTaskCloudWatch(
     function update() {
         stopTurn?.();
         stopTurn = undefined;
-        if (!visible || !current || !("cloud" in current)) return;
+        if (!visible || !current || !("cloud" in current)) {
+            followVisible();
+            return;
+        }
         const target = current;
         const page = renderedCloudPage(target.threadId);
-        if (!page) return;
+        if (!page) {
+            followVisible();
+            return;
+        }
+        followVisible(container.checkVisibility({ visibilityProperty: true }) ? target : undefined);
         const publish = (hint: CloudTurnHint, inspect?: "new" | "running") => {
             if (
                 container.checkVisibility({ visibilityProperty: true }) &&
@@ -450,6 +458,7 @@ function desktopBoard(
             const { container } = surface;
             const mainTurn = bindTaskCloudWatch(
                 container,
+                cloud.followVisibleConversation,
                 ({ accountScope, threadId }, hint, inspect) => {
                     const owner = board.cloudAccount();
                     const generation = cloud.generation();

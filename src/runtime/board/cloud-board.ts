@@ -1260,6 +1260,28 @@ export function createCloudBoard(
             visit = undefined;
             ports.publishGeneration?.();
         },
+        followVisibleConversation(target?: { accountScope: string; threadId: ThreadId }) {
+            const active = current();
+            if (!active) return;
+            if (target?.accountScope !== active.owner.accountScope) {
+                active.observation.followVisibleConversation();
+                return;
+            }
+            const id = target.threadId;
+            const row = observedConversation(active, id);
+            if (
+                active.submittedDrafts.has(id) ||
+                (row &&
+                    (row.projectId !== null ||
+                        row.historyHasNoGizmo ||
+                        row.activity !== undefined ||
+                        active.catalogComplete))
+            ) {
+                active.observation.followVisibleConversation();
+                return;
+            }
+            active.observation.followVisibleConversation(id);
+        },
         followSubmission(generation: string, id: ThreadId, draft?: SubmittedCloudDraft) {
             const active = current();
             if (active?.generation !== generation) return false;
