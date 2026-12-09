@@ -32,7 +32,7 @@
                     <SideChatActivity v-if="session.sideChatActivity" :activity="session.sideChatActivity" />
                     <div class="meta">{{ session.cloudSource ? cloudSourceLabels[session.cloudSource] : session.hostLabel }} · {{ project(session) || session.cwd || "默认工作区" }}</div>
                     <div class="meta">
-                        {{ session.archivedAt ? `归档于 ${date(session.archivedAt)}` : "归档时间未知" }}
+                        {{ archiveDate(session) }}
                         <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
                         <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · 上次确认，云端待核对</span>
                         <span v-else-if="!session.canOpen"> · 上次确认，主机暂不可用</span>
@@ -104,12 +104,23 @@ const emptyHistoryText = computed(() => {
     return query.value ? "没有匹配的会话。" : "暂无已归档会话。";
 });
 
+function archiveDate(session: BoardSession) {
+    if (session.archivedAt) return `归档于 ${props.date(session.archivedAt)}`;
+    if (session.archiveConfirmedAt) return `确认归档于 ${props.date(session.archiveConfirmedAt)}`;
+    return "归档时间未知";
+}
+
+function archiveSortTime(session: BoardSession) {
+    return session.archivedAt ?? session.archiveConfirmedAt ??
+        (session.cloudSource ? session.updatedAt ?? 0 : session.checkedAt ?? 0);
+}
+
 const matches = computed(() => {
     const text = query.value.trim().toLowerCase();
     return props.sessions()
         .filter((session) => [session.title, session.hostLabel, props.project(session), session.cwd]
             .filter(Boolean).join(" ").toLowerCase().includes(text))
-        .sort((left, right) => (right.archivedAt ?? right.checkedAt ?? 0) - (left.archivedAt ?? left.checkedAt ?? 0));
+        .sort((left, right) => archiveSortTime(right) - archiveSortTime(left));
 });
 
 function back() {

@@ -11,6 +11,7 @@ export interface CloudConversation {
     historyHasNoGizmo?: true;
     origin: string | null;
     archived: boolean;
+    archiveConfirmedAt?: number | undefined;
     createdAt: number | null;
     updatedAt: number | null;
     running?: boolean;
@@ -73,6 +74,12 @@ export function retainCloudReplyTime(
 ): CloudConversation {
     return cloudReplyTime(row) === undefined && previous !== undefined
         ? { ...row, recentReplyAt: previous }
+        : row;
+}
+
+export function retainCloudArchiveConfirmation(row: CloudConversation, previous?: number) {
+    return row.archived && row.archiveConfirmedAt === undefined && previous !== undefined
+        ? { ...row, archiveConfirmedAt: previous }
         : row;
 }
 

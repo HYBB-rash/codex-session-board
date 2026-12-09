@@ -8,6 +8,7 @@ import {
     cloudConversation,
     cloudReplyTime,
     isCloudProjectId,
+    retainCloudArchiveConfirmation,
     retainCloudReplyTime,
 } from "../../extensions/cloud-directory.js";
 import { type CloudChange, matchesCloudChange } from "../../extensions/desktop/cloud-mutation.js";
@@ -21,7 +22,7 @@ export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "pro
 };
 type CatalogueState = CloudCatalogueSnapshot & { confirmedAt: Record<string, number> };
 
-function cachedConversation(value: unknown) {
+function cachedConversation(value: unknown, persisted = false) {
     const row = object<keyof CloudConversation>(value);
     const summary = cloudConversation({
         id: row?.id,
@@ -40,20 +41,24 @@ function cachedConversation(value: unknown) {
             : replyAt === null
               ? null
               : undefined;
-    return retainCloudReplyTime(summary, time);
+    const confirmedAt = persisted ? cloudTime(row?.archiveConfirmedAt) : null;
+    return retainCloudArchiveConfirmation(
+        retainCloudReplyTime(summary, time),
+        confirmedAt ?? undefined,
+    );
 }
 
-function catalogue(value: unknown): CloudCatalogueSnapshot {
+function catalogue(value: unknown, persisted = false): CloudCatalogueSnapshot {
     const { checkedAt, conversations, projects } = object(value) ?? {};
     if (
         typeof checkedAt !== "number" ||
         !Number.isSafeInteger(checkedAt) ||
-        checkedAt <= 0 ||
+        checkedAt < (persisted ? 0 : 1) ||
         !Array.isArray(conversations) ||
         !Array.isArray(projects)
     )
         throw new Error("云端目录快照无效");
-    const cards = conversations.map(cachedConversation);
+    const cards = conversations.map((row) => cachedConversation(row, persisted));
     const directories = projects.map((entry: unknown) => {
         const { id, title } = object(entry) ?? {};
         if (!isCloudProjectId(id) || typeof title !== "string")
@@ -91,7 +96,14 @@ function mergeSavedCatalogue(
             confirmedAt[row.id] = stamp;
         } else {
             const current = rows.get(row.id);
-            if (current) rows.set(row.id, retainCloudReplyTime(current, cloudReplyTime(row)));
+            if (current)
+                rows.set(
+                    row.id,
+                    retainCloudArchiveConfirmation(
+                        retainCloudReplyTime(current, cloudReplyTime(row)),
+                        row.archiveConfirmedAt,
+                    ),
+                );
         }
     }
     return { ...next, conversations: [...rows.values()], confirmedAt };
@@ -108,7 +120,7 @@ export function cloudCatalogueStore(directory: string) {
         if (!contents) return null;
         try {
             const input: unknown = JSON.parse(contents.value);
-            const snapshot = catalogue(input);
+            const snapshot = catalogue(input, true);
             const stamps = object(object<"confirmedAt">(input)?.confirmedAt);
             const confirmedAt = Object.fromEntries(
                 snapshot.conversations.flatMap(({ id }) => {
@@ -125,6 +137,19 @@ export function cloudCatalogueStore(directory: string) {
     }
 
     return {
+        includeArchiveConfirmation(scope: string) {
+            let stamps: Map<ThreadId, number | undefined> | undefined;
+            return (row: CloudConversation) => {
+                if (!row.archived) return row;
+                stamps ??= new Map(
+                    load(fileFor(scope))?.conversations.map(({ id, archiveConfirmedAt }) => [
+                        id,
+                        archiveConfirmedAt,
+                    ]),
+                );
+                return retainCloudArchiveConfirmation(row, stamps.get(row.id));
+            };
+        },
         snapshot(scope: string, input?: unknown): CloudCatalogueSnapshot | null {
             const file = fileFor(scope);
             const cached = load(file);
@@ -142,12 +167,20 @@ export function cloudCatalogueStore(directory: string) {
             const row = cachedConversation(value);
             if (row.id !== id || !matchesCloudChange(change, row)) return;
             const file = fileFor(scope);
-            const cached = load(file);
+            const archivedByBoard = change.kind === "archive" && change.archived;
+            const cached =
+                load(file) ??
+                (archivedByBoard
+                    ? { checkedAt: 0, conversations: [], projects: [], confirmedAt: {} }
+                    : null);
             if (!cached) return row;
             const previous = cached.conversations.find((row) => row.id === id);
             const verifiedAt = Date.now();
             if ((cached.confirmedAt[id] ?? 0) > verifiedAt) return;
-            const confirmed = retainCloudReplyTime(row, cloudReplyTime(previous));
+            const confirmed = retainCloudArchiveConfirmation(
+                retainCloudReplyTime(row, cloudReplyTime(previous)),
+                previous?.archiveConfirmedAt ?? (archivedByBoard ? verifiedAt / 1000 : undefined),
+            );
             saveRow(file, cached, confirmed, verifiedAt);
             return confirmed;
         },
@@ -164,9 +197,9 @@ export function cloudCatalogueStore(directory: string) {
                     return;
                 const current = cached.conversations.find((row) => row.id === id);
                 if (!isDeepStrictEqual(previous, current)) return;
-                const row = retainCloudReplyTime(
-                    cachedConversation(value),
-                    cloudReplyTime(previous),
+                const row = retainCloudArchiveConfirmation(
+                    retainCloudReplyTime(cachedConversation(value), cloudReplyTime(previous)),
+                    previous?.archiveConfirmedAt,
                 );
                 if (row.id !== id || isDeepStrictEqual(row, previous)) return;
                 const verifiedAt = Date.now();

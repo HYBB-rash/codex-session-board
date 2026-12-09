@@ -37,6 +37,7 @@ export interface BoardSession
     canChangeCloudProject?: boolean;
     placementReason?: string;
     archivedAt?: number | undefined;
+    archiveConfirmedAt?: number;
     checkedAt?: number | undefined;
 }
 

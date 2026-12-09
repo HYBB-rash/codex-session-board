@@ -1,8 +1,9 @@
-import type {
-    CloudConversation,
-    CloudDirectoryCheckpoint,
-    CloudHistoryWindow,
-    CloudProject,
+import {
+    type CloudConversation,
+    type CloudDirectoryCheckpoint,
+    type CloudHistoryWindow,
+    type CloudProject,
+    retainCloudArchiveConfirmation,
 } from "../../extensions/cloud-directory.js";
 import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
 import type { CloudProjectTargets } from "../../extensions/desktop/cloud-project-actions.js";
@@ -113,8 +114,14 @@ export function createCloudHost(
                 const result = await journal.dispatch(change, allowed, send);
                 if (result.status === "confirmed") {
                     const row = saveConfirmed(scope, change, result.row);
-                    const revision = row && confirmed(scope, row);
-                    if (revision !== undefined) return { ...result, revision };
+                    if (row) {
+                        const revision = confirmed(scope, row);
+                        return {
+                            ...result,
+                            row: retainCloudArchiveConfirmation(result.row, row.archiveConfirmedAt),
+                            ...(revision !== undefined && { revision }),
+                        };
+                    }
                 }
                 return result;
             },
@@ -125,14 +132,19 @@ export function createCloudHost(
                 const verify = () => checkedOwner(scope, execute);
                 current();
                 switch (cloud.action) {
-                    case "history":
-                        return refresh.history(
+                    case "history": {
+                        const page = await refresh.history(
                             scope,
                             () => send() as Promise<CloudHistoryWindow>,
                             current,
                             verify,
                             cloud,
                         );
+                        return {
+                            ...page,
+                            rows: page.rows.map(catalogue.includeArchiveConfirmation(scope)),
+                        };
+                    }
                     case "projects":
                         return refresh.projects(
                             scope,
@@ -155,7 +167,7 @@ export function createCloudHost(
                         try {
                             apply?.(result);
                         } catch {}
-                        return result;
+                        return catalogue.includeArchiveConfirmation(scope)(result);
                     }
                     default:
                         return send();
@@ -195,7 +207,15 @@ export function createCloudHost(
             await checkedOwner(scope, execute);
             current();
             const { resume: _resume, ...catalog } = result.catalog;
-            return { ...result, catalog };
+            return {
+                ...result,
+                catalog: {
+                    ...catalog,
+                    conversations: catalog.conversations.map(
+                        catalogue.includeArchiveConfirmation(scope),
+                    ),
+                },
+            };
         },
         async catalogue(scope: unknown, input: unknown, execute: Execute) {
             if (typeof scope !== "string") throw new Error("无效的云端工作区");

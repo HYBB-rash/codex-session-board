@@ -270,6 +270,10 @@ function projectCard(
         ...(project && { cloudProject: project.title }),
         projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
         archived: row.archived,
+        ...(row.archived &&
+            row.archiveConfirmedAt !== undefined && {
+                archiveConfirmedAt: row.archiveConfirmedAt,
+            }),
         ...cloudWriteActions(row, record, writes, pending, retryable),
         canOpen: true,
         canDefer: true,
@@ -742,7 +746,12 @@ export function createCloudBoard(
         await expected.cacheRead;
         const waiting = () =>
             current() === expected && expected.catalogRead?.result === scan && !expected.catalog;
-        if (!waiting() || expected.cached || expected.recentProjects || expected.cooldown.paused())
+        if (
+            !waiting() ||
+            expected.cached?.checkedAt ||
+            expected.recentProjects ||
+            expected.cooldown.paused()
+        )
             return;
         try {
             const projects = await read(expected.owner);
@@ -1112,6 +1121,7 @@ export function createCloudBoard(
                   ...previous,
                   title: row.title,
                   archived: row.archived,
+                  archiveConfirmedAt: row.archiveConfirmedAt,
                   projectId: row.projectId,
                   updatedAt:
                       (previous.updatedAt ?? 0) > (row.updatedAt ?? 0)

@@ -2717,6 +2717,7 @@ async function cloudArchiveReturnFixture(mount) {
         ...initialCard(),
         id: `cloud-${cloudSource}`,
         title: `Archived ${cloudSource}`,
+        updatedAt: 20,
         source: "cloud",
         cloudSource,
         archived: true,
@@ -2727,7 +2728,9 @@ async function cloudArchiveReturnFixture(mount) {
             catalogCurrent: false,
             readOnly: true,
             canRestore: false,
+            checkedAt: 90,
         }),
+        ...(cloudSource === "work" && { archiveConfirmedAt: 80 }),
     }));
     let snapshot = {
         accountScope: "a".repeat(64),
@@ -2853,6 +2856,21 @@ async function cloudArchiveReturnFixture(mount) {
         "closing Work did not restore the archive row",
     );
     requireInBrowser(search.value === "Archived work", "closing Work cleared the archive search");
+    search.value = "";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(
+        () =>
+            Array.from(
+                history.querySelectorAll("[data-archive-id]"),
+                (row) => row.dataset.archiveId,
+            ).join() === "cloud-work,cloud-chat",
+        "the archive history did not show the confirmed Work archive first",
+    );
+    requireInBrowser(
+        work().closest("[data-archive-id]").textContent.includes("确认归档于") &&
+            chat().closest("[data-archive-id]").textContent.includes("归档时间未知"),
+        "the history did not distinguish confirmed archive timing from older App metadata",
+    );
     work().click();
     requireInBrowser(
         !history.open && opens[2]?.id === "cloud-work",

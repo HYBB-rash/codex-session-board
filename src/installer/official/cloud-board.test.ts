@@ -401,6 +401,7 @@ test("a window cannot reuse a pending cloud receipt for a different edit", async
 });
 
 test("cloud confirmation notifications contain a revision and only the current workspace can read it", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 2000000 });
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-confirmation-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const notifications: number[] = [];
@@ -455,7 +456,7 @@ test("cloud confirmation notifications contain a revision and only the current w
     other.native.push(account);
     assert.deepEqual(await other.request(cloudConfirmationChannel, scope, 2), {
         revision: 2,
-        row: archived,
+        row: { ...archived, archiveConfirmedAt: 2000 },
     });
 });
 
@@ -498,7 +499,85 @@ test("the official bridge restores cloud catalogue metadata only for the enabled
     await assert.rejects(reopened.request(catalogue, scope), /已停用/);
 });
 
+test("a cloud archive confirmation survives reopening before the first catalogue scan", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 2000000 });
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-archive-confirmation-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const active = {
+        id: boardId,
+        title: "Work",
+        projectId: null,
+        origin: "tpp",
+        archived: false,
+        createdAt: 5,
+        updatedAt: 10,
+    };
+    const archived = { ...active, archived: true };
+    const confirmed = { ...archived, archiveConfirmedAt: 2000 };
+    const change = {
+        ...account,
+        kind: "cloud",
+        action: "change",
+        id: boardId,
+        boardRoute: boardId,
+        generation: boardId,
+        change: { kind: "archive", updatedAt: 10, archived: true },
+    };
+    const first = fixture(directory);
+    first.native.push(account, { status: "confirmed", row: archived });
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    assert.deepEqual(await first.request(desktop, change), { status: "confirmed", row: confirmed });
+
+    const reopened = fixture(directory);
+    reopened.native.push(account);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        checkedAt: 0,
+        projects: [],
+        conversations: [confirmed],
+    });
+    reopened.native.push({ rows: [archived], nextOffset: null });
+    assert.deepEqual(
+        await reopened.request(desktop, {
+            ...account,
+            kind: "cloud",
+            action: "history",
+            archived: true,
+            offset: 0,
+        }),
+        { rows: [confirmed], nextOffset: null },
+    );
+    t.mock.timers.tick(1000);
+    const incoming = {
+        checkedAt: Date.now(),
+        projects: [],
+        conversations: [{ ...archived, archiveConfirmedAt: 1 }],
+    };
+    reopened.native.push(account, account, { status: "confirmed", row: active }, account);
+    await reopened.request(catalogue, scope, incoming);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...incoming,
+        conversations: [confirmed],
+    });
+    await reopened.request(desktop, { ...change, change: { ...change.change, archived: false } });
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...incoming,
+        conversations: [active],
+    });
+    reopened.native.push({ rows: [archived], nextOffset: null });
+    assert.deepEqual(
+        await reopened.request(desktop, {
+            ...account,
+            kind: "cloud",
+            action: "history",
+            archived: true,
+            offset: 0,
+        }),
+        { rows: [archived], nextOffset: null },
+    );
+});
+
 test("confirmed App edits survive a reopen and a catalogue started before their receipts", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 2000000 });
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-confirmed-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const chat = {
@@ -524,6 +603,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     await request(catalogue, scope, saved);
     const renamed = { ...chat, title: "Renamed" };
     const archived = { ...renamed, archived: true };
+    const confirmed = { ...archived, archiveConfirmedAt: 2000 };
     const restored = { ...work, archived: false };
     for (const [edit, row] of [
         [{ kind: "rename", previousTitle: chat.title, title: renamed.title }, renamed],
@@ -545,7 +625,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...saved,
-        conversations: [archived, restored],
+        conversations: [confirmed, restored],
     });
     const extra = { ...chat, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", title: "More history" };
     const earlierRead = { ...saved, checkedAt: 1001, conversations: [chat, work, extra] };
@@ -553,7 +633,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     await reopened.request(catalogue, scope, earlierRead);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...earlierRead,
-        conversations: [archived, restored, extra],
+        conversations: [confirmed, restored, extra],
     });
     const currentRead = {
         ...saved,
@@ -562,10 +642,14 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     };
     reopened.native.push(account, account);
     await reopened.request(catalogue, scope, currentRead);
-    assert.deepEqual(await reopened.request(catalogue, scope), currentRead);
+    assert.deepEqual(await reopened.request(catalogue, scope), {
+        ...currentRead,
+        conversations: [{ ...confirmed, title: "Newer App title" }, restored],
+    });
 });
 
 test("another window can confirm a pending cloud archive and immediately restore it", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 2000000 });
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-readback-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const before = {
@@ -578,6 +662,7 @@ test("another window can confirm a pending cloud archive and immediately restore
         updatedAt: null,
     };
     const archived = { ...before, archived: true };
+    const confirmed = { ...archived, archiveConfirmedAt: 2000 };
     const saved = { checkedAt: 1000, projects: [], conversations: [before] };
     const write = {
         ...account,
@@ -614,12 +699,12 @@ test("another window can confirm a pending cloud archive and immediately restore
     const delayed = deferred<typeof archived>();
     other.native.push(delayed.promise, archived);
     const staleRead = other.request(desktop, read);
-    assert.deepEqual(await other.request(desktop, { ...read, observe: true }), archived);
+    assert.deepEqual(await other.request(desktop, { ...read, observe: true }), confirmed);
     const reopened = fixture(directory);
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...saved,
-        conversations: [archived],
+        conversations: [confirmed],
     });
     assert.deepEqual(await reopened.request(pending, scope), []);
     const restore = { status: "confirmed", row: before };
