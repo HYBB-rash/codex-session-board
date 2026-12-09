@@ -172,10 +172,10 @@ function createBoardCatalog(snapshot: BrowsePorts["snapshot"]) {
         hostName: (host: HostOption) => nameForHost(host, hostOptions()),
         hostProjects: (host: string) => projectsOnHost(snapshot(), host),
         hostSessions: (host: string) => sessionsOnHost(snapshot(), host),
+        projectLabel: (item: CatalogProject) => labelForProject(item, snapshot()),
         hostCatalog: (host: string) =>
             snapshot().health.remoteConnections?.find((item) => hostValue(item.hostId) === host)
                 ?.catalog,
-        projectLabel: (item: CatalogProject) => labelForProject(item, snapshot()),
     };
 }
 

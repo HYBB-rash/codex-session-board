@@ -61,6 +61,15 @@ export const Selection = defineComponent(
             },
         );
         useChoiceFocus(panel, props, enabled, highlighted);
+        watch(
+            panel.expanded,
+            (open) => {
+                if (open) return;
+                query.value = "";
+                highlighted.value = undefined;
+            },
+            { flush: "sync" },
+        );
 
         function open() {
             query.value = "";

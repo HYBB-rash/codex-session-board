@@ -16,9 +16,11 @@ export function SelectionValidity(props: {
                     disabled={props.disabled}
                     required
                     value={props.valid ? "1" : ""}
-                    onInvalid={(event: Event) => {
-                        event.preventDefault();
-                        props.onInvalid();
+                    {...{
+                        onInvalid: (event: Event) => {
+                            event.preventDefault();
+                            props.onInvalid();
+                        },
                     }}
                 />
             )}

@@ -26,7 +26,7 @@
         </template>
         <label v-if="!active?.fixedState" for="state">状态</label>
         <Selection v-if="!active?.fixedState" id="state" label="状态" placeholder="选择状态"
-                   :options="stateOptions" :selected="state || null" required :disabled="busy" @choose="state = $event" />
+                   :options="stateOptions" :selected="state || null" :required="true" :disabled="busy" @choose="state = $event" />
         <template v-if="state === 'deferred'">
             <label for="defer-reason">{{ session?.lifecycleManaged ? "搁置原因（可选）" : "搁置原因（必填）" }}</label>
             <textarea

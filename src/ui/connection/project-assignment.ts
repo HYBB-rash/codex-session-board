@@ -3,17 +3,18 @@ import { errorText } from "../../error-text.js";
 import { cloudProjectKey } from "../../extensions/cloud-directory";
 import type { CloudWriteResult } from "../../extensions/desktop/cloud-mutation";
 import type { CloudProjectTargets } from "../../extensions/desktop/cloud-project-actions";
-import { cloudDefaultProject, labelledCloudProjects } from "../browse/cloud-projects";
+import { cloudDefaultProject } from "../browse/cloud-projects";
+import { cloudProjectFacts, localProjectFacts, projectChoices } from "../browse/project-choices";
 import type { CatalogProject } from "../browse/scope";
 import type { BoardDialogPorts, BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, cardSelector } from "../session";
 import { matchesSession, type SessionChanges } from "../session-changes";
+import type { Choice } from "../shared/selection";
 
 interface AssignmentPorts
     extends BoardDialogPorts,
         Pick<BoardWritePorts, "busy" | "snapshot" | "invalidateSnapshot" | "load" | "render"> {
     projects(): CatalogProject[];
-    projectLabel(project: CatalogProject): string;
     changes: SessionChanges;
     accept(session: BoardSession): void;
     request(
@@ -27,15 +28,20 @@ interface AssignmentPorts
     ): Promise<unknown>;
 }
 
-export function createProjectAssignment(
-    dialog: HTMLDialogElement,
-    project: HTMLSelectElement,
-    ports: AssignmentPorts,
-) {
-    const view = shallowReactive({ thread: "", error: "", cloud: false, loading: false });
+export function createProjectAssignment(dialog: HTMLDialogElement, ports: AssignmentPorts) {
+    const view = shallowReactive({
+        thread: "",
+        error: "",
+        cloud: false,
+        loading: false,
+        active: false,
+        project: null as string | null,
+        options: [] as Choice[],
+    });
     const retry = new Map<string, string>();
     let selectedSession: BoardSession | undefined;
     let cloudTargets: CloudProjectTargets | undefined;
+    let attempt = 0;
 
     function projectsFor(session: BoardSession) {
         return ports
@@ -72,45 +78,56 @@ export function createProjectAssignment(
     function open(session: BoardSession) {
         if (ports.locked() || !canAssign(session)) return;
         selectedSession = session;
+        const request = ++attempt;
         cloudTargets = undefined;
+        view.active = true;
         view.cloud = session.source === "cloud";
         view.loading = view.cloud;
         view.thread = view.cloud
             ? session.title
             : `${session.title}\n${session.threadId}\n${session.cwd}`;
         view.error = "";
-        if (view.cloud) project.replaceChildren();
-        else selectLocalProject(session);
+        view.project = null;
+        view.options = [];
+        if (!view.cloud) selectLocalProject(session);
         dialog.showModal();
         ports.updateFilterLock();
-        if (view.cloud) void loadCloudTargets(session);
+        if (view.cloud) void loadCloudTargets(session, request);
+    }
+
+    function localOptions(session: BoardSession) {
+        return projectChoices(
+            projectsFor(session).map((item) => localProjectFacts(item)),
+            ({ id }) => id,
+        );
     }
 
     function selectLocalProject(session: BoardSession) {
-        const available = projectsFor(session);
-        project.replaceChildren(
-            ...available.map((item) => new Option(ports.projectLabel(item), item.id)),
-        );
+        view.options = localOptions(session);
         const previous = retry.get(session.id);
-        if (previous && available.some(({ id }) => id === previous)) project.value = previous;
+        view.project =
+            view.options.find(({ id }) => id === previous)?.id ?? view.options[0]?.id ?? null;
     }
 
-    async function loadCloudTargets(session: BoardSession) {
+    function choose(value: string) {
+        if (!view.loading && !ports.saving() && view.options.some(({ id }) => id === value))
+            view.project = value;
+    }
+
+    async function loadCloudTargets(session: BoardSession, request: number) {
         const scope = ports.snapshot().accountScope;
         const current = () =>
-            dialog.open && selectedSession === session && ports.snapshot().accountScope === scope;
+            dialog.open && attempt === request && ports.snapshot().accountScope === scope;
         try {
             const targets = (await ports.request("/api/cloud-project-targets", {
                 id: session.id,
             })) as CloudProjectTargets;
             if (!current()) return;
             cloudTargets = targets;
-            const options = labelledCloudProjects(targets.projects).map(
-                ({ id, label }) => new Option(label, id),
-            );
-            if (targets.canRemove) options.unshift(new Option("默认工作区", cloudDefaultProject));
-            if (options.length) project.replaceChildren(new Option("选择目标位置", ""), ...options);
-            else view.error = "App 当前没有可用于此会话的目标项目。";
+            const options = projectChoices(targets.projects.map(cloudProjectFacts), ({ id }) => id);
+            if (targets.canRemove) options.unshift({ id: cloudDefaultProject, name: "默认工作区" });
+            view.options = options;
+            if (!options.length) view.error = "App 当前没有可用于此会话的目标项目。";
         } catch (cause) {
             if (current()) view.error = errorText(cause);
         } finally {
@@ -122,11 +139,14 @@ export function createProjectAssignment(
         const selected = selectedSession;
         if (!selected || !dialog.open || view.loading || ports.busy()) return;
         if (view.cloud) return submitCloud(selected, cloudTargets);
-        if (!projectsFor(selected).some((item) => item.id === project.value)) {
+        if (view.project !== null) return submitLocal(selected, view.project);
+    }
+
+    async function submitLocal(selected: BoardSession, projectId: string) {
+        if (!projectsFor(selected).some((item) => item.id === projectId)) {
             view.error = "项目暂不可用，请刷新后重新选择。";
             return;
         }
-        const projectId = project.value;
         const scope = ports.snapshot().accountScope;
         const finish = ports.changes.patch(scope, selected, { projectId, projectIssue: null });
         ports.invalidateSnapshot();
@@ -153,8 +173,8 @@ export function createProjectAssignment(
 
     async function submitCloud(selected: BoardSession, targets?: CloudProjectTargets) {
         if (!targets) return;
-        const destination = targets.projects.find(({ id }) => id === project.value);
-        if (!destination && !(targets.canRemove && project.value === cloudDefaultProject)) return;
+        const destination = targets.projects.find(({ id }) => id === view.project);
+        if (!destination && !(targets.canRemove && view.project === cloudDefaultProject)) return;
         const scope = ports.snapshot().accountScope;
         const projectId = destination?.id ?? null;
         const placement = destination ? cloudProjectKey(destination.id) : null;
@@ -236,16 +256,36 @@ export function createProjectAssignment(
         target?.focus({ preventScroll: true });
     }
 
+    function update() {
+        if (!dialog.open || !selectedSession || view.cloud) return;
+        view.options = localOptions(selectedSession);
+    }
+
     function guardCancel(event: Event) {
         if (ports.saving()) event.preventDefault();
     }
 
     function closed() {
         if (dialog.open) return;
+        ++attempt;
         selectedSession = undefined;
         cloudTargets = undefined;
+        view.active = false;
+        view.loading = false;
+        view.project = null;
+        view.options = [];
         ports.dialogClosed();
     }
 
-    return { canAssign, open, submit, closed, guardCancel, view, saving: ports.saving };
+    return {
+        canAssign,
+        open,
+        choose,
+        update,
+        submit,
+        closed,
+        guardCancel,
+        view,
+        saving: ports.saving,
+    };
 }

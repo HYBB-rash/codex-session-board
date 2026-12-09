@@ -3726,19 +3726,34 @@ async function moveCloudProject(host) {
 
     async function open() {
         (await until(action, "cloud card has no project action")).click();
-        const menu = await until(
-            () => picker()?.options.length && picker(),
-            "App destinations did not appear",
-        );
+        const menu = await until(() => {
+            const field = picker();
+            return (
+                field?.getAttribute("aria-label")?.includes("选择目标位置") &&
+                choiceValues(field).length &&
+                field
+            );
+        }, "App destinations did not appear");
         requireInBrowser(
-            Array.from(menu.options, ({ value }) => value).join(",") ===
-                ",cloud-default,g-p-allowed" && menu.value === "",
+            choiceValues(menu).join(",") === "cloud-default,g-p-allowed" &&
+                menu.dataset.value === "",
             "ineligible destinations were selectable",
         );
         return menu;
     }
 
-    (await open()).value = "g-p-allowed";
+    const unchosen = await open();
+    find("#assignment-save").click();
+    await until(
+        () => unchosen.getAttribute("aria-invalid") === "true" && unchosen.matches(":focus"),
+        "required assignment did not block submit and focus the picker",
+    );
+    requireInBrowser(host.cloud.projectMoves.length === 0, "empty assignment submitted");
+    chooseOption(unchosen, "g-p-allowed");
+    await until(
+        () => unchosen.dataset.value === "g-p-allowed",
+        "assignment did not select the project",
+    );
     find("#assignment-save").click();
     const move = await until(() => host.cloud.projectMoves[0], "move was not dispatched");
     requireInBrowser(
@@ -3757,7 +3772,12 @@ async function moveCloudProject(host) {
         "rejected project move did not restore the prior card",
     );
 
-    (await open()).value = "cloud-default";
+    const defaultPicker = await open();
+    chooseOption(defaultPicker, "cloud-default");
+    await until(
+        () => defaultPicker.dataset.value === "cloud-default",
+        "assignment did not select the default workspace",
+    );
     find("#assignment-save").click();
     const remove = await until(() => host.cloud.projectMoves[1], "remove was not dispatched");
     requireInBrowser(remove.body.projectId === null, "default workspace had a project ID");

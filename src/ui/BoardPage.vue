@@ -170,7 +170,12 @@
         <form id="assignment-form" @submit.prevent="board?.assignment.submit()">
             <h2 id="assignment-title">{{ board?.assignment.view.cloud ? "调整云端会话项目" : "确认新会话的项目归属" }}</h2>
             <p id="assignment-thread" class="dialog-title muted-caption">{{ board?.assignment.view.thread }}</p>
-            <label for="assignment-project">{{ board?.assignment.view.cloud ? "目标位置" : "归入项目" }}</label><select id="assignment-project" required :disabled="board?.assignment.saving() || board?.assignment.view.loading"></select>
+            <template v-if="board?.assignment.view.active">
+                <label for="assignment-project">{{ board.assignment.view.cloud ? "目标位置" : "归入项目" }}</label>
+                <Selection id="assignment-project" label="目标项目" placeholder="选择目标位置" :options="board.assignment.view.options"
+                           :selected="board.assignment.view.project" :search="projectSearch" :required="true"
+                           :disabled="board.assignment.saving() || board.assignment.view.loading" @choose="board.assignment.choose($event)" />
+            </template>
             <p v-if="board?.assignment.view.loading" class="reason">正在向 App 核对可选项目。</p>
             <p v-if="!board?.assignment.view.cloud" class="reason">
                 请核对这是你刚发送第一句话的会话。这里只登记项目，不发送消息；失败后仍处理同一会话。
@@ -199,11 +204,11 @@
                 <template v-if="board.newTarget.view.mode === 'codex'">
                     <label for="new-host">主机</label>
                     <Selection id="new-host" label="主机" :options="board.newTarget.view.hosts" :selected="board.newTarget.view.host"
-                               required :disabled="board.newTarget.view.hostLocked" @choose="board.newTarget.selectHost($event)" />
+                               :required="true" :disabled="board.newTarget.view.hostLocked" @choose="board.newTarget.selectHost($event)" />
                 </template>
                 <label for="new-project">{{ board.newTarget.view.todo ? "项目" : "在这个项目中打开新会话" }}</label>
                 <Selection id="new-project" label="项目" :options="board.newTarget.view.projects" :selected="board.newTarget.view.project"
-                           required :search="projectSearch" @choose="board.newTarget.selectProject($event)" />
+                           :required="true" :search="projectSearch" @choose="board.newTarget.selectProject($event)" />
             </template>
             <p id="new-target-hint" class="reason">{{ board?.newTarget.view.hint }}</p>
             <div class="dialog-actions">

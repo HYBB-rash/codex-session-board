@@ -467,6 +467,7 @@ export function startBoardPage(
         archive.update();
         preview()?.update(displaySnapshot().sessions);
         newTarget.update(next);
+        assignment.update();
         todos.update();
         render();
     }
@@ -600,17 +601,12 @@ export function startBoardPage(
         dragActive,
         editorOpen,
     });
-    const assignment = createProjectAssignment(
-        byId("project-assignment"),
-        byId("assignment-project"),
-        {
-            ...dialog,
-            projects: () => snapshot().projectCatalog.items,
-            projectLabel: browse.catalog.projectLabel,
-            changes,
-            accept,
-        },
-    );
+    const assignment = createProjectAssignment(byId("project-assignment"), {
+        ...dialog,
+        projects: () => snapshot().projectCatalog.items,
+        changes,
+        accept,
+    });
     const sessionLinks = entry === "mcp" ? undefined : createSessionLinkCopy(root, lifetime.signal);
     const board = mountColumns();
     const unmountResults = desktopResults?.mount(
