@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for product-principles.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/product-principles.md
+/codex-enhancer-product-principles-and-invariants:
+  en: e08bd54e7634d5b3
+  zh: 15df3222425ff264
+/codex-enhancer-product-principles-and-invariants/1-product-boundaries:
+  en: 97b384e237330748
+  zh: 952c8a96d9fd6437
+/codex-enhancer-product-principles-and-invariants/2-session-identity-and-management-ownership:
+  en: 9418af2f0eab2542
+  zh: 491ac005211087a0
+/codex-enhancer-product-principles-and-invariants/3-a-single-lifecycle-state:
+  en: 49ddd5de3fc6731a
+  zh: 98d4cff7b5bf635c
+/codex-enhancer-product-principles-and-invariants/4-native-ui-and-state-consistency:
+  en: f7340bb055169a81
+  zh: e297ea2f9d30f4c6
+/codex-enhancer-product-principles-and-invariants/5-archiving-is-separate-from-completion:
+  en: 91768497c689465b
+  zh: 03aea8dc0624559e
+/codex-enhancer-product-principles-and-invariants/6-capability-requirements-connectivity-and-recovery:
+  en: efa978eec84b123b
+  zh: 5cef61c1b770b4eb
+/codex-enhancer-product-principles-and-invariants/7-interaction-continuity:
+  en: 372c850a8baf4828
+  zh: c3d1a4f55853f44f
+/codex-enhancer-product-principles-and-invariants/8-development-and-review-constraints:
+  en: f705611b410582fe
+  zh: 8dbb9ff6383e1e81
