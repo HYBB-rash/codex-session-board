@@ -16,6 +16,8 @@ App 工作区的缓存与目录分页可能落后于单条详情和写入回执�
 
 从看板新建的 Chat 或 Work 在 App 为草稿分配正式会话 ID 后便可显示。目录或详情尚未收录时，卡片沿用新建入口的来源和项目，并接受按会话 ID 保存的看板备注。原生目录或详情接替标题等信息时沿用同一张卡片。目录缓存和云端写入只使用已核对的会话信息。[草稿提交回执](../../src/extensions/desktop/cloud-composer.ts) · [看板接收](../../src/runtime/board/cloud-board.ts)
 
+App 仍能核对草稿与正式会话的对应关系时，首轮可以从同一工作区的消息缓存读回。首条消息仍在等待确认时继续观察，读到实际运行或完结才自动归列。随后用同一轮次核对详情，避免旧结果覆盖已确认状态。关闭输入浮层后仍可读回 App 保留的首轮消息。[首轮读回](../../src/extensions/desktop/cloud-loaded-activity.ts) · [观察时序](../../src/runtime/board/cloud-observation.ts)
+
 <a id="column-sort"></a>
 
 ## 栏目排序
