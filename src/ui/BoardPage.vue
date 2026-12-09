@@ -283,9 +283,9 @@ const recent = computed(() => board.value?.recent());
 async function openResult(result: RecentResult) {
     const { id } = result.target;
     if (result.kind === "archived") {
-        await archiveHistory.value?.showSession(id);
+        await archiveHistory.value?.showSession(result.target);
     } else if (!(await board.value?.locateResult(id))) {
-        if (result.kind === "restore-rejected") await archiveHistory.value?.showSession(id);
+        if (result.kind === "restore-rejected") await archiveHistory.value?.showSession(result.target);
         else board.value?.announce("当前看板没有此会话，或无法修改筛选。可刷新后再定位。", true);
     }
 }

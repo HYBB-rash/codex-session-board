@@ -2959,6 +2959,8 @@ function recentFixture(mount, connect) {
     const scope = { value: "first" };
     const receipts = [];
     const writes = [];
+    const missingArchives = new Set();
+    const archiveLookups = [];
     let observer = new AbortController();
     let notify;
     let enabled = true;
@@ -2977,7 +2979,10 @@ function recentFixture(mount, connect) {
                 recentResults: enabled,
                 states: { review: "待审阅" },
                 sessions,
-                archivedSessions: sessions.filter(({ archived }) => archived),
+                archivedSessions: sessions.filter(
+                    ({ id, archived }) => archived && !missingArchives.has(id),
+                ),
+                cloudEnabled: sessions.some(({ cloudSource }) => cloudSource),
                 health: { connected: true },
                 projectCatalog: { loaded: true, items: [] },
             };
@@ -2986,6 +2991,11 @@ function recentFixture(mount, connect) {
             sessions.some((row) => row.id === body.id && row.cloudSource)
         )
             return write(path, body);
+        if (path === "/api/cloud-archive-entry") {
+            const lookup = { body, ...Promise.withResolvers() };
+            archiveLookups.push(lookup);
+            return lookup.promise;
+        }
         return {};
     }
     const board = {
@@ -3026,6 +3036,8 @@ function recentFixture(mount, connect) {
         sessions,
         receipts,
         writes,
+        missingArchives,
+        archiveLookups,
         notify: () => notify(),
         reconnect,
         cloudTargets: () => recent.cloudArchiveTargets(scope.value),
@@ -3278,6 +3290,7 @@ async function cloudRecentFixture(mount, connect) {
     const archive = await until(() => writes[0], "cloud archive did not submit");
     close();
     chat.archived = true;
+    host.missingArchives.add(chat.id);
     archive.resolve({ item: { id: chat.id, status: "archived" } });
     await sleep(25);
     close = host.open();
@@ -3287,7 +3300,26 @@ async function cloudRecentFixture(mount, connect) {
         chatResult.textContent.includes("ChatGPT Chat") && !find(".recent-bubble"),
         "late Chat result lost its source or replayed the bubble",
     );
-    find("#recent-results-list").hidePopover();
+    chatResult.querySelector("button").click();
+    const lookup = await until(
+        () => host.archiveLookups[0],
+        "the archive result did not look up its missing conversation by ID",
+    );
+    requireInBrowser(
+        lookup.body.id === chat.id &&
+            lookup.body.accountScope === "first" &&
+            find(".archive-feedback").textContent.includes("正在从 App 读取"),
+        "the archive result changed its target or reported missing before the App answered",
+    );
+    host.missingArchives.delete(chat.id);
+    lookup.resolve("archived");
+    await until(
+        () =>
+            find(".archive-history[open]").getRootNode().activeElement?.closest("[data-archive-id]")
+                ?.dataset.archiveId === chat.id,
+        "the archived Chat was not located after the App read",
+    );
+    find(".archive-history").close();
     find("#archive-history-open").click();
     (
         await until(

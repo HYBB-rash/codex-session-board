@@ -1,7 +1,9 @@
 import { shallowRef } from "vue";
 import type { BoardSession } from "../session";
 
-export type ResultTarget = Pick<BoardSession, "id" | "title"> & { hostLabel: string | undefined };
+export type ResultTarget = Pick<BoardSession, "id" | "title" | "cloudSource"> & {
+    hostLabel: string | undefined;
+};
 
 export type ResultOutcome =
     | { kind: "archived" | "restored" }

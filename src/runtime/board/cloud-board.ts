@@ -1350,6 +1350,26 @@ export function createCloudBoard(
                 next ? archivedHistory?.nextOffset : archivedHistory ? null : 0,
             );
         },
+        async archivedEntry(scope: unknown, key: string) {
+            const active = current();
+            if (!active || active.owner.accountScope !== scope)
+                throw new Error("看板工作区已变更，请刷新");
+            const id = cloudThreadId(active.owner.accountScope, key);
+            if (!id) throw new Error("当前工作区没有此云端会话");
+            if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
+            const { available } = prepareObservation(active, id);
+            if (!available()) return;
+            const row = await desktop.cloud({ action: "read", id }, active.owner).catch((error) => {
+                assertVisit(active);
+                if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
+                throw error;
+            });
+            assertVisit(active);
+            if (!available()) return;
+            acceptExactRow(active, row);
+            publish();
+            return row.archived ? "archived" : "active";
+        },
         nextActivePage(scope: unknown) {
             return loadHistoryPage(scope, false, ({ activeNextOffset }) => activeNextOffset);
         },
@@ -1559,6 +1579,8 @@ function cloudRequest(
     if (path === "/api/priority") return cloud.priority(id, body);
     if (!boardRoute) throw new Error("请从桌面看板打开此云端操作");
     switch (path) {
+        case "/api/cloud-archive-entry":
+            return cloud.archivedEntry((body as { accountScope?: unknown }).accountScope, id);
         case "/api/cloud-verify-edit":
             return cloud.verifyEdit(id);
         case "/api/cloud-rename":

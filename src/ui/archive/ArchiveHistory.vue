@@ -63,6 +63,7 @@ import type { CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
 import type { OpenCloudArchive } from "./controls";
+import type { ResultTarget } from "./recent-results";
 
 interface HistoryTurn {
     id: string;
@@ -72,7 +73,8 @@ interface HistoryTurn {
 const props = defineProps<{
     sessions(): BoardSession[];
     cloudStatus(): CloudHistoryStatus | undefined;
-    loadCloud(next: boolean): Promise<void> | undefined;
+    loadCloud(next: boolean): Promise<unknown> | undefined;
+    loadCloudEntry(id: string): Promise<unknown> | undefined;
     busy(session: BoardSession): boolean;
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
@@ -215,14 +217,40 @@ async function restoreArchive(session: BoardSession) {
     });
 }
 
-async function showSession(id: string) {
+async function locateCloudEntry(history: HTMLDialogElement, id: string, pending: Promise<unknown>) {
+    const opened = visit;
+    const current = () => history.isConnected && history.open && visit === opened;
+    const root = history.getRootNode() as Document | ShadowRoot;
+    const search = history.querySelector("input");
+    message.value = "正在从 App 读取归档会话…";
+    try {
+        const status = await pending;
+        await nextTick();
+        if (!current()) return;
+        const listed = props.sessions().some((session) => session.id === id);
+        if (listed) {
+            if (search && root.activeElement === search && !query.value) focusArchiveRow(history, id);
+            message.value = "";
+        } else {
+            message.value = status === "active"
+                ? "App 显示此会话当前未归档。"
+                : "当前归档列表中没有此会话。";
+        }
+    } catch (error) {
+        if (current()) message.value = error instanceof Error ? error.message : String(error);
+    }
+}
+
+async function showSession({ id, cloudSource }: ResultTarget) {
     back();
     query.value = "";
     dialog.value?.showModal();
     await nextTick();
-    if (dialog.value?.open && !focusArchiveRow(dialog.value, id)) {
-        message.value = "当前归档列表中没有此会话。";
-    }
+    const history = dialog.value;
+    if (!history?.open || focusArchiveRow(history, id)) return;
+    const pending = cloudSource && props.loadCloudEntry(id);
+    if (pending) await locateCloudEntry(history, id, pending);
+    else message.value = "当前归档列表中没有此会话。";
 }
 
 defineExpose({ showSession });

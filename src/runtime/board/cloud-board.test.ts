@@ -417,6 +417,80 @@ test("archive history reads older pages without waiting for the catalogue and pr
     );
 });
 
+test("an archive result locates its conversation before the catalogue finishes", async () => {
+    const { owner, base: native } = deferredCatalog();
+    const base = { ...native, archivedSessions: [] as BoardSession[] };
+    let finishDirectory!: (result: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        finishDirectory = resolve;
+    });
+    const known = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000000${index + 1}`,
+            conversation_origin: origin,
+            is_archived: true,
+        }),
+    );
+    const ids = known.map(({ id }) => JSON.stringify(["chatgpt", owner.accountScope, id]));
+    const [chatId, workId] = ids;
+    assert(chatId && workId);
+    const reads: ThreadId[] = [];
+    let restored = false;
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory") return directory;
+            if (command.action === "history") {
+                assert.equal(command.archived, false);
+                return { rows: [], nextOffset: null };
+            }
+            assert.equal(command.action, "read");
+            const row = known.find(({ id }) => id === command.id);
+            assert(row);
+            reads.push(row.id);
+            return { ...row, archived: !restored };
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({
+            [workId]: { note: "Keep Work note", version: 1, inputVersion: 0 },
+        }),
+        async save() {
+            assert.fail("locating an archive result changed the board record");
+        },
+    });
+    try {
+        await board.snapshot(base, false);
+        await assert.rejects(board.archivedEntry("wrong scope", chatId));
+        await assert.rejects(board.archivedEntry(owner.accountScope, "wrong id"));
+        assert.deepEqual(reads, []);
+        for (const id of ids)
+            assert.equal(await board.archivedEntry(owner.accountScope, id), "archived");
+        const early = await board.snapshot(base, false);
+        assert.deepEqual(
+            early.archivedSessions.map(({ cloudSource, note }) => [cloudSource, note]),
+            [
+                ["chat", ""],
+                ["work", "Keep Work note"],
+            ],
+        );
+        restored = true;
+        assert.equal(await board.archivedEntry(owner.accountScope, workId), "active");
+    } finally {
+        finishDirectory({ conversations: known, projects: [], issues: [], conflicts: [] });
+    }
+    const settled = await board.snapshot(base, true);
+    assert.deepEqual(reads, [known[0]?.id, known[1]?.id, known[1]?.id]);
+    assert.deepEqual(
+        settled.archivedSessions.map(({ id }) => id),
+        [chatId],
+    );
+    assert.equal(settled.sessions.find(({ id }) => id === workId)?.note, "Keep Work note");
+});
+
 test("an older active page joins the visible directory without replacing a fresher card", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const [chat, work] = [null, "tpp"].map((conversation_origin, index) =>

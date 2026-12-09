@@ -67,18 +67,24 @@ export function createBoardArchive(ports: ArchivePorts) {
     const uncertain = new Map<string, { attemptId: string; message: string }>();
     const pending = new Map<string, PendingArchive>();
     let readingReceipts = false;
+    function loadCloudHistory(
+        path: "/api/cloud-archive-page" | "/api/cloud-archive-entry",
+        input: { next: boolean } | { id: string },
+    ) {
+        const { accountScope, cloudEnabled } = ports.snapshot();
+        if (!accountScope || cloudEnabled !== true) return;
+        return ports.request(path, { accountScope, ...input }).then(async (result) => {
+            if (ports.snapshot().accountScope !== accountScope) return;
+            ports.invalidateSnapshot();
+            await ports.load();
+            return result;
+        });
+    }
     const history = {
         sessions: () => ports.displaySnapshot().archivedSessions ?? [],
         cloudStatus: () => ports.snapshot().cloudArchiveStatus,
-        loadCloud(next: boolean) {
-            const { accountScope, cloudEnabled } = ports.snapshot();
-            if (!accountScope || cloudEnabled !== true) return;
-            return ports.request("/api/cloud-archive-page", { accountScope, next }).then(() => {
-                if (ports.snapshot().accountScope !== accountScope) return;
-                ports.invalidateSnapshot();
-                return ports.load();
-            });
-        },
+        loadCloud: (next: boolean) => loadCloudHistory("/api/cloud-archive-page", { next }),
+        loadCloudEntry: (id: string) => loadCloudHistory("/api/cloud-archive-entry", { id }),
         project: (session: BoardSession) => ports.project(session).label,
         date: ports.date,
         busy: (session: BoardSession) => ports.changes.busy(ports.snapshot().accountScope, session),
@@ -236,7 +242,7 @@ export function createBoardArchive(ports: ArchivePorts) {
             account,
             {
                 key,
-                target: { id, title, hostLabel: cloudSourceLabels[cloudSource] },
+                target: { id, title, cloudSource, hostLabel: cloudSourceLabels[cloudSource] },
                 threadId,
                 archived,
                 inline,
