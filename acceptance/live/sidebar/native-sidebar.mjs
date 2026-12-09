@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import {
     connect,
     mark,
@@ -318,7 +319,7 @@ async function boardDropdown(client) {
     await dom(client, item).click();
 }
 
-async function verifyHostDecision(id) {
+async function verifyHostDecision(client, id, unaffected) {
     const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
     const { request } = await connectBoard("state/session-board");
     const get = async () => {
@@ -359,6 +360,46 @@ async function verifyHostDecision(id) {
         titleUnchanged: true,
         state: after.state,
     });
+    await verifyHostRecovery(client, request, after, unaffected);
+}
+
+async function verifyHostRecovery(client, request, card, unaffected) {
+    const { accountScope, id, version, inputVersion, sectionVersion } = card;
+    assert.match(accountScope, /^[a-f0-9]{64}$/);
+    const ledger = join("state", "codex-home", `enhancer-tasks-v1-${accountScope}`);
+    const prior = JSON.parse(await readFile(join(ledger, `${id}.${version}.json`), "utf8"));
+    const nextFile = join(ledger, `${id}.${version + 1}.json`);
+    await writeFile(nextFile, "damaged fixture revision", { flag: "wx" });
+    const blocked = await request("/api/refresh", {});
+    assert.ok(blocked.sessions.some((row) => row.id === unaffected && !row.readOnly));
+    assert.ok(!blocked.sessions.some((row) => row.id === id));
+    const recovery = blocked.recoveringSessions.find((row) => row.id === id);
+    assert.equal(recovery?.lastState, "deferred");
+    const oldEdit = { id, version, inputVersion, sectionVersion, intent: "save-note" };
+    await assert.rejects(request("/api/state", oldEdit), /正在恢复/);
+    await assert.rejects(request("/api/open", { id }), /正在恢复/);
+
+    await dom(client, item).click();
+    const entry = `${boardRoot}?.getElementById('session-recovery')`;
+    await until(
+        () => client.evaluate(`${entry}?.textContent.includes('恢复中 · 1')`),
+        "native recovery entry",
+    );
+    const note = "verified task after recovery";
+    await writeFile(
+        nextFile,
+        JSON.stringify({ ...prior, record: { ...prior.record, note, version: version + 1 } }),
+    );
+    await client.evaluate(`(${entry}).open = true; (${entry}).querySelector('button').click()`);
+    await until(
+        () =>
+            client.evaluate(
+                `!${entry} && ${boardRoot}?.getElementById('column-deferred')?.textContent.includes(${JSON.stringify(note)})`,
+            ),
+        "native recovery returns task to its column",
+    );
+    await dom(client, item).click();
+    mark("native-host-recovery", { id, unaffected, lastState: recovery.lastState, restored: true });
 }
 
 async function run(client) {
@@ -389,7 +430,7 @@ async function run(client) {
     await seedIdentity(client);
     await liveSections(client);
     await view(client, "enhancer");
-    if (process.env.HOST_TASKS_LIVE === "1") await verifyHostDecision(first);
+    if (process.env.HOST_TASKS_LIVE === "1") await verifyHostDecision(client, first, second);
     await navigation(client, first);
     await nativeInput(client);
     await overlay(client, second);
