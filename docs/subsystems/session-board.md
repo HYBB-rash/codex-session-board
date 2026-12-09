@@ -12,6 +12,8 @@ App workspace caches and catalog pages can lag individual details and write rece
 
 Native UI activity can signal a new turn before App details are ready and prompt an earlier read. Submission reads and background discovery progress independently under the same workspace rate limit. Each window limits concurrent observation reads and keeps one in-flight read per conversation, so different submissions can advance independently while a new hint is checked against the receipt for its own turn. A catalog merge preserves later confirmed turns, and an observation can still need confirmation after the overlay closes. [Session observation](../../src/runtime/board/cloud-observation.ts)
 
+The current App conversation can confirm a finished reply from its loaded message branch. Reuse requires the same workspace, visible conversation and turn already followed by the board. That branch can settle the task state and reply time during a read pause. It lacks the catalog and mutation receipts needed to confirm rename, archive or restore. [Native completion read](../../src/extensions/desktop/cloud-loaded-completion.ts)
+
 <a id="column-sort"></a>
 
 ## Column sorting
