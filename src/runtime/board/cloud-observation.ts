@@ -36,10 +36,13 @@ const detailBudget = 3;
 const runningRecheckDelay = 4000;
 const runningReadGap = 2500;
 const submittedLifetime = 120000;
+const earlySubmissionRecheck = 3500;
+const minimumRecheckAfterReply = 1000;
 
 interface FollowedSubmission {
     expiresAt: number;
     hint: CloudTurnHint | undefined;
+    earlyRecheckAt?: number | null;
 }
 
 function matchesSubmission(row: CloudConversation, submission?: FollowedSubmission) {
@@ -254,15 +257,40 @@ export function createCloudObservation(
         return submitted.get(id) === submission && submitted.delete(id);
     }
 
+    function confirmSubmission(
+        row: CloudConversation | undefined,
+        requested: FollowedSubmission | undefined,
+        latest: FollowedSubmission | undefined,
+        startedAt: number,
+    ): row is CloudConversation {
+        if (!row) return false;
+        if (matchesSubmission(row, latest)) return true;
+        if (
+            requested === latest &&
+            latest?.hint?.terminal === false &&
+            latest.earlyRecheckAt === undefined
+        )
+            latest.earlyRecheckAt = Math.max(
+                startedAt + earlySubmissionRecheck,
+                clock() + minimumRecheckAfterReply,
+            );
+        return false;
+    }
+
     async function checkDetail(id: ThreadId, now: number, rows?: Map<ThreadId, CloudConversation>) {
         ports.current();
         checked.set(id, now);
         const requested = changed.get(id);
+        const requestedSubmission = submitted.get(id);
         try {
             const row = await ports.read(id);
             ports.current();
             const submission = submitted.get(id);
-            if (!row || !matchesSubmission(row, submission) || !(await ports.accept(row))) return;
+            if (
+                !confirmSubmission(row, requestedSubmission, submission, now) ||
+                !(await ports.accept(row))
+            )
+                return;
             checked.set(id, clock());
             const previous = rows?.get(id);
             rows?.set(id, row);
@@ -280,9 +308,13 @@ export function createCloudObservation(
 
     function submittedTargets(now: number) {
         for (const [id, { expiresAt }] of submitted) if (expiresAt <= now) submitted.delete(id);
-        return [...submitted.keys()]
-            .filter((id) => now - (checked.get(id) ?? 0) >= detailInterval)
-            .slice(0, detailBudget);
+        return [...submitted]
+            .filter(
+                ([id, submission]) =>
+                    now >= (submission.earlyRecheckAt ?? (checked.get(id) ?? 0) + detailInterval),
+            )
+            .slice(0, detailBudget)
+            .map(([id]) => id);
     }
 
     function pendingDetails(now: number, { sorting, unfinished }: DetailBatch) {
@@ -329,6 +361,8 @@ export function createCloudObservation(
     async function readSubmissions(ids: ThreadId[]) {
         for (const id of ids) {
             if (cooldown.paused()) return;
+            const submission = submitted.get(id);
+            if (typeof submission?.earlyRecheckAt === "number") submission.earlyRecheckAt = null;
             await checkDetail(id, clock());
         }
     }

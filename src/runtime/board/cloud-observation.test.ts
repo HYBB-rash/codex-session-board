@@ -695,18 +695,73 @@ test("a continued cloud chat follows the exact native turn through stale reads",
     assert.deepEqual(observed, [original]);
 
     result = { ...next, phase: null };
-    clock += 8000;
+    clock += 3499;
+    await observer.runSubmissions();
+    assert.equal(reads, 2);
+    clock += 1;
     await observer.runSubmissions();
     assert.equal(reads, 3);
     assert.deepEqual(observed, [original]);
 
     result = next;
-    clock += 8000;
+    clock += 7999;
+    await observer.runSubmissions();
+    assert.equal(reads, 3);
+    clock += 1;
     await observer.runSubmissions();
     assert.deepEqual(observed, [original, next]);
     clock += 8000;
     await observer.runSubmissions();
     assert.equal(reads, 4);
+});
+
+test("an earlier read of a native turn still respects the shared rate-limit cooldown", async () => {
+    let clock = 1000000;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000025",
+        is_archived: false,
+    });
+    const earlier = activity("previous-turn", "review", 999);
+    const next = activity("native-turn", "review", 1009);
+    const results = [earlier, new Error("429 Too many requests"), next];
+    const accepted: CloudActivity[] = [];
+    const reads: number[] = [];
+    const observer = createCloudObservation(
+        {
+            async history() {
+                throw new Error("history is unnecessary for an exact native turn");
+            },
+            async read() {
+                const result = results[reads.length];
+                reads.push(clock);
+                if (result instanceof Error) throw result;
+                assert(result);
+                return { ...row, activity: result };
+            },
+            current() {},
+            async accept(found) {
+                assert(found.activity);
+                accepted.push(found.activity);
+                return true;
+            },
+        },
+        999,
+        () => clock,
+    );
+    observer.followSubmission(row.id, { turnId: "native-turn", terminal: false });
+    await observer.run([], new Set(), new Set(), "details");
+    clock += 4000;
+    await observer.run([], new Set(), new Set(), "details");
+    assert.deepEqual(reads, [1000000, 1004000]);
+    assert.match(observer.error() ?? "", /限流/);
+    assert.deepEqual(accepted, []);
+    clock += 59999;
+    await observer.run([], new Set(), new Set(), "details");
+    assert.equal(reads.length, 2);
+    clock += 1;
+    await observer.run([], new Set(), new Set(), "details");
+    assert.deepEqual(reads, [1000000, 1004000, 1064000]);
+    assert.deepEqual(accepted, [next]);
 });
 
 test("a cloud completion hint prompts a direct check and waits for a terminal receipt", async () => {
