@@ -25,6 +25,7 @@ interface ActivityPorts {
     accept(row: CloudConversation): Promise<boolean>;
     loadedActivity?: {
         read(id: ThreadId, hint: CloudTurnHint): Promise<CloudActivity | null>;
+        readSubmitted?(id: ThreadId, draftId: string): Promise<CloudActivity | null>;
         accept(
             id: ThreadId,
             activity: LoadedCloudActivity,
@@ -58,6 +59,7 @@ const minimumRecheckAfterReply = 1000;
 interface FollowedSubmission {
     expiresAt: number;
     hint: CloudTurnHint | undefined;
+    draftId?: string;
     earlyRecheckAt?: number | null;
     loadedPhase?: true;
     lastRow?: CloudConversation;
@@ -65,6 +67,18 @@ interface FollowedSubmission {
 
 function awaitingFirstPhase(row: CloudConversation, submission: FollowedSubmission) {
     return !submission.hint && !row.archived && !row.activity?.phase;
+}
+
+function pendingDraftPhase(submission: FollowedSubmission) {
+    return submission.hint?.terminal !== true ? submission.draftId : undefined;
+}
+
+function draftPhaseHint(activity: CloudActivity | null, submission: FollowedSubmission) {
+    const { hint, loadedPhase } = submission;
+    const phase = activity?.phase;
+    if (!phase || !activity.turnId || (hint && hint.turnId !== activity.turnId)) return;
+    if (loadedPhase && hint?.terminal === phase.terminal) return;
+    return { turnId: activity.turnId, terminal: phase.terminal };
 }
 
 function matchesSubmission(row: CloudConversation, submission?: FollowedSubmission) {
@@ -304,8 +318,12 @@ export function createCloudObservation(
         const changed = cardChanged(row, previous ?? submission?.lastRow);
         if (submission) {
             submission.lastRow = row;
+            const phase = row.activity?.phase;
+            if (submission.draftId && phase)
+                submission.hint = { turnId: phase.turnId, terminal: phase.terminal };
             if (
                 !awaitingFirstPhase(row, submission) &&
+                (!pendingDraftPhase(submission) || row.archived) &&
                 submitted.get(row.id) === submission &&
                 submitted.delete(row.id)
             ) {
@@ -347,17 +365,27 @@ export function createCloudObservation(
 
     function acceptLoadedActivity(id: ThreadId, submission?: FollowedSubmission) {
         const port = ports.loadedActivity;
-        const hint = submission?.hint;
-        if (!hint || !port || submission.loadedPhase) return;
-        return port
-            .read(id, hint)
+        if (!port || !submission) return;
+        const draftId = pendingDraftPhase(submission);
+        const { hint, loadedPhase } = submission;
+        const read = draftId
+            ? port.readSubmitted?.(id, draftId)
+            : hint && !loadedPhase && port.read(id, hint);
+        if (!read) return;
+        return read
             .catch(() => null)
             .then(async (activity) => {
                 ports.current();
-                if (submitted.get(id) !== submission || !isLoadedCloudActivity(activity, hint))
+                const observed = draftId ? draftPhaseHint(activity, submission) : hint;
+                if (
+                    submitted.get(id) !== submission ||
+                    !observed ||
+                    !isLoadedCloudActivity(activity, observed)
+                )
                     return false;
                 if (!(await port.accept(id, activity)) || submitted.get(id) !== submission)
                     return false;
+                submission.hint = observed;
                 publishLoadedPhase(id, submission);
                 return true;
             });
@@ -444,12 +472,17 @@ export function createCloudObservation(
             .filter(
                 ([id, submission]) =>
                     !activeDetails.has(id) &&
-                    (!cooldown.paused() ||
-                        (ports.loadedActivity && submission.hint && !submission.loadedPhase)) &&
+                    (!cooldown.paused() || (ports.loadedActivity && canReadLoaded(submission))) &&
                     now >= (submission.earlyRecheckAt ?? (checked.get(id) ?? 0) + detailInterval),
             )
             .slice(0, slots)
             .map(([id]) => id);
+    }
+
+    function canReadLoaded(submission: FollowedSubmission) {
+        return pendingDraftPhase(submission)
+            ? ports.loadedActivity?.readSubmitted !== undefined
+            : submission.hint !== undefined && !submission.loadedPhase;
     }
 
     function pendingDetails(now: number, { rows, sorting, unfinished }: DetailBatch) {
@@ -552,7 +585,7 @@ export function createCloudObservation(
     return {
         error: () => (cooldown.paused() ? cloudReadRateLimitMessage : error),
         inspectLoadedCompletion,
-        followSubmission(id: ThreadId, hint?: CloudTurnHint) {
+        followSubmission(id: ThreadId, hint?: CloudTurnHint, draftId?: string) {
             const existing = submitted.get(id);
             const previous = existing?.hint;
             if (
@@ -561,8 +594,12 @@ export function createCloudObservation(
                     (previous?.turnId === hint.turnId && (previous.terminal || !hint.terminal)))
             )
                 return false;
-            submitted.set(id, { expiresAt: clock() + submittedLifetime, hint });
-            if (hint) checked.delete(id);
+            submitted.set(id, {
+                expiresAt: clock() + submittedLifetime,
+                hint,
+                ...(draftId && { draftId }),
+            });
+            if (hint || draftId) checked.delete(id);
             void runSubmissions();
             return true;
         },

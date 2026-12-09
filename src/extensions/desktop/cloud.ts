@@ -21,7 +21,7 @@ import {
     confirmCloudMutation,
     parseCloudWrite,
 } from "./cloud-mutation.js";
-import { cloudConversationPath } from "./conversation-route.js";
+import { cloudConversationPath, isCloudDraftId } from "./conversation-route.js";
 import { type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -31,6 +31,7 @@ export type CloudRequest =
     | { action: "history"; archived: boolean; offset: number; observe?: true }
     | { action: "read"; id: ThreadId; observe?: true }
     | { action: "loaded-activity"; id: ThreadId; hint: CloudTurnHint }
+    | { action: "submitted-activity"; id: ThreadId; draftId: string }
     | {
           action: "open";
           id: ThreadId;
@@ -49,6 +50,7 @@ export interface CloudReplies {
     history: CloudHistoryWindow;
     read: CloudConversation;
     "loaded-activity": CloudActivity | null;
+    "submitted-activity": CloudActivity | null;
     open: null;
     change: CloudWriteResult;
     new: null;
@@ -78,7 +80,7 @@ function parseLoadedTurnHint(value: unknown): CloudTurnHint {
 }
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
-    const { action, id, projectId, boardRoute, observe, openAttempt, hint } = value;
+    const { action, id, projectId, boardRoute, observe, openAttempt, hint, draftId } = value;
     switch (action) {
         case "directory":
         case "projects":
@@ -92,6 +94,7 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     if (action === "read")
         return { action, id, ...(observe === true && { observe: true as const }) };
     if (action === "loaded-activity") return { action, id, hint: parseLoadedTurnHint(hint) };
+    if (action === "submitted-activity") return { action, id, draftId: parseLoadedDraft(draftId) };
     if (action === "change") return parseCloudWrite(id, value);
     if (
         action !== "open" ||
@@ -107,6 +110,11 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
         ...(boardRoute !== undefined && { boardRoute }),
         ...(openAttempt !== undefined && { openAttempt }),
     };
+}
+
+function parseLoadedDraft(value: unknown) {
+    if (!isCloudDraftId(value) || isThreadId(value)) throw new Error("Invalid App cloud draft ID");
+    return value;
 }
 
 interface NativeProjectList {
@@ -318,7 +326,7 @@ async function dispatchCloudChange(
 }
 
 export async function cloudWorld(
-    command: Exclude<CloudCommand, { action: "new" | "loaded-activity" }>,
+    command: Exclude<CloudCommand, { action: "new" | "loaded-activity" | "submitted-activity" }>,
     scope: DesktopScope,
     resolve: (markers: string[]) => Record<string, unknown>,
     current: () => void,

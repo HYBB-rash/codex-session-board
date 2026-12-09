@@ -1,5 +1,5 @@
 import { type CloudTurnHint, cloudActivity, isLoadedCloudActivity } from "../cloud-activity.js";
-import type { ThreadId } from "./identity.js";
+import { isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 const acknowledgementWaitMs = 1250;
@@ -13,25 +13,38 @@ interface LoadedConversationAtoms {
     iU?: Atom;
 }
 
+type Reader = Pick<DesktopScope, "get">;
+
 export function readLoadedCloudActivity(
-    scope: Pick<DesktopScope, "get">,
-    { jS, Jv, Od, H, iU }: LoadedConversationAtoms,
+    scope: Reader,
+    atoms: LoadedConversationAtoms,
     id: ThreadId,
     hint: CloudTurnHint,
 ) {
-    if (!jS || !Jv || !Od || !H || !iU) return null;
-    const running = !hint.terminal;
-    if (
-        scope.get(jS, id) !== id ||
-        scope.get(H, id) !== running ||
-        scope.get(iU, id) === hint.turnId
-    )
-        return null;
+    if (!atoms.jS || scope.get(atoms.jS, id) !== id) return null;
+    return readLoadedBranch(scope, atoms, id, hint);
+}
+
+function readLoadedBranch(
+    scope: Reader,
+    { Jv, Od, H, iU }: LoadedConversationAtoms,
+    key: string,
+    hint?: CloudTurnHint,
+) {
+    if (!Jv || !Od || !H || !iU) return null;
+    const running = scope.get(H, key);
+    if (typeof running !== "boolean" || hint?.terminal === running) return null;
+    const optimistic = scope.get(iU, key);
+    if (hint && optimistic === hint.turnId) return null;
     const activity = cloudActivity(
-        { mapping: scope.get(Jv, id), current_node: scope.get(Od, id) },
+        { mapping: scope.get(Jv, key), current_node: scope.get(Od, key) },
         running,
+        hint ? undefined : true,
     );
-    return isLoadedCloudActivity(activity, hint) ? activity : null;
+    const turnId = activity?.turnId;
+    if (!isUuid(turnId) || optimistic === turnId) return null;
+    const expected = hint ?? { turnId, terminal: !running };
+    return isLoadedCloudActivity(activity, expected) ? activity : null;
 }
 
 export async function waitForLoadedCloudActivity(
@@ -42,8 +55,7 @@ export async function waitForLoadedCloudActivity(
     signal: AbortSignal,
 ) {
     if (signal.aborted) return null;
-    const read = (reader: Pick<DesktopScope, "get">) =>
-        readLoadedCloudActivity(reader, atoms, id, hint);
+    const read = (reader: Reader) => readLoadedCloudActivity(reader, atoms, id, hint);
     const activity = read(scope);
     if (
         activity ||
@@ -55,7 +67,35 @@ export async function waitForLoadedCloudActivity(
         scope.get(atoms.iU, id) !== hint.turnId
     )
         return activity;
+    return waitForAcknowledgement(scope, read, signal);
+}
 
+export async function waitForSubmittedCloudActivity(
+    scope: DesktopScope,
+    atoms: LoadedConversationAtoms,
+    id: ThreadId,
+    draftId: string,
+    signal: AbortSignal,
+) {
+    const { jS, Jv, Od } = atoms;
+    if (signal.aborted || !jS || !Jv || !Od || scope.get(jS, draftId) !== id) return null;
+    const read = (reader: Reader) => {
+        if (reader.get(jS, draftId) !== id) return null;
+        const assigned =
+            reader.get(jS, id) === id &&
+            reader.get(Jv, id) != null &&
+            typeof reader.get(Od, id) === "string";
+        return readLoadedBranch(reader, atoms, assigned ? id : draftId);
+    };
+    return read(scope) ?? (scope.watch ? waitForAcknowledgement(scope, read, signal) : null);
+}
+
+async function waitForAcknowledgement<Value>(
+    scope: DesktopScope,
+    read: (reader: Reader) => Value | null,
+    signal: AbortSignal,
+) {
+    if (signal.aborted) return null;
     let stop: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let abort: () => void = () => {};

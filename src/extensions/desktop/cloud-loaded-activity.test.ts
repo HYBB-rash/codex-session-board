@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readLoadedCloudActivity, waitForLoadedCloudActivity } from "./cloud-loaded-activity.js";
+import {
+    readLoadedCloudActivity,
+    waitForLoadedCloudActivity,
+    waitForSubmittedCloudActivity,
+} from "./cloud-loaded-activity.js";
 import { isThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -147,4 +151,54 @@ test("unrelated and terminal hints do not wait for an optimistic turn", async ()
     );
     assert.equal(watching(), false);
     assert.deepEqual(await Promise.all([stale, terminal]), [null, null]);
+});
+
+test("an assigned draft can settle its first acknowledged turn from either App key", async () => {
+    const { id, prompt, atoms } = loadedTurn();
+    const draft = `local-chatgpt:${prompt}`;
+    let assigned = false;
+    let acknowledge!: () => void;
+    let watching = false;
+    atoms.H.value = true;
+    atoms.iU.value = prompt;
+    atoms.Od.value = "prompt";
+    const scope: DesktopScope = {
+        get<T>(atom: { value: T }, key?: string) {
+            if (atom === atoms.jS) return (key === draft || assigned ? id : null) as T;
+            if (key === id && atom === atoms.Jv && assigned)
+                return {
+                    ...atoms.Jv.value,
+                    later: {
+                        parent: "reply",
+                        message: { id: "later-turn", author: { role: "user" }, create_time: 40 },
+                    },
+                } as T;
+            if (key === id && atom === atoms.Od && assigned) return "later" as T;
+            return atom.value;
+        },
+        watch(observer) {
+            watching = true;
+            acknowledge = () => observer(scope);
+            acknowledge();
+            return () => {
+                watching = false;
+            };
+        },
+        set: undefined,
+    };
+    const signal = new AbortController().signal;
+    const read = (alias: string) => waitForSubmittedCloudActivity(scope, atoms, id, alias, signal);
+    assert.equal(await read(`local-chatgpt:${id}`), null);
+    const first = read(draft);
+    assert(watching);
+    atoms.iU.value = null;
+    acknowledge();
+    assert.equal((await first)?.phase.state, "in_progress");
+    assert.equal(watching, false);
+    atoms.H.value = false;
+    atoms.Od.value = "reply";
+    assert.equal((await read(draft))?.phase.state, "review");
+    assigned = true;
+    delete scope.watch;
+    assert.equal(await read(draft), null, "the temporary branch cannot hide a later turn");
 });

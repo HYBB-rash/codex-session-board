@@ -13,7 +13,10 @@ import type {
 import type { TodoComposerBinding } from "../todo/types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
-import { waitForLoadedCloudActivity } from "./cloud-loaded-activity.js";
+import {
+    waitForLoadedCloudActivity,
+    waitForSubmittedCloudActivity,
+} from "./cloud-loaded-activity.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
@@ -888,18 +891,8 @@ export function isNativeDesktopWindow(): boolean {
     );
 }
 
-async function visibleCloudActivity(
-    { id, hint }: Extract<CloudCommand, { action: "loaded-activity" }>,
-    modules: DesktopModules,
-    scope: DesktopScope,
-    lifetime: AbortController,
-    current: () => void,
-) {
-    const router = desktopRouter();
-    const path = router.state?.location?.pathname;
-    const page = renderedCloudPage(id);
-    if (cloudThreadOnRoute(path) !== id || !page) return null;
-    const native = exported(
+function cloudActivityAtoms(modules: DesktopModules) {
+    return exported(
         modules,
         [
             "jS:()=>",
@@ -914,6 +907,20 @@ async function visibleCloudActivity(
         ],
         false,
     );
+}
+
+async function visibleCloudActivity(
+    { id, hint }: Extract<CloudCommand, { action: "loaded-activity" }>,
+    modules: DesktopModules,
+    scope: DesktopScope,
+    lifetime: AbortController,
+    current: () => void,
+) {
+    const router = desktopRouter();
+    const path = router.state?.location?.pathname;
+    const page = renderedCloudPage(id);
+    if (cloudThreadOnRoute(path) !== id || !page) return null;
+    const native = cloudActivityAtoms(modules);
     const stopRoute = router.subscribe?.((state) => {
         if (state.location?.pathname !== path) lifetime.abort();
     });
@@ -959,6 +966,20 @@ async function desktopCloudCommand(
         current();
         if (command.action === "loaded-activity")
             return await visibleCloudActivity(command, modules, scope, lifetime, current);
+        if (command.action === "submitted-activity") {
+            window.addEventListener("pagehide", () => lifetime.abort(), {
+                signal: lifetime.signal,
+            });
+            const activity = await waitForSubmittedCloudActivity(
+                scope,
+                cloudActivityAtoms(modules),
+                command.id,
+                command.draftId,
+                lifetime.signal,
+            );
+            current();
+            return lifetime.signal.aborted ? null : activity;
+        }
         if (command.action === "new") {
             await openCloudComposer(
                 command,
@@ -1004,6 +1025,7 @@ async function desktopCloudCommand(
                 ),
         );
     } finally {
+        lifetime.abort();
         detach?.();
     }
 }

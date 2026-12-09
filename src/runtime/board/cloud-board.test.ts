@@ -1813,8 +1813,33 @@ test("App-acknowledged drafts appear before history and use the same card after 
     const [chat, work] = rows;
     assert(chat && work);
     let clock = 1000000;
+    const chatDraft = `local-chatgpt:${work.id}`;
+    const workDraft = `local-chatgpt:${chat.id}`;
     const records: Record<string, CardRecord> = {};
     const details: string[] = [];
+    const cached: string[] = [];
+    const submittedPhase = (id: string, draftId: string) => {
+        const isChat = id === chat.id;
+        assert.equal(draftId, isChat ? chatDraft : workDraft);
+        cached.push(id);
+        const terminal = !isChat || clock >= 1010000;
+        const state = terminal ? "review" : "in_progress";
+        const turnId = draftId.slice("local-chatgpt:".length);
+        const at = !isChat ? 1002 : terminal ? 1008 : 1001;
+        return {
+            turnId,
+            promptAt: 1001,
+            replyAt: terminal ? at : null,
+            phase: {
+                key: JSON.stringify([turnId, state, []]),
+                turnId,
+                state,
+                at,
+                terminal,
+                reason: "",
+            },
+        };
+    };
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
@@ -1822,6 +1847,8 @@ test("App-acknowledged drafts appear before history and use the same card after 
             if (command.kind === "context") return { ...owner, sections: [] };
             assert.equal(command.kind, "cloud");
             if (command.action === "history") return { rows: [], nextOffset: null };
+            if (command.action === "submitted-activity")
+                return submittedPhase(command.id, command.draftId);
             if (command.action === "open") {
                 assert.equal(command.id, chat.id);
                 assert.equal(command.projectId, project.id);
@@ -1856,16 +1883,28 @@ test("App-acknowledged drafts appear before history and use the same card after 
         },
         () => clock,
     );
-    const base = { accountScope: owner.accountScope, states: {}, sessions: [] as BoardSession[] };
+    const base = {
+        accountScope: owner.accountScope,
+        states: { in_progress: "Running", review: "Review" },
+        sessions: [] as BoardSession[],
+    };
     assert.deepEqual((await board.snapshot(base, true, true)).sessions, []);
     const generation = board.generation();
     assert(generation);
-    const draft = { mode: "chat", projectId: project.id } as const;
+    const draft = { mode: "chat", projectId: project.id, draftId: chatDraft } as const;
+    clock = 1003000;
     assert.equal(board.followSubmission("retired", chat.id, draft), false);
     assert(board.followSubmission(generation, chat.id, draft));
-    assert(board.followSubmission(generation, work.id, { mode: "work", projectId: null }));
+    assert(
+        board.followSubmission(generation, work.id, {
+            mode: "work",
+            projectId: null,
+            draftId: workDraft,
+        }),
+    );
     assert.equal(board.followSubmission(generation, chat.id, draft), false);
 
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const submitted = (await board.snapshot(base, false, true)).sessions;
     assert.deepEqual(
         submitted.map(({ cloudSource, cloudProject, canOpen, canRename, canArchive }) => [
@@ -1879,6 +1918,10 @@ test("App-acknowledged drafts appear before history and use the same card after 
             ["chat", "Project", true, false, false],
             ["work", undefined, true, false, false],
         ],
+    );
+    assert.deepEqual(
+        submitted.map(({ state }) => state),
+        ["in_progress", "review"],
     );
     const pendingChat = submitted[0];
     assert(pendingChat);
@@ -1895,6 +1938,16 @@ test("App-acknowledged drafts appear before history and use the same card after 
         ).status,
         "rejected",
     );
+    assert.deepEqual(details, []);
+
+    clock = 1011000;
+    await board.snapshot(base, false, true);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+        (await board.snapshot(base, false)).sessions.map(({ state }) => state),
+        ["review", "review"],
+    );
+    assert.deepEqual(cached, [chat.id, work.id, chat.id]);
     assert.deepEqual(details, []);
 
     clock = 1060000;

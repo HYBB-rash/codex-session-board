@@ -16,7 +16,10 @@ import {
     sameCloudTime,
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
-import type { CloudDraftTarget } from "../../extensions/desktop/cloud-composer.js";
+import type {
+    CloudDraftTarget,
+    SubmittedCloudDraft,
+} from "../../extensions/desktop/cloud-composer.js";
 import {
     type CloudChange,
     type CloudWriteResult,
@@ -471,6 +474,13 @@ export function createCloudBoard(
                         read: async (id, hint) =>
                             loadedObservationTarget(active, id)
                                 ? desktop.cloud({ action: "loaded-activity", id, hint }, owner)
+                                : null,
+                        readSubmitted: async (id, draftId) =>
+                            loadedObservationTarget(active, id)
+                                ? desktop.cloud(
+                                      { action: "submitted-activity", id, draftId },
+                                      owner,
+                                  )
                                 : null,
                         accept: (id, activity, requireNewTurn) =>
                             acceptLoadedObservation(active, id, activity, since, requireNewTurn),
@@ -1189,11 +1199,13 @@ export function createCloudBoard(
             visit = undefined;
             ports.publishGeneration?.();
         },
-        followSubmission(generation: string, id: ThreadId, draft?: CloudDraftTarget) {
+        followSubmission(generation: string, id: ThreadId, draft?: SubmittedCloudDraft) {
             const active = current();
             if (active?.generation !== generation) return false;
             const added = draft && rememberSubmittedDraft(active, id, draft);
-            return active.observation.followSubmission(id) || added === true;
+            return (
+                active.observation.followSubmission(id, undefined, draft?.draftId) || added === true
+            );
         },
         followTurn(
             generation: string,

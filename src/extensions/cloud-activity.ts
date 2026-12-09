@@ -88,6 +88,7 @@ const meta = (entry: Message) =>
         | "post_response_feedback"
     >(entry.metadata);
 const visible = (entry: Message) => meta(entry)?.is_visually_hidden_from_conversation !== true;
+const visiblePrompt = (entry: Message) => role(entry) === "user" && visible(entry);
 
 function visibleAssistant(entry: Message) {
     const metadata = meta(entry);
@@ -135,10 +136,19 @@ function latestTerminal(messages: Message[], promptIndex: number) {
     return undefined;
 }
 
-export function cloudActivity(value: unknown, running: boolean): CloudActivity | null {
+function promptOnBranch(messages: Message[], firstTurnOnly?: true) {
+    const index = messages.findIndex(visiblePrompt);
+    return firstTurnOnly && messages.slice(index + 1).some(visiblePrompt) ? -1 : index;
+}
+
+export function cloudActivity(
+    value: unknown,
+    running: boolean,
+    firstTurnOnly?: true,
+): CloudActivity | null {
     const messages = selectedMessages(value);
     if (!messages) return null;
-    const promptIndex = messages.findIndex((entry) => role(entry) === "user" && visible(entry));
+    const promptIndex = promptOnBranch(messages, firstTurnOnly);
     const reply = messages.find(finalReply);
     const replyAt = cloudTime(reply?.update_time);
     const prompt = messages[promptIndex];

@@ -25,7 +25,8 @@ export type CloudDraftRequest = CloudDraftTarget & {
     boardRoute?: string;
 };
 
-type CloudDraftSubmission = CloudDraftTarget & { id: ThreadId; generation: string };
+export type SubmittedCloudDraft = CloudDraftTarget & { draftId: string };
+type CloudDraftSubmission = SubmittedCloudDraft & { id: ThreadId; generation: string };
 
 export function parseCloudDraftTarget(mode: unknown, projectId: unknown): CloudDraftTarget {
     if (mode === "chat" && (projectId === null || isCloudProjectId(projectId)))
@@ -104,7 +105,7 @@ function publishCloudSubmission(
         )
             panel.setAttribute(
                 cloudSubmittedConversation,
-                JSON.stringify({ generation, id: serverId, mode, projectId }),
+                JSON.stringify({ generation, id: serverId, draftId: id, mode, projectId }),
             );
         queueMicrotask(stop);
     });
@@ -131,11 +132,19 @@ export function observeCloudSubmissions(
 
 function readCloudSubmission(publication: string): CloudDraftSubmission | undefined {
     try {
-        const raw = object<"generation" | "id" | "mode" | "projectId">(JSON.parse(publication));
-        if (isThreadId(raw?.generation) && isThreadId(raw?.id))
+        const raw = object<"generation" | "id" | "draftId" | "mode" | "projectId">(
+            JSON.parse(publication),
+        );
+        if (
+            isThreadId(raw?.generation) &&
+            isThreadId(raw?.id) &&
+            isCloudDraftId(raw.draftId) &&
+            !isThreadId(raw.draftId)
+        )
             return {
                 generation: raw.generation,
                 id: raw.id,
+                draftId: raw.draftId,
                 ...parseCloudDraftTarget(raw.mode, raw.projectId),
             };
     } catch {}
