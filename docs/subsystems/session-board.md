@@ -20,6 +20,8 @@ While the App can verify the draft-to-conversation assignment, the board can rea
 
 The App's completion marker can also appear on failure or during a state transition. An ambiguous completion marker on a previously observed running turn first checks App memory for explicit terminal evidence of that turn. A verified interruption or failure can move the card to Blocked. Reply order still uses the last successful reply time. [Terminal evidence](../../src/extensions/cloud-activity.ts) · [Interface hints](../../src/extensions/desktop/cloud-turn-watch.ts)
 
+For an existing cloud conversation, the board uses the App’s enabled project destinations, including the option to leave a project when available. It rechecks the conversation’s current project and the target’s eligibility before dispatch. The confirmed conversation receipt determines the project shown across windows and retained in the catalog.
+
 <a id="column-sort"></a>
 
 ## Column sorting
