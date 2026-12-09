@@ -557,7 +557,20 @@ test("host task migration previews and preserves existing shared records", async
     });
     native.history = () => [];
     native.read = () => row(first);
-    records[first] = { note: "Original note", version: 8, inputVersion: 3 };
+    records[first] = {
+        note: "Original note",
+        version: 8,
+        inputVersion: 3,
+        decision: "defer",
+        execution: {
+            state: "blocked",
+            key: "unverified-phase",
+            turnId: "unverified-turn",
+            at: 1,
+            terminal: false,
+            reason: "旧写入缺少执行证据",
+        },
+    };
     settings.taskState = "migration";
     const preview = (await service.request("/api/task-migration/preview")) as {
         token: string;
@@ -571,6 +584,7 @@ test("host task migration previews and preserves existing shared records", async
         { token: preview.token, imported: [first], pending: [] },
     );
     assert.equal(service.snapshot().sessions[0]?.note, "Original note");
+    assert.equal(service.snapshot().sessions[0]?.state, null);
     await assert.rejects(
         service.request("/api/task-migration/apply", { confirm: preview.token }),
         /迁移清单已变更/,

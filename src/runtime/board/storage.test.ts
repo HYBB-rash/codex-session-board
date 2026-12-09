@@ -106,3 +106,34 @@ test("cloud storage preserves old placement on a note edit and refuses a new raw
     records(write);
     assert.deepEqual(records(account), { [id]: record });
 });
+
+test("compatibility storage rejects newly assigned lifecycle facts and title targets", (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "local-record-boundary-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const account = JSON.stringify(["account", "user"]);
+    const id = "00000000-0000-4000-8000-000000000001";
+    const records = boardStorageChannels(directory, "desktop").get("codex-enhancer:board-records");
+    assert(records);
+    const record = { note: "Keep", version: 1, inputVersion: 0 };
+    const write = { account, id, expected: 0 };
+    for (const invalid of [
+        { legacyPlacement: "blocked" },
+        { decision: "defer" },
+        { title: { state: "review" } },
+        {
+            execution: {
+                key: "claimed",
+                turnId: "turn",
+                state: "blocked",
+                at: 1,
+                terminal: false,
+                reason: "claimed",
+            },
+        },
+    ]) {
+        assert.throws(() => records({ ...write, record: { ...record, ...invalid } }), /生命周期/);
+        assert.deepEqual(records(account), { records: {}, legacyCachedCards: [] });
+    }
+    records({ ...write, record });
+    assert.deepEqual(records(account), { records: { [id]: record }, legacyCachedCards: [] });
+});

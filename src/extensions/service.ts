@@ -1,5 +1,6 @@
 import { errorText } from "../error-text.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
+import { readLegacyTaskCandidates } from "../migration/session-placement.js";
 import type { LocalConversationTarget } from "../navigation/contract.js";
 import { afterDelay, whileActive, withInFlight, withTimeout } from "../runtime/requests.js";
 import {
@@ -864,7 +865,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.historyReads.clear();
         runtime.replySort = createReplySort(desktop);
         runtime.nextTitleAttempt.clear();
-        runtime.migrationRecords = records;
+        runtime.migrationRecords = readLegacyTaskCandidates(records);
         runtime.records = shared ? {} : records;
         runtime.taskCache = new Map(
             (taskCache ?? [])
@@ -3282,7 +3283,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const account = accountKey(context);
         const { records } = await ports.load(account);
         await freshContext(context);
-        runtime.migrationRecords = records;
+        runtime.migrationRecords = readLegacyTaskCandidates(records);
         const report = migrationHosts(context);
         const reviewed = new Set(
             report.flatMap(({ candidates }) => candidates.map(({ id }) => id)),

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -13,7 +13,7 @@ import {
     type ThreadId,
 } from "./desktop/connection.js";
 import { emptyLedger } from "./ledger.js";
-import { type BoardRecords, createBoardRecords } from "./records.js";
+import { createBoardRecords } from "./records.js";
 import { type BoardService, createBoardService } from "./service.js";
 import { defaults } from "./settings.js";
 
@@ -128,15 +128,6 @@ function assertBoardProof(stage: string): void {
     assert.equal(stage, "board-native-move");
 }
 
-function seedTitle(records: BoardRecords, id: ThreadId): void {
-    records.write({
-        account,
-        id,
-        expected: 0,
-        record: { note: "持久备注", version: 1, inputVersion: 3, title: { state: "review" } },
-    });
-}
-
 function fixture(testContext: TestContext) {
     const { records, file } = testRecords(testContext);
     const threads = new Map([first, second].map((id) => [id, thread(id)]));
@@ -176,7 +167,11 @@ function fixture(testContext: TestContext) {
         });
     }
 
-    const seed = seedTitle.bind(null, records);
+    const seed = (id: ThreadId) => {
+        const saved = records.account(account);
+        saved[id] = { note: "持久备注", version: 1, inputVersion: 3, title: { state: "review" } };
+        writeFileSync(file, JSON.stringify({ [account]: saved }));
+    };
     return { reopen, names, threads, native, records, seed, config };
 }
 

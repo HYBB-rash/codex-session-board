@@ -283,6 +283,16 @@ function validManagedCommit(previous: CardRecord | undefined, record: CardRecord
     return true;
 }
 
+function validCompatibilityCommit(previous: CardRecord | undefined, record: CardRecord) {
+    const old = previous && readCardRecord(previous);
+    return (
+        (record.legacyPlacement === undefined || record.legacyPlacement === old?.legacyPlacement) &&
+        record.decision === old?.decision &&
+        isDeepStrictEqual(record.execution, old?.execution) &&
+        (record.title === undefined || isDeepStrictEqual(record.title, old?.title))
+    );
+}
+
 export function createBoardRecords(file: string, managed = false) {
     function read(): Record<string, Record<string, StoredCardRecord>> {
         return readRecord<Record<string, StoredCardRecord>>(file);
@@ -306,11 +316,10 @@ export function createBoardRecords(file: string, managed = false) {
         if (!validRecordChange(update.change, update.record) || !validLifecycle(update.record))
             throw new Error("无效的看板变更记录");
         const apply = (previous: CardRecord | undefined) => {
-            if (
-                managed &&
-                (update.change !== undefined || !validManagedCommit(previous, update.record))
-            )
-                throw new Error("无效的会话生命周期提交");
+            const valid = managed
+                ? update.change === undefined && validManagedCommit(previous, update.record)
+                : validCompatibilityCommit(previous, update.record);
+            if (!valid) throw new Error("无效的会话生命周期提交");
             return update.record;
         };
         if (!change(update, imported, apply, update.change))
