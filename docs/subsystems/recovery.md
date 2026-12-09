@@ -19,3 +19,7 @@ Native unarchive and board placement are separate commits. Capturing both placem
 ## Host session recovery
 
 On the same host, reading the ledger directory and reading each task are separate confirmation boundaries. An individual read failure retains the last confirmed summary and suspends that session’s management routes. The failure is scoped to the ledger and revision so routine observation can back off. Manual refresh, a newer revision, or a new connection generation can verify the task again. The current host recovery list offers a historical summary and a recheck. View options and the write restrictions for an optional native overlay are defined in the [product recovery contract](../product-principles.md#connectivity-and-recovery). [Host eligibility](../../src/extensions/service.ts) · [Session recovery regression](../../src/extensions/discovery.test.ts)
+
+## Cloud turn verification
+
+Cloud directory summaries and turn readbacks offer different evidence. A pending interruption check stays with the workspace visit so a directory refresh cannot erase it. The ledger retains the last confirmed phase. A later read must confirm the same turn or establish newer execution. [Cloud regression](../../src/runtime/board/cloud-board.test.ts)
