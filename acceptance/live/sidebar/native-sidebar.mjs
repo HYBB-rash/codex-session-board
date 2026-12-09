@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
     connect,
+    holdModelResponse,
     mark,
     model,
     modelSeen,
@@ -89,7 +90,7 @@ function visibleThread(client) {
     });
 }
 
-async function sendOrdinary(client, message) {
+async function startOrdinary(client, message) {
     const send = "button[aria-label='Send']";
     await until(() => client.evaluate(`Boolean(${editor})`), "ordinary editor");
     await client.evaluate(`${editor}.focus()`);
@@ -107,10 +108,14 @@ async function sendOrdinary(client, message) {
         "ordinary route to App Server and model",
         25000,
     );
-    const id = await until(async () => {
+    return until(async () => {
         const id = await visibleThread(client);
         return /^[a-f0-9-]{36}$/.test(id ?? "") && id;
     }, "real rendered session ID");
+}
+
+async function sendOrdinary(client, message) {
+    const id = await startOrdinary(client, message);
     await until(
         () => client.evaluate(`document.body.innerText.includes('isolated echo')`),
         "native assistant response",
@@ -402,6 +407,45 @@ async function verifyHostRecovery(client, request, card, unaffected) {
     mark("native-host-recovery", { id, unaffected, lastState: recovery.lastState, restored: true });
 }
 
+async function verifyNativeStop(client) {
+    await client.evaluate("window.restoreAcceptanceAccount()");
+    await client.button("New chat");
+    await until(async () => (await visibleThread(client)) === null, "fresh native stop session");
+    const prompt = "isolated native interruption fixture";
+    holdModelResponse(prompt);
+    const id = await startOrdinary(client, prompt);
+    await seedIdentity(client);
+    const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
+    const { request } = await connectBoard("state/session-board");
+    const running = await until(async () => {
+        const { sessions } = await request("/api/refresh", {});
+        return sessions.find((card) => card.id === id && card.state === "in_progress");
+    }, "host readback was active");
+    const stop = `[...document.querySelectorAll('button')].find(b => b.checkVisibility() && /^(Stop|Stop response|Interrupt)$/i.test(b.getAttribute('aria-label') ?? ''))`;
+    await until(() => client.evaluate(`Boolean(${stop})`), "native stop button");
+    await client.evaluate(`${stop}.click()`);
+    await until(async () => {
+        const latest = await readFile("logs/desktop.log", "utf8");
+        return latest
+            .split("\n")
+            .some(
+                (line) =>
+                    line.startsWith("[AppServerConnection] response_routed") &&
+                    line.includes(`conversationId=${id} `) &&
+                    line.includes("method=turn/interrupt ") &&
+                    line.includes("errorCode=null"),
+            );
+    }, "native interruption was accepted");
+    const pending = await until(async () => {
+        const snapshot = await request("/api/refresh", {});
+        if (snapshot.sessions.some((card) => card.id === id)) return;
+        return snapshot.recoveringSessions.find((card) => card.id === id);
+    }, "unattributed native interruption in recovery");
+    assert.equal(pending.lastState, running.state);
+    await assert.rejects(request("/api/open", { id }), /正在恢复/);
+    mark("native-stop-without-attribution", { id, lastState: pending.lastState, recovering: true });
+}
+
 async function run(client) {
     await shell(client);
     await board(client);
@@ -439,6 +483,7 @@ async function run(client) {
     await boardDropdown(client);
     mark("native-dropdowns", { sidebarTab: true, boardEscape: true, outsideFocus: true });
     await nativeSidebarReplacement(client);
+    if (process.env.HOST_TASKS_LIVE === "1") await verifyNativeStop(client);
 }
 
 const target = await until(async () => (await targets())[0], "real Desktop window");

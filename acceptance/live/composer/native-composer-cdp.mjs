@@ -101,6 +101,11 @@ function connect(target) {
     };
 }
 const modelSeen = [];
+const heldModelPrompts = new Set();
+
+export function holdModelResponse(prompt) {
+    heldModelPrompts.add(prompt);
+}
 const model = createServer(async (req, res) => {
     if (req.method !== "POST" || req.url?.split("?")[0] !== "/v1/responses") {
         mark("loopback-http", { method: req.method, path: req.url });
@@ -112,6 +117,13 @@ const model = createServer(async (req, res) => {
     const body = JSON.parse(Buffer.concat(pieces));
     modelSeen.push(body);
     res.writeHead(200, { "content-type": "text/event-stream" });
+    const input = JSON.stringify(body.input);
+    for (const prompt of heldModelPrompts) {
+        if (!input.includes(prompt)) continue;
+        const created = { type: "response.created", response: { id: "resp_held_fixture" } };
+        res.write(`event: ${created.type}\ndata: ${JSON.stringify(created)}\n\n`);
+        return;
+    }
     const reply = "isolated echo";
     const id = "resp_isolated_composer";
     for (const record of [
