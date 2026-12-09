@@ -1230,7 +1230,7 @@ test("rate-limited Chat and Work save local notes while keeping cached placement
     await assert.rejects(reopened.open(work.id, "board"), /没有此云端会话/);
 });
 
-test("live projectless cards skip detail reads and unresolved cards can open during a rate limit", async () => {
+test("live cloud cards with confirmed project routes open without catalogue or detail waits", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const work = cloudConversation({
         id: "00000000-0000-4000-8000-00000000013e",
@@ -1242,8 +1242,8 @@ test("live projectless cards skip detail reads and unresolved cards can open dur
         gizmo_id: "g-p-known",
         is_archived: false,
     });
-    const history = (archived: boolean) =>
-        cloudHistoryWindow(
+    const history = (archived: boolean) => {
+        const page = cloudHistoryWindow(
             {
                 items: [
                     {
@@ -1260,6 +1260,18 @@ test("live projectless cards skip detail reads and unresolved cards can open dur
             archived,
             0,
         );
+        if (archived) {
+            page.rows.push(
+                cloudConversation({
+                    id: "00000000-0000-4000-8000-000000000137",
+                    gizmo_id: "g-p-work",
+                    conversation_origin: "tpp",
+                    is_archived: true,
+                }),
+            );
+        }
+        return page;
+    };
     let finishDirectory!: (value: CloudDirectory) => void;
     const directory = new Promise<CloudDirectory>((resolve) => {
         finishDirectory = resolve;
@@ -1303,16 +1315,17 @@ test("live projectless cards skip detail reads and unresolved cards can open dur
         await board.archivedPage(owner.accountScope);
         const { sessions, archivedSessions } = await board.snapshot(base, false);
         const [projectlessChat, workCard, chatCard] = sessions;
-        const [projectlessWork] = archivedSessions;
-        assert(projectlessChat?.canOpen && projectlessWork?.canOpen);
+        const [projectlessWork, projectWork] = archivedSessions;
+        assert(projectlessChat?.canOpen && projectlessWork?.canOpen && projectWork?.canOpen);
+        assert(workCard?.canOpen && chatCard?.canOpen);
         await board.open(projectlessChat.id, "board");
         await board.open(projectlessWork.id, "board");
-        assert.deepEqual(details, []);
-        assert(workCard?.canOpen && chatCard?.canOpen);
-        await board.open(workCard.id, "board");
         await board.open(chatCard.id, "board");
+        await board.open(projectWork.id, "board");
+        assert.deepEqual(details, []);
+        await board.open(workCard.id, "board");
         assert.deepEqual(details, [work.id]);
-        assert.deepEqual(opens, [null, null, null, chat.projectId]);
+        assert.deepEqual(opens, [null, null, chat.projectId, "g-p-work", null]);
     } finally {
         finishDirectory({ conversations: [], projects: [], issues: [], conflicts: [] });
         await scanning;

@@ -789,8 +789,8 @@ export function createCloudBoard(
 
     async function conversationProject(active: Visit, row: CloudConversation, cached: boolean) {
         if (active.cooldown.paused()) return row.projectId;
-        const listed = cached ? undefined : listedConversationProject(active, row);
-        if (listed !== undefined) return listed;
+        if (!cached && (row.projectId !== null || row.historyHasNoGizmo || active.catalog))
+            return row.projectId;
         try {
             return (await readAccessTarget(active, row, cached)).projectId;
         } catch (error) {
@@ -798,17 +798,6 @@ export function createCloudBoard(
             if (!noteCatalogueLimit(active, error)) throw error;
             return row.projectId;
         }
-    }
-
-    function listedConversationProject(
-        { catalog, recentProjects }: Visit,
-        row: CloudConversation,
-    ): string | null | undefined {
-        if (row.projectId === null && row.historyHasNoGizmo) return null;
-        const projects = catalog?.projects ?? recentProjects;
-        if (projects?.some(({ id }) => id === row.projectId)) return row.projectId;
-        if (catalog && (!row.projectId || !catalog.issues.length)) return null;
-        return undefined;
     }
 
     function blockingWrite(active: Visit, id: ThreadId, change: CloudChange) {
