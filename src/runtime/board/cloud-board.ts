@@ -52,7 +52,11 @@ import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-cata
 import type { CloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { CloudConfirmation } from "./cloud-confirmation.js";
-import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
+import {
+    createCloudObservation,
+    observeCloudRecord,
+    wasCloudRunning,
+} from "./cloud-observation.js";
 import {
     type CloudReadCooldown,
     cloudReadCooldownMs,
@@ -79,7 +83,9 @@ function loadedTurnIsCurrent(
     if (phase.terminal && before?.inputKey === phase.turnId)
         return phase.key === before.phaseKey || phase.at > lastKnownPhaseAt(before, previous);
     const startedAt = phase.terminal ? cloudTime(promptAt) : phase.at;
-    if (startedAt === null || startedAt < since || startedAt > phase.at) return false;
+    if (startedAt === null || startedAt > phase.at) return false;
+    if (startedAt < since && !(phase.terminal && wasCloudRunning(before) && before.inputKey))
+        return false;
     if (phase.terminal && previousReply != null && startedAt <= previousReply) return false;
     if (!before?.inputKey || before.phaseKey === phase.key) return true;
     if (phaseIsFromTurn(before.phaseKey, phase.turnId)) return false;
@@ -202,15 +208,19 @@ function unfinishedCloudRows(
     const unfinished = new Set(
         rows.flatMap(({ id, archived }) => {
             const record = records[cardId(scope, id)];
-            return !archived && record?.state === "in_progress" && !record.manual ? [id] : [];
+            return !archived && wasCloudRunning(record) ? [id] : [];
         }),
     );
     const conflicts = active.catalogComplete ? new Set(active.catalog?.conflicts) : undefined;
     if (conflicts?.size === 0) return unfinished;
     const known = new Set(rows.map(({ id }) => id));
     for (const [key, record] of Object.entries(records)) {
-        if (record.state !== "in_progress" || record.manual || !record.inputKey) continue;
-        if (record.phaseKey !== JSON.stringify([record.inputKey, "in_progress", []])) continue;
+        if (!wasCloudRunning(record) || !record.inputKey) continue;
+        const runningPhase = JSON.stringify([record.inputKey, "in_progress", []]);
+        const hasDatedPhase =
+            cloudTime(record.cloudPhaseAt) !== null &&
+            phaseIsFromTurn(record.phaseKey, record.inputKey);
+        if (record.phaseKey !== runningPhase && !hasDatedPhase) continue;
         const id = cloudThreadId(scope, key);
         if (id && !known.has(id) && (!conflicts || conflicts.has(id))) unfinished.add(id);
     }

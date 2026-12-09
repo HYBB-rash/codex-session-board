@@ -69,6 +69,57 @@ test("a manual edit protects its column against a completion older than the sele
     );
 });
 
+test("a confirmed turn started and finished during closure replaces the saved running turn", () => {
+    const running = observeCloudRecord(undefined, activity("before-close", "in_progress", 90), 80);
+    assert(running);
+    const saved: CardRecord = { ...running, note: "Keep", priority: "high" };
+    for (const state of ["review", "blocked"] as const) {
+        const result = { ...activity("during-close", state, 150), promptAt: 110 };
+        const updated = observeCloudRecord(saved, result, 180, 200);
+        assert.equal(updated?.state, state);
+        assert.equal(updated?.inputKey, "during-close");
+        assert.equal(updated?.inputVersion, saved.inputVersion + 1);
+        assert.equal(updated?.note, "Keep");
+        assert.equal(updated?.priority, "high");
+        assert.equal(observeCloudRecord(updated, result, 180, 200), undefined);
+
+        const manual = { ...saved, state: "deferred" as const, manual: true, selectedAt: 160 };
+        assert.equal(observeCloudRecord(manual, result, 180, 200)?.state, "deferred");
+    }
+});
+
+test("an earlier or undated prompt cannot replace a saved running turn with history", () => {
+    const running = observeCloudRecord(undefined, activity("running", "in_progress", 90), 80);
+    assert(running);
+    const missingPrompt = activity("unknown", "review", 160);
+    const olderPrompt = { ...activity("older", "review", 190), promptAt: 70 };
+    const impossiblePrompt = { ...activity("invalid", "review", 190), promptAt: 195 };
+    for (const result of [missingPrompt, olderPrompt, impossiblePrompt])
+        assert.equal(observeCloudRecord(running, result, 180, 200), undefined);
+    const confirmed = observeCloudRecord(running, { ...missingPrompt, promptAt: 120 }, 180, 200);
+    assert.equal(confirmed?.state, "review");
+});
+
+test("a repeated App terminal result repairs an older ledger that saved the phase without moving", () => {
+    const result = { ...activity("already-finished", "review", 150), promptAt: 110 };
+    assert(result.phase);
+    const inconsistent: CardRecord = {
+        state: "in_progress",
+        inputKey: "already-finished",
+        phaseKey: result.phase.key,
+        cloudPhaseAt: 150,
+        inputVersion: 2,
+        version: 4,
+        note: "Keep",
+    };
+    const repaired = observeCloudRecord(inconsistent, result, 180, 200);
+    assert.equal(repaired?.state, "review");
+    assert.equal(repaired?.inputVersion, 2);
+    assert.equal(repaired?.version, 5);
+    assert.equal(repaired?.note, "Keep");
+    assert.equal(observeCloudRecord(repaired, result, 180, 200), undefined);
+});
+
 test("dated detail from an older turn leaves a newer cloud record intact", () => {
     const saved = observeCloudRecord(undefined, activity("new", "review", 80), 55, 100);
     assert(saved);

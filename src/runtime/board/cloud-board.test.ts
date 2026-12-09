@@ -1683,7 +1683,7 @@ test("cached unfinished cloud cards recheck before the first page and catalogue 
     }
 });
 
-test("a reopened board restores unfinished Chat and Work from the same workspace ledger without a catalogue", async () => {
+test("a reopened board reconciles newly completed turns and older inconsistent ledgers before the catalogue", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const rows = [null, "tpp"].map((conversation_origin, index) =>
         cloudConversation({
@@ -1697,11 +1697,12 @@ test("a reopened board restores unfinished Chat and Work from the same workspace
     const [chat, work] = rows;
     assert(chat && work);
     const key = (id: string, scope = owner.accountScope) => JSON.stringify(["chatgpt", scope, id]);
-    const turnId = "running-before-close";
+    const oldTurn = "running-before-close";
+    const turnId = "completed-during-close";
     const running: CardRecord = {
         state: "in_progress",
-        inputKey: turnId,
-        phaseKey: JSON.stringify([turnId, "in_progress", []]),
+        inputKey: oldTurn,
+        phaseKey: JSON.stringify([oldTurn, "in_progress", []]),
         cloudPhaseAt: 900,
         inputVersion: 1,
         version: 1,
@@ -1713,7 +1714,14 @@ test("a reopened board restores unfinished Chat and Work from the same workspace
     delete unconfirmed.phaseKey;
     const records: Record<string, CardRecord> = {
         [key(chat.id)]: running,
-        [key(work.id)]: running,
+        [key(work.id)]: {
+            ...running,
+            inputKey: turnId,
+            phaseKey: JSON.stringify([turnId, "blocked", []]),
+            cloudPhaseAt: 950,
+            inputVersion: 2,
+            version: 2,
+        },
         [key(`${otherId}2`)]: { ...running, manual: true },
         [key(`${otherId}3`, "b".repeat(64))]: running,
         [key(`${otherId}4`)]: unconfirmed,
@@ -1746,7 +1754,7 @@ test("a reopened board restores unfinished Chat and Work from the same workspace
                 ...row,
                 activity: {
                     turnId,
-                    promptAt: 900,
+                    promptAt: 925,
                     replyAt: state === "review" ? 950 : null,
                     phase: {
                         key: JSON.stringify([turnId, state, []]),
@@ -1814,6 +1822,9 @@ test("a reopened board restores unfinished Chat and Work from the same workspace
                 ["blocked", running.note, "high", "Confirmed 1", null],
             ],
         );
+        assert.equal(records[key(chat.id)]?.inputVersion, 2);
+        assert.equal(records[key(work.id)]?.inputVersion, 2);
+        assert.equal(records[key(work.id)]?.version, 3);
     } finally {
         finish();
         await full;
@@ -2228,13 +2239,16 @@ test("submitted Chat and Work merge by ID even when their exact reads overtake t
 
 test("loaded Chat and Work phases update their cards during App limits without replaying stale turns", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const savedTurn = "00000000-0000-4000-8000-000000000073";
+    const missedTurn = "00000000-0000-4000-8000-000000000074";
     const turnId = "00000000-0000-4000-8000-000000000075";
     const nextTurn = "00000000-0000-4000-8000-000000000076";
     const staleTurn = "00000000-0000-4000-8000-000000000077";
     const quickTurn = "00000000-0000-4000-8000-000000000078";
     const reopenedTurn = "00000000-0000-4000-8000-000000000079";
     const phases = new Map([
-        [turnId, { at: 1001 }],
+        [missedTurn, { at: 998, promptAt: 997 }],
+        [turnId, { at: 1001, promptAt: 1000 }],
         [nextTurn, { at: 1004 }],
         [staleTurn, { at: 1003 }],
         [quickTurn, { at: 1007, promptAt: 1006 }],
@@ -2255,7 +2269,9 @@ test("loaded Chat and Work phases update their cards during App limits without r
             id,
             {
                 state: "in_progress",
-                inputKey: turnId,
+                inputKey: savedTurn,
+                phaseKey: JSON.stringify([savedTurn, "in_progress", []]),
+                cloudPhaseAt: 995,
                 inputVersion: 1,
                 version: 1,
                 note: "Keep",
@@ -2398,6 +2414,11 @@ test("loaded Chat and Work phases update their cards during App limits without r
                 ),
             ),
         );
+    await inspect(missedTurn);
+    assert.deepEqual(
+        await display(),
+        rows.map(({ title }) => [title, "review", "Keep", 998, "high"]),
+    );
     clock = 1002000;
     assert.deepEqual(await follow(turnId, true), expected("review"));
 
@@ -2431,7 +2452,7 @@ test("loaded Chat and Work phases update their cards during App limits without r
         keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
         rows.map(() => [quickTurn, 1007]),
     );
-    assert.deepEqual(reads, Array.from({ length: 6 }, () => rows.map(({ id }) => id)).flat());
+    assert.deepEqual(reads, Array.from({ length: 7 }, () => rows.map(({ id }) => id)).flat());
     assert.equal(pendingReads, initialPendingReads);
 });
 
