@@ -249,6 +249,7 @@ function itemButton(
         (event) => {
             event.preventDefault();
             event.stopPropagation();
+            if (host.conversation) return;
             if (host.activeId === item.id) closePage(host);
             else openPage(host, item);
         },
@@ -950,6 +951,7 @@ function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
 }
 
 function collapseBoard(host: HostState) {
+    if (host.conversation) return;
     const origin = host.wide?.origin;
     closePage(host);
     host.tasks?.reconcile(!!host.wide);
@@ -960,7 +962,7 @@ function collapseBoard(host: HostState) {
 }
 
 function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLElement): void {
-    if (host.signal.aborted) return;
+    if (host.signal.aborted || host.conversation) return;
     if (host.panel) closePage(host);
     host.activeId = item.id;
     if (host.panel == null) {
@@ -1020,7 +1022,7 @@ function mountExtensionPage(
                 signal: workspace.signal,
                 navigation: workspace.navigation,
                 close() {
-                    if (active()) closePage(host);
+                    if (active() && !host.conversation) closePage(host);
                 },
                 openConversation: (navigate, trigger, options) =>
                     active()
@@ -1089,7 +1091,13 @@ function handleClick(host: HostState, event: MouseEvent): void {
     const target = event.target;
     if (!isElement(target)) return;
     if (target.closest(`[${ITEM}]`) != null || target.closest(`[${PAGE}]`) != null) return;
-    if (target.closest(NAVIGATION)) closePage(host, "target-changed");
+    if (target.closest(NAVIGATION) === null) return;
+    if (host.conversation) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+    }
+    closePage(host, "target-changed");
 }
 
 function reportMissing(host: HostState): void {

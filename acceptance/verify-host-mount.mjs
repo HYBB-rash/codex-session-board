@@ -729,6 +729,12 @@ const fixture = `<!doctype html>
     const wideOpening = openWideConversation(() => Promise.resolve());
     covered.querySelector(loading).getAnimations()[0].finish();
     if (!await wideOpening) throw new Error("the wide board did not open its native conversation");
+    boardRoot.getElementById("board-collapse").click();
+    expand.click();
+    if (await openWideConversation(() => { throw new Error("a duplicate opened"); }))
+      throw new Error("the window opened two conversation overlays");
+    if (document.querySelector(page) !== covered || covered.querySelectorAll(scrim).length !== 1)
+      throw new Error("a collapse or re-open detached the active conversation overlay");
     const surface = conversation.getBoundingClientRect();
     const leftOfNativePane = surface.left + 24;
     const hit = document.elementFromPoint(leftOfNativePane, surface.top + surface.height / 2);
