@@ -18,6 +18,8 @@ Native UI activity can signal a new turn before App details are ready and prompt
 
 Opening a session can advance its Codex catalog update time. The legacy `updated_at` preference therefore reads as creation time, with its original direction and revision. Recent conversation activity uses the completed reply visible in the main session. Mixing confirmed reply times with temporary creation times would reshuffle the column, so it switches once the selected scope is verified. See the [write boundary](recovery.md#ledger-writes) for contention with other ledger operations. [Legacy projection](../../src/extensions/column-sort.ts) · [Reply-time reads](../../src/extensions/reply-sort.ts) · [Whole-column regression](../../acceptance/board-interaction.test.mjs)
 
+Cloud sorting fills missing reply times and reuses confirmed values, including a confirmed absence of a reply. Changes in history and live turns are checked by observation. This keeps an unchanged sorted column from competing with other App operations for repeated detail reads. [Cloud detail scheduling](../../src/runtime/board/cloud-observation.ts)
+
 <a id="native-overlay-focus"></a>
 
 ## Focus after an overlay closes

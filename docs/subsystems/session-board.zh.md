@@ -18,6 +18,8 @@ App 工作区的缓存与目录分页可能落后于单条详情和写入回执�
 
 打开历史会话也可能推进 Codex 目录的更新时间，因此旧 `updated_at` 偏好按创建时间解释，保留原方向和版本。最近对话更新以可见主会话的完整回复为准。列内混合使用已确认回复时间和临时创建时间会使卡片来回跳动，所以整列等所选范围核对完再切换。偏好写入与其他账本操作的竞争见[写入边界](recovery.zh.md#ledger-writes)。[兼容投影](../../src/extensions/column-sort.ts) · [回复时间读取](../../src/extensions/reply-sort.ts) · [整列切换回归](../../acceptance/board-interaction.test.mjs)
 
+云端排序补查缺失的回复时间，并复用已确认的时间或无回复结果。目录变化和正在进行的轮次由会话观察跟踪，避免内容未变的栏目反复请求详情，占用其他 App 操作所需的读取额度。[云端详情调度](../../src/runtime/board/cloud-observation.ts)
+
 <a id="native-overlay-focus"></a>
 
 ## 浮层关闭后的焦点
