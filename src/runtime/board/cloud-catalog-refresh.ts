@@ -25,7 +25,7 @@ type WorkspaceRead = {
     recent?: Fresh<CloudCatalogRefresh>;
     deferred?: Fresh<{ first: CloudDirectory; checkedAt: number }>;
     head: EarlyRead<CloudHistoryWindow>;
-    archivedHead: EarlyRead<CloudHistoryWindow>;
+    archivedPages: Map<number, EarlyRead<CloudHistoryWindow>>;
     projects: EarlyRead<CloudProject[]>;
 };
 
@@ -44,7 +44,7 @@ export function createCloudCatalogRefresh(
             cooldown: createCloudReadCooldown(clock),
             revision: 0,
             head: {},
-            archivedHead: {},
+            archivedPages: new Map<number, EarlyRead<CloudHistoryWindow>>(),
             projects: {},
         };
         workspaces.set(scope, state);
@@ -92,15 +92,25 @@ export function createCloudCatalogRefresh(
         }
     }
 
-    function earlyReader<T>(select: (state: WorkspaceRead) => EarlyRead<T>) {
+    function archiveReadForOffset(state: WorkspaceRead, offset: number) {
+        const pages = state.archivedPages;
+        for (const [key, page] of pages)
+            if (!page.pending && !fresh(page.recent)) pages.delete(key);
+        const page = pages.get(offset) ?? {};
+        pages.set(offset, page);
+        return page;
+    }
+
+    function earlyReader<T>(select: (state: WorkspaceRead, offset: number) => EarlyRead<T>) {
         return async (
             scope: string,
             readApp: () => Promise<T>,
             assertWorkspace: () => void,
             verifyWindow: () => Promise<unknown>,
+            offset = 0,
         ) => {
             const { state, current } = workspace(scope, assertWorkspace);
-            const read = select(state);
+            const read = select(state, offset);
             function assertRevision(revision: number) {
                 current();
                 if (state.revision !== revision) throw new Error("云端会话目录已变更");
@@ -177,9 +187,21 @@ export function createCloudCatalogRefresh(
         return result;
     }
 
+    const readActiveHead = earlyReader((state) => state.head);
+    const readArchivedPage = earlyReader(archiveReadForOffset);
     return {
-        head: earlyReader((state) => state.head),
-        archivedHead: earlyReader((state) => state.archivedHead),
+        history(
+            scope: string,
+            readApp: () => Promise<CloudHistoryWindow>,
+            assertWorkspace: () => void,
+            verifyWindow: () => Promise<unknown>,
+            { archived, offset }: { archived: boolean; offset: number },
+        ) {
+            if (archived)
+                return readArchivedPage(scope, readApp, assertWorkspace, verifyWindow, offset);
+            if (!offset) return readActiveHead(scope, readApp, assertWorkspace, verifyWindow);
+            return readApp();
+        },
         projects: earlyReader((state) => state.projects),
         async read(
             scope: string,
@@ -220,7 +242,8 @@ export function createCloudCatalogRefresh(
             state.revision++;
             delete state.recent;
             delete state.deferred;
-            for (const read of [state.head, state.archivedHead, state.projects]) {
+            state.archivedPages.clear();
+            for (const read of [state.head, state.projects]) {
                 delete read.recent;
                 delete read.pending;
             }

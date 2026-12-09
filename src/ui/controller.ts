@@ -30,12 +30,15 @@ import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns, type ReplyColumnCache } from "./sorting";
 import { createBoardTodos } from "./todos";
 
+export type CloudArchiveStatus = "more" | "loading" | "incomplete" | "complete";
+
 export interface BoardSnapshot {
     accountScope?: string;
     recentResults?: boolean;
     states: Record<string, string>;
     sessions: BoardSession[];
     archivedSessions?: BoardSession[];
+    cloudArchiveStatus?: CloudArchiveStatus;
     cloudEnabled?: boolean;
     cloudLoading?: boolean;
     cloudIssues?: string[];

@@ -24,7 +24,7 @@
     </template>
     <template v-else>
         <input v-model="query" type="search" placeholder="搜索标题、主机或项目" aria-label="搜索已归档会话">
-        <p v-if="!matches.length">{{ loadingArchive ? "正在读取归档会话…" : query ? "没有匹配的会话。" : "暂无已归档会话。" }}</p>
+        <p v-if="!matches.length">{{ emptyHistoryText }}</p>
         <ul v-else class="archive-entries">
             <li v-for="session in matches" :key="session.id" :data-archive-id="session.id" data-side-chat-host>
                 <div>
@@ -48,6 +48,10 @@
                 </div>
             </li>
         </ul>
+        <button v-if="cloudStatus() === 'more'" ref="moreButton" type="button" class="quiet"
+                :disabled="loadingArchive" @click="readCloudPage(true)">
+            {{ loadingArchive ? "正在读取云端归档…" : "加载更多云端归档" }}
+        </button>
     </template>
 </dialog>
 </template>
@@ -55,6 +59,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, shallowRef } from "vue";
 import { withInFlight } from "../../runtime/requests.js";
+import type { CloudArchiveStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
 import type { OpenCloudArchive } from "./controls";
@@ -66,7 +71,8 @@ interface HistoryTurn {
 
 const props = defineProps<{
     sessions(): BoardSession[];
-    loadCloud(): Promise<void> | undefined;
+    cloudStatus(): CloudArchiveStatus | undefined;
+    loadCloud(next: boolean): Promise<void> | undefined;
     busy(session: BoardSession): boolean;
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
@@ -77,6 +83,7 @@ const props = defineProps<{
 type Reading = { session: BoardSession; turns?: HistoryTurn[]; loading: boolean };
 const dialog = ref<HTMLDialogElement>();
 const query = ref("");
+const moreButton = ref<HTMLButtonElement>();
 const reading = shallowRef<Reading>();
 const loadingArchive = ref(false);
 const message = ref("");
@@ -86,6 +93,14 @@ let visit = 0;
 const selectedActivity = computed(() => props.sessions().find((session) =>
     session.id === reading.value?.session.id && session.accountScope === reading.value?.session.accountScope,
 )?.sideChatActivity);
+
+const emptyHistoryText = computed(() => {
+    const status = props.cloudStatus();
+    if (loadingArchive.value || status === "loading") return "正在读取归档会话…";
+    if (status === "more" || status === "incomplete")
+        return query.value ? "已读取的归档会话中没有匹配结果。" : "已读取的记录中暂无归档会话。";
+    return query.value ? "没有匹配的会话。" : "暂无已归档会话。";
+});
 
 const matches = computed(() => {
     const text = query.value.trim().toLowerCase();
@@ -105,19 +120,36 @@ function closed() {
     if (!dialog.value?.open) back();
 }
 
-async function showHistory() {
+function showHistory() {
     dialog.value?.showModal();
+    void readCloudPage(false);
+}
+
+async function readCloudPage(next: boolean) {
     if (loadingArchive.value) return;
-    const loading = props.loadCloud();
+    const opened = visit;
+    const searchOnComplete = next && moreButton.value?.matches(":focus");
+    const loading = props.loadCloud(next);
     if (!loading) return;
+    message.value = "";
     loadingArchive.value = true;
     try {
         await loading;
     } catch (error) {
-        if (dialog.value?.open) message.value = error instanceof Error ? error.message : String(error);
+        if (dialog.value?.open && visit === opened)
+            message.value = error instanceof Error ? error.message : String(error);
     } finally {
         loadingArchive.value = false;
+        if (searchOnComplete && visit === opened) await restoreSearchFocus();
     }
+}
+
+async function restoreSearchFocus() {
+    await nextTick();
+    const history = dialog.value;
+    if (!history?.open || moreButton.value) return;
+    const root = history.getRootNode() as Document | ShadowRoot;
+    if (!history.contains(root.activeElement)) history.querySelector("input")?.focus();
 }
 
 function focusArchiveRow(history: HTMLDialogElement, id: string) {

@@ -7,6 +7,7 @@ const scope = "workspace";
 const current = () => {};
 const verify = async () => {};
 const page = { rows: [], nextOffset: null };
+const activeHead = { archived: false, offset: 0 };
 
 test("an active first page can be reused briefly and is discarded on an edit", async () => {
     let clock = 1000;
@@ -23,15 +24,15 @@ test("an active first page can be reused briefly and is discarded on an edit", a
     const window = async () => {
         verified++;
     };
-    await refresh.head(scope, app, current, window);
-    await refresh.head(scope, app, current, window);
+    await refresh.history(scope, app, current, window, activeHead);
+    await refresh.history(scope, app, current, window, activeHead);
     assert.equal(reads, 1);
     assert.equal(verified, 1);
     clock += 3000;
-    await refresh.head(scope, app, current, window);
+    await refresh.history(scope, app, current, window, activeHead);
     assert.equal(reads, 2);
     refresh.invalidate(scope);
-    await refresh.head(scope, app, current, window);
+    await refresh.history(scope, app, current, window, activeHead);
     assert.equal(reads, 3);
 });
 
@@ -46,10 +47,13 @@ test("a limit on the active first page pauses both further windows and directory
         reads++;
         throw new Error("HTTP 429");
     };
-    const first = refresh.head(scope, throttled, current, verify);
-    const second = refresh.head(scope, throttled, current, verify);
+    const first = refresh.history(scope, throttled, current, verify, activeHead);
+    const second = refresh.history(scope, throttled, current, verify, activeHead);
     await Promise.all([assert.rejects(first, /429/), assert.rejects(second, /429/)]);
-    await assert.rejects(refresh.head(scope, throttled, current, verify), /rate limited/);
+    await assert.rejects(
+        refresh.history(scope, throttled, current, verify, activeHead),
+        /rate limited/,
+    );
     assert.equal(reads, 1);
     const paused = await refresh.read(
         scope,
@@ -61,7 +65,7 @@ test("a limit on the active first page pauses both further windows and directory
     assert.equal(paused.catalog.complete, false);
     assert.equal(paused.pausedUntil, clock + cloudReadCooldownMs);
     clock += cloudReadCooldownMs;
-    const recovered = await refresh.head(scope, async () => page, current, verify);
+    const recovered = await refresh.history(scope, async () => page, current, verify, activeHead);
     assert.deepEqual(recovered, page);
 });
 
@@ -81,7 +85,7 @@ test("windows share one in-flight project list independently of the activity pag
     const second = refresh.projects(scope, app, current, async () => {
         throw new Error("foreign window");
     });
-    const head = await refresh.head(scope, async () => page, current, verify);
+    const head = await refresh.history(scope, async () => page, current, verify, activeHead);
     assert.deepEqual(head, page);
     assert.equal(reads, 1);
     resolve([project]);

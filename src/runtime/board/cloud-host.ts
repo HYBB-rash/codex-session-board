@@ -117,16 +117,14 @@ export function createCloudHost(
                 const verify = () => checkedOwner(scope, execute);
                 current();
                 switch (cloud.action) {
-                    case "history": {
-                        if (cloud.offset !== 0) return send();
-                        const readHead = cloud.archived ? refresh.archivedHead : refresh.head;
-                        return readHead(
+                    case "history":
+                        return refresh.history(
                             scope,
                             () => send() as Promise<CloudHistoryWindow>,
                             current,
                             verify,
+                            cloud,
                         );
-                    }
                     case "projects":
                         return refresh.projects(
                             scope,

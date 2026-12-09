@@ -261,7 +261,7 @@ test("a cold board can open a project draft before history returns", async () =>
     assert.deepEqual(complete.cloudProjects, [late]);
 });
 
-test("opening archive history reads the first archived page and preserves a restore across catalogue loading", async () => {
+test("archive history reads older pages without waiting for the catalogue and preserves a restore", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const project = { id: "g-p-project", title: "Project" };
     const chat = cloudConversation({
@@ -275,6 +275,11 @@ test("opening archive history reads the first archived page and preserves a rest
         conversation_origin: "tpp",
         gizmo_id: project.id,
     });
+    const older = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000016c",
+        is_archived: true,
+        conversation_origin: "tpp",
+    });
     let finishDirectory!: (value: CloudDirectory) => void;
     const directory = new Promise<CloudDirectory>((resolve) => {
         finishDirectory = resolve;
@@ -283,7 +288,7 @@ test("opening archive history reads the first archived page and preserves a rest
     const active = new Promise<CloudHistoryWindow>((resolve) => {
         finishActive = resolve;
     });
-    let archivedReads = 0;
+    const archivedReads: number[] = [];
     const opened: string[] = [];
     const desktop = createDesktopConnection({
         bootstrap: () => null,
@@ -293,9 +298,11 @@ test("opening archive history reads the first archived page and preserves a rest
             if (command.action === "directory") return directory;
             if (command.action === "history") {
                 if (!command.archived) return active;
-                assert.equal(command.offset, 0);
-                archivedReads++;
-                return { rows: [chat, work], nextOffset: 100 };
+                archivedReads.push(command.offset);
+                if (!command.offset) return { rows: [chat, work], nextOffset: 100 };
+                assert.equal(command.offset, 100);
+                if (archivedReads.length === 2) throw new Error("later page unavailable");
+                return { rows: [work, older], nextOffset: null };
             }
             if (command.action === "open") {
                 assert.equal(command.projectId, project.id);
@@ -330,15 +337,17 @@ test("opening archive history reads the first archived page and preserves a rest
     const activeChat = { ...chat, archived: false };
     try {
         await board.snapshot(base, false);
-        assert.equal(archivedReads, 0);
-        await board.archivedHead("other scope");
-        assert.equal(archivedReads, 0);
+        assert.deepEqual(archivedReads, []);
+        await board.archivedPage("other scope");
+        assert.deepEqual(archivedReads, []);
         await Promise.all([
-            board.archivedHead(owner.accountScope),
-            board.archivedHead(owner.accountScope),
+            board.archivedPage(owner.accountScope),
+            board.archivedPage(owner.accountScope),
         ]);
         const early = await board.snapshot(base, false, true);
         assert("cloudLoading" in early && early.cloudLoading);
+        assert("cloudArchiveStatus" in early);
+        assert.equal(early.cloudArchiveStatus, "more");
         assert.deepEqual(
             early.archivedSessions.map(({ threadId }) => threadId),
             [chat.id, work.id],
@@ -347,7 +356,7 @@ test("opening archive history reads the first archived page and preserves a rest
         assert(archivedWork?.canOpen && archivedWork.canRestore);
         await board.open(archivedWork.id, "board");
         assert.equal(archivedWork.note, "Keep");
-        assert.equal(archivedReads, 1);
+        assert.deepEqual(archivedReads, [0]);
         finishActive({ rows: [activeChat], nextOffset: null });
         await new Promise<void>((resolve) => setImmediate(resolve));
         const merged = await board.snapshot(base, false);
@@ -369,16 +378,38 @@ test("opening archive history reads the first archived page and preserves a rest
             "board",
         );
         assert.equal(result.status, "confirmed");
+        await assert.rejects(
+            async () => board.archivedPage(owner.accountScope, true),
+            /later page unavailable/,
+        );
+        await Promise.all([
+            board.archivedPage(owner.accountScope, true),
+            board.archivedPage(owner.accountScope, true),
+        ]);
+        const olderPage = await board.snapshot(base, false);
+        assert("cloudArchiveStatus" in olderPage);
+        assert.equal(olderPage.cloudArchiveStatus, "loading");
+        assert.deepEqual(
+            olderPage.archivedSessions.map(({ threadId }) => threadId),
+            [older.id],
+        );
+        await board.archivedPage(owner.accountScope, true);
+        assert.deepEqual(archivedReads, [0, 100, 100]);
     } finally {
         finishDirectory({
-            conversations: [activeChat, work],
+            conversations: [activeChat, work, older],
             projects: [project],
             issues: [],
             conflicts: [],
         });
     }
     const settled = await board.snapshot(base, true);
-    assert.equal(settled.archivedSessions.length, 0);
+    assert("cloudArchiveStatus" in settled);
+    assert.equal(settled.cloudArchiveStatus, "complete");
+    assert.deepEqual(
+        settled.archivedSessions.map(({ threadId }) => threadId),
+        [older.id],
+    );
     assert.deepEqual(
         settled.sessions.map(({ threadId }) => threadId),
         [chat.id, work.id],
@@ -1155,7 +1186,7 @@ test("live projectless cards skip detail reads and unresolved cards can open dur
     const scanning = board.snapshot(base, true);
     try {
         await new Promise<void>((resolve) => setImmediate(resolve));
-        await board.archivedHead(owner.accountScope);
+        await board.archivedPage(owner.accountScope);
         const { sessions, archivedSessions } = await board.snapshot(base, false);
         const [projectlessChat, workCard, chatCard] = sessions;
         const [projectlessWork] = archivedSessions;

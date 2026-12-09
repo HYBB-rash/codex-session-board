@@ -2598,26 +2598,28 @@ async function cloudArchiveReturnFixture(mount) {
             canRestore: false,
         }),
     }));
-    const snapshot = {
+    let snapshot = {
         accountScope: "a".repeat(64),
         states: {},
         sessions: [],
         archivedSessions: [],
         cloudEnabled: true,
         cloudLoading: true,
+        cloudArchiveStatus: "loading",
         health: {},
         projectCatalog: { loaded: true, items: [] },
     };
     const panel = document.querySelector("main");
     const opens = [];
     const head = Promise.withResolvers();
+    const tail = Promise.withResolvers();
     const reads = [];
     const unmount = mount(
         panel,
         async (path, body) => {
-            if (path === "/api/cloud-archive-head") {
-                reads.push(body.accountScope);
-                await head.promise;
+            if (path === "/api/cloud-archive-page") {
+                reads.push(body);
+                await (body.next ? tail : head).promise;
             }
             return snapshot;
         },
@@ -2645,8 +2647,11 @@ async function cloudArchiveReturnFixture(mount) {
         () => reads.length === 1 && history.textContent.includes("正在读取归档会话…"),
         "opening history did not start a separate read",
     );
-    requireInBrowser(reads[0] === snapshot.accountScope, "archive read used the wrong workspace");
-    snapshot.archivedSessions = archived;
+    requireInBrowser(
+        reads[0].accountScope === snapshot.accountScope && reads[0].next === false,
+        "archive read used the wrong workspace or did not start at the first page",
+    );
+    snapshot = { ...snapshot, archivedSessions: archived.slice(0, 1), cloudArchiveStatus: "more" };
     head.resolve();
     const search = history.querySelector("input");
     search.value = "Archived chat";
@@ -2677,9 +2682,30 @@ async function cloudArchiveReturnFixture(mount) {
     );
     search.value = "Archived work";
     search.dispatchEvent(new Event("input", { bubbles: true }));
+    const more = await until(
+        () =>
+            history.textContent.includes("已读取的归档会话中没有匹配结果") &&
+            Array.from(history.querySelectorAll("button")).find((button) =>
+                button.textContent.includes("加载更多云端归档"),
+            ),
+        "partial archive search treated the first page as the full history",
+    );
+    more.focus();
+    more.click();
+    await until(() => more.disabled && reads.length === 2, "more archives were not requested");
+    requireInBrowser(
+        reads[1].accountScope === snapshot.accountScope && reads[1].next === true,
+        "reading the next archive page lost the workspace or page selection",
+    );
+    snapshot = { ...snapshot, archivedSessions: archived, cloudArchiveStatus: "complete" };
+    tail.resolve();
     const work = () =>
         history.querySelector('[data-archive-id="cloud-work"] [data-side-chat-focus]');
-    (await until(work, "archived Work row missing")).click();
+    const olderWork = await until(
+        () => !more.isConnected && root.activeElement === search && work(),
+        "older archived Work row missing or search lost keyboard focus",
+    );
+    olderWork.click();
     requireInBrowser(!history.open && opens[1]?.id === "cloud-work", "native Work did not open");
     opens[1].resolve(true);
     await sleep(30);

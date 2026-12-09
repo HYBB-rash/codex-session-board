@@ -37,7 +37,7 @@ import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-ty
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
 import type { ConversationOpenAttempt, ConversationTarget } from "../../navigation/contract.js";
-import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
+import type { BoardRequest, BoardSnapshot, CloudArchiveStatus } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { whileActive, withTimeout } from "../requests.js";
 import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
@@ -96,8 +96,8 @@ interface Visit {
     catalogComplete?: true;
     recent?: CloudConversation[];
     recentProjects?: CloudProject[];
-    archivedHead?: CloudConversation[];
-    archivedHeadRead?: Promise<void>;
+    archivedHistory?: CloudHistoryWindow;
+    archivedPageRead?: Promise<void>;
     catalogRead?: CatalogRead;
     deferredCatalog?: {
         firstPass: CloudDirectory;
@@ -240,6 +240,7 @@ function projectSnapshot<T extends Snapshot>(
     return {
         ...base,
         cloudLoading,
+        cloudArchiveStatus: archiveStatus(active),
         cloudIssues: [...(catalog?.issues ?? []), active.error, active.observation.error()].filter(
             (error): error is string => Boolean(error),
         ),
@@ -252,11 +253,18 @@ function projectSnapshot<T extends Snapshot>(
     };
 }
 
+function archiveStatus(active: Visit): CloudArchiveStatus {
+    if (active.catalogComplete && !active.catalog?.conflicts.length) return "complete";
+    if (!active.catalogComplete && active.archivedHistory?.nextOffset != null) return "more";
+    return active.catalogRead ? "loading" : "incomplete";
+}
+
 function visibleCloudConversations(active: Visit) {
     const live = active.catalog?.conversations ?? active.recent ?? [];
-    if (!active.archivedHead?.length) return live;
+    const archived = active.archivedHistory?.rows;
+    if (!archived?.length) return live;
     const ids = new Set(live.map(({ id }) => id));
-    return [...live, ...active.archivedHead.filter(({ id }) => !ids.has(id))];
+    return [...live, ...archived.filter(({ id }) => !ids.has(id))];
 }
 
 function visibleCloudProjects(active: Visit) {
@@ -555,9 +563,11 @@ export function createCloudBoard(
                 expected.catalog = next;
                 delete expected.recent;
                 delete expected.recentProjects;
-                delete expected.archivedHead;
                 delete expected.error;
-                if (catalog.complete) await saveConfirmedCatalogue(expected, next, checkedAt);
+                if (catalog.complete) {
+                    delete expected.archivedHistory;
+                    await saveConfirmedCatalogue(expected, next, checkedAt);
+                }
             })
             .catch((error: unknown) => {
                 if (current() === expected && !noteCatalogueLimit(expected, error))
@@ -947,16 +957,18 @@ export function createCloudBoard(
         }
     }
 
-    async function readArchivedHead(active: Visit) {
+    async function readArchivedPage(active: Visit, offset: number) {
         if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
         try {
             const page = await desktop.cloud(
-                { action: "history", archived: true, offset: 0 },
+                { action: "history", archived: true, offset },
                 active.owner,
             );
             assertVisit(active);
             if (active.catalogComplete) return;
-            active.archivedHead = page.rows;
+            const rows = new Map((active.archivedHistory?.rows ?? []).map((row) => [row.id, row]));
+            for (const row of page.rows) rows.set(row.id, row);
+            active.archivedHistory = { ...page, rows: [...rows.values()] };
             publish();
         } catch (error) {
             assertVisit(active);
@@ -1023,21 +1035,27 @@ export function createCloudBoard(
             if (force) await refreshWork;
             assertVisit(active);
             const records =
-                active.catalog || active.recent || active.cached || active.archivedHead
+                active.catalog || active.recent || active.cached || active.archivedHistory
                     ? await ports.load(scope)
                     : {};
             assertVisit(active);
             if (writes) void observe(active, records);
             return projectSnapshot(base, active, records, writes, clock());
         },
-        archivedHead(scope: unknown) {
+        archivedPage(scope: unknown, next = false) {
             const active = current();
-            if (!active || active.owner.accountScope !== scope) return;
-            if (active.archivedHead || active.catalogComplete) return;
-            active.archivedHeadRead ??= readArchivedHead(active).finally(() => {
-                delete active.archivedHeadRead;
+            if (!active || active.owner.accountScope !== scope || active.catalogComplete) return;
+            if (active.archivedPageRead) return active.archivedPageRead;
+            const offset = next
+                ? active.archivedHistory?.nextOffset
+                : active.archivedHistory
+                  ? null
+                  : 0;
+            if (offset == null) return;
+            active.archivedPageRead = readArchivedPage(active, offset).finally(() => {
+                delete active.archivedPageRead;
             });
-            return active.archivedHeadRead;
+            return active.archivedPageRead;
         },
         changeConversation,
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
@@ -1236,8 +1254,10 @@ export function withCloudBoard(
     }
 
     return async (path, body, origin) => {
-        if (path === "/api/cloud-archive-head" && boardRoute)
-            return cloud.archivedHead((body as { accountScope?: unknown })?.accountScope);
+        if (path === "/api/cloud-archive-page" && boardRoute) {
+            const page = body as { accountScope?: unknown; next?: unknown } | undefined;
+            return cloud.archivedPage(page?.accountScope, page?.next === true);
+        }
         if (path === "/api/sessions" || path === "/api/refresh")
             return snapshot(path, body, origin);
         if (path === "/api/reply-sort-scope") return updateCloudReplyScope(cloud, request, body);
