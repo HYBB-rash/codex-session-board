@@ -36,21 +36,34 @@ function transcriptTurns(view: Element, previousUserId?: string) {
     const appended = precedes(previous, user);
     const running = latestTurn(view, activeTurn);
     const runningId = running?.getAttribute("data-turn-key");
-    const hintedId = appended ? userId : precedes(running, user) ? undefined : runningId;
-    const fastCompletion = appended && runningId !== userId && Boolean(terminalTurn(user));
-    return { userId, runningId, hintedId, fastCompletion };
+    const completedAppend = appended && runningId !== userId && Boolean(terminalTurn(user));
+    const startedAppend =
+        appended && !completedAppend && !user?.querySelector("[data-final-response]");
+    const hintedId = startedAppend ? userId : precedes(running, user) ? undefined : runningId;
+    return { userId, runningId, hintedId, completedAppend };
 }
 
-export function observeCloudTurn(surface: Element, notify: (hint: CloudTurnHint) => void) {
+export function observeCloudTurn(
+    surface: Element,
+    notify: (hint: CloudTurnHint) => void,
+    inspectCompletion?: (turnId: string) => void,
+) {
     let last: CloudTurnHint | undefined;
     let latestUserId: string | undefined;
     const publish = () => {
         const view = surface.querySelector(transcript);
         if (!view) return;
-        const { userId, runningId, hintedId, fastCompletion } = transcriptTurns(view, latestUserId);
+        const { userId, runningId, hintedId, completedAppend } = transcriptTurns(
+            view,
+            latestUserId,
+        );
         if (isUuid(userId)) latestUserId = userId;
+        if (completedAppend && isUuid(userId) && userId !== last?.turnId) {
+            inspectCompletion?.(userId);
+            return;
+        }
         if (isUuid(hintedId) && hintedId !== last?.turnId) {
-            last = { turnId: hintedId, terminal: fastCompletion };
+            last = { turnId: hintedId, terminal: false };
             notify(last);
             return;
         }

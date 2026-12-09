@@ -1194,6 +1194,46 @@ test("loaded completion wins an acknowledgement race and holds through stale det
     assert.deepEqual(accepted, [finished, finished]);
 });
 
+test("inspecting a finished transcript without fresh App evidence never queues exact detail", async () => {
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000028",
+        is_archived: false,
+    });
+    let clock = 1000000;
+    let exactReads = 0;
+    let cachedReads = 0;
+    const observer = createCloudObservation(
+        {
+            async history() {
+                assert.fail("history was requested");
+            },
+            read: async () => {
+                exactReads++;
+                return row;
+            },
+            current() {},
+            accept: async () => true,
+            loadedActivity: {
+                async read(_id, { turnId }) {
+                    cachedReads++;
+                    return { ...activity(turnId, "review", 999), replyAt: 999 };
+                },
+                async accept(_id, _result, requireNewTurn) {
+                    assert.equal(requireNewTurn, true);
+                    return false;
+                },
+            },
+        },
+        1000,
+        () => clock,
+    );
+    await observer.inspectLoadedCompletion(row.id, "history");
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.equal(cachedReads, 1);
+    assert.equal(exactReads, 0);
+});
+
 test("a new submission cannot shorten the App rate-limit backoff", async () => {
     let clock = 1000000;
     let reads = 0;

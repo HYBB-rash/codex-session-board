@@ -249,7 +249,11 @@ function bindMainWatch(container: HTMLElement, desktop: DesktopConnection) {
 
 function bindTaskCloudWatch(
     container: HTMLElement,
-    notify: (target: Extract<MainConversation, { cloud: true }>, hint: CloudTurnHint) => void,
+    notify: (
+        target: Extract<MainConversation, { cloud: true }>,
+        hint: CloudTurnHint,
+        inspectOnly?: true,
+    ) => void,
 ) {
     let visible = false;
     let current: MainConversation | null = null;
@@ -261,14 +265,17 @@ function bindTaskCloudWatch(
         if (!visible || !current || !("cloud" in current)) return;
         const target = current;
         const page = renderedCloudPage(target.threadId);
-        if (page)
-            stopTurn = observeCloudTurn(page, (hint) => {
-                if (
-                    container.checkVisibility({ visibilityProperty: true }) &&
-                    renderedCloudPage(target.threadId) === page
-                )
-                    notify(target, hint);
-            });
+        if (!page) return;
+        const publish = (hint: CloudTurnHint, inspectOnly?: true) => {
+            if (
+                container.checkVisibility({ visibilityProperty: true }) &&
+                renderedCloudPage(target.threadId) === page
+            )
+                notify(target, hint, inspectOnly);
+        };
+        stopTurn = observeCloudTurn(page, publish, (turnId) =>
+            publish({ turnId, terminal: true }, true),
+        );
     }
 
     return {
@@ -419,9 +426,14 @@ function desktopBoard(
         watchCloudTurn(target, surface) {
             const generation = cloud.generation();
             if (!generation) return;
-            return observeCloudTurn(surface, (hint) => {
-                if (cloud.followTurn(generation, target, hint)) changes.nativeChanged();
-            });
+            return observeCloudTurn(
+                surface,
+                (hint) => {
+                    if (cloud.followTurn(generation, target, hint)) changes.nativeChanged();
+                },
+                (turnId) =>
+                    void cloud.inspectCompletion(generation, target, turnId).catch(() => {}),
+            );
         },
         watchWorkspace: (id, retireOnNavigation) =>
             desktop.navigate({ kind: "watch-workspace", id, retireOnNavigation }),
@@ -434,17 +446,20 @@ function desktopBoard(
             }),
         mountTasks(surface, expand) {
             const { container } = surface;
-            const mainTurn = bindTaskCloudWatch(container, ({ accountScope, threadId }, hint) => {
-                const owner = board.cloudAccount();
-                const generation = cloud.generation();
-                if (
-                    !mountedBoard &&
-                    generation &&
-                    owner?.accountScope === accountScope &&
-                    cloud.followTurn(generation, { ...owner, threadId }, hint)
-                )
-                    changes.nativeChanged();
-            });
+            const mainTurn = bindTaskCloudWatch(
+                container,
+                ({ accountScope, threadId }, hint, inspectOnly) => {
+                    const owner = board.cloudAccount();
+                    const generation = cloud.generation();
+                    if (mountedBoard || !generation || owner?.accountScope !== accountScope) return;
+                    const target = { ...owner, threadId };
+                    if (inspectOnly)
+                        void cloud
+                            .inspectCompletion(generation, target, hint.turnId)
+                            .catch(() => {});
+                    else if (cloud.followTurn(generation, target, hint)) changes.nativeChanged();
+                },
+            );
             const unmount = mountTasks(
                 {
                     container,

@@ -2042,6 +2042,12 @@ test("loaded Chat and Work phases update their cards during App limits without r
     };
     const expected = (state: string) =>
         rows.map(({ title }) => [title, state, "Keep", 1001, "high"]);
+    const inspect = (input: string) =>
+        Promise.all(
+            rows.map(({ id }) =>
+                board.inspectCompletion(activeGeneration, { ...owner, threadId: id }, input),
+            ),
+        );
     clock = 1002000;
     assert.deepEqual(await follow(turnId, true), expected("review"));
 
@@ -2066,8 +2072,19 @@ test("loaded Chat and Work phases update their cards during App limits without r
         1006,
         "high",
     ]);
-    assert.deepEqual(await follow(quickTurn, true), finished);
-    assert.deepEqual(await follow(reopenedTurn, true), finished);
+    await inspect(quickTurn);
+    await inspect(reopenedTurn);
+    const { sessions } = await board.snapshot(base, false);
+    assert.deepEqual(
+        sessions.map(({ title, state, note, recentReplyAt, priority }) => [
+            title,
+            state,
+            note,
+            recentReplyAt,
+            priority,
+        ]),
+        finished,
+    );
     assert.deepEqual(
         keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
         rows.map(() => [quickTurn, 1006]),

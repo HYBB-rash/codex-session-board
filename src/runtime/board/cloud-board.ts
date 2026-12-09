@@ -465,8 +465,8 @@ export function createCloudBoard(
                             loadedObservationTarget(active, id)
                                 ? desktop.cloud({ action: "loaded-activity", id, hint }, owner)
                                 : null,
-                        accept: (id, activity) =>
-                            acceptLoadedObservation(active, id, activity, since),
+                        accept: (id, activity, requireNewTurn) =>
+                            acceptLoadedObservation(active, id, activity, since, requireNewTurn),
                     },
                     writeTargets: () => [
                         ...active.unsettled.keys(),
@@ -491,6 +491,18 @@ export function createCloudBoard(
     };
     function assertVisit(expected: Visit) {
         if (current() !== expected) throw new Error("看板工作区已变更，请刷新");
+    }
+
+    function observedTurn(generation: string, target: DesktopAccount & { threadId: string }) {
+        const active = current();
+        const { threadId } = target;
+        if (
+            active?.generation === generation &&
+            accountKey(active.owner) === accountKey(target) &&
+            isThreadId(threadId)
+        )
+            return { active, threadId };
+        return undefined;
     }
 
     async function confirmAccount(active: Visit) {
@@ -717,6 +729,7 @@ export function createCloudBoard(
         id: ThreadId,
         activity: LoadedCloudActivity,
         since: number,
+        requireNewTurn?: true,
     ) {
         assertVisit(active);
         const { phase } = activity;
@@ -727,8 +740,14 @@ export function createCloudBoard(
         const previousReply = active.replyTimes.get(id) ?? cloudReplyTime(previous);
         if (previousReply != null && previousReply > phase.at) return false;
         const row = { ...previous, activity };
-        const accepted = await recordObservation(active, row, since, available, (before) =>
-            loadedTurnIsCurrent(activity, before, previous, previousReply, since),
+        const accepted = await recordObservation(
+            active,
+            row,
+            since,
+            available,
+            (before) =>
+                (!requireNewTurn || before?.inputKey !== phase.turnId) &&
+                loadedTurnIsCurrent(activity, before, previous, previousReply, since),
         );
         if (!accepted) return false;
         if (phase.terminal) {
@@ -1132,13 +1151,16 @@ export function createCloudBoard(
             target: DesktopAccount & { threadId: string },
             hint: CloudTurnHint,
         ) {
-            const active = current();
-            return (
-                active?.generation === generation &&
-                accountKey(active.owner) === accountKey(target) &&
-                isThreadId(target.threadId) &&
-                active.observation.followSubmission(target.threadId, hint)
-            );
+            const observed = observedTurn(generation, target);
+            return observed?.active.observation.followSubmission(observed.threadId, hint) ?? false;
+        },
+        async inspectCompletion(
+            generation: string,
+            target: DesktopAccount & { threadId: string },
+            turnId: string,
+        ) {
+            const observed = observedTurn(generation, target);
+            await observed?.active.observation.inspectLoadedCompletion(observed.threadId, turnId);
         },
         setReplyTargets(account: unknown, ids: string[]) {
             const visit = current();

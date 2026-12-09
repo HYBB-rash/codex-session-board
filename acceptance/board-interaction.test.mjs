@@ -1265,6 +1265,7 @@ async function earlyCloudTurnFixture(observeCloudTurn) {
     const surface = document.querySelector("main");
     const transcript = surface.querySelector("[data-thread-find-target]");
     const hints = [];
+    const inspections = [];
     const flush = async () => {};
     const append = (number, body) => {
         const id = `00000000-0000-4000-8000-00000000000${number}`;
@@ -1275,12 +1276,21 @@ async function earlyCloudTurnFixture(observeCloudTurn) {
         return id;
     };
     append(1, '<div data-talvt-turn-state="complete" data-final-response></div>');
-    const stop = observeCloudTurn(surface, (hint) => hints.push(hint));
+    const stop = observeCloudTurn(
+        surface,
+        (hint) => hints.push(hint),
+        (turnId) => inspections.push(turnId),
+    );
     await flush();
     requireInBrowser(!hints.length, "opening a completed chat requested a turn");
-    append(2, '<div data-talvt-turn-state="complete" data-final-response></div>');
+    requireInBrowser(!inspections.length, "opening a completed chat probed its old turn");
+    const finished = append(2, '<div data-talvt-turn-state="complete" data-final-response></div>');
     await flush();
     requireInBrowser(!hints.length, "rendering history requested an old turn");
+    requireInBrowser(
+        inspections.length === 1 && inspections[0] === finished,
+        "an appended finished turn was not limited to an App inspection",
+    );
     const next = append(3, '<div data-talvt-turn-state="complete"></div>');
     await flush();
     requireInBrowser(
