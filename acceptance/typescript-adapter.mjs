@@ -3,17 +3,18 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-    projectedTitle,
-    runtimePhase,
-    runtimeState,
-    turnInput,
-} from "../dist/extensions/activity.js";
+import * as activity from "../dist/extensions/activity.js";
 import { labels, visibleStates } from "../dist/extensions/placement.js";
 import { createBoardFixture } from "./typescript-fixture.mjs";
 
 const input = JSON.parse(await readFile(fileURLToPath(process.argv[2]), "utf8"));
 const results = [];
+const { runtimePhase, runtimeState, turnInput } = activity;
+
+function frozenTitleProjection() {
+    assert.equal(typeof activity.projectedTitle, "function", "现行实现已退役持久标题前缀");
+    return activity.projectedTitle;
+}
 
 async function check(id, test) {
     try {
@@ -82,6 +83,7 @@ await check("runtime_evidence_without_terminal_confirmation", () => {
 });
 
 await check("title_prefix_replacement_and_idempotence", () => {
+    const projectedTitle = frozenTitleProjection();
     const body = "🧪 [项目] 新正文 [进行中] 结束";
     const original = `[已完成] 【待归档】 [进行中] ${body}`;
     const actual = projectedTitle(original, "review");
@@ -92,6 +94,7 @@ await check("title_prefix_replacement_and_idempotence", () => {
 });
 
 await check("title_projection_rejects_an_invalid_state", () => {
+    const projectedTitle = frozenTitleProjection();
     assert.throws(() => projectedTitle("🧪 [项目] 新正文 [进行中] 结束", "invalid"));
 });
 
