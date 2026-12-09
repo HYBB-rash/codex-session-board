@@ -295,7 +295,7 @@ test("projection retains revisions, pending work, and same thread IDs per explic
         assert.equal(remote?.inputKey, '["turn",["msg-a","msg-b","msg-c"]]');
         assert.equal(remote?.confirmedInputKey, '["turn",["msg-a","msg-b"]]');
         assert.equal(remote?.previewTurnId, "turn");
-        assert.equal(remote?.title?.error, `${sourceRemote} title retry`);
+        assert.ok(remote && !Object.hasOwn(remote, "title"));
         assert.deepEqual(remote?.selectionUsers, ["msg-a", "msg-b"]);
         assert.equal(remote?.runtimePendingKey, "pending-phase");
         assert.equal(remote?.pendingPhaseKey, "pending-phase");
@@ -540,11 +540,11 @@ function assertSeeded(runtime: ReturnType<typeof runtimeFixture>) {
     assert.equal(migration.forAccount(unrelated), undefined);
     const seeded = records.account(storedAccount, seed.board.cards);
     assert.equal(seeded[threadId]?.note, "local WAL note");
-    assert.equal(seeded[installedId]?.title?.state, "review");
+    assert.ok(seeded[installedId] && !Object.hasOwn(seeded[installedId], "title"));
     assert.equal(seeded[offlineId], undefined);
     assert.deepEqual(records.account(unrelated), {});
-    const settings = migration.settings(storedAccount, { syncTitles: false });
-    assert.equal(settings.syncTitles, false);
+    const settings = migration.settings(storedAccount, { syncTitles: true });
+    assert.equal(Object.hasOwn(settings, "syncTitles"), false);
     assert.ok(!("remoteAutoArchiveSeconds" in settings));
     assert.ok(!("remoteAutoArchiveSeconds" in migration.settings(unrelated, {})));
     assert.equal(existsSync(recordsFile), false);
@@ -715,7 +715,6 @@ function boardForMigration(runtime: ReturnType<typeof runtimeFixture>) {
             runtime.ledgers.load(key, runtime.migration.forAccount(key)?.ledger),
         settings: async (key) => runtime.migration.settings(key, { syncTitles: false }),
         save: async () => assert.fail("Writing a cached card must be rejected"),
-        settleTitle: async () => assert.fail("A cached card must not rename"),
         writeLedger: async () => assert.fail("A cached card cannot verify its archive receipt"),
         closePage: () => assert.fail("A cached card must not open"),
         authority: () => {},

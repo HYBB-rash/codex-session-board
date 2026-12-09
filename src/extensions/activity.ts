@@ -1,14 +1,8 @@
 import type { Thread, Turn } from "./desktop/connection.js";
-import { type BoardState, labels, oldArchiveSection } from "./placement.js";
+import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
 
 export const emptyRecord: CardRecord = { note: "", version: 0, inputVersion: 0 };
-
-export function settleCardTitle(current: CardRecord | undefined, failure?: string) {
-    if (!current?.title) return;
-    const { title, ...record } = current;
-    return failure ? { ...record, title: { ...title, error: failure } } : record;
-}
 
 export interface Phase {
     key: string;
@@ -120,23 +114,4 @@ export function isExecutionPhase(value: unknown): value is Phase {
 
 export function phaseIsFromTurn(key: string | undefined, turnId: string): boolean {
     return key?.startsWith(`${JSON.stringify([turnId]).slice(0, -1)},`) ?? false;
-}
-
-const knownPrefixes = [...Object.values(labels), oldArchiveSection].flatMap((label) => [
-    `[${label}]`,
-    `【${label}】`,
-]);
-
-export function projectedTitle(title: string, state: BoardState | null): string {
-    if (state !== null && !Object.hasOwn(labels, state)) throw new Error("未知状态");
-    let body = title;
-    for (
-        let prefix = knownPrefixes.find((item) => body.startsWith(item));
-        prefix;
-        prefix = knownPrefixes.find((item) => body.startsWith(item))
-    ) {
-        body = body.slice(prefix.length).trimStart();
-    }
-    const content = body || "未命名会话";
-    return state === null ? content : `[${labels[state]}] ${content}`;
 }

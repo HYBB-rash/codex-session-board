@@ -11,7 +11,6 @@ import {
     createCardCache,
     createProjectJournals,
     type RecordWrite,
-    type TitleResolution,
 } from "../../extensions/records.js";
 import { withCloudWorkspace } from "../../extensions/settings.js";
 import { atomicWrite } from "../../installer/system-files.js";
@@ -22,14 +21,14 @@ function isFields<T extends object>(value: unknown): value is T {
     return isRecord(value);
 }
 
-function isRevision<T extends Pick<RecordWrite, "account" | "id" | "expected">>(
-    value: unknown,
-): value is T {
+function isRecordWrite(value: unknown): value is RecordWrite {
     return (
-        isFields<T>(value) &&
+        isFields<RecordWrite>(value) &&
         typeof value.account === "string" &&
         typeof value.id === "string" &&
-        Number.isSafeInteger(value.expected)
+        Number.isSafeInteger(value.expected) &&
+        typeof value.record?.note === "string" &&
+        value.record.version === value.expected + 1
     );
 }
 
@@ -140,38 +139,20 @@ export function boardStorageChannels(
 
     function record(value: unknown): unknown {
         if (typeof value === "string") return legacy.loadRecords(value, records);
-        if (
-            !isRevision<RecordWrite>(value) ||
-            typeof value.record?.note !== "string" ||
-            value.record.version !== value.expected + 1
-        )
-            throw new Error("Invalid board record");
+        if (!isRecordWrite(value)) throw new Error("Invalid board record");
         return withSqlite("board-records", [value], () => {
             records.write(value, importedCards(value.account));
             return null;
         });
     }
 
-    function titleResult(value: unknown): unknown {
-        if (
-            !isRevision<TitleResolution>(value) ||
-            (value.failure !== undefined && typeof value.failure !== "string")
-        )
-            throw new Error("Invalid board title result");
-        return withSqlite("board-title-result", [value], () =>
-            records.settleTitle(value, importedCards(value.account)),
-        );
-    }
-
     function cloudRecord(value: unknown): unknown {
         if (typeof value === "string" && /^[\da-f]{64}$/.test(value))
             return cloudRecords.account(value);
         if (
-            !isRevision<RecordWrite>(value) ||
+            !isRecordWrite(value) ||
             !/^[\da-f]{64}$/.test(value.account) ||
-            !cloudThreadId(value.account, value.id) ||
-            typeof value.record?.note !== "string" ||
-            value.record.version !== value.expected + 1
+            !cloudThreadId(value.account, value.id)
         )
             throw new Error("Invalid cloud board record");
         withSqlite("cloud-board-records", [value], () => {
@@ -187,7 +168,6 @@ export function boardStorageChannels(
         "board-ledger": byAccount(ledger),
         "board-config": byAccount(config),
         "board-records": record,
-        "board-title-result": titleResult,
         "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
         ...(projectStorage && {
             "board-project-journal": byAccount(projectJournal),

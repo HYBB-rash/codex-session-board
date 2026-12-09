@@ -183,7 +183,6 @@ function fixture(testContext: TestContext, maxPages = 3) {
             assert.equal(records[id]?.version ?? 0, expected);
             records[id] = record;
         },
-        settleTitle: async () => assert.fail("Discovery must not rename a card"),
         loadLedger: async (account) => ledgers.get(account) ?? emptyLedger(),
         writeLedger: async (account, { next: ledger }) => {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");
@@ -935,7 +934,6 @@ test("host deferral commits once without a legacy title task", async (testContex
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
     settings.taskState = "host";
-    settings.syncTitles = true;
     const title = "[待审阅]【进行中】 User-owned title";
     const thread = row(first, { name: title, status: { type: "idle" } });
     native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
@@ -965,7 +963,6 @@ test("host tasks follow runtime stages without native sidebar sections", async (
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
     settings.taskState = "host";
-    settings.syncTitles = true;
     let now = Date.now();
     testContext.mock.method(Date, "now", () => now);
     const session = row(first, { status: { type: "active" }, updatedAt: now / 1000 });

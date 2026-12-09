@@ -3,7 +3,7 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { encodeTurnInput } from "../extensions/activity.js";
 import { type SortPreference, supportsColumnSort } from "../extensions/column-sort.js";
 import { accountKey, encodeCardId, hostId } from "../extensions/desktop/identity.js";
-import { type BoardMode, migratedState } from "../extensions/placement.js";
+import type { BoardMode } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/records.js";
 import { sha256 } from "../installer/file-hash.js";
 import { databaseName } from "./database.js";
@@ -118,7 +118,6 @@ function readPreferences(config: OldConfig) {
               : "five";
     return {
         mode,
-        syncTitles: setting("sync_titles") !== false,
         pageSize: positive(setting("page_size")) ?? 100,
         maxPages: positive(setting("max_pages")) ?? 100,
         historyPerPoll: positive(setting("history_per_poll")) ?? 20,
@@ -130,7 +129,6 @@ const tables = [
     "remote_sessions",
     "changes",
     "settings",
-    "title_updates",
     "archive_batches",
     "archive_batch_items",
 ] as const;
@@ -304,9 +302,6 @@ function readBoundDatabase(
     history = database.changeHistory(),
 ) {
     const settings = readSettings(database);
-    const titleJobs = new Map<string, OldRow>();
-    for (const { thread_id: id, ...job } of database.rows("title_updates"))
-        if (typeof id === "string") titleJobs.set(id, job);
     board.databases.push({
         ...scope,
         settings,
@@ -318,15 +313,6 @@ function readBoundDatabase(
         const id = text(rawId);
         if (!id) throw new Error("旧会话没有会话 ID");
         const record: LegacyCardRecord = representCard(scope, row, id, false);
-        const { state: rawState, version, error: rawError }: OldRow = titleJobs.get(id) ?? {};
-        const jobState = state(rawState);
-        if (jobState && version === record.version) {
-            const error = text(rawError);
-            record.title = {
-                state: migratedState(jobState),
-                ...(error ? { error } : {}),
-            };
-        }
         addCard(board, record, history.get(id));
     }
     return settings;

@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, atomicWrite } from "../installer/system-files.js";
 import { readCardRecord } from "../migration/session-placement.js";
-import { isExecutionPhase, type Phase, settleCardTitle } from "./activity.js";
+import { isExecutionPhase, type Phase } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type BoardState, labels } from "./placement.js";
@@ -29,7 +29,6 @@ export interface CardRecord {
     selectedAt?: number;
     reason?: string;
     deferred?: { sectionVersion: string; reason: string };
-    title?: { state?: BoardState | null; error?: string };
 }
 
 interface RecordRevision {
@@ -55,10 +54,6 @@ type SavedChange = RecordChange & {
 
 interface StoredCardRecord extends CardRecord {
     changes?: SavedChange[];
-}
-
-export interface TitleResolution extends RecordRevision {
-    failure?: string;
 }
 
 function ownRow<Row>(rows: Record<string, Row>, id: string): Row | undefined {
@@ -268,7 +263,6 @@ function storeCard(record: CardRecord, previous?: StoredCardRecord, event?: Reco
 
 function validManagedCommit(previous: CardRecord | undefined, record: CardRecord) {
     const old = previous && readCardRecord(previous);
-    if (record.title?.state !== undefined) return false;
     if (old?.execution && !record.execution) return false;
     if (
         record.legacyPlacement !== old?.legacyPlacement &&
@@ -288,8 +282,7 @@ function validCompatibilityCommit(previous: CardRecord | undefined, record: Card
     return (
         (record.legacyPlacement === undefined || record.legacyPlacement === old?.legacyPlacement) &&
         record.decision === old?.decision &&
-        isDeepStrictEqual(record.execution, old?.execution) &&
-        (record.title === undefined || isDeepStrictEqual(record.title, old?.title))
+        isDeepStrictEqual(record.execution, old?.execution)
     );
 }
 
@@ -311,46 +304,27 @@ export function createBoardRecords(file: string, managed = false) {
         return { ...imported, ...Object.fromEntries(cards) };
     }
 
-    function write(update: RecordWrite, imported: Record<string, CardRecord> = {}): void {
-        if (Object.hasOwn(update.record, "state")) throw new Error("无效的会话生命周期提交");
-        if (!validRecordChange(update.change, update.record) || !validLifecycle(update.record))
-            throw new Error("无效的看板变更记录");
-        const apply = (previous: CardRecord | undefined) => {
-            const valid = managed
-                ? update.change === undefined && validManagedCommit(previous, update.record)
-                : validCompatibilityCommit(previous, update.record);
-            if (!valid) throw new Error("无效的会话生命周期提交");
-            return update.record;
-        };
-        if (!change(update, imported, apply, update.change))
-            throw new Error("卡片已更新，请刷新后重试");
-    }
-
-    function settleTitle(
-        update: TitleResolution,
+    function write(
+        { account, id, expected, record, change }: RecordWrite,
         imported: Record<string, CardRecord> = {},
-    ): boolean {
-        return change(update, imported, (current) => settleCardTitle(current, update.failure));
-    }
-
-    function change(
-        { account, id, expected }: RecordRevision,
-        imported: Record<string, CardRecord>,
-        apply: (current: CardRecord | undefined) => CardRecord | undefined,
-        event?: RecordChange,
-    ): boolean {
-        return withRecordLock(file, () => {
+    ): void {
+        if (Object.hasOwn(record, "state") || Object.hasOwn(record, "title"))
+            throw new Error("无效的会话生命周期提交");
+        if (!validRecordChange(change, record) || !validLifecycle(record))
+            throw new Error("无效的看板变更记录");
+        withRecordLock(file, () => {
             const accounts = read();
             const rows = ownRow(accounts, account) ?? {};
             const saved = ownRow(rows, id);
             const current = saved ?? ownRow(imported, id);
-            if ((current?.version ?? 0) !== expected) return false;
-            const record = apply(current);
-            if (!record) return false;
-            const stored = storeCard(record, saved, event);
+            if ((current?.version ?? 0) !== expected) throw new Error("卡片已更新，请刷新后重试");
+            const valid = managed
+                ? change === undefined && validManagedCommit(current, record)
+                : validCompatibilityCommit(current, record);
+            if (!valid) throw new Error("无效的会话生命周期提交");
+            const stored = storeCard(record, saved, change);
             atomicWrite(file, { ...accounts, [account]: { ...rows, [id]: stored } });
-            return true;
         });
     }
-    return { account, write, settleTitle };
+    return { account, write };
 }

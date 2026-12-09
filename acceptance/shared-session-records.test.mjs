@@ -13,10 +13,18 @@ const scope = "a".repeat(64);
 const key = (suffix) =>
     JSON.stringify(["chatgpt", scope, `00000000-0000-4000-8000-00000000000${suffix}`]);
 const run = promisify(execFile);
+const execution = {
+    key: '["turn","in_progress",[]]',
+    turnId: "turn",
+    at: 10,
+    state: "in_progress",
+    terminal: false,
+    reason: "Running",
+};
 
 if (process.argv[2] === "--commit") {
     const [, , , directory, id, note] = process.argv;
-    const record = { note, version: 1, inputVersion: 0, title: {} };
+    const record = { note, version: 1, inputVersion: 0, execution };
     const write = boardStorageChannels(directory, "official").get(`codex-enhancer:${channel}`);
     try {
         write({ account: scope, id, expected: 0, record });
@@ -25,7 +33,7 @@ if (process.argv[2] === "--commit") {
         process.stdout.write(error.message);
     }
 } else {
-    test("session commits arbitrate across processes and preserve unrelated rows and sync intents", async (context) => {
+    test("session commits arbitrate across processes and preserve unrelated execution records", async (context) => {
         const directory = await mkdtemp(join(tmpdir(), "enhancer-session-commit-"));
         context.after(() => rm(directory, { recursive: true, force: true }));
         const commit = async (id, note) =>
@@ -49,15 +57,17 @@ if (process.argv[2] === "--commit") {
             outcome.find((result) => result !== "committed"),
             /卡片已更新/,
         );
-        const read = boardStorageChannels(directory, "desktop").get(`codex-enhancer:${channel}`);
+        const storage = boardStorageChannels(directory, "desktop");
+        assert.equal(storage.has("codex-enhancer:board-title-result"), false);
+        const read = storage.get(`codex-enhancer:${channel}`);
         assert.deepEqual(read(scope), {
             [key(1)]: {
                 note: outcome[0] === "committed" ? "first" : "second",
                 version: 1,
                 inputVersion: 0,
-                title: {},
+                execution,
             },
-            [key(2)]: { note: "keep", version: 1, inputVersion: 0, title: {} },
+            [key(2)]: { note: "keep", version: 1, inputVersion: 0, execution },
         });
     });
 }

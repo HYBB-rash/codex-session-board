@@ -9,18 +9,12 @@ function historicalPlacement(value: unknown): BoardState | null | undefined {
     return state as BoardState;
 }
 
-export function readCardRecord(raw: CardRecord & { state?: unknown }): CardRecord {
-    const { state, legacyPlacement, title, ...record } = raw;
+export function readCardRecord(raw: CardRecord & { state?: unknown; title?: unknown }): CardRecord {
+    const { state, legacyPlacement, title: _title, ...record } = raw;
     const inherited = historicalPlacement(legacyPlacement === undefined ? state : legacyPlacement);
     return {
         ...record,
         ...(inherited !== undefined && { legacyPlacement: inherited }),
-        ...(title && {
-            title: {
-                ...title,
-                ...(title.state !== undefined && { state: migratedState(title.state) }),
-            },
-        }),
     };
 }
 

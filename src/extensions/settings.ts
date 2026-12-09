@@ -8,7 +8,6 @@ export interface BoardSettings {
     recentResults?: boolean;
     recentReplySort?: boolean;
     cloudSessionScopes?: string[];
-    syncTitles: boolean;
     pageSize: number;
     maxPages: number;
     historyPerPoll: number;
@@ -17,7 +16,6 @@ export interface BoardSettings {
 
 export const defaults: BoardSettings = {
     mode: "four",
-    syncTitles: false,
     pageSize: 100,
     maxPages: 100,
     historyPerPoll: 20,
@@ -25,7 +23,6 @@ export const defaults: BoardSettings = {
 
 const accepts = {
     mode: (value: unknown) => value === "four" || value === "five" || value === "legacy",
-    syncTitles: (value: unknown) => typeof value === "boolean",
     pageSize: (value: unknown) => positiveInteger(value) && value <= 0xffffffff,
     maxPages: positiveInteger,
     historyPerPoll: positiveInteger,
@@ -58,7 +55,7 @@ export function readSettings(
     };
     const fields = Object.entries(accepts).flatMap(([field, check]) => {
         const value = merged[field as keyof BoardSettings];
-        if (!check(value)) throw new Error("看板状态模式、标题同步或分页配置不合法");
+        if (!check(value)) throw new Error("看板状态模式或分页配置不合法");
         return value === undefined ? [] : [[field, value]];
     });
     return Object.fromEntries(fields) as BoardSettings;

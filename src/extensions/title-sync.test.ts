@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -15,7 +15,7 @@ import {
 import { emptyLedger } from "./ledger.js";
 import { createBoardRecords } from "./records.js";
 import { type BoardService, createBoardService } from "./service.js";
-import { defaults } from "./settings.js";
+import { readSettings } from "./settings.js";
 
 const first = "00000000-0000-4000-8000-000000000001" as ThreadId;
 const second = "00000000-0000-4000-8000-000000000002" as ThreadId;
@@ -132,7 +132,6 @@ function fixture(testContext: TestContext) {
     const { records, file } = testRecords(testContext);
     const threads = new Map([first, second].map((id) => [id, thread(id)]));
     const names: { threadId: ThreadId; name: string }[] = [];
-    const config = { syncTitles: true };
     const native = {
         context: async () => context,
         async read(row: Thread): Promise<Thread> {
@@ -156,10 +155,9 @@ function fixture(testContext: TestContext) {
         return createBoardService(desktop, {
             load: async (key) => ({ records: store.account(key), legacyCachedCards: [] }),
             save: async (update) => store.write(update),
-            settleTitle: async (resolution) => store.settleTitle(resolution),
             loadLedger: async () => emptyLedger(),
             writeLedger: async () => assert.fail("Title must not touch the ledger"),
-            settings: async () => ({ ...defaults, ...config }),
+            settings: async () => readSettings({ syncTitles: true }),
             closePage: () => assert.fail("Title must not navigate"),
             authority: () => {},
             updateStatus: async () => assert.fail("Title must not change release"),
@@ -168,11 +166,16 @@ function fixture(testContext: TestContext) {
     }
 
     const seed = (id: ThreadId) => {
-        const saved = records.account(account);
-        saved[id] = { note: "持久备注", version: 1, inputVersion: 3, title: { state: "review" } };
+        const record = {
+            note: "持久备注",
+            version: 1,
+            inputVersion: 3,
+            title: { state: "review" },
+        };
+        const saved = { ...records.account(account), [id]: record };
         writeFileSync(file, JSON.stringify({ [account]: saved }));
     };
-    return { reopen, names, threads, native, records, seed, config };
+    return { reopen, names, threads, native, records, seed, file };
 }
 
 function save(service: BoardService, note: string) {
@@ -221,13 +224,19 @@ test("legacy note saves never schedule a native title write", async (testContext
     assert.equal(saved.session.title, title);
     assert.equal(saved.session.note, "新备注");
     assert.equal(saved.session.version, 1);
-    assert.equal(records.account(account)[first]?.title, undefined);
+    assert.deepEqual(records.account(account)[first], {
+        note: "新备注",
+        version: 1,
+        inputVersion: 0,
+        manual: true,
+    });
     assert.deepEqual(names, []);
 });
 
 test("reopening ignores a legacy title job and displays the complete current title", async (testContext) => {
-    const { reopen, names, native, records, seed, threads } = fixture(testContext);
+    const { reopen, names, native, records, seed, threads, file } = fixture(testContext);
     seed(first);
+    const original = readFileSync(file, "utf8");
     const row = phaseThread(threads);
     row.name = "[待审阅]【进行中】 用户原文 [已阻塞]";
     let reads = 0;
@@ -238,11 +247,21 @@ test("reopening ignores a legacy title job and displays the complete current tit
     const service = reopen();
     await service.refresh();
     assert.equal(reads, 0);
+    assert.equal(readFileSync(file, "utf8"), original);
+    assert.deepEqual(records.account(account)[first], {
+        note: "持久备注",
+        version: 1,
+        inputVersion: 3,
+    });
     assert.equal(phaseCard(service).title, row.name);
     assert.equal(phaseCard(service).version, 1);
     const saved = await save(service, "仍可编辑备注");
     assert.equal(saved.session.title, row.name);
     assert.equal(records.account(account)[first]?.note, "仍可编辑备注");
+    assert.equal(
+        Object.hasOwn(JSON.parse(readFileSync(file, "utf8"))[account][first], "title"),
+        false,
+    );
     assert.deepEqual(names, []);
 });
 
@@ -265,8 +284,7 @@ function phaseThread(threads: Map<ThreadId, Thread>) {
 }
 
 test("reopening ignores a saved native move intent and keeps manual placement", async (testContext) => {
-    const { config, reopen, native, records, threads } = fixture(testContext);
-    config.syncTitles = false;
+    const { reopen, native, records, threads } = fixture(testContext);
     const initial = reopen();
     await initial.refresh();
     await save(initial, "保留备注");
@@ -295,8 +313,7 @@ test("reopening ignores a saved native move intent and keeps manual placement", 
 });
 
 test("passive history and queued text cannot start or finish a turn", async (testContext) => {
-    const { config, reopen, threads, native } = fixture(testContext);
-    config.syncTitles = false;
+    const { reopen, threads, native } = fixture(testContext);
     const service = reopen();
     await service.refresh();
     const row = phaseThread(threads);
@@ -320,8 +337,7 @@ test("passive history and queued text cannot start or finish a turn", async (tes
 });
 
 test("first native input advances the same revision before a save or a history scan", async (testContext) => {
-    const { config, reopen, threads, records } = fixture(testContext);
-    config.syncTitles = false;
+    const { reopen, threads, records } = fixture(testContext);
     const service = reopen();
     await service.refresh();
     const initial = phaseCard(service);

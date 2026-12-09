@@ -155,7 +155,6 @@ function assignmentFixture(
     const service = createBoardService(desktop, {
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         save: async () => assert.fail("Assignment must not change card records"),
-        settleTitle: async () => assert.fail("Assignment must not change titles"),
         loadLedger: async () => emptyLedger(),
         writeLedger: async () => assert.fail("Assignment must not change archive data"),
         ...ledger,
@@ -375,7 +374,6 @@ function draftFixture(beforeWrite?: (next: BoardLedger) => Promise<void>) {
     const service = createBoardService(desktop, {
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         save: async () => assert.fail("New input page must not change card records"),
-        settleTitle: async () => assert.fail("New input page must not change titles"),
         loadLedger: async () => ledger,
         async writeLedger(_account, { next }) {
             if (beforeWrite) await beforeWrite(next);

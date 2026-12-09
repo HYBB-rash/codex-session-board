@@ -236,7 +236,8 @@ export function createTaskStore(desktop: DesktopConnection) {
     async function write(current: Target, thread: string, record: CardRecord) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
-        if (Object.hasOwn(record, "state")) throw new Error("无效的会话生命周期提交");
+        if (Object.hasOwn(record, "state") || Object.hasOwn(record, "title"))
+            throw new Error("无效的会话生命周期提交");
         const operation = crypto.randomUUID();
         const body = { record, operation, confirmedAt: Date.now() / 1000 };
         const observed = await journal.revision(current, thread, version, body);

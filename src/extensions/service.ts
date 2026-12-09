@@ -114,7 +114,7 @@ import {
     projectActions,
 } from "./project-management-types.js";
 import { createProjectRegistries } from "./project-registry.js";
-import type { CardRecord, RecordChange, RecordWrite, TitleResolution } from "./records.js";
+import type { CardRecord, RecordChange, RecordWrite } from "./records.js";
 import { createReplySort } from "./reply-sort.js";
 import { readSessionIntent, type SessionIntent } from "./session-intent.js";
 import { type BoardSettings, defaults, withCloudWorkspace } from "./settings.js";
@@ -140,7 +140,6 @@ interface BoardPorts {
     signal?: AbortSignal;
     load(account: string): Promise<LoadedBoardRecords>;
     save(update: RecordWrite): Promise<void>;
-    settleTitle(resolution: TitleResolution): Promise<boolean>;
     loadLedger(account: string): Promise<BoardLedger>;
     writeLedger(account: string, update: LedgerWrite): Promise<LedgerReceipt>;
     projectJournal?(account: string, value?: ProjectJournal): Promise<unknown>;
@@ -3182,7 +3181,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const position = placement(context, hostId, thread);
         const state = presentState(context, position, "four");
         const reason = state === "deferred" ? savedDeferReason(previous, position) : null;
-        const { title: _title, pendingPhaseKey: _phase, deferred: _deferred, ...old } = previous;
+        const { pendingPhaseKey: _phase, deferred: _deferred, ...old } = previous;
         const record: CardRecord = {
             ...old,
             version: 1,
