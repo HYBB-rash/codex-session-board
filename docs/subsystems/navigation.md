@@ -9,3 +9,5 @@ A window can replace native nodes while keeping the feature mounted. It can also
 ## Request acceptance and page readiness
 
 When the host accepts navigation, the page can still be loading or on a temporary draft route. Confirm the current session identity independently before treating it as displayed. Sending the first message can produce a final session in the same overlay. Archive protects the native return to home caused by that write to the current session. Other navigation hands control back to the host page. [Route adapter](../../src/extensions/desktop/conversation-route.ts) · [Public contract](../../src/navigation/contract.ts)
+
+A current cloud conversation row can establish its project route before the App project catalog arrives. The catalog supplies project names and filters, so a missing catalog entry cannot turn that conversation into a projectless navigation target. [Cloud board navigation](../../src/runtime/board/cloud-board.ts)
