@@ -108,7 +108,7 @@ export function createCloudObservation(
     let scanArchiveNext = true;
     let currentBatch: DetailBatch | undefined;
     let pending: Promise<void> | undefined;
-    let pendingHead: Promise<void> | undefined;
+    let pendingHead: Promise<CloudHistoryWindow> | undefined;
     let pendingOlder: Promise<void> | undefined;
     let pendingSubmissions: Promise<void> | undefined;
     let error: string | undefined;
@@ -141,8 +141,7 @@ export function createCloudObservation(
         return pending;
     }
 
-    async function readHead() {
-        const head = await ports.history(false, 0);
+    async function acceptHead(head: CloudHistoryWindow) {
         ports.current();
         const batch = currentBatch;
         if (!batch) return;
@@ -156,14 +155,15 @@ export function createCloudObservation(
     }
 
     function checkHead(now: number) {
-        if (pendingHead || now < nextHead) return pendingHead;
+        if (pendingHead || now < nextHead) return;
         nextHead = now + headInterval;
-        pendingHead = readHead()
-            .catch(observationFailure)
+        pendingHead = Promise.resolve().then(() => ports.history(false, 0));
+        return pendingHead
             .finally(() => {
                 pendingHead = undefined;
-            });
-        return pendingHead;
+            })
+            .then(acceptHead)
+            .catch(observationFailure);
     }
 
     function scanOlder(rows: ReadonlyMap<ThreadId, CloudConversation>) {
@@ -308,11 +308,15 @@ export function createCloudObservation(
             scan: DetailBatch["scan"] = "full",
         ) {
             await runSubmissions();
-            if (pending || cooldown.paused() || clock() < nextDetail) return pending;
+            if (cooldown.paused()) return pending;
             if (scan === "recent" && initialHeadAt !== undefined)
                 nextHead = Math.max(nextHead, initialHeadAt + headInterval);
             initialHeadAt = undefined;
             const now = clock();
+            if (pending || now < nextDetail) {
+                if (scan !== "details") void checkHead(now);
+                return pending;
+            }
             nextDetail = now + detailInterval;
             error = undefined;
             const batch = {

@@ -254,6 +254,59 @@ test("a recent list change still gets checked when an earlier detail read finish
     assert.deepEqual(accepted, ["Original", "Changed"]);
 });
 
+test("a new active conversation is discovered while an unrelated detail read is still pending", async () => {
+    let clock = 1000000;
+    let headReads = 0;
+    const running = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000000b",
+        is_archived: false,
+        async_status: 3,
+    });
+    const external = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000000c",
+        is_archived: false,
+    });
+    let finishRead!: () => void;
+    const reading = new Promise<void>((resolve) => {
+        finishRead = resolve;
+    });
+    const reads: string[] = [];
+    const observer = createCloudObservation(
+        {
+            async history() {
+                return { rows: ++headReads === 1 ? [running] : [external], nextOffset: null };
+            },
+            async read(id) {
+                reads.push(id);
+                if (id !== running.id) return external;
+                await reading;
+                return { ...running, running: false };
+            },
+            current() {},
+            accept: async () => true,
+        },
+        999,
+        () => clock,
+    );
+    const first = observer.run([running], new Set(), new Set(), "recent");
+    let second: Promise<void> | undefined;
+    try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal(headReads, 1);
+        assert.deepEqual(reads, [running.id]);
+        clock += 12000;
+        second = observer.run([running], new Set(), new Set(), "recent");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal(headReads, 2);
+        assert.deepEqual(reads, [running.id]);
+    } finally {
+        finishRead();
+        await Promise.all([first, second]);
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(reads, [running.id, external.id]);
+});
+
 test("polling rechecks an unfinished record after restart even when the active list shows idle", async () => {
     const row = cloudConversation({
         id: "00000000-0000-4000-8000-000000000009",
