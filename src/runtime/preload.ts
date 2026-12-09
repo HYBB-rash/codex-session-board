@@ -372,8 +372,8 @@ function desktopBoard(
         watchCloudTurn(target, surface) {
             const generation = cloud.generation();
             if (!generation) return;
-            return observeCloudTurn(surface, (turnId) => {
-                if (cloud.followTurn(generation, target, turnId)) changes.nativeChanged();
+            return observeCloudTurn(surface, (hint) => {
+                if (cloud.followTurn(generation, target, hint)) changes.nativeChanged();
             });
         },
         watchWorkspace: (id, retireOnNavigation) =>

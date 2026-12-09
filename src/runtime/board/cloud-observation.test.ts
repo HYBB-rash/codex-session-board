@@ -548,8 +548,9 @@ test("a continued cloud chat follows the exact native turn through stale reads",
     assert.deepEqual(observed, [original]);
 
     clock += 1000;
-    assert(observer.followSubmission(row.id, "new-turn"));
-    assert.equal(observer.followSubmission(row.id, "new-turn"), false);
+    const hint = { turnId: "new-turn", terminal: false };
+    assert(observer.followSubmission(row.id, hint));
+    assert.equal(observer.followSubmission(row.id, hint), false);
     await observer.runSubmissions();
     assert.equal(reads, 2);
     assert.deepEqual(observed, [original]);
@@ -567,6 +568,54 @@ test("a continued cloud chat follows the exact native turn through stale reads",
     clock += 8000;
     await observer.runSubmissions();
     assert.equal(reads, 4);
+});
+
+test("a cloud completion hint prompts a direct check and waits for a terminal receipt", async () => {
+    let clock = 1000000;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000024",
+        is_archived: false,
+    });
+    const running = activity("current-turn", "in_progress", 1000);
+    const finished = activity("current-turn", "review", 1001);
+    let result = running;
+    let reads = 0;
+    const observed: CloudActivity[] = [];
+    const observer = createCloudObservation(
+        {
+            async history() {
+                throw new Error("the history page should not be needed");
+            },
+            async read() {
+                reads++;
+                return { ...row, activity: result };
+            },
+            current() {},
+            async accept(found) {
+                assert(found.activity);
+                observed.push(found.activity);
+                return true;
+            },
+        },
+        999,
+        () => clock,
+    );
+    observer.followSubmission(row.id, { turnId: "current-turn", terminal: false });
+    await observer.runSubmissions();
+    assert.deepEqual(observed, [running]);
+
+    clock += 1000;
+    const completion = { turnId: "current-turn", terminal: true };
+    assert(observer.followSubmission(row.id, completion));
+    await observer.runSubmissions();
+    assert.equal(reads, 2);
+    assert.deepEqual(observed, [running]);
+    assert.equal(observer.followSubmission(row.id, completion), false);
+
+    result = finished;
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.deepEqual(observed, [running, finished]);
 });
 
 test("a new submission cannot shorten the App rate-limit backoff", async () => {

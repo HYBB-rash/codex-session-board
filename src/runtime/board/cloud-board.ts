@@ -1,5 +1,6 @@
 import { errorText } from "../../error-text.js";
 import { emptyRecord } from "../../extensions/activity.js";
+import type { CloudTurnHint } from "../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -1054,14 +1055,14 @@ export function createCloudBoard(
         followTurn(
             generation: string,
             target: DesktopAccount & { threadId: string },
-            turnId: string,
+            hint: CloudTurnHint,
         ) {
             const active = current();
             return (
                 active?.generation === generation &&
                 accountKey(active.owner) === accountKey(target) &&
                 isThreadId(target.threadId) &&
-                active.observation.followSubmission(target.threadId, turnId)
+                active.observation.followSubmission(target.threadId, hint)
             );
         },
         setReplyTargets(account: unknown, ids: string[]) {

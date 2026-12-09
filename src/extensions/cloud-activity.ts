@@ -7,6 +7,11 @@ export interface CloudActivity {
     replyAt: number | null;
 }
 
+export interface CloudTurnHint {
+    turnId: string;
+    terminal: boolean;
+}
+
 type Message = NonNullable<ReturnType<typeof message>>;
 
 export function cloudTime(value: unknown): number | null {

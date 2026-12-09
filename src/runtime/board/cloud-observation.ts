@@ -1,6 +1,6 @@
 import { errorText } from "../../error-text.js";
 import { emptyRecord, type Phase, phaseIsFromTurn } from "../../extensions/activity.js";
-import type { CloudActivity } from "../../extensions/cloud-activity.js";
+import type { CloudActivity, CloudTurnHint } from "../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudHistoryWindow,
@@ -35,13 +35,17 @@ const submittedLifetime = 120000;
 
 interface FollowedSubmission {
     expiresAt: number;
-    turnId: string | undefined;
+    hint: CloudTurnHint | undefined;
 }
 
 function matchesSubmission(row: CloudConversation, submission?: FollowedSubmission) {
-    const turnId = submission?.turnId;
+    const hint = submission?.hint;
+    if (!hint || row.archived) return true;
+    const { activity } = row;
     return (
-        !turnId || row.archived || (row.activity?.turnId === turnId && row.activity.phase !== null)
+        activity?.turnId === hint.turnId &&
+        activity.phase !== null &&
+        (!hint.terminal || activity.phase.terminal)
     );
 }
 
@@ -305,11 +309,16 @@ export function createCloudObservation(
 
     return {
         error: () => (cooldown.paused() ? cloudReadRateLimitMessage : error),
-        followSubmission(id: ThreadId, turnId?: string) {
+        followSubmission(id: ThreadId, hint?: CloudTurnHint) {
             const existing = submitted.get(id);
-            if (existing && (!turnId || existing.turnId === turnId)) return false;
-            submitted.set(id, { expiresAt: clock() + submittedLifetime, turnId });
-            if (turnId) checked.delete(id);
+            const previous = existing?.hint;
+            if (
+                existing &&
+                (!hint || (previous?.turnId === hint.turnId && previous.terminal === hint.terminal))
+            )
+                return false;
+            submitted.set(id, { expiresAt: clock() + submittedLifetime, hint });
+            if (hint) checked.delete(id);
             void runSubmissions();
             return true;
         },
