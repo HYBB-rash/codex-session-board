@@ -146,6 +146,56 @@ test("a busy cloud poll leaves room for a requested reply and backs off on rate 
     assert.equal(headReads, 1);
 });
 
+test("an open board rechecks a running turn between regular detail cycles", async () => {
+    const started = 1000000;
+    let clock = started;
+    let historyReads = 0;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000007",
+        is_archived: false,
+        async_status: 3,
+    });
+    const reads: number[] = [];
+    const phases: Phase["state"][] = [];
+    const observer = createCloudObservation(
+        {
+            async history() {
+                historyReads++;
+                return { rows: [], nextOffset: null };
+            },
+            async read() {
+                reads.push(clock - started);
+                const running = clock < started + 7500;
+                return {
+                    ...row,
+                    running,
+                    activity: activity("turn", running ? "in_progress" : "review", clock / 1000),
+                };
+            },
+            current() {},
+            async accept({ activity }) {
+                assert(activity?.phase);
+                phases.push(activity.phase.state);
+                return true;
+            },
+        },
+        999,
+        () => clock,
+    );
+    for (const elapsed of [0, 3999, 4000, 7500, 8000, 12000]) {
+        clock = started + elapsed;
+        await observer.run(
+            elapsed >= 12000 ? [{ ...row, running: false }] : [row],
+            new Set(),
+            new Set(),
+            "recent",
+        );
+    }
+    assert.deepEqual(reads, [0, 4000, 8000]);
+    assert.deepEqual(phases, ["in_progress", "in_progress", "review"]);
+    assert.equal(historyReads, 2);
+});
+
 for (const page of ["recent", "archived"] as const) {
     test(`a slow ${page} page does not hold running turns or their next detail check`, async () => {
         let clock = 1000000;

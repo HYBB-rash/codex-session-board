@@ -26,11 +26,14 @@ interface DetailBatch {
     unfinished: ReadonlySet<ThreadId>;
     scan: "details" | "recent" | "full";
     remaining: number;
+    recheckedRunning: boolean;
 }
 
 const headInterval = 12000;
 const detailInterval = 8000;
 const detailBudget = 3;
+const runningRecheckDelay = 4000;
+const runningReadGap = 2500;
 const submittedLifetime = 120000;
 
 interface FollowedSubmission {
@@ -149,12 +152,29 @@ export function createCloudObservation(
         if (pending || cooldown.paused() || !batch.remaining) return pending;
         const ids = pendingDetails(clock(), batch).slice(0, batch.remaining);
         if (!ids.length) return;
-        pending = readDetails(batch, ids)
-            .catch(observationFailure)
-            .finally(() => {
-                pending = undefined;
-            });
+        return trackDetails(readDetails(batch, ids));
+    }
+
+    function trackDetails(reading: Promise<void>) {
+        pending = reading.catch(observationFailure).finally(() => {
+            pending = undefined;
+        });
         return pending;
+    }
+
+    function recheckRunning(now: number) {
+        const batch = currentBatch;
+        if (pending || !batch || batch.recheckedRunning || now < nextDetail - runningRecheckDelay)
+            return pending;
+        const last = (id: ThreadId) => checked.get(id) ?? 0;
+        const id = [...running]
+            .filter(
+                (id) => checked.has(id) && !submitted.has(id) && now - last(id) >= runningReadGap,
+            )
+            .sort((a, b) => last(a) - last(b))[0];
+        if (!id) return;
+        batch.recheckedRunning = true;
+        return trackDetails(checkDetail(id, now, batch.rows));
     }
 
     async function acceptHead(head: CloudHistoryWindow) {
@@ -256,7 +276,11 @@ export function createCloudObservation(
         const tracked = new Set([...(ports.writeTargets?.() ?? []), ...running, ...unfinished]);
         const activity = new Set([...submitted.keys(), ...tracked, ...changed.keys()]);
         const top = [...activity]
-            .filter((id) => !submitted.has(id) && now - last(id) >= detailInterval)
+            .filter(
+                (id) =>
+                    !submitted.has(id) &&
+                    now - last(id) >= (running.has(id) ? runningReadGap : detailInterval),
+            )
             .sort((a, b) => last(a) - last(b));
         const firstTracked = top.findIndex((id) => tracked.has(id));
         if (firstTracked > 0) top.unshift(...top.splice(firstTracked, 1));
@@ -345,7 +369,7 @@ export function createCloudObservation(
             const now = clock();
             if (pending || now < nextDetail) {
                 if (scan !== "details") void checkHead(now);
-                return pending;
+                return recheckRunning(now);
             }
             nextDetail = now + detailInterval;
             error = undefined;
@@ -355,6 +379,7 @@ export function createCloudObservation(
                 unfinished,
                 scan,
                 remaining: detailBudget,
+                recheckedRunning: false,
             };
             currentBatch = batch;
             const head = scan === "details" ? undefined : checkHead(now);
