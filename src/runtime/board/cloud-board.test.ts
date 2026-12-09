@@ -1330,7 +1330,6 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
     assert(chat.readOnly && chat.canOpen && chat.canRestore === false && chat.canRename === false);
     assert(work.readOnly && work.canOpen && work.canArchive === false && work.canRename === false);
     assert.equal(work.canVerifyCloudEdit, undefined);
-    assert.equal(chat.canEditCloudNote, undefined);
     assert.equal(chat.presence, "cachedUnknown");
     assert.equal(work.priorityRevision, undefined);
     await assert.rejects(reopened.archiveTranscript(chat.id), /限流/);
@@ -1345,7 +1344,6 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
     assert.equal(refused.status, "rejected");
     assert.match(refused.message, /当前无法恢复此云端会话/);
     for (const card of [work, active]) {
-        assert.equal(card.canEditCloudNote, undefined);
         await assert.rejects(reopened.verifyEdit(card.id), /无法编辑此云端会话/);
         await assert.rejects(
             reopened.edit(

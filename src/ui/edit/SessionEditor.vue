@@ -8,11 +8,11 @@
     @cancel.prevent="cancel"
     @close="closed">
     <form id="edit-form" @submit.prevent="submit('save')">
-        <h2 id="editor-heading">{{ noteOnly ? "编辑备注" : active?.fixedState ? "移入待处理" : "调整工作状态" }}</h2>
+        <h2 id="editor-heading">{{ active?.fixedState ? "移入待处理" : "调整工作状态" }}</h2>
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
-        <template v-if="!noteOnly && (session?.canRename || awaitingRename) && active?.ports.rename && !active.fixedState">
+        <template v-if="(session?.canRename || awaitingRename) && active?.ports.rename && !active.fixedState">
             <label for="cloud-title">会话标题</label>
             <input id="cloud-title" v-model="title" type="text" maxlength="200" :readonly="busy">
             <button
@@ -24,31 +24,31 @@
                 保存标题
             </button>
         </template>
-        <label v-if="!noteOnly && !active?.fixedState" for="state">状态</label>
+        <label v-if="!active?.fixedState" for="state">状态</label>
         <select
-            v-if="!noteOnly && !active?.fixedState"
+            v-if="!active?.fixedState"
             id="state"
             :value="state"
             required
             :disabled="busy"
             @change="state = ($event.target as HTMLSelectElement).value">
-            <option v-if="session?.cloudSource" value="auto">自动归列</option>
+            <option v-if="(session?.lifecycleManaged || session?.cloudSource)" value="auto">自动归列</option>
             <option v-else-if="session?.state === null" value="" disabled>选择状态</option>
             <option
                 v-for="(label, value) in states"
                 :key="value"
                 :value="value"
-                :disabled="value === 'deferred' && session?.canDefer === false">
+                :disabled="session ? !canChooseSessionState(session, value) : true">
                 {{ label }}
             </option>
         </select>
-        <template v-if="!noteOnly && state === 'deferred'">
-            <label for="defer-reason">搁置原因（必填）</label>
+        <template v-if="state === 'deferred'">
+            <label for="defer-reason">{{ session?.lifecycleManaged ? "搁置原因（可选）" : "搁置原因（必填）" }}</label>
             <textarea
                 id="defer-reason"
                 :value="deferReason"
                 maxlength="2000"
-                required
+                :required="!session?.lifecycleManaged"
                 :readonly="busy"
                 @input="editedDeferReason = ($event.target as HTMLTextAreaElement).value"></textarea>
         </template>
@@ -68,7 +68,7 @@
             </button>
             <button id="cancel" type="button" :disabled="busy" @click="cancel">取消</button>
             <button id="save" type="submit" class="primary" :disabled="busy">
-                {{ noteOnly ? "保存备注" : "保存状态" }}
+                保存状态
             </button>
         </div>
     </form>
@@ -77,7 +77,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { errorText } from "../../error-text";
-import type { BoardSession } from "../session";
+import { type BoardSession, canChooseSessionState } from "../session";
 import { failedEdit, readDraft, writeDraft } from "./drafts";
 import { type EditorPorts, stateEdit } from "./edits";
 
@@ -86,11 +86,9 @@ type Edit = {
     card: BoardSession;
     ports: EditorPorts;
     fixedState: "deferred" | undefined;
-    noteOnly: boolean;
 };
 const active = shallowRef<Edit>();
 const session = computed(() => active.value?.card);
-const noteOnly = computed(() => active.value?.noteOnly === true);
 const states = shallowRef<Record<string, string>>({});
 const state = ref("");
 const title = ref("");
@@ -117,7 +115,7 @@ async function open(
 ) {
     if (active.value || !dialog.value) return;
     const fixedState = typeof target === "object" ? target.fixedState : undefined;
-    active.value = { card, ports, fixedState, noteOnly: card.canEditCloudNote === true };
+    active.value = { card, ports, fixedState };
     states.value = options;
     retained = readDraft(card);
     editedNote.value = retained ?? undefined;
@@ -129,7 +127,7 @@ async function open(
     notice.value = recovery?.message ?? (retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。");
     dialog.value.showModal();
     await nextTick();
-    const field = !noteOnly.value && state.value === "deferred" ? "#defer-reason" : "#note";
+    const field = state.value === "deferred" ? "#defer-reason" : "#note";
     dialog.value?.querySelector<HTMLTextAreaElement>(field)?.focus();
 }
 
@@ -166,6 +164,7 @@ function reasonForSave() {
     if (!Object.hasOwn(states.value, state.value) && state.value !== "auto") return "";
     if (state.value !== "deferred") return;
     const reason = deferReason.value.trim();
+    if (!reason && session.value?.lifecycleManaged) return;
     if (!reason) {
         notice.value = "请填写搁置原因";
         dialog.value?.querySelector<HTMLTextAreaElement>("#defer-reason")?.focus();
@@ -175,7 +174,7 @@ function reasonForSave() {
 
 function applyLatest(edit: Edit, latest: BoardSession) {
     if (active.value !== edit) return;
-    active.value = { ...edit, card: latest, noteOnly: edit.noteOnly || latest.canEditCloudNote === true };
+    active.value = { ...edit, card: latest };
     if (!states.value[state.value] && state.value !== "auto") state.value = edit.fixedState || editorState(latest);
     failed.value = false;
     notice.value =
@@ -185,7 +184,7 @@ function applyLatest(edit: Edit, latest: BoardSession) {
 }
 
 function editorState(card: BoardSession) {
-    return card.state ?? (card.cloudSource ? "auto" : "");
+    return card.state ?? (card.lifecycleManaged || card.cloudSource ? "auto" : "");
 }
 
 function acceptRename(edit: Edit, confirmed: string, submitted: string) {
@@ -253,11 +252,11 @@ async function submit(action: "save" | "refresh") {
     if (!edit || busy.value) return;
     const { card, ports } = edit;
     if (action === "refresh") return refresh(edit);
-    const reason = edit.noteOnly ? undefined : reasonForSave();
+    const reason = reasonForSave();
     if (reason === "") return;
     const stateChoice = state.value;
     const content = note.value;
-    const target = edit.noteOnly ? undefined : stateChoice === "auto" ? null : stateChoice;
+    const target = stateChoice === "auto" ? null : stateChoice;
     const request = stateEdit(card, target, content, reason);
     writeDraft(card, content);
     const saving = ports.save(card, request);

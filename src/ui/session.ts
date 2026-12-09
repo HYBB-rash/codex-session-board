@@ -32,7 +32,6 @@ export interface BoardSession
     confirmedCloudTitle?: string;
     cloudWriteRetry?: true;
     canVerifyCloudEdit?: true;
-    canEditCloudNote?: true;
     canRename?: boolean;
     canChangeCloudProject?: boolean;
     placementReason?: string;
@@ -46,6 +45,12 @@ export const cloudSourceLabels = {
     work: "云端 Work",
     unknown: "来源待确认",
 };
+
+export function canChooseSessionState(card: BoardSession, state: string): boolean {
+    if (state === "deferred") return card.canDefer !== false;
+    if (!card.lifecycleManaged || state === card.state) return true;
+    return card.state === "deferred" && state === "review";
+}
 
 export function sessionRevision({ id, version, inputVersion, sectionVersion }: BoardSession) {
     return { id, version, inputVersion, sectionVersion };

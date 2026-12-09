@@ -3724,54 +3724,44 @@ test("card background, keyboard title and TODO title retain their separate actio
     isolatedWebCheck(context, cardBindings));
 
 async function rateLimitedCloudNote(host) {
-    const card = host.card;
-    Object.assign(card, {
+    Object.assign(host.card, {
         accountScope: host.account.scope,
         source: "cloud",
         cloudSource: "work",
+        lifecycleManaged: true,
         canVerifyCloudEdit: true,
+        readOnly: true,
     });
     const original = window.fetch;
-    let submission;
+    let verified = 0;
+    let writes = 0;
     window.fetch = (path, options) => {
         if (path === "/api/cloud-verify-edit") {
-            card.readOnly = true;
-            card.canEditCloudNote = true;
-            delete card.canVerifyCloudEdit;
-            return Promise.resolve(Response.json({}));
+            verified++;
+            return Promise.resolve(Response.json({ error: "App 限流" }, { status: 429 }));
         }
-        if (path !== "/api/state") return original(path, options);
-        submission = JSON.parse(options.body);
-        Object.assign(card, { note: submission.note, version: card.version + 1 });
-        return Promise.resolve(Response.json({ ok: true, session: card }));
+        if (path === "/api/state") writes++;
+        return original(path, options);
     };
     const find = (selector) => document.querySelector(selector);
     find("#refresh").click();
-    const adjust = await until(
-        () => find('.card [data-action="adjust"]:enabled'),
-        "editor was unavailable",
-    );
-    adjust.click();
-    const note = await until(() => find("#editor[open] #note"), "note field did not open");
-    requireInBrowser(
-        !find("#editor #state") && !find("#editor #cloud-title") && !find(".card").draggable,
-        "the note editor allowed a state or title change",
-    );
-    note.value = "限流期间保存";
-    note.dispatchEvent(new Event("input", { bubbles: true }));
-    find("#editor #save").click();
-    await until(() => submission, "note was not submitted");
-    requireInBrowser(
-        submission.note === note.value && !Object.hasOwn(submission, "state"),
-        "saving the note submitted a state change",
-    );
+    (
+        await until(
+            () => find('.card [data-action="adjust"]:enabled'),
+            "verification action was unavailable",
+        )
+    ).click();
     await until(
-        () => find("#column-review .card").textContent.includes(note.value),
-        "note missing",
+        () => verified === 1 && document.body.textContent.includes("App 限流"),
+        "limit was not reported",
+    );
+    requireInBrowser(
+        !find("#editor[open]") && !find(".card").draggable && writes === 0,
+        "a cached card received write controls after verification failed",
     );
 }
 
-test("a cached cloud card can save a note when verification encounters a limit", (context) =>
+test("a cached cloud card stays read-only when verification encounters a limit", (context) =>
     isolatedWebCheck(context, rateLimitedCloudNote));
 
 async function confirmedCloudRename(host, source) {

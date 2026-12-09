@@ -1,6 +1,6 @@
 import { ref, shallowRef } from "vue";
 import type { BoardDependencies } from "./columns";
-import type { BoardSession } from "./session";
+import { type BoardSession, canChooseSessionState } from "./session";
 
 function scrollAtPoint(viewport: HTMLElement, point: { x: number; y: number }) {
     const bounds = viewport.getBoundingClientRect();
@@ -13,6 +13,12 @@ function scrollAtPoint(viewport: HTMLElement, point: { x: number; y: number }) {
         if (point.y < rect.top + 45) list.scrollTop -= 10;
         else if (point.y > rect.bottom - 45) list.scrollTop += 10;
     }
+}
+
+function unavailableDropMessage(session: BoardSession, state: string) {
+    if (state === "deferred" && !session.lifecycleManaged)
+        return "无法移入待处理。请确认 Codex 原生侧栏有且只有一个「待处理」分区，然后刷新看板。";
+    return "当前不能移入此状态列。";
 }
 
 export function createCardDrag(viewport: HTMLElement, dependencies: BoardDependencies) {
@@ -73,8 +79,10 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
     function over(state: string, event: DragEvent) {
         if (!dragged.value || !event.dataTransfer) return;
         event.preventDefault();
+        const session = dragged.value;
         const accepts =
-            dragged.value.state !== state || (state === "deferred" && !dragged.value.deferReason);
+            (!session.lifecycleManaged || canChooseSessionState(session, state)) &&
+            (session.state !== state || (state === "deferred" && !session.deferReason));
         destination.value = accepts ? state : null;
         event.dataTransfer.dropEffect = accepts ? "move" : "none";
     }
@@ -93,19 +101,22 @@ export function createCardDrag(viewport: HTMLElement, dependencies: BoardDepende
         event.preventDefault();
         end();
         if (!dependencies.actions(session).canAdjust) return;
-        if (state === "deferred" && session.canDefer === false) {
-            dependencies.announce(
-                "无法移入待处理。请确认 Codex 原生侧栏有且只有一个「待处理」分区，然后刷新看板。",
-                true,
-            );
+        if (!canChooseSessionState(session, state)) {
+            dependencies.announce(unavailableDropMessage(session, state), true);
             dependencies.refresh();
-        } else if (state === "deferred" && (session.state !== state || !session.deferReason)) {
+            return;
+        }
+        if (state === "deferred" && (session.state !== state || !session.deferReason)) {
             dependencies.edit(session.id, state, session);
-            dependencies.announce("请填写搁置原因后保存。");
-        } else if (session.state === state) {
+            if (!session.lifecycleManaged) dependencies.announce("请填写搁置原因后保存。");
+            return;
+        }
+        if (session.state === state) {
             dependencies.announce("状态未改变。");
             dependencies.refresh();
-        } else dependencies.move(session, state);
+            return;
+        }
+        dependencies.move(session, state);
     }
 
     return {

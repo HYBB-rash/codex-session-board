@@ -101,7 +101,7 @@ import {
 } from "../../browse/sidebar-scope";
 import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
-import { type BoardSession, cloudSourceLabels } from "../../session";
+import { type BoardSession, canChooseSessionState, cloudSourceLabels } from "../../session";
 import type { SessionChanges } from "../../session-changes";
 import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
@@ -234,7 +234,7 @@ function accepts(card: BoardSession, state: string) {
     return (
         Object.hasOwn(taskStates.value, state) &&
         state !== card.state &&
-        (state !== "deferred" || card.canDefer !== false)
+        canChooseSessionState(card, state)
     );
 }
 
