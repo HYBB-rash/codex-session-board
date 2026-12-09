@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    type CloudConversation,
     type CloudDirectory,
     type CloudHistoryWindow,
     cloudConversation,
@@ -2911,6 +2912,110 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
     }
 });
 
+function completedCloudRow(row: CloudConversation): CloudConversation {
+    const turnId = row.id;
+    return {
+        ...row,
+        activity: {
+            turnId,
+            promptAt: 9,
+            replyAt: 10,
+            phase: {
+                turnId,
+                at: 10,
+                terminal: true,
+                state: "review",
+                reason: "",
+                key: JSON.stringify([turnId, "review", []]),
+            },
+        },
+    };
+}
+
+test("an exact cloud edit read cannot replace a running turn with a stale completion", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000091",
+        is_archived: false,
+    });
+    const id = JSON.stringify(["chatgpt", owner.accountScope, row.id]);
+    const prior: CardRecord = {
+        note: "",
+        version: 1,
+        inputVersion: 1,
+        inputKey: "active",
+        phaseKey: "active",
+        cloudPhaseAt: 1000,
+        execution: {
+            key: "active",
+            turnId: "active",
+            state: "in_progress",
+            at: 1000,
+            terminal: false,
+            reason: "",
+        },
+    };
+    const directory = { conversations: [row], projects: [], issues: [], conflicts: [] };
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            if (command.kind === "context") return { ...owner, sections: [] };
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows: [], nextOffset: null };
+            if (command.action === "directory") return directory;
+            assert.equal(command.action, "read");
+            return {
+                ...row,
+                activity: {
+                    turnId: "older",
+                    promptAt: 999,
+                    replyAt: 1001,
+                    phase: {
+                        key: "older",
+                        turnId: "older",
+                        state: "review",
+                        at: 1001,
+                        terminal: true,
+                        reason: "",
+                    },
+                },
+            };
+        },
+    });
+    let saved = prior;
+    const board = createCloudBoard(
+        desktop,
+        {
+            owner: () => owner,
+            load: async () => ({ [id]: saved }),
+            async save({ record }) {
+                saved = record;
+            },
+        },
+        () => 1020000,
+    );
+    const base = {
+        accountScope: owner.accountScope,
+        states: { in_progress: "Running", review: "Review" },
+        sessions: [] as BoardSession[],
+    };
+    const [card] = (await board.snapshot(base, true)).sessions;
+    assert(card);
+    const resumed = await board.edit(base, {
+        ...sessionRevision(card),
+        intent: "resume-automatic",
+        note: "keep",
+    });
+    assert.equal(resumed.session.state, "in_progress");
+    assert.deepEqual(saved.execution, prior.execution);
+    await assert.rejects(
+        board.edit(base, { ...sessionRevision(resumed.session), intent: "defer" }),
+        /执行尚未结束/,
+    );
+    assert.deepEqual(saved.execution, prior.execution);
+});
+
 test("Chat and Work keep their observed phase on note edits and remain archivable after manual placement", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const conversations = [null, "tpp"].map((origin, index) =>
@@ -2928,7 +3033,12 @@ test("Chat and Work keep their observed phase on note edits and remain archivabl
             if (command.kind === "context") return { ...owner, sections: [] };
             assert.equal(command.kind, "cloud");
             if (command.action === "history") return { rows, nextOffset: null };
-            if (command.action === "read") return rows.find(({ id }) => id === command.id);
+            if (command.action === "read") {
+                const exact = rows.find(({ id }) => id === command.id);
+                return exact && !exact.running && !exact.activity
+                    ? completedCloudRow(exact)
+                    : exact;
+            }
             assert.equal(command.action, "directory");
             return { conversations: rows, projects: [], issues: [], conflicts: [] };
         },
@@ -3056,7 +3166,8 @@ test("saved Chat and Work accept placement and priority before the catalogue loa
             if (command.action === "directory") return directory;
             assert.equal(command.action, "read");
             exactReads.push(command.id);
-            return conversations.find(({ id }) => id === command.id);
+            const exact = conversations.find(({ id }) => id === command.id);
+            return exact && completedCloudRow(exact);
         },
     });
     const records: Record<string, CardRecord> = Object.fromEntries(

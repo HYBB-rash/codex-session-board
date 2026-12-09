@@ -399,11 +399,11 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
     await Promise.all(["one", "other"].map((name) => mkdir(join(directory, name))));
     native.hosts.push(remoteName, independentHost);
     native.list = (_host, { archived }) => ({
-        data: archived ? [] : [row(first)],
+        data: archived ? [] : [row(first, { status: { type: "idle" } })],
         nextCursor: null,
     });
     native.history = () => [];
-    native.read = () => row(first);
+    native.read = () => row(first, { status: { type: "idle" } });
     settings.taskState = "host";
     await service.refresh();
     const [local, remote] = ["local", remoteName].map((id) =>
@@ -584,6 +584,28 @@ test("host task migration previews and preserves existing shared records", async
         pending: [],
     });
     assert.equal(service.snapshot().sessions[0]?.note, "Original note");
+});
+
+test("host deferral requires evidence that execution stopped", async (testContext) => {
+    const { native, service, settings } = fixture(testContext);
+    const directory = await taskFilesFixture(testContext, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const thread = row(first, { status: { type: "systemError" } });
+    native.read = () => thread;
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card);
+    const { id, version, inputVersion, sectionVersion } = card;
+    const edit = { id, version, inputVersion, sectionVersion, intent: "defer" } as const;
+    await assert.rejects(service.update(edit), /执行尚未结束/);
+    assert.equal(service.snapshot().sessions[0]?.version, version);
+    thread.status = { type: "notLoaded" };
+    await assert.rejects(service.update(edit), /尚未确认本轮已结束/);
+    assert.equal(service.snapshot().sessions[0]?.version, version);
+    thread.status = { type: "idle" };
+    assert.equal((await service.update(edit)).session.state, "deferred");
 });
 
 test("a late host phase cannot undo a manual deferral made on that turn", async (testContext) => {

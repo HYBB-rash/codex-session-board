@@ -48,6 +48,7 @@ import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
 import {
     applySessionIntent,
     canDeferLifecycle,
+    cloudEditEvidence,
     lifecycleState,
     observeCloudRecord,
     wasCloudRunning,
@@ -470,16 +471,17 @@ function editedRecord(
     edit: CloudEdit,
     card: BoardSession,
     row: CloudConversation,
+    now: number,
     before = emptyRecord,
 ) {
     if (edit.intent === "save-note") return editedNote(edit, before);
     const record = applySessionIntent(
         before,
         edit.intent,
-        row.activity?.phase ?? null,
+        cloudEditEvidence(before, row.activity, cloudConversationRunning(row), now),
         card.id,
         edit.deferReason,
-        cloudConversationRunning(row),
+        now,
     );
     if (edit.note !== undefined && typeof edit.note !== "string")
         throw new Error("云端会话备注无效");
@@ -1565,7 +1567,7 @@ export function createCloudBoard(
             const previous = projectCard(active, row, projects, base.states, records[id]);
             assertCloudRevision(edit, previous);
             const exact = await verifyPlacementTarget(active, row, verified, edit.intent);
-            const record = editedRecord(edit, previous, exact, records[id]);
+            const record = editedRecord(edit, previous, exact, clock() / 1000, records[id]);
             await confirmAccount(active);
             assertEditableRow(target(id).row);
             await ports.save({ account, id, expected: previous.version, record });

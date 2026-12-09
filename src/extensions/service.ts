@@ -76,6 +76,7 @@ import {
     acceptsHostPhase,
     applySessionIntent,
     canDeferLifecycle,
+    type EditEvidence,
     executionRecord,
     lifecycleState,
 } from "./lifecycle.js";
@@ -282,6 +283,13 @@ function sectionScopeSuffix(scope: string): string {
 
 function scopedSectionVersion(position: Placement, scope: string): string {
     return position.version.slice(0, -1) + sectionScopeSuffix(scope);
+}
+
+function hostEditEvidence(status: Thread["status"], turn: Turn | undefined): EditEvidence {
+    const phase = runtimePhase(status, turn);
+    if (phase) return phase;
+    if (status.type === "active" || status.type === "systemError") return "busy";
+    return status.type === "idle" && !turn ? "idle" : "unverified";
 }
 
 function newInputRevision(current: CardRecord, turn: Turn | undefined) {
@@ -1970,14 +1978,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         intent: SessionIntent,
         position: Placement,
     ): CardRecord {
-        const phase = runtimePhase(before.status, latest);
+        const evidence = hostEditEvidence(before.status, latest);
         const changed = applySessionIntent(
             current,
             intent,
-            phase,
+            evidence,
             position.version,
             edit.deferReason,
-            before.status.type === "active",
         );
         return {
             ...changed,

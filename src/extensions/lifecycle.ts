@@ -60,26 +60,33 @@ export function canDeferLifecycle(state: BoardState | null): boolean {
     return state !== "in_progress" && state !== "blocked";
 }
 
+export type EditEvidence = Phase | "idle" | "busy" | "unverified";
+
 export function applySessionIntent(
     record: CardRecord,
     intent: SessionIntent,
-    observed: Phase | null,
+    evidence: EditEvidence,
     scope: string,
     reason?: string,
-    active = false,
+    now = Date.now() / 1000,
 ): CardRecord {
     if (intent === "save-note") return record;
-    const current = observed && !staleExecution(observed, record.execution) ? observed : null;
+    const current =
+        typeof evidence === "object" && !staleExecution(evidence, record.execution)
+            ? evidence
+            : null;
     const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
     if (intent === "resume-automatic") return base;
-    if (active || !canDeferLifecycle(current?.state ?? lifecycleState(record)))
+    if (evidence === "busy" || !canDeferLifecycle(current?.state ?? lifecycleState(record)))
         throw new Error("执行尚未结束，不能更改会话状态");
+    if (evidence !== "idle" && current?.state !== "review")
+        throw new Error("尚未确认本轮已结束，请刷新后重试");
     const deferral = reason?.trim() || record.deferred?.reason;
     return {
         ...base,
         manual: true,
         decision: "defer",
-        selectedAt: Date.now() / 1000,
+        selectedAt: now,
         ...(deferral && { deferred: { sectionVersion: scope, reason: deferral } }),
     };
 }
@@ -98,6 +105,29 @@ export function wasCloudRunning(record?: CardRecord): record is CardRecord {
     return record !== undefined && lifecycleState(record) === "in_progress" && !record.manual;
 }
 
+function latestCloudPhaseAt(record: CardRecord) {
+    return Math.max(record.cloudPhaseAt ?? 0, record.execution?.at ?? 0);
+}
+
+export function cloudEditEvidence(
+    before: CardRecord,
+    activity: CloudActivity | null | undefined,
+    running: boolean,
+    now: number,
+): EditEvidence {
+    const phase = activity?.phase;
+    if (!phase || !activity || phase.terminal === running) return running ? "busy" : "unverified";
+    const at = cloudTime(phase.at);
+    const freshInput = activity.turnId !== before.inputKey;
+    if (at === null || at > now || staleExecution(phase, before.execution)) return "unverified";
+    if (supersededPhase(activity, at, latestCloudPhaseAt(before), freshInput)) return "unverified";
+    if (phase.key === before.phaseKey && phase.state === (before.execution?.state ?? before.state))
+        return phase;
+    return (
+        cloudPlacement({ ...before, manual: false }, activity, freshInput, 0, now) ?? "unverified"
+    );
+}
+
 export function observeCloudRecord(
     saved: CardRecord | undefined,
     activity: CloudActivity,
@@ -108,7 +138,7 @@ export function observeCloudRecord(
     const { turnId, phase } = activity;
     const freshInput = turnId !== null && turnId !== before.inputKey;
     const at = cloudTime(phase?.at);
-    const latest = before.cloudPhaseAt ?? 0;
+    const latest = latestCloudPhaseAt(before);
     if (supersededPhase(activity, at, latest, freshInput)) return undefined;
     if (phase && staleExecution(phase, before.execution)) return undefined;
     const placement = cloudPlacement(before, activity, freshInput, since, now);
@@ -163,7 +193,7 @@ function replacesCloudPlacement(
     if (before.manual) return observedAt > (before.selectedAt ?? since) && (sameTurn || freshInput);
     if (!phase.terminal || sameTurn) return true;
     const startedAt = cloudTime(promptAt);
-    const after = before.cloudPhaseAt ?? 0;
+    const after = latestCloudPhaseAt(before);
     if (wasCloudRunning(before) && after > 0 && startedAt !== null)
         return startedAt > after && startedAt <= observedAt;
     return observedAt >= since;
