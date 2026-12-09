@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { CloudActivity } from "../cloud-activity.js";
 import { cloudConversation } from "../cloud-directory.js";
-import { confirmCloudMutation } from "./cloud-mutation.js";
+import { type CloudArchiveTurn, confirmCloudMutation, parseCloudWrite } from "./cloud-mutation.js";
 
 const chat = cloudConversation({
     id: "10000000-0000-4000-8000-000000000000",
@@ -73,6 +74,72 @@ for (const { value, reason } of archivePrechecks) {
         assert.equal(result.row, value);
     });
 }
+
+const turn = { turnId: "10000000-0000-4000-8000-000000000001", endedAt: 20 };
+const finishedActivity = ({ turnId, endedAt }: CloudArchiveTurn): CloudActivity => ({
+    turnId,
+    replyAt: endedAt,
+    phase: {
+        turnId,
+        at: endedAt,
+        key: JSON.stringify([turnId, "review", []]),
+        state: "review",
+        terminal: true,
+        reason: "",
+    },
+});
+
+test("a fresh App read can archive the same finished turn after the directory timestamp changes", async () => {
+    const current = { ...chat, activity: finishedActivity(turn), updatedAt: 30 };
+    const archived = { ...current, archived: true };
+    let dispatched = false;
+    const change = { kind: "archive", archived: true, updatedAt: 20, turn } as const;
+    const result = await confirmCloudMutation(change, {
+        read: async () => (dispatched ? archived : current),
+        async send(request, before) {
+            assert.equal(request, change);
+            assert.equal(before, current);
+            dispatched = true;
+        },
+        current() {},
+        pause: async () => assert.fail(),
+    });
+    assert.deepEqual(result, { status: "confirmed", row: archived });
+});
+
+test("archive readback refuses new input and regenerated replies at the same directory timestamp", async () => {
+    const laterInput = { ...turn, turnId: "10000000-0000-4000-8000-000000000002" };
+    const regenerated = { ...turn, endedAt: 25 };
+    const cases = [
+        { ...chat, activity: finishedActivity(laterInput) },
+        { ...chat, activity: finishedActivity(regenerated) },
+        { ...chat, activity: null },
+    ];
+    for (const value of cases) {
+        const result = await confirmCloudMutation(
+            { kind: "archive", archived: true, updatedAt: 20, turn },
+            {
+                read: async () => value,
+                send: async () =>
+                    assert.fail("archiving without the matching terminal turn sent a write"),
+                current() {},
+                pause: async () => assert.fail(),
+            },
+        );
+        assert.equal(result.status, "rejected");
+        assert.equal(result.row, value);
+    }
+});
+
+test("the native archive request preserves its validated terminal turn", () => {
+    const input = {
+        boardRoute: "10000000-0000-4000-8000-000000000003",
+        generation: "10000000-0000-4000-8000-000000000004",
+    };
+    const change = { kind: "archive", archived: true, updatedAt: 20, turn };
+    assert.deepEqual(parseCloudWrite(chat.id, { ...input, change }).change, change);
+    assert.throws(() => parseCloudWrite(chat.id, { ...input, change: { ...change, turn: {} } }));
+});
 
 test("an archive with a lost reply is read back without resending it", async () => {
     let reads = 0;

@@ -1,11 +1,17 @@
 import { errorText } from "../../error-text.js";
 import { object } from "../../object.js";
+import { cloudTime } from "../cloud-activity.js";
 import { type CloudConversation, isCloudProjectId, sameCloudTime } from "../cloud-directory.js";
-import { isThreadId, type ThreadId } from "./identity.js";
+import { isThreadId, isUuid, type ThreadId } from "./identity.js";
+
+export interface CloudArchiveTurn {
+    turnId: string;
+    endedAt: number;
+}
 
 export type CloudChange =
     | { kind: "rename"; title: string; previousTitle: string }
-    | { kind: "archive"; archived: boolean; updatedAt: number }
+    | { kind: "archive"; archived: boolean; updatedAt: number; turn?: CloudArchiveTurn }
     | { kind: "project"; projectId: string | null; previousProjectId: string | null };
 
 export const cloudWriteRetryDelayMs = 15000;
@@ -24,6 +30,33 @@ export type CloudWriteResult =
     | { status: "rejected"; message: string; row?: CloudConversation }
     | { status: "pending" };
 
+export function readCloudArchiveTurn(value: unknown): CloudArchiveTurn | undefined {
+    const turn = object<"turnId" | "endedAt">(value);
+    if (!turn || !isUuid(turn.turnId) || typeof turn.endedAt !== "number") return;
+    const endedAt = cloudTime(turn.endedAt);
+    return endedAt === null ? undefined : { turnId: turn.turnId, endedAt };
+}
+
+export function confirmedCloudArchiveTurn({ activity, running }: CloudConversation) {
+    const phase = activity?.phase;
+    if (running || !phase?.terminal || phase.turnId !== activity?.turnId) return;
+    return readCloudArchiveTurn({ turnId: phase.turnId, endedAt: phase.at });
+}
+
+function parseCloudArchiveChange(change: Record<string, unknown>): CloudChange {
+    const { archived, updatedAt, turn: rawTurn } = change;
+    if (
+        typeof archived !== "boolean" ||
+        typeof updatedAt !== "number" ||
+        !Number.isFinite(updatedAt) ||
+        updatedAt < 0
+    )
+        throw new Error("Invalid App cloud archive change");
+    const turn = readCloudArchiveTurn(rawTurn);
+    if (rawTurn !== undefined && (!archived || !turn)) throw new Error("Invalid App archive turn");
+    return { kind: "archive", archived, updatedAt, ...(turn && { turn }) };
+}
+
 export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): CloudWrite {
     const { boardRoute, generation, change: rawChange, retryPending } = input;
     const change = object(rawChange);
@@ -36,8 +69,7 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
         generation,
         ...(retryPending === true && { retryPending: true as const }),
     };
-    const { kind, title, previousTitle, archived, updatedAt, projectId, previousProjectId } =
-        change;
+    const { kind, title, previousTitle, projectId, previousProjectId } = change;
     if (kind === "rename" && typeof title === "string" && typeof previousTitle === "string") {
         const trimmed = title.trim();
         if (trimmed && trimmed.length <= 200 && previousTitle.length <= 2000)
@@ -46,17 +78,7 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
                 change: { kind, title: trimmed, previousTitle },
             };
     }
-    if (
-        kind === "archive" &&
-        typeof archived === "boolean" &&
-        typeof updatedAt === "number" &&
-        Number.isFinite(updatedAt) &&
-        updatedAt >= 0
-    )
-        return {
-            ...owner,
-            change: { kind, archived, updatedAt },
-        };
+    if (kind === "archive") return { ...owner, change: parseCloudArchiveChange(change) };
     if (
         kind === "project" &&
         (projectId === null || isCloudProjectId(projectId)) &&
@@ -108,14 +130,24 @@ function rejection(change: CloudChange, row: CloudConversation): string | undefi
     if (change.kind === "project" && row.projectId !== change.previousProjectId)
         return "会话的项目归属已更新，请核对后重新提交";
     if (change.kind === "project" && row.archived) return "请先恢复会话，再调整项目";
-    if (change.kind === "archive" && change.archived && row.running)
+    if (change.kind === "archive" && change.archived) return archiveRejection(change, row);
+    return undefined;
+}
+
+function archiveRejection(
+    { turn, updatedAt }: Extract<CloudChange, { kind: "archive" }>,
+    row: CloudConversation,
+) {
+    if (row.running || row.activity?.phase?.terminal === false)
         return "会话正在执行，请等本轮结束后归档";
-    if (
-        change.kind === "archive" &&
-        change.archived &&
-        (row.updatedAt ?? 0) > change.updatedAt &&
-        !sameCloudTime(row.updatedAt, change.updatedAt)
-    )
+    if (turn) {
+        const current = confirmedCloudArchiveTurn(row);
+        if (!current) return "App 尚未确认最后一轮已结束，请核对后再归档";
+        if (turn.turnId !== current.turnId || !sameCloudTime(turn.endedAt, current.endedAt))
+            return "会话在提交前有新一轮输入或回复，请核对后再归档";
+        return;
+    }
+    if ((row.updatedAt ?? 0) > updatedAt && !sameCloudTime(row.updatedAt, updatedAt))
         return "会话在提交前有更新，请核对后再归档";
     return undefined;
 }

@@ -52,7 +52,7 @@ function observed(data: BoardSnapshot, id: string, archived: boolean) {
 
 function archiveBody(session: BoardSession, attemptId: string) {
     const { id, ...revision } = sessionRevision(session);
-    const { updatedAt, archiveTurnId, archiveInputKey } = session;
+    const { updatedAt, archiveTurnId, archiveInputKey, cloudArchiveTurn } = session;
     return {
         id,
         attemptId,
@@ -60,6 +60,7 @@ function archiveBody(session: BoardSession, attemptId: string) {
         updatedAt,
         ...(archiveTurnId !== undefined && { turnId: archiveTurnId }),
         ...(archiveInputKey !== undefined && { inputKey: archiveInputKey }),
+        ...(cloudArchiveTurn && { cloudArchiveTurn }),
     };
 }
 

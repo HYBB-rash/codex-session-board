@@ -1,3 +1,4 @@
+import type { CloudArchiveTurn } from "../extensions/desktop/cloud-mutation.js";
 import type { Card } from "../extensions/service.js";
 
 export function sessionDate(value?: number | null) {
@@ -27,6 +28,7 @@ export interface BoardSession
     source?: string;
     cloudSource?: "chat" | "work" | "unknown";
     cloudProject?: string;
+    cloudArchiveTurn?: CloudArchiveTurn;
     confirmedCloudTitle?: string;
     cloudWriteRetry?: true;
     canVerifyCloudEdit?: true;

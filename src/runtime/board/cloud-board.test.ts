@@ -2564,12 +2564,24 @@ test("loaded Chat and Work phases update their cards during App limits without r
         await display(),
         rows.map(({ title }) => [title, "review", "Keep", 998, "high"]),
     );
+    const archiveActions = async () =>
+        (await board.snapshot(base, false, true)).sessions.map(
+            ({ canArchive, cloudArchiveTurn }) => [canArchive, cloudArchiveTurn],
+        );
+    assert.deepEqual(
+        await archiveActions(),
+        rows.map(() => [true, { turnId: missedTurn, endedAt: 998 }]),
+    );
     clock = 1002000;
     assert.deepEqual(await follow(turnId, true), expected("review"));
 
     clock = 1005000;
     assert.deepEqual(await follow(turnId, false, false), expected("review"));
     assert.deepEqual(await follow(nextTurn, false), expected("in_progress"));
+    assert.deepEqual(
+        await archiveActions(),
+        rows.map(() => [false, undefined]),
+    );
     assert.deepEqual(await follow(staleTurn, false), expected("in_progress"));
     assert.deepEqual(
         keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
@@ -2577,6 +2589,10 @@ test("loaded Chat and Work phases update their cards during App limits without r
     );
     await inspect(nextTurn, true);
     assert.deepEqual(await display(), expected("blocked"));
+    assert.deepEqual(
+        await archiveActions(),
+        rows.map(() => [true, { turnId: nextTurn, endedAt: 1005 }]),
+    );
     const manualKey = keys[1];
     assert(manualKey);
     const manual = records[manualKey];

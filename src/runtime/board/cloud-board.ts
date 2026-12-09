@@ -26,7 +26,9 @@ import {
     type CloudWriteResult,
     cloudWriteRetryDelayMs,
     concurrentCloudWrite,
+    confirmedCloudArchiveTurn,
     matchesCloudChange,
+    readCloudArchiveTurn,
     sameCloudWriteTarget,
     writableCloudOrigin,
 } from "../../extensions/desktop/cloud-mutation.js";
@@ -246,9 +248,11 @@ function projectCard(
     const project = projects.find(({ id }) => id === row.projectId);
     const recentReplyAt = cloudReplyTime(row);
     const { version, note, inputVersion, state, manual, reason } = record;
+    const archiveTurn = confirmedCloudArchiveTurn(row);
     const activeActions = row.archived
         ? {}
         : {
+              ...(archiveTurn && { cloudArchiveTurn: archiveTurn }),
               sessionLink: { url: cloudSessionLinkUrl(row.id) },
               priorityRevision: { storeId: scope, recordKey: id, version },
           };
@@ -837,24 +841,31 @@ export function createCloudBoard(
         );
         assertVisit(active);
         if (!accepted || !available()) return false;
-        if (phase.terminal) acceptLoadedTerminal(active, previous, activity, previousReply);
+        applyLoadedPhase(active, previous, activity, previousReply);
         return true;
     }
 
-    function acceptLoadedTerminal(
+    function applyLoadedPhase(
         active: Visit,
         row: CloudConversation,
         activity: LoadedCloudActivity,
         previousReply: number | null | undefined,
     ) {
+        const rows = active.submittedDrafts.has(row.id)
+            ? undefined
+            : (active.catalog?.conversations ?? active.recent);
+        if (!activity.phase.terminal) {
+            if (rows && !row.running) acceptRow(rows, { ...row, running: true });
+            return;
+        }
         const replyAt =
             activity.replyAt === null
                 ? (previousReply ?? null)
                 : Math.max(previousReply ?? activity.replyAt, activity.replyAt);
-        const rows = active.catalog?.conversations ?? active.recent;
-        if (rows && !active.submittedDrafts.has(row.id))
-            acceptRow(rows, { ...row, activity: { ...activity, replyAt } });
         active.replyTimes.set(row.id, replyAt);
+        if (!rows) return;
+        const { running: _running, ...finished } = row;
+        acceptRow(rows, { ...finished, activity: { ...activity, replyAt } });
     }
 
     async function reconcileObservedWrite(
@@ -1533,11 +1544,21 @@ async function requestArchive(
     archived: boolean,
     body: object,
 ) {
-    const { updatedAt } = body as { updatedAt?: unknown };
+    const { updatedAt, cloudArchiveTurn } = body as {
+        updatedAt?: unknown;
+        cloudArchiveTurn?: unknown;
+    };
     if (archived && typeof updatedAt !== "number") throw new Error("请先刷新云端会话");
+    const turn = readCloudArchiveTurn(cloudArchiveTurn);
+    if (archived && cloudArchiveTurn !== undefined && !turn) throw new Error("云端归档轮次无效");
     const result = await cloud.changeConversation(
         id,
-        { kind: "archive", archived, updatedAt: typeof updatedAt === "number" ? updatedAt : 0 },
+        {
+            kind: "archive",
+            archived,
+            updatedAt: typeof updatedAt === "number" ? updatedAt : 0,
+            ...(archived && turn && { turn }),
+        },
         boardRoute,
     );
     if (result.status === "confirmed")

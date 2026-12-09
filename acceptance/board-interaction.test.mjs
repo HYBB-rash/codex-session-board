@@ -3268,6 +3268,7 @@ async function cloudRecentFixture(mount, connect) {
         hostId: undefined,
         cloudSource: "chat",
         threadId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        cloudArchiveTurn: { turnId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", endedAt: 125 },
         canArchive: true,
     };
     const work = {
@@ -3288,6 +3289,11 @@ async function cloudRecentFixture(mount, connect) {
         )
     ).click();
     const archive = await until(() => writes[0], "cloud archive did not submit");
+    requireInBrowser(
+        archive.body.cloudArchiveTurn?.turnId === chat.cloudArchiveTurn.turnId &&
+            archive.body.cloudArchiveTurn.endedAt === chat.cloudArchiveTurn.endedAt,
+        "the archive click did not retain the confirmed terminal turn",
+    );
     close();
     chat.archived = true;
     host.missingArchives.add(chat.id);
