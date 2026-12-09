@@ -3,9 +3,7 @@ import { onBeforeUnmount, onUpdated, type Ref, ref, type SetupContext } from "vu
 type MenuElement = Readonly<Ref<HTMLElement | null | undefined>>;
 
 interface RadioMenuProps<Value extends string | null> {
-    bindings: ReturnType<typeof usePositionedMenu>["menuBindings"] & {
-        onFocusout?: (event: FocusEvent) => void;
-    };
+    bindings: ReturnType<typeof usePositionedMenu>["menuBindings"];
     id: string;
     label: string;
     title?: string | undefined;
@@ -23,7 +21,8 @@ export function RadioMenu<Value extends string | null>(
         <div
             {...props.bindings}
             id={props.id}
-            class={["sort-menu board-surface", props.optionsClass]}
+            class={["dropdown-panel", props.optionsClass]}
+            tabindex={-1}
             {...{ popover: "auto" }}
             role="menu"
             aria-label={props.label}>
@@ -45,12 +44,13 @@ export function RadioOptions<Value extends string | null>({
     choose,
 }: Pick<RadioMenuProps<Value>, "title" | "options" | "selected" | "choose">) {
     return (
-        <fieldset class="sort-menu-group">
-            {title && <legend class="sort-menu-title">{title}</legend>}
+        <fieldset class="dropdown-group">
+            {title && <legend class="dropdown-group-label">{title}</legend>}
             {options.map(({ id, name, direction }) => (
                 <button
                     key={id ?? ""}
-                    class="sort-option"
+                    class="dropdown-option"
+                    data-choice=""
                     type="button"
                     tabindex={-1}
                     role="menuitemradio"
@@ -64,9 +64,14 @@ export function RadioOptions<Value extends string | null>({
     );
 }
 
+export function DropdownArrow() {
+    return <span class="dropdown-arrow" aria-hidden="true" />;
+}
+
 export function usePositionedMenu(trigger: MenuElement) {
     const menu = ref<HTMLDivElement>();
     const expanded = ref(false);
+    const active = () => (menu.value?.getRootNode() as Document | ShadowRoot)?.activeElement;
 
     function place() {
         if (trigger.value && menu.value) positionMenu(trigger.value, menu.value);
@@ -76,95 +81,133 @@ export function usePositionedMenu(trigger: MenuElement) {
         window.removeEventListener("scroll", place, true);
     }
     function toggle(event: ToggleEvent) {
+        stopPositioning();
         expanded.value = event.newState === "open";
         if (expanded.value) {
             window.addEventListener("resize", place);
             window.addEventListener("scroll", place, true);
-        } else stopPositioning();
+        }
     }
-    function show(selected = '[aria-checked="true"]', fallback?: "button") {
-        if (fallback && !menu.value?.querySelector(selected)) selected = fallback;
-        menu.value?.showPopover();
+    function show(selected = '[aria-checked="true"]', fallback = "[data-choice]:enabled") {
+        const panel = menu.value;
+        if (!panel || expanded.value || !trigger.value) return;
+        panel.showPopover({ source: trigger.value });
         place();
-        menu.value?.querySelector<HTMLElement>(selected)?.focus({ preventScroll: true });
+        const target =
+            panel.querySelector<HTMLElement>(selected) ??
+            panel.querySelector<HTMLElement>(fallback);
+        if (target) focusOption(target);
+        else panel.focus({ preventScroll: true });
     }
-    function close() {
+    function close(restore = true) {
+        const ownsFocus = menu.value?.contains(active() ?? null) || active() === trigger.value;
         menu.value?.hidePopover();
-        trigger.value?.focus({ preventScroll: true });
+        if (restore && ownsFocus) trigger.value?.focus({ preventScroll: true });
     }
-    function navigate(event: KeyboardEvent, current = event.target, key = event.key) {
-        if (!menu.value || dismissMenu(event, close)) return;
-        focusMenuOption(menu.value, event, current, key);
+    function focusOut(event: FocusEvent) {
+        const next = event.relatedTarget;
+        if (next instanceof Node && (menu.value?.contains(next) || next === trigger.value)) return;
+        queueMicrotask(() => {
+            const current = active();
+            if (
+                expanded.value &&
+                !menu.value?.contains(current ?? null) &&
+                current !== trigger.value
+            )
+                close(false);
+        });
     }
-    function triggerBindings(id: string, open: () => void, onKeydown = openOnArrow(open)) {
+    function dismiss(event: KeyboardEvent) {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+        } else if (event.key !== "Tab") return false;
+        close();
+        return true;
+    }
+    function navigate(event: KeyboardEvent) {
+        if (isComposing(event) || !menu.value) return;
+        if (dismiss(event)) return;
+        const options = [
+            ...menu.value.querySelectorAll<HTMLElement>("[data-choice]:not(:disabled)"),
+        ];
+        const next = nextOption(
+            options,
+            options.findIndex((option) => option === active()),
+            event.key,
+        );
+        if (!next) return;
+        event.preventDefault();
+        focusOption(next);
+    }
+    function triggerBindings(
+        id: string,
+        open: () => void,
+        popup: "menu" | "listbox" | "dialog" = "menu",
+    ) {
         return {
-            "aria-haspopup": "menu" as const,
+            "aria-haspopup": popup,
             "aria-controls": id,
             "aria-expanded": expanded.value,
             onClick: () => (expanded.value ? close() : open()),
-            onKeydown,
+            onKeydown: (event: KeyboardEvent) => {
+                if (isComposing(event)) return;
+                if (expanded.value && dismiss(event)) return;
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                event.preventDefault();
+                open();
+            },
         };
     }
-    onBeforeUnmount(stopPositioning);
+    onBeforeUnmount(() => {
+        close(false);
+        stopPositioning();
+    });
     onUpdated(() => {
         if (expanded.value) place();
     });
-    const menuBindings = { ref: menu, onBeforetoggle: toggle, onKeydown: navigate };
-    return { expanded, show, close, navigate, menu, menuBindings, triggerBindings };
-}
-
-function openOnArrow(open: () => void) {
-    return (event: KeyboardEvent) => {
-        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-        event.preventDefault();
-        open();
+    const menuBindings = {
+        ref: menu,
+        onBeforetoggle: toggle,
+        onFocusout: focusOut,
+        onKeydown: navigate,
     };
+    return { expanded, show, close, dismiss, menu, menuBindings, triggerBindings };
 }
 
-function focusMenuOption(
-    menu: HTMLElement,
-    event: KeyboardEvent,
-    current: EventTarget | null,
-    key: string,
-) {
-    const options = [...menu.querySelectorAll("button")];
-    const currentIndex = options.findIndex((option) => option === current);
-    const index = menuOptionIndex(key, currentIndex, options.length);
-    const next = index === undefined ? undefined : options[index];
-    if (!next) return;
-    event.preventDefault();
-    next.focus({ preventScroll: true });
+export function isComposing(event: KeyboardEvent) {
+    return event.isComposing || event.keyCode === 229;
 }
 
-function dismissMenu(event: KeyboardEvent, close: () => void) {
-    if (event.key !== "Escape" && event.key !== "Tab") return false;
-    if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-    }
-    close();
-    return true;
+function focusOption(option: HTMLElement) {
+    option.focus({ preventScroll: true });
+    option.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-function menuOptionIndex(key: string, index: number, length: number) {
+export function nextOption<T>(options: readonly T[], index: number, key: string): T | undefined {
+    const length = options.length;
     switch (key) {
         case "Home":
-            return 0;
+            return options[0];
         case "End":
-            return length - 1;
+            return options[length - 1];
         case "ArrowDown":
-            return (index + 1) % length;
+            return options[(index + 1) % length];
         case "ArrowUp":
-            return (index + length - 1) % length;
+            return options[index < 0 ? length - 1 : (index + length - 1) % length];
     }
     return undefined;
 }
 
 function positionMenu(trigger: HTMLElement, menu: HTMLElement) {
-    const { top, right, bottom } = trigger.getBoundingClientRect();
-    const { width, height } = menu.getBoundingClientRect();
-    const below = bottom + 6;
-    const preferredTop = below + height <= innerHeight - 8 ? below : top - height - 6;
-    menu.style.left = `${Math.max(8, Math.min(right - width, innerWidth - width - 8))}px`;
-    menu.style.top = `${Math.max(8, Math.min(preferredTop, innerHeight - height - 8))}px`;
+    const { top, right, bottom, width } = trigger.getBoundingClientRect();
+    const below = innerHeight - bottom - 14;
+    const above = top - 14;
+    const desired = menu.scrollHeight + 2;
+    const flip = desired > below && above > below;
+    menu.style.minWidth = `${Math.min(width, innerWidth - 16)}px`;
+    menu.style.maxHeight = `${Math.max(0, flip ? above : below)}px`;
+    const size = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(right - size.width, innerWidth - size.width - 8))}px`;
+    menu.style.top = `${Math.max(8, flip ? top - size.height - 6 : bottom + 6)}px`;
 }

@@ -2,18 +2,18 @@
 <button
     ref="trigger"
     type="button"
-    class="column-sort"
-    v-bind="triggerBindings(`sort-${state}`, open, columnKeyboard)"
+    class="dropdown-trigger column-sort"
+    v-bind="triggerBindings(`sort-${state}`, open)"
     :aria-label="`${label}排序，按${timeLabel}${labels[preference.direction]}`"
     :title="preference.field === effectiveField || !effectiveField
         ? `按${timeLabel}排列`
         : `正在读取最近对话更新，当前按${timeLabels[effectiveField]}排列`"
     :value="preference.direction"
     :disabled="disabled || submitting">
-    <span class="sort-label">{{ shortLabel }} {{ preference.direction === "asc" ? "↑" : "↓" }}</span><span class="sort-caret" aria-hidden="true">▾</span>
+    <span class="sort-label">{{ shortLabel }} {{ preference.direction === "asc" ? "↑" : "↓" }}</span><DropdownArrow/>
 </button>
 <RadioMenu
-    :bindings="bindings"
+    :bindings="menuBindings"
     :id="`sort-${state}`"
     :label="`${label}排序`"
     :title="recentReplySort ? '时间方向' : `按${timeLabel}`"
@@ -30,8 +30,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, withKeys, withModifiers } from "vue";
-import { RadioMenu, RadioOptions, usePositionedMenu } from "./shared/positioned-menu";
+import { computed, nextTick, ref, useTemplateRef } from "vue";
+import { DropdownArrow, RadioMenu, RadioOptions, usePositionedMenu } from "./shared/positioned-menu";
 import { type Direction, type SortMenuProps, type TimeField, timeLabels } from "./sorting";
 
 const props = defineProps<SortMenuProps>();
@@ -41,34 +41,14 @@ const trigger = useTemplateRef<HTMLButtonElement>("trigger");
 const labels = { desc: "新的在前", asc: "旧的在前" };
 const directions = (["desc", "asc"] as const).map((id) => ({ id, direction: id, name: labels[id] }));
 const fields = (["created_at", "recent_reply_at"] as const).map((id) => ({ id, name: timeLabels[id] }));
-const { expanded, show, close, navigate, menu, menuBindings, triggerBindings } =
+const { expanded, show, close, menuBindings, triggerBindings } =
     usePositionedMenu(trigger);
 const submitting = ref(false);
 let openedPreference: SortMenuProps["preference"] | undefined;
-const active = () =>
-    (trigger.value?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement;
-const columnKeyboard = withKeys(withModifiers(open, ["prevent"]), ["up", "down"]);
-const bindings = {
-    ...menuBindings,
-    onKeydown: (event: KeyboardEvent) =>
-        navigate(event, active() ?? null, event.key === "ArrowUp" ? "ArrowDown" : event.key),
-    onFocusout: focusOut,
-};
-
 function open() {
-    if (expanded.value || props.disabled || !props.canChange() || !menu.value) return;
+    if (expanded.value || props.disabled || !props.canChange()) return;
     openedPreference = { ...props.preference };
     show(`[data-direction="${CSS.escape(openedPreference.direction)}"]`);
-}
-
-function focusOut(event: FocusEvent) {
-    const next = event.relatedTarget;
-    if (next instanceof Node && (menu.value?.contains(next) || next === trigger.value)) return;
-    queueMicrotask(() => {
-        const current = active();
-        if (expanded.value && !menu.value?.contains(current ?? null) && current !== trigger.value)
-            menu.value?.hidePopover();
-    });
 }
 
 function choose(direction: Direction) {

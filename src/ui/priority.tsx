@@ -6,7 +6,7 @@ import {
 } from "../extensions/priority-types.js";
 import type { BoardControls } from "./columns";
 import type { BoardSession } from "./session";
-import { RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
+import { DropdownArrow, RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
 
 const labels = { high: "高", medium: "中", low: "低" };
 const levels = [...priorityLevels, null].map((id) => ({ id, name: id ? labels[id] : "未设置" }));
@@ -95,7 +95,7 @@ export const PriorityField = defineComponent({
 
         function open() {
             if (expanded.value || saving.value || !menu.value) return;
-            show(props.card.priority ? undefined : "button");
+            show(props.card.priority ? undefined : "[data-choice]");
         }
 
         return () => {
@@ -107,7 +107,7 @@ export const PriorityField = defineComponent({
                         <>
                             <button
                                 ref={trigger}
-                                class="priority-tag priority-entry"
+                                class="dropdown-trigger priority-tag priority-entry"
                                 type="button"
                                 data-action="priority"
                                 data-priority={priority}
@@ -117,9 +117,7 @@ export const PriorityField = defineComponent({
                                 aria-disabled={saving.value}
                                 {...triggerBindings(menuId, open)}>
                                 {label}
-                                <span class="sort-caret" aria-hidden="true">
-                                    ▾
-                                </span>
+                                <DropdownArrow />
                             </button>
                             <RadioMenu
                                 bindings={menuBindings}

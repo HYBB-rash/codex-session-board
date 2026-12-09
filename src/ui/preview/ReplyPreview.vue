@@ -189,7 +189,7 @@ function dismissOnEscape(event: KeyboardEvent) {
     if (
         event.key !== "Escape" ||
         !reading.value ||
-        props.root.querySelector("dialog[open],.sort-menu:popover-open")
+        props.root.querySelector("dialog[open],.dropdown-panel:popover-open")
     )
         return;
     event.preventDefault();

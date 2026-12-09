@@ -957,6 +957,21 @@ async function checkColumnSort({ child, find }, { calls, holdSort }) {
     expectOrder("desc", "验收会话");
     const acceptSort = holdSort();
     trigger.click();
+    const press = (key) =>
+        menu.dispatchEvent(
+            new child.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+    const focused = () => menu.getRootNode().activeElement;
+    option("asc").focus();
+    press("ArrowUp");
+    requireInBrowser(focused() === option("desc"), "ArrowUp did not move to the preceding option");
+    press("ArrowDown");
+    requireInBrowser(
+        focused() === option("asc") && calls.length === 0,
+        "arrows committed a sort or moved in the wrong direction",
+    );
+    expectOrder("desc", "验收会话");
+    option("desc").focus();
     await checkSortMenuFocus(child, menu, option("desc"), option("asc"));
     option("asc").click();
     await until(() => calls.length === 1, "ascending sort was not sent");

@@ -1,5 +1,5 @@
 import { defineComponent, type PropType, ref, useId } from "vue";
-import { RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
+import { DropdownArrow, RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
 import type { TodoRunSettings } from "./todo-run-settings";
 
 export const runFields = [
@@ -16,7 +16,7 @@ export const TodoRunPicker = defineComponent({
         const trigger = ref<HTMLButtonElement>();
         const id = useId();
         const { show, close, menuBindings, triggerBindings } = usePositionedMenu(trigger);
-        const open = () => show(undefined, "button");
+        const open = () => show();
         return () => {
             const { field, action, label } = props.picker;
             const { settings } = props;
@@ -32,22 +32,20 @@ export const TodoRunPicker = defineComponent({
                     <button
                         ref={trigger}
                         type="button"
-                        class="todo-picker"
+                        class="dropdown-trigger todo-picker"
                         data-action={`todo-${action}`}
                         aria-label={title}
                         title={title}
                         disabled={settings.disabled}
                         {...triggerBindings(id, open)}>
                         <span class="todo-picker-value">{value}</span>
-                        <span class="sort-caret" aria-hidden="true">
-                            ▾
-                        </span>
+                        <DropdownArrow />
                     </button>
                     <RadioMenu
                         bindings={menuBindings}
                         id={id}
                         label={label}
-                        optionsClass="todo-options"
+                        optionsClass="dropdown-wide"
                         options={items}
                         selected={selected}
                         choose={(option) => {
