@@ -60,6 +60,7 @@ button {
     white-space: nowrap;
 }
 button:hover,
+.dropdown-option:hover,
 .dropdown-option:is([aria-checked="true"], [aria-selected="true"]) {
     background: var(--subtle);
 }
@@ -713,7 +714,7 @@ dialog {
 }
 .dropdown-option[data-highlighted],
 .dropdown-option:focus-visible {
-    outline: 2px solid var(--hover);
+    outline: 2px solid var(--ink);
     outline-offset: -2px;
 }
 .dropdown-group {
@@ -725,6 +726,8 @@ dialog {
     padding: 5px 9px;
 }
 .dropdown-option {
+    display: flex;
+    align-items: center;
     gap: 8px;
     width: 100%;
     padding: 7px 9px;
@@ -737,13 +740,16 @@ dialog {
     overflow-wrap: anywhere;
     font-size: 12px;
 }
+.dropdown-option[aria-disabled="true"] {
+    color: var(--muted);
+}
 .dropdown-option::before {
     content: "";
     width: 14px;
     flex: none;
 }
 .dropdown-option:is([aria-checked="true"], [aria-selected="true"])::before {
-    content: "✓";
+    content: "✓" / "";
 }
 .cards {
     flex: 1;

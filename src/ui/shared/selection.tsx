@@ -286,36 +286,84 @@ function ChoiceList<Value extends string>({
             {[...groups.values()].map((items) => {
                 const group = items[0]?.group;
                 return (
-                    <fieldset class="dropdown-group" key={group?.id ?? ""}>
-                        {group && <legend class="dropdown-group-label">{group.name}</legend>}
+                    <div
+                        class="dropdown-group"
+                        key={group?.id ?? ""}
+                        {...(group
+                            ? { role: "group", "aria-label": group.name }
+                            : { role: "presentation" })}>
+                        {group && (
+                            <div class="dropdown-group-label" aria-hidden="true">
+                                {group.name}
+                            </div>
+                        )}
                         {items.map((item) => (
-                            <button
+                            <ChoiceOption
                                 key={item.id}
-                                id={choiceDomId(optionPrefix, item.id)}
-                                class="dropdown-option"
-                                type="button"
-                                role="option"
-                                tabindex={-1}
-                                data-choice=""
-                                data-option-id={item.id}
-                                data-highlighted={highlighted === item.id || undefined}
-                                aria-selected={selected === item.id}
-                                disabled={Boolean(item.disabled)}
-                                onMousedown={(event) => {
-                                    if (searched) event.preventDefault();
-                                }}
-                                onClick={() => choose(item.id)}>
-                                <span>
-                                    {item.name}
-                                    {item.description && (
-                                        <span class="dropdown-description">{item.description}</span>
-                                    )}
-                                </span>
-                            </button>
+                                item={item}
+                                prefix={optionPrefix}
+                                selected={selected === item.id}
+                                highlighted={highlighted === item.id}
+                                searched={searched}
+                                choose={choose}
+                            />
                         ))}
-                    </fieldset>
+                    </div>
                 );
             })}
         </div>
+    );
+}
+
+function ChoiceOption<Value extends string>({
+    item,
+    prefix,
+    selected,
+    highlighted,
+    searched,
+    choose,
+}: {
+    item: Choice<Value>;
+    prefix: string;
+    selected: boolean;
+    highlighted: boolean;
+    searched: boolean;
+    choose(id: Value): void;
+}) {
+    const common = {
+        id: choiceDomId(prefix, item.id),
+        class: "dropdown-option",
+        "data-choice": "",
+        "data-option-id": item.id,
+        "data-highlighted": highlighted || undefined,
+        "aria-selected": selected,
+        "aria-label": [item.name, item.group?.name, item.description].filter(Boolean).join("，"),
+        onClick: () => choose(item.id),
+    };
+    const name = (
+        <span>
+            {item.name}
+            {item.description && <span class="dropdown-description">{item.description}</span>}
+        </span>
+    );
+    return searched ? (
+        <button
+            {...common}
+            role="option"
+            type="button"
+            aria-disabled={item.disabled || undefined}
+            tabindex={-1}
+            onMousedown={(event) => event.preventDefault()}>
+            {name}
+        </button>
+    ) : (
+        <button
+            {...common}
+            role="option"
+            type="button"
+            tabindex={-1}
+            disabled={Boolean(item.disabled)}>
+            {name}
+        </button>
     );
 }

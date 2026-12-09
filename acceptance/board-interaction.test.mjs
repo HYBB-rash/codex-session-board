@@ -1457,7 +1457,10 @@ function chooseOption(trigger, id) {
     if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
     const option = choices(trigger).find((node) => node.getAttribute("data-option-id") === id);
     requireInBrowser(
-        option && !option.disabled && option.checkVisibility(),
+        option &&
+            !option.disabled &&
+            option.getAttribute("aria-disabled") !== "true" &&
+            option.checkVisibility(),
         `missing available option ${id}`,
     );
     option.click();
@@ -3999,3 +4002,171 @@ async function sessionLinkCopiesWithoutOpeningCard(host) {
 
 test("session links copy independently of card actions and offer a selected fallback", (context) =>
     isolatedWebCheck(context, sessionLinkCopiesWithoutOpeningCard));
+
+async function searchableProjectIntent(host) {
+    const find = (query) => document.querySelector(query);
+    const field = () => find("#project-filter");
+    const filter = () => find(".dropdown-panel:popover-open [role=combobox]");
+    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    const press = (key, options = {}) =>
+        filter().dispatchEvent(
+            new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }),
+        );
+    const type = async (value) => {
+        filter().value = value;
+        filter().dispatchEvent(new InputEvent("input", { bubbles: true }));
+        await Promise.resolve();
+    };
+    const local = { id: "local-match", label: "同名项目", paths: ["/home/local/alpha"] };
+    const remote = {
+        id: "remote-match",
+        label: "同名项目",
+        paths: ["/work/remote/beta"],
+        remote: true,
+        hostId: "remote-ssh:fixture",
+        hostLabel: "MacBook Air",
+    };
+    host.projects.push(local, remote);
+    refresh();
+    await until(
+        () => choiceValues(field()).includes("project:remote-match"),
+        "missing remote project",
+    );
+    field().click();
+    await until(() => filter() === document.activeElement, "search did not receive focus");
+    await type("MacBook Air /work/remote 同名");
+    requireInBrowser(
+        choiceValues(field()).join() === "project:remote-match",
+        "project was not searchable by all facts",
+    );
+    press("ArrowDown");
+    await Promise.resolve();
+    const row = choices(field())[0];
+    requireInBrowser(
+        filter().getAttribute("aria-activedescendant") === row.id &&
+            row.getAttribute("aria-selected") === "false" &&
+            field().dataset.value === "all",
+        "highlight changed selection",
+    );
+    press("Enter", { isComposing: true });
+    requireInBrowser(filter() && field().dataset.value === "all", "IME Enter selected a project");
+    host.projects.reverse();
+    refresh();
+    await sleep(50);
+    requireInBrowser(
+        filter().getAttribute("aria-activedescendant") === row.id,
+        "reordering replaced the highlighted identity",
+    );
+    host.projects.splice(host.projects.indexOf(remote), 1);
+    refresh();
+    await until(
+        () => find(".dropdown-empty")?.textContent === "没有匹配的选项",
+        "removed project remained in search",
+    );
+    press("Enter");
+    requireInBrowser(
+        filter() && field().dataset.value === "all",
+        "refresh submitted an invalid or replacement choice",
+    );
+    await type("/home/local/alpha");
+    press("ArrowDown");
+    press("Enter", { repeat: true });
+    await until(
+        () => field().dataset.value === "project:local-match",
+        "explicit Enter did not select the focused project",
+    );
+    requireInBrowser(
+        document.activeElement === field() && !filter(),
+        "selection did not restore trigger focus",
+    );
+    field().click();
+    await until(filter, "search did not reopen");
+    press("Escape");
+    requireInBrowser(
+        !filter() &&
+            document.activeElement === field() &&
+            field().dataset.value === "project:local-match",
+        "Escape changed the selection or lost focus",
+    );
+    field().click();
+    await until(filter, "picker missing before account switch");
+    const old = field();
+    host.account.scope = "b".repeat(64);
+    host.projects.splice(0);
+    refresh();
+    await until(
+        () => field() !== old && field().dataset.value === "all",
+        "account switch retained selection interaction",
+    );
+    requireInBrowser(
+        !old.isConnected && !filter() && !choiceValues(field()).includes("project:local-match"),
+        "old account options remained mounted",
+    );
+}
+
+test("project search keeps identity through refresh, composition and account switch", (context) =>
+    isolatedWebCheck(context, searchableProjectIntent));
+
+async function dropdownResourceLifetime(mount) {
+    isolatedWebHost();
+    const watched = new Map([
+        ["resize", new Set()],
+        ["scroll", new Set()],
+    ]);
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    window.addEventListener = (name, listener, options) => {
+        watched.get(name)?.add(listener);
+        add(name, listener, options);
+    };
+    window.removeEventListener = (name, listener, options) => {
+        watched.get(name)?.delete(listener);
+        remove(name, listener, options);
+    };
+    const request = (path, body) =>
+        fetch(path, { body: JSON.stringify(body) }).then((res) => res.json());
+    const container = document.querySelector("main");
+    const check = (before, change, message) => {
+        requireInBrowser(
+            [...watched].every(([name, listeners]) => listeners.size === before.get(name) + change),
+            message,
+        );
+    };
+    for (let cycle = 0; cycle < 3; cycle++) {
+        const unmount = mount(container, request, () => {}, { open: async () => true, close() {} });
+        const root = container.firstElementChild.shadowRoot;
+        const field = await until(
+            () => root.querySelector("#project-filter:enabled"),
+            "project picker missing",
+        );
+        const before = new Map([...watched].map(([name, set]) => [name, set.size]));
+        field.click();
+        await until(
+            () => root.activeElement?.getAttribute("role") === "combobox",
+            "focus was not in the shadow root search",
+        );
+        check(before, 1, "open did not register a single listener pair");
+        const other = root.querySelector("#history-filter");
+        other.focus();
+        await until(
+            () => !root.querySelector(".dropdown-panel:popover-open"),
+            "focus exit left a popover open",
+        );
+        requireInBrowser(root.activeElement === other, "popover stole new focus");
+        check(before, 0, "close leaked a listener");
+        field.click();
+        await until(
+            () => root.querySelector(".dropdown-panel:popover-open"),
+            "reopen did not show a popover",
+        );
+        unmount();
+        requireInBrowser(
+            !container.firstElementChild && !root.querySelector(".dropdown-panel:popover-open"),
+            "unmount retained a panel",
+        );
+        check(before, 0, "unmount leaked active listeners");
+    }
+}
+
+test("desktop Shadow DOM dropdowns release listeners on focus exit and repeated unmount", (context) =>
+    desktopBoardCheck(context, dropdownResourceLifetime, []));

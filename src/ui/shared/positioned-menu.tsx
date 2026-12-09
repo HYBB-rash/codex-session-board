@@ -83,6 +83,7 @@ export function RadioOptions<Value extends string | null>({
                     role="menuitemradio"
                     data-direction={direction}
                     aria-checked={selected === id}
+                    aria-label={name}
                     onClick={() => choose(id)}>
                     {name}
                 </button>
@@ -230,7 +231,9 @@ function positionMenu(trigger: HTMLElement, menu: HTMLElement) {
     const { top, right, bottom, width } = trigger.getBoundingClientRect();
     const below = innerHeight - bottom - 14;
     const above = top - 14;
-    const desired = menu.scrollHeight + 2;
+    const list = menu.querySelector(".dropdown-list");
+    const desired =
+        menu.scrollHeight + Math.max(0, (list?.scrollHeight ?? 0) - (list?.clientHeight ?? 0)) + 2;
     const flip = desired > below && above > below;
     menu.style.minWidth = `${Math.min(width, innerWidth - 16)}px`;
     menu.style.maxHeight = `${Math.max(0, flip ? above : below)}px`;
