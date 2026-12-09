@@ -11,7 +11,7 @@ import {
     cloudRecordsChangedChannel,
 } from "../../runtime/board/cloud-confirmation.js";
 import { createCloudHost } from "../../runtime/board/cloud-host.js";
-import { boardStorageChannels } from "../../runtime/board/storage.js";
+import { boardStorageChannels, cloudRecordsChannel } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
@@ -127,7 +127,7 @@ export async function invokeOfficialBoard(
     args: unknown[],
 ): Promise<unknown> {
     const run = storage.get(channel);
-    if (run) return run(args[0], args[1]);
+    if (run && channel !== cloudRecordsChannel) return run(args[0], args[1]);
     const execute = (script: string) =>
         evaluate(
             connection,
@@ -137,6 +137,7 @@ export async function invokeOfficialBoard(
             })()`,
             30000,
         );
+    if (run) return cloud.records(args[0], execute, run);
     switch (channel) {
         case "codex-enhancer:ui-items":
             return { items: [item], autoOpen: false };

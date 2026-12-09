@@ -40,3 +40,20 @@ export function accountKey({ accountId, userId }: DesktopAccount) {
 export function encodeCardId(host: string, thread: string): string {
     return host === "local" ? thread : JSON.stringify([host, thread]);
 }
+
+export const cloudCardPrefix = '["chatgpt",';
+export function encodeCloudCardId(scope: string, thread: string) {
+    return JSON.stringify(["chatgpt", scope, thread]);
+}
+
+export function cloudThreadId(scope: string, key: string): ThreadId | undefined {
+    if (!key.startsWith(cloudCardPrefix)) return;
+    try {
+        const value: unknown = JSON.parse(key);
+        if (!Array.isArray(value)) return;
+        const [, , id] = value;
+        return isThreadId(id) && encodeCloudCardId(scope, id) === key ? id : undefined;
+    } catch {
+        return undefined;
+    }
+}

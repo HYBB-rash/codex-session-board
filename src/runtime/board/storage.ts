@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { cloudThreadId } from "../../extensions/desktop/identity.js";
 import type { BoardLedger, LedgerWrite } from "../../extensions/ledger.js";
 import type { ProjectJournal } from "../../extensions/project-management-types.js";
 import {
@@ -38,6 +39,8 @@ function readJson(filePath: string): unknown {
 
 export const cloudWorkspaceScope = (account: string) =>
     createHash("sha256").update(account).digest("hex");
+
+export const cloudRecordsChannel = "codex-enhancer:cloud-board-records";
 
 function cloudWorkspaceFile(directory: string, scope: string) {
     if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
@@ -78,7 +81,7 @@ export function boardStorageChannels(
 ) {
     const projectStorage = surface === "desktop" || process.platform === "linux";
     const records = createBoardRecords(path.join(directory, "records.json"));
-    const cloudRecords = createBoardRecords(path.join(directory, "cloud-records.json"));
+    const cloudRecords = createBoardRecords(path.join(directory, "cloud-records.json"), true);
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
     const legacy = createLegacyBoardRuntime(directory);
@@ -166,6 +169,7 @@ export function boardStorageChannels(
         if (
             !isRevision<RecordWrite>(value) ||
             !/^[\da-f]{64}$/.test(value.account) ||
+            !cloudThreadId(value.account, value.id) ||
             typeof value.record?.note !== "string" ||
             value.record.version !== value.expected + 1
         )

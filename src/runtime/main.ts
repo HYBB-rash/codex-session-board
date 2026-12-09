@@ -13,7 +13,7 @@ import {
     cloudRecordsChangedChannel,
 } from "./board/cloud-confirmation.js";
 import { createCloudHost } from "./board/cloud-host.js";
-import { boardStorageChannels } from "./board/storage.js";
+import { boardStorageChannels, cloudRecordsChannel } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
 import {
     createSidebarRegistry,
@@ -263,7 +263,11 @@ function registerIpc(
         publishBoardEvent("codex-enhancer:cloud-workspace", setting);
     });
     for (const [channel, handle] of storage)
-        handleBoard(ipcMain, channel, (_event, first, second) => handle(first, second));
+        handleBoard(ipcMain, channel, (event, first, second) =>
+            channel === cloudRecordsChannel
+                ? cloud.records(first, (script) => event.sender.executeJavaScript(script), handle)
+                : handle(first, second),
+        );
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
         captureProof(event, payload, BrowserWindow);
     });

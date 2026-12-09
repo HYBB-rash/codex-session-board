@@ -10,6 +10,8 @@ import { boardStorageChannels } from "../dist/runtime/board/storage.js";
 
 const channel = "cloud-board-records";
 const scope = "a".repeat(64);
+const key = (suffix) =>
+    JSON.stringify(["chatgpt", scope, `00000000-0000-4000-8000-00000000000${suffix}`]);
 const run = promisify(execFile);
 
 if (process.argv[2] === "--commit") {
@@ -32,14 +34,14 @@ if (process.argv[2] === "--commit") {
         const lock = new DatabaseSync(join(directory, "cloud-records.json.lock.sqlite"));
         try {
             lock.exec("BEGIN IMMEDIATE");
-            assert.match(await commit("shared", "locked"), /locked/);
+            assert.match(await commit(key(1), "locked"), /locked/);
         } finally {
             lock.close();
         }
         const outcome = await Promise.all([
-            commit("shared", "first"),
-            commit("shared", "second"),
-            commit("other", "keep"),
+            commit(key(1), "first"),
+            commit(key(1), "second"),
+            commit(key(2), "keep"),
         ]);
         assert.equal(outcome[2], "committed");
         assert.equal(outcome.slice(0, 2).filter((result) => result === "committed").length, 1);
@@ -49,13 +51,13 @@ if (process.argv[2] === "--commit") {
         );
         const read = boardStorageChannels(directory, "desktop").get(`codex-enhancer:${channel}`);
         assert.deepEqual(read(scope), {
-            shared: {
+            [key(1)]: {
                 note: outcome[0] === "committed" ? "first" : "second",
                 version: 1,
                 inputVersion: 0,
                 title: {},
             },
-            other: { note: "keep", version: 1, inputVersion: 0, title: {} },
+            [key(2)]: { note: "keep", version: 1, inputVersion: 0, title: {} },
         });
     });
 }

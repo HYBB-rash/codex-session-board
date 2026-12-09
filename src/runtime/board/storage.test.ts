@@ -39,7 +39,8 @@ for (const surface of ["desktop", "official"] as const) {
         const directory = mkdtempSync(join(tmpdir(), "cloud-record-notice-"));
         t.after(() => rmSync(directory, { recursive: true, force: true }));
         const account = cloudWorkspaceScope(JSON.stringify(["workspace", "user"]));
-        const id = JSON.stringify(["chatgpt", account, "conversation"]);
+        const thread = "00000000-0000-4000-8000-000000000001";
+        const id = JSON.stringify(["chatgpt", account, thread]);
         const channel = "codex-enhancer:cloud-board-records";
         const reopened = boardStorageChannels(directory, surface).get(channel);
         const observed: unknown[] = [];
@@ -48,11 +49,48 @@ for (const surface of ["desktop", "official"] as const) {
         ).get(channel);
         assert(records);
         assert.deepEqual(records(account), {});
-        const record = { note: "Saved", state: "review", version: 1, inputVersion: 0 };
+        const record = { note: "Saved", version: 1, inputVersion: 0 };
         const write = { account, id, expected: 0, record };
+        const wrongWorkspace = JSON.stringify(["chatgpt", "f".repeat(64), thread]);
+        assert.throws(
+            () => records({ ...write, id: wrongWorkspace }),
+            /Invalid cloud board record/,
+        );
+        assert.throws(
+            () => records({ ...write, record: { ...record, state: "blocked" } }),
+            /生命周期/,
+        );
+        assert.throws(
+            () => records({ ...write, record: { ...record, decision: "defer" } }),
+            /生命周期/,
+        );
+        assert.deepEqual(records(account), {});
+        assert.deepEqual(observed, []);
         records(write);
         assert.throws(() => records(write), /卡片已更新/);
         assert.deepEqual(records(account), { [id]: record });
         assert.deepEqual(observed, [{ [id]: record }]);
     });
 }
+
+test("cloud storage preserves old placement on a note edit and refuses a new raw placement", (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "cloud-record-legacy-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const account = "a".repeat(64);
+    const id = JSON.stringify(["chatgpt", account, "00000000-0000-4000-8000-000000000001"]);
+    const old = { note: "Saved", state: "to_archive", version: 3, inputVersion: 1, manual: true };
+    writeFileSync(
+        join(directory, "cloud-records.json"),
+        JSON.stringify({ [account]: { [id]: old } }),
+    );
+    const records = boardStorageChannels(directory, "official").get(
+        "codex-enhancer:cloud-board-records",
+    );
+    assert(records);
+    const record = { ...old, state: "review", version: 4, note: "New note" };
+    const write = { account, id, expected: 3, record };
+    assert.throws(() => records({ ...write, record: { ...record, state: "blocked" } }), /生命周期/);
+    assert.throws(() => records({ ...write, record: { ...record, state: undefined } }), /生命周期/);
+    records(write);
+    assert.deepEqual(records(account), { [id]: record });
+});

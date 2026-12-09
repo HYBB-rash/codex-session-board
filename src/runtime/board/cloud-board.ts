@@ -40,8 +40,11 @@ import {
 } from "../../extensions/desktop/connection.js";
 import {
     accountKey,
+    encodeCloudCardId as cardId,
+    cloudThreadId,
     type DesktopAccount,
     isThreadId,
+    cloudCardPrefix as prefix,
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
 import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
@@ -164,21 +167,6 @@ interface Visit {
     };
     retryCatalogue?: boolean;
     error?: string;
-}
-
-const prefix = '["chatgpt",';
-const cardId = (scope: string, thread: string) => JSON.stringify(["chatgpt", scope, thread]);
-
-function cloudThreadId(scope: string, key: string): ThreadId | undefined {
-    if (!key.startsWith(prefix)) return;
-    try {
-        const value: unknown = JSON.parse(key);
-        if (!Array.isArray(value)) return;
-        const [, , id] = value;
-        return isThreadId(id) && cardId(scope, id) === key ? id : undefined;
-    } catch {
-        return undefined;
-    }
 }
 
 function forgetListedDrafts(active: Visit, rows: readonly CloudConversation[]) {

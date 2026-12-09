@@ -10,7 +10,7 @@ import type { CloudProjectTargets } from "../../extensions/desktop/cloud-project
 import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
 import { boardDesktopRequest } from "../../extensions/desktop/main.js";
 import { readSettings } from "../../extensions/settings.js";
-import { isRecord } from "../../object.js";
+import { isRecord, object } from "../../object.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import type { CloudConfirmation } from "./cloud-confirmation.js";
@@ -181,6 +181,13 @@ export function createCloudHost(
     return {
         desktop,
         pending: journal.pending,
+        async records(input: unknown, execute: Execute, store: (input: unknown) => unknown) {
+            const scope = typeof input === "string" ? input : object<"account">(input)?.account;
+            if (typeof scope !== "string") throw new Error("无效的云端工作区");
+            const owner = await checkedOwner(scope, execute);
+            requireEnabled(accountKey(owner), scope);
+            return store(input);
+        },
         async confirmation(scope: unknown, revision: unknown, execute: Execute) {
             if (typeof scope !== "string" || typeof revision !== "number") return;
             const event = confirmations.get(revision);

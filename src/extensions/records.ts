@@ -265,7 +265,21 @@ function storeCard(record: CardRecord, previous?: StoredCardRecord, event?: Reco
     return changes.length ? { ...card, changes } : card;
 }
 
-export function createBoardRecords(file: string) {
+function validManagedCommit(previous: CardRecord | undefined, record: CardRecord) {
+    const old = previous && migrateArchiveRecord(previous);
+    if (record.title?.state !== undefined) return false;
+    if (old?.execution && !record.execution) return false;
+    if (record.state !== old?.state && (record.state !== undefined || !record.execution))
+        return false;
+    if (record.state !== undefined && record.manual !== old?.manual) return false;
+    if (record.decision === "defer" && record.execution?.state !== "review")
+        return (
+            old?.decision === record.decision && isDeepStrictEqual(old.execution, record.execution)
+        );
+    return true;
+}
+
+export function createBoardRecords(file: string, managed = false) {
     function read(): Record<string, Record<string, StoredCardRecord>> {
         return readRecord<Record<string, StoredCardRecord>>(file);
     }
@@ -286,7 +300,15 @@ export function createBoardRecords(file: string) {
     function write(update: RecordWrite, imported: Record<string, CardRecord> = {}): void {
         if (!validRecordChange(update.change, update.record) || !validLifecycle(update.record))
             throw new Error("无效的看板变更记录");
-        if (!change(update, imported, () => update.record, update.change))
+        const apply = (previous: CardRecord | undefined) => {
+            if (
+                managed &&
+                (update.change !== undefined || !validManagedCommit(previous, update.record))
+            )
+                throw new Error("无效的会话生命周期提交");
+            return update.record;
+        };
+        if (!change(update, imported, apply, update.change))
             throw new Error("卡片已更新，请刷新后重试");
     }
 

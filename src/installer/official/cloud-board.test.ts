@@ -330,8 +330,24 @@ test("the official bridge checks the workspace before enabling cloud reads or st
     assert.equal(calls(), beforeInvalid);
     const id = JSON.stringify(["chatgpt", scope, boardId]);
     const record = { note: "Keep", version: 1, inputVersion: 0 };
-    await request(records, { account: scope, id, expected: 0, record });
-    assert.deepEqual(await fixture(directory).request(records, scope), { [id]: record });
+    const write = { account: scope, id, expected: 0, record };
+    const other = { ...account, userId: "another-user" };
+    native.push(other);
+    await assert.rejects(request(records, write), /工作区已变更/);
+    native.push(account);
+    await request(records, write);
+    const reopened = fixture(directory);
+    reopened.native.push(other);
+    await assert.rejects(reopened.request(records, scope), /工作区已变更/);
+    reopened.native.push(account);
+    assert.deepEqual(await reopened.request(records, scope), { [id]: record });
+    native.push(account);
+    await request(workspace, { ...setting, enabled: false });
+    native.push(account);
+    await assert.rejects(
+        request(records, { ...write, expected: 1, record: { ...record, version: 2 } }),
+        /停用/,
+    );
 });
 
 test("the official bridge journals uncertain cloud writes and rejects writes after disable", async (t) => {
