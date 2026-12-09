@@ -1,5 +1,5 @@
-import { isDeepStrictEqual } from "node:util";
 import { readCardRecord } from "../migration/session-placement.js";
+import { sameJsonValue } from "../object.js";
 import { isExecutionPhase } from "./activity.js";
 import type {
     DesktopConnection,
@@ -260,7 +260,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         const versions = journalVersions(await verifiedNames(current));
         const head = versions.get(thread)?.sequence ?? 0;
         if (head !== (previous?.version ?? 0)) throw taskConflict();
-        if (head && !isDeepStrictEqual(await read(current, thread, head), previous))
+        if (head && !sameJsonValue(await read(current, thread, head), previous))
             throw taskConflict();
     }
 

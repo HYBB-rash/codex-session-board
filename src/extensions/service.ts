@@ -1,8 +1,8 @@
-import { isDeepStrictEqual } from "node:util";
 import { errorText } from "../error-text.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
 import { readLegacyTaskCandidates } from "../migration/session-placement.js";
 import type { LocalConversationTarget } from "../navigation/contract.js";
+import { sameJsonValue } from "../object.js";
 import { afterDelay, whileActive, withInFlight } from "../runtime/requests.js";
 import {
     emptyRecord,
@@ -1035,7 +1035,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             const record = await taskStore.read(store, threadId, version);
             const confirmed = runtime.records[id];
-            if (confirmed?.version === version && !isDeepStrictEqual(record, confirmed))
+            if (confirmed?.version === version && !sameJsonValue(record, confirmed))
                 throw new Error("同版本的宿主任务读回已变更");
             rememberRecord(account, id, record, true);
             return undefined;
@@ -2061,7 +2061,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const last = hostEditEvidence(thread.status, latest);
         const orderedTurns = data.map(({ id }) => id);
         const ordered = typeof last !== "object" || canUseHostPhase(last, current, orderedTurns);
-        const phase: EditEvidence = ordered && isDeepStrictEqual(first, last) ? last : "unverified";
+        const phase: EditEvidence = ordered && sameJsonValue(first, last) ? last : "unverified";
         return { thread, latest: ordered ? latest : undefined, phase, orderedTurns };
     }
 
