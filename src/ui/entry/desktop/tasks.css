@@ -14,6 +14,17 @@
 }
 
 .task-view,
+.tasks {
+    --bg: var(--color-token-bg-primary, Canvas);
+    --ink: var(--color-token-text-primary, CanvasText);
+    --muted: var(--task-muted);
+    --subtle: var(--task-hover);
+    --line: var(--color-token-border, color-mix(in srgb, currentColor 20%, transparent));
+    --hover: var(--color-token-text-link-foreground, Highlight);
+    --shadow: 0 12px 36px #00000020;
+}
+
+.task-view,
 .task-disclosure {
     justify-content: space-between;
 }
@@ -25,16 +36,15 @@
     font-size: var(--text-xs, 0.75rem);
 }
 
-.task-view select,
-.task-tools select,
-.tasks button {
-    display: block;
+.task-view > .dropdown-trigger,
+.task-tools > .dropdown-trigger,
+.tasks button:not(.dropdown-option) {
     border: 0;
     border-radius: var(--task-radius);
     background: transparent;
 }
 
-.task-view select {
+.task-view > .dropdown-trigger {
     height: 26px;
     padding-inline: 4px;
     cursor: pointer;
@@ -102,8 +112,8 @@ details[open] > .task-disclosure::after {
     font-size: var(--text-xs, 0.75rem);
 }
 
-.task-view select:hover,
-.task-tools :is(select, button):hover,
+.task-view > .dropdown-trigger:hover,
+.task-tools > button:hover,
 .tasks .task-disclosure:hover,
 .tasks .task-row:hover {
     background: var(--task-hover);
@@ -113,8 +123,8 @@ details[open] > .task-disclosure::after {
     background: var(--color-background-secondary-ghost-hover, var(--task-hover));
 }
 
-.tasks :is(summary, button, select):focus-visible,
-.task-view select:focus-visible {
+.tasks :is(summary, button):focus-visible,
+.task-view > .dropdown-trigger:focus-visible {
     outline: 2px solid var(--color-token-text-link-foreground, Highlight);
     outline-offset: -2px;
 }
@@ -211,7 +221,7 @@ details[open] > .task-disclosure::after {
     min-height: 30px;
 }
 
-.task-tools select {
+.task-tools > .dropdown-trigger {
     flex: 1;
     min-width: 0;
     padding: 4px var(--task-inset);
@@ -219,7 +229,7 @@ details[open] > .task-disclosure::after {
     cursor: pointer;
 }
 
-.task-tools button {
+.task-tools #board-expand {
     width: 30px;
     min-height: 30px;
     cursor: pointer;

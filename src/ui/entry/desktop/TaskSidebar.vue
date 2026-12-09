@@ -1,22 +1,12 @@
 <template>
-<label v-if="model?.taskSidebar" class="task-view">
+<div v-if="model?.taskSidebar" ref="viewSelector" class="task-view">
     <span>任务分区</span>
-    <select ref="viewSelector" v-model="view">
-        <option value="enhancer">按状态浏览</option>
-        <option value="native">原生分区</option>
-    </select>
-</label>
+    <Selection :key="model.accountScope" id="sidebar-view" label="任务分区" :options="views" :selected="view" @choose="view = $event" />
+</div>
 <div v-if="model?.taskSidebar" v-show="showEnhancer" :key="model.accountScope" class="tasks">
     <div class="task-tools">
-        <select id="sidebar-project-scope" v-model="scope" aria-label="侧栏项目范围">
-            <option value="all">全部项目</option>
-            <option value="follow">{{ followLabel }}</option>
-            <option v-for="option in projects" :key="option.id" :value="option.value" :title="option.hint">
-                {{ option.label }}
-            </option>
-            <option v-if="fixedProjectUnavailable" :value="scope">所选项目 · 资料暂不可读</option>
-            <option value="unassigned">无项目</option>
-        </select>
+        <Selection v-if="showEnhancer" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
+                   :selected="scope" :search="projectSearch" @choose="scope = $event" />
         <button id="board-expand" type="button" aria-label="展开会话看板" title="展开会话看板"
                 @click="expand($event.currentTarget as HTMLElement)">›</button>
     </div>
@@ -90,14 +80,13 @@ import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
 import { visibleStates } from "../../../extensions/placement";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
-import { labelledCloudProjects } from "../../browse/cloud-projects";
+import { cloudProjectFacts, localProjectFacts, projectChoices, projectSearch } from "../../browse/project-choices";
 import {
     confirmedSidebarProject,
     currentSidebarSession,
     projectScope,
     type SidebarScope,
     sessionsInSidebarScope,
-    sidebarProjectOptions,
 } from "../../browse/sidebar-scope";
 import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
@@ -105,6 +94,7 @@ import { type BoardSession, canChooseSessionState, cloudSourceLabels } from "../
 import type { SessionChanges } from "../../session-changes";
 import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
+import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
 
 const { board, changes, mainConversation, setEnhancerVisible, expand } = defineProps<{
@@ -119,6 +109,10 @@ const viewKey = "codex-enhancer:task-sidebar-view";
 const savedView = tryBrowserStorage(() => localStorage.getItem(viewKey));
 const view = ref<"enhancer" | "native">(savedView === "native" ? "native" : "enhancer");
 const scope = ref<SidebarScope>("all");
+const views = [{ id: "enhancer", name: "按状态浏览" }, { id: "native", name: "原生分区" }] as const;
+watch(() => model.value?.accountScope, (next, previous) => {
+    if (previous !== undefined && next !== previous) scope.value = "all";
+});
 const openByStatus = ref<Record<string, boolean>>({});
 const showEnhancer = computed(() => model.value?.taskSidebar === true && view.value === "enhancer");
 const message = ref("");
@@ -149,7 +143,7 @@ const projected = computed(() => {
     return changes.project({
         ...snapshot,
         health: {},
-        projectCatalog: { loaded, items: items.map(({ origin: _, ...project }) => project) },
+        projectCatalog: { loaded, items },
     });
 });
 const groups = computed(() => {
@@ -164,28 +158,30 @@ const groups = computed(() => {
 
 const currentSession = computed(() => currentSidebarSession(projected.value, mainConversation.value));
 const followedProject = computed(() => confirmedSidebarProject(currentSession.value));
-const projects = computed(() => sidebarProjectOptions([
-    ...(projected.value?.projectCatalog.items ?? []),
-    ...labelledCloudProjects(projected.value?.cloudProjects ?? []).map(({id, label}) => ({
-        id: cloudProjectKey(id),
-        label,
-        hostLabel: "云端",
-        paths: [],
-    })),
-]));
-const projectNames = computed(() => new Map(projects.value.map(({ id, label }) => [id, label])));
-const fixedProjectUnavailable = computed(() =>
-    scope.value.startsWith("project:") && !projects.value.some(({ value }) => value === scope.value));
+const projects = computed(() => projectChoices([
+    ...(projected.value?.projectCatalog.items ?? []).map((item) => localProjectFacts(item)),
+    ...(projected.value?.cloudProjects ?? []).map((item) => cloudProjectFacts({ ...item, id: cloudProjectKey(item.id) })),
+], ({ id }) => projectScope(id)));
+const projectNames = computed(() => new Map(projects.value.map(({ id, name }) => [id, name])));
+const projectOptions = computed<Choice<SidebarScope>[]>(() => {
+    const options: Choice<SidebarScope>[] = [
+        { id: "all", name: "全部项目" }, { id: "follow", name: followLabel.value }, { id: "unassigned", name: "无项目" },
+        ...projects.value,
+    ];
+    if (scope.value.startsWith("project:") && !options.some(({ id }) => id === scope.value))
+        options.push({ id: scope.value, name: "所选项目 · 资料暂不可读", disabled: true });
+    return options;
+});
 const showProjectNames = computed(() =>
     scope.value === "all" || (scope.value === "follow" && followedProject.value === undefined));
 const followLabel = computed(() => {
     const project = followedProject.value;
     if (project === undefined) return "跟随当前会话";
-    return `跟随 · ${project === null ? "无项目" : projectNames.value.get(project) || "项目资料读取中"}`;
+    return `跟随 · ${project === null ? "无项目" : projectNames.value.get(projectScope(project)) || "项目资料读取中"}`;
 });
 
 function projectName(card: BoardSession) {
-    if (card.projectId) return projectNames.value.get(card.projectId) || "项目资料读取中";
+    if (card.projectId) return projectNames.value.get(projectScope(card.projectId)) || "项目资料读取中";
     return confirmedSidebarProject(card) === null ? "无项目" : "项目待确认";
 }
 
@@ -331,7 +327,7 @@ const editorPorts: EditorPorts = {
         await nextTick();
         if (!sameAccount(card)) return;
         const title = sidebarElement<HTMLButtonElement>(`[data-task-id="${CSS.escape(card.id)}"]`);
-        (title?.closest("details[open]") ? title : viewSelector.value)?.focus();
+        (title?.closest("details[open]") ? title : sidebarElement<HTMLButtonElement>("#sidebar-view"))?.focus();
     },
 };
 

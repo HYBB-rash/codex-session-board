@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { localProjectFacts, projectChoices } from "../../ui/browse/project-choices.js";
 import {
     confirmedSidebarProject,
     currentSidebarSession,
     projectScope,
     sessionsInSidebarScope,
-    sidebarProjectOptions,
 } from "../../ui/browse/sidebar-scope.js";
 import type { BoardSession } from "../../ui/session.js";
 import { cloudProjectKey } from "../cloud-directory.js";
@@ -116,16 +116,27 @@ test("following a cached Chat or Work keeps the current highlight while project 
     assert.deepEqual(sessionsInSidebarScope(live, "follow", liveWork), [liveWork, confirmed]);
 });
 
-test("same-name projects show their host and directory with distinct option values", () => {
-    const options = sidebarProjectOptions([
+test("same-name projects retain their host, directory and stable selection ID", () => {
+    const projects = [
         { id: "id", hostId: local, hostLabel: "本机", label: "同名项目", paths: ["/local"] },
-        { id: "ssh-id", hostId: ssh, hostLabel: "macbook", label: "同名项目", paths: ["/remote"] },
-    ]);
+        {
+            id: "ssh-id",
+            hostId: ssh,
+            hostLabel: "macbook",
+            remote: true,
+            label: "同名项目 · macbook",
+            paths: ["/remote"],
+        },
+    ];
+    const options = projectChoices(
+        projects.map((item) => localProjectFacts(item)),
+        ({ id }) => projectScope(id),
+    );
     assert.deepEqual(
-        options.map(({ value, label }) => [value, label]),
+        options.map(({ id, name, description, group }) => [id, name, description, group?.name]),
         [
-            ["project:id", "同名项目 · 本机 · /local"],
-            ["project:ssh-id", "同名项目 · macbook · /remote"],
+            ["project:id", "同名项目", "/local", "本机"],
+            ["project:ssh-id", "同名项目", "/remote", "macbook"],
         ],
     );
 });

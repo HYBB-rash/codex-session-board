@@ -1818,7 +1818,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 paths: project.roots.map(({ path }) => path),
                 cached,
                 canCreate: !cached && route === hostId,
-                ...(hostId === "local" ? {} : { origin: "targetServer" }),
+                ...(hostId === "local" ? {} : { origin: "targetServer" as const }),
             }));
         });
     }

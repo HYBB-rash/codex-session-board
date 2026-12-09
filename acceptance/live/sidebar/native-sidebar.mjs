@@ -49,7 +49,7 @@ async function shell(client) {
 
 async function liveSections(client) {
     await until(
-        () => client.evaluate(`Boolean(${taskRoot}?.querySelector('.task-view select'))`),
+        () => client.evaluate(`Boolean(${taskRoot}?.querySelector('#sidebar-view'))`),
         "task sidebar enabled",
         30000,
     );
@@ -119,9 +119,14 @@ async function sendOrdinary(client, message) {
 
 async function view(client, mode) {
     await client.evaluate(`(() => {
-        const input = ${taskRoot}.querySelector('.task-view select');
-        input.value = ${JSON.stringify(mode)};
-        input.dispatchEvent(new Event('change', {bubbles:true}));
+        const trigger = ${taskRoot}.querySelector('#sidebar-view');
+        trigger.click();
+        const panel = ${taskRoot}.getElementById(trigger.getAttribute('aria-controls'));
+        const option = [...panel.querySelectorAll('[data-option-id]')].find(
+            (row) => row.dataset.optionId === ${JSON.stringify(mode)},
+        );
+        if (!option?.checkVisibility() || option.disabled) throw new Error('Task view is not selectable');
+        option.click();
     })()`);
     await until(
         async () => (await dom(client, section).visible()) === (mode === "native"),
