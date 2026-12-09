@@ -39,6 +39,7 @@ test("only a selected and completed answer supplies the reply timestamp", () => 
     assert.equal(cloudActivity(detail, false)?.phase, null);
     const successful = cloudActivity({ ...detail, current_node: "answer" }, false);
     assert.equal(successful?.phase?.state, "review");
+    assert.equal(successful?.promptAt, 10);
     assert.equal(successful?.replyAt, 20);
 });
 
@@ -125,7 +126,12 @@ test("tool failures and hidden response records do not terminate an otherwise un
             },
         },
     };
-    assert.deepEqual(cloudActivity(detail, false), { turnId: "user", phase: null, replyAt: null });
+    assert.deepEqual(cloudActivity(detail, false), {
+        turnId: "user",
+        promptAt: 30,
+        phase: null,
+        replyAt: null,
+    });
     const completed = { parent: "feedback", message: { ...answer, update_time: 50 } };
     const next = cloudActivity(
         { current_node: "completed", mapping: { ...detail.mapping, completed } },

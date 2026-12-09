@@ -1,6 +1,10 @@
 import { errorText } from "../../error-text.js";
 import { emptyRecord, phaseIsFromTurn } from "../../extensions/activity.js";
-import type { CloudTurnHint, LoadedCloudActivity } from "../../extensions/cloud-activity.js";
+import {
+    type CloudTurnHint,
+    cloudTime,
+    type LoadedCloudActivity,
+} from "../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -56,19 +60,23 @@ import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
 
-function loadedRunningIsCurrent(
-    phase: LoadedCloudActivity["phase"],
+function loadedTurnIsCurrent(
+    { phase, promptAt }: LoadedCloudActivity,
     before: CardRecord | undefined,
     previous: CloudConversation,
+    previousReply: number | null | undefined,
     since: number,
 ) {
-    if (phase.at < since) return false;
+    if (phase.terminal && before?.inputKey === phase.turnId) return true;
+    const startedAt = phase.terminal ? cloudTime(promptAt) : phase.at;
+    if (startedAt === null || startedAt < since || startedAt > phase.at) return false;
+    if (phase.terminal && previousReply != null && startedAt <= previousReply) return false;
     if (!before?.inputKey || before.phaseKey === phase.key) return true;
     if (phaseIsFromTurn(before.phaseKey, phase.turnId)) return false;
     const exactAt =
         previous.activity?.turnId === before.inputKey ? previous.activity.phase?.at : null;
     const after = Math.max(before.cloudPhaseAt ?? 0, exactAt ?? 0);
-    return after > 0 && phase.at > after;
+    return after > 0 && startedAt > after;
 }
 
 interface CloudBoardPorts {
@@ -720,9 +728,7 @@ export function createCloudBoard(
         if (previousReply != null && previousReply > phase.at) return false;
         const row = { ...previous, activity };
         const accepted = await recordObservation(active, row, since, available, (before) =>
-            phase.terminal
-                ? before?.inputKey === phase.turnId
-                : loadedRunningIsCurrent(phase, before, previous, since),
+            loadedTurnIsCurrent(activity, before, previous, previousReply, since),
         );
         if (!accepted) return false;
         if (phase.terminal) {

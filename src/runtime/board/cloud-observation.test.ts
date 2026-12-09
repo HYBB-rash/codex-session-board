@@ -61,6 +61,21 @@ test("a manual edit protects its column against a completion older than the sele
     );
 });
 
+test("dated detail from an older turn leaves a newer cloud record intact", () => {
+    const saved = observeCloudRecord(undefined, activity("new", "review", 80), 55, 100);
+    assert(saved);
+    assert.equal(observeCloudRecord(saved, activity("old", "in_progress", 70), 55, 100), undefined);
+    assert.equal(
+        observeCloudRecord(
+            saved,
+            { turnId: "old", promptAt: 70, phase: null, replyAt: null },
+            55,
+            100,
+        ),
+        undefined,
+    );
+});
+
 test("a server failure can replace a stop reason on the same cloud card and recover after retry", () => {
     function result(reason: string, at: number) {
         const activity = cloudActivity(
@@ -1115,7 +1130,7 @@ test("a loaded running turn still checks for an exact receipt of the same turn",
     assert.deepEqual(observed, [running]);
 });
 
-test("a completion hint replaces an App acknowledgement wait without reading exact detail", async () => {
+test("loaded completion wins an acknowledgement race and holds through stale detail", async () => {
     const row = cloudConversation({
         id: "00000000-0000-4000-8000-000000000026",
         is_archived: false,
@@ -1128,6 +1143,8 @@ test("a completion hint replaces an App acknowledgement wait without reading exa
     });
     const checks: boolean[] = [];
     const accepted: CloudActivity[] = [];
+    let clock = 1002000;
+    let exact = running;
     let exactReads = 0;
     const observer = createCloudObservation(
         {
@@ -1136,10 +1153,14 @@ test("a completion hint replaces an App acknowledgement wait without reading exa
             },
             read: async () => {
                 exactReads++;
-                return row;
+                return { ...row, activity: exact };
             },
             current() {},
-            accept: async () => true,
+            async accept(found) {
+                assert(found.activity);
+                accepted.push(found.activity);
+                return true;
+            },
             loadedActivity: {
                 async read(_id, hint) {
                     checks.push(hint.terminal);
@@ -1152,7 +1173,7 @@ test("a completion hint replaces an App acknowledgement wait without reading exa
             },
         },
         999,
-        () => 1002000,
+        () => clock,
     );
     const start = { turnId: "current-turn", terminal: false };
     assert(observer.followSubmission(row.id, start));
@@ -1163,6 +1184,14 @@ test("a completion hint replaces an App acknowledgement wait without reading exa
     assert.deepEqual(checks, [false, true]);
     assert.deepEqual(accepted, [finished]);
     assert.equal(exactReads, 0);
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.deepEqual(accepted, [finished]);
+    assert.equal(exactReads, 1);
+    exact = finished;
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.deepEqual(accepted, [finished, finished]);
 });
 
 test("a new submission cannot shorten the App rate-limit backoff", async () => {

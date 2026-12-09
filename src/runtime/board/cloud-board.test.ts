@@ -1916,6 +1916,15 @@ test("loaded Chat and Work phases update their cards during App limits without r
     const turnId = "00000000-0000-4000-8000-000000000075";
     const nextTurn = "00000000-0000-4000-8000-000000000076";
     const staleTurn = "00000000-0000-4000-8000-000000000077";
+    const quickTurn = "00000000-0000-4000-8000-000000000078";
+    const reopenedTurn = "00000000-0000-4000-8000-000000000079";
+    const phases = new Map([
+        [turnId, { at: 1001 }],
+        [nextTurn, { at: 1004 }],
+        [staleTurn, { at: 1003 }],
+        [quickTurn, { at: 1006, promptAt: 1005 }],
+        [reopenedTurn, { at: 1012, promptAt: 999 }],
+    ]);
     const rows = [null, "tpp"].map((origin, index) =>
         cloudConversation({
             id: `00000000-0000-4000-8000-00000000007${index}`,
@@ -1950,16 +1959,18 @@ test("loaded Chat and Work phases update their cards during App limits without r
             assert.equal(command.action, "loaded-activity");
             const { turnId: input, terminal } = command.hint;
             const state = terminal ? "review" : "in_progress";
-            const at = input === nextTurn ? 1004 : input === staleTurn ? 1003 : 1001;
+            const seen = phases.get(input);
+            assert(seen);
             reads.push(command.id);
             return {
                 turnId: input,
-                replyAt: terminal ? at : null,
+                promptAt: seen.promptAt,
+                replyAt: terminal ? seen.at : null,
                 phase: {
                     turnId: input,
                     key: JSON.stringify([input, state, []]),
                     state,
-                    at,
+                    at: seen.at,
                     terminal,
                     reason: "",
                 },
@@ -2002,21 +2013,22 @@ test("loaded Chat and Work phases update their cards during App limits without r
     );
     const base = {
         accountScope: owner.accountScope,
-        states: { review: "Review", in_progress: "Running" },
+        states: { review: "Review", in_progress: "Running", deferred: "Deferred" },
         sessions: [] as BoardSession[],
     };
     await board.snapshot(base, true);
     const activeGeneration = generation;
     assert(activeGeneration);
     const initialPendingReads = pendingReads;
-    const follow = async (input: string, terminal: boolean) => {
+    const follow = async (input: string, terminal: boolean, expected = true) => {
         for (const { id } of rows)
-            assert(
+            assert.equal(
                 board.followTurn(
                     activeGeneration,
                     { ...owner, threadId: id },
                     { turnId: input, terminal },
                 ),
+                expected,
             );
         await new Promise<void>((resolve) => setImmediate(resolve));
         const { sessions } = await board.snapshot(base, false);
@@ -2034,14 +2046,33 @@ test("loaded Chat and Work phases update their cards during App limits without r
     assert.deepEqual(await follow(turnId, true), expected("review"));
 
     clock = 1005000;
-    assert.deepEqual(await follow(turnId, false), expected("review"));
+    assert.deepEqual(await follow(turnId, false, false), expected("review"));
     assert.deepEqual(await follow(nextTurn, false), expected("in_progress"));
     assert.deepEqual(await follow(staleTurn, false), expected("in_progress"));
     assert.deepEqual(
         keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
         rows.map(() => [nextTurn, 1004]),
     );
-    assert.deepEqual(reads, Array.from({ length: 4 }, () => rows.map(({ id }) => id)).flat());
+    const manualKey = keys[1];
+    assert(manualKey);
+    const manual = records[manualKey];
+    assert(manual);
+    records[manualKey] = { ...manual, state: "deferred", manual: true, selectedAt: 1010 };
+    clock = 1012000;
+    const finished = rows.map(({ title }, index) => [
+        title,
+        index === 0 ? "review" : "deferred",
+        "Keep",
+        1006,
+        "high",
+    ]);
+    assert.deepEqual(await follow(quickTurn, true), finished);
+    assert.deepEqual(await follow(reopenedTurn, true), finished);
+    assert.deepEqual(
+        keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
+        rows.map(() => [quickTurn, 1006]),
+    );
+    assert.deepEqual(reads, Array.from({ length: 5 }, () => rows.map(({ id }) => id)).flat());
     assert.equal(pendingReads, initialPendingReads);
 });
 

@@ -3,6 +3,7 @@ import { type Phase, runtimeState } from "./activity.js";
 
 export interface CloudActivity {
     turnId: string | null;
+    promptAt?: number;
     phase: Phase | null;
     replyAt: number | null;
 }
@@ -142,10 +143,11 @@ export function cloudActivity(value: unknown, running: boolean): CloudActivity |
     const replyAt = cloudTime(reply?.update_time);
     const prompt = messages[promptIndex];
     if (typeof prompt?.id !== "string" || !prompt.id) return { turnId: null, phase: null, replyAt };
+    const promptAt = cloudTime(prompt.create_time);
     const terminal = running ? undefined : latestTerminal(messages, promptIndex);
     const status = running ? "inProgress" : terminal?.status;
     const at = running
-        ? cloudTime(prompt.create_time)
+        ? promptAt
         : (cloudTime(terminal?.entry.update_time) ??
           (status === "failed" ? cloudTime(terminal?.entry.create_time) : null));
     const decision =
@@ -159,5 +161,5 @@ export function cloudActivity(value: unknown, running: boolean): CloudActivity |
               terminal: !running,
           }
         : null;
-    return { turnId: prompt.id, phase, replyAt };
+    return { turnId: prompt.id, ...(promptAt !== null && { promptAt }), phase, replyAt };
 }

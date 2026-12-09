@@ -55,7 +55,7 @@ interface FollowedSubmission {
     expiresAt: number;
     hint: CloudTurnHint | undefined;
     earlyRecheckAt?: number | null;
-    loadedRunning?: true;
+    loadedPhase?: true;
     lastRow?: CloudConversation;
 }
 
@@ -107,6 +107,8 @@ export function observeCloudRecord(
     const freshPhase = phase !== null && phase.key !== before.phaseKey;
     const at = cloudTime(phase?.at);
     const latest = before.cloudPhaseAt ?? 0;
+    const observedAt = at ?? cloudTime(activity.promptAt);
+    if (freshInput && observedAt !== null && observedAt < latest) return undefined;
     const laterPhaseAt = at !== null && at <= now && at > latest;
     if (!freshInput && !freshPhase && !laterPhaseAt) return undefined;
     const next = {
@@ -334,7 +336,7 @@ export function createCloudObservation(
     function acceptLoadedActivity(id: ThreadId, submission?: FollowedSubmission) {
         const port = ports.loadedActivity;
         const hint = submission?.hint;
-        if (!hint || !port || submission.loadedRunning) return;
+        if (!hint || !port || submission.loadedPhase) return;
         return port
             .read(id, hint)
             .catch(() => null)
@@ -345,13 +347,9 @@ export function createCloudObservation(
                 if (!(await port.accept(id, activity)) || submitted.get(id) !== submission)
                     return false;
                 checked.set(id, clock());
-                if (hint.terminal) {
-                    submitted.delete(id);
-                    running.delete(id);
-                } else {
-                    submission.loadedRunning = true;
-                    running.add(id);
-                }
+                submission.loadedPhase = true;
+                if (hint.terminal) running.delete(id);
+                else running.add(id);
                 ports.published?.();
                 return true;
             });
@@ -418,7 +416,7 @@ export function createCloudObservation(
                 ([id, submission]) =>
                     !activeDetails.has(id) &&
                     (!cooldown.paused() ||
-                        (ports.loadedActivity && submission.hint && !submission.loadedRunning)) &&
+                        (ports.loadedActivity && submission.hint && !submission.loadedPhase)) &&
                     now >= (submission.earlyRecheckAt ?? (checked.get(id) ?? 0) + detailInterval),
             )
             .slice(0, slots)
