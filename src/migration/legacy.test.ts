@@ -752,8 +752,6 @@ function assertOfflineCard(cached: BoardCard | undefined): asserts cached is Boa
         version: 12,
         inputVersion: 7,
         followUp: true,
-        titleSyncPending: true,
-        titleSyncError: `${sourceOffline} title retry`,
         archivePending: true,
         catalogCurrent: false,
         readOnly: true,
@@ -763,6 +761,7 @@ function assertOfflineCard(cached: BoardCard | undefined): asserts cached is Boa
         sectionVersion: null,
     });
     assert.equal(cached.previewTurnId, undefined);
+    assert.equal(Object.hasOwn(cached, "titleSyncPending"), false);
 }
 
 async function assertReadOnly(service: BoardService, cached: BoardCard) {

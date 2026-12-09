@@ -15,9 +15,6 @@ interface SessionCardProps {
 type SessionCardActions = SessionCardProps & { actions: CardActions };
 
 function CardNotices({ session, actions }: { session: BoardSession; actions: CardActions }) {
-    const titleSync = session.titleSyncError
-        ? `标题同步待重试：${session.titleSyncError}`
-        : "标题正在同步";
     const messages = Object.entries({
         followUp: session.followUp && "有新输入，待复核",
         archive: actions.archiveMessage,
@@ -25,7 +22,6 @@ function CardNotices({ session, actions }: { session: BoardSession; actions: Car
         history: session.observationError && "历史读取失败，保留原状态",
         warning: session.observationWarning,
         project: session.projectIssue && "项目归属待确认",
-        title: session.titleSyncPending && titleSync,
     }).filter(([, message]) => message);
     return (
         <>{messages.map(([key, message]) => (

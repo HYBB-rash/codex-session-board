@@ -2,14 +2,12 @@ import { errorText } from "../error-text.js";
 import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.js";
 import { readLegacyTaskCandidates } from "../migration/session-placement.js";
 import type { LocalConversationTarget } from "../navigation/contract.js";
-import { afterDelay, whileActive, withInFlight, withTimeout } from "../runtime/requests.js";
+import { afterDelay, whileActive, withInFlight } from "../runtime/requests.js";
 import {
     emptyRecord,
     finalAnswer,
     type Phase,
-    projectedTitle,
     runtimePhase,
-    settleCardTitle,
     turnInput,
     unattributedInterruption,
 } from "./activity.js";
@@ -278,8 +276,6 @@ export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
     reason: string;
 };
 
-const titleRpcBudgetMs = 3000;
-const titleRetryDelayMs = 30000;
 const historyPollBudgetMs = 3000;
 const taskReadBackoffMs = 30000;
 const unsupportedOperation = "当前看板尚未接入这项操作";
@@ -353,12 +349,6 @@ function observedRecord(
     };
     if (leftDeferPlacement) delete next.deferred;
     return next;
-}
-
-function remainingTitleTime(deadline: number): number {
-    const remaining = deadline - performance.now();
-    if (remaining < 1) throw new Error("Codex 标题同步超时");
-    return Math.floor(remaining);
 }
 
 function moveDestination(
@@ -489,8 +479,6 @@ function cardObservation(
         ...((record.execution?.reason ?? record.reason) && {
             reason: record.execution?.reason ?? record.reason,
         }),
-        ...(record.title ? { titleSyncPending: true } : {}),
-        ...(record.title?.error ? { titleSyncError: record.title.error } : {}),
         ...(observationError ? { observationError } : {}),
         ...(position?.sectionId === null &&
         position.managed &&
@@ -544,8 +532,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         historyReads: new Map<string, HistoryRead>(),
         replySort: createReplySort(desktop),
         historySequence: 0,
-        titleInFlight: new Set<string>(),
-        nextTitleAttempt: new Map<string, { version: number; at: number }>(),
         ledger: emptyLedger(),
         openingDrafts: new Map<string, { projectId: string; result: Promise<DraftResult> }>(),
         restoring: new Set<string>(),
@@ -918,7 +904,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.runtimeDirty.clear();
         runtime.historyReads.clear();
         runtime.replySort = createReplySort(desktop);
-        runtime.nextTitleAttempt.clear();
         runtime.migrationRecords = readLegacyTaskCandidates(records);
         runtime.records = shared ? {} : records;
         runtime.taskCache = new Map(
@@ -1362,7 +1347,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !host.taskError &&
             !host.tasks?.failures.size &&
             !host.runtimeError;
-        await retryTitle(connection, oldestTitleRetry(connection.hostId, host));
         await readHistory(connection, host, context, history);
     }
 
@@ -1477,20 +1461,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (runtimePhase(current.status, latest)?.key !== phase.key)
             throw new Error("会话执行状态已变更，等待重新观察");
         return executionRecord(next, phase);
-    }
-
-    function oldestTitleRetry(hostId: HostId, host: HostSnapshot) {
-        if (!runtime.settings.syncTitles) return;
-        const now = Date.now();
-        let oldest: { job?: TitleJob; at: number } = { at: Infinity };
-        for (const { id } of host.active.values()) {
-            const job = host.currentActive.has(id) && pendingTitle(hostId, id);
-            if (!job) continue;
-            const retry = runtime.nextTitleAttempt.get(job.id);
-            const at = retry?.version === job.record.version ? retry.at : 0;
-            if (at <= now && at < oldest.at) oldest = { job, at };
-        }
-        return oldest.job;
     }
 
     function buildCard(
@@ -2014,25 +1984,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function updateSession(edit: Edit) {
         if (runtime.editing.has(edit.id)) throw new Error("该卡片正在保存");
-        const saved = await withInFlight(runtime.editing, edit.id, () => updateCard(edit));
-        const { connection, account, settled, titleEnabled } = saved;
-        if (
-            settled.titleSyncPending &&
-            accountKey(requiredContext()) === account &&
-            runtime.records[edit.id]?.version === settled.version
-        )
-            await retryTitle(connection, settled.threadId);
-        requireAccount(account);
-        const context = requiredContext();
-        const current = runtime.hosts.get(settled.hostId)?.active.get(settled.threadId);
-        const session = current ? buildCard(settled.hostId, current, context, true) : settled;
-        return {
-            ok: true as const,
-            session: withSessionLink(session),
-            titleEnabled,
-            titlePending: session.titleSyncPending,
-            titleError: session.titleSyncError,
-        };
+        return withInFlight(runtime.editing, edit.id, () => updateCard(edit));
     }
 
     async function resolveEdit(edit: Edit) {
@@ -2080,10 +2032,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await commitRecord(context, card.id, current.version, record, change, connection);
         publishThread(card.hostId, before);
         return {
-            connection,
-            account: accountKey(context),
-            settled: buildCard(card.hostId, before, context, true),
-            titleEnabled: runtime.settings.syncTitles,
+            ok: true as const,
+            session: withSessionLink(buildCard(card.hostId, before, context, true)),
         };
     }
 
@@ -2176,141 +2126,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host?.archived.delete(thread.id);
         host?.currentActive.add(thread.id);
         publishThread(hostId, thread);
-    }
-
-    async function syncTitle(
-        connection: HostConnection,
-        { threadId, id, record, title }: TitleJob,
-        deadline: number,
-    ): Promise<Thread | undefined> {
-        const available = () => runtime.records[id] === record && !runtime.editing.has(id);
-        const owner = await freshContext();
-        const before = await desktop.read(
-            connection,
-            threadId,
-            false,
-            remainingTitleTime(deadline),
-        );
-        const context = await freshContext(owner);
-        if (!available() || !runtime.settings.syncTitles) return;
-        const state = hostTasks() ? lifecycleState(record) : (title.state ?? null);
-        if (!hostTasks()) {
-            const position = placement(context, connection.hostId, before);
-            if (
-                !position.managed ||
-                presentState(context, position, runtime.settings.mode) !== state
-            )
-                return before;
-        }
-        const current = before.name || before.preview.split("\n")[0] || threadId;
-        if (projectedTitle(current, state) === current) return before;
-        throw new Error("宿主未提供可校验旧标题的条件写入");
-    }
-
-    function pendingTitle(hostId: HostId, threadId: ThreadId) {
-        if (!runtime.settings.syncTitles || !canWrite(runtime.settings, threadId)) return;
-        const id = encodeCardId(hostId, threadId);
-        const record = runtime.records[id];
-        if (
-            !record?.title ||
-            runtime.editing.has(id) ||
-            runtime.hosts.get(hostId)?.tasks?.failures.has(threadId)
-        )
-            return;
-        const account = accountKey(requiredContext());
-        const key = JSON.stringify([account, id]);
-        if (runtime.titleInFlight.has(key)) return;
-        return { threadId, id, key, account, record, title: record.title };
-    }
-
-    type TitleJob = NonNullable<ReturnType<typeof pendingTitle>>;
-
-    async function retryTitle(
-        connection: HostConnection,
-        candidate: ThreadId | TitleJob | undefined,
-    ): Promise<void> {
-        const job =
-            typeof candidate === "string" ? pendingTitle(connection.hostId, candidate) : candidate;
-        if (!job) return;
-        await withInFlight(runtime.titleInFlight, job.key, () =>
-            resolveTitle(connection, job).catch((error: unknown) =>
-                ports.proof("board-title-settlement-failed", {
-                    hostId: connection.hostId,
-                    threadId: job.threadId,
-                    error: errorText(error),
-                }),
-            ),
-        );
-    }
-
-    async function syncTitleWithinBudget(connection: HostConnection, job: TitleJob) {
-        const deadline = performance.now() + titleRpcBudgetMs;
-        let updated: Thread | undefined;
-        let failure: string | undefined;
-        try {
-            updated = await withTimeout(
-                syncTitle(connection, job, deadline),
-                Math.max(0, deadline - performance.now()),
-                "Codex 标题同步超时",
-            );
-            if (!updated) return;
-            desktop.assertCurrent(connection);
-        } catch (error) {
-            failure = errorText(error);
-        }
-        return { updated, failure };
-    }
-
-    function scheduleTitleRetry(id: string, version: number, failure: string | undefined) {
-        if (failure)
-            runtime.nextTitleAttempt.set(id, { version, at: Date.now() + titleRetryDelayMs });
-        else runtime.nextTitleAttempt.delete(id);
-    }
-
-    async function resolveTitle(connection: HostConnection, job: TitleJob): Promise<void> {
-        const { account, id, record, title } = job;
-        const sync = await syncTitleWithinBudget(connection, job);
-        if (!sync || !isCurrentTitleRecord(account, id, record)) return;
-        const { updated, failure } = sync;
-        const next =
-            failure !== undefined && failure === title.error
-                ? undefined
-                : settleCardTitle(record, failure);
-        const shared = hostTasks();
-        if (next && !(await saveTitleResult(connection, job, next, failure, shared))) return;
-        scheduleTitleRetry(id, runtime.records[id]?.version ?? record.version, failure);
-        if (updated && !failure && (shared || !runtime.editing.has(id)))
-            publishThread(connection.hostId, updated);
-    }
-
-    async function saveTitleResult(
-        connection: HostConnection,
-        { account, id, record }: TitleJob,
-        next: CardRecord,
-        failure: string | undefined,
-        shared: boolean,
-    ) {
-        if (shared) {
-            await commitRecord(requiredContext(), id, record.version, next, undefined, connection);
-            return true;
-        }
-        const changed = await ports.settleTitle({
-            account,
-            id,
-            expected: record.version,
-            ...(failure === undefined ? {} : { failure }),
-        });
-        if (!changed || runtime.records[id] !== record) return false;
-        runtime.records[id] = next;
-        return true;
-    }
-
-    function isCurrentTitleRecord(account: string, id: string, record: CardRecord): boolean {
-        return (
-            runtime.context !== undefined &&
-            accountKey(runtime.context) === account &&
-            runtime.records[id] === record
-        );
     }
 
     async function moveCard(

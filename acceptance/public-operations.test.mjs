@@ -551,7 +551,7 @@ test("disabling title sync still saves notes and never renames", async (context)
     const saved = await mcpUpdate(board.edit("save-note", "keep my note"));
     assert.equal(saved.isError, undefined);
     assert.equal(saved.structuredContent.ok, true);
-    assert.equal(saved.structuredContent.titleEnabled, false);
+    assert.equal(Object.hasOwn(saved.structuredContent, "titleEnabled"), false);
     assert.equal(saved.structuredContent.session.state, "review");
     assert.equal(saved.structuredContent.session.note, "keep my note");
     await board.nativeMove("blocked", 1010);

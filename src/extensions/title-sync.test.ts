@@ -182,14 +182,6 @@ function save(service: BoardService, note: string) {
     return service.update({ id, intent: "save-note", note, version, inputVersion, sectionVersion });
 }
 
-function deferred<Value>() {
-    let resolve!: (value: Value) => void;
-    const promise = new Promise<Value>((complete) => {
-        resolve = complete;
-    });
-    return { promise, resolve };
-}
-
 function conclude(row: Thread, completedAt: number) {
     row.status = { type: "idle" };
     row.updatedAt = completedAt;
@@ -233,137 +225,24 @@ test("legacy note saves never schedule a native title write", async (testContext
     assert.deepEqual(names, []);
 });
 
-test("foreground save supersedes a running title job without waiting for its reply", {
-    timeout: 7000,
-}, async (testContext) => {
-    const { reopen, names, native, records, seed } = fixture(testContext);
+test("reopening ignores a legacy title job and displays the complete current title", async (testContext) => {
+    const { reopen, names, native, records, seed, threads } = fixture(testContext);
     seed(first);
-    const inFlight = deferred<void>();
-    const reply = deferred<void>();
+    const row = phaseThread(threads);
+    row.name = "[待审阅]【进行中】 用户原文 [已阻塞]";
     let reads = 0;
-    native.read = async (row) => {
-        if (++reads === 1) {
-            inFlight.resolve();
-            await reply.promise;
-            row.name = "[待审阅] 已从外部核对";
-        }
-        return row;
+    native.read = async (current) => {
+        reads++;
+        return current;
     };
     const service = reopen();
-    const scan = service.refresh();
-    await inFlight.promise;
-    try {
-        const saved = await save(service, "较新的备注");
-        assert.equal(saved.session.state, "review");
-        assert.equal(saved.session.titleSyncPending, true);
-        assert.equal(records.account(account)[first]?.title?.state, "review");
-    } finally {
-        reply.resolve();
-        await scan;
-    }
-    assert.equal(records.account(account)[first]?.title?.state, "review");
     await service.refresh();
-    const current = records.account(account)[first];
-    assert.equal(current?.note, "较新的备注");
-    assert.equal(current?.version, 2);
-    assert.equal(current?.inputVersion, 3);
-    assert.equal(current?.title, undefined);
-    assert.deepEqual(names, []);
-});
-
-test("restart settles a previously applied title without another write", async (testContext) => {
-    const { reopen, names, records, seed, threads } = fixture(testContext);
-    seed(first);
-    const row = phaseThread(threads);
-    row.name = "[待审阅] 已写入的正文 [已阻塞]";
-    const reopened = reopen();
-    await reopened.refresh();
-    assert.equal(phaseCard(reopened).title, row.name);
-    assert.equal(phaseCard(reopened).titleSyncPending, undefined);
-    assert.deepEqual(records.account(account)[first], {
-        note: "持久备注",
-        version: 1,
-        inputVersion: 3,
-    });
-    assert.deepEqual(names, []);
-});
-
-test("legacy title reconciliation preserves external edits without a conditional write", async (testContext) => {
-    const { reopen, names, records, seed, threads } = fixture(testContext);
-    seed(first);
-    const row = phaseThread(threads);
-    row.name = "用户刚改的标题 [已阻塞]";
-    const service = reopen();
-    await service.refresh();
-    const saved = await save(service, "标题冲突后保留的备注");
-    assert.equal(row.name, "用户刚改的标题 [已阻塞]");
+    assert.equal(reads, 0);
+    assert.equal(phaseCard(service).title, row.name);
+    assert.equal(phaseCard(service).version, 1);
+    const saved = await save(service, "仍可编辑备注");
     assert.equal(saved.session.title, row.name);
-    assert.equal(saved.session.titleSyncPending, true);
-    assert.match(saved.session.titleSyncError ?? "", /条件写入/);
-    assert.equal(records.account(account)[first]?.title?.state, "review");
-    assert.deepEqual(names, []);
-
-    row.name = "[待审阅] 用户刚改的标题 [已阻塞]";
-    const restarted = reopen();
-    await restarted.refresh();
-    const card = phaseCard(restarted);
-    assert.equal(card.title, row.name);
-    assert.equal(card.note, saved.session.note);
-    assert.equal(card.version, saved.session.version);
-    assert.equal(card.titleSyncPending, undefined);
-    assert.deepEqual(names, []);
-});
-
-test("a failed native title read keeps the job recoverable after reopening", async (testContext) => {
-    const { reopen, names, native, records, seed, threads } = fixture(testContext);
-    seed(first);
-    const row = phaseThread(threads);
-    row.name = "[待审阅] 独立保存的标题";
-    const read = native.read;
-    native.read = async () => {
-        throw new Error("native read failed");
-    };
-    const service = reopen();
-    await service.refresh();
-    const pending = records.account(account)[first];
-    assert.equal(pending?.note, "持久备注");
-    assert.equal(pending?.version, 1);
-    assert.match(pending?.title?.error ?? "", /native read failed/);
-
-    native.read = read;
-    const restarted = reopen();
-    await restarted.refresh();
-    const card = phaseCard(restarted);
-    assert.equal(card.title, row.name);
-    assert.equal(card.note, pending?.note);
-    assert.equal(card.version, pending?.version);
-    assert.equal(card.titleSyncPending, undefined);
-    assert.deepEqual(names, []);
-});
-
-test("a frequently failing title retries behind other pending cards", async (testContext) => {
-    const { reopen, names, native, records, seed, threads } = fixture(testContext);
-    seed(first);
-    seed(second);
-    const other = threads.get(second);
-    assert(other);
-    other.name = "[待审阅] 第二张卡片";
-    const now = Date.now();
-    let elapsed = 0;
-    testContext.mock.method(Date, "now", () => now + elapsed);
-    const reads: ThreadId[] = [];
-    native.read = async (row) => {
-        reads.push(row.id);
-        if (row.id === first) throw new Error("first thread is unavailable");
-        return row;
-    };
-    const service = reopen();
-    await service.refresh();
-    elapsed += 31000;
-    await service.refresh();
-    assert.deepEqual(reads, [first, second]);
-    assert.ok(records.account(account)[first]?.title?.error);
-    assert.equal(records.account(account)[second]?.title, undefined);
+    assert.equal(records.account(account)[first]?.note, "仍可编辑备注");
     assert.deepEqual(names, []);
 });
 
@@ -476,27 +355,4 @@ test("first native input advances the same revision before a save or a history s
     const record = records.account(account)[first];
     assert.ok(record?.inputKey);
     assert.equal(record.confirmedInputKey, record.inputKey);
-});
-
-test("a hanging native title read respects the shared three-second budget", {
-    timeout: 6000,
-}, async (testContext) => {
-    const { reopen, names, native, records, seed, threads } = fixture(testContext);
-    seed(first);
-    const service = reopen();
-    const outcome = deferred<Thread>();
-    native.read = async () => outcome.promise;
-    const started = performance.now();
-    try {
-        await service.refresh();
-        assert.ok(performance.now() - started < 3500);
-        const card = phaseCard(service);
-        assert.equal(card.titleSyncPending, true);
-        assert.match(card.titleSyncError ?? "", /标题同步超时/);
-        assert.equal(records.account(account)[first]?.note, "持久备注");
-    } finally {
-        outcome.resolve(phaseThread(threads));
-    }
-    await Promise.resolve();
-    assert.deepEqual(names, []);
 });

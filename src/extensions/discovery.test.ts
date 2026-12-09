@@ -953,7 +953,7 @@ test("host deferral commits once without a legacy title task", async (testContex
     });
     assert.equal(saved.session.title, title);
     assert.equal(saved.session.state, "deferred");
-    assert.equal(saved.titlePending, undefined);
+    assert.equal(Object.hasOwn(saved, "titlePending"), false);
     assert.equal(saved.session.version, version + 1);
     await service.refresh();
     assert.equal(service.snapshot().sessions[0]?.state, "deferred");
@@ -983,7 +983,7 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         await service.refresh();
         assert.equal(session.section, null);
         assert.equal(card().title, session.name);
-        assert.equal(card().titleSyncPending, undefined);
+        assert.equal(Object.hasOwn(card(), "titleSyncPending"), false);
     };
     await refresh();
     assert.equal(card().state, "in_progress");
