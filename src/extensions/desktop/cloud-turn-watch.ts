@@ -40,7 +40,7 @@ function transcriptTurns(view: Element, previousUserId?: string) {
     return { userId, runningId, hintedId };
 }
 
-export function observeCloudTurn(surface: HTMLElement, notify: (hint: CloudTurnHint) => void) {
+export function observeCloudTurn(surface: Element, notify: (hint: CloudTurnHint) => void) {
     let last: CloudTurnHint | undefined;
     let latestUserId: string | undefined;
     const publish = () => {

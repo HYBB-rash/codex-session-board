@@ -79,7 +79,7 @@ function readMainConversation(
     return { thread, ready: thread !== null && !loading };
 }
 
-function renderedCloudThread(surface: Element | null, threadId: ThreadId): MainThread | null {
+function cloudConversationPage(surface: Element | null, threadId: ThreadId) {
     const markers = [...(surface?.querySelectorAll(`[${conversationId}]`) ?? [])].filter(
         (marker) =>
             !marker.closest(inactivePage) &&
@@ -87,7 +87,15 @@ function renderedCloudThread(surface: Element | null, threadId: ThreadId): MainT
             marker.closest(`[${focusArea}]`)?.getAttribute(focusArea) === "main" &&
             marker.getAttribute(conversationId) === `chatgpt:${threadId}`,
     );
-    return markers.length === 1 ? { cloud: true, threadId } : null;
+    return markers.length === 1 ? (markers[0]?.closest(activePage) ?? null) : null;
+}
+
+export function renderedCloudPage(threadId: ThreadId) {
+    return cloudConversationPage(activeMainSurface(), threadId);
+}
+
+function renderedCloudThread(surface: Element | null, threadId: ThreadId): MainThread | null {
+    return cloudConversationPage(surface, threadId) ? { cloud: true, threadId } : null;
 }
 
 function renderedLocalThread(surface: Element | null, resolveHost: ResolveHost): ThreadRef | null {

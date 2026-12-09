@@ -2,6 +2,7 @@
 
 import { ipcRenderer } from "electron";
 import { errorText } from "../error-text.js";
+import type { CloudTurnHint } from "../extensions/cloud-activity.js";
 import {
     cloudGeneration,
     cloudPage,
@@ -15,8 +16,10 @@ import {
     isThreadId,
 } from "../extensions/desktop/connection.js";
 import {
+    type MainConversation,
     mainWatchAnchor,
     observeMainConversation,
+    renderedCloudPage,
     stopMainWatch,
     type WatchMainConversation,
 } from "../extensions/desktop/main-conversation.js";
@@ -244,6 +247,50 @@ function bindMainWatch(container: HTMLElement, desktop: DesktopConnection) {
     };
 }
 
+function bindTaskCloudWatch(
+    container: HTMLElement,
+    notify: (target: Extract<MainConversation, { cloud: true }>, hint: CloudTurnHint) => void,
+) {
+    let visible = false;
+    let current: MainConversation | null = null;
+    let stopTurn: (() => void) | undefined;
+
+    function update() {
+        stopTurn?.();
+        stopTurn = undefined;
+        if (!visible || !current || !("cloud" in current)) return;
+        const target = current;
+        const page = renderedCloudPage(target.threadId);
+        if (page)
+            stopTurn = observeCloudTurn(page, (hint) => {
+                if (
+                    container.checkVisibility({ visibilityProperty: true }) &&
+                    renderedCloudPage(target.threadId) === page
+                )
+                    notify(target, hint);
+            });
+    }
+
+    return {
+        watch(listener: Parameters<WatchMainConversation>[0]) {
+            const stop = observeMainConversation(container, (conversation) => {
+                current = conversation;
+                update();
+                listener(conversation);
+            });
+            return () => {
+                stop();
+                current = null;
+                update();
+            };
+        },
+        show(next: boolean) {
+            visible = next;
+            update();
+        },
+    };
+}
+
 function desktopBoard(
     mountBoard: MountBoard,
     mountTasks: MountTasks,
@@ -387,11 +434,28 @@ function desktopBoard(
             }),
         mountTasks(surface, expand) {
             const { container } = surface;
+            const mainTurn = bindTaskCloudWatch(container, ({ accountScope, threadId }, hint) => {
+                const owner = board.cloudAccount();
+                const generation = cloud.generation();
+                if (
+                    !mountedBoard &&
+                    generation &&
+                    owner?.accountScope === accountScope &&
+                    cloud.followTurn(generation, { ...owner, threadId }, hint)
+                )
+                    changes.nativeChanged();
+            });
             const unmount = mountTasks(
-                surface,
+                {
+                    container,
+                    setNativeSectionsHidden(visible) {
+                        surface.setNativeSectionsHidden(visible);
+                        mainTurn.show(visible);
+                    },
+                },
                 createTaskSidebarBoard(board, cloud),
                 expand,
-                (listener) => observeMainConversation(container, listener),
+                mainTurn.watch,
                 changes,
             );
             const stopMain = bindMainWatch(container, desktop);
