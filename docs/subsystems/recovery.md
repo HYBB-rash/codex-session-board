@@ -15,3 +15,7 @@ An applied native write can lose its receipt. That outcome requires different re
 ## Restore and verification
 
 Native unarchive and board placement are separate commits. Capturing both placement intent and the send boundary lets reopening verify the active catalog and finish placement. A definitive rejection permits retry. An ambiguous result retains the pending intent to avoid repeating the native write. [Restore regressions](../../src/extensions/discovery.test.ts)
+
+## Host session recovery
+
+On the same host, reading the ledger directory and reading each task are separate confirmation boundaries. An individual read failure retains the last confirmed summary and suspends that session’s management routes. The failure is scoped to the ledger and revision so routine observation can back off. Manual refresh, a newer revision, or a new connection generation can verify the task again. The recovery list offers the historical summary and a recheck. Opening a native overlay requires an enforceable read-only capability. [Host eligibility](../../src/extensions/service.ts) · [Session recovery regression](../../src/extensions/discovery.test.ts)
