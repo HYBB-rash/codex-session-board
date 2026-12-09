@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cloudActivity } from "./cloud-activity.js";
+import { cloudActivity, cloudArchiveTranscript } from "./cloud-activity.js";
 
 const prompt = (id: string, at: number) => ({ id, author: { role: "user" }, create_time: at });
 const answer = {
@@ -21,6 +21,44 @@ const serverError = {
     update_time: null,
     metadata: { finish_details: { type: "interrupted", reason: "server_error" } },
 };
+
+test("an archive transcript exposes only visible text on the selected branch", () => {
+    const content = (text: string) => ({
+        content_type: "text",
+        parts: [text, { attachment: true }],
+    });
+    const node = (parent: string | null, message: unknown) => ({ parent, message });
+    const reply = (text: string) => ({ ...answer, content: content(text) });
+    const transcript = cloudArchiveTranscript({
+        current_node: "final",
+        mapping: {
+            root: node(null, null),
+            prompt: node("root", { ...prompt("prompt", 10), content: content("Question") }),
+            analysis: node("prompt", { ...reply("Internal"), channel: "analysis" }),
+            hidden: node("analysis", {
+                ...reply("Hidden"),
+                metadata: { is_visually_hidden_from_conversation: true },
+            }),
+            alternative: node("prompt", reply("Other branch")),
+            final: node("hidden", reply("Answer")),
+        },
+    });
+    assert.deepEqual(transcript, {
+        turns: [
+            {
+                id: "prompt",
+                messages: [
+                    { id: "prompt", role: "userMessage", text: "Question" },
+                    { id: "reply", role: "agentMessage", text: "Answer" },
+                ],
+            },
+        ],
+    });
+    assert.throws(
+        () => cloudArchiveTranscript({ current_node: "missing", mapping: {} }),
+        /未返回可核对/,
+    );
+});
 
 test("only a selected and completed answer supplies the reply timestamp", () => {
     const detail = {

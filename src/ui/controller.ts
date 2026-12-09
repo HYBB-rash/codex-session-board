@@ -212,11 +212,10 @@ export function startBoardPage(
     async function openSession(
         id: string,
         native?: () => Promise<boolean>,
-        reportError = (message: string) => announce(message, true),
     ): Promise<true | undefined> {
         if (sessionActionBlocked(id) || openingSession) return;
         if (sessionById(id)?.canOpen === false) {
-            reportError("主机暂不可用，无法打开会话。");
+            announce("主机暂不可用，无法打开会话。", true);
             return;
         }
         openingSession = true;
@@ -227,7 +226,7 @@ export function startBoardPage(
             announce("已发送会话跳转请求。");
             return true;
         } catch (error) {
-            reportError(errorText(error));
+            announce(errorText(error), true);
             return;
         } finally {
             openingSession = false;
@@ -551,18 +550,6 @@ export function startBoardPage(
     }
     const archive = createBoardArchive({
         windowRequest: transport,
-        async openCloud(id, restoreFocus) {
-            if (!openConversation) return "当前无法打开云端会话。";
-            let failure: string | undefined;
-            const opened = await openSession(
-                id,
-                () => openConversation(id, undefined, restoreFocus),
-                (message) => {
-                    failure = message;
-                },
-            );
-            return opened ?? failure;
-        },
         ...page,
         displaySnapshot,
         changes,

@@ -365,19 +365,23 @@ test("archive history reads older pages without waiting for the catalogue and pr
         async send() {},
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
-            if (command.action === "directory") return directory;
-            if (command.action === "history") {
-                if (!command.archived) return active;
-                archivedReads.push(command.offset);
-                if (!command.offset) return { rows: [chat, work], nextOffset: 100 };
-                assert.equal(command.offset, 100);
-                if (archivedReads.length === 2) throw new Error("later page unavailable");
-                return { rows: [work, older], nextOffset: null };
-            }
-            if (command.action === "open") {
-                assert.equal(command.projectId, project.id);
-                opened.push(command.id);
-                return null;
+            switch (command.action) {
+                case "directory":
+                    return directory;
+                case "history":
+                    if (!command.archived) return active;
+                    archivedReads.push(command.offset);
+                    if (!command.offset) return { rows: [chat, work], nextOffset: 100 };
+                    assert.equal(command.offset, 100);
+                    if (archivedReads.length === 2) throw new Error("later page unavailable");
+                    return { rows: [work, older], nextOffset: null };
+                case "open":
+                    assert.equal(command.projectId, project.id);
+                    opened.push(command.id);
+                    return null;
+                case "archive-transcript":
+                    assert.equal(command.id, work.id);
+                    return { row: work, transcript: { turns: [] } };
             }
             assert.equal(command.action, "change");
             assert.equal(command.id, work.id);
@@ -424,7 +428,8 @@ test("archive history reads older pages without waiting for the catalogue and pr
         );
         const [, archivedWork] = early.archivedSessions;
         assert(archivedWork?.canOpen && archivedWork.canRestore);
-        await board.open(archivedWork.id, "board");
+        await assert.rejects(board.open(archivedWork.id, "board"), /恢复后可继续对话/);
+        assert.deepEqual(await board.archiveTranscript(archivedWork.id), { turns: [] });
         assert.equal(archivedWork.note, "Keep");
         assert.deepEqual(archivedReads, [0]);
         finishActive({ rows: [activeChat], nextOffset: null });
@@ -441,7 +446,7 @@ test("archive history reads older pages without waiting for the catalogue and pr
         const [activeChatCard] = merged.sessions;
         assert(activeChatCard?.canOpen);
         await board.open(activeChatCard.id, "board");
-        assert.deepEqual(opened, [work.id, chat.id]);
+        assert.deepEqual(opened, [chat.id]);
         const result = await board.changeConversation(
             archivedWork.id,
             { kind: "archive", archived: false, updatedAt: 0 },
@@ -894,9 +899,15 @@ test("direct editing and opening saved cloud cards use an exact App read during 
                     return directory;
                 case "read":
                     requests.push(`read:${command.id}`);
-                    if (command.id === chat.id) return { ...chat, projectId: "g-p-current" };
                     if (!workReadable) throw new Error("App 无法访问此会话");
                     return work;
+                case "archive-transcript":
+                    requests.push(`archive-transcript:${command.id}`);
+                    assert.equal(command.id, chat.id);
+                    return {
+                        row: { ...chat, projectId: "g-p-current" },
+                        transcript: { turns: [] },
+                    };
                 case "change": {
                     const { change } = command;
                     assert(change.kind !== "project");
@@ -954,7 +965,7 @@ test("direct editing and opening saved cloud cards use an exact App read during 
         await assert.rejects(board.verifyEdit(savedWork.id), /App 无法访问此会话/);
         const waiting = await board.snapshot(base, false, true);
         assert.equal(waiting.sessions[0]?.canRename, false);
-        await board.open(savedChat.id);
+        await board.archiveTranscript(savedChat.id);
         workReadable = true;
         await board.verifyEdit(savedWork.id);
         const confirmed = await board.snapshot(base, false, true);
@@ -977,10 +988,9 @@ test("direct editing and opening saved cloud cards use an exact App read during 
             { kind: "archive", archived: false, updatedAt: liveChat.updatedAt },
             "board",
         );
-        assert.deepEqual(requests.slice(0, 6), [
+        assert.deepEqual(requests.slice(0, 5), [
             `read:${work.id}`,
-            `read:${chat.id}`,
-            `open:${chat.id}:g-p-current`,
+            `archive-transcript:${chat.id}`,
             `read:${work.id}`,
             `change:${work.id}:rename`,
             `change:${chat.id}:archive`,
@@ -1319,12 +1329,10 @@ test("rate-limited Chat and Work save local notes while keeping cached placement
     assert.equal(chat.canEditCloudNote, undefined);
     assert.equal(chat.presence, "cachedUnknown");
     assert.equal(work.priorityRevision, undefined);
-    await reopened.open(chat.id, "board");
+    await assert.rejects(reopened.archiveTranscript(chat.id), /限流/);
+    await assert.rejects(reopened.open(chat.id, "board"), /恢复后可继续对话/);
     await reopened.open(work.id, "board");
-    assert.deepEqual(opens, [
-        { id: oldChat.id, projectId: oldChat.projectId },
-        { id: oldWork.id, projectId: null },
-    ]);
+    assert.deepEqual(opens, [{ id: oldWork.id, projectId: null }]);
     const refused = await reopened.changeConversation(
         chat.id,
         { kind: "archive", archived: false, updatedAt: chat.updatedAt },
@@ -1464,13 +1472,13 @@ test("live cloud cards with confirmed project routes open without catalogue or d
         assert(projectlessChat?.canOpen && projectlessWork?.canOpen && projectWork?.canOpen);
         assert(workCard?.canOpen && chatCard?.canOpen);
         await board.open(projectlessChat.id, "board");
-        await board.open(projectlessWork.id, "board");
+        await assert.rejects(board.open(projectlessWork.id, "board"), /恢复后可继续对话/);
         await board.open(chatCard.id, "board");
-        await board.open(projectWork.id, "board");
+        await assert.rejects(board.open(projectWork.id, "board"), /恢复后可继续对话/);
         assert.deepEqual(details, []);
         await board.open(workCard.id, "board");
         assert.deepEqual(details, [work.id]);
-        assert.deepEqual(opens, [null, null, chat.projectId, "g-p-work", null]);
+        assert.deepEqual(opens, [null, chat.projectId, null]);
     } finally {
         finishDirectory({ conversations: [], projects: [], issues: [], conflicts: [] });
         await scanning;

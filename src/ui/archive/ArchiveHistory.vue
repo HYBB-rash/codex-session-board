@@ -9,14 +9,14 @@
     </header>
     <p class="feedback archive-feedback" role="status">{{ message }}</p>
     <template v-if="reading">
-        <button type="button" class="quiet" data-side-chat-fallback @click="back">返回已归档会话</button>
+        <button ref="readerBack" type="button" class="quiet" data-side-chat-fallback @click="returnToHistory">返回已归档会话</button>
         <SideChatActivity v-if="selectedActivity" :activity="selectedActivity" />
         <p v-if="reading.loading" role="status">正在读取会话…</p>
         <p v-else-if="reading.turns && !reading.turns.some((turn) => turn.messages.length)">此会话没有文本记录。</p>
         <div v-else class="archive-transcript">
             <div v-for="turn in reading.turns" :key="turn.id">
                 <section v-for="item in turn.messages" :key="item.id">
-                    <strong>{{ item.role === "userMessage" ? "你" : "Codex" }}</strong>
+                    <strong>{{ item.role === "userMessage" ? "你" : readerAssistantLabel }}</strong>
                     <div>{{ item.text }}</div>
                 </section>
             </div>
@@ -58,17 +58,12 @@
 
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
+import type { ArchiveTranscript } from "../../extensions/archive-transcript.js";
 import { withInFlight } from "../../runtime/requests.js";
 import type { CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
-import type { OpenCloudArchive } from "./controls";
 import type { ResultTarget } from "./recent-results";
-
-interface HistoryTurn {
-    id: string;
-    messages: { id: string; role: string; text: string }[];
-}
 
 const props = defineProps<{
     sessions(): BoardSession[];
@@ -79,13 +74,13 @@ const props = defineProps<{
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
     read(id: string): Promise<unknown>;
-    openCloud: OpenCloudArchive;
     restore(session: BoardSession, inline: () => boolean): Promise<string | undefined>;
 }>();
-type Reading = { session: BoardSession; turns?: HistoryTurn[]; loading: boolean };
+type Reading = { session: BoardSession; turns?: ArchiveTranscript["turns"]; loading: boolean; scroll: number };
 const dialog = ref<HTMLDialogElement>();
 const query = ref("");
 const moreButton = ref<HTMLButtonElement>();
+const readerBack = ref<HTMLButtonElement>();
 const reading = shallowRef<Reading>();
 const loadingArchive = ref(false);
 const message = ref("");
@@ -95,6 +90,10 @@ let visit = 0;
 const selectedActivity = computed(() => props.sessions().find((session) =>
     session.id === reading.value?.session.id && session.accountScope === reading.value?.session.accountScope,
 )?.sideChatActivity);
+const readerAssistantLabel = computed(() => {
+    const source = reading.value?.session.cloudSource;
+    return source ? cloudSourceLabels[source] : "Codex";
+});
 
 const emptyHistoryText = computed(() => {
     const status = props.cloudStatus();
@@ -177,33 +176,15 @@ function focusArchiveRow(history: HTMLDialogElement, id: string) {
     return Boolean(row);
 }
 
-async function viewCloudArchive(session: BoardSession) {
-    const history = dialog.value;
-    if (!history?.open) return;
-    const scroll = history.scrollTop;
-    back();
-    history.close();
-    let returned = false;
-    function restoreFocus() {
-        if (returned || !history?.isConnected) return;
-        returned = true;
-        if (!history.open) history.showModal();
-        history.scrollTop = scroll;
-        focusArchiveRow(history, session.id);
-    }
-    const opened = await props.openCloud(session.id, restoreFocus);
-    if (opened !== true) restoreFocus();
-    if (typeof opened === "string" && history.isConnected && history.open)
-        message.value = opened;
-}
-
 async function open(session: BoardSession) {
-    if (session.cloudSource) return viewCloudArchive(session);
-    const current = reactive<Reading>({ session, loading: true });
+    const current = reactive<Reading>({ session, loading: true, scroll: dialog.value?.scrollTop ?? 0 });
     reading.value = current;
     message.value = "";
+    void nextTick(() => {
+        if (reading.value === current) readerBack.value?.focus();
+    });
     try {
-        const result = await props.read(session.id) as { turns: HistoryTurn[] };
+        const result = await props.read(session.id) as ArchiveTranscript;
         current.turns = result.turns;
     } catch (error) {
         if (reading.value === current)
@@ -211,6 +192,16 @@ async function open(session: BoardSession) {
     } finally {
         current.loading = false;
     }
+}
+
+async function returnToHistory() {
+    const selected = reading.value;
+    back();
+    await nextTick();
+    const history = dialog.value;
+    if (!selected || !history?.open || reading.value) return;
+    history.scrollTop = selected.scroll;
+    focusArchiveRow(history, selected.session.id);
 }
 
 async function restoreArchive(session: BoardSession) {

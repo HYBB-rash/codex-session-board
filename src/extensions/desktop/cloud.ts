@@ -1,6 +1,11 @@
 import { errorText } from "../../error-text.js";
 import { object } from "../../object.js";
-import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
+import type { ArchiveTranscript } from "../archive-transcript.js";
+import {
+    type CloudActivity,
+    type CloudTurnHint,
+    cloudArchiveTranscript,
+} from "../cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectoryCheckpoint,
@@ -32,6 +37,7 @@ export type CloudRequest =
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number; observe?: true }
     | { action: "read"; id: ThreadId; observe?: true }
+    | { action: "archive-transcript"; id: ThreadId }
     | { action: "project-targets"; id: ThreadId }
     | { action: "loaded-activity"; id: ThreadId; hint: CloudTurnHint; waitForTerminal?: true }
     | { action: "submitted-activity"; id: ThreadId; draftId: string }
@@ -52,6 +58,7 @@ export interface CloudReplies {
     projects: CloudProject[];
     history: CloudHistoryWindow;
     read: CloudConversation;
+    "archive-transcript": { row: CloudConversation; transcript: ArchiveTranscript };
     "project-targets": CloudProjectTargets;
     "loaded-activity": CloudActivity | null;
     "submitted-activity": CloudActivity | null;
@@ -108,7 +115,11 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read")
         return { action, id, ...(observe === true && { observe: true as const }) };
-    if (action === "project-targets") return { action, id };
+    switch (action) {
+        case "archive-transcript":
+        case "project-targets":
+            return { action, id };
+    }
     if (action === "loaded-activity") return parseLoadedActivity(id, value);
     if (action === "submitted-activity") return { action, id, draftId: parseLoadedDraft(draftId) };
     if (action === "change") return parseCloudWrite(id, value);
@@ -230,7 +241,7 @@ function cloudReader(
     };
 }
 
-function readCloudConversation(
+function readCloudDetail(
     { id, accountId, userId }: DesktopAccount & { id: ThreadId },
     resolve: Resolve,
     current: () => void,
@@ -244,17 +255,35 @@ function readCloudConversation(
         "C",
     );
     return async () => {
-        const row = cloudConversation(
-            await exact(id, {
-                expectedIdentity: { accountId, userId },
-                signal: AbortSignal.timeout(12000),
-            }),
-            true,
-        );
+        const detail = await exact(id, {
+            expectedIdentity: { accountId, userId },
+            signal: AbortSignal.timeout(12000),
+        });
         current();
-        if (row.id !== id) throw new Error("App 云端会话回执不一致");
-        return row;
+        if (object<"conversation_id">(detail)?.conversation_id !== id)
+            throw new Error("App 云端会话回执不一致");
+        return detail;
     };
+}
+
+function readCloudConversation(
+    owner: DesktopAccount & { id: ThreadId },
+    resolve: Resolve,
+    current: () => void,
+) {
+    const read = readCloudDetail(owner, resolve, current);
+    return async () => cloudConversation(await read(), true);
+}
+
+async function readArchivedTranscript(
+    owner: DesktopAccount & { id: ThreadId },
+    resolve: Resolve,
+    current: () => void,
+) {
+    const detail = await readCloudDetail(owner, resolve, current)();
+    const row = cloudConversation(detail, true);
+    if (!row.archived) throw new Error("App 当前未确认此会话处于归档状态，请刷新历史。");
+    return { row, transcript: cloudArchiveTranscript(detail) };
 }
 
 async function cloudChange(
@@ -375,6 +404,8 @@ export async function cloudWorld(
         return cloudHistoryWindow(page, archived, offset);
     }
     if (command.action === "read") return readCloudConversation(command, resolve, current)();
+    if (command.action === "archive-transcript")
+        return readArchivedTranscript(command, resolve, current);
     if (command.action === "project-targets")
         return readCloudProjectTargets(
             scope,

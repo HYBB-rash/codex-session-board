@@ -7,13 +7,7 @@ import type { ProjectTag } from "../shared/card/details";
 import type { DesktopResults } from "./pilot";
 import type { AccountResults } from "./recent-results";
 
-export type OpenCloudArchive = (
-    id: string,
-    restoreFocus: () => void,
-) => Promise<true | string | undefined>;
-
 interface ArchivePorts extends BoardWritePorts {
-    openCloud: OpenCloudArchive;
     windowRequest: BoardRequest;
     request(path: string, body?: object): Promise<unknown>;
     project(session: BoardSession): ProjectTag;
@@ -90,7 +84,6 @@ export function createBoardArchive(ports: ArchivePorts) {
         date: ports.date,
         busy: (session: BoardSession) => ports.changes.busy(ports.snapshot().accountScope, session),
         read: (id: string) => ports.request("/api/archive-read", { id }),
-        openCloud: ports.openCloud,
         restore: (session: BoardSession, inline: () => boolean) => restore(session, inline),
     };
 

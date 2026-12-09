@@ -1,5 +1,6 @@
 import { object } from "../object.js";
 import { type Phase, runtimeState } from "./activity.js";
+import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript.js";
 
 export interface CloudActivity {
     turnId: string | null;
@@ -104,6 +105,44 @@ function visibleAssistant(entry: Message) {
         visible(entry) &&
         (!metadata || !Object.hasOwn(metadata, "post_response_feedback"))
     );
+}
+
+function archiveText(entry: Message): ArchiveTextMessage | undefined {
+    const user = visiblePrompt(entry);
+    const assistant =
+        visibleAssistant(entry) &&
+        (entry.channel == null || entry.channel === "final") &&
+        (entry.recipient == null || entry.recipient === "all");
+    const content = object<"content_type" | "parts">(entry.content);
+    if (
+        typeof entry.id !== "string" ||
+        (!user && !assistant) ||
+        (content?.content_type !== "text" && content?.content_type !== "multimodal_text") ||
+        !Array.isArray(content.parts)
+    )
+        return;
+    return {
+        id: entry.id,
+        role: user ? "userMessage" : "agentMessage",
+        text: content.parts.filter((part) => typeof part === "string").join("\n"),
+    };
+}
+
+export function cloudArchiveTranscript(detail: unknown): ArchiveTranscript {
+    const branch = selectedMessages(detail);
+    if (!branch) throw new Error("App 未返回可核对的会话记录");
+    const turns: ArchiveTranscript["turns"] = [];
+    let turn: ArchiveTranscript["turns"][number] | undefined;
+    for (const entry of branch.reverse()) {
+        const message = archiveText(entry);
+        if (!message) continue;
+        if (message.role === "userMessage" || !turn) {
+            turn = { id: message.id, messages: [] };
+            turns.push(turn);
+        }
+        if (message.text.trim()) turn.messages.push(message);
+    }
+    return { turns };
 }
 
 function interruption(entry: Message) {

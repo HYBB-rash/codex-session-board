@@ -13,6 +13,7 @@ import {
     cloudProjectKey,
     cloudReplyTime,
     isCloudProjectId,
+    retainCloudArchiveConfirmation,
     retainCloudReplyTime,
     sameCloudTime,
 } from "../../extensions/cloud-directory.js";
@@ -1011,16 +1012,16 @@ export function createCloudBoard(
         return confirmed;
     }
 
-    async function conversationProject(active: Visit, row: CloudConversation, cached: boolean) {
-        if (active.cooldown.paused() || active.submittedDrafts.has(row.id)) return row.projectId;
+    async function conversationForOpen(active: Visit, row: CloudConversation, cached: boolean) {
+        if (active.cooldown.paused() || active.submittedDrafts.has(row.id)) return row;
         if (!cached && (row.projectId !== null || row.historyHasNoGizmo || active.catalog))
-            return row.projectId;
+            return row;
         try {
-            return (await readAccessTarget(active, row, cached)).projectId;
+            return await readAccessTarget(active, row, cached);
         } catch (error) {
             assertVisit(active);
             if (!noteCatalogueLimit(active, error)) throw error;
-            return row.projectId;
+            return row;
         }
     }
 
@@ -1409,6 +1410,31 @@ export function createCloudBoard(
             publish();
             return row.archived ? "archived" : "active";
         },
+        async archiveTranscript(id: string) {
+            const { active, row, cached } = target(id, true);
+            if (!row.archived) throw new Error("当前云端会话不在归档历史中");
+            if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
+            const { available } = prepareObservation(active, row.id);
+            try {
+                const result = await desktop.cloud(
+                    { action: "archive-transcript", id: row.id },
+                    active.owner,
+                );
+                assertVisit(active);
+                if (cached && available() && cachedOnlyConversations(active).includes(row)) {
+                    acceptExactRow(
+                        active,
+                        retainCloudArchiveConfirmation(result.row, row.archiveConfirmedAt),
+                    );
+                    publish();
+                }
+                return result.transcript;
+            } catch (error) {
+                assertVisit(active);
+                if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
+                throw error;
+            }
+        },
         nextActivePage(scope: unknown) {
             return loadHistoryPage(scope, false, ({ activeNextOffset }) => activeNextOffset);
         },
@@ -1471,10 +1497,14 @@ export function createCloudBoard(
             attempt?: ConversationOpenAttempt,
         ): Promise<ConversationTarget> {
             const { active, row, cached } = target(id, true);
+            const archived = () => new Error("请在已归档会话中查看，恢复后可继续对话。");
             const navigate = async (): Promise<ConversationTarget> => {
-                const projectId = await conversationProject(active, row, cached);
+                if (row.archived) throw archived();
+                const latest = await conversationForOpen(active, row, cached);
                 attempt?.signal.throwIfAborted();
                 assertVisit(active);
+                if (latest.archived || target(id, true).row.archived) throw archived();
+                const { projectId } = latest;
                 await desktop.cloud(
                     {
                         action: "open",
@@ -1630,6 +1660,8 @@ function cloudRequest(
     switch (path) {
         case "/api/cloud-archive-entry":
             return cloud.archivedEntry((body as { accountScope?: unknown }).accountScope, id);
+        case "/api/archive-read":
+            return cloud.archiveTranscript(id);
         case "/api/cloud-verify-edit":
             return cloud.verifyEdit(id);
         case "/api/cloud-rename":

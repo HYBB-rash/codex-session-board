@@ -158,6 +158,8 @@ export function createCloudHost(
                             () => send() as Promise<CloudProjectTargets>,
                             current,
                         );
+                    case "archive-transcript":
+                        return refresh.detail(scope, send, current);
                     case "read": {
                         const apply = readProjection(scope, cloud.id, cloud.observe);
                         const read = () => send() as Promise<CloudConversation>;

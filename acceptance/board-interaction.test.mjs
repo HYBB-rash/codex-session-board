@@ -2742,6 +2742,7 @@ async function cloudArchiveReturnFixture(mount) {
     };
     const panel = document.querySelector("main");
     const opens = [];
+    const transcripts = [];
     const head = Promise.withResolvers();
     const tail = Promise.withResolvers();
     const reads = [];
@@ -2752,14 +2753,18 @@ async function cloudArchiveReturnFixture(mount) {
                 reads.push(body);
                 await (body.next ? tail : head).promise;
             }
+            if (path === "/api/archive-read") {
+                const pending = Promise.withResolvers();
+                transcripts.push({ id: body.id, ...pending });
+                return pending.promise;
+            }
             return snapshot;
         },
         () => {},
         {
-            open(id, _origin, restoreFocus) {
-                const pending = { id, restoreFocus, ...Promise.withResolvers() };
-                opens.push(pending);
-                return pending.promise;
+            async open(id) {
+                opens.push(id);
+                return true;
             },
             close() {},
         },
@@ -2770,6 +2775,10 @@ async function cloudArchiveReturnFixture(mount) {
         "archive history control missing",
     );
     const history = root.querySelector(".archive-history");
+    const back = () =>
+        Array.from(history.querySelectorAll("button")).find((item) =>
+            item.textContent.includes("返回已归档会话"),
+        );
     requireInBrowser(!reads.length, "the archive head was requested before opening history");
     openHistory.click();
     requireInBrowser(
@@ -2793,7 +2802,7 @@ async function cloudArchiveReturnFixture(mount) {
     );
     snapshot = { ...snapshot, archivedSessions: archived.slice(0, 1), cloudArchiveStatus: "more" };
     head.resolve();
-    const search = history.querySelector("input");
+    let search = history.querySelector("input");
     search.value = "Archived chat";
     search.dispatchEvent(new Event("input", { bubbles: true }));
     const chat = () =>
@@ -2807,15 +2816,20 @@ async function cloudArchiveReturnFixture(mount) {
         "cached archived Chat lost its read-only open action or its status",
     );
     chatButton.click();
-    requireInBrowser(!history.open && opens[0]?.id === "cloud-chat", "native Chat did not open");
-    opens[0].restoreFocus();
-    opens[0].reject(new Error("App 无法读取该会话"));
+    requireInBrowser(
+        history.open && transcripts[0]?.id === "cloud-chat",
+        "Chat did not open for reading",
+    );
+    transcripts[0].reject(new Error("App 无法读取该会话"));
     await until(
         () =>
             history.open &&
             history.querySelector(".archive-feedback").textContent.includes("App 无法读取"),
-        "native failure did not return to archive history",
+        "the reader did not show the App failure",
     );
+    back().click();
+    await until(() => root.activeElement === chat(), "return did not restore focus to Chat");
+    search = history.querySelector("input");
     requireInBrowser(
         search.value === "Archived chat" && root.activeElement === chat(),
         "search or focus was lost",
@@ -2846,15 +2860,29 @@ async function cloudArchiveReturnFixture(mount) {
         "older archived Work row missing or search lost keyboard focus",
     );
     olderWork.click();
-    requireInBrowser(!history.open && opens[1]?.id === "cloud-work", "native Work did not open");
-    opens[1].resolve(true);
-    await sleep(30);
-    requireInBrowser(!history.open, "archive history obscured the native conversation");
-    opens[1].restoreFocus();
+    requireInBrowser(
+        history.open && transcripts[1]?.id === "cloud-work",
+        "Work did not open for reading",
+    );
+    transcripts[1].resolve({
+        turns: [
+            {
+                id: "prompt",
+                messages: [{ id: "reply", role: "agentMessage", text: "Archived answer" }],
+            },
+        ],
+    });
+    await until(() => history.textContent.includes("Archived answer"), "Work transcript missing");
+    requireInBrowser(
+        !history.querySelector("textarea,[contenteditable=true]") && opens.length === 0,
+        "archive history mounted a writable conversation",
+    );
+    back().click();
     await until(
         () => history.open && root.activeElement === work(),
         "closing Work did not restore the archive row",
     );
+    search = history.querySelector("input");
     requireInBrowser(search.value === "Archived work", "closing Work cleared the archive search");
     search.value = "";
     search.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2873,16 +2901,15 @@ async function cloudArchiveReturnFixture(mount) {
     );
     work().click();
     requireInBrowser(
-        !history.open && opens[2]?.id === "cloud-work",
+        history.open && transcripts[2]?.id === "cloud-work",
         "archived Work could not reopen",
     );
     unmount();
-    opens[2].restoreFocus();
-    opens[2].resolve(true);
+    transcripts[2].resolve({ turns: [] });
     requireInBrowser(!history.isConnected, "disposed board restored an old history dialog");
 }
 
-test("archived cloud conversations return to the same search and row after native viewing", (context) =>
+test("archived cloud conversations stay read only and return to the same search and row", (context) =>
     desktopBoardCheck(context, cloudArchiveReturnFixture, []));
 
 async function olderCloudSearchFixture(mount) {
