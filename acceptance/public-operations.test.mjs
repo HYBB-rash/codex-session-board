@@ -36,7 +36,7 @@ function fixtureTurn({ laterTurn, incomplete }) {
     };
 }
 
-function createPublicBoardFixture(directory, states) {
+function createPublicBoardFixture(directory, states, settings) {
     const controls = {
         commands: [],
         nativeMethods: [],
@@ -74,7 +74,12 @@ function createPublicBoardFixture(directory, states) {
         return { id, state, note, version, inputVersion, sectionVersion };
     }
 
-    const board = createBoardFixture(directory, states, { transport, sidebar, lazyDeferred: true });
+    const board = createBoardFixture(directory, states, {
+        transport,
+        sidebar,
+        lazyDeferred: true,
+        settings,
+    });
     return {
         get service() {
             return board.service;
@@ -89,9 +94,9 @@ function createPublicBoardFixture(directory, states) {
     };
 }
 
-async function liveBoard(context) {
+async function liveBoard(context, settings) {
     const directory = isolated(context);
-    const board = createPublicBoardFixture(directory, Object.entries(labels));
+    const board = createPublicBoardFixture(directory, Object.entries(labels), settings);
     await board.step("running", 1000);
     const server = await startBoardServer({
         stateDir: directory,
@@ -440,6 +445,35 @@ test("MCP saves use the live state and input revisions across HTTP", async (cont
     await board.service.refresh();
     assert.equal(board.card().note, "saved");
     assert.equal(board.card().followUp, true);
+});
+
+test("HTTP and MCP host-task edits cannot assign a lifecycle state or defer active execution", async (context) => {
+    const { board, client, mcpUpdate } = await liveBoard(context, {
+        taskState: "host",
+        mode: "four",
+    });
+    const { id, version, inputVersion, sectionVersion } = board.card();
+    const revision = { id, version, inputVersion, sectionVersion };
+    assert.equal(board.card().state, "in_progress");
+    const before = board.persisted();
+    await assert.rejects(
+        client.request("/api/state", { ...revision, state: "review" }),
+        /操作意图/,
+    );
+    const overposted = await mcpUpdate({ ...revision, intent: "save-note", state: "blocked" });
+    assert.equal(overposted.isError, true);
+    assert.match(overposted.content[0].text, /参数无效/);
+    const deferred = await mcpUpdate({ ...revision, intent: "defer" });
+    assert.equal(deferred.isError, true);
+    assert.match(deferred.content[0].text, /执行尚未结束/);
+    assert.deepEqual(board.persisted(), before);
+    const saved = await client.request("/api/state", {
+        ...revision,
+        intent: "save-note",
+        note: "Keep",
+    });
+    assert.equal(saved.session.state, "in_progress");
+    assert.equal(saved.session.note, "Keep");
 });
 
 test("deferral requires a fresh reason and follows the confirmed native placement", async (context) => {

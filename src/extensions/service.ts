@@ -1883,10 +1883,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             await retryTitle(connection, settled.threadId);
         requireAccount(account);
         const context = requiredContext();
-        const current =
-            runtime.records[edit.id]?.version === settled.version
-                ? runtime.hosts.get(settled.hostId)?.active.get(settled.threadId)
-                : undefined;
+        const current = runtime.hosts.get(settled.hostId)?.active.get(settled.threadId);
         const session = current ? buildCard(settled.hostId, current, context, true) : settled;
         return {
             ok: true as const,
@@ -2191,25 +2188,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const sync = await syncTitleWithinBudget(connection, job);
         if (!sync || !isCurrentTitleRecord(account, id, record)) return;
         const { updated, failure } = sync;
-        scheduleTitleRetry(id, record.version, failure);
         const next =
             failure !== undefined && failure === title.error
                 ? undefined
                 : settleCardTitle(record, failure);
-        const shared = next !== undefined && hostTasks();
-        if (next && !(await saveTitleResult(job, next, failure, shared))) return;
+        const shared = hostTasks();
+        if (next && !(await saveTitleResult(connection, job, next, failure, shared))) return;
+        scheduleTitleRetry(id, runtime.records[id]?.version ?? record.version, failure);
         if (updated && !failure && (shared || !runtime.editing.has(id)))
             publishThread(connection.hostId, updated);
     }
 
     async function saveTitleResult(
+        connection: HostConnection,
         { account, id, record }: TitleJob,
         next: CardRecord,
         failure: string | undefined,
         shared: boolean,
     ) {
         if (shared) {
-            await commitRecord(requiredContext(), id, record.version, next);
+            await commitRecord(requiredContext(), id, record.version, next, undefined, connection);
             return true;
         }
         const changed = await ports.settleTitle({

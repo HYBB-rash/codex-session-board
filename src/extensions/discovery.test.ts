@@ -682,6 +682,34 @@ test("note edits preserve the observed phase and verified live changes are refle
     }
 });
 
+test("host title projection failure leaves the committed decision intact", async (testContext) => {
+    const { native, service, settings } = fixture(testContext);
+    const directory = await taskFilesFixture(testContext, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    settings.syncTitles = true;
+    const thread = row(first, { name: "User-owned title", status: { type: "idle" } });
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card);
+    const { id, version, inputVersion, sectionVersion } = card;
+    const saved = await service.update({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "defer",
+    });
+    assert.match(saved.titleError ?? "", /条件写入/);
+    assert.equal(saved.session.title, "User-owned title");
+    assert.equal(saved.session.state, "deferred");
+    assert.equal(saved.titlePending, true);
+    await service.refresh();
+    assert.equal(service.snapshot().sessions[0]?.state, "deferred");
+});
+
 test("host tasks follow runtime stages without native sidebar sections", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);

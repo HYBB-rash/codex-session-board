@@ -210,6 +210,14 @@ export function createBoardFixture(directory, states, hooks = {}) {
         thread.sectionEnteredAt = enteredAt;
     }
 
+    function manualRequest(state, current) {
+        if (!hostTasks) return { state };
+        if (state === "deferred") return { intent: "defer", deferReason: "验收搁置原因" };
+        if (state === current) return { intent: "save-note" };
+        if (current === "deferred" && state === "review") return { intent: "resume-automatic" };
+        return { state };
+    }
+
     async function step(event, clock) {
         if (event === "restart") {
             reopen();
@@ -217,17 +225,18 @@ export function createBoardFixture(directory, states, hooks = {}) {
         } else if (event === "view") {
             service.snapshot();
         } else if (event.startsWith("manual:")) {
-            const { id, version, inputVersion, sectionVersion } = card();
+            const { id, version, inputVersion, sectionVersion, state: current } = card();
             const state = event.slice("manual:".length);
+            const request = manualRequest(state, current);
             const deferReason = state === "deferred" ? "验收搁置原因" : undefined;
             const result = await service.update({
                 id,
                 version,
                 inputVersion,
                 sectionVersion,
-                state,
+                ...request,
                 note: "人工备注",
-                deferReason,
+                ...(!hostTasks && deferReason && { deferReason }),
             });
             assert.equal(result.ok, true);
             assert.equal(result.session.deferReason, deferReason);
