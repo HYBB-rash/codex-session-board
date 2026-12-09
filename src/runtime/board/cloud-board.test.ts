@@ -1683,6 +1683,152 @@ test("cached unfinished cloud cards recheck before the first page and catalogue 
     }
 });
 
+test("a reopened board restores unfinished Chat and Work from the same workspace ledger without a catalogue", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const rows = [null, "tpp"].map((conversation_origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000010${index}`,
+            conversation_origin,
+            is_archived: false,
+            title: `Confirmed ${index}`,
+            update_time: 950,
+        }),
+    );
+    const [chat, work] = rows;
+    assert(chat && work);
+    const key = (id: string, scope = owner.accountScope) => JSON.stringify(["chatgpt", scope, id]);
+    const turnId = "running-before-close";
+    const running: CardRecord = {
+        state: "in_progress",
+        inputKey: turnId,
+        phaseKey: JSON.stringify([turnId, "in_progress", []]),
+        cloudPhaseAt: 900,
+        inputVersion: 1,
+        version: 1,
+        note: "Keep the saved note",
+        priority: "high",
+    };
+    const otherId = "00000000-0000-4000-8000-00000000010";
+    const unconfirmed = { ...running };
+    delete unconfirmed.phaseKey;
+    const records: Record<string, CardRecord> = {
+        [key(chat.id)]: running,
+        [key(work.id)]: running,
+        [key(`${otherId}2`)]: { ...running, manual: true },
+        [key(`${otherId}3`, "b".repeat(64))]: running,
+        [key(`${otherId}4`)]: unconfirmed,
+        '["chatgpt",': running,
+    };
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => {
+        finish = resolve;
+    });
+    let clock = 1000000;
+    const reads: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            assert.equal(command.accountId, owner.accountId);
+            assert.equal(command.userId, owner.userId);
+            if (command.action === "history") {
+                await held;
+                return { rows: [], nextOffset: null };
+            }
+            assert.equal(command.action, "read");
+            assert.equal(command.observe, true);
+            reads.push(command.id);
+            const row = rows.find(({ id }) => id === command.id);
+            assert(row);
+            const state = row.id === chat.id ? "review" : "blocked";
+            return {
+                ...row,
+                activity: {
+                    turnId,
+                    promptAt: 900,
+                    replyAt: state === "review" ? 950 : null,
+                    phase: {
+                        key: JSON.stringify([turnId, state, []]),
+                        turnId,
+                        state,
+                        at: 950,
+                        terminal: true,
+                        reason: "",
+                    },
+                },
+            };
+        },
+    });
+    const board = createCloudBoard(
+        desktop,
+        {
+            owner: () => owner,
+            load: async () => records,
+            async save({ id, record, expected }) {
+                assert.equal(records[id]?.version, expected);
+                records[id] = record;
+            },
+            async readDirectory() {
+                await held;
+                return {
+                    catalog: {
+                        conversations: [],
+                        projects: [],
+                        issues: [],
+                        conflicts: [],
+                        complete: true,
+                        completedFirstPass: undefined,
+                    },
+                    checkedAt: clock,
+                    pausedUntil: 0,
+                };
+            },
+        },
+        () => clock,
+    );
+    const base = {
+        accountScope: owner.accountScope,
+        states: { in_progress: "Running", review: "Review", blocked: "Blocked" },
+        sessions: [] as BoardSession[],
+    };
+    const full = board.snapshot(base, true);
+    try {
+        const before = await board.snapshot(base, false, true);
+        assert("cloudLoading" in before && before.cloudLoading);
+        assert.deepEqual(before.sessions, []);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const updated = await board.snapshot(base, false);
+        assert("cloudLoading" in updated && updated.cloudLoading);
+        assert.deepEqual(reads, [chat.id, work.id]);
+        assert.deepEqual(
+            updated.sessions.map(({ state, note, priority, title, recentReplyAt }) => [
+                state,
+                note,
+                priority,
+                title,
+                recentReplyAt,
+            ]),
+            [
+                ["review", running.note, "high", "Confirmed 0", 950],
+                ["blocked", running.note, "high", "Confirmed 1", null],
+            ],
+        );
+    } finally {
+        finish();
+        await full;
+    }
+    records[key(`${otherId}5`)] = running;
+    clock += 8000;
+    const settled = await board.snapshot(base, false, true);
+    assert.deepEqual(
+        settled.sessions.map(({ state }) => state),
+        ["review", "blocked"],
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(reads, [chat.id, work.id]);
+});
+
 test("external Chat and Work turns update visible cards before a stale initial catalogue settles", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     let clock = 1000000;

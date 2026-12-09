@@ -148,6 +148,18 @@ interface Visit {
 const prefix = '["chatgpt",';
 const cardId = (scope: string, thread: string) => JSON.stringify(["chatgpt", scope, thread]);
 
+function cloudThreadId(scope: string, key: string): ThreadId | undefined {
+    if (!key.startsWith(prefix)) return;
+    try {
+        const value: unknown = JSON.parse(key);
+        if (!Array.isArray(value)) return;
+        const [, , id] = value;
+        return isThreadId(id) && cardId(scope, id) === key ? id : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 function forgetListedDrafts(active: Visit, rows: readonly CloudConversation[]) {
     for (const { id } of rows) active.submittedDrafts.delete(id);
 }
@@ -182,16 +194,27 @@ function cloudWriteActions(
 }
 
 function unfinishedCloudRows(
+    active: Visit,
     rows: CloudConversation[],
-    scope: string,
     records: Record<string, CardRecord>,
 ) {
-    return new Set(
+    const scope = active.owner.accountScope;
+    const unfinished = new Set(
         rows.flatMap(({ id, archived }) => {
             const record = records[cardId(scope, id)];
             return !archived && record?.state === "in_progress" && !record.manual ? [id] : [];
         }),
     );
+    const conflicts = active.catalogComplete ? new Set(active.catalog?.conflicts) : undefined;
+    if (conflicts?.size === 0) return unfinished;
+    const known = new Set(rows.map(({ id }) => id));
+    for (const [key, record] of Object.entries(records)) {
+        if (record.state !== "in_progress" || record.manual || !record.inputKey) continue;
+        if (record.phaseKey !== JSON.stringify([record.inputKey, "in_progress", []])) continue;
+        const id = cloudThreadId(scope, key);
+        if (id && !known.has(id) && (!conflicts || conflicts.has(id))) unfinished.add(id);
+    }
+    return unfinished;
 }
 
 function projectCard(
@@ -1079,8 +1102,8 @@ export function createCloudBoard(
         const liveIds = new Set(rows.map(({ id }) => id));
         const cached = cachedOnlyConversations(active).filter(({ id }) => !liveIds.has(id));
         const unfinished = unfinishedCloudRows(
+            active,
             [...rows, ...cached, ...active.submittedDrafts.values()],
-            active.owner.accountScope,
             records,
         );
         const awaitingFirstPage = !active.catalog && !active.recent;
@@ -1256,10 +1279,8 @@ export function createCloudBoard(
             if (!visit || visit.owner.accountScope !== account) return;
             const targets = new Set<ThreadId>();
             for (const key of ids) {
-                const value: unknown = JSON.parse(key);
-                if (!Array.isArray(value)) continue;
-                const [source, scope, id] = value;
-                if (source === "chatgpt" && scope === account && isThreadId(id)) targets.add(id);
+                const id = cloudThreadId(visit.owner.accountScope, key);
+                if (id) targets.add(id);
             }
             visit.replyTargets = targets;
         },
@@ -1275,6 +1296,7 @@ export function createCloudBoard(
             if (force) await refreshWork;
             assertVisit(active);
             const records =
+                writes ||
                 active.catalog ||
                 active.recent ||
                 active.cached ||
