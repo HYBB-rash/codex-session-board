@@ -3017,6 +3017,65 @@ test("an exact cloud edit read cannot replace a running turn with a stale comple
     assert.deepEqual(saved.execution, prior.execution);
 });
 
+test("a newer cloud observation retires a held edit read before commit", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const idle = completedCloudRow(
+        cloudConversation({
+            id: "00000000-0000-4000-8000-00000000009a",
+            is_archived: false,
+        }),
+    );
+    let row = idle;
+    let readStarted!: () => void;
+    let release!: (value: CloudConversation) => void;
+    const started = new Promise<void>((resolve) => {
+        readStarted = resolve;
+    });
+    const read = new Promise<CloudConversation>((resolve) => {
+        release = resolve;
+    });
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            if (command.kind === "context") return { ...owner, sections: [] };
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows: [], nextOffset: null };
+            if (command.action === "directory")
+                return { conversations: [row], projects: [], issues: [], conflicts: [] };
+            assert.equal(command.action, "read");
+            readStarted();
+            return read;
+        },
+    });
+    let saved = 0;
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {
+            saved++;
+        },
+    });
+    const base = {
+        accountScope: owner.accountScope,
+        states: { deferred: "Deferred" },
+        sessions: [] as BoardSession[],
+    };
+    const [card] = (await board.snapshot(base, true)).sessions;
+    assert(card);
+    const edit = board.edit(base, { ...sessionRevision(card), intent: "defer" });
+    const rejected = assert.rejects(edit, /核对期间已变更/);
+    await started;
+    row = { ...idle, activity: null, running: true };
+    try {
+        await board.snapshot(base, true);
+    } finally {
+        release(idle);
+    }
+    await rejected;
+    assert.equal(saved, 0);
+});
+
 test("Chat and Work keep their observed phase on note edits and remain archivable after manual placement", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const conversations = [null, "tpp"].map((origin, index) =>

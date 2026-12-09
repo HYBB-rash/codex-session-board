@@ -1545,7 +1545,7 @@ export function createCloudBoard(
             const { id } = edit;
             if (typeof id !== "string") throw new Error("当前没有可编辑的云端会话");
             const { active, row: live, cached, verified } = await editableTarget(id);
-
+            const { available } = prepareObservation(active, live.id);
             const row = retainCloudReplyTime(live, active.replyTimes.get(live.id));
             const account = active.owner.accountScope;
             if (base.accountScope !== account) throw new Error("当前没有可编辑的云端会话");
@@ -1557,6 +1557,7 @@ export function createCloudBoard(
             const exact = await verifyPlacementTarget(active, row, verified, edit.intent);
             const record = editedRecord(edit, previous, exact, clock() / 1000, records[id]);
             await confirmAccount(active);
+            if (!available()) throw new Error("云端会话在核对期间已变更，请刷新");
             assertEditableRow(target(id).row);
             await ports.save({ account, id, expected: previous.version, record });
             assertVisit(active);
