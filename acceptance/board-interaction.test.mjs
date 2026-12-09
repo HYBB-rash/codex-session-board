@@ -2603,9 +2603,6 @@ async function cloudArchiveReturnFixture(mount) {
         states: {},
         sessions: [],
         archivedSessions: [],
-        cloudEnabled: true,
-        cloudLoading: true,
-        cloudArchiveStatus: "loading",
         health: {},
         projectCatalog: { loaded: true, items: [] },
     };
@@ -2635,17 +2632,26 @@ async function cloudArchiveReturnFixture(mount) {
     );
     const root = panel.firstElementChild.shadowRoot;
     const openHistory = await until(
-        () =>
-            root.querySelector("main")?.textContent.includes("正在读取 Chat 和 Work 会话") &&
-            root.querySelector("#archive-history-open"),
+        () => root.querySelector("#archive-history-open"),
         "archive history control missing",
     );
     const history = root.querySelector(".archive-history");
     requireInBrowser(!reads.length, "the archive head was requested before opening history");
     openHistory.click();
+    requireInBrowser(
+        history.open && !reads.length,
+        "history requested archives before confirming the workspace",
+    );
+    snapshot = {
+        ...snapshot,
+        cloudEnabled: true,
+        cloudLoading: true,
+        cloudArchiveStatus: "loading",
+    };
+    window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
     await until(
         () => reads.length === 1 && history.textContent.includes("正在读取归档会话…"),
-        "opening history did not start a separate read",
+        "the open archive did not start reading when the workspace was confirmed",
     );
     requireInBrowser(
         reads[0].accountScope === snapshot.accountScope && reads[0].next === false,

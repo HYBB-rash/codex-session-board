@@ -57,7 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, shallowRef } from "vue";
+import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
 import { withInFlight } from "../../runtime/requests.js";
 import type { CloudArchiveStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
@@ -124,6 +124,10 @@ function showHistory() {
     dialog.value?.showModal();
     void readCloudPage(false);
 }
+
+watch(() => props.cloudStatus() !== undefined, (available) => {
+    if (available && dialog.value?.open) void readCloudPage(false);
+});
 
 async function readCloudPage(next: boolean) {
     if (loadingArchive.value) return;
