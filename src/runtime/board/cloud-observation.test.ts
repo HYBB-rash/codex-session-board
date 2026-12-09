@@ -149,6 +149,56 @@ test("a busy cloud poll leaves room for a requested reply and backs off on rate 
     assert.equal(headReads, headsAtLimit);
 });
 
+test("reply sorting fills missing times and watches confirmed cards for actual changes", async () => {
+    let clock = 1_000_000;
+    const rows = [10, null, undefined].map((recentReplyAt, index) => ({
+        ...cloudConversation({
+            id: `00000000-0000-4000-8000-00000000009${index}`,
+            is_archived: false,
+            update_time: 200,
+        }),
+        ...(recentReplyAt !== undefined && { recentReplyAt }),
+    }));
+    const [known, , missing] = rows;
+    assert(known && missing);
+    const reads: string[] = [];
+    const observer = createCloudObservation(
+        {
+            async history() {
+                return { rows, nextOffset: null };
+            },
+            async read(id) {
+                reads.push(id);
+                const row = rows.find((entry) => entry.id === id);
+                assert(row);
+                return {
+                    ...row,
+                    activity: { ...activity("reply", "review", 210), replyAt: 210 },
+                };
+            },
+            current() {},
+            async accept(row) {
+                const index = rows.findIndex(({ id }) => id === row.id);
+                rows[index] = row;
+                return true;
+            },
+        },
+        900,
+        () => clock,
+    );
+    const sorting = new Set(rows.map(({ id }) => id));
+    await observer.run(rows, sorting, new Set(), "recent");
+    clock += 61_000;
+    await observer.run(rows, sorting, new Set(), "recent");
+    assert.deepEqual(reads, [missing.id]);
+
+    clock += 8_000;
+    const before = [...rows];
+    rows[0] = { ...known, updatedAt: 220 };
+    await observer.run(before, sorting, new Set(), "recent");
+    assert.deepEqual(reads, [missing.id, known.id]);
+});
+
 test("an external turn appears on the next fresh head without accelerating older scans", async () => {
     const started = 1000000;
     let clock = started;

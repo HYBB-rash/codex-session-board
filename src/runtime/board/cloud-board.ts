@@ -940,9 +940,12 @@ export function createCloudBoard(
         if (awaitingFirstPage && !unfinished.size && !active.unsettled.size)
             return active.observation.runSubmissions();
         const scan = active.catalog && !active.catalogRead ? "full" : "recent";
+        const sorting = new Set(
+            [...active.replyTargets].filter((id) => !active.replyTimes.has(id)),
+        );
         return active.observation.run(
             rows,
-            active.replyTargets,
+            sorting,
             unfinished,
             awaitingFirstPage ? "details" : scan,
         );

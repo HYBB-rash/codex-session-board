@@ -4,6 +4,7 @@ import type { CloudActivity, CloudTurnHint } from "../../extensions/cloud-activi
 import {
     type CloudConversation,
     type CloudHistoryWindow,
+    cloudReplyTime,
     sameCloudTime,
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
@@ -339,7 +340,7 @@ export function createCloudObservation(
             .map(([id]) => id);
     }
 
-    function pendingDetails(now: number, { sorting, unfinished }: DetailBatch) {
+    function pendingDetails(now: number, { rows, sorting, unfinished }: DetailBatch) {
         const last = (id: ThreadId) => checked.get(id) ?? 0;
         const tracked = new Set([...(ports.writeTargets?.() ?? []), ...running, ...unfinished]);
         const activity = new Set([...submitted.keys(), ...tracked, ...changed.keys()]);
@@ -353,7 +354,12 @@ export function createCloudObservation(
         const firstTracked = top.findIndex((id) => tracked.has(id));
         if (firstTracked > 0) top.unshift(...top.splice(firstTracked, 1));
         const history = [...sorting]
-            .filter((id) => !activity.has(id) && now - last(id) >= 60000)
+            .filter(
+                (id) =>
+                    !activity.has(id) &&
+                    cloudReplyTime(rows.get(id)) === undefined &&
+                    now - last(id) >= 60000,
+            )
             .sort((a, b) => last(a) - last(b));
         const reserved =
             history.length > 0 && top.length >= detailBudget ? detailBudget - 1 : detailBudget;

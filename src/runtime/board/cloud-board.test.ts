@@ -1324,12 +1324,17 @@ test("known cloud reply times sort a reopened column even when a fresh directory
         }),
     );
     const metadata = { projects: [], issues: [], conflicts: [] };
+    const details: string[] = [];
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
             if (command.action === "history") return { rows, nextOffset: null };
+            if (command.action === "read") {
+                details.push(command.id);
+                return rows.find(({ id }) => id === command.id);
+            }
             assert.equal(command.action, "directory");
             return { ...metadata, conversations: rows };
         },
@@ -1378,6 +1383,13 @@ test("known cloud reply times sort a reopened column even when a fresh directory
         ["chat", "work"],
     );
     assert(reopened.sessions.every(({ canOpen }) => canOpen === true));
+    board.setReplyTargets(
+        owner.accountScope,
+        reopened.sessions.map(({ id }) => id),
+    );
+    await board.snapshot(base, false, true);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(details, []);
 });
 
 for (const failure of ["pagination", "unread conflict"] as const) {
