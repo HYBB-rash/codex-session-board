@@ -307,6 +307,57 @@ test("a new active conversation is discovered while an unrelated detail read is 
     assert.deepEqual(reads, [running.id, external.id]);
 });
 
+test("the initial active page is the baseline during a cold detail read", async () => {
+    let clock = 1000000;
+    const rows = Array.from({ length: 4 }, (_, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000003${index}`,
+            is_archived: false,
+            update_time: index === 2 ? 1000 : 60,
+        }),
+    );
+    const [unfinished, unchanged, fresh, previous] = rows;
+    assert(unfinished && unchanged && fresh && previous);
+    const changed = { ...previous, updatedAt: 1010 };
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const reads: string[] = [];
+    const observer = createCloudObservation(
+        {
+            history: async () => ({ rows: [unchanged, fresh, changed], nextOffset: null }),
+            async read(id) {
+                reads.push(id);
+                if (id === unfinished.id) await held;
+                return id === changed.id ? changed : rows.find((row) => row.id === id);
+            },
+            current() {},
+            accept: async () => true,
+        },
+        999,
+        () => clock,
+    );
+    const tracked = new Set([unfinished.id]);
+    const cold = observer.run([], new Set(), tracked, "details");
+    let poll: Promise<void> | undefined;
+    try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(reads, [unfinished.id]);
+        const initial = [unchanged, fresh, previous];
+        observer.seedHistoryHead({ rows: initial, nextOffset: null });
+        clock += 12000;
+        poll = observer.run(initial, new Set(), tracked, "recent");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(reads, [unfinished.id]);
+    } finally {
+        release();
+        await Promise.all([cold, poll]);
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(reads, [unfinished.id, fresh.id, changed.id]);
+});
+
 test("an unfinished card can retry while newly discovered history consumes the detail budget", async () => {
     let clock = 1000000;
     const rows = Array.from({ length: 7 }, (_, index) =>

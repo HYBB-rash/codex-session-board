@@ -208,6 +208,7 @@ export function createCloudObservation(
             const row = await ports.read(id);
             ports.current();
             if (!row || !(await ports.accept(row))) return;
+            checked.set(id, clock());
             const previous = rows?.get(id);
             rows?.set(id, row);
             const newer = changed.get(id);
@@ -297,6 +298,10 @@ export function createCloudObservation(
         seedHistoryHead(page: CloudHistoryWindow) {
             initialHeadAt = clock();
             olderActiveOffset = page.nextOffset;
+            const batch = currentBatch;
+            if (!batch) return;
+            const missing = page.rows.filter(({ id }) => !batch.rows.has(id));
+            for (const [id, row] of indexCatalog(missing)) batch.rows.set(id, row);
         },
         async run(
             rows: CloudConversation[],
