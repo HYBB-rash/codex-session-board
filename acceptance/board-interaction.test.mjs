@@ -2736,6 +2736,94 @@ async function cloudArchiveReturnFixture(mount) {
 test("archived cloud conversations return to the same search and row after native viewing", (context) =>
     desktopBoardCheck(context, cloudArchiveReturnFixture, []));
 
+async function olderCloudSearchFixture(mount) {
+    const scope = "a".repeat(64);
+    const work = {
+        ...initialCard(),
+        id: "older-work",
+        title: "Older Work sample",
+        source: "cloud",
+        cloudSource: "work",
+        state: null,
+        canOpen: true,
+    };
+    let snapshot = {
+        accountScope: scope,
+        states: { review: "Review" },
+        sessions: [],
+        cloudEnabled: true,
+        cloudIssues: [],
+        cloudActiveStatus: "more",
+        fourColumns: false,
+        health: {},
+        projectCatalog: { loaded: true, items: [] },
+    };
+    const panel = document.querySelector("main");
+    const page = Promise.withResolvers();
+    const scopes = [];
+    const unmount = mount(
+        panel,
+        async (path, body) => {
+            if (path === "/api/cloud-active-page") {
+                scopes.push(body.accountScope);
+                await page.promise;
+            }
+            return snapshot;
+        },
+        () => {},
+        { open: async () => true, close() {} },
+    );
+    const root = panel.firstElementChild.shadowRoot;
+    const toggle = await until(
+        () => root.querySelector("#filter-toggle"),
+        "search control missing",
+    );
+    const source = await until(() => root.querySelector("#source-filter"), "source filter missing");
+    const group = root.querySelector("#unplaced");
+    requireInBrowser(!group.open, "overview had an expanded unplaced group");
+    toggle.click();
+    source.value = "codex";
+    source.dispatchEvent(new Event("change", { bubbles: true }));
+    const search = root.querySelector("#search");
+    search.value = "Older Work sample";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await sleep(35);
+    requireInBrowser(
+        !root.querySelector("#cloud-active-more"),
+        "Codex search offered cloud history",
+    );
+    source.value = "work";
+    source.dispatchEvent(new Event("change", { bubbles: true }));
+    const more = await until(
+        () => root.querySelector("#cloud-active-more"),
+        "cloud search missed pagination",
+    );
+    requireInBrowser(
+        root.querySelector("#count").textContent.includes("已读取") && !scopes.length,
+        "search treated already read rows as complete or fetched a page while typing",
+    );
+    more.click();
+    await until(() => more.disabled && scopes[0] === scope, "search did not request the next page");
+    snapshot = { ...snapshot, sessions: [work], cloudActiveStatus: "complete" };
+    page.resolve();
+    await until(
+        () =>
+            group.open &&
+            group.querySelector('[data-id="older-work"] .card-title')?.checkVisibility(),
+        "older Work was not visible in the existing search",
+    );
+    requireInBrowser(
+        search.value === "Older Work sample" && !more.isConnected,
+        "search state did not survive paging",
+    );
+    toggle.click();
+    requireInBrowser(!group.open, "leaving search did not restore the unplaced disclosure");
+    unmount();
+}
+
+test("active cloud search can load older results and reveal unplaced matches", (context) =>
+    desktopBoardCheck(context, olderCloudSearchFixture, []));
+
 function recentFixture(mount, connect) {
     const scope = { value: "first" };
     const receipts = [];

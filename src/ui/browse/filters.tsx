@@ -1,6 +1,6 @@
 import { nextTick, shallowReactive, shallowRef } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
-import type { BoardSnapshot } from "../controller";
+import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
 import {
     cloudDefaultProject,
@@ -69,9 +69,11 @@ export function createBoardFilters(
         total: 0,
         locked: false,
         cloudEnabled: false,
+        cloudActiveStatus: undefined as CloudHistoryStatus | undefined,
         projectUnavailable: true,
     });
     const searchInput = shallowRef<HTMLInputElement>();
+    const loadingCloud = shallowRef(false);
     const projectMenu = shallowRef<HTMLSelectElement>();
     let catalogKey = "";
     let catalogOptions: FilterOption[] = [];
@@ -156,9 +158,13 @@ export function createBoardFilters(
         return { projects, selected: projects[0] };
     }
 
+    const includesCloud = () =>
+        state.host === "all" && state.history === "active" && state.source !== "codex";
+    const searching = () => state.search && Boolean(state.query.trim());
+    const cloudSearch = () => searching() && includesCloud();
+
     function scopedCloudProjects(snapshot: BoardSnapshot) {
-        if (state.host !== "all" || state.history !== "active" || state.source === "codex")
-            return undefined;
+        if (!includesCloud()) return undefined;
         return snapshot.cloudProjects ?? (snapshot.cloudLoading ? [] : undefined);
     }
 
@@ -234,6 +240,7 @@ export function createBoardFilters(
 
     function update(snapshot: BoardSnapshot, confirmed = snapshot) {
         view.cloudEnabled = snapshot.cloudIssues !== undefined;
+        view.cloudActiveStatus = snapshot.cloudActiveStatus;
         if (!view.cloudEnabled) state.source = "all";
         updateHosts();
         updateProjects(snapshot, confirmed);
@@ -266,6 +273,22 @@ export function createBoardFilters(
         ports.changed();
         await nextTick();
         (state.search ? searchInput : projectMenu).value?.focus();
+    }
+
+    async function loadOlderCloudPage(event: MouseEvent) {
+        if (loadingCloud.value || ports.locked()) return;
+        const button = event.currentTarget as HTMLButtonElement;
+        const restoreFocus = button.matches(":focus");
+        const root = button.getRootNode() as Document | ShadowRoot;
+        loadingCloud.value = true;
+        try {
+            await ports.loadActiveCloudPage();
+        } finally {
+            loadingCloud.value = false;
+            await nextTick();
+            if (restoreFocus && !button.isConnected && !root.activeElement)
+                searchInput.value?.focus();
+        }
     }
 
     const menus = {
@@ -302,6 +325,8 @@ export function createBoardFilters(
     }
 
     function BoardFilters() {
+        const partial =
+            cloudSearch() && view.cloudActiveStatus && view.cloudActiveStatus !== "complete";
         return (
             <>
                 <FilterMenu field="host" />
@@ -332,9 +357,19 @@ export function createBoardFilters(
                     onClick={toggle}>
                     {state.search ? "选择项目" : "搜索会话"}
                 </button>
+                {cloudSearch() && view.cloudActiveStatus === "more" && (
+                    <button
+                        id="cloud-active-more"
+                        class="quiet"
+                        type="button"
+                        disabled={view.locked || loadingCloud.value}
+                        onClick={loadOlderCloudPage}>
+                        {loadingCloud.value ? "正在读取云端会话…" : "加载更多云端会话"}
+                    </button>
+                )}
                 <span
                     id="count"
-                    class="count">{`匹配 ${view.matching.length} / 当前主机范围共 ${view.total} 条`}</span>
+                    class="count">{`匹配 ${view.matching.length} / ${partial ? "当前主机已读取" : "当前主机范围共"} ${view.total} 条`}</span>
             </>
         );
     }
@@ -348,6 +383,7 @@ export function createBoardFilters(
         component: BoardFilters,
         state,
         view,
+        searching,
         update,
         updateLock,
         showActiveSession,

@@ -15,6 +15,7 @@ export interface BoardModel {
     hiddenColumn: string | undefined;
     unread: boolean;
     unplaced: BoardSession[];
+    searching: boolean;
     legacyMode: boolean;
     busy: boolean;
     selectedId: string | undefined;

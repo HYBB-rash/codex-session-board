@@ -416,6 +416,71 @@ test("archive history reads older pages without waiting for the catalogue and pr
     );
 });
 
+test("an older active page joins the visible directory without replacing a fresher card", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const [chat, work] = [null, "tpp"].map((conversation_origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000018${index}`,
+            title: index ? "Older Work" : "Current Chat",
+            is_archived: false,
+            conversation_origin,
+        }),
+    );
+    assert(chat && work);
+    let finishDirectory!: (value: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        finishDirectory = resolve;
+    });
+    const offsets: number[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory") return directory;
+            assert.equal(command.action, "history");
+            assert.equal(command.archived, false);
+            offsets.push(command.offset);
+            return command.offset === 0
+                ? { rows: [chat], nextOffset: 40 }
+                : { rows: [{ ...chat, title: "Stale Chat" }, work], nextOffset: null };
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+    });
+    const base = { accountScope: owner.accountScope, states: {}, sessions: [] as BoardSession[] };
+    try {
+        await board.snapshot(base, false);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const first = await board.snapshot(base, false);
+        assert("cloudActiveStatus" in first && first.cloudActiveStatus === "more");
+        assert.deepEqual(
+            first.sessions.map(({ title }) => title),
+            [chat.title],
+        );
+        await board.nextActivePage("other-workspace");
+        await Promise.all([
+            board.nextActivePage(owner.accountScope),
+            board.nextActivePage(owner.accountScope),
+        ]);
+        const loaded = await board.snapshot(base, false);
+        assert.deepEqual(
+            loaded.sessions.map(({ title }) => title),
+            [chat.title, work.title],
+        );
+        assert("cloudActiveStatus" in loaded && loaded.cloudActiveStatus === "loading");
+        await board.nextActivePage(owner.accountScope);
+        assert.deepEqual(offsets, [0, 40]);
+    } finally {
+        finishDirectory({ conversations: [chat, work], projects: [], issues: [], conflicts: [] });
+    }
+    const full = await board.snapshot(base, true);
+    assert("cloudActiveStatus" in full && full.cloudActiveStatus === "complete");
+});
+
 test("peer confirmations move a card immediately and protect it from older reads", async () => {
     const accountScope = "a".repeat(64);
     const owner = { accountId: "workspace", userId: "user", accountScope };

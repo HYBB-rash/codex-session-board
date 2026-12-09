@@ -30,7 +30,7 @@ import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns, type ReplyColumnCache } from "./sorting";
 import { createBoardTodos } from "./todos";
 
-export type CloudArchiveStatus = "more" | "loading" | "incomplete" | "complete";
+export type CloudHistoryStatus = "more" | "loading" | "incomplete" | "complete";
 
 export interface BoardSnapshot {
     accountScope?: string;
@@ -38,7 +38,8 @@ export interface BoardSnapshot {
     states: Record<string, string>;
     sessions: BoardSession[];
     archivedSessions?: BoardSession[];
-    cloudArchiveStatus?: CloudArchiveStatus;
+    cloudArchiveStatus?: CloudHistoryStatus;
+    cloudActiveStatus?: CloudHistoryStatus;
     cloudEnabled?: boolean;
     cloudLoading?: boolean;
     cloudIssues?: string[];
@@ -331,10 +332,13 @@ export function startBoardPage(
         const sorted = prioritySort.enabled();
         if (replyAccount !== data.accountScope) replyColumns.clear();
         replyAccount = data.accountScope;
+        const includeUnplaced =
+            data.fourColumns === true ||
+            matching.some((row) => row.cloudSource && row.state === null);
         const { columns, unplaced } = groupSessionColumns(
             data,
             matching,
-            data.fourColumns === true,
+            includeUnplaced,
             sorted,
             replyColumns,
         );
@@ -344,6 +348,7 @@ export function startBoardPage(
             hiddenColumn: inProgressHidden.enabled() ? "in_progress" : undefined,
             unread,
             unplaced,
+            searching: browse.filters.searching(),
             legacyMode: data.legacyMode === true,
             busy: busy(),
             get selectedId() {
@@ -503,6 +508,18 @@ export function startBoardPage(
             snapshot: displaySnapshot,
             locked: filtersLocked,
             changed: render,
+            async loadActiveCloudPage() {
+                const { accountScope } = snapshot();
+                if (!accountScope) return;
+                announce("");
+                try {
+                    await request("/api/cloud-active-page", { accountScope });
+                    if (snapshot().accountScope === accountScope) await reload();
+                } catch (error) {
+                    if (!lifetime.signal.aborted && snapshot().accountScope === accountScope)
+                        announce(errorText(error), true);
+                }
+            },
         },
         filterMemory,
     );

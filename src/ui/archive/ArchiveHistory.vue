@@ -59,7 +59,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
 import { withInFlight } from "../../runtime/requests.js";
-import type { CloudArchiveStatus } from "../controller";
+import type { CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
 import SideChatActivity from "../shared/card/SideChatActivity";
 import type { OpenCloudArchive } from "./controls";
@@ -71,7 +71,7 @@ interface HistoryTurn {
 
 const props = defineProps<{
     sessions(): BoardSession[];
-    cloudStatus(): CloudArchiveStatus | undefined;
+    cloudStatus(): CloudHistoryStatus | undefined;
     loadCloud(next: boolean): Promise<void> | undefined;
     busy(session: BoardSession): boolean;
     date(timestamp?: number): string;

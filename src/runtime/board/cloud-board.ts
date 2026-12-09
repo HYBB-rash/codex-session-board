@@ -37,7 +37,7 @@ import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-ty
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
 import type { ConversationOpenAttempt, ConversationTarget } from "../../navigation/contract.js";
-import type { BoardRequest, BoardSnapshot, CloudArchiveStatus } from "../../ui/controller.js";
+import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { whileActive, withTimeout } from "../requests.js";
 import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
@@ -95,6 +95,8 @@ interface Visit {
     replyTimes: Map<ThreadId, number | null>;
     catalogComplete?: true;
     recent?: CloudConversation[];
+    activeNextOffset?: number | null;
+    activePageRead?: Promise<void>;
     recentProjects?: CloudProject[];
     archivedHistory?: CloudHistoryWindow;
     archivedPageRead?: Promise<void>;
@@ -240,7 +242,8 @@ function projectSnapshot<T extends Snapshot>(
     return {
         ...base,
         cloudLoading,
-        cloudArchiveStatus: archiveStatus(active),
+        cloudArchiveStatus: historyStatus(active, active.archivedHistory?.nextOffset),
+        cloudActiveStatus: historyStatus(active, active.activeNextOffset),
         cloudIssues: [...(catalog?.issues ?? []), active.error, active.observation.error()].filter(
             (error): error is string => Boolean(error),
         ),
@@ -253,9 +256,9 @@ function projectSnapshot<T extends Snapshot>(
     };
 }
 
-function archiveStatus(active: Visit): CloudArchiveStatus {
+function historyStatus(active: Visit, nextOffset?: number | null): CloudHistoryStatus {
     if (active.catalogComplete && !active.catalog?.conflicts.length) return "complete";
-    if (!active.catalogComplete && active.archivedHistory?.nextOffset != null) return "more";
+    if (!active.catalogComplete && nextOffset != null) return "more";
     return active.catalogRead ? "loading" : "incomplete";
 }
 
@@ -566,6 +569,7 @@ export function createCloudBoard(
                 delete expected.error;
                 if (catalog.complete) {
                     delete expected.archivedHistory;
+                    delete expected.activeNextOffset;
                     await saveConfirmedCatalogue(expected, next, checkedAt);
                 }
             })
@@ -611,6 +615,7 @@ export function createCloudBoard(
         const rows = [...page.rows];
         for (const row of expected.recent ?? []) acceptRow(rows, row);
         expected.recent = rows;
+        expected.activeNextOffset = page.nextOffset;
         expected.observation.seedHistoryHead(page);
         if (page.rows.length) publish();
     }
@@ -957,24 +962,50 @@ export function createCloudBoard(
         }
     }
 
-    async function readArchivedPage(active: Visit, offset: number) {
+    function appendActiveHistory(active: Visit, page: CloudHistoryWindow) {
+        const known = new Set(visibleCloudConversations(active).map(({ id }) => id));
+        const rows = active.catalog?.conversations ?? active.recent ?? [];
+        rows.push(...page.rows.filter(({ id }) => !known.has(id)));
+        if (!active.catalog) active.recent = rows;
+        active.activeNextOffset = page.nextOffset;
+    }
+
+    async function readHistoryPage(active: Visit, archived: boolean, offset: number) {
         if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
         try {
-            const page = await desktop.cloud(
-                { action: "history", archived: true, offset },
-                active.owner,
-            );
+            const page = await desktop.cloud({ action: "history", archived, offset }, active.owner);
             assertVisit(active);
             if (active.catalogComplete) return;
-            const rows = new Map((active.archivedHistory?.rows ?? []).map((row) => [row.id, row]));
-            for (const row of page.rows) rows.set(row.id, row);
-            active.archivedHistory = { ...page, rows: [...rows.values()] };
+            if (archived) {
+                const rows = new Map(
+                    (active.archivedHistory?.rows ?? []).map((row) => [row.id, row]),
+                );
+                for (const row of page.rows) rows.set(row.id, row);
+                active.archivedHistory = { ...page, rows: [...rows.values()] };
+            } else appendActiveHistory(active, page);
             publish();
         } catch (error) {
             assertVisit(active);
             if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
             throw error;
         }
+    }
+
+    function loadHistoryPage(
+        scope: unknown,
+        archived: boolean,
+        cursor: (active: Visit) => number | null | undefined,
+    ) {
+        const active = current();
+        if (!active || active.owner.accountScope !== scope || active.catalogComplete) return;
+        const key = archived ? "archivedPageRead" : "activePageRead";
+        if (active[key]) return active[key];
+        const offset = cursor(active);
+        if (offset == null) return;
+        active[key] = readHistoryPage(active, archived, offset).finally(() => {
+            delete active[key];
+        });
+        return active[key];
     }
 
     return {
@@ -1043,19 +1074,12 @@ export function createCloudBoard(
             return projectSnapshot(base, active, records, writes, clock());
         },
         archivedPage(scope: unknown, next = false) {
-            const active = current();
-            if (!active || active.owner.accountScope !== scope || active.catalogComplete) return;
-            if (active.archivedPageRead) return active.archivedPageRead;
-            const offset = next
-                ? active.archivedHistory?.nextOffset
-                : active.archivedHistory
-                  ? null
-                  : 0;
-            if (offset == null) return;
-            active.archivedPageRead = readArchivedPage(active, offset).finally(() => {
-                delete active.archivedPageRead;
-            });
-            return active.archivedPageRead;
+            return loadHistoryPage(scope, true, ({ archivedHistory }) =>
+                next ? archivedHistory?.nextOffset : archivedHistory ? null : 0,
+            );
+        },
+        nextActivePage(scope: unknown) {
+            return loadHistoryPage(scope, false, ({ activeNextOffset }) => activeNextOffset);
         },
         changeConversation,
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
@@ -1258,6 +1282,10 @@ export function withCloudBoard(
             const page = body as { accountScope?: unknown; next?: unknown } | undefined;
             return cloud.archivedPage(page?.accountScope, page?.next === true);
         }
+        if (path === "/api/cloud-active-page" && boardRoute)
+            return cloud.nextActivePage(
+                (body as { accountScope?: unknown } | undefined)?.accountScope,
+            );
         if (path === "/api/sessions" || path === "/api/refresh")
             return snapshot(path, body, origin);
         if (path === "/api/reply-sort-scope") return updateCloudReplyScope(cloud, request, body);

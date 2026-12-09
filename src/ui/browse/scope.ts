@@ -40,6 +40,7 @@ export interface BrowsePorts {
     locked(): boolean;
     changed(): void;
     announce(message: string): void;
+    loadActiveCloudPage(): Promise<void>;
 }
 
 const projectOrigins = {

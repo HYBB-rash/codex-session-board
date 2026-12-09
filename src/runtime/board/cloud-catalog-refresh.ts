@@ -24,7 +24,7 @@ type WorkspaceRead = {
     pending?: Promise<CloudCatalogRefresh>;
     recent?: Fresh<CloudCatalogRefresh>;
     deferred?: Fresh<{ first: CloudDirectory; checkedAt: number }>;
-    head: EarlyRead<CloudHistoryWindow>;
+    activePages: Map<number, EarlyRead<CloudHistoryWindow>>;
     archivedPages: Map<number, EarlyRead<CloudHistoryWindow>>;
     projects: EarlyRead<CloudProject[]>;
 };
@@ -43,7 +43,7 @@ export function createCloudCatalogRefresh(
         const state: WorkspaceRead = workspaces.get(scope) ?? {
             cooldown: createCloudReadCooldown(clock),
             revision: 0,
-            head: {},
+            activePages: new Map<number, EarlyRead<CloudHistoryWindow>>(),
             archivedPages: new Map<number, EarlyRead<CloudHistoryWindow>>(),
             projects: {},
         };
@@ -92,8 +92,7 @@ export function createCloudCatalogRefresh(
         }
     }
 
-    function archiveReadForOffset(state: WorkspaceRead, offset: number) {
-        const pages = state.archivedPages;
+    function historyReadForOffset(pages: WorkspaceRead["activePages"], offset: number) {
         for (const [key, page] of pages)
             if (!page.pending && !fresh(page.recent)) pages.delete(key);
         const page = pages.get(offset) ?? {};
@@ -187,8 +186,12 @@ export function createCloudCatalogRefresh(
         return result;
     }
 
-    const readActiveHead = earlyReader((state) => state.head);
-    const readArchivedPage = earlyReader(archiveReadForOffset);
+    const readActivePage = earlyReader((state, offset) =>
+        historyReadForOffset(state.activePages, offset),
+    );
+    const readArchivedPage = earlyReader((state, offset) =>
+        historyReadForOffset(state.archivedPages, offset),
+    );
     return {
         history(
             scope: string,
@@ -197,10 +200,8 @@ export function createCloudCatalogRefresh(
             verifyWindow: () => Promise<unknown>,
             { archived, offset }: { archived: boolean; offset: number },
         ) {
-            if (archived)
-                return readArchivedPage(scope, readApp, assertWorkspace, verifyWindow, offset);
-            if (!offset) return readActiveHead(scope, readApp, assertWorkspace, verifyWindow);
-            return readApp();
+            const read = archived ? readArchivedPage : readActivePage;
+            return read(scope, readApp, assertWorkspace, verifyWindow, offset);
         },
         projects: earlyReader((state) => state.projects),
         async read(
@@ -242,11 +243,10 @@ export function createCloudCatalogRefresh(
             state.revision++;
             delete state.recent;
             delete state.deferred;
+            state.activePages.clear();
             state.archivedPages.clear();
-            for (const read of [state.head, state.projects]) {
-                delete read.recent;
-                delete read.pending;
-            }
+            delete state.projects.recent;
+            delete state.projects.pending;
         },
         retire: (scope: string) => workspaces.delete(scope),
     };

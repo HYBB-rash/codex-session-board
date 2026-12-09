@@ -160,6 +160,17 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
     const columnCards = (column: HTMLElement) => requiredElement(column, ".cards");
     const fallback = () =>
         unplaced.hidden ? requiredElement(filters, "#host-filter") : unplacedSummary;
+    let unplacedBeforeSearch: boolean | undefined;
+
+    function revealUnplacedSearch(searching: boolean) {
+        if (searching && unplacedBeforeSearch === undefined) {
+            unplacedBeforeSearch = unplaced.open;
+            unplaced.open = true;
+        } else if (!searching && unplacedBeforeSearch !== undefined) {
+            unplaced.open = unplacedBeforeSearch;
+            unplacedBeforeSearch = undefined;
+        }
+    }
 
     function jumpTo(state: string) {
         const column = requiredElement(viewport, `#column-${CSS.escape(state)}`);
@@ -185,6 +196,7 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         const handoffs = captureTodoHandoffs(viewport, model.todo?.handoffs ?? {});
         unplaced.hidden = !model.unplaced.length;
         unplacedSummary.textContent = `未归列会话 ${model.unplaced.length}`;
+        revealUnplacedSearch(model.searching);
         const focusedSort = viewport.querySelector<HTMLButtonElement>(".column-sort:focus");
         render();
         if (focusedSort?.isConnected && document.activeElement === document.body)

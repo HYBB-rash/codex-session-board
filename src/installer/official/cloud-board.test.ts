@@ -158,7 +158,7 @@ test("official windows share the active first page only after checking each rece
     assert.equal(first.calls(), 5);
 });
 
-test("official windows share the same later archive page without mixing offsets", async (t) => {
+test("official windows share later history pages without mixing archive status or offsets", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-archive-page-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const channels = officialBoardChannels(directory);
@@ -167,21 +167,25 @@ test("official windows share the same later archive page without mixing offsets"
     const query = { ...account, kind: "cloud", action: "history", archived: true, offset: 100 };
     const page = { rows: [], nextOffset: 200 };
     const final = { rows: [], nextOffset: null };
+    const active = { rows: [], nextOffset: 300 };
     first.native.push(account);
     await first.request(workspace, { accountScope: scope, enabled: true });
     const pending = deferred<typeof page>();
-    first.native.push(pending.promise, final);
+    first.native.push(pending.promise, final, active);
+    const activeQuery = { ...query, archived: false };
     const requests = [
         first.request(desktop, query),
         second.request(desktop, query),
         first.request(desktop, { ...query, offset: 200 }),
+        first.request(desktop, activeQuery),
+        second.request(desktop, activeQuery),
     ];
-    assert.equal(first.calls(), 3);
+    assert.equal(first.calls(), 4);
     assert.equal(second.calls(), 0);
-    second.native.push(account);
+    second.native.push(account, account);
     pending.resolve(page);
-    assert.deepEqual(await Promise.all(requests), [page, page, final]);
-    assert.equal(second.calls(), 1);
+    assert.deepEqual(await Promise.all(requests), [page, page, final, active, active]);
+    assert.equal(second.calls(), 2);
 });
 
 test("the remaining App window can take over the active first page when its sender closes", async (t) => {
