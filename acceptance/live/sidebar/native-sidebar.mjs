@@ -244,6 +244,80 @@ async function nativeSidebarReplacement(client) {
     mark("second-sidebar-toggle", { sameTaskNode: true });
 }
 
+const openDropdown = (root) => `${root}.querySelector('[data-enhancer-dropdown]:popover-open')`;
+
+async function key(client, key, windowsVirtualKeyCode) {
+    for (const type of ["keyDown", "keyUp"])
+        await client.send("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode });
+}
+
+async function clickControl(client, element) {
+    const point = await client.evaluate(`(() => {
+            const { x, y, width, height } = (${element}).getBoundingClientRect();
+            return { x: x + width / 2, y: y + height / 2 };
+        })()`);
+    for (const type of ["mousePressed", "mouseReleased"])
+        await client.send("Input.dispatchMouseEvent", {
+            type,
+            ...point,
+            button: "left",
+            clickCount: 1,
+        });
+}
+
+async function sidebarDropdown(client) {
+    const scope = `${taskRoot}.getElementById('sidebar-project-scope')`;
+    await until(
+        () => client.evaluate(`${scope}.checkVisibility({visibilityProperty:true})`),
+        "visible sidebar project picker",
+    );
+    await clickControl(client, scope);
+    await until(
+        () => client.evaluate(`${taskRoot}.activeElement?.getAttribute('role') === 'combobox'`),
+        "sidebar search focus",
+    );
+    const { nodes } = await client.send("Accessibility.getFullAXTree");
+    assert.ok(
+        nodes.some(({ role, name }) => role?.value === "option" && name?.value === "全部项目"),
+    );
+    await key(client, "Tab", 9);
+    await until(
+        () =>
+            client.evaluate(
+                `${taskRoot}.activeElement?.id === 'board-expand' && !${openDropdown(taskRoot)}`,
+            ),
+        "sidebar Tab continues past the dismissed picker",
+    );
+}
+
+async function boardDropdown(client) {
+    const project = `${boardRoot}.getElementById('project-filter')`;
+    await dom(client, item).click();
+    await until(() => client.evaluate(`${project}?.disabled === false`), "board project picker");
+    await clickControl(client, project);
+    await until(() => client.evaluate(`Boolean(${openDropdown(boardRoot)})`), "open board picker");
+    await key(client, "ArrowDown", 40);
+    assert.equal(await client.evaluate(`${project}.dataset.value`), "all");
+    await key(client, "Escape", 27);
+    await until(
+        () =>
+            client.evaluate(
+                `${boardRoot}.activeElement === ${project} && !${openDropdown(boardRoot)}`,
+            ),
+        "Escape closes the picker and returns focus without closing the board",
+    );
+    await clickControl(client, project);
+    await clickControl(client, `${boardRoot}.getElementById('filter-toggle')`);
+    await until(
+        () =>
+            client.evaluate(
+                `${boardRoot}.activeElement?.id === 'search' && !${openDropdown(boardRoot)}`,
+            ),
+        "outside click dismisses the picker and leaves focus in search",
+    );
+    await dom(client, item).click();
+}
+
 async function verifyHostDecision(id) {
     const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
     const { request } = await connectBoard("state/session-board");
@@ -320,6 +394,9 @@ async function run(client) {
     await nativeInput(client);
     await overlay(client, second);
     if (process.env.NAVIGATION_LIVE === "1") await navigationLifecycle(client, second, first);
+    await sidebarDropdown(client);
+    await boardDropdown(client);
+    mark("native-dropdowns", { sidebarTab: true, boardEscape: true, outsideFocus: true });
     await nativeSidebarReplacement(client);
 }
 

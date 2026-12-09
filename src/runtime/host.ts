@@ -122,7 +122,6 @@ interface BoardDrawer {
     origin: HTMLElement;
     style: HTMLStyleElement;
     stopWatching(): void;
-    background?: HTMLElement;
 }
 
 interface HostedPage {
@@ -130,6 +129,7 @@ interface HostedPage {
     panel: HTMLElement;
     workspace: ReturnType<typeof bindWorkspaceNavigation>;
     drawer?: BoardDrawer;
+    background?: HTMLElement;
     conversation?: ConversationOverlay;
     unmount: (() => void) | undefined;
 }
@@ -514,13 +514,13 @@ function centeredSplitRules(tabWidth: string | null, sideLimit: string): string 
     `;
 }
 
-function blockBoardBackground(wide: BoardDrawer, blocked: Element | null) {
-    if (wide.background === blocked) return;
-    if (wide.background) wide.background.inert = false;
-    delete wide.background;
+function blockBoardBackground(page: HostedPage, blocked: Element | null) {
+    if (page.background === blocked) return;
+    if (page.background) page.background.inert = false;
+    delete page.background;
     if (!isHtmlElement(blocked) || blocked.inert) return;
     blocked.inert = true;
-    wide.background = blocked;
+    page.background = blocked;
 }
 
 function positionBoard(element: HTMLElement, workspace: Element | null, box: DOMRect | null) {
@@ -545,7 +545,10 @@ function place(host: HostState): void {
     const { panel: element, drawer, conversation } = page;
     const box = contentBox(!!drawer);
     const workspace = document.querySelector(WORKSPACE);
-    if (drawer) blockBoardBackground(drawer, conversation ? null : workspace);
+    blockBoardBackground(
+        page,
+        conversation || !box ? null : drawer ? workspace : document.querySelector(ACTIVE_MAIN),
+    );
     positionBoard(element, workspace, box);
     if (conversation) {
         const surface = box && !conversation.loading ? document.querySelector(ACTIVE_MAIN) : null;
@@ -1075,8 +1078,8 @@ function closePage(host: HostState, end: NavigationEnd = "closed"): void {
     if (drawer) {
         drawer.stopWatching();
         drawer.style.remove();
-        if (drawer.background) drawer.background.inert = false;
     }
+    blockBoardBackground(page, null);
     try {
         closeConversation(host, false, end, page);
     } finally {

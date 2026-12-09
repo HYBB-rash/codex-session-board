@@ -179,6 +179,9 @@ const fixture = `<!doctype html>
     input.value = "keep the board state";
     const card = openPage.querySelector("div > button");
     card.focus();
+    content.querySelector("input").focus();
+    if (!conversation.inert || workspace.inert || document.activeElement !== card)
+      throw new Error("the covered native conversation can steal focus from the board");
     const fullWidth = openPage.getBoundingClientRect().width;
     const boardRect = openPage.getBoundingClientRect();
     const near = (first, second) => Math.abs(first - second) < 1;
@@ -669,7 +672,7 @@ const fixture = `<!doctype html>
     const stopping = openConversation(() => Promise.resolve(), replacement.querySelector("button"));
     host.stop();
     if (await stopping || unmounts !== 2 || getComputedStyle(conversation).position === "fixed" ||
-        document.querySelector(scrim))
+        document.querySelector(scrim) || conversation.inert)
       throw new Error("host stop did not restore the original native layout");
     window.dispatchEvent(new Event("resize"));
     await check(null, "stopped host retained a launcher");
