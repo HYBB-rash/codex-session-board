@@ -735,6 +735,22 @@ test("host history starts in review without declaring that a turn completed", as
     const restored = service.snapshot().sessions[0];
     assert.equal(restored?.state, "in_progress");
     assert.equal(restored?.note, "Keep");
+    historical.status = { type: "idle" };
+    await service.refresh();
+    assert.equal(service.snapshot().sessions.length, 0);
+    assert.equal(
+        service.snapshot().recoveringSessions.find((card) => card.id === first)?.lastState,
+        "in_progress",
+    );
+    const completedAt = Date.now() / 1000;
+    native.history = (id) =>
+        id === first
+            ? [{ id: "confirmed-turn", status: "completed", startedAt, completedAt, items: [] }]
+            : [];
+    service.notice(localHostId, first);
+    await service.refresh();
+    assert.equal(service.snapshot().sessions[0]?.state, "review");
+    assert.match(service.snapshot().sessions[0]?.reason ?? "", /审阅/);
 });
 
 test("host deferral requires evidence that execution stopped", async (testContext) => {

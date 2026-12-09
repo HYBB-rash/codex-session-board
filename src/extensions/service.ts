@@ -302,6 +302,16 @@ function hostEditEvidence(status: Thread["status"], turn: Turn | undefined): Edi
     return status.type === "idle" && !turn ? "idle" : "unverified";
 }
 
+function unconfirmedHostPhase(
+    status: string,
+    execution: Phase | undefined,
+    observedTurn?: string | null,
+) {
+    if (status === "idle") return execution?.state === "in_progress";
+    if (status !== "active" && status !== "systemError") return false;
+    return !execution || execution.terminal || observedTurn !== execution.turnId;
+}
+
 function newInputRevision(current: CardRecord, turn: Turn | undefined) {
     const inputKey = turnInput(turn);
     if (inputKey === null || inputKey === current.inputKey) return;
@@ -629,18 +639,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         if (!thread) return null;
         if (archived || runtime.settings.taskState !== "host") return lifecycleState(record);
-        if (thread.status.type === "active" || thread.status.type === "systemError") {
-            const observed = runtime.historyReads.get(id);
-            if (
-                !record.execution ||
-                record.execution.terminal ||
-                observed?.turnId !== record.execution.turnId
-            )
-                return null;
-        }
+        const status = thread.status.type;
+        if (unconfirmedHostPhase(status, record.execution, runtime.historyReads.get(id)?.turnId))
+            return null;
         const historical =
-            thread.status.type === "idle" ||
-            (thread.status.type === "notLoaded" && thread.updatedAt < runtime.observationSince);
+            status === "idle" ||
+            (status === "notLoaded" && thread.updatedAt < runtime.observationSince);
         return lifecycleState(record, historical);
     }
 
