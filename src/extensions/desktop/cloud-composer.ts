@@ -1,3 +1,4 @@
+import { object } from "../../object.js";
 import { isCloudProjectId } from "../cloud-directory.js";
 import {
     boardNewConversation,
@@ -23,6 +24,8 @@ export type CloudDraftRequest = CloudDraftTarget & {
     generation: string;
     boardRoute?: string;
 };
+
+type CloudDraftSubmission = CloudDraftTarget & { id: ThreadId; generation: string };
 
 export function parseCloudDraftTarget(mode: unknown, projectId: unknown): CloudDraftTarget {
     if (mode === "chat" && (projectId === null || isCloudProjectId(projectId)))
@@ -79,7 +82,7 @@ type WatchCloudDraft = (
 
 function publishCloudSubmission(
     panel: Element,
-    generation: string,
+    { generation, mode, projectId }: CloudDraftRequest,
     id: string,
     watch: WatchCloudDraft,
 ) {
@@ -99,7 +102,10 @@ function publishCloudSubmission(
             panel.isConnected &&
             panel.getAttribute(cloudGeneration) === generation
         )
-            panel.setAttribute(cloudSubmittedConversation, `${generation}:${serverId}`);
+            panel.setAttribute(
+                cloudSubmittedConversation,
+                JSON.stringify({ generation, id: serverId, mode, projectId }),
+            );
         queueMicrotask(stop);
     });
     if (!detach) stop();
@@ -107,20 +113,33 @@ function publishCloudSubmission(
 
 export function observeCloudSubmissions(
     panel: Element,
-    accept: (generation: string, id: ThreadId) => void,
+    accept: (submission: CloudDraftSubmission) => void,
 ) {
     const observer = new MutationObserver(() => {
         const publication = panel.getAttribute(cloudSubmittedConversation);
         if (!publication) return;
         panel.removeAttribute(cloudSubmittedConversation);
-        const [generation, id] = publication.split(":");
-        if (isThreadId(generation) && isThreadId(id)) accept(generation, id);
+        const submission = readCloudSubmission(publication);
+        if (submission) accept(submission);
     });
     observer.observe(panel, { attributes: true, attributeFilter: [cloudSubmittedConversation] });
     return () => {
         observer.disconnect();
         panel.dispatchEvent(new Event(stopCloudDraftWatch));
     };
+}
+
+function readCloudSubmission(publication: string): CloudDraftSubmission | undefined {
+    try {
+        const raw = object<"generation" | "id" | "mode" | "projectId">(JSON.parse(publication));
+        if (isThreadId(raw?.generation) && isThreadId(raw?.id))
+            return {
+                generation: raw.generation,
+                id: raw.id,
+                ...parseCloudDraftTarget(raw.mode, raw.projectId),
+            };
+    } catch {}
+    return undefined;
 }
 
 export function openCloudComposer(
@@ -148,7 +167,7 @@ export function openCloudComposer(
                 if (!isCloudDraftId(id)) return;
                 popup.setAttribute(cloudDraftConversation, id);
                 if (draft.projectId) popup.setAttribute(cloudDraftProject, draft.projectId);
-                if (!isThreadId(id)) publishCloudSubmission(panel, draft.generation, id, watch);
+                if (!isThreadId(id)) publishCloudSubmission(panel, draft, id, watch);
             },
         }),
     );

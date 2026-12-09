@@ -1798,6 +1798,122 @@ test("external Chat and Work turns update visible cards before a stale initial c
     }
 });
 
+test("App-acknowledged drafts appear before history and use the same card after confirmation", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const project = { id: "g-p-draft-project", title: "Project" };
+    const rows = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000009${index}`,
+            title: `App title ${index}`,
+            conversation_origin: origin,
+            gizmo_id: index === 0 ? project.id : null,
+            is_archived: false,
+        }),
+    );
+    const [chat, work] = rows;
+    assert(chat && work);
+    let clock = 1000000;
+    const records: Record<string, CardRecord> = {};
+    const details: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            if (command.kind === "context") return { ...owner, sections: [] };
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows: [], nextOffset: null };
+            if (command.action === "open") {
+                assert.equal(command.id, chat.id);
+                assert.equal(command.projectId, project.id);
+                return null;
+            }
+            assert.equal(command.action, "read");
+            details.push(command.id);
+            throw new Error("detail unavailable");
+        },
+    });
+    const board = createCloudBoard(
+        desktop,
+        {
+            owner: () => owner,
+            readDirectory: async () => ({
+                catalog: {
+                    conversations: clock === 1000000 ? [] : rows,
+                    projects: [project],
+                    issues: [],
+                    conflicts: [],
+                    complete: true,
+                    completedFirstPass: undefined,
+                },
+                checkedAt: clock,
+                pausedUntil: 1060000,
+            }),
+            load: async () => records,
+            async save({ id, record, expected }) {
+                assert.equal(records[id]?.version ?? 0, expected);
+                records[id] = record;
+            },
+        },
+        () => clock,
+    );
+    const base = { accountScope: owner.accountScope, states: {}, sessions: [] as BoardSession[] };
+    assert.deepEqual((await board.snapshot(base, true, true)).sessions, []);
+    const generation = board.generation();
+    assert(generation);
+    const draft = { mode: "chat", projectId: project.id } as const;
+    assert.equal(board.followSubmission("retired", chat.id, draft), false);
+    assert(board.followSubmission(generation, chat.id, draft));
+    assert(board.followSubmission(generation, work.id, { mode: "work", projectId: null }));
+    assert.equal(board.followSubmission(generation, chat.id, draft), false);
+
+    const submitted = (await board.snapshot(base, false, true)).sessions;
+    assert.deepEqual(
+        submitted.map(({ cloudSource, cloudProject, canOpen, canRename, canArchive }) => [
+            cloudSource,
+            cloudProject,
+            canOpen,
+            canRename,
+            canArchive,
+        ]),
+        [
+            ["chat", "Project", true, false, false],
+            ["work", undefined, true, false, false],
+        ],
+    );
+    const pendingChat = submitted[0];
+    assert(pendingChat);
+    assert.equal((await board.open(pendingChat.id)).threadId, chat.id);
+    const { id, version, inputVersion, sectionVersion } = pendingChat;
+    await board.edit(base, { id, version, inputVersion, sectionVersion, note: "Keep" }, true);
+    assert.equal(
+        (
+            await board.changeConversation(
+                id,
+                { kind: "rename", title: "Edit", previousTitle: pendingChat.title },
+                "route",
+            )
+        ).status,
+        "rejected",
+    );
+    assert.deepEqual(details, []);
+
+    clock = 1060000;
+    const confirmed = (await board.snapshot(base, true, true)).sessions;
+    assert.deepEqual(
+        confirmed.map(({ id }) => id),
+        submitted.map(({ id }) => id),
+    );
+    assert.deepEqual(
+        confirmed.map(({ title, note, canRename }) => [title, note, canRename]),
+        [
+            ["App title 0", "Keep", true],
+            ["App title 1", "", true],
+        ],
+    );
+    board.invalidate();
+    assert.equal(board.followSubmission(generation, chat.id, draft), false);
+});
+
 test("submitted Chat and Work merge by ID even when their exact reads overtake the cold catalogue", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const [chat, work] = [null, "tpp"].map((origin, index) =>

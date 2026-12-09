@@ -489,9 +489,12 @@ function desktopBoard(
             const pageId = crypto.randomUUID();
             panel.setAttribute(cloudPage, pageId);
             publishGeneration(cloud.generation());
-            const stopCloudSubmissions = observeCloudSubmissions(panel, (generation, id) => {
-                if (cloud.followSubmission(generation, id)) changes.nativeChanged();
-            });
+            const stopCloudSubmissions = observeCloudSubmissions(
+                panel,
+                ({ generation, id, ...draft }) => {
+                    if (cloud.followSubmission(generation, id, draft)) changes.nativeChanged();
+                },
+            );
             const todo = bindTodoComposer(
                 nativeComposerAccess(desktop, proof),
                 board,

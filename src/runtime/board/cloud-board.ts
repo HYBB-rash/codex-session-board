@@ -111,6 +111,7 @@ interface Visit {
     unsettled: Map<ThreadId, UnsettledWrite>;
     revisions: Map<ThreadId, number>;
     deferredConfirmations: Map<ThreadId, CloudConfirmation>;
+    submittedDrafts: Map<ThreadId, CloudConversation>;
     observation: ReturnType<typeof createCloudObservation>;
     cooldown: CloudReadCooldown;
     replyTargets: Set<ThreadId>;
@@ -138,6 +139,10 @@ interface Visit {
 
 const prefix = '["chatgpt",';
 const cardId = (scope: string, thread: string) => JSON.stringify(["chatgpt", scope, thread]);
+
+function forgetListedDrafts(active: Visit, rows: readonly CloudConversation[]) {
+    for (const { id } of rows) active.submittedDrafts.delete(id);
+}
 
 function cloudSource(origin: CloudConversation["origin"]) {
     if (origin === "tpp") return "work";
@@ -256,7 +261,8 @@ function projectSnapshot<T extends Snapshot>(
         );
     };
     const cloud = live.map((row) => project(row, writes));
-    const currentIds = new Set(live.map(({ id }) => id));
+    for (const row of active.submittedDrafts.values()) cloud.push(project(row, false));
+    const currentIds = new Set([...live.map(({ id }) => id), ...active.submittedDrafts.keys()]);
     for (const row of cachedOnlyConversations(active)) {
         if (currentIds.has(row.id)) continue;
         const canVerify = writes && canVerifySavedCloudCard(active, row);
@@ -448,6 +454,7 @@ export function createCloudBoard(
             unsettled: new Map(),
             revisions: new Map(),
             deferredConfirmations: new Map(),
+            submittedDrafts: new Map(),
             replyTargets: new Set(),
             replyTimes: new Map(),
             observation: createCloudObservation(
@@ -553,8 +560,10 @@ export function createCloudBoard(
             .then((cached) => {
                 if (!cached || current() !== active) return;
                 restoreReplyTimes(active, cached.conversations);
-                if (!active.catalogComplete || active.catalog?.conflicts.length)
+                if (!active.catalogComplete || active.catalog?.conflicts.length) {
                     active.cached = cached;
+                    forgetListedDrafts(active, cached.conversations);
+                }
                 publish();
             })
             .catch(() => {});
@@ -616,6 +625,7 @@ export function createCloudBoard(
                     };
                 const next = retainConfirmedCloudCatalog(catalog, previousCloudCatalogue(expected));
                 for (const row of newerRows.values()) acceptRow(next.conversations, row);
+                forgetListedDrafts(expected, next.conversations);
                 expected.catalog = next;
                 delete expected.recent;
                 delete expected.recentProjects;
@@ -667,6 +677,7 @@ export function createCloudBoard(
         if (current() !== expected || expected.catalogRead?.result !== scan || !page) return;
         const rows = [...page.rows];
         for (const row of expected.recent ?? []) acceptRow(rows, row);
+        forgetListedDrafts(expected, rows);
         expected.recent = rows;
         expected.activeNextOffset = page.nextOffset;
         expected.observation.seedHistoryHead(page);
@@ -679,9 +690,15 @@ export function createCloudBoard(
         else rows[index] = retainCloudReplyTime(row, cloudReplyTime(rows[index]));
     }
 
+    function observedConversation(active: Visit, id: ThreadId) {
+        return (
+            (active.catalog?.conversations ?? active.recent)?.find((row) => row.id === id) ??
+            active.archivedHistory?.rows.find((row) => row.id === id)
+        );
+    }
+
     function prepareObservation(active: Visit, id: ThreadId) {
-        const find = () =>
-            (active.catalog?.conversations ?? active.recent)?.find((row) => row.id === id);
+        const find = () => observedConversation(active, id) ?? active.submittedDrafts.get(id);
         const previous = find();
         const available = () => !active.writing.has(id) && find() === previous;
         return { available, previous };
@@ -749,12 +766,16 @@ export function createCloudBoard(
                 (!requireNewTurn || before?.inputKey !== phase.turnId) &&
                 loadedTurnIsCurrent(activity, before, previous, previousReply, since),
         );
-        if (!accepted) return false;
-        if (phase.terminal) {
-            acceptRow(active.catalog?.conversations ?? active.recent ?? [], row);
-            active.replyTimes.set(id, phase.at);
-        }
+        assertVisit(active);
+        if (!accepted || !available()) return false;
+        if (phase.terminal) acceptLoadedReply(active, row, phase.at);
         return true;
+    }
+
+    function acceptLoadedReply(active: Visit, row: CloudConversation, at: number) {
+        const rows = active.catalog?.conversations ?? active.recent;
+        if (rows && !active.submittedDrafts.has(row.id)) acceptRow(rows, row);
+        active.replyTimes.set(row.id, at);
     }
 
     async function reconcileObservedWrite(
@@ -846,6 +867,8 @@ export function createCloudBoard(
             cardId(active.owner.accountScope, item.id) === id;
         const row = visibleCloudConversations(active).find(matches);
         if (row) return { active, row, cached: false };
+        const submitted = [...active.submittedDrafts.values()].find(matches);
+        if (submitted) return { active, row: submitted, cached: false };
         const cached = allowCached ? cachedOnlyConversations(active).find(matches) : undefined;
         if (!cached) throw new Error("当前工作区没有此云端会话");
         return { active, row: cached, cached: true };
@@ -882,7 +905,7 @@ export function createCloudBoard(
     }
 
     async function conversationProject(active: Visit, row: CloudConversation, cached: boolean) {
-        if (active.cooldown.paused()) return row.projectId;
+        if (active.cooldown.paused() || active.submittedDrafts.has(row.id)) return row.projectId;
         if (!cached && (row.projectId !== null || row.historyHasNoGizmo || active.catalog))
             return row.projectId;
         try {
@@ -907,6 +930,8 @@ export function createCloudBoard(
     function writeTarget(id: string, change: CloudChange) {
         const archive = change.kind === "archive" ? change : undefined;
         const result = target(id, archive !== undefined);
+        if (result.active.submittedDrafts.has(result.row.id))
+            return { status: "rejected" as const, message: "请等 App 同步新会话后再修改云端信息" };
         if (result.cached && archive && !canChangeSavedArchive(result.active, result.row, archive))
             return {
                 status: "rejected" as const,
@@ -1004,6 +1029,7 @@ export function createCloudBoard(
     }
 
     function acceptExactRow(active: Visit, row: CloudConversation) {
+        active.submittedDrafts.delete(row.id);
         const replyAt = cloudReplyTime(row);
         if (replyAt !== undefined) active.replyTimes.set(row.id, replyAt);
         if (active.catalog) acceptRow(active.catalog.conversations, row);
@@ -1020,7 +1046,7 @@ export function createCloudBoard(
         const liveIds = new Set(rows.map(({ id }) => id));
         const cached = cachedOnlyConversations(active).filter(({ id }) => !liveIds.has(id));
         const unfinished = unfinishedCloudRows(
-            [...rows, ...cached],
+            [...rows, ...cached, ...active.submittedDrafts.values()],
             active.owner.accountScope,
             records,
         );
@@ -1080,6 +1106,7 @@ export function createCloudBoard(
             const page = await desktop.cloud({ action: "history", archived, offset }, active.owner);
             assertVisit(active);
             if (active.catalogComplete) return;
+            forgetListedDrafts(active, page.rows);
             if (archived) {
                 const rows = new Map(
                     (active.archivedHistory?.rows ?? []).map((row) => [row.id, row]),
@@ -1112,6 +1139,26 @@ export function createCloudBoard(
         return active[key];
     }
 
+    function rememberSubmittedDraft(active: Visit, id: ThreadId, draft: CloudDraftTarget) {
+        if (
+            active.submittedDrafts.has(id) ||
+            observedConversation(active, id) ||
+            cachedOnlyConversations(active).some((row) => row.id === id)
+        )
+            return false;
+        const at = clock() / 1000;
+        active.submittedDrafts.set(id, {
+            id,
+            title: "新会话",
+            projectId: draft.projectId,
+            origin: draft.mode === "work" ? "tpp" : null,
+            archived: false,
+            createdAt: at,
+            updatedAt: at,
+        });
+        return true;
+    }
+
     return {
         owns: (id: string) => id.startsWith(prefix),
         subscribe(listener: () => void) {
@@ -1142,9 +1189,11 @@ export function createCloudBoard(
             visit = undefined;
             ports.publishGeneration?.();
         },
-        followSubmission(generation: string, id: ThreadId) {
+        followSubmission(generation: string, id: ThreadId, draft?: CloudDraftTarget) {
             const active = current();
-            return active?.generation === generation && active.observation.followSubmission(id);
+            if (active?.generation !== generation) return false;
+            const added = draft && rememberSubmittedDraft(active, id, draft);
+            return active.observation.followSubmission(id) || added === true;
         },
         followTurn(
             generation: string,
@@ -1186,7 +1235,11 @@ export function createCloudBoard(
             if (force) await refreshWork;
             assertVisit(active);
             const records =
-                active.catalog || active.recent || active.cached || active.archivedHistory
+                active.catalog ||
+                active.recent ||
+                active.cached ||
+                active.archivedHistory ||
+                active.submittedDrafts.size
                     ? await ports.load(scope)
                     : {};
             assertVisit(active);
@@ -1295,6 +1348,7 @@ export function createCloudBoard(
                 row: live,
                 cached,
             } = noteOnly ? target(id, true) : await editableTarget(id);
+            const submitted = active.submittedDrafts.get(live.id) === live;
             const row = retainCloudReplyTime(live, active.replyTimes.get(live.id));
             const account = active.owner.accountScope;
             if (
@@ -1313,7 +1367,8 @@ export function createCloudBoard(
             await confirmAccount(active);
             await ports.save({ account, id, expected: previous.version, record });
             assertVisit(active);
-            const canWrite = writes && (!cached || canVerifySavedCloudCard(active, row));
+            const canWrite =
+                writes && !submitted && (!cached || canVerifySavedCloudCard(active, row));
             const saved = projectCard(
                 account,
                 row,
