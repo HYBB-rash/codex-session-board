@@ -34,6 +34,7 @@ const headInterval = 3500;
 const olderHistoryInterval = 12000;
 const detailInterval = 8000;
 const detailBudget = 3;
+const concurrentDetails = 2;
 const runningRecheckDelay = 4000;
 const runningReadGap = 2500;
 const submittedLifetime = 120000;
@@ -129,6 +130,8 @@ export function createCloudObservation(
     const changed = new Map<ThreadId, CloudConversation>();
     const running = new Set<ThreadId>();
     const submitted = new Map<ThreadId, FollowedSubmission>();
+    const activeDetails = new Set<ThreadId>();
+    const pendingSubmissions = new Set<Promise<void>>();
     let initialHeadAt: number | undefined;
     let lastHeadRead: number | undefined;
     let nextHead = 0;
@@ -141,7 +144,6 @@ export function createCloudObservation(
     let pending: Promise<void> | undefined;
     let pendingHead: Promise<CloudHistoryWindow> | undefined;
     let pendingOlder: Promise<void> | undefined;
-    let pendingSubmissions: Promise<void> | undefined;
     let error: string | undefined;
 
     function queue(history: CloudConversation[], rows: ReadonlyMap<ThreadId, CloudConversation>) {
@@ -151,17 +153,21 @@ export function createCloudObservation(
         }
     }
 
+    function canReadDetails() {
+        return !cooldown.paused() && activeDetails.size < concurrentDetails;
+    }
+
     async function readDetails(batch: DetailBatch, ids: ThreadId[]) {
         for (const id of ids) {
-            if (cooldown.paused()) return;
-            if (submitted.has(id)) continue;
+            if (!canReadDetails()) return;
+            if (submitted.has(id) || activeDetails.has(id)) continue;
             batch.remaining--;
             await checkDetail(id, clock(), batch.rows);
         }
     }
 
     function checkDetails(batch: DetailBatch) {
-        if (pending || cooldown.paused() || !batch.remaining) return pending;
+        if (pending || !canReadDetails() || !batch.remaining) return pending;
         const ids = pendingDetails(clock(), batch).slice(0, batch.remaining);
         if (!ids.length) return;
         return trackDetails(readDetails(batch, ids));
@@ -176,12 +182,22 @@ export function createCloudObservation(
 
     function recheckRunning(now: number) {
         const batch = currentBatch;
-        if (pending || !batch || batch.recheckedRunning || now < nextDetail - runningRecheckDelay)
+        if (
+            pending ||
+            !canReadDetails() ||
+            !batch ||
+            batch.recheckedRunning ||
+            now < nextDetail - runningRecheckDelay
+        )
             return pending;
         const last = (id: ThreadId) => checked.get(id) ?? 0;
         const id = [...running]
             .filter(
-                (id) => checked.has(id) && !submitted.has(id) && now - last(id) >= runningReadGap,
+                (id) =>
+                    checked.has(id) &&
+                    !submitted.has(id) &&
+                    !activeDetails.has(id) &&
+                    now - last(id) >= runningReadGap,
             )
             .sort((a, b) => last(a) - last(b))[0];
         if (!id) return;
@@ -302,6 +318,7 @@ export function createCloudObservation(
 
     async function checkDetail(id: ThreadId, now: number, rows?: Map<ThreadId, CloudConversation>) {
         ports.current();
+        activeDetails.add(id);
         checked.set(id, now);
         const requested = changed.get(id);
         const requestedSubmission = submitted.get(id);
@@ -324,19 +341,22 @@ export function createCloudObservation(
             publishDetail(row, previous, submission);
         } catch (failure) {
             ports.current();
-            if (isCloudRateLimited(failure)) throw failure;
-            error = "部分云端会话状态暂不可读";
+            if (isCloudRateLimited(failure)) observationFailure(failure);
+            else error = "部分云端会话状态暂不可读";
+        } finally {
+            activeDetails.delete(id);
         }
     }
 
-    function submittedTargets(now: number) {
+    function submittedTargets(now: number, slots: number) {
         for (const [id, { expiresAt }] of submitted) if (expiresAt <= now) submitted.delete(id);
         return [...submitted]
             .filter(
                 ([id, submission]) =>
+                    !activeDetails.has(id) &&
                     now >= (submission.earlyRecheckAt ?? (checked.get(id) ?? 0) + detailInterval),
             )
-            .slice(0, detailBudget)
+            .slice(0, slots)
             .map(([id]) => id);
     }
 
@@ -386,25 +406,23 @@ export function createCloudObservation(
         }
     }
 
-    async function readSubmissions(ids: ThreadId[]) {
-        for (const id of ids) {
-            if (cooldown.paused()) return;
-            const submission = submitted.get(id);
-            if (typeof submission?.earlyRecheckAt === "number") submission.earlyRecheckAt = null;
-            await checkDetail(id, clock());
-        }
-    }
-
-    function runSubmissions() {
-        if (pendingSubmissions || cooldown.paused()) return pendingSubmissions;
-        const ready = submittedTargets(clock());
-        if (ready.length === 0) return;
-        pendingSubmissions = readSubmissions(ready)
+    function checkSubmission(id: ThreadId) {
+        const submission = submitted.get(id);
+        if (typeof submission?.earlyRecheckAt === "number") submission.earlyRecheckAt = null;
+        const pending = checkDetail(id, clock())
             .catch(observationFailure)
             .finally(() => {
-                pendingSubmissions = undefined;
+                pendingSubmissions.delete(pending);
             });
-        return pendingSubmissions;
+        pendingSubmissions.add(pending);
+    }
+
+    async function runSubmissions() {
+        if (canReadDetails()) {
+            const slots = concurrentDetails - activeDetails.size;
+            for (const id of submittedTargets(clock(), slots)) checkSubmission(id);
+        }
+        await Promise.all(pendingSubmissions);
     }
 
     async function pollBackground(

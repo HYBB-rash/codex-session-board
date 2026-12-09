@@ -789,6 +789,127 @@ for (const slowOrigin of [null, "tpp"] as const) {
     });
 }
 
+test("simultaneous submissions share two detail slots and never repeat one pending ID", async () => {
+    const [work, chat, queued, background] = ["tpp", null, "tpp", null].map(
+        (conversation_origin, index) =>
+            cloudConversation({
+                id: `00000000-0000-4000-8000-00000000004${index}`,
+                conversation_origin,
+                is_archived: false,
+            }),
+    );
+    assert(work && chat && queued && background);
+    let finishWork!: () => void;
+    let finishChat!: () => void;
+    const workRead = new Promise<void>((resolve) => {
+        finishWork = resolve;
+    });
+    const chatRead = new Promise<void>((resolve) => {
+        finishChat = resolve;
+    });
+    const reads: string[] = [];
+    const accepted: string[] = [];
+    const observer = createCloudObservation(
+        {
+            async history() {
+                return { rows: [], nextOffset: null };
+            },
+            async read(id) {
+                reads.push(id);
+                if (id === work.id) await workRead;
+                if (id === chat.id) await chatRead;
+                const found = [work, chat, queued, background].find((row) => row.id === id);
+                assert(found);
+                return { ...found, activity: activity("current", "review", 1001) };
+            },
+            current() {},
+            async accept(row) {
+                accepted.push(row.id);
+                return true;
+            },
+        },
+        999,
+        () => 1000000,
+    );
+    let backgroundPass: Promise<void> | undefined;
+    try {
+        assert(observer.followSubmission(work.id, { turnId: "current", terminal: false }));
+        assert(observer.followSubmission(chat.id));
+        assert(observer.followSubmission(queued.id));
+        assert(observer.followSubmission(work.id, { turnId: "current", terminal: true }));
+        backgroundPass = observer.run(
+            [{ ...background, running: true }],
+            new Set(),
+            new Set(),
+            "details",
+        );
+        assert.deepEqual(reads, [work.id, chat.id]);
+
+        finishChat();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const pending = observer.runSubmissions();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(reads, [work.id, chat.id, queued.id]);
+        assert.deepEqual(accepted, [chat.id, queued.id]);
+        finishWork();
+        await pending;
+    } finally {
+        finishChat();
+        finishWork();
+        await backgroundPass;
+        await observer.runSubmissions();
+    }
+    assert.deepEqual(accepted, [chat.id, queued.id, work.id]);
+});
+
+test("a native submission waits for the same card's background detail before checking again", async () => {
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000043",
+        is_archived: false,
+    });
+    const reads: string[] = [];
+    const accepted: string[] = [];
+    let finish!: () => void;
+    const slow = new Promise<void>((resolve) => {
+        finish = resolve;
+    });
+    const observer = createCloudObservation(
+        {
+            async history() {
+                return { rows: [row], nextOffset: null };
+            },
+            async read(id) {
+                assert.equal(id, row.id);
+                const turn = reads.length ? "submitted" : "old";
+                reads.push(turn);
+                if (turn === "old") await slow;
+                return { ...row, activity: activity(turn, "review", 1000) };
+            },
+            current() {},
+            async accept(found) {
+                assert(found.activity?.turnId);
+                accepted.push(found.activity.turnId);
+                return true;
+            },
+        },
+        999,
+        () => 1000000,
+    );
+    const initial = observer.run([], new Set(), new Set(), "recent");
+    try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(reads, ["old"]);
+        assert(observer.followSubmission(row.id, { turnId: "submitted", terminal: true }));
+        assert.deepEqual(reads, ["old"]);
+    } finally {
+        finish();
+        await initial;
+    }
+    await observer.runSubmissions();
+    assert.deepEqual(reads, ["old", "submitted"]);
+    assert.deepEqual(accepted, ["submitted"]);
+});
+
 test("a continued cloud chat follows the exact native turn through stale reads", async () => {
     let clock = 1000000;
     const row = cloudConversation({
