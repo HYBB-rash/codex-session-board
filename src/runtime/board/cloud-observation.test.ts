@@ -731,6 +731,64 @@ test("a newly submitted ID bypasses an activity poll already waiting for history
     assert.deepEqual(reads, [row.id]);
 });
 
+for (const slowOrigin of [null, "tpp"] as const) {
+    const source = slowOrigin === null ? "Chat" : "Work";
+    test(`a slow ${source} submission does not hold discovery of another cloud turn`, async () => {
+        const [slow, other] = [slowOrigin, slowOrigin === null ? "tpp" : null].map(
+            (conversation_origin, index) =>
+                cloudConversation({
+                    id: `00000000-0000-4000-8000-00000000003${index}`,
+                    conversation_origin,
+                    is_archived: false,
+                }),
+        );
+        assert(slow && other);
+        let finish!: () => void;
+        const wait = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        const reads: string[] = [];
+        const accepted: string[] = [];
+        let historyReads = 0;
+        const observer = createCloudObservation(
+            {
+                async history() {
+                    historyReads++;
+                    return { rows: [other], nextOffset: null };
+                },
+                async read(id) {
+                    reads.push(id);
+                    if (id === slow.id) {
+                        await wait;
+                        return { ...slow, activity: activity("submitted", "review", 1001) };
+                    }
+                    assert.equal(id, other.id);
+                    return { ...other, activity: activity("external", "in_progress", 1000) };
+                },
+                current() {},
+                async accept(row) {
+                    accepted.push(row.id);
+                    return true;
+                },
+            },
+            999,
+            () => 1000000,
+        );
+        assert(observer.followSubmission(slow.id, { turnId: "submitted", terminal: false }));
+        const pass = observer.run([], new Set(), new Set(), "recent");
+        try {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            assert.equal(historyReads, 1);
+            assert.deepEqual(reads, [slow.id, other.id]);
+            assert.deepEqual(accepted, [other.id]);
+        } finally {
+            finish();
+            await pass;
+        }
+        assert.deepEqual(accepted, [other.id, slow.id]);
+    });
+}
+
 test("a continued cloud chat follows the exact native turn through stale reads", async () => {
     let clock = 1000000;
     const row = cloudConversation({

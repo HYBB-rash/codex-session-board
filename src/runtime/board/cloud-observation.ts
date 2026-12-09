@@ -407,6 +407,38 @@ export function createCloudObservation(
         return pendingSubmissions;
     }
 
+    async function pollBackground(
+        rows: CloudConversation[],
+        sorting: ReadonlySet<ThreadId>,
+        unfinished: ReadonlySet<ThreadId>,
+        scan: DetailBatch["scan"],
+    ) {
+        if (cooldown.paused()) return pending;
+        if (scan === "recent" && initialHeadAt !== undefined)
+            nextHead = Math.max(nextHead, initialHeadAt + headInterval);
+        initialHeadAt = undefined;
+        const now = clock();
+        if (pending || now < nextDetail) {
+            if (scan !== "details") void checkHead(now);
+            return recheckRunning(now);
+        }
+        nextDetail = now + detailInterval;
+        error = undefined;
+        const batch = {
+            rows: indexCatalog(rows),
+            sorting,
+            unfinished,
+            scan,
+            remaining: detailBudget,
+            recheckedRunning: false,
+        };
+        currentBatch = batch;
+        const head = scan === "details" ? undefined : checkHead(now);
+        await checkDetails(batch);
+        await head;
+        await pendingOlder;
+    }
+
     return {
         error: () => (cooldown.paused() ? cloudReadRateLimitMessage : error),
         followSubmission(id: ThreadId, hint?: CloudTurnHint) {
@@ -437,31 +469,7 @@ export function createCloudObservation(
             unfinished: ReadonlySet<ThreadId> = new Set(),
             scan: DetailBatch["scan"] = "full",
         ) {
-            await runSubmissions();
-            if (cooldown.paused()) return pending;
-            if (scan === "recent" && initialHeadAt !== undefined)
-                nextHead = Math.max(nextHead, initialHeadAt + headInterval);
-            initialHeadAt = undefined;
-            const now = clock();
-            if (pending || now < nextDetail) {
-                if (scan !== "details") void checkHead(now);
-                return recheckRunning(now);
-            }
-            nextDetail = now + detailInterval;
-            error = undefined;
-            const batch = {
-                rows: indexCatalog(rows),
-                sorting,
-                unfinished,
-                scan,
-                remaining: detailBudget,
-                recheckedRunning: false,
-            };
-            currentBatch = batch;
-            const head = scan === "details" ? undefined : checkHead(now);
-            await checkDetails(batch);
-            await head;
-            await pendingOlder;
+            await Promise.all([runSubmissions(), pollBackground(rows, sorting, unfinished, scan)]);
         },
     };
 }
