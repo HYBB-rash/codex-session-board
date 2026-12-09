@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import {
     connect,
     mark,
@@ -243,6 +244,49 @@ async function nativeSidebarReplacement(client) {
     mark("second-sidebar-toggle", { sameTaskNode: true });
 }
 
+async function verifyHostDecision(id) {
+    const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
+    const { request } = await connectBoard("state/session-board");
+    const get = async () => {
+        const { sessions } = await request("/api/sessions");
+        return sessions.find((card) => card.id === id && card.lifecycleManaged && !card.readOnly);
+    };
+    const before = await until(
+        async () => {
+            const card = await get();
+            return card?.canDefer && card;
+        },
+        "writable host task",
+        30000,
+    );
+    const { version, inputVersion, sectionVersion } = before;
+    const revision = { id, version, inputVersion, sectionVersion };
+    await assert.rejects(request("/api/state", { ...revision, state: "blocked" }), /参数无效/);
+    assert.equal((await get()).version, version);
+    const note = "host ledger proof";
+    const receipt = await request("/api/state", { ...revision, intent: "defer", note });
+    assert.equal(receipt.session.state, "deferred");
+    assert.equal(receipt.session.note, note);
+    assert.equal(receipt.session.title, before.title);
+    assert.equal(receipt.titlePending, true);
+    assert.match(receipt.titleError, /条件写入/);
+    await assert.rejects(
+        request("/api/state", { ...revision, intent: "defer" }),
+        /卡片位置或输入已更新|卡片已更新/,
+    );
+    await request("/api/refresh", {});
+    const after = await get();
+    assert.equal(after.state, "deferred");
+    assert.equal(after.note, note);
+    assert.equal(after.title, before.title);
+    mark("native-host-authority", {
+        before: version,
+        after: after.version,
+        titleUnchanged: true,
+        state: after.state,
+    });
+}
+
 async function run(client) {
     await shell(client);
     await board(client);
@@ -271,6 +315,7 @@ async function run(client) {
     await seedIdentity(client);
     await liveSections(client);
     await view(client, "enhancer");
+    if (process.env.HOST_TASKS_LIVE === "1") await verifyHostDecision(first);
     await navigation(client, first);
     await nativeInput(client);
     await overlay(client, second);

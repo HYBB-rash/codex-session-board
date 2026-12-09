@@ -8,7 +8,7 @@ export HOME=/tmp/test-home USER=tester PATH=/tmp/test-node:/usr/bin:/bin
 export XDG_RUNTIME_DIR="$HOME/run" XDG_SESSION_TYPE=x11 CODEX_ENHANCER_SOURCE=/tmp/codex-original
 export CODEX_ENHANCER_LOG_STDOUT=1 CODEX_LINUX_DISABLE_USAGE_REPORTING=1 APP_CDP_PORT=19848
 export APP_BUILD="${1:?Supply the expected Desktop version}"
-export NAVIGATION_LIVE="${2:-0}"
+export NAVIGATION_LIVE="${2:-0}" HOST_TASKS_LIVE="${3:-0}"
 unset DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY XAUTHORITY XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
 install -d -m 700 "$XDG_RUNTIME_DIR" "$HOME/runtime"
 cd "$HOME/runtime"
@@ -17,7 +17,11 @@ if [[ -f /tmp/sidebar-release.json ]]; then install -m 644 /tmp/sidebar-release.
 install -m 644 /tmp/sidebar-suite/sidebar/*.mjs /tmp/sidebar-suite/composer/native-composer-cdp.mjs .
 node dist/bin/codex-enhancer.js install --copy
 mkdir -p state/codex-home state/session-board
-printf '{"port":18767,"taskSidebar":true}\n' > state/session-board/config.json
+if [[ $HOST_TASKS_LIVE == 1 ]]; then
+    printf '%s\n' '{"port":18767,"taskSidebar":true,"taskState":"host","syncTitles":true}' > state/session-board/config.json
+else
+    printf '%s\n' '{"port":18767,"taskSidebar":true}' > state/session-board/config.json
+fi
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > state/codex-home/auth.json
 cat > state/codex-home/config.toml <<'CONFIG'
 model_provider = "fixture"

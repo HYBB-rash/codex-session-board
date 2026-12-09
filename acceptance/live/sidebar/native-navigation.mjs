@@ -36,7 +36,7 @@ async function openCard(client, thread) {
     const title = card(thread, ".card-title");
     await until(() => client.evaluate(`Boolean(${title})`), "wide board session card");
     await client.evaluate(
-        `(() => { (${title}).closest('details').open = true; ${title}.focus(); ${title}.click(); })()`,
+        `(() => { const button = ${title}; const group = button.closest('details'); if (group) group.open = true; button.focus(); button.click(); })()`,
     );
     await until(
         () =>
