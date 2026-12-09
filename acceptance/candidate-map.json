@@ -223,33 +223,14 @@
             "file": "src/extensions/title-sync.test.ts",
             "test": "legacy note saves never schedule a native title write"
         },
-        "title-conditional-write": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "legacy title reconciliation preserves external edits without a conditional write"
-        },
         "title-epoch": {
             "file": "src/extensions/title-sync.test.ts",
             "test": "native placement and titles stay unchanged when a turn finishes"
         },
-        "title-concurrency": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "foreground save supersedes a running title job without waiting for its reply"
-        },
-        "title-restart": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "restart settles a previously applied title without another write"
-        },
-        "title-retry-after-restart": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "a failed native title read keeps the job recoverable after reopening"
-        },
-        "title-fair-retry": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "a frequently failing title retries behind other pending cards"
-        },
-        "title-shared-budget": {
-            "file": "src/extensions/title-sync.test.ts",
-            "test": "a hanging native title read respects the shared three-second budget"
+        "legacy-title-readback": {
+            "file": "acceptance/session-architecture-20261210.zh.md",
+            "checkpoint_commit": "cbde9c7d",
+            "coverage": "历史候选只读核对旧标题任务。现行产品契约使用运行时视觉投影。"
         },
         "section-replicas": {
             "file": "src/extensions/placement.test.ts",
@@ -432,38 +413,32 @@
             "evidence": [
                 "fedora-signed-package",
                 "fedora-desktop",
-                "title-conditional-write",
+                "legacy-title-readback",
                 "title-epoch"
             ],
-            "remaining": "历史候选曾执行直接改名。当前宿主缺少原生条件写入能力，待补安全写入后复验两端。"
+            "remaining": "冻结基线要求持久改名，现行产品采用运行时视觉投影。仍待原生界面的投影验收。"
         },
         "TITLE-002": {
             "status": "partial",
             "implementation": ["src/extensions/activity.ts"],
-            "evidence": ["title-conditional-write", "title-restart"],
-            "remaining": "模型验证前缀替换与幂等性。候选已验证匹配目标时不发改名，原生条件写入待证。"
+            "evidence": ["legacy-title-readback", "title-manual-projection"],
+            "remaining": "冻结基线要求替换持久标题前缀，现行产品将完整标题留给用户。"
         },
         "TITLE-003": {
-            "status": "partial",
-            "implementation": ["src/extensions/service.ts", "src/extensions/records.ts"],
-            "evidence": [
-                "title-restart",
-                "title-retry-after-restart",
-                "title-deadline",
-                "title-concurrency",
-                "title-shared-budget"
-            ],
-            "remaining": "已注入读回失败、挂起和并发保存，重开复查可恢复的意图。待验证含条件改名回执的双平台路径。"
+            "status": "pending",
+            "evidence": ["legacy-title-readback"],
+            "remaining": "冻结基线要求持久化标题重试任务。现行状态提交不再生成该任务。"
         },
         "TITLE-004": {
-            "status": "fixture",
-            "implementation": ["src/extensions/service.ts"],
-            "evidence": ["title-concurrency", "title-restart", "title-fair-retry"]
+            "status": "pending",
+            "evidence": ["legacy-title-readback"],
+            "remaining": "冻结基线要求对持久改名队列及其迟到回执验收。"
         },
         "TITLE-005": {
-            "status": "fixture",
+            "status": "partial",
             "implementation": ["src/extensions/service.ts", "src/extensions/records.ts"],
-            "evidence": ["title-epoch", "title-restart", "title-manual-projection"]
+            "evidence": ["title-epoch", "legacy-title-readback"],
+            "remaining": "冻结基线仍要求记录首次启用时间及重试旧标题任务。"
         },
         "DISCOVERY-001": {
             "status": "partial",

@@ -74,23 +74,15 @@
             ["mcp-real-revisions", "manual-follow-up-recovery"],
             ["manual-follow-up-recovery"]
         ],
-        "TITLE-001": [
-            ["title-manual-projection", "title-epoch"],
-            ["title-manual-projection"],
-            ["title_prefix_replacement_and_idempotence", "title-manual-projection"]
-        ],
+        "TITLE-001": [[], ["title-manual-projection"], []],
         "TITLE-002": [
             ["title_prefix_replacement_and_idempotence"],
             ["title_prefix_replacement_and_idempotence"],
-            ["title-manual-projection"]
+            []
         ],
-        "TITLE-003": [
-            ["title-restart", "title-retry-after-restart", "title-shared-budget"],
-            ["title-restart", "title-retry-after-restart"],
-            ["title-concurrency", "title-shared-budget", "title-deadline"]
-        ],
-        "TITLE-004": [["title-concurrency"], ["title-restart"], ["title-fair-retry"]],
-        "TITLE-005": [["title-epoch"], ["title-epoch"], ["title-restart"]],
+        "TITLE-003": [[], [], []],
+        "TITLE-004": [[], [], []],
+        "TITLE-005": [["title-epoch"], [], []],
         "DISCOVERY-001": [
             ["discovery-coverage"],
             ["discovery-coverage"],
