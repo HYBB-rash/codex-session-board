@@ -358,6 +358,7 @@ async function verifyHostDecision(client, id, unaffected) {
     assert.equal(after.state, "deferred");
     assert.equal(after.note, note);
     assert.equal(after.title, before.title);
+    await verifyVisibleHostDecision(client, after);
     mark("native-host-authority", {
         before: version,
         after: after.version,
@@ -365,6 +366,23 @@ async function verifyHostDecision(client, id, unaffected) {
         state: after.state,
     });
     await verifyHostRecovery(client, request, after, unaffected);
+}
+
+async function verifyVisibleHostDecision(client, { id, state, title }) {
+    await dom(client, item).click();
+    const selector = JSON.stringify(`.card[data-id=${JSON.stringify(id)}]`);
+    await until(
+        () =>
+            client.evaluate(`(() => {
+                const card = ${boardRoot}?.querySelector(${selector});
+                return card?.closest('.column')?.dataset.state === ${JSON.stringify(state)} &&
+                    card.getAttribute('aria-label') === ${JSON.stringify(title)};
+            })()`),
+        "visual host state with the complete native title",
+    );
+    await dom(client, item).click();
+    await until(async () => !(await dom(client, pageRoot).exists()), "native content restored");
+    mark("native-host-visual-projection", { state, titlePreserved: true });
 }
 
 async function verifyHostRecovery(client, request, card, unaffected) {
