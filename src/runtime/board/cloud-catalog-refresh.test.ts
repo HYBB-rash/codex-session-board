@@ -255,6 +255,39 @@ test("a workspace proves recovery on its active head before restarting the full 
     assert.deepEqual(dispatched, ["directory", "directory"]);
 });
 
+test("repeatedly limited second passes retain the already completed first pass", async () => {
+    let clock = 1000;
+    const refresh = createCloudCatalogRefresh(
+        () => null,
+        () => clock,
+    );
+    const owner = { accountId: "workspace", userId: "user" };
+    const catalog = { conversations: [], projects: [], issues: [], conflicts: [] };
+    const checkpoint = { stage: "projects", rows: [] } as const;
+    const reads: unknown[] = [];
+    const app = {
+        async cloud({ action, checkpoint: saved }: { action: string; checkpoint?: unknown }) {
+            if (action === "history") return page as never;
+            reads.push(saved);
+            return (
+                reads.length === 2 || reads.length === 3
+                    ? { ...catalog, rateLimited: true, checkpoint }
+                    : catalog
+            ) as never;
+        },
+    } satisfies Pick<DesktopConnection, "cloud">;
+    const run = () => refresh.read(scope, false, app, owner, current);
+
+    assert.equal((await run()).catalog.complete, false);
+    clock += cloudReadCooldownMs;
+    assert.equal((await run()).catalog.complete, false);
+    clock += cloudReadCooldownMs;
+    const recovered = await run();
+    assert.equal(recovered.catalog.complete, true);
+    assert.equal(recovered.checkedAt, 1000);
+    assert.deepEqual(reads, [undefined, undefined, checkpoint, checkpoint]);
+});
+
 test("a page that began before the limit cannot stand in for a fresh recovery page", async () => {
     let clock = 1000;
     const refresh = createCloudCatalogRefresh(

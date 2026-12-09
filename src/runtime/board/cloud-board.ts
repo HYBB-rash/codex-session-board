@@ -51,7 +51,12 @@ import type { ConversationOpenAttempt, ConversationTarget } from "../../navigati
 import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
 import { whileActive, withTimeout } from "../requests.js";
-import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
+import {
+    type CloudCatalogResume,
+    cloudCatalogResumeExpiry,
+    reconcileCloudCatalog,
+    retainConfirmedCloudCatalog,
+} from "./cloud-catalog.js";
 import type { CloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { CloudConfirmation } from "./cloud-confirmation.js";
@@ -63,7 +68,6 @@ import {
 } from "./cloud-observation.js";
 import {
     type CloudReadCooldown,
-    cloudReadCooldownMs,
     cloudReadRateLimitMessage,
     createCloudReadCooldown,
 } from "./cloud-read-cooldown.js";
@@ -147,7 +151,7 @@ interface Visit {
     archivedPageRead?: Promise<void>;
     catalogRead?: CatalogRead;
     deferredCatalog?: {
-        firstPass: CloudDirectory;
+        resume: CloudCatalogResume;
         newerRows: Map<ThreadId, CloudConversation>;
         checkedAt: number;
         expiresAt: number;
@@ -686,7 +690,7 @@ export function createCloudBoard(
                   expected.owner,
                   assertCurrent,
                   expected.cooldown,
-                  deferred?.firstPass,
+                  deferred?.resume,
               ).then((catalog) => ({ catalog, checkedAt, pausedUntil: expected.cooldown.until() }));
         const result = pending
             .then(async ({ catalog, checkedAt, pausedUntil }) => {
@@ -695,12 +699,12 @@ export function createCloudBoard(
                 await reconcileWrites(expected, catalog, newerRows);
                 assertCurrent();
                 if (expected.cooldown.paused()) expected.retryCatalogue = true;
-                if (catalog.completedFirstPass)
+                if (catalog.resume)
                     expected.deferredCatalog = {
-                        firstPass: catalog.completedFirstPass,
+                        resume: catalog.resume,
                         newerRows,
                         checkedAt,
-                        expiresAt: clock() + 2 * cloudReadCooldownMs,
+                        expiresAt: cloudCatalogResumeExpiry(checkedAt, clock()),
                     };
                 const next = retainConfirmedCloudCatalog(catalog, previousCloudCatalogue(expected));
                 for (const row of newerRows.values()) acceptRow(next.conversations, row);

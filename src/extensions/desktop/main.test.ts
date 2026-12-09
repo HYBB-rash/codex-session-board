@@ -31,3 +31,25 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
     await boardDesktopRequest(execute, { kind: "context" }, disabledCloud);
     assert.equal(sent, 1);
 });
+
+test("only the host can attach an interrupted App directory checkpoint", async () => {
+    const request = {
+        kind: "cloud",
+        action: "directory",
+        accountId: "workspace",
+        userId: "user",
+        checkpoint: { stage: "untrusted" },
+    };
+    const source = async (script: string) => script.split("\n").at(-1);
+    const dispatch = {
+        change: async () => assert.fail("unexpected cloud mutation"),
+        read: (_: unknown, send: () => Promise<unknown>) => send(),
+    };
+    const raw = await boardDesktopRequest(source, request, dispatch);
+    assert.doesNotMatch(String(raw), /checkpoint/);
+    const trusted = await boardDesktopRequest(source, request, {
+        ...dispatch,
+        checkpoint: { stage: "projects", rows: [] },
+    });
+    assert.match(String(trusted), /"checkpoint":\{"stage":"projects","rows":\[\]\}/);
+});

@@ -1,6 +1,8 @@
 import {
     type CloudConversation,
     type CloudDirectory,
+    type CloudDirectoryCheckpoint,
+    type CloudDirectoryScan,
     cloudReplyTime,
     retainCloudReplyTime,
     sameCloudTime,
@@ -8,7 +10,7 @@ import {
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { DesktopAccount, ThreadId } from "../../extensions/desktop/identity.js";
-import type { CloudReadCooldown } from "./cloud-read-cooldown.js";
+import { type CloudReadCooldown, cloudReadCooldownMs } from "./cloud-read-cooldown.js";
 
 const sameRow = (a: CloudConversation, b: CloudConversation) =>
     a.title === b.title &&
@@ -35,8 +37,16 @@ function reconcileRows(first: CloudDirectory, second: CloudDirectory) {
 
 export type ReconciledCatalog = CloudDirectory & {
     complete: boolean;
-    completedFirstPass: CloudDirectory | undefined;
+    resume?: CloudCatalogResume | undefined;
 };
+
+export type CloudCatalogResume =
+    | { first?: undefined; checkpoint: CloudDirectoryCheckpoint }
+    | { first: CloudDirectory; checkpoint?: CloudDirectoryCheckpoint | undefined };
+
+export function cloudCatalogResumeExpiry(checkedAt: number, now: number) {
+    return Math.min(checkedAt + 5 * cloudReadCooldownMs, now + 2 * cloudReadCooldownMs);
+}
 
 function canResumeWith(directory: CloudDirectory) {
     return !directory.rateLimited && !directory.issues.length && !directory.conflicts.length;
@@ -67,15 +77,27 @@ export async function reconcileCloudCatalog(
     account: DesktopAccount,
     current: () => void,
     cooldown: CloudReadCooldown,
-    firstPass?: CloudDirectory,
+    resume?: CloudCatalogResume,
 ): Promise<ReconciledCatalog> {
-    const first = firstPass ?? (await app.cloud({ action: "directory" }, account));
+    const scan = (checkpoint?: CloudDirectoryCheckpoint) =>
+        app.cloud({ action: "directory", ...(checkpoint && { checkpoint }) }, account);
+    const initial: CloudDirectoryScan = resume?.first ?? (await scan(resume?.checkpoint));
+    const { checkpoint: firstCheckpoint, ...first } = initial;
     current();
     if (first.rateLimited) cooldown.pause();
-    const completedFirstPass = !firstPass && canResumeWith(first) ? first : undefined;
+    const completedFirstPass = canResumeWith(first) ? first : undefined;
     if (cooldown.paused())
-        return { ...first, conversations: [], complete: false, completedFirstPass };
-    const second = await app.cloud({ action: "directory" }, account);
+        return {
+            ...first,
+            conversations: [],
+            complete: false,
+            resume: completedFirstPass
+                ? { first: completedFirstPass, checkpoint: resume?.checkpoint }
+                : firstCheckpoint && { checkpoint: firstCheckpoint },
+        };
+    const { checkpoint: secondCheckpoint, ...second } = await scan(
+        resume?.first ? resume.checkpoint : undefined,
+    );
     current();
     if (second.rateLimited) cooldown.pause();
     const compared = reconcileRows(first, second);
@@ -95,7 +117,10 @@ export async function reconcileCloudCatalog(
         issues,
         conflicts: [...disputed],
         complete,
-        completedFirstPass: second.rateLimited ? completedFirstPass : undefined,
+        resume:
+            second.rateLimited && completedFirstPass
+                ? { first: completedFirstPass, checkpoint: secondCheckpoint }
+                : undefined,
     };
 }
 

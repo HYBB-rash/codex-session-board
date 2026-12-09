@@ -1,5 +1,6 @@
 import type {
     CloudConversation,
+    CloudDirectoryCheckpoint,
     CloudHistoryWindow,
     CloudProject,
 } from "../../extensions/cloud-directory.js";
@@ -98,8 +99,14 @@ export function createCloudHost(
         if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
     }
 
-    async function desktop(command: unknown, execute: Execute, sender?: object) {
+    async function desktop(
+        command: unknown,
+        execute: Execute,
+        sender?: object,
+        checkpoint?: CloudDirectoryCheckpoint,
+    ) {
         return boardDesktopRequest(execute, command, {
+            checkpoint,
             async change(change, send) {
                 const scope = cloudWorkspaceScope(accountKey(change));
                 refresh.invalidate(scope);
@@ -176,15 +183,19 @@ export function createCloudHost(
             const current = () => requireEnabled(account, scope);
             const app = {
                 cloud: <Request extends CloudRequest>(command: Request) =>
-                    desktop({ ...command, ...owner, kind: "cloud" }, execute) as Promise<
-                        CloudReplies[Request["action"]]
-                    >,
+                    desktop(
+                        { ...command, ...owner, kind: "cloud" },
+                        execute,
+                        undefined,
+                        command.action === "directory" ? command.checkpoint : undefined,
+                    ) as Promise<CloudReplies[Request["action"]]>,
             };
             current();
             const result = await refresh.read(scope, force, app, owner, current);
             await checkedOwner(scope, execute);
             current();
-            return result;
+            const { resume: _resume, ...catalog } = result.catalog;
+            return { ...result, catalog };
         },
         async catalogue(scope: unknown, input: unknown, execute: Execute) {
             if (typeof scope !== "string") throw new Error("无效的云端工作区");

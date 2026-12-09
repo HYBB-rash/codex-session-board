@@ -131,6 +131,71 @@ test("a rate-limited directory returns validated pages without reading other sta
     );
 });
 
+for (const shifted of [false, true]) {
+    test(`an interrupted archive resumes only if its boundary is unchanged (${shifted})`, async () => {
+        const third = { ...archived, id: "00000000-0000-4000-8000-000000000003" };
+        const added = { ...archived, id: "00000000-0000-4000-8000-000000000004" };
+        const entries = [archived, third, added];
+        const offsets: number[] = [];
+        let recovering = false;
+        const app = reader({
+            async history(archive, offset) {
+                if (!archive) {
+                    assert.equal(recovering, false);
+                    return { offset, limit: 1, total: 1, items: [active] };
+                }
+                offsets.push(offset);
+                if (!recovering && offset === 2) throw new Error("HTTP 429");
+                return {
+                    offset,
+                    limit: 1,
+                    total: entries.length,
+                    items: entries.slice(offset, offset + 1),
+                };
+            },
+        });
+
+        const limited = await readCloudDirectory(app);
+        assert.equal(limited.checkpoint?.stage, "archived");
+        assert.deepEqual(offsets, [0, 1, 2]);
+        offsets.length = 0;
+        recovering = true;
+        if (shifted) entries.splice(0, entries.length, added, archived, third);
+        const recovered = await readCloudDirectory(app, limited.checkpoint);
+        assert.deepEqual(offsets, shifted ? [1, 0, 1, 2] : [1, 2]);
+        assert.deepEqual(recovered.issues, []);
+        assert.deepEqual(
+            recovered.conversations.map(({ id }) => id),
+            [chat, ...entries.map(({ id }) => id)],
+        );
+    });
+}
+
+test("an interrupted project directory retains both finished history lists", async () => {
+    let recovering = false;
+    let historyReads = 0;
+    const app = reader({
+        async history(archive) {
+            historyReads++;
+            return { offset: 0, limit: 1, total: 1, items: [archive ? archived : active] };
+        },
+        async projects() {
+            if (!recovering) throw new Error("HTTP 429");
+            return [{ id: projectId, title: "Project" }];
+        },
+    });
+    const limited = await readCloudDirectory(app);
+    assert.equal(limited.checkpoint?.stage, "projects");
+    recovering = true;
+    const recovered = await readCloudDirectory(app, limited.checkpoint);
+    assert.equal(historyReads, 2);
+    assert.deepEqual(recovered.issues, []);
+    assert.deepEqual(
+        recovered.conversations.map(({ projectId }) => projectId),
+        [projectId, null],
+    );
+});
+
 test("a page with a repeated ID is quarantined while unaffected history and project prefixes survive", async () => {
     const second = "00000000-0000-4000-8000-000000000003";
     const unknown = "00000000-0000-4000-8000-000000000004";

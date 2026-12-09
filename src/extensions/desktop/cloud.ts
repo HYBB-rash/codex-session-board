@@ -3,8 +3,9 @@ import { object } from "../../object.js";
 import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
 import {
     type CloudConversation,
-    type CloudDirectory,
+    type CloudDirectoryCheckpoint,
     type CloudDirectoryReader,
+    type CloudDirectoryScan,
     type CloudHistoryWindow,
     type CloudProject,
     cloudConversation,
@@ -27,7 +28,7 @@ import { type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identi
 import type { DesktopScope } from "./world.js";
 
 export type CloudRequest =
-    | { action: "directory" }
+    | { action: "directory"; checkpoint?: CloudDirectoryCheckpoint }
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number; observe?: true }
     | { action: "read"; id: ThreadId; observe?: true }
@@ -47,7 +48,7 @@ export type CloudRequest =
 export type CloudCommand = DesktopAccount & { kind: "cloud" } & CloudRequest;
 
 export interface CloudReplies {
-    directory: CloudDirectory;
+    directory: CloudDirectoryScan;
     projects: CloudProject[];
     history: CloudHistoryWindow;
     read: CloudConversation;
@@ -360,7 +361,7 @@ export async function cloudWorld(
     navigate: (path: string, route?: string) => Promise<unknown>,
 ) {
     if (command.action === "directory")
-        return readCloudDirectory(cloudReader(scope, resolve, current));
+        return readCloudDirectory(cloudReader(scope, resolve, current), command.checkpoint);
     if (command.action === "projects")
         return uniqueCloudProjects(await cloudProjects(scope, resolve, current));
     if (command.action === "history") {

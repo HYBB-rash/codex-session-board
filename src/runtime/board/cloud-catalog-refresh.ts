@@ -1,13 +1,17 @@
 import type {
     CloudConversation,
-    CloudDirectory,
     CloudHistoryWindow,
     CloudProject,
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { DesktopAccount, ThreadId } from "../../extensions/desktop/identity.js";
-import { type ReconciledCatalog, reconcileCloudCatalog } from "./cloud-catalog.js";
+import {
+    type CloudCatalogResume,
+    cloudCatalogResumeExpiry,
+    type ReconciledCatalog,
+    reconcileCloudCatalog,
+} from "./cloud-catalog.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import { cloudOlderHistoryIntervalMs } from "./cloud-observation.js";
 import {
@@ -34,7 +38,7 @@ type WorkspaceRead = {
     revision: number;
     pending?: Promise<CloudCatalogRefresh>;
     recent?: Fresh<CloudCatalogRefresh>;
-    deferred?: Fresh<{ first: CloudDirectory; checkedAt: number }>;
+    deferred?: Fresh<{ resume: CloudCatalogResume; checkedAt: number }>;
     activeHead: EarlyRead<CloudHistoryWindow>;
     activePages: Map<number, EarlyRead<CloudHistoryWindow>>;
     archivedPages: Map<number, EarlyRead<CloudHistoryWindow>>;
@@ -285,14 +289,14 @@ export function createCloudCatalogRefresh(
             await checkRecovery(state, app, owner, current);
             current();
             if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
-            delete state.deferred;
             catalog = await reconcileCloudCatalog(
                 app,
                 owner,
                 current,
                 state.cooldown,
-                deferred?.first,
+                deferred?.resume,
             );
+            delete state.deferred;
         } catch (error) {
             current();
             if (!isCloudRateLimited(error)) throw error;
@@ -302,10 +306,10 @@ export function createCloudCatalogRefresh(
         current();
         const result = { catalog, checkedAt, pausedUntil: state.cooldown.until() };
         if (state.revision !== revision) return result;
-        if (catalog.completedFirstPass)
+        if (catalog.resume)
             state.deferred = {
-                value: { first: catalog.completedFirstPass, checkedAt },
-                expiresAt: clock() + 2 * cloudReadCooldownMs,
+                value: { resume: catalog.resume, checkedAt },
+                expiresAt: cloudCatalogResumeExpiry(checkedAt, clock()),
             };
         if (catalog.complete && !catalog.conflicts.length)
             state.recent = { value: result, expiresAt: clock() + cloudReadCooldownMs };
@@ -411,6 +415,5 @@ function paused(): ReconciledCatalog {
         issues: [],
         conflicts: [],
         complete: false,
-        completedFirstPass: undefined,
     };
 }

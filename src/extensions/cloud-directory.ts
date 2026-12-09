@@ -39,6 +39,25 @@ export interface CloudDirectory {
     rateLimited?: true;
 }
 
+interface HistoryAnchor {
+    offset: number;
+    nextOffset: number;
+    pages: number;
+}
+
+interface HistoryCheckpoint {
+    anchor: HistoryAnchor;
+    rows: CloudConversation[];
+}
+
+export type CloudDirectoryCheckpoint = { rows: CloudConversation[] } & (
+    | { stage: "active"; history: HistoryCheckpoint }
+    | { stage: "archived"; history?: HistoryCheckpoint }
+    | { stage: "projects" }
+);
+
+export type CloudDirectoryScan = CloudDirectory & { checkpoint?: CloudDirectoryCheckpoint };
+
 export function sameCloudTime(first: number | null, second: number | null) {
     if (first === null || second === null) return first === second;
     return Math.abs(first - second) < 0.0011;
@@ -171,17 +190,40 @@ async function readHistory(
     archived: boolean,
     rows: Map<ThreadId, CloudConversation>,
     conflicts: Set<ThreadId>,
+    progress: { anchor: HistoryAnchor | undefined },
 ) {
     let offset = 0;
-    for (let index = 0; index < 160; index++) {
+    let completed = 0;
+    if (progress.anchor) {
+        const anchor = progress.anchor;
+        read.current();
+        const page = await read.history(archived, anchor.offset);
+        read.current();
+        const boundary = cloudHistoryWindow(page, archived, anchor.offset);
+        const ids = [...rows.keys()].slice(anchor.offset);
+        if (
+            boundary.nextOffset === anchor.nextOffset &&
+            boundary.rows.length === ids.length &&
+            boundary.rows.every(({ id }, index) => ids[index] === id)
+        ) {
+            for (const row of boundary.rows) rows.set(row.id, row);
+            offset = anchor.nextOffset;
+            completed = anchor.pages;
+        } else {
+            rows.clear();
+            progress.anchor = undefined;
+        }
+    }
+    for (; completed < 160; completed++) {
         read.current();
         const page = await read.history(archived, offset);
         read.current();
         if (page.total < offset) throw new Error("App 云端历史分页不完整");
         const window = cloudHistoryWindow(page, archived, offset);
         appendPage(rows, conflicts, window.rows);
-        if (page.items.length < page.limit) return;
-        offset += page.items.length;
+        if (window.nextOffset === null) return;
+        progress.anchor = { offset, nextOffset: window.nextOffset, pages: completed + 1 };
+        offset = window.nextOffset;
     }
     throw new Error("App 云端历史未到达分页终点");
 }
@@ -255,17 +297,21 @@ async function readStage<T>(
     }
 }
 
-export async function readCloudDirectory(read: CloudDirectoryReader): Promise<CloudDirectory> {
-    const conversations = new Map<ThreadId, CloudConversation>();
+export async function readCloudDirectory(
+    read: CloudDirectoryReader,
+    checkpoint?: CloudDirectoryCheckpoint,
+): Promise<CloudDirectoryScan> {
+    const conversations = new Map(checkpoint?.rows.map((row) => [row.id, row]));
     const conflicts = new Set<ThreadId>();
     const issues: string[] = [];
     let projects: CloudProject[] = [];
+    let suspended: CloudDirectoryCheckpoint | undefined;
     let rateLimited = false;
     async function readRows(
         label: string,
         readPage: (rows: Map<ThreadId, CloudConversation>) => Promise<void>,
+        rows = new Map<ThreadId, CloudConversation>(),
     ) {
-        const rows = new Map<ThreadId, CloudConversation>();
         try {
             await readStage(read, issues, label, () => readPage(rows));
         } finally {
@@ -273,9 +319,33 @@ export async function readCloudDirectory(read: CloudDirectoryReader): Promise<Cl
         }
     }
 
+    async function history(archived: boolean, saved?: HistoryCheckpoint) {
+        const rows = new Map(saved?.rows.map((row) => [row.id, row]));
+        const progress = { anchor: saved?.anchor };
+        const active = archived ? [...conversations.values()] : [];
+        try {
+            await readRows(
+                archived ? "归档会话" : "活动会话",
+                () => readHistory(read, archived, rows, conflicts, progress),
+                rows,
+            );
+        } catch (error) {
+            const history = progress.anchor && {
+                anchor: progress.anchor,
+                rows: [...rows.values()],
+            };
+            if (archived)
+                suspended = { stage: "archived", rows: active, ...(history && { history }) };
+            else if (history) suspended = { stage: "active", rows: [], history };
+            throw error;
+        }
+    }
+
     try {
-        await readRows("活动会话", (rows) => readHistory(read, false, rows, conflicts));
-        await readRows("归档会话", (rows) => readHistory(read, true, rows, conflicts));
+        if (!checkpoint || checkpoint.stage === "active") await history(false, checkpoint?.history);
+        if (checkpoint?.stage !== "projects")
+            await history(true, checkpoint?.stage === "archived" ? checkpoint.history : undefined);
+        suspended = { stage: "projects", rows: [...conversations.values()] };
         projects =
             (await readStage(read, issues, "项目目录", async () =>
                 uniqueCloudProjects(await read.projects()),
@@ -294,5 +364,8 @@ export async function readCloudDirectory(read: CloudDirectoryReader): Promise<Cl
         issues,
         conflicts: [...conflicts],
         ...(rateLimited && { rateLimited: true }),
+        ...(rateLimited && suspended && issues.length === 1 && !conflicts.size
+            ? { checkpoint: suspended }
+            : {}),
     };
 }
