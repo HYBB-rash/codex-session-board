@@ -943,7 +943,13 @@ async function desktopCloudCommand(
             scope,
             (markers) => exported(modules, markers),
             current,
-            (path, route) => navigateBesideBoard(route, path, () => desktopRouter().navigate(path)),
+            (path, route) =>
+                navigateBesideBoard(
+                    route,
+                    path,
+                    () => desktopRouter().navigate(path),
+                    command.action === "open" ? command.openAttempt : undefined,
+                ),
         );
     } finally {
         detach?.();

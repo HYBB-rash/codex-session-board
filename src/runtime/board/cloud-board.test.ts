@@ -7,7 +7,10 @@ import {
     cloudHistoryWindow,
 } from "../../extensions/cloud-directory.js";
 import type { CloudChange } from "../../extensions/desktop/cloud-mutation.js";
-import { createDesktopConnection } from "../../extensions/desktop/connection.js";
+import {
+    createDesktopConnection,
+    nativeRequestTimeoutMs,
+} from "../../extensions/desktop/connection.js";
 import { isThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
@@ -1169,6 +1172,49 @@ test("live projectless cards skip detail reads and unresolved cards can open dur
         finishDirectory({ conversations: [], projects: [], issues: [], conflicts: [] });
         await scanning;
     }
+});
+
+test("a cloud card open can time out during App navigation and retry independently", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000131",
+        is_archived: false,
+    });
+    const previous = new AbortController();
+    const attempts: (string | undefined)[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "history") return { rows: [row], nextOffset: null };
+            if (command.action === "directory")
+                return { conversations: [row], issues: [], projects: [], conflicts: [] };
+            assert.equal(command.action, "open");
+            attempts.push(command.openAttempt);
+            return attempts.length === 1 ? new Promise(() => {}) : null;
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => ({}),
+        async save() {},
+    });
+    const base = { accountScope: owner.accountScope, states: {}, sessions: [] as BoardSession[] };
+    const [card] = (await board.snapshot(base, true)).sessions;
+    assert(card?.canOpen);
+    const pending = board.open(card.id, "board", { id: "first", signal: previous.signal });
+    const timedOut = assert.rejects(pending, /打开云端会话超时/);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(attempts, ["first"]);
+    context.mock.timers.tick(nativeRequestTimeoutMs);
+    await timedOut;
+    previous.abort();
+    const next = new AbortController();
+    const reopened = await board.open(card.id, "board", { id: "second", signal: next.signal });
+    assert.equal(reopened.threadId, row.id);
+    assert.deepEqual(attempts, ["first", "second"]);
 });
 
 test("known cloud reply times sort a reopened column even when a fresh directory has only summaries", async () => {

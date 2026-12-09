@@ -239,8 +239,11 @@ export async function navigateBesideBoard<T>(
     boardRoute: string | undefined,
     destination: string,
     navigate: () => T,
+    openAttempt?: string,
 ): Promise<Awaited<T>> {
     const anchor = requireBoardRoute(boardRoute);
+    if (openAttempt !== undefined && !conversationAnchor(openAttempt))
+        throw new Error("会话打开请求已取消");
     anchor?.setAttribute(boardDestination, destination);
     try {
         return await navigate();
@@ -303,7 +306,7 @@ export function watchConversationRoute(
     id: string,
     retire?: (close: () => void) => (() => void) | undefined,
 ): boolean {
-    const anchor = document.querySelector(`[${routeAnchor}="${id}"]`);
+    const anchor = conversationAnchor(id);
     if (!anchor) return false;
     const stop = observeConversationRoute(router, target, (route) =>
         anchor.setAttribute(routeStatus, route),
@@ -322,4 +325,8 @@ export function watchConversationRoute(
         { once: true },
     );
     return true;
+}
+
+function conversationAnchor(id: string) {
+    return document.querySelector(`[${routeAnchor}="${id}"]`);
 }

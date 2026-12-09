@@ -8,6 +8,7 @@ import {
     workspaceRouteChanged,
 } from "../extensions/desktop/conversation-route.js";
 import type {
+    ConversationOpenAttempt,
     ConversationTarget,
     LocalConversationTarget,
     NavigationEnd,
@@ -105,6 +106,7 @@ interface ConversationOverlay {
     loading: HTMLElement | null;
     expanded: boolean;
     actions: ReturnType<typeof conversationActions> | null;
+    opening?: AbortController;
     clampedReading?: ClampedReadingPosition;
     stopWatching?: () => void;
     closed?: () => void;
@@ -625,11 +627,10 @@ function watchCardRoute(
     target: ConversationTarget,
 ): void {
     const watch = host.options.watchConversation;
-    if (!watch) return;
-    const id = crypto.randomUUID();
     const { scrim } = conversation;
+    const id = scrim.getAttribute(routeAnchor);
+    if (!watch || !id) return;
     const observer = new MutationObserver(() => syncCardRoute(host, conversation));
-    scrim.setAttribute(routeAnchor, id);
     conversation.stopWatching = () => {
         observer.disconnect();
         scrim.removeAttribute(routeAnchor);
@@ -657,6 +658,7 @@ function closeConversation(
     if (conversation == null) return;
     host.conversation = null;
     conversation.end = end;
+    conversation.opening?.abort();
     conversation.stopWatching?.();
     conversation.actions?.remove();
     conversation.style.remove();
@@ -795,6 +797,17 @@ function returnFocusToTrigger(
     };
 }
 
+function openOverlayCard(
+    conversation: ConversationOverlay,
+    openCard: (attempt: ConversationOpenAttempt) => Promise<ConversationTarget>,
+) {
+    const opening = new AbortController();
+    conversation.opening = opening;
+    const attempt = { id: crypto.randomUUID(), signal: opening.signal };
+    conversation.scrim.setAttribute(routeAnchor, attempt.id);
+    return whileActive(attempt.signal, () => openCard(attempt));
+}
+
 async function openConversation(
     host: HostState,
     navigate: Parameters<OpenConversation>[0],
@@ -814,7 +827,7 @@ async function openConversation(
         animateConversation(loading, conversation.scrim, start);
         const destination = await (typeof navigate === "function"
             ? navigate().then((result) => (result === "registration" ? result : undefined))
-            : navigate.openCard());
+            : openOverlayCard(conversation, (attempt) => navigate.openCard(attempt)));
         if (host.conversation !== conversation) return conversation.end;
         if (destination === "registration") {
             closeConversation(host);

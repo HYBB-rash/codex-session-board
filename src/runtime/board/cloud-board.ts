@@ -21,7 +21,10 @@ import {
     sameCloudWriteTarget,
     writableCloudOrigin,
 } from "../../extensions/desktop/cloud-mutation.js";
-import type { DesktopConnection } from "../../extensions/desktop/connection.js";
+import {
+    type DesktopConnection,
+    nativeRequestTimeoutMs,
+} from "../../extensions/desktop/connection.js";
 import {
     accountKey,
     type DesktopAccount,
@@ -33,9 +36,10 @@ import { type BoardState, cachedCardPresence } from "../../extensions/placement.
 import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
-import type { ConversationTarget } from "../../navigation/contract.js";
+import type { ConversationOpenAttempt, ConversationTarget } from "../../navigation/contract.js";
 import type { BoardRequest, BoardSnapshot } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
+import { whileActive, withTimeout } from "../requests.js";
 import { reconcileCloudCatalog, retainConfirmedCloudCatalog } from "./cloud-catalog.js";
 import type { CloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
@@ -1079,17 +1083,36 @@ export function createCloudBoard(
             assertVisit(active);
             return { ok: true };
         },
-        async open(id: string, boardRoute?: string): Promise<ConversationTarget> {
+        async open(
+            id: string,
+            boardRoute?: string,
+            attempt?: ConversationOpenAttempt,
+        ): Promise<ConversationTarget> {
             const { active, row, cached } = target(id, true);
-            const projectId = await conversationProject(active, row, cached);
-            assertVisit(active);
-            await desktop.cloud(
-                { action: "open", id: row.id, projectId, ...(boardRoute && { boardRoute }) },
-                active.owner,
+            const navigate = async (): Promise<ConversationTarget> => {
+                const projectId = await conversationProject(active, row, cached);
+                attempt?.signal.throwIfAborted();
+                assertVisit(active);
+                await desktop.cloud(
+                    {
+                        action: "open",
+                        id: row.id,
+                        projectId,
+                        ...(boardRoute && { boardRoute }),
+                        ...(attempt && { openAttempt: attempt.id }),
+                    },
+                    active.owner,
+                );
+                assertVisit(active);
+                const { accountId, userId } = active.owner;
+                return { accountId, userId, threadId: row.id, projectId, cloud: true };
+            };
+            if (!attempt) return navigate();
+            return withTimeout(
+                whileActive(attempt.signal, navigate),
+                nativeRequestTimeoutMs,
+                "打开云端会话超时，请重试。",
             );
-            assertVisit(active);
-            const { accountId, userId } = active.owner;
-            return { accountId, userId, threadId: row.id, projectId, cloud: true };
         },
         async verifyEdit(id: string) {
             const { row } = await editableTarget(id);

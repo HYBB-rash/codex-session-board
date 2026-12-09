@@ -45,10 +45,18 @@ export interface Navigation extends NavigationObservation {
 
 export type ConversationOpenResult = "opened" | "registration" | "unavailable" | NavigationEnd;
 
+export interface ConversationOpenAttempt {
+    id: string;
+    signal: AbortSignal;
+}
+
 export type OpenConversation = (
     navigate:
         | (() => Promise<unknown>)
-        | { openCard(): Promise<ConversationTarget>; findCardTrigger?(): HTMLElement | null },
+        | {
+              openCard(attempt: ConversationOpenAttempt): Promise<ConversationTarget>;
+              findCardTrigger?(): HTMLElement | null;
+          },
     origin?: HTMLElement,
     options?: { draft?: "new" | "todo"; closed?(): void; restoreFocus?(): void },
 ) => Promise<ConversationOpenResult>;

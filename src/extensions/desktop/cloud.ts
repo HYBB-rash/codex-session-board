@@ -20,7 +20,7 @@ import {
     parseCloudWrite,
 } from "./cloud-mutation.js";
 import { cloudConversationPath } from "./conversation-route.js";
-import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
+import { type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 export type CloudRequest =
@@ -28,7 +28,13 @@ export type CloudRequest =
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number }
     | { action: "read"; id: ThreadId; observe?: true }
-    | { action: "open"; id: ThreadId; projectId: string | null; boardRoute?: string }
+    | {
+          action: "open";
+          id: ThreadId;
+          projectId: string | null;
+          boardRoute?: string;
+          openAttempt?: string;
+      }
     | CloudDraftRequest
     | CloudWrite;
 
@@ -45,7 +51,7 @@ export interface CloudReplies {
 }
 
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
-    const { action, id, projectId, boardRoute, observe } = value;
+    const { action, id, projectId, boardRoute, observe, openAttempt } = value;
     switch (action) {
         case "directory":
         case "projects":
@@ -71,10 +77,17 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     if (
         action !== "open" ||
         (projectId !== null && !isCloudProjectId(projectId)) ||
-        (boardRoute !== undefined && !isThreadId(boardRoute))
+        (boardRoute !== undefined && !isThreadId(boardRoute)) ||
+        (openAttempt !== undefined && !isUuid(openAttempt))
     )
         throw new Error("Invalid App cloud navigation");
-    return { action, id, projectId, ...(boardRoute !== undefined && { boardRoute }) };
+    return {
+        action,
+        id,
+        projectId,
+        ...(boardRoute !== undefined && { boardRoute }),
+        ...(openAttempt !== undefined && { openAttempt }),
+    };
 }
 
 interface NativeProjectList {

@@ -582,9 +582,21 @@ const fixture = `<!doctype html>
     content.removeAttribute("data-thread-find-target");
     content.style.cssText = nativeContentStyle;
     let completeNavigation;
-    const canceled = openConversation(() => new Promise(resolve => { completeNavigation = resolve; }), card);
+    let openingAttempt;
+    const canceled = openConversation({
+      openCard(attempt) {
+        openingAttempt = attempt;
+        return new Promise(resolve => { completeNavigation = resolve; });
+      },
+    }, card);
     openPage.querySelector(loading).getAnimations()[0].finish();
+    const openingScrim = openPage.querySelector(scrim);
+    if (openingScrim.getAttribute("data-codex-enhancer-conversation-watch") !== openingAttempt?.id)
+      throw new Error("the pending open did not own the native route");
     openPage.querySelector(scrim).click();
+    const dismissed = await Promise.race([canceled, settle().then(() => "pending")]);
+    if (dismissed !== false || !openingAttempt.signal.aborted || openingScrim.isConnected)
+      throw new Error("closing the pending card did not release its navigation immediately");
     completeNavigation();
     if (await canceled || openPage.querySelector(loading) || openPage.querySelector(scrim))
       throw new Error("a dismissed conversation reopened after navigation completed");

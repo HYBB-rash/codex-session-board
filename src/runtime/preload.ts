@@ -450,9 +450,9 @@ function desktopBoard(
                     }
                     return board.request(path, body);
                 },
-                open: (id) =>
+                open: (id, attempt) =>
                     cloud.owns(id)
-                        ? cloud.open(id, owner)
+                        ? cloud.open(id, owner, attempt)
                         : board.openBesideBoard(id, async (target) => {
                               if ((await layout.navigation.open(target)) !== "opened")
                                   throw new Error("原看板已关闭或 Codex 已转到其他页面");

@@ -1,10 +1,14 @@
-import type { ConversationTarget, NavigationLayout } from "../../navigation/contract.js";
+import type {
+    ConversationOpenAttempt,
+    ConversationTarget,
+    NavigationLayout,
+} from "../../navigation/contract.js";
 import type { BoardConversation, BoardRequest } from "../../ui/controller.js";
 import { cardSelector } from "../../ui/session.js";
 
 interface BoardNavigationPorts {
     request: BoardRequest;
-    open(id: string): Promise<ConversationTarget>;
+    open(id: string, attempt: ConversationOpenAttempt): Promise<ConversationTarget>;
     findTrigger(selector: string): HTMLElement | null;
 }
 
@@ -13,7 +17,7 @@ export function bindBoardNavigation(layout: NavigationLayout, ports: BoardNaviga
         async open(id, origin, restoreFocus) {
             const result = await layout.openConversation(
                 {
-                    openCard: () => ports.open(id),
+                    openCard: (attempt) => ports.open(id, attempt),
                     findCardTrigger: () =>
                         ports.findTrigger(`${cardSelector(id)} [data-action="open-conversation"]`),
                 },

@@ -9,6 +9,7 @@ import {
     navigateBesideBoard,
     observeConversationRoute,
     preserveBoardOnArchive,
+    routeAnchor,
     watchWorkspaceRoute,
     workspaceRouteChanged,
     workspaceWatch,
@@ -105,6 +106,7 @@ function workspaceFixture(
         removeAttribute: (key: string) => draftAttributes.delete(key),
     };
     let draftOpen = false;
+    let activeOpen: string | undefined;
     const anchor = {
         addEventListener() {},
         dispatchEvent() {},
@@ -120,6 +122,7 @@ function workspaceFixture(
         configurable: true,
         value: {
             querySelector(selector: string) {
+                if (activeOpen && selector === `[${routeAnchor}="${activeOpen}"]`) return anchor;
                 return selector.includes(`="${id}"`) &&
                     (!selector.includes(":not(") || !marker.has(workspaceRouteChanged))
                     ? anchor
@@ -140,6 +143,9 @@ function workspaceFixture(
         closed: () => marker.has(workspaceRouteChanged),
         setDraftOpen: (open: boolean) => {
             draftOpen = open;
+        },
+        setActiveOpen: (attempt: string) => {
+            activeOpen = attempt;
         },
         bindCloudDraft(conversation: string, project?: string) {
             draftOpen = true;
@@ -261,6 +267,20 @@ test("a board can dispatch its route once, then a native destination retires tha
     const delayed = Promise.resolve().then(() => navigateBesideBoard(id, "/", assert.fail));
     emit({ location: { pathname: "/automations", search: "" } });
     await assert.rejects(delayed, /其他页面/);
+});
+
+test("a delayed cloud navigation only dispatches from its own open card", async (context) => {
+    const { id, setActiveOpen, closed } = workspaceFixture(context);
+    const previous = "b0000000-0000-4000-8000-000000000002";
+    const current = "b0000000-0000-4000-8000-000000000003";
+    setActiveOpen(previous);
+    const delayed = Promise.resolve().then(() =>
+        navigateBesideBoard(id, "/c/chat", assert.fail, previous),
+    );
+    setActiveOpen(current);
+    await assert.rejects(delayed, /请求已取消/);
+    assert.equal(await navigateBesideBoard(id, "/c/work", () => "opened", current), "opened");
+    assert.equal(closed(), false);
 });
 
 test("the board survives Codex replacing the archived conversation with the home route", (context) => {
