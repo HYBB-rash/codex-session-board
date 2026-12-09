@@ -220,10 +220,17 @@ export function createCloudObservation(
         return activeDetails.has(id) || activeDetails.size >= concurrentDetails;
     }
 
+    function activityDetailDue(id: ThreadId, now: number) {
+        const gap = running.has(id) ? runningReadGap : detailInterval;
+        return !submitted.has(id) && now - (checked.get(id) ?? 0) >= gap;
+    }
+
     async function readDetails(batch: DetailBatch, ids: ThreadId[]) {
-        for (const id of ids) {
-            if (!canReadDetails()) return;
-            if (submitted.has(id) || activeDetails.has(id)) continue;
+        const scheduled = ids.map((id) => ({ id, lastCheck: checked.get(id) }));
+        for (const { id, lastCheck } of scheduled) {
+            if (!batch.remaining || !canReadDetails()) return;
+            if (submitted.has(id) || activeDetails.has(id) || checked.get(id) !== lastCheck)
+                continue;
             batch.remaining--;
             await checkDetail(id, clock(), batch.rows);
         }
@@ -275,6 +282,16 @@ export function createCloudObservation(
         return true;
     }
 
+    function checkRecentChanges(batch: DetailBatch, rows: CloudConversation[]) {
+        const now = clock();
+        const ids = rows
+            .filter((entry) => summaryChanged(entry, batch.rows.get(entry.id)))
+            .map(({ id }) => id)
+            .filter((id) => !activeDetails.has(id) && activityDetailDue(id, now))
+            .sort((a, b) => (checked.get(a) ?? 0) - (checked.get(b) ?? 0));
+        return readDetails(batch, ids);
+    }
+
     async function acceptHead(head: CloudHistoryWindow) {
         ports.current();
         const batch = currentBatch;
@@ -283,7 +300,8 @@ export function createCloudObservation(
             queue(head.rows, batch.rows);
             olderActiveOffset =
                 head.nextOffset === null ? null : (olderActiveOffset ?? head.nextOffset);
-            await pending;
+            const earlier = pending;
+            await Promise.all([earlier, earlier && checkRecentChanges(batch, head.rows)]);
             if (batch === currentBatch) await checkDetails(batch);
         }
         const latest = currentBatch;
@@ -567,11 +585,7 @@ export function createCloudObservation(
         const tracked = new Set([...(ports.writeTargets?.() ?? []), ...running, ...unfinished]);
         const activity = new Set([...submitted.keys(), ...tracked, ...changed.keys()]);
         const top = [...activity]
-            .filter(
-                (id) =>
-                    !submitted.has(id) &&
-                    now - last(id) >= (running.has(id) ? runningReadGap : detailInterval),
-            )
+            .filter((id) => activityDetailDue(id, now))
             .sort((a, b) => last(a) - last(b));
         const firstTracked = top.findIndex((id) => tracked.has(id));
         if (firstTracked > 0) top.unshift(...top.splice(firstTracked, 1));

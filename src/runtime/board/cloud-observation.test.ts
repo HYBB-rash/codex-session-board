@@ -467,7 +467,7 @@ test("a recent list change still gets checked when an earlier detail read finish
     assert.deepEqual(accepted, ["Original", "Changed"]);
 });
 
-test("a new active conversation is discovered while an unrelated detail read is still pending", async () => {
+test("a fresh Chat and Work can both publish while an unrelated detail is held", async () => {
     let clock = 1000000;
     let headReads = 0;
     const running = cloudConversation({
@@ -475,28 +475,38 @@ test("a new active conversation is discovered while an unrelated detail read is 
         is_archived: false,
         async_status: 3,
     });
-    const external = cloudConversation({
-        id: "00000000-0000-4000-8000-00000000000c",
-        is_archived: false,
-    });
-    let finishRead!: () => void;
-    const reading = new Promise<void>((resolve) => {
-        finishRead = resolve;
-    });
+    const external = [null, "tpp", null].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000006${index}`,
+            is_archived: false,
+            conversation_origin: origin,
+        }),
+    );
+    const due = external.slice(0, 2).map(({ id }) => id);
+    const held = latch();
     const reads: string[] = [];
+    const accepted: string[] = [];
     const observer = createCloudObservation(
         {
             async history() {
-                return { rows: ++headReads === 1 ? [running] : [external], nextOffset: null };
+                return { rows: ++headReads === 1 ? [running] : external, nextOffset: null };
             },
             async read(id) {
                 reads.push(id);
-                if (id !== running.id) return external;
-                await reading;
-                return { ...running, running: false };
+                if (id === running.id) {
+                    await held.promise;
+                    return { ...running, running: false };
+                }
+                const row = external.find((row) => row.id === id);
+                assert(row);
+                return { ...row, activity: activity("browser-turn", "review", clock / 1000) };
             },
             current() {},
-            accept: async () => true,
+            async accept(row) {
+                if (row.id !== running.id) assert.equal(row.activity?.phase?.state, "review");
+                accepted.push(row.id);
+                return true;
+            },
         },
         999,
         () => clock,
@@ -507,17 +517,18 @@ test("a new active conversation is discovered while an unrelated detail read is 
         await new Promise<void>((resolve) => setImmediate(resolve));
         assert.equal(headReads, 1);
         assert.deepEqual(reads, [running.id]);
-        clock += 12000;
+        clock += 8000;
         second = observer.run([running], new Set(), new Set(), "recent");
         await new Promise<void>((resolve) => setImmediate(resolve));
         assert.equal(headReads, 2);
-        assert.deepEqual(reads, [running.id]);
+        assert.deepEqual(reads, [running.id, ...due]);
+        assert.deepEqual(accepted, due);
     } finally {
-        finishRead();
+        held.resolve();
         await Promise.all([first, second]);
     }
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.deepEqual(reads, [running.id, external.id]);
+    assert.deepEqual(reads, [running.id, ...due]);
+    assert.deepEqual(accepted, [...due, running.id]);
 });
 
 test("the initial active page is the baseline during a cold detail read", async () => {
@@ -551,7 +562,7 @@ test("the initial active page is the baseline during a cold detail read", async 
         999,
         () => clock,
     );
-    const tracked = new Set([unfinished.id]);
+    const tracked = new Set([unfinished.id, previous.id]);
     const cold = observer.run([], new Set(), tracked, "details");
     let poll: Promise<void> | undefined;
     try {
@@ -562,13 +573,13 @@ test("the initial active page is the baseline during a cold detail read", async 
         clock += 12000;
         poll = observer.run(initial, new Set(), tracked, "recent");
         await new Promise<void>((resolve) => setImmediate(resolve));
-        assert.deepEqual(reads, [unfinished.id]);
+        assert.deepEqual(reads, [unfinished.id, changed.id]);
     } finally {
         release();
         await Promise.all([cold, poll]);
     }
     await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.deepEqual(reads, [unfinished.id, fresh.id, changed.id]);
+    assert.deepEqual(reads, [unfinished.id, changed.id, fresh.id]);
 });
 
 test("an unfinished card can retry while newly discovered history consumes the detail budget", async () => {
