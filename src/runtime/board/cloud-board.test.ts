@@ -1484,6 +1484,131 @@ for (const failure of ["pagination", "unread conflict"] as const) {
     });
 }
 
+test("cached unfinished cloud cards recheck before the first page and catalogue are ready", async () => {
+    const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const rows = Array.from({ length: 4 }, (_, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000009${index}`,
+            is_archived: index === 3,
+            conversation_origin: index % 2 ? "tpp" : null,
+            update_time: 900,
+        }),
+    );
+    const key = (index: number) => JSON.stringify(["chatgpt", owner.accountScope, rows[index]?.id]);
+    const records: Record<string, CardRecord> = Object.fromEntries(
+        rows.map((_, index) => [
+            key(index),
+            {
+                note: `Keep ${index}`,
+                state: "in_progress",
+                phaseKey: JSON.stringify([`turn-${index}`, "in_progress", []]),
+                inputKey: `turn-${index}`,
+                inputVersion: 1,
+                version: 1,
+                manual: index === 2,
+            },
+        ]),
+    );
+    let addHead!: (value: CloudHistoryWindow) => void;
+    const head = new Promise<CloudHistoryWindow>((resolve) => {
+        addHead = resolve;
+    });
+    let releaseCatalogue!: () => void;
+    const catalogue = new Promise<void>((resolve) => {
+        releaseCatalogue = resolve;
+    });
+    let historyReads = 0;
+    const details: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory") {
+                await catalogue;
+                return { conversations: rows, projects: [], issues: [], conflicts: [] };
+            }
+            if (command.action === "history") {
+                historyReads++;
+                return head;
+            }
+            assert.equal(command.action, "read");
+            details.push(command.id);
+            const index = rows.findIndex(({ id }) => id === command.id);
+            const row = rows[index];
+            assert(row);
+            const turnId = `turn-${index}`;
+            const state = index ? "blocked" : "review";
+            return {
+                ...row,
+                activity: {
+                    turnId,
+                    replyAt: index ? null : 950,
+                    phase: {
+                        key: JSON.stringify([turnId, state, []]),
+                        turnId,
+                        state,
+                        at: 950,
+                        terminal: true,
+                        reason: "",
+                    },
+                },
+            };
+        },
+    });
+    const board = createCloudBoard(
+        desktop,
+        {
+            owner: () => owner,
+            load: async () => records,
+            async save({ id, record }) {
+                records[id] = record;
+            },
+            catalogueCache: {
+                load: async () => ({ checkedAt: 900000, conversations: rows, projects: [] }),
+                async save() {},
+            },
+        },
+        () => 1000000,
+    );
+    const base = {
+        accountScope: owner.accountScope,
+        states: { in_progress: "Running", review: "Review", blocked: "Blocked" },
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
+    const full = board.snapshot(base, true);
+    try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const cached = await board.snapshot(base, false, true);
+        assert.equal(cached.sessions.length, 3);
+        assert(cached.sessions.every(({ presence }) => presence === "cachedUnknown"));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const updated = await board.snapshot(base, false);
+        assert("cloudLoading" in updated && updated.cloudLoading);
+        assert.deepEqual(
+            details,
+            rows.slice(0, 2).map(({ id }) => id),
+        );
+        assert.equal(historyReads, 1);
+        assert.deepEqual(
+            updated.sessions.map(({ state, note }) => [state, note]),
+            [
+                ["review", "Keep 0"],
+                ["blocked", "Keep 1"],
+                ["in_progress", "Keep 2"],
+            ],
+        );
+        assert.equal(updated.sessions[0]?.recentReplyAt, 950);
+        assert.equal(records[key(2)]?.version, 1);
+        assert.equal(records[key(3)]?.version, 1);
+    } finally {
+        addHead({ rows: [], nextOffset: null });
+        releaseCatalogue();
+        await full;
+    }
+});
+
 test("external Chat and Work turns update visible cards before a stale initial catalogue settles", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     let clock = 1000000;

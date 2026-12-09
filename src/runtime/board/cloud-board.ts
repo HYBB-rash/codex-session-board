@@ -149,9 +149,9 @@ function unfinishedCloudRows(
     records: Record<string, CardRecord>,
 ) {
     return new Set(
-        rows.flatMap(({ id }) => {
+        rows.flatMap(({ id, archived }) => {
             const record = records[cardId(scope, id)];
-            return record?.state === "in_progress" && !record.manual ? [id] : [];
+            return !archived && record?.state === "in_progress" && !record.manual ? [id] : [];
         }),
     );
 }
@@ -923,15 +923,24 @@ export function createCloudBoard(
     }
 
     function observe(active: Visit, records: Record<string, CardRecord>) {
-        const rows = active.catalog?.conversations ?? active.recent;
-        if ((!rows && !active.unsettled.size) || active.writing.size > 0)
+        if (active.writing.size > 0) return active.observation.runSubmissions();
+        const rows = visibleCloudConversations(active);
+        const liveIds = new Set(rows.map(({ id }) => id));
+        const cached = cachedOnlyConversations(active).filter(({ id }) => !liveIds.has(id));
+        const unfinished = unfinishedCloudRows(
+            [...rows, ...cached],
+            active.owner.accountScope,
+            records,
+        );
+        const awaitingFirstPage = !active.catalog && !active.recent;
+        if (awaitingFirstPage && !unfinished.size && !active.unsettled.size)
             return active.observation.runSubmissions();
-        const currentRows = rows ?? [];
+        const scan = active.catalog && !active.catalogRead ? "full" : "recent";
         return active.observation.run(
-            currentRows,
+            rows,
             active.replyTargets,
-            unfinishedCloudRows(currentRows, active.owner.accountScope, records),
-            active.catalog && !active.catalogRead ? "full" : "recent",
+            unfinished,
+            awaitingFirstPage ? "details" : scan,
         );
     }
 

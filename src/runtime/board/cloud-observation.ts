@@ -23,7 +23,8 @@ interface ActivityPorts {
 interface DetailBatch {
     rows: Map<ThreadId, CloudConversation>;
     sorting: ReadonlySet<ThreadId>;
-    scan: "recent" | "full";
+    unfinished: ReadonlySet<ThreadId>;
+    scan: "details" | "recent" | "full";
     remaining: number;
 }
 
@@ -130,7 +131,7 @@ export function createCloudObservation(
 
     function checkDetails(batch: DetailBatch) {
         if (pending || cooldown.paused() || !batch.remaining) return pending;
-        const ids = pendingDetails(clock(), batch.sorting).slice(0, batch.remaining);
+        const ids = pendingDetails(clock(), batch).slice(0, batch.remaining);
         if (!ids.length) return;
         pending = readDetails(batch, ids)
             .catch(observationFailure)
@@ -228,12 +229,13 @@ export function createCloudObservation(
             .slice(0, detailBudget);
     }
 
-    function pendingDetails(now: number, sorting: ReadonlySet<ThreadId>) {
+    function pendingDetails(now: number, { sorting, unfinished }: DetailBatch) {
         const last = (id: ThreadId) => checked.get(id) ?? 0;
         const activity = new Set([
             ...submitted.keys(),
             ...(ports.writeTargets?.() ?? []),
             ...running,
+            ...unfinished,
             ...changed.keys(),
         ]);
         const top = [...activity]
@@ -247,12 +249,12 @@ export function createCloudObservation(
         return [...top.slice(0, reserved), ...history].slice(0, detailBudget);
     }
 
-    function indexCatalog(rows: CloudConversation[], unfinished: ReadonlySet<ThreadId>) {
+    function indexCatalog(rows: CloudConversation[]) {
         const indexed = new Map<ThreadId, CloudConversation>();
         for (const row of rows) {
             indexed.set(row.id, row);
             if (row.archived) continue;
-            if (row.running || unfinished.has(row.id)) running.add(row.id);
+            if (row.running) running.add(row.id);
             if (!checked.has(row.id) && !changed.has(row.id) && (row.updatedAt ?? 0) >= since)
                 changed.set(row.id, row);
         }
@@ -303,7 +305,7 @@ export function createCloudObservation(
             rows: CloudConversation[],
             sorting: ReadonlySet<ThreadId>,
             unfinished: ReadonlySet<ThreadId> = new Set(),
-            scan: "recent" | "full" = "full",
+            scan: DetailBatch["scan"] = "full",
         ) {
             await runSubmissions();
             if (pending || cooldown.paused() || clock() < nextDetail) return pending;
@@ -314,13 +316,14 @@ export function createCloudObservation(
             nextDetail = now + detailInterval;
             error = undefined;
             const batch = {
-                rows: indexCatalog(rows, unfinished),
+                rows: indexCatalog(rows),
                 sorting,
+                unfinished,
                 scan,
                 remaining: detailBudget,
             };
             currentBatch = batch;
-            const head = checkHead(now);
+            const head = scan === "details" ? undefined : checkHead(now);
             await checkDetails(batch);
             await head;
             await pendingOlder;
