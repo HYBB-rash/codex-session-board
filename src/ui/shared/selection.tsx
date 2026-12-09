@@ -1,0 +1,276 @@
+import {
+    type ButtonHTMLAttributes,
+    computed,
+    defineComponent,
+    onBeforeUpdate,
+    onUpdated,
+    type Ref,
+    ref,
+    type SetupContext,
+    useId,
+    watch,
+} from "vue";
+import { DropdownArrow, isComposing, nextOption, usePositionedMenu } from "./positioned-menu";
+import { choiceDomId, SearchInput, searchChoices } from "./selection-search";
+
+export interface Choice<Value extends string = string> {
+    id: Value;
+    name: string;
+    description?: string;
+    group?: { id: string; name: string };
+    disabled?: boolean;
+}
+
+type SelectionProps<Value extends string> = Pick<
+    ButtonHTMLAttributes,
+    "id" | "class" | "hidden"
+> & {
+    options: readonly Choice<Value>[];
+    selected: NoInfer<Value> | null;
+    label: string;
+    placeholder?: string;
+    search?: string;
+    disabled?: boolean;
+    onChoose: (id: Value) => void;
+};
+
+export const Selection = defineComponent(
+    <Value extends string>(props: SelectionProps<Value>, { attrs }: SetupContext) => {
+        const trigger = ref<HTMLButtonElement>();
+        const panel = usePositionedMenu(trigger);
+        const id = useId();
+        const listId = `${id}-choices`;
+        const query = ref("");
+        const highlighted = ref<Value>();
+        const selected = computed(() =>
+            props.options.find((option) => option.id === props.selected),
+        );
+        const visible = computed(() => searchChoices(props.options, query.value));
+        const enabled = computed(() => visible.value.filter((option) => !option.disabled));
+        watch(
+            () => props.disabled,
+            (disabled) => {
+                if (disabled && panel.expanded.value) panel.close(false);
+            },
+        );
+        useChoiceFocus(panel, props, enabled, highlighted);
+
+        function open() {
+            query.value = "";
+            highlighted.value = undefined;
+            panel.show(props.search ? "input" : '[aria-selected="true"]:not(:disabled)');
+        }
+        function choose(value: Value) {
+            if (
+                !panel.expanded.value ||
+                props.disabled ||
+                !enabled.value.some((item) => item.id === value)
+            )
+                return;
+            panel.close();
+            if (value !== props.selected) props.onChoose(value);
+        }
+        function searchKey(event: KeyboardEvent) {
+            if (isComposing(event) || panel.dismiss(event)) return;
+            if (event.key === "Enter") {
+                event.preventDefault();
+                if (highlighted.value !== undefined) choose(highlighted.value);
+                return;
+            }
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            const options = enabled.value;
+            const next = nextOption(
+                options,
+                options.findIndex((item) => item.id === highlighted.value),
+                event.key,
+            );
+            if (!next) return;
+            event.preventDefault();
+            highlighted.value = next.id;
+            panel.menu.value
+                ?.querySelector(`[id="${CSS.escape(choiceDomId(id, next.id))}"]`)
+                ?.scrollIntoView({ block: "nearest" });
+        }
+
+        return () => {
+            const search = props.search;
+            const value = selectionLabel(selected.value, props.placeholder);
+            const list = (
+                <ChoiceList
+                    id={listId}
+                    optionPrefix={id}
+                    label={props.label}
+                    options={visible.value}
+                    selected={props.selected}
+                    highlighted={highlighted.value}
+                    searched={Boolean(search)}
+                    choose={choose}
+                />
+            );
+            return (
+                <>
+                    <button
+                        {...attrs}
+                        {...panel.triggerBindings(
+                            search ? id : listId,
+                            open,
+                            search ? "dialog" : "listbox",
+                        )}
+                        ref={trigger}
+                        class={["dropdown-trigger", attrs.class]}
+                        type="button"
+                        disabled={Boolean(props.disabled)}
+                        data-value={props.selected ?? ""}
+                        aria-label={`${props.label}，${value}`}
+                        title={[value, selected.value?.description].filter(Boolean).join(" · ")}>
+                        <span class="dropdown-value">{value}</span>
+                        <DropdownArrow />
+                    </button>
+                    <div
+                        {...panel.menuBindings}
+                        {...{ popover: "auto" }}
+                        data-enhancer-dropdown=""
+                        tabindex={-1}
+                        id={search ? id : listId}
+                        class={["dropdown-panel", search && "dropdown-search-panel"]}
+                        {...popupAttributes(search, props.label, searchKey)}>
+                        {search && (
+                            <SearchInput
+                                id={id}
+                                listId={listId}
+                                prompt={search}
+                                query={query.value}
+                                expanded={panel.expanded.value}
+                                highlighted={highlighted.value}
+                                change={(value) => {
+                                    query.value = value;
+                                }}
+                            />
+                        )}
+                        {list}
+                        {!visible.value.length && (
+                            <p class="dropdown-empty" role="status">
+                                {query.value.trim() ? "没有匹配的选项" : "没有可选项"}
+                            </p>
+                        )}
+                    </div>
+                </>
+            );
+        };
+    },
+    {
+        inheritAttrs: false,
+        props: ["options", "selected", "label", "placeholder", "search", "disabled", "onChoose"],
+    },
+);
+
+function selectionLabel(option: Choice | undefined, placeholder = "请选择") {
+    return option ? [option.name, option.group?.name].filter(Boolean).join(" · ") : placeholder;
+}
+
+function popupAttributes(
+    search: string | undefined,
+    label: string,
+    searchKey: (event: KeyboardEvent) => void,
+) {
+    return search
+        ? { role: "dialog", "aria-label": label, onKeydown: searchKey }
+        : { role: "listbox", "aria-label": label };
+}
+
+function useChoiceFocus<Value extends string>(
+    panel: ReturnType<typeof usePositionedMenu>,
+    props: SelectionProps<Value>,
+    enabled: Readonly<Ref<readonly Choice<Value>[]>>,
+    highlighted: Ref<Value | undefined>,
+) {
+    const active = () =>
+        (panel.menu.value?.getRootNode() as ShadowRoot | Document | undefined)?.activeElement;
+    let focused: string | null | undefined;
+    onBeforeUpdate(() => {
+        focused = (active() as HTMLElement | undefined)?.getAttribute("data-option-id");
+    });
+    onUpdated(() => {
+        if (!panel.expanded.value || focused == null) return;
+        const rows = [
+            ...(panel.menu.value?.querySelectorAll<HTMLButtonElement>("[data-choice]:enabled") ??
+                []),
+        ];
+        const next =
+            rows.find((row) => row.getAttribute("data-option-id") === focused) ??
+            rows.find((row) => row.getAttribute("data-option-id") === props.selected) ??
+            rows[0];
+        if (next !== active()) (next ?? panel.menu.value)?.focus({ preventScroll: true });
+    });
+    watch(enabled, (options) => {
+        if (!options.some(({ id }) => id === highlighted.value)) highlighted.value = undefined;
+    });
+}
+
+function ChoiceList<Value extends string>({
+    id,
+    optionPrefix,
+    label,
+    options,
+    selected,
+    highlighted,
+    searched,
+    choose,
+}: {
+    id: string;
+    optionPrefix: string;
+    label: string;
+    options: readonly Choice<Value>[];
+    selected: Value | null;
+    highlighted: Value | undefined;
+    searched: boolean;
+    choose(value: Value): void;
+}) {
+    const groups = new Map<string | undefined, Choice<Value>[]>();
+    for (const option of options) {
+        const key = option.group?.id;
+        const group = groups.get(key) ?? [];
+        group.push(option);
+        groups.set(key, group);
+    }
+    return (
+        <div
+            class="dropdown-list"
+            id={searched ? id : undefined}
+            {...(searched ? { role: "listbox", "aria-label": label } : { role: "presentation" })}>
+            {[...groups.values()].map((items) => {
+                const group = items[0]?.group;
+                return (
+                    <fieldset class="dropdown-group" key={group?.id ?? ""}>
+                        {group && <legend class="dropdown-group-label">{group.name}</legend>}
+                        {items.map((item) => (
+                            <button
+                                key={item.id}
+                                id={choiceDomId(optionPrefix, item.id)}
+                                class="dropdown-option"
+                                type="button"
+                                role="option"
+                                tabindex={-1}
+                                data-choice=""
+                                data-option-id={item.id}
+                                data-highlighted={highlighted === item.id || undefined}
+                                aria-selected={selected === item.id}
+                                disabled={Boolean(item.disabled)}
+                                onMousedown={(event) => {
+                                    if (searched) event.preventDefault();
+                                }}
+                                onClick={() => choose(item.id)}>
+                                <span>
+                                    {item.name}
+                                    {item.description && (
+                                        <span class="dropdown-description">{item.description}</span>
+                                    )}
+                                </span>
+                            </button>
+                        ))}
+                    </fieldset>
+                );
+            })}
+        </div>
+    );
+}

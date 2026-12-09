@@ -521,7 +521,7 @@ dialog textarea,
     align-items: center;
     max-width: 100%;
 }
-.filter-field select {
+.filter-field > .dropdown-trigger {
     min-width: 0;
     width: 100%;
 }
@@ -670,6 +670,48 @@ dialog {
     max-height: calc(100dvh - 16px);
     margin: 0;
     padding: 6px;
+}
+.dropdown-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dropdown-error {
+    color: var(--danger);
+    font-size: 12px;
+}
+.dropdown-search-panel {
+    width: 314px;
+    display: none;
+}
+.dropdown-search-panel:popover-open {
+    display: flex;
+    flex-direction: column;
+}
+.dropdown-search-panel .dropdown-list {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.dropdown-search-panel .dropdown-search {
+    width: 100%;
+    flex: none;
+    margin-bottom: 4px;
+    background: var(--subtle);
+}
+.dropdown-description,
+.dropdown-empty {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+}
+.dropdown-empty {
+    margin: 6px 9px;
+}
+.dropdown-option[data-highlighted],
+.dropdown-option:focus-visible {
+    outline: 2px solid var(--hover);
+    outline-offset: -2px;
 }
 .dropdown-group {
     margin: 0;
@@ -1421,7 +1463,7 @@ dialog label {
         flex-basis: 270px;
     }
 }
-:is(.filter-field:has(select[hidden])),
+.filter-field[hidden],
 :is([hidden], #reply-reader[hidden], #reply-scrim[hidden]) {
     display: none;
 }
