@@ -1,5 +1,7 @@
 # TypeScript 候选验收记录
 
+[会话生命周期架构验收](session-architecture-20261210.zh.md)记录 A1–A10 的改造、反向用例、冻结模型冲突与现场范围。
+
 [12 月 2 日架构审查回执索引](architecture-receipt-20261202.zh.md)列出受验提交、原始回执路径、命令对应日志和干净打包补验。维护规则的独立查找场景见[走查记录](maintenance-review-20261202.zh.md)。
 
 [源码职责与概念审查](source-organization-20261202.zh.md)记录七个目录的依赖、试点选择和实际修改场景。[维护规则历史回执](maintenance-receipt-20261202.zh.md)核对了上一阶段七批文档的提交、原始日志和最终提交的干净构建补验。
