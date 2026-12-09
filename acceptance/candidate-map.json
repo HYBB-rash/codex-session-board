@@ -169,7 +169,7 @@
         },
         "host-manual-live-phase": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "host manual placement survives replay and yields to confirmed live changes on the same turn"
+            "test": "note edits preserve the observed phase and verified live changes are reflected on the same turn"
         },
         "host-manual-completion": {
             "file": "src/extensions/discovery.test.ts",

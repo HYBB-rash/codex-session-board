@@ -108,7 +108,7 @@ export function cacheHostTarget<Current>(
 
 function parseRevision(value: Partial<Revision> | null, version: number) {
     const record = value?.record;
-    const state = migratedState(record?.state);
+    const state = migratedState(record?.state ?? null);
     if (
         !record ||
         record.version !== version ||

@@ -415,7 +415,7 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
         version,
         inputVersion,
         sectionVersion,
-        state: "deferred" as const,
+        intent: "defer" as const,
         note: reason,
         deferReason: reason,
     });
@@ -519,13 +519,13 @@ test("a paired Remote Control host can edit, archive and restore its own task wi
         version,
         inputVersion,
         sectionVersion,
-        state: "review",
+        intent: "save-note",
         note: "通过 Remote Control 保存",
     });
     await service.refresh();
     const [edited] = service.snapshot().sessions;
     assert.ok(edited?.canArchive);
-    assert.equal(edited.state, "review");
+    assert.equal(edited.state, card.state);
     assert.equal(edited.note, "通过 Remote Control 保存");
 
     native.hosts.pop();
@@ -604,16 +604,30 @@ test("a late host phase cannot undo a manual deferral made on that turn", async 
     const running = service.snapshot().sessions[0];
     assert.equal(running?.state, "in_progress");
     assert.ok(running);
-    await service.update({
-        id: running.id,
-        version: running.version,
-        inputVersion: running.inputVersion,
-        sectionVersion: running.sectionVersion,
-        state: "deferred",
-        deferReason: "Wait for the owner",
-    });
+    const { id, version, inputVersion, sectionVersion } = running;
+    const revision = { id, version, inputVersion, sectionVersion };
+    await assert.rejects(service.update({ ...revision, state: "review" }), /操作意图/);
+    await assert.rejects(service.update({ ...revision, intent: "defer" }), /执行尚未结束/);
+    assert.equal(service.snapshot().sessions[0]?.version, version);
     turn = { ...turn, status: "completed", completedAt: startedAt + 30 };
     session = row(first, { status: { type: "idle" }, updatedAt: startedAt + 30 });
+    service.notice(localHostId, first);
+    await service.refresh();
+    const [stopped] = service.snapshot().sessions;
+    assert.equal(stopped?.state, "review");
+    assert(stopped);
+    const {
+        version: stoppedVersion,
+        inputVersion: stoppedInput,
+        sectionVersion: stoppedSection,
+    } = stopped;
+    await service.update({
+        id,
+        version: stoppedVersion,
+        inputVersion: stoppedInput,
+        sectionVersion: stoppedSection,
+        intent: "defer",
+    });
     service.notice(localHostId, first);
     await service.refresh();
     assert.equal(service.snapshot().sessions[0]?.state, "deferred");
@@ -624,7 +638,7 @@ test("a late host phase cannot undo a manual deferral made on that turn", async 
     assert.equal(service.snapshot().sessions[0]?.state, "in_progress");
 });
 
-test("host manual placement survives replay and yields to confirmed live changes on the same turn", async (testContext) => {
+test("note edits preserve the observed phase and verified live changes are reflected on the same turn", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
@@ -644,12 +658,15 @@ test("host manual placement survives replay and yields to confirmed live changes
     ] as const) {
         const [card] = service.snapshot().sessions;
         assert.ok(card);
-        await service.update({ ...card, state: "deferred", deferReason: "等负责人", note: "备注" });
-        const [manual] = service.snapshot().sessions;
-        service.notice(localHostId, first);
-        await service.refresh();
-        assert.equal(service.snapshot().sessions[0]?.version, manual?.version);
-        assert.equal(service.snapshot().sessions[0]?.state, "deferred");
+        const { id, version, inputVersion, sectionVersion } = card;
+        await service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "save-note",
+            note: "备注",
+        });
         session.status = {
             ...status,
             activeFlags: "activeFlags" in status ? [...status.activeFlags] : [],
@@ -695,7 +712,7 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         version,
         inputVersion,
         sectionVersion,
-        state: "in_progress",
+        intent: "save-note",
         note: "保存的备注",
     });
     for (const [outcome, expected, reason] of [
@@ -736,8 +753,14 @@ test("reopening a manual host task distinguishes older completions from a new co
             let now = Date.now();
             context.mock.method(Date, "now", () => now);
             const startedAt = now / 1000 - 60;
-            const session = row(first, { status: { type: "active" }, updatedAt: startedAt });
-            const turn: Turn = { id: "same", status: "inProgress", startedAt, items: [] };
+            const session = row(first, { status: { type: "idle" }, updatedAt: startedAt });
+            const turn: Turn = {
+                id: "same",
+                status: "completed",
+                startedAt,
+                completedAt: now / 1000 - 10,
+                items: [],
+            };
             writer.native.list = (_host, { archived }) => ({
                 data: archived ? [] : [session],
                 nextCursor: null,
@@ -749,11 +772,19 @@ test("reopening a manual host task distinguishes older completions from a new co
             await writer.service.refresh();
             const [card] = writer.service.snapshot().sessions;
             assert.ok(card);
-            await writer.service.update({ ...card, state: "deferred", deferReason: "保留" });
+            const { id, version, inputVersion, sectionVersion } = card;
+            await writer.service.update({
+                id,
+                version,
+                inputVersion,
+                sectionVersion,
+                intent: "defer",
+                deferReason: "保留",
+            });
             await reader.service.refresh();
             assert.equal(reader.service.snapshot().sessions[0]?.manual, true);
             session.status = { type: "idle" };
-            turn.status = "completed";
+            turn.id = "next";
             turn.completedAt = now / 1000 + elapsed;
             now += 5000;
             reader.service.notice(localHostId, first);

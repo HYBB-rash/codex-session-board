@@ -1,6 +1,8 @@
 import { emptyRecord, type Phase, phaseIsFromTurn } from "./activity.js";
 import { type CloudActivity, cloudTime } from "./cloud-activity.js";
+import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
+import type { SessionIntent } from "./session-intent.js";
 
 function followsHostSelection(phase: Phase, current: CardRecord): boolean {
     if (!phaseIsFromTurn(current.phaseKey, phase.turnId)) return false;
@@ -13,8 +15,16 @@ function followsHostSelection(phase: Phase, current: CardRecord): boolean {
     );
 }
 
+function staleExecution(phase: Phase, previous?: Phase): boolean {
+    if (!previous) return false;
+    if (previous.terminal && previous.turnId === phase.turnId && !phase.terminal) return true;
+    return previous.at !== null && phase.at !== null && phase.at < previous.at;
+}
+
 export function acceptsHostPhase(phase: Phase, current: CardRecord, since: number): boolean {
-    if (phase.key === current.phaseKey) return false;
+    if (phase.key === current.phaseKey || staleExecution(phase, current.execution)) return false;
+    if (current.decision === "defer" && (phase.at ?? 0) <= (current.selectedAt ?? since))
+        return false;
     if (phase.turnId === current.manualTurnId) return followsHostSelection(phase, current);
     if (!phase.terminal) return true;
     return (
@@ -23,8 +33,55 @@ export function acceptsHostPhase(phase: Phase, current: CardRecord, since: numbe
     );
 }
 
-export function executionRecord(phase: Phase) {
-    return { state: phase.state, reason: phase.reason, manual: false };
+export type LifecycleState = Phase["state"] | "deferred";
+
+export function lifecycleState(record: CardRecord): LifecycleState | null {
+    if (record.decision === "defer") return "deferred";
+    const state =
+        record.manual && record.state !== undefined
+            ? record.state
+            : (record.execution?.state ?? record.state ?? null);
+    return state === "unknown" || state === "completed" ? "review" : state;
+}
+
+export function executionRecord(record: CardRecord, execution: Phase): CardRecord {
+    const {
+        state: _state,
+        reason: _reason,
+        decision: _decision,
+        deferred: _deferred,
+        manualTurnId: _manualTurnId,
+        ...previous
+    } = record;
+    return { ...previous, execution, manual: false };
+}
+
+export function canDeferLifecycle(state: BoardState | null): boolean {
+    return state !== "in_progress" && state !== "blocked";
+}
+
+export function applySessionIntent(
+    record: CardRecord,
+    intent: SessionIntent,
+    observed: Phase | null,
+    scope: string,
+    reason?: string,
+    active = false,
+): CardRecord {
+    if (intent === "save-note") return record;
+    const current = observed && !staleExecution(observed, record.execution) ? observed : null;
+    const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
+    if (intent === "resume-automatic") return base;
+    if (active || !canDeferLifecycle(current?.state ?? lifecycleState(record)))
+        throw new Error("执行尚未结束，不能更改会话状态");
+    const deferral = reason?.trim() || record.deferred?.reason;
+    return {
+        ...base,
+        manual: true,
+        decision: "defer",
+        selectedAt: Date.now() / 1000,
+        ...(deferral && { deferred: { sectionVersion: scope, reason: deferral } }),
+    };
 }
 
 function supersededPhase(
@@ -69,7 +126,7 @@ export function observeCloudRecord(
     };
     if (!placement) return next;
     const { deferred: _deferred, ...record } = next;
-    return { ...record, ...executionRecord(placement) };
+    return { ...record, state: placement.state, reason: placement.reason, manual: false };
 }
 
 function cloudPlacement(

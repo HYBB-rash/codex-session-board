@@ -13,7 +13,7 @@ export function settleCardTitle(current: CardRecord | undefined, failure?: strin
 export interface Phase {
     key: string;
     turnId: string;
-    state: BoardState;
+    state: RuntimeDecision["state"];
     at: number | null;
     reason: string;
     terminal: boolean;

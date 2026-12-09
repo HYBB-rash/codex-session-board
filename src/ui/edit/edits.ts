@@ -99,6 +99,17 @@ function editWasSaved(
     );
 }
 
+function sessionEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
+    if (!session.lifecycleManaged) return edit;
+    const { state, deferReason, ...revision } = edit;
+    if (state === "deferred") return { ...revision, intent: "defer", deferReason };
+    if (state === undefined || state === session.state)
+        return { ...revision, intent: "save-note", note: edit.note ?? session.note };
+    if (state === null || (session.state === "deferred" && state === "review"))
+        return { ...revision, intent: "resume-automatic" };
+    throw new Error("会话状态由已确认的执行事实决定");
+}
+
 export async function saveSessionEdit(
     ports: Pick<EditsPorts, "changes" | "request" | "invalidateSnapshot" | "load"> & {
         snapshot(): Pick<BoardSnapshot, "accountScope" | "sessions" | "states">;
@@ -107,6 +118,7 @@ export async function saveSessionEdit(
     session: BoardSession,
     edit: ReturnType<typeof stateEdit>,
 ) {
+    const request = sessionEditRequest(session, edit);
     const { accountScope } = ports.snapshot();
     const state = edit.state;
     const note = edit.note?.trim() ?? session.note;
@@ -117,7 +129,7 @@ export async function saveSessionEdit(
     const done = ports.changes.patch(accountScope, session, patch);
     ports.invalidateSnapshot();
     try {
-        const receipt = await ports.request("/api/state", edit);
+        const receipt = await ports.request("/api/state", request);
         const data = ports.snapshot();
         if (data.accountScope !== accountScope) throw new Error("看板账号已变更");
         const confirmed = confirmedSessionState(data, session, receipt);

@@ -1,0 +1,23 @@
+import { object } from "../object.js";
+
+export const sessionIntents = ["save-note", "defer", "resume-automatic"] as const;
+export type SessionIntent = (typeof sessionIntents)[number];
+
+export function readSessionIntent(value: unknown): SessionIntent {
+    const input = object<"intent" | "state" | "deferReason" | "note">(value);
+    const intent = input?.intent;
+    if (intent !== "save-note" && intent !== "defer" && intent !== "resume-automatic")
+        throw new Error("请提交会话操作意图");
+    if (
+        !input ||
+        Object.hasOwn(input, "state") ||
+        (input.note !== undefined && !validText(input.note)) ||
+        (input.deferReason !== undefined && (intent !== "defer" || !validText(input.deferReason)))
+    )
+        throw new Error("会话操作参数无效");
+    return intent;
+}
+
+function validText(value: unknown): value is string {
+    return typeof value === "string" && [...value].length <= 2000;
+}

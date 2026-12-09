@@ -72,7 +72,13 @@ import {
     type LedgerReceipt,
     type LedgerWrite,
 } from "./ledger.js";
-import { acceptsHostPhase, executionRecord } from "./lifecycle.js";
+import {
+    acceptsHostPhase,
+    applySessionIntent,
+    canDeferLifecycle,
+    executionRecord,
+    lifecycleState,
+} from "./lifecycle.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
     type BoardState,
@@ -109,6 +115,7 @@ import {
 import { createProjectRegistries } from "./project-registry.js";
 import type { CardRecord, RecordChange, RecordWrite, TitleResolution } from "./records.js";
 import { createReplySort } from "./reply-sort.js";
+import { readSessionIntent, type SessionIntent } from "./session-intent.js";
 import { type BoardSettings, defaults, withCloudWorkspace } from "./settings.js";
 import {
     createSideChatObserver,
@@ -196,7 +203,8 @@ function projectSubmission(body: object | undefined): ProjectSubmission {
 
 interface Edit extends CardRevision {
     id: string;
-    state: BoardState | null;
+    state?: BoardState | null;
+    intent?: SessionIntent;
     note?: string;
     deferReason?: string;
 }
@@ -220,6 +228,7 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     note: string;
     deferReason?: string | null;
     canDefer?: boolean;
+    lifecycleManaged?: true;
     manual: boolean;
     remote: boolean;
     ordinary: boolean;
@@ -297,7 +306,7 @@ function observedRecord(
         (!answer || answer === current.previewTurnId)
     )
         return;
-    const next: CardDraft = {
+    const next: CardRecord = {
         ...current,
         ...input,
         ...(phase ? { phaseKey: phase.key } : {}),
@@ -445,7 +454,9 @@ function cardObservation(
     const observationError = historyReads.get(id)?.error;
     return {
         ...(position && record.previewTurnId ? { previewTurnId: record.previewTurnId } : {}),
-        ...(record.reason ? { reason: record.reason } : {}),
+        ...((record.execution?.reason ?? record.reason) && {
+            reason: record.execution?.reason ?? record.reason,
+        }),
         ...(record.title ? { titleSyncPending: true } : {}),
         ...(record.title?.error ? { titleSyncError: record.title.error } : {}),
         ...(observationError ? { observationError } : {}),
@@ -586,6 +597,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             sectionId: null,
             version: JSON.stringify([
                 host?.tasks?.store.id ?? null,
+                host?.connection?.epoch ?? null,
                 runtime.records[id]?.version ?? 0,
             ]),
             managed: true,
@@ -599,13 +611,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         record: CardRecord,
     ) {
         const previousArchive = thread.section?.name === oldArchiveSection ? "review" : null;
-        if (hostTasks()) return migratedState(record.state) ?? previousArchive;
+        if (hostTasks()) return lifecycleState(record);
         return previousArchive ?? presentState(context, position, runtime.settings.mode);
     }
 
     function taskDeferred(record: CardRecord, position: Placement): string | null {
         return hostTasks()
-            ? record.state === "deferred"
+            ? lifecycleState(record) === "deferred"
                 ? (record.deferred?.reason ?? null)
                 : null
             : savedDeferReason(record, position);
@@ -1309,24 +1321,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const queuedTitle = await withInFlight(runtime.editing, id, async () => {
             const latest = await readObservedTurn(connection, thread.id, id, historyTimeout);
             const current = runtime.records[id] ?? emptyRecord;
-            const phase =
-                hostTasks() && historyTimeout === undefined
-                    ? runtimePhase(thread.status, latest)
-                    : null;
+            const accepted =
+                historyTimeout === undefined ? acceptedHostPhase(thread, latest, current) : null;
             const next = observedRecord(
                 current,
                 latest,
-                phase,
+                accepted,
                 !hostTasks() && leftDeferred(current, context, connection.hostId, thread),
             );
             if (!next) return;
-            if (phase && acceptsHostPhase(phase, current, runtime.observationSince))
-                await applyPhase(connection, thread, phase, next);
-            delete next.pendingPhaseKey;
-            await commitRecord(context, id, current.version, next);
-            return next.title !== undefined && next.title !== current.title;
+            const record = accepted ? await applyPhase(connection, thread, accepted, next) : next;
+            delete record.pendingPhaseKey;
+            await commitRecord(context, id, current.version, record, undefined, connection);
+            return record.title !== undefined && record.title !== current.title;
         });
         if (queuedTitle) void retryTitle(connection, thread.id);
+    }
+
+    function acceptedHostPhase(thread: Thread, latest: Turn | undefined, current: CardRecord) {
+        const phase = hostTasks() ? runtimePhase(thread.status, latest) : null;
+        return phase && acceptsHostPhase(phase, current, runtime.observationSince) ? phase : null;
     }
 
     async function readObservedTurn(
@@ -1355,15 +1369,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         connection: HostConnection,
         thread: Thread,
         phase: Phase,
-        next: CardDraft,
-    ): Promise<void> {
+        next: CardRecord,
+    ): Promise<CardRecord> {
         const { thread: current, latest } = await inspectThread(connection, thread.id);
         if (runtimePhase(current.status, latest)?.key !== phase.key)
             throw new Error("会话执行状态已变更，等待重新观察");
-        Object.assign(next, executionRecord(phase));
-        delete next.manualTurnId;
-        delete next.deferred;
-        if (runtime.settings.syncTitles) next.title = { state: phase.state };
+        const record = executionRecord(next, phase);
+        if (runtime.settings.syncTitles) record.title = { state: lifecycleState(record) };
+        return record;
     }
 
     function oldestTitleRetry(hostId: HostId, host: HostSnapshot) {
@@ -1393,7 +1406,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const position = taskPlacement(context, hostId, thread);
         const state = taskState(context, thread, position, record);
         const taskRoute = route === hostId;
-        const { writable, canDefer, taskTime } = cardAccess(context, hostId, thread.id, taskRoute);
+        const { writable, ...access } = cardAccess(context, hostId, thread.id, taskRoute, state);
         const activity =
             live && taskRoute ? sideChats.activity(hostId, thread.id) : emptySideChatActivity;
         const cachedPriority = runtime.taskCache.get(id)?.priority;
@@ -1408,7 +1421,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             state,
             sideChatActivity: activity,
             sectionVersion: scopedSectionVersion(position, requiredScope()),
-            canDefer,
+            ...access,
             ...(state === "deferred" ? { deferReason: taskDeferred(record, position) } : {}),
             remote: hostId !== "local",
             canOpen: live,
@@ -1416,7 +1429,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             archived,
             presence: live ? "present" : "cachedUnknown",
             catalogCurrent: live,
-            ...taskTime,
             followUp: needsInputConfirmation(record),
             ...archiveCardFields(id, hostId, thread, { live, archived, writable }),
             ...cardObservation(runtime.historyReads, id, record, position),
@@ -1451,6 +1463,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         hostId: HostId,
         threadId: ThreadId,
         taskRoute: boolean,
+        state: BoardState | null,
     ) {
         const host = runtime.hosts.get(hostId);
         const shared = hostTasks();
@@ -1458,8 +1471,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const confirmed = host?.tasks?.confirmedAt;
         return {
             writable: ready && canWrite(runtime.settings, threadId),
-            canDefer: ready && (shared || sectionFor(context, "deferred", hostId) !== null),
-            taskTime: confirmed === undefined ? {} : { taskStateConfirmedAt: confirmed },
+            canDefer:
+                ready &&
+                (shared
+                    ? canDeferLifecycle(state)
+                    : sectionFor(context, "deferred", hostId) !== null),
+            ...(shared && { lifecycleManaged: true as const }),
+            ...(confirmed !== undefined && { taskStateConfirmedAt: confirmed }),
         };
     }
 
@@ -1883,7 +1901,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const current = runtime.records[edit.id] ?? emptyRecord;
         const input = newInputRevision(current, latest);
         if (input) {
-            await commitRecord(context, card.id, current.version, { ...current, ...input });
+            await commitRecord(
+                context,
+                card.id,
+                current.version,
+                { ...current, ...input },
+                undefined,
+                connection,
+            );
             publishThread(card.hostId, before);
             throw new Error("卡片位置或输入已更新，请刷新后重试");
         }
@@ -1901,36 +1926,30 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         { card, context, from, current }: Awaited<ReturnType<typeof resolveEdit>>,
     ) {
         if (edit.state !== "deferred") return;
-        if (!hostTasks()) moveDestination(context, card.hostId, edit.state, runtime.settings.mode);
+        moveDestination(context, card.hostId, edit.state, runtime.settings.mode);
         const saved =
-            (hostTasks() ? current.state : presentState(context, from, runtime.settings.mode)) ===
-            edit.state
-                ? taskDeferred(current, from)
+            presentState(context, from, runtime.settings.mode) === edit.state
+                ? savedDeferReason(current, from)
                 : null;
         return requiredDeferReason(edit.deferReason, saved);
     }
 
     async function updateCard(edit: Edit) {
+        const intent = hostTasks() ? readSessionIntent(edit) : undefined;
         const resolved = await resolveEdit(edit);
         const { card, connection, context, before, current } = resolved;
-        const deferReason = reasonForEdit(edit, resolved);
-        if (hostTasks() && edit.state !== null && !Object.hasOwn(visibleStates("four"), edit.state))
-            throw new Error("未知的任务状态");
-        const after = hostTasks()
+        const deferReason = intent ? undefined : reasonForEdit(edit, resolved);
+        const after = intent
             ? before
-            : await moveCard(edit.state, connection, context, before);
-        desktop.assertCurrent(connection);
+            : await moveCard(edit.state ?? null, connection, context, before);
         const nextContext = await freshContext(context);
-        const record = manualRecord(
-            edit,
-            resolved,
-            taskPlacement(nextContext, card.hostId, after),
-            deferReason,
-        );
-        await commitRecord(context, card.id, current.version, record, {
-            kind: "manual",
-            state: edit.state,
-        });
+        desktop.assertCurrent(connection);
+        const position = taskPlacement(nextContext, card.hostId, after);
+        const record = intent
+            ? editHostRecord(edit, resolved, intent, position)
+            : manualRecord(edit, resolved, position, deferReason);
+        const change = intent ? undefined : { kind: "manual" as const, state: edit.state ?? null };
+        await commitRecord(context, card.id, current.version, record, change, connection);
         runtime.context = nextContext;
         publishThread(card.hostId, after);
         return {
@@ -1941,26 +1960,47 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function manualRecord(
+    function editHostRecord(
         edit: Edit,
         { current, before, latest }: Awaited<ReturnType<typeof resolveEdit>>,
+        intent: SessionIntent,
+        position: Placement,
+    ): CardRecord {
+        const phase = runtimePhase(before.status, latest);
+        const changed = applySessionIntent(
+            current,
+            intent,
+            phase,
+            position.version,
+            edit.deferReason,
+            before.status.type === "active",
+        );
+        return {
+            ...changed,
+            note: edit.note?.trim() ?? current.note,
+            ...(current.inputKey && { confirmedInputKey: current.inputKey }),
+            ...(runtime.settings.syncTitles &&
+                lifecycleState(changed) !== lifecycleState(current) && {
+                    title: { state: lifecycleState(changed) },
+                }),
+        };
+    }
+
+    function manualRecord(
+        edit: Edit,
+        { current, latest }: Awaited<ReturnType<typeof resolveEdit>>,
         position: Placement,
         deferReason: string | undefined,
     ): CardDraft {
-        const shared = hostTasks();
-        const { inputKey = null } = current;
-        const manualTurnId = shared ? latest?.id : undefined;
-        const phaseKey = (shared && runtimePhase(before.status, latest)?.key) || current.phaseKey;
-        const title = runtime.settings.syncTitles && { state: edit.state };
+        const { inputKey = null, phaseKey } = current;
+        const title = runtime.settings.syncTitles && { state: edit.state ?? null };
         return {
             note: edit.note?.trim() ?? current.note,
-            ...(shared && { state: edit.state }),
             inputVersion: current.inputVersion,
             ...(inputKey === null ? {} : { inputKey, confirmedInputKey: inputKey }),
             ...(phaseKey && { phaseKey }),
             ...(latest && finalAnswer(latest) ? { previewTurnId: latest.id } : {}),
             manual: true,
-            ...(manualTurnId && { manualTurnId }),
             selectedAt: Date.now() / 1000,
             ...deferredRecord(position, deferReason),
             ...(title && { title }),
@@ -1979,11 +2019,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             runtime.records[id] = record;
     }
 
-    async function commitHostRecord(id: string, record: CardRecord, account: string) {
+    async function commitHostRecord(
+        id: string,
+        record: CardRecord,
+        account: string,
+        source?: HostConnection,
+    ) {
         const { hostId, threadId } = cardThread(id);
-        const target = currentTaskTarget(desktop.capture(hostId));
-        record.state ??= null;
-        if (Number.isNaN(record.version)) throw new Error("任务提交版本无效");
+        const connection = source ?? desktop.capture(hostId);
+        if (connection.hostId !== hostId) throw new Error("会话写入连接不属于当前宿主");
+        desktop.assertCurrent(connection);
+        const target = currentTaskTarget(connection);
         try {
             await taskStore.write(target, threadId, record);
         } catch (error) {
@@ -2000,11 +2046,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         expected: number,
         draft: CardDraft,
         change?: RecordChange,
+        source?: HostConnection,
     ): Promise<void> {
         await freshContext(context);
+        if (source) desktop.assertCurrent(source);
         const account = accountKey(context);
         const record = { ...draft, version: expected + 1 };
-        if (hostTasks()) return commitHostRecord(id, record, account);
+        if (hostTasks()) return commitHostRecord(id, record, account, source);
         await ports.save({ account, id, expected, record, ...(change ? { change } : {}) });
         rememberRecord(account, id, record);
     }
@@ -2935,7 +2983,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function archiveMoveDecision(context: SidebarContext, hostId: HostId, thread: Thread) {
         const id = encodeCardId(hostId, thread.id);
-        const state = migratedState(runtime.records[id]?.state);
+        const state = lifecycleState(runtime.records[id] ?? emptyRecord);
         return archiveMigrationDecision(
             context,
             hostId,
@@ -2998,8 +3046,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function saveMigratedArchiveState(context: SidebarContext, id: string) {
         if (!hostTasks()) return;
         const current = runtime.records[id];
-        if (current?.state === "review") return;
-        if (current?.state) throw new Error("会话已在看板移入其他位置");
+        const state = lifecycleState(current ?? emptyRecord);
+        if (state === "review") return;
+        if (state) throw new Error("会话已在看板移入其他位置");
         const previous = current ?? runtime.migrationRecords[id] ?? emptyRecord;
         await commitRecord(context, id, current?.version ?? 0, {
             ...previous,
@@ -3177,7 +3226,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function migrationFields(record: CardRecord) {
         return {
-            state: record.state ?? null,
+            state: lifecycleState(record),
             note: record.note,
             deferReason: record.deferred?.reason ?? null,
         };

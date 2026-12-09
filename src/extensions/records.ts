@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, replacePrivateJson } from "../installer/system-files.js";
-import { settleCardTitle } from "./activity.js";
+import { type Phase, settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type BoardState, labels, migrateArchiveRecord } from "./placement.js";
@@ -11,6 +11,8 @@ import type { ProjectJournal } from "./project-management-types.js";
 
 export interface CardRecord {
     state?: BoardState | null;
+    execution?: Phase;
+    decision?: "defer";
     note: string;
     version: number;
     inputVersion: number;

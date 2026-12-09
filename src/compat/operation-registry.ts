@@ -1,6 +1,7 @@
 import { columnSortValues, todoSortColumn } from "../extensions/column-sort.js";
 import { labels } from "../extensions/placement.js";
 import { projectActions } from "../extensions/project-management-types.js";
+import { sessionIntents } from "../extensions/session-intent.js";
 
 export type Schema = {
     type: string | readonly string[];
@@ -60,10 +61,11 @@ const editCard = fields(
     {
         ...cardVersion,
         state: { ...nullableText, enum: [...states, null] },
+        intent: oneOf(...sessionIntents),
         note: { ...text, maxLength: 2000 },
         deferReason: { ...text, maxLength: 2000 },
     },
-    [...cardRequired, "state"],
+    cardRequired,
 );
 const sortColumn = fields(
     {
