@@ -134,8 +134,8 @@ function observeDesktop(
 ): void {
     const receive = (data: unknown) => {
         const packet = desktop.receive(data);
-        sends.receive(data);
         if (!packet) return;
+        sends.receive(packet);
         if (packet.type === "codex-app-server-connection-changed")
             board.sideChatConnectionChanged(packet.hostId, packet.state === "connected");
         if (packet.type === "mcp-notification") {
