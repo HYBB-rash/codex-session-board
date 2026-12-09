@@ -292,6 +292,7 @@ test("an external turn appears on the next fresh head without accelerating older
     const observer = createCloudObservation(
         {
             history(archived, offset, observe) {
+                if (archived) assert.equal(observe, true);
                 return refresh.history(
                     "workspace",
                     async () => {

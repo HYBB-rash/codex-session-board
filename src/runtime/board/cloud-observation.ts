@@ -50,7 +50,7 @@ interface DetailBatch {
 }
 
 export const cloudHeadIntervalMs = 3500;
-const olderHistoryInterval = 12000;
+export const cloudOlderHistoryIntervalMs = 12000;
 const detailInterval = 8000;
 const detailBudget = 3;
 const concurrentDetails = 2;
@@ -353,7 +353,7 @@ export function createCloudObservation(
     function scanOlder(rows: ReadonlyMap<ThreadId, CloudConversation>) {
         const now = clock();
         if (pendingOlder || now < nextOlder) return;
-        nextOlder = now + olderHistoryInterval;
+        nextOlder = now + cloudOlderHistoryIntervalMs;
         pendingOlder = checkOlderHistory(rows)
             .catch(observationFailure)
             .finally(() => {
@@ -374,6 +374,7 @@ export function createCloudObservation(
             const page = await ports.history(
                 archived,
                 archived ? archivedOffset : (activeOffset ?? 0),
+                true,
             );
             ports.current();
             queue(page.rows, rows);

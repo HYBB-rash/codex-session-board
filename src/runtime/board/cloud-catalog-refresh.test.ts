@@ -136,6 +136,53 @@ test("staggered observers share the active head without extending the interactiv
     assert.deepEqual(starts, [1000, 9000, 12100, 12100]);
 });
 
+test("staggered windows share older page reads without extending the manual lookup cache", async () => {
+    let clock = 1000;
+    const refresh = createCloudCatalogRefresh(
+        () => null,
+        () => clock,
+    );
+    const requests: string[] = [];
+    const history = (archived: boolean, observe?: true, window = verify) =>
+        refresh.history(
+            scope,
+            async () => {
+                requests.push(`${archived ? "archive" : "active"}:${clock}`);
+                return { ...page };
+            },
+            current,
+            window,
+            { archived, offset: 100, ...(observe && { observe }) },
+        );
+    const firstArchive = await history(true, true);
+    const firstActive = await history(false, true);
+    clock = 5000;
+    assert.equal(await history(true, true), firstArchive);
+    assert.equal(await history(false, true), firstActive);
+    await assert.rejects(
+        history(true, true, async () => {
+            throw new Error("foreign window");
+        }),
+        /foreign window/,
+    );
+    assert.deepEqual(requests, ["archive:1000", "active:1000"]);
+
+    const manual = await history(true);
+    assert.notEqual(manual, firstArchive);
+    clock = 13000;
+    assert.equal(await history(true, true), manual);
+    assert.notEqual(await history(false, true), firstActive);
+    refresh.invalidate(scope);
+    assert.notEqual(await history(true, true), manual);
+    assert.deepEqual(requests, [
+        "archive:1000",
+        "active:1000",
+        "archive:5000",
+        "active:13000",
+        "archive:13000",
+    ]);
+});
+
 test("a limit on the active first page pauses both further windows and directory scans", async () => {
     let clock = 1000;
     const refresh = createCloudCatalogRefresh(

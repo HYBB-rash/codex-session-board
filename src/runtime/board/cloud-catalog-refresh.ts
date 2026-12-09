@@ -9,6 +9,7 @@ import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { DesktopAccount, ThreadId } from "../../extensions/desktop/identity.js";
 import { type ReconciledCatalog, reconcileCloudCatalog } from "./cloud-catalog.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
+import { cloudOlderHistoryIntervalMs } from "./cloud-observation.js";
 import {
     cloudReadCooldownMs,
     cloudReadPauseError,
@@ -189,8 +190,10 @@ export function createCloudCatalogRefresh(
     }
 
     function historyReadForOffset(pages: WorkspaceRead["activePages"], offset: number) {
-        for (const [key, page] of pages)
-            if (!page.pending && !fresh(page.recent)) pages.delete(key);
+        for (const [key, page] of pages) {
+            if (page.pending || fresh(page.recent)) continue;
+            if (!recentEarlyRead(page.recent, cloudOlderHistoryIntervalMs, 0)) pages.delete(key);
+        }
         const page = pages.get(offset) ?? {};
         pages.set(offset, page);
         return page;
@@ -341,7 +344,14 @@ export function createCloudCatalogRefresh(
                 return observe ? head : { rows: head.rows, nextOffset: head.nextOffset };
             }
             const read = archived ? readArchivedPage : readActivePage;
-            return read(scope, readApp, assertWorkspace, verifyWindow, offset);
+            return read(
+                scope,
+                readApp,
+                assertWorkspace,
+                verifyWindow,
+                offset,
+                observe ? cloudOlderHistoryIntervalMs : undefined,
+            );
         },
         projects: earlyReader((state) => state.projects),
         async read(

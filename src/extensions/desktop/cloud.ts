@@ -71,7 +71,7 @@ function parseCloudHistory({ archived, offset, observe }: Record<string, unknown
         action: "history",
         archived,
         offset,
-        ...(!archived && offset === 0 && observe === true && { observe: true as const }),
+        ...(observe === true && { observe: true as const }),
     };
 }
 
