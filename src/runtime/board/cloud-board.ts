@@ -24,6 +24,7 @@ import type {
 import {
     type CloudChange,
     type CloudWriteResult,
+    cloudConversationRunning,
     cloudWriteRetryDelayMs,
     concurrentCloudWrite,
     confirmedCloudArchiveTurn,
@@ -192,7 +193,7 @@ function projectTitle(row: CloudConversation, change?: CloudChange) {
 
 function cloudWriteActions(
     row: CloudConversation,
-    state: CardRecord["state"],
+    record: CardRecord,
     writes: boolean,
     pending?: CloudChange,
     retryable = false,
@@ -200,7 +201,8 @@ function cloudWriteActions(
     const canWrite = writes && writableCloudOrigin(row.origin);
     const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
     return {
-        canArchive: archive && !row.archived && !row.running && state !== "in_progress",
+        canArchive:
+            archive && !row.archived && !cloudConversationRunning(row) && !wasCloudRunning(record),
         canRestore: archive && row.archived,
         canRename: canWrite && (!pending || (retryable && pending.kind === "rename")),
         canChangeCloudProject:
@@ -268,7 +270,7 @@ function projectCard(
         ...(project && { cloudProject: project.title }),
         projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
         archived: row.archived,
-        ...cloudWriteActions(row, state, writes, pending, retryable),
+        ...cloudWriteActions(row, record, writes, pending, retryable),
         canOpen: true,
         canDefer: true,
         readOnly: row.archived,
@@ -409,7 +411,9 @@ function canChangeSavedArchive(
     if (row.archived === change.archived || !canVerifySavedCloudCard(active, row)) return false;
     return (
         !change.archived ||
-        (!row.running && row.updatedAt !== null && sameCloudTime(row.updatedAt, change.updatedAt))
+        (!cloudConversationRunning(row) &&
+            row.updatedAt !== null &&
+            sameCloudTime(row.updatedAt, change.updatedAt))
     );
 }
 

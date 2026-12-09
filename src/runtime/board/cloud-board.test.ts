@@ -2908,7 +2908,7 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
     }
 });
 
-test("changing only a Chat or Work note keeps its placement and confirmed phase", async () => {
+test("Chat and Work keep their observed phase on note edits and remain archivable after manual placement", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const conversations = [null, "tpp"].map((origin, index) =>
         cloudConversation({
@@ -2917,15 +2917,17 @@ test("changing only a Chat or Work note keeps its placement and confirmed phase"
             is_archived: false,
         }),
     );
+    let rows = conversations;
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
         async sidebar(command) {
             if (command.kind === "context") return { ...owner, sections: [] };
             assert.equal(command.kind, "cloud");
-            if (command.action === "history") return { rows: conversations, nextOffset: null };
+            if (command.action === "history") return { rows, nextOffset: null };
+            if (command.action === "read") return rows.find(({ id }) => id === command.id);
             assert.equal(command.action, "directory");
-            return { conversations, projects: [], issues: [], conflicts: [] };
+            return { conversations: rows, projects: [], issues: [], conflicts: [] };
         },
     });
     const prior: CardRecord = {
@@ -2950,7 +2952,7 @@ test("changing only a Chat or Work note keeps its placement and confirmed phase"
     });
     const base = {
         accountScope: owner.accountScope,
-        states: { review: "Review", blocked: "Blocked" },
+        states: { review: "Review", in_progress: "Running" },
         sessions: [] as BoardSession[],
     };
     const { sessions } = await board.snapshot(base, true);
@@ -2962,13 +2964,57 @@ test("changing only a Chat or Work note keeps its placement and confirmed phase"
         assert.equal(session.reason, prior.reason);
         const moved = await board.edit(base, {
             ...sessionRevision(session),
-            state: "blocked",
+            state: "in_progress",
             note: session.note,
         });
         assert.equal(moved.session.manual, true);
-        assert.equal(moved.session.state, "blocked");
+        assert.equal(moved.session.state, "in_progress");
         assert.equal(moved.session.note, "Next step");
     }
+    const placed = await board.snapshot(base, false, true);
+    assert.deepEqual(
+        placed.sessions.map(({ cloudSource, state, canArchive }) => [
+            cloudSource,
+            state,
+            canArchive,
+        ]),
+        [
+            ["chat", "in_progress", true],
+            ["work", "in_progress", true],
+        ],
+    );
+    const activeTurn = "00000000-0000-4000-8000-000000000099";
+    rows = conversations.map((row) =>
+        row.origin === null
+            ? { ...row, running: true }
+            : {
+                  ...row,
+                  activity: {
+                      turnId: activeTurn,
+                      phase: {
+                          key: "running",
+                          turnId: activeTurn,
+                          state: "in_progress",
+                          at: 20,
+                          terminal: false,
+                          reason: "",
+                      },
+                      replyAt: null,
+                  },
+              },
+    );
+    const executing = await board.snapshot(base, true, true);
+    assert.deepEqual(
+        executing.sessions.map(({ cloudSource, state, canArchive }) => [
+            cloudSource,
+            state,
+            canArchive,
+        ]),
+        [
+            ["chat", "in_progress", false],
+            ["work", "in_progress", false],
+        ],
+    );
 });
 
 test("saved Chat and Work accept placement and priority before the catalogue loads", async () => {

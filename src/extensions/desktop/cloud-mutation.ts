@@ -43,6 +43,10 @@ export function confirmedCloudArchiveTurn({ activity, running }: CloudConversati
     return readCloudArchiveTurn({ turnId: phase.turnId, endedAt: phase.at });
 }
 
+export function cloudConversationRunning({ activity, running }: CloudConversation) {
+    return running === true || activity?.phase?.terminal === false;
+}
+
 function parseCloudArchiveChange(change: Record<string, unknown>): CloudChange {
     const { archived, updatedAt, turn: rawTurn } = change;
     if (
@@ -138,8 +142,7 @@ function archiveRejection(
     { turn, updatedAt }: Extract<CloudChange, { kind: "archive" }>,
     row: CloudConversation,
 ) {
-    if (row.running || row.activity?.phase?.terminal === false)
-        return "会话正在执行，请等本轮结束后归档";
+    if (cloudConversationRunning(row)) return "会话正在执行，请等本轮结束后归档";
     if (turn) {
         const current = confirmedCloudArchiveTurn(row);
         if (!current) return "App 尚未确认最后一轮已结束，请核对后再归档";
