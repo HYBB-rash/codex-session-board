@@ -772,10 +772,14 @@ export function createCloudBoard(
         }
     }
 
-    function listedConversationProject({ catalog, recentProjects }: Visit, row: CloudConversation) {
+    function listedConversationProject(
+        { catalog, recentProjects }: Visit,
+        row: CloudConversation,
+    ): string | null | undefined {
         const projects = catalog?.projects ?? recentProjects;
         if (projects?.some(({ id }) => id === row.projectId)) return row.projectId;
         if (catalog && (!row.projectId || !catalog.issues.length)) return null;
+        return undefined;
     }
 
     function blockingWrite(active: Visit, id: ThreadId, change: CloudChange) {
