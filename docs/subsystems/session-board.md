@@ -34,6 +34,8 @@ For an existing cloud conversation, the board uses the App’s enabled project d
 
 Recent results use write receipts while archive history may still be loading. If a receipt points to an unlisted archive, the board reads the conversation by ID from the current App workspace and retains the same card and note. An older catalog response cannot replace this readback. [Archive lookup](../../src/runtime/board/cloud-board.ts) · [UI regression](../../acceptance/board-interaction.test.mjs)
 
+When the App archive list supplies only the archived flag, the host records when it confirms an archive requested from the board. A confirmation can survive a reopen before the first complete catalog. A confirmed restore clears the earlier confirmation time. History joins these receipts to the same workspace and conversation and uses the App's update time to order cloud entries with unknown archive times. [Archive receipts](../../src/runtime/board/cloud-catalog-store.ts) · [Archive history](../../src/ui/archive/ArchiveHistory.vue)
+
 <a id="column-sort"></a>
 
 ## Column sorting

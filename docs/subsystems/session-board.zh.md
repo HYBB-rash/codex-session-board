@@ -34,6 +34,8 @@ App 界面的结束标记也可能出现在失败或状态切换时。已观察�
 
 近期结果采用写入回执，归档列表则可能仍在分页。回执指向的条目尚未列出时，看板向当前 App 工作区按会话 ID 核对，沿用同一卡片和备注。迟到的旧目录不能覆盖这次读回。[归档定位](../../src/runtime/board/cloud-board.ts) · [界面回归](../../acceptance/board-interaction.test.mjs)
 
+App 归档列表仅提供归档标记时，主进程记录从看板发起的归档得到确认的时间。即使首次完整目录尚未读完，重开后也能读回确认时间。确认恢复后清除先前的确认时间。历史按工作区和会话关联回执，归档时间未知的云端条目按 App 的更新时间排序。[归档回执](../../src/runtime/board/cloud-catalog-store.ts) · [归档历史](../../src/ui/archive/ArchiveHistory.vue)
+
 <a id="column-sort"></a>
 
 ## 栏目排序
