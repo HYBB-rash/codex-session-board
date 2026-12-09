@@ -483,7 +483,7 @@ export function createCloudBoard(
     function noteCatalogueLimit(active: Visit, error: unknown) {
         if (!isCloudRateLimited(error)) return false;
         active.retryCatalogue = true;
-        if (active.cooldown.pause()) publish();
+        if (active.cooldown.pauseAfter(error)) publish();
         return true;
     }
 

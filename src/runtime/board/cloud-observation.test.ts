@@ -6,6 +6,7 @@ import { cloudConversation } from "../../extensions/cloud-directory.js";
 import type { CardRecord } from "../../extensions/records.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
+import { cloudReadPauseError } from "./cloud-read-cooldown.js";
 
 function activity(turnId: string, state: Phase["state"], at: number): CloudActivity {
     return {
@@ -870,6 +871,41 @@ test("a new submission cannot shorten the App rate-limit backoff", async () => {
     clock += 1000;
     await observer.run([], new Set());
     assert.equal(reads, 1);
+});
+
+test("an observer resumes at the App workspace deadline rather than restarting the pause", async () => {
+    let clock = 1020000;
+    let reads = 0;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000026",
+        is_archived: false,
+    });
+    const observer = createCloudObservation(
+        {
+            async history() {
+                throw new Error("history is unnecessary for an exact native turn");
+            },
+            async read() {
+                reads++;
+                if (reads === 1) throw cloudReadPauseError(1060000);
+                return row;
+            },
+            current() {},
+            accept: async () => true,
+        },
+        999,
+        () => clock,
+    );
+    observer.followSubmission(row.id);
+    await observer.runSubmissions();
+    assert.match(observer.error() ?? "", /限流/);
+    clock += 39999;
+    await observer.runSubmissions();
+    assert.equal(reads, 1);
+    clock += 1;
+    await observer.runSubmissions();
+    assert.equal(reads, 2);
+    assert.equal(observer.error(), undefined);
 });
 
 test("older archive and restore changes require exact readback before publishing", async () => {

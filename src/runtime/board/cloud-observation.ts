@@ -374,7 +374,7 @@ export function createCloudObservation(
 
     function observationFailure(failure: unknown) {
         if (isCloudRateLimited(failure)) {
-            if (cooldown.pause()) ports.published?.();
+            if (cooldown.pauseAfter(failure)) ports.published?.();
         } else {
             error = errorText(failure);
         }

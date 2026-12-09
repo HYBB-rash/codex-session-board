@@ -134,7 +134,7 @@ export function createCloudHost(
                         );
                     case "read": {
                         const apply = readProjection(scope, cloud.id, cloud.observe);
-                        const result = await send();
+                        const result = await refresh.detail(scope, send, current);
                         try {
                             apply?.(result);
                         } catch {}

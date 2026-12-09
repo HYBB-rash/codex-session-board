@@ -85,7 +85,58 @@ test("official windows share both catalogue reads and a recent result, while man
     first.native.push(account, account);
     const skipped = (await first.request(readDirectory, scope, true)) as CloudCatalogRefresh;
     assert.equal(skipped.pausedUntil, limited.pausedUntil);
+    await assert.rejects(
+        first.request(desktop, {
+            ...account,
+            kind: "cloud",
+            action: "read",
+            id: "00000000-0000-4000-8000-000000000023",
+            observe: true,
+        }),
+        new RegExp(`rate limited.*${limited.pausedUntil}`),
+    );
     assert.equal(first.calls(), 7);
+});
+
+test("a cloud detail rate limit pauses other windows and the catalogue until one shared deadline", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1000000 });
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-shared-read-limit-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const second = fixture(directory, channels);
+    const other = { ...account, accountId: "different-workspace" };
+    const otherScope = cloudWorkspaceScope(accountKey(other));
+    const id = "00000000-0000-4000-8000-000000000023";
+    const read = { ...account, kind: "cloud", action: "read", id, observe: true };
+    const head = { ...account, kind: "cloud", action: "history", archived: false, offset: 0 };
+    first.native.push(account);
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    second.native.push(other);
+    await second.request(workspace, { accountScope: otherScope, enabled: true });
+
+    const response = deferred<unknown>();
+    first.native.push(response.promise);
+    const appLimited = assert.rejects(first.request(desktop, read), /429/);
+    response.reject(new Error("HTTP 429"));
+    await appLimited;
+
+    t.mock.timers.tick(20000);
+    await assert.rejects(second.request(desktop, read), /rate limited.*1060000/);
+    await assert.rejects(second.request(desktop, head), /rate limited.*1060000/);
+    assert.equal(second.calls(), 1, "paused reads reached the App");
+    second.native.push(account, account);
+    const held = (await second.request(readDirectory, scope, true)) as CloudCatalogRefresh;
+    assert.equal(held.pausedUntil, 1060000);
+    assert.equal(held.catalog.complete, false);
+    assert.equal(second.calls(), 3, "only identity verification should reach the App");
+
+    second.native.push({ id });
+    assert.deepEqual(await second.request(desktop, { ...read, ...other }), { id });
+    t.mock.timers.tick(40000);
+    second.native.push({ id });
+    assert.deepEqual(await second.request(desktop, read), { id });
+    assert.equal(second.calls(), 5);
 });
 
 test("a remaining App window can take over a failed scan and cannot reuse it across identities", async (t) => {

@@ -8,7 +8,11 @@ import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { DesktopAccount } from "../../extensions/desktop/identity.js";
 import { type ReconciledCatalog, reconcileCloudCatalog } from "./cloud-catalog.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
-import { cloudReadCooldownMs, createCloudReadCooldown } from "./cloud-read-cooldown.js";
+import {
+    cloudReadCooldownMs,
+    cloudReadPauseError,
+    createCloudReadCooldown,
+} from "./cloud-read-cooldown.js";
 
 export type CloudCatalogRefresh = {
     checkedAt: number;
@@ -83,15 +87,20 @@ export function createCloudCatalogRefresh(
                 return value;
             })
             .catch((error: unknown) => {
-                current();
-                if (isCloudRateLimited(error)) state.cooldown.pause();
-                throw error;
+                throw readFailure(state, error, current);
             })
             .finally(() => {
                 if (read.pending === pending) delete read.pending;
             });
         read.pending = pending;
         return pending;
+    }
+
+    function readFailure(state: WorkspaceRead, error: unknown, current: () => void) {
+        current();
+        if (!isCloudRateLimited(error)) return error;
+        state.cooldown.pauseAfter(error);
+        return cloudReadPauseError(state.cooldown.until());
     }
 
     async function joinEarlyRead<T>(pending: Promise<T>, current: () => void) {
@@ -135,7 +144,7 @@ export function createCloudCatalogRefresh(
             const observedRevision = state.revision;
             const existing = read.pending && (await joinEarlyRead(read.pending, current));
             if (existing !== undefined) return shared(existing, observedRevision);
-            if (state.cooldown.paused()) throw new Error("App cloud history was rate limited");
+            if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
             const revision = state.revision;
             const recent = recentEarlyRead(read.recent, reuseSinceStart);
             if (recent !== undefined) return shared(recent, revision);
@@ -207,6 +216,17 @@ export function createCloudCatalogRefresh(
         historyReadForOffset(state.archivedPages, offset),
     );
     return {
+        async detail<T>(scope: string, readApp: () => Promise<T>, assertWorkspace: () => void) {
+            const { state, current } = workspace(scope, assertWorkspace);
+            if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
+            try {
+                const result = await readApp();
+                current();
+                return result;
+            } catch (error) {
+                throw readFailure(state, error, current);
+            }
+        },
         async history(
             scope: string,
             readApp: () => Promise<CloudHistoryWindow>,
