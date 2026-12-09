@@ -12,11 +12,9 @@
 
 [共用样式](page.css)供看板和任务侧栏使用。看板组件局部样式在 [Vue 构建](entry/vue.mts)和[挂载入口](mount.tsx)登记，以便加载到 Shadow DOM。
 
-栏目排序、优先级和 TODO 共用[菜单标记与定位](shared/positioned-menu.tsx)。[TODO 设置](todo-run-settings.ts)一起生成标签和选项。各控件负责自己的写入规则。
+[下拉框边界检查](../../scripts/check-dropdown-boundary.mjs)约束共享呈现和焦点处理。项目搜索使用调用方提供的[主机和目录事实](browse/project-choices.ts)，缩小候选不会授予资格。表单和即时操作各自负责确认与恢复。
 
-新会话与 TODO 共用[项目查找](connection/new/target.ts)。核对新建会话时沿用原操作 ID 或请求 ID。
-
-[项目面板](projects/ProjectManager.vue)共用文本字段控件，关闭后丢弃旧读取，返回列表时还原焦点。
+新会话与 TODO 共用[目标选择](connection/new/target.ts)，新建恢复时沿用原操作 ID 或请求 ID。[项目面板](projects/ProjectManager.vue)关闭后丢弃旧读取，返回列表时还原焦点。
 
 ## 编辑草稿
 

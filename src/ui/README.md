@@ -12,11 +12,9 @@ One [health reading](health/banner.tsx) updates empty-column hints, the connecti
 
 [Shared CSS](page.css) serves the board and sidebar. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx) for Shadow DOM.
 
-Sort, priority and TODO share [menu markup and positioning](shared/positioned-menu.tsx). [TODO settings](todo-run-settings.ts) project labels and choices together. Each control owns writes.
+The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Project search uses [host and directory facts](browse/project-choices.ts) supplied by each caller, so narrowing a list cannot grant eligibility. The form or immediate action retains its own confirmation and recovery boundary.
 
-New sessions and TODOs share [project lookup](connection/new/target.ts). New-session recovery reuses the original operation or request ID.
-
-The [project panel](projects/ProjectManager.vue) shares text-field controls, discards reads after close and restores list focus.
+New sessions and TODOs share [target selection](connection/new/target.ts). New-session recovery reuses the original operation or request ID. The [project panel](projects/ProjectManager.vue) discards reads after close and restores list focus.
 
 ## Edit drafts
 
