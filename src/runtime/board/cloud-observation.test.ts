@@ -8,6 +8,14 @@ import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
 import { cloudReadPauseError } from "./cloud-read-cooldown.js";
 
+function latch() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+        resolve = done;
+    });
+    return { promise, resolve };
+}
+
 function activity(turnId: string, state: Phase["state"], at: number): CloudActivity {
     return {
         turnId,
@@ -923,6 +931,132 @@ test("a native submission waits for the same card's background detail before che
     await observer.runSubmissions();
     assert.deepEqual(reads, ["old", "submitted"]);
     assert.deepEqual(accepted, ["submitted"]);
+});
+
+test("a terminal App inspection can publish while the same card's detail is held", async () => {
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000048",
+        is_archived: false,
+    });
+    const started = latch();
+    const detail = latch();
+    const accepted: CloudActivity[] = [];
+    const blocked = activity("current-turn", "blocked", 1001);
+    const observer = createCloudObservation(
+        {
+            history: async () => ({ rows: [row], nextOffset: null }),
+            async read() {
+                started.resolve();
+                await detail.promise;
+                return { ...row, activity: activity("current-turn", "in_progress", 1000) };
+            },
+            current() {},
+            async accept(found) {
+                assert(found.activity);
+                accepted.push(found.activity);
+                return true;
+            },
+            loadedActivity: {
+                async read(_id, hint, waitForTerminal) {
+                    assert.equal(waitForTerminal, true);
+                    assert.deepEqual(hint, { turnId: "current-turn", terminal: true });
+                    return blocked;
+                },
+                async accept(_id, result) {
+                    accepted.push(result);
+                    return true;
+                },
+            },
+        },
+        999,
+        () => 1002000,
+    );
+    const initial = observer.run([], new Set(), new Set(), "recent");
+    try {
+        await started.promise;
+        await observer.inspectLoadedCompletion(row.id, "current-turn", true);
+        assert.deepEqual(accepted, [blocked]);
+    } finally {
+        detail.resolve();
+        await initial;
+    }
+    assert.deepEqual(accepted, [blocked]);
+});
+
+test("an explicit terminal hint keeps its App result when both detail slots are occupied", async () => {
+    const rows = [1, 2].map((index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000005${index}`,
+            is_archived: false,
+        }),
+    );
+    const [chat, work] = rows;
+    assert(chat && work);
+    const detail = latch();
+    const unconfirmedInspection = latch();
+    const localApply = latch();
+    const localStarted = latch();
+    const blocked = activity("current-turn", "blocked", 1001);
+    const applications: string[] = [];
+    const reads: string[] = [];
+    const inspections: (true | undefined)[] = [];
+    const observer = createCloudObservation(
+        {
+            history: async () => ({ rows: [], nextOffset: null }),
+            async read(id) {
+                reads.push(id);
+                await detail.promise;
+                const row = rows.find((item) => item.id === id);
+                assert(row);
+                return { ...row, activity: activity("current-turn", "in_progress", 1000) };
+            },
+            current() {},
+            async accept(row) {
+                applications.push(row.id);
+                return true;
+            },
+            loadedActivity: {
+                async read(id, _hint, waitForTerminal) {
+                    assert.equal(id, chat.id);
+                    inspections.push(waitForTerminal);
+                    if (!waitForTerminal) {
+                        await unconfirmedInspection.promise;
+                        return null;
+                    }
+                    return blocked;
+                },
+                async accept(id) {
+                    localStarted.resolve();
+                    await localApply.promise;
+                    applications.push(id);
+                    return true;
+                },
+            },
+        },
+        999,
+        () => 1002000,
+    );
+    try {
+        assert(observer.followSubmission(chat.id));
+        assert(observer.followSubmission(work.id));
+        const firstInspection = observer.inspectLoadedCompletion(chat.id, "current-turn");
+        assert(observer.followSubmission(chat.id, { turnId: "current-turn", terminal: true }));
+        unconfirmedInspection.resolve();
+        await firstInspection;
+        await localStarted.promise;
+        assert.deepEqual(reads, [chat.id, work.id]);
+        assert.deepEqual(inspections, [undefined, true]);
+        detail.resolve();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(applications, [work.id], "other cards keep accepting their detail");
+    } finally {
+        unconfirmedInspection.resolve();
+        detail.resolve();
+        localApply.resolve();
+        await observer.runSubmissions();
+    }
+    assert.deepEqual(applications, [work.id, chat.id], "stale exact activity was discarded");
+    assert.deepEqual(reads, [chat.id, work.id]);
 });
 
 test("a continued cloud chat follows the exact native turn through stale reads", async () => {

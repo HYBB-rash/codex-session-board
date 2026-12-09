@@ -188,6 +188,8 @@ export function createCloudObservation(
     const running = new Set<ThreadId>();
     const submitted = new Map<ThreadId, FollowedSubmission>();
     const activeDetails = new Set<ThreadId>();
+    const activeInspections = new Map<ThreadId, Promise<void>>();
+    const applying = new Map<ThreadId, Promise<unknown>>();
     const pendingSubmissions = new Set<Promise<void>>();
     let initialHeadAt: number | undefined;
     let lastHeadRead: number | undefined;
@@ -212,6 +214,10 @@ export function createCloudObservation(
 
     function canReadDetails() {
         return !cooldown.paused() && activeDetails.size < concurrentDetails;
+    }
+
+    function detailSlotBusy(id: ThreadId) {
+        return activeDetails.has(id) || activeDetails.size >= concurrentDetails;
     }
 
     async function readDetails(batch: DetailBatch, ids: ThreadId[]) {
@@ -385,6 +391,17 @@ export function createCloudObservation(
         ports.published?.();
     }
 
+    async function applyObservation<Result>(id: ThreadId, apply: () => Promise<Result>) {
+        const earlier = applying.get(id);
+        const pending = earlier ? earlier.then(apply, apply) : apply();
+        applying.set(id, pending);
+        try {
+            return await pending;
+        } finally {
+            if (applying.get(id) === pending) applying.delete(id);
+        }
+    }
+
     function acceptLoadedActivity(id: ThreadId, submission?: FollowedSubmission) {
         const port = ports.loadedActivity;
         if (!port || !submission) return;
@@ -396,45 +413,75 @@ export function createCloudObservation(
         if (!read) return;
         return read
             .catch(() => null)
-            .then(async (activity) => {
-                ports.current();
-                const observed = draftId ? draftPhaseHint(activity, submission) : hint;
-                if (
-                    submitted.get(id) !== submission ||
-                    !observed ||
-                    !isLoadedCloudActivity(activity, observed)
-                )
-                    return false;
-                if (!(await port.accept(id, activity)) || submitted.get(id) !== submission)
-                    return false;
-                submission.hint = observed;
-                publishLoadedPhase(id, submission, activity.phase.at);
-                return true;
-            });
+            .then((activity) =>
+                applyObservation(id, async () => {
+                    ports.current();
+                    const observed = draftId ? draftPhaseHint(activity, submission) : hint;
+                    if (
+                        submitted.get(id) !== submission ||
+                        !observed ||
+                        !isLoadedCloudActivity(activity, observed)
+                    )
+                        return false;
+                    if (!(await port.accept(id, activity)) || submitted.get(id) !== submission)
+                        return false;
+                    submission.hint = observed;
+                    publishLoadedPhase(id, submission, activity.phase.at);
+                    return true;
+                }),
+            );
     }
 
-    async function inspectLoadedCompletion(id: ThreadId, turnId: string, previouslyRunning?: true) {
+    function pendingTerminalTurn(id: ThreadId) {
+        const latest = submitted.get(id);
+        return latest?.hint?.terminal && latest.loadedAt === undefined
+            ? latest.hint.turnId
+            : undefined;
+    }
+
+    function currentInspection(id: ThreadId, turnId: string, previous?: FollowedSubmission) {
+        return submitted.get(id) === previous || pendingTerminalTurn(id) === turnId;
+    }
+
+    function inspectLoadedCompletion(id: ThreadId, turnId: string, previouslyRunning?: true) {
         const port = ports.loadedActivity;
-        if (!port || activeDetails.has(id) || activeDetails.size >= concurrentDetails) return;
+        const inFlight = activeInspections.get(id);
+        if (!port || inFlight || activeInspections.size >= concurrentDetails) return inFlight;
         const previous = submitted.get(id);
         if (hasLoadedCompletion(previous, turnId)) return;
         const hint = { turnId, terminal: true };
-        activeDetails.add(id);
-        try {
-            const activity = await port.read(id, hint, previouslyRunning);
-            ports.current();
-            if (submitted.get(id) !== previous || !isLoadedCloudActivity(activity, hint)) return;
-            if (
-                !(await port.accept(id, activity, previouslyRunning ? undefined : true)) ||
-                submitted.get(id) !== previous
-            )
-                return;
-            const submission = { expiresAt: clock() + submittedLifetime, hint };
-            submitted.set(id, submission);
-            publishLoadedPhase(id, submission, activity.phase.at);
-        } finally {
-            activeDetails.delete(id);
-        }
+        const pending = port
+            .read(id, hint, previouslyRunning)
+            .then(async (activity) => {
+                if (!isLoadedCloudActivity(activity, hint)) return;
+                await applyObservation(id, async () => {
+                    ports.current();
+                    if (!currentInspection(id, turnId, previous)) return;
+                    const knownTurn = previouslyRunning || pendingTerminalTurn(id) === turnId;
+                    if (
+                        !(await port.accept(id, activity, knownTurn ? undefined : true)) ||
+                        !currentInspection(id, turnId, previous)
+                    )
+                        return;
+                    const submission = { expiresAt: clock() + submittedLifetime, hint };
+                    submitted.set(id, submission);
+                    publishLoadedPhase(id, submission, activity.phase.at);
+                });
+            })
+            .finally(() => {
+                activeInspections.delete(id);
+                resumeTerminalRead(id, turnId, previouslyRunning);
+            });
+        activeInspections.set(id, pending);
+        return pending;
+    }
+
+    function resumeTerminalRead(id: ThreadId, inspectedTurnId: string, waitedForTerminal?: true) {
+        const turnId = pendingTerminalTurn(id);
+        if (!turnId) return;
+        if ((turnId !== inspectedTurnId || !waitedForTerminal) && detailSlotBusy(id))
+            void inspectLoadedCompletion(id, turnId, true)?.catch(() => {});
+        else void runSubmissions();
     }
 
     async function checkLoadedActivity(
@@ -443,8 +490,10 @@ export function createCloudObservation(
         reading: Promise<boolean>,
     ) {
         if (await reading) return true;
+        await activeInspections.get(id)?.catch(() => {});
         const latest = submitted.get(id);
         if (latest === submission) return false;
+        if (latest?.hint?.terminal && latest.loadedAt !== undefined) return true;
         return (await acceptLoadedActivity(id, latest)) ?? false;
     }
 
@@ -456,21 +505,23 @@ export function createCloudObservation(
         const requested = changed.get(id);
         const requestedSubmission = submitted.get(id);
         const row = await ports.read(id);
-        ports.current();
-        const submission = submitted.get(id);
-        if (
-            !confirmSubmission(row, requestedSubmission, submission, now) ||
-            !(await ports.accept(row))
-        )
-            return;
-        checked.set(id, clock());
-        const previous = rows?.get(id);
-        rows?.set(id, row);
-        const newer = changed.get(id);
-        if (!newer || newer === requested || !summaryChanged(newer, row)) changed.delete(id);
-        if (row.running && !row.archived) running.add(id);
-        else running.delete(id);
-        publishDetail(row, previous, submission);
+        await applyObservation(id, async () => {
+            ports.current();
+            const submission = submitted.get(id);
+            if (
+                !confirmSubmission(row, requestedSubmission, submission, now) ||
+                !(await ports.accept(row))
+            )
+                return;
+            checked.set(id, clock());
+            const previous = rows?.get(id);
+            rows?.set(id, row);
+            const newer = changed.get(id);
+            if (!newer || newer === requested || !summaryChanged(newer, row)) changed.delete(id);
+            if (row.running && !row.archived) running.add(id);
+            else running.delete(id);
+            publishDetail(row, previous, submission);
+        });
     }
 
     async function checkDetail(id: ThreadId, now: number, rows?: Map<ThreadId, CloudConversation>) {
@@ -497,6 +548,7 @@ export function createCloudObservation(
             .filter(
                 ([id, submission]) =>
                     !activeDetails.has(id) &&
+                    !activeInspections.has(id) &&
                     (!cooldown.paused() || (ports.loadedActivity && canReadLoaded(submission))) &&
                     now >= (submission.earlyRecheckAt ?? (checked.get(id) ?? 0) + detailInterval),
             )
@@ -625,6 +677,8 @@ export function createCloudObservation(
                 ...(draftId && { draftId }),
             });
             if (hint || draftId) checked.delete(id);
+            if (hint?.terminal && detailSlotBusy(id))
+                void inspectLoadedCompletion(id, hint.turnId, true)?.catch(() => {});
             void runSubmissions();
             return true;
         },
