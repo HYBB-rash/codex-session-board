@@ -1051,6 +1051,19 @@ export function createCloudBoard(
             const active = current();
             return active?.generation === generation && active.observation.followSubmission(id);
         },
+        followTurn(
+            generation: string,
+            target: DesktopAccount & { threadId: string },
+            turnId: string,
+        ) {
+            const active = current();
+            return (
+                active?.generation === generation &&
+                accountKey(active.owner) === accountKey(target) &&
+                isThreadId(target.threadId) &&
+                active.observation.followSubmission(target.threadId, turnId)
+            );
+        },
         setReplyTargets(account: unknown, ids: string[]) {
             const visit = current();
             if (!visit || visit.owner.accountScope !== account) return;

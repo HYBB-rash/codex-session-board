@@ -33,6 +33,18 @@ const detailInterval = 8000;
 const detailBudget = 3;
 const submittedLifetime = 120000;
 
+interface FollowedSubmission {
+    expiresAt: number;
+    turnId: string | undefined;
+}
+
+function matchesSubmission(row: CloudConversation, submission?: FollowedSubmission) {
+    const turnId = submission?.turnId;
+    return (
+        !turnId || row.archived || (row.activity?.turnId === turnId && row.activity.phase !== null)
+    );
+}
+
 function summaryChanged(row: CloudConversation, previous?: CloudConversation) {
     return (
         !previous ||
@@ -99,7 +111,7 @@ export function createCloudObservation(
     const checked = new Map<ThreadId, number>();
     const changed = new Map<ThreadId, CloudConversation>();
     const running = new Set<ThreadId>();
-    const submitted = new Map<ThreadId, number>();
+    const submitted = new Map<ThreadId, FollowedSubmission>();
     let initialHeadAt: number | undefined;
     let nextHead = 0;
     let nextDetail = 0;
@@ -200,6 +212,10 @@ export function createCloudObservation(
         }
     }
 
+    function finishSubmission(id: ThreadId, submission?: FollowedSubmission) {
+        return submitted.get(id) === submission && submitted.delete(id);
+    }
+
     async function checkDetail(id: ThreadId, now: number, rows?: Map<ThreadId, CloudConversation>) {
         ports.current();
         checked.set(id, now);
@@ -207,7 +223,8 @@ export function createCloudObservation(
         try {
             const row = await ports.read(id);
             ports.current();
-            if (!row || !(await ports.accept(row))) return;
+            const submission = submitted.get(id);
+            if (!row || !matchesSubmission(row, submission) || !(await ports.accept(row))) return;
             checked.set(id, clock());
             const previous = rows?.get(id);
             rows?.set(id, row);
@@ -215,7 +232,7 @@ export function createCloudObservation(
             if (!newer || newer === requested || !summaryChanged(newer, row)) changed.delete(id);
             if (row.running && !row.archived) running.add(id);
             else running.delete(id);
-            if (submitted.delete(id) || cardChanged(row, previous)) ports.published?.();
+            if (finishSubmission(id, submission) || cardChanged(row, previous)) ports.published?.();
         } catch (failure) {
             ports.current();
             if (isCloudRateLimited(failure)) throw failure;
@@ -224,7 +241,7 @@ export function createCloudObservation(
     }
 
     function submittedTargets(now: number) {
-        for (const [id, expires] of submitted) if (expires <= now) submitted.delete(id);
+        for (const [id, { expiresAt }] of submitted) if (expiresAt <= now) submitted.delete(id);
         return [...submitted.keys()]
             .filter((id) => now - (checked.get(id) ?? 0) >= detailInterval)
             .slice(0, detailBudget);
@@ -288,9 +305,11 @@ export function createCloudObservation(
 
     return {
         error: () => (cooldown.paused() ? cloudReadRateLimitMessage : error),
-        followSubmission(id: ThreadId) {
-            if (submitted.has(id)) return false;
-            submitted.set(id, clock() + submittedLifetime);
+        followSubmission(id: ThreadId, turnId?: string) {
+            const existing = submitted.get(id);
+            if (existing && (!turnId || existing.turnId === turnId)) return false;
+            submitted.set(id, { expiresAt: clock() + submittedLifetime, turnId });
+            if (turnId) checked.delete(id);
             void runSubmissions();
             return true;
         },

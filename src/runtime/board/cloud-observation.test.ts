@@ -513,6 +513,62 @@ test("a newly submitted ID bypasses an activity poll already waiting for history
     assert.deepEqual(reads, [row.id]);
 });
 
+test("a continued cloud chat follows the exact native turn through stale reads", async () => {
+    let clock = 1000000;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000023",
+        is_archived: false,
+    });
+    const original = activity("old-turn", "review", 997);
+    const next = activity("new-turn", "review", 1009);
+    const observed: CloudActivity[] = [];
+    let result = original;
+    let reads = 0;
+    const observer = createCloudObservation(
+        {
+            async history() {
+                throw new Error("the history page should not be needed");
+            },
+            async read() {
+                reads++;
+                return { ...row, activity: result };
+            },
+            current() {},
+            async accept(found) {
+                assert(found.activity);
+                observed.push(found.activity);
+                return true;
+            },
+        },
+        999,
+        () => clock,
+    );
+    observer.followSubmission(row.id);
+    await observer.runSubmissions();
+    assert.deepEqual(observed, [original]);
+
+    clock += 1000;
+    assert(observer.followSubmission(row.id, "new-turn"));
+    assert.equal(observer.followSubmission(row.id, "new-turn"), false);
+    await observer.runSubmissions();
+    assert.equal(reads, 2);
+    assert.deepEqual(observed, [original]);
+
+    result = { ...next, phase: null };
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.equal(reads, 3);
+    assert.deepEqual(observed, [original]);
+
+    result = next;
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.deepEqual(observed, [original, next]);
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.equal(reads, 4);
+});
+
 test("a new submission cannot shorten the App rate-limit backoff", async () => {
     let clock = 1000000;
     let reads = 0;

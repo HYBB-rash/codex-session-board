@@ -8,6 +8,7 @@ import {
     observeCloudSubmissions,
     parseCloudDraftTarget,
 } from "../extensions/desktop/cloud-composer.js";
+import { observeCloudTurn } from "../extensions/desktop/cloud-turn-watch.js";
 import {
     createDesktopConnection,
     type DesktopConnection,
@@ -368,6 +369,13 @@ function desktopBoard(
         proof,
         watchConversation: (target, id) =>
             desktop.navigate({ kind: "watch-conversation", target, id }),
+        watchCloudTurn(target, surface) {
+            const generation = cloud.generation();
+            if (!generation) return;
+            return observeCloudTurn(surface, (turnId) => {
+                if (cloud.followTurn(generation, target, turnId)) changes.nativeChanged();
+            });
+        },
         watchWorkspace: (id, retireOnNavigation) =>
             desktop.navigate({ kind: "watch-workspace", id, retireOnNavigation }),
         openTarget: (target, owner) =>

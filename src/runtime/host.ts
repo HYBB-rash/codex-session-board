@@ -32,6 +32,10 @@ export interface UiHostOptions {
     subscribe(listener: (payload: unknown) => void, signal: AbortSignal): void;
     proof(stage: string, extra?: Record<string, unknown>): void;
     watchConversation?(target: ConversationTarget, id: string): Promise<unknown>;
+    watchCloudTurn?(
+        target: Extract<ConversationTarget, { cloud: true }>,
+        surface: HTMLElement,
+    ): (() => void) | undefined;
     watchWorkspace?(id: string, wide: boolean): Promise<unknown>;
     openTarget?(target: LocalConversationTarget, owner?: string): Promise<unknown>;
     mountTasks?(surface: SidebarTaskSurface, expand: (origin: HTMLElement) => void): () => void;
@@ -625,14 +629,17 @@ function watchCardRoute(
     host: HostState,
     conversation: ConversationOverlay,
     target: ConversationTarget,
+    surface: HTMLElement,
 ): void {
     const watch = host.options.watchConversation;
     const { scrim } = conversation;
     const id = scrim.getAttribute(routeAnchor);
     if (!watch || !id) return;
     const observer = new MutationObserver(() => syncCardRoute(host, conversation));
+    let stopCloudTurn: (() => void) | undefined;
     conversation.stopWatching = () => {
         observer.disconnect();
+        stopCloudTurn?.();
         scrim.removeAttribute(routeAnchor);
         scrim.dispatchEvent(new Event(stopRouteWatch));
     };
@@ -640,6 +647,8 @@ function watchCardRoute(
         (subscribed) => {
             if (host.conversation !== conversation || subscribed !== true) return;
             observer.observe(scrim, { attributes: true, attributeFilter: [routeStatus] });
+            if ("cloud" in target && scrim.getAttribute(routeStatus) === "current")
+                stopCloudTurn = host.options.watchCloudTurn?.(target, surface);
             syncCardRoute(host, conversation);
         },
         (error: unknown) => {
@@ -839,7 +848,7 @@ async function openConversation(
         clearConversationLoading(conversation);
         place(host);
         target.focus({ preventScroll: true });
-        if (destination) watchCardRoute(host, conversation, destination);
+        if (destination) watchCardRoute(host, conversation, destination, target);
         return "opened";
     } catch (error) {
         if (host.conversation !== conversation) return conversation.end;
