@@ -43,6 +43,11 @@ interface FollowedSubmission {
     expiresAt: number;
     hint: CloudTurnHint | undefined;
     earlyRecheckAt?: number | null;
+    lastRow?: CloudConversation;
+}
+
+function awaitingFirstPhase(row: CloudConversation, submission: FollowedSubmission) {
+    return !submission.hint && !row.archived && !row.activity?.phase;
 }
 
 function matchesSubmission(row: CloudConversation, submission?: FollowedSubmission) {
@@ -253,8 +258,24 @@ export function createCloudObservation(
         }
     }
 
-    function finishSubmission(id: ThreadId, submission?: FollowedSubmission) {
-        return submitted.get(id) === submission && submitted.delete(id);
+    function publishDetail(
+        row: CloudConversation,
+        previous: CloudConversation | undefined,
+        submission: FollowedSubmission | undefined,
+    ) {
+        const changed = cardChanged(row, previous ?? submission?.lastRow);
+        if (submission) {
+            submission.lastRow = row;
+            if (
+                !awaitingFirstPhase(row, submission) &&
+                submitted.get(row.id) === submission &&
+                submitted.delete(row.id)
+            ) {
+                ports.published?.();
+                return;
+            }
+        }
+        if (changed) ports.published?.();
     }
 
     function confirmSubmission(
@@ -264,17 +285,18 @@ export function createCloudObservation(
         startedAt: number,
     ): row is CloudConversation {
         if (!row) return false;
-        if (matchesSubmission(row, latest)) return true;
+        const matches = matchesSubmission(row, latest);
         if (
             requested === latest &&
-            latest?.hint?.terminal === false &&
-            latest.earlyRecheckAt === undefined
+            latest &&
+            latest.earlyRecheckAt === undefined &&
+            (awaitingFirstPhase(row, latest) || (!matches && latest.hint?.terminal === false))
         )
             latest.earlyRecheckAt = Math.max(
                 startedAt + earlySubmissionRecheck,
                 clock() + minimumRecheckAfterReply,
             );
-        return false;
+        return matches;
     }
 
     async function checkDetail(id: ThreadId, now: number, rows?: Map<ThreadId, CloudConversation>) {
@@ -298,7 +320,7 @@ export function createCloudObservation(
             if (!newer || newer === requested || !summaryChanged(newer, row)) changed.delete(id);
             if (row.running && !row.archived) running.add(id);
             else running.delete(id);
-            if (finishSubmission(id, submission) || cardChanged(row, previous)) ports.published?.();
+            publishDetail(row, previous, submission);
         } catch (failure) {
             ports.current();
             if (isCloudRateLimited(failure)) throw failure;

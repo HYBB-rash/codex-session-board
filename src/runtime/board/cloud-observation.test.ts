@@ -566,6 +566,8 @@ test("a submitted cloud ID is read without waiting for the history head to list 
     let heads = 0;
     let published = 0;
     let visible = false;
+    let reads = 0;
+    const installed: CardRecord[] = [];
     const row = cloudConversation({
         id: "00000000-0000-4000-8000-000000000020",
         is_archived: false,
@@ -578,12 +580,23 @@ test("a submitted cloud ID is read without waiting for the history head to list 
             },
             async read(id) {
                 assert.equal(id, row.id);
-                return row;
+                reads++;
+                if (reads < 3) return row;
+                return { ...row, activity: activity("first-turn", "review", clock / 1000) };
             },
             current() {},
             async accept(found) {
                 assert.equal(found.id, row.id);
                 visible = true;
+                if (found.activity) {
+                    const next = observeCloudRecord(
+                        installed.at(-1),
+                        found.activity,
+                        999,
+                        clock / 1000,
+                    );
+                    if (next) installed.push(next);
+                }
                 return true;
             },
             published() {
@@ -601,6 +614,21 @@ test("a submitted cloud ID is read without waiting for the history head to list 
     await observer.run([], new Set());
     assert.equal(heads, 1);
     assert.equal(published, 1);
+    assert.equal(reads, 1);
+
+    clock += 3000;
+    await observer.run([], new Set(), new Set(), "details");
+    assert.equal(reads, 2);
+    assert.equal(published, 1);
+    assert.equal(installed.length, 0);
+
+    clock += 8000;
+    await observer.run([], new Set(), new Set(), "details");
+    assert.equal(heads, 1);
+    assert.equal(reads, 3);
+    assert.equal(published, 2);
+    assert.equal(installed[0]?.state, "review");
+    assert.equal(installed[0]?.inputVersion, 1);
 });
 
 test("a newly submitted ID bypasses an activity poll already waiting for history", async () => {
