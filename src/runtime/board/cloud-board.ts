@@ -776,6 +776,7 @@ export function createCloudBoard(
         { catalog, recentProjects }: Visit,
         row: CloudConversation,
     ): string | null | undefined {
+        if (row.projectId === null && row.historyHasNoGizmo) return null;
         const projects = catalog?.projects ?? recentProjects;
         if (projects?.some(({ id }) => id === row.projectId)) return row.projectId;
         if (catalog && (!row.projectId || !catalog.issues.length)) return null;

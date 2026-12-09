@@ -8,6 +8,7 @@ export interface CloudConversation {
     id: ThreadId;
     title: string;
     projectId: string | null;
+    historyHasNoGizmo?: true;
     origin: string | null;
     archived: boolean;
     createdAt: number | null;
@@ -136,7 +137,12 @@ export function cloudHistoryWindow(
         (page.items.length > 0 && page.items.length < page.limit && page.total !== end)
     )
         throw new Error("App 云端历史分页不完整");
-    const rows = page.items.map((raw) => cloudConversation(raw));
+    const rows = page.items.map<CloudConversation>((raw) => {
+        const row = cloudConversation(raw);
+        return object<"gizmo_id">(raw)?.gizmo_id === null
+            ? { ...row, historyHasNoGizmo: true }
+            : row;
+    });
     if (
         rows.some((row) => row.archived !== archived) ||
         new Set(rows.map((row) => row.id)).size !== rows.length

@@ -4,6 +4,7 @@ import {
     type CloudDirectory,
     type CloudHistoryWindow,
     cloudConversation,
+    cloudHistoryWindow,
 } from "../../extensions/cloud-directory.js";
 import type { CloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import { createDesktopConnection } from "../../extensions/desktop/connection.js";
@@ -1081,7 +1082,7 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
     await assert.rejects(reopened.open(work.id, "board"), /没有此云端会话/);
 });
 
-test("a rate-limited project lookup does not block opening a live Chat or Work card", async () => {
+test("live projectless cards skip detail reads and unresolved cards can open during a rate limit", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const work = cloudConversation({
         id: "00000000-0000-4000-8000-00000000013e",
@@ -1093,6 +1094,24 @@ test("a rate-limited project lookup does not block opening a live Chat or Work c
         gizmo_id: "g-p-known",
         is_archived: false,
     });
+    const history = (archived: boolean) =>
+        cloudHistoryWindow(
+            {
+                items: [
+                    {
+                        id: `00000000-0000-4000-8000-00000000013${archived ? "d" : "c"}`,
+                        gizmo_id: null,
+                        is_archived: archived,
+                        conversation_origin: archived ? "tpp" : null,
+                    },
+                ],
+                offset: 0,
+                limit: 40,
+                total: 1,
+            },
+            archived,
+            0,
+        );
     let finishDirectory!: (value: CloudDirectory) => void;
     const directory = new Promise<CloudDirectory>((resolve) => {
         finishDirectory = resolve;
@@ -1105,7 +1124,11 @@ test("a rate-limited project lookup does not block opening a live Chat or Work c
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
             if (command.action === "directory") return directory;
-            if (command.action === "history") return { rows: [work, chat], nextOffset: null };
+            if (command.action === "history") {
+                const page = history(command.archived);
+                if (!command.archived) page.rows.push(work, chat);
+                return page;
+            }
             if (command.action === "read") {
                 details.push(command.id);
                 throw new Error("429 Too many requests");
@@ -1120,17 +1143,28 @@ test("a rate-limited project lookup does not block opening a live Chat or Work c
         load: async () => ({}),
         async save() {},
     });
-    const base = { accountScope: owner.accountScope, states: {}, sessions: [] as BoardSession[] };
+    const base = {
+        accountScope: owner.accountScope,
+        states: {},
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    };
     const scanning = board.snapshot(base, true);
     try {
         await new Promise<void>((resolve) => setImmediate(resolve));
-        const { sessions } = await board.snapshot(base, false);
-        const [workCard, chatCard] = sessions;
+        await board.archivedHead(owner.accountScope);
+        const { sessions, archivedSessions } = await board.snapshot(base, false);
+        const [projectlessChat, workCard, chatCard] = sessions;
+        const [projectlessWork] = archivedSessions;
+        assert(projectlessChat?.canOpen && projectlessWork?.canOpen);
+        await board.open(projectlessChat.id, "board");
+        await board.open(projectlessWork.id, "board");
+        assert.deepEqual(details, []);
         assert(workCard?.canOpen && chatCard?.canOpen);
         await board.open(workCard.id, "board");
         await board.open(chatCard.id, "board");
         assert.deepEqual(details, [work.id]);
-        assert.deepEqual(opens, [null, chat.projectId]);
+        assert.deepEqual(opens, [null, null, null, chat.projectId]);
     } finally {
         finishDirectory({ conversations: [], projects: [], issues: [], conflicts: [] });
         await scanning;
