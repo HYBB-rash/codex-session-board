@@ -30,6 +30,7 @@ export interface BoardSession
     confirmedCloudTitle?: string;
     cloudWriteRetry?: true;
     canVerifyCloudEdit?: true;
+    canEditCloudNote?: true;
     canRename?: boolean;
     placementReason?: string;
     archivedAt?: number | undefined;

@@ -8,11 +8,11 @@
     @cancel.prevent="cancel"
     @close="closed">
     <form id="edit-form" @submit.prevent="submit('save')">
-        <h2 id="editor-heading">{{ active?.fixedState ? "移入待处理" : "调整工作状态" }}</h2>
+        <h2 id="editor-heading">{{ noteOnly ? "编辑备注" : active?.fixedState ? "移入待处理" : "调整工作状态" }}</h2>
         <div id="dialog-title" class="dialog-title muted-caption">
             {{ session?.title }}{{ session?.remote ? ` · ${session.hostLabel}` : "" }}
         </div>
-        <template v-if="(session?.canRename || awaitingRename) && active?.ports.rename && !active.fixedState">
+        <template v-if="!noteOnly && (session?.canRename || awaitingRename) && active?.ports.rename && !active.fixedState">
             <label for="cloud-title">会话标题</label>
             <input id="cloud-title" v-model="title" type="text" maxlength="200" :readonly="busy">
             <button
@@ -24,9 +24,9 @@
                 保存标题
             </button>
         </template>
-        <label v-if="!active?.fixedState" for="state">状态</label>
+        <label v-if="!noteOnly && !active?.fixedState" for="state">状态</label>
         <select
-            v-if="!active?.fixedState"
+            v-if="!noteOnly && !active?.fixedState"
             id="state"
             :value="state"
             required
@@ -42,7 +42,7 @@
                 {{ label }}
             </option>
         </select>
-        <template v-if="state === 'deferred'">
+        <template v-if="!noteOnly && state === 'deferred'">
             <label for="defer-reason">搁置原因（必填）</label>
             <textarea
                 id="defer-reason"
@@ -68,7 +68,7 @@
             </button>
             <button id="cancel" type="button" :disabled="busy" @click="cancel">取消</button>
             <button id="save" type="submit" class="primary" :disabled="busy">
-                保存状态
+                {{ noteOnly ? "保存备注" : "保存状态" }}
             </button>
         </div>
     </form>
@@ -82,9 +82,15 @@ import { failedEdit, readDraft, writeDraft } from "./drafts";
 import { type EditorPorts, stateEdit } from "./edits";
 
 const dialog = ref<HTMLDialogElement>();
-type Edit = { card: BoardSession; ports: EditorPorts; fixedState: "deferred" | undefined };
+type Edit = {
+    card: BoardSession;
+    ports: EditorPorts;
+    fixedState: "deferred" | undefined;
+    noteOnly: boolean;
+};
 const active = shallowRef<Edit>();
 const session = computed(() => active.value?.card);
+const noteOnly = computed(() => active.value?.noteOnly === true);
 const states = shallowRef<Record<string, string>>({});
 const state = ref("");
 const title = ref("");
@@ -111,7 +117,7 @@ async function open(
 ) {
     if (active.value || !dialog.value) return;
     const fixedState = typeof target === "object" ? target.fixedState : undefined;
-    active.value = { card, ports, fixedState };
+    active.value = { card, ports, fixedState, noteOnly: card.canEditCloudNote === true };
     states.value = options;
     retained = readDraft(card);
     editedNote.value = retained ?? undefined;
@@ -123,7 +129,7 @@ async function open(
     notice.value = recovery?.message ?? (retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。");
     dialog.value.showModal();
     await nextTick();
-    const field = state.value === "deferred" ? "#defer-reason" : "#note";
+    const field = !noteOnly.value && state.value === "deferred" ? "#defer-reason" : "#note";
     dialog.value?.querySelector<HTMLTextAreaElement>(field)?.focus();
 }
 
@@ -169,7 +175,7 @@ function reasonForSave() {
 
 function applyLatest(edit: Edit, latest: BoardSession) {
     if (active.value !== edit) return;
-    active.value = { ...edit, card: latest };
+    active.value = { ...edit, card: latest, noteOnly: edit.noteOnly || latest.canEditCloudNote === true };
     if (!states.value[state.value] && state.value !== "auto") state.value = edit.fixedState || editorState(latest);
     failed.value = false;
     notice.value =
@@ -231,26 +237,28 @@ async function rename() {
     }
 }
 
+async function refresh(edit: Edit) {
+    busy.value = true;
+    try {
+        applyLatest(edit, await edit.ports.refresh(edit.card));
+    } catch (error) {
+        if (active.value === edit) notice.value = errorText(error);
+    } finally {
+        busy.value = false;
+    }
+}
+
 async function submit(action: "save" | "refresh") {
     const edit = active.value;
     if (!edit || busy.value) return;
     const { card, ports } = edit;
-    if (action === "refresh") {
-        busy.value = true;
-        try {
-            applyLatest(edit, await ports.refresh(card));
-        } catch (error) {
-            if (active.value === edit) notice.value = errorText(error);
-        } finally {
-            busy.value = false;
-        }
-        return;
-    }
-    const reason = reasonForSave();
+    if (action === "refresh") return refresh(edit);
+    const reason = edit.noteOnly ? undefined : reasonForSave();
     if (reason === "") return;
     const stateChoice = state.value;
     const content = note.value;
-    const request = stateEdit(card, stateChoice === "auto" ? null : stateChoice, content, reason);
+    const target = edit.noteOnly ? undefined : stateChoice === "auto" ? null : stateChoice;
+    const request = stateEdit(card, target, content, reason);
     writeDraft(card, content);
     const saving = ports.save(card, request);
     dismiss();

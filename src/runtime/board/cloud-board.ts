@@ -236,9 +236,7 @@ function projectSnapshot<T extends Snapshot>(
     for (const row of cachedOnlyConversations(active)) {
         if (currentIds.has(row.id)) continue;
         const canVerify = writes && canVerifySavedCloudCard(active, row);
-        cloud.push(
-            projectCachedCard(project(row, canVerify), row, canVerify, active.cached?.checkedAt),
-        );
+        cloud.push(projectCachedCard(project(row, canVerify), row, active, writes));
     }
     return {
         ...base,
@@ -290,10 +288,11 @@ function previousCloudCatalogue(active: Visit) {
 function projectCachedCard(
     card: BoardSession,
     row: CloudConversation,
-    canVerify: boolean,
-    checkedAt?: number,
+    active: Visit,
+    writes: boolean,
 ): BoardSession {
-    const canEdit = canVerify && !row.archived;
+    const canEdit = writes && canVerifySavedCloudCard(active, row) && !row.archived;
+    const checkedAt = active.cached?.checkedAt;
     if (!canEdit) delete card.priorityRevision;
     delete card.sessionLink;
     return {
@@ -304,8 +303,13 @@ function projectCachedCard(
         canDefer: canEdit,
         canRename: false,
         ...(canEdit && { canVerifyCloudEdit: true as const }),
+        ...(writes && canEditSavedNote(active, row) && { canEditCloudNote: true as const }),
         ...(checkedAt && { checkedAt: checkedAt / 1000 }),
     };
+}
+
+function canEditSavedNote(active: Visit, row: CloudConversation) {
+    return active.cooldown.paused() && !row.archived && writableCloudOrigin(row.origin);
 }
 
 function canVerifySavedCloudCard(active: Visit, row: CloudConversation) {
@@ -345,19 +349,7 @@ type CloudEdit = Partial<ReturnType<typeof sessionRevision>> & {
     deferReason?: string;
 };
 
-function assertCloudEdit(
-    edit: CloudEdit,
-    card: BoardSession,
-    states: Snapshot["states"],
-): asserts edit is CloudEdit & { state: BoardState | null } {
-    if (
-        (edit.note !== undefined && typeof edit.note !== "string") ||
-        !(
-            edit.state === null ||
-            (typeof edit.state === "string" && Object.hasOwn(states, edit.state))
-        )
-    )
-        throw new Error("云端会话落位无效");
+function assertCloudRevision(edit: CloudEdit, card: BoardSession) {
     if (
         edit.version !== card.version ||
         edit.inputVersion !== card.inputVersion ||
@@ -366,13 +358,26 @@ function assertCloudEdit(
         throw new Error("云端会话已更新，请刷新");
 }
 
+function editedNote(edit: CloudEdit, previous = emptyRecord): CardRecord {
+    if (typeof edit.note !== "string" || edit.deferReason !== undefined)
+        throw new Error("云端会话备注无效");
+    return { ...previous, note: edit.note.trim(), version: previous.version + 1 };
+}
+
 function editedRecord(
     edit: CloudEdit,
     card: BoardSession,
     states: Snapshot["states"],
     before?: CardRecord,
 ): CardRecord {
-    assertCloudEdit(edit, card, states);
+    if (
+        (edit.note !== undefined && typeof edit.note !== "string") ||
+        !(
+            edit.state === null ||
+            (typeof edit.state === "string" && Object.hasOwn(states, edit.state))
+        )
+    )
+        throw new Error("云端会话落位无效");
     const reason = edit.state === "deferred" ? edit.deferReason?.trim() : undefined;
     if (edit.state === "deferred" && !reason) throw new Error("请填写待处理原因");
     const update = {
@@ -1186,7 +1191,11 @@ export function createCloudBoard(
             );
         },
         async verifyEdit(id: string) {
-            const { row } = await editableTarget(id);
+            const { row } = await editableTarget(id).catch((error: unknown) => {
+                const saved = target(id, true);
+                if (!saved.cached || !canEditSavedNote(saved.active, saved.row)) throw error;
+                return saved;
+            });
             if (row.archived || !writableCloudOrigin(row.origin))
                 throw new Error("当前无法编辑此云端会话，请刷新后重试");
         },
@@ -1194,29 +1203,43 @@ export function createCloudBoard(
             const edit = input as CloudEdit;
             const { id } = edit;
             if (typeof id !== "string") throw new Error("当前没有可编辑的云端会话");
-            const { active, row: live } = await editableTarget(id);
+            const noteOnly = writes && edit.state === undefined;
+            const {
+                active,
+                row: live,
+                cached,
+            } = noteOnly ? target(id, true) : await editableTarget(id);
             const row = retainCloudReplyTime(live, active.replyTimes.get(live.id));
             const account = active.owner.accountScope;
-            if (base.accountScope !== account || row.archived)
+            if (
+                base.accountScope !== account ||
+                row.archived ||
+                (noteOnly && !writableCloudOrigin(row.origin))
+            )
                 throw new Error("当前没有可编辑的云端会话");
             const records = await ports.load(account);
             const projects = visibleCloudProjects(active);
             const previous = projectCard(account, row, projects, base.states, records[id]);
-            const record = editedRecord(edit, previous, base.states, records[id]);
+            assertCloudRevision(edit, previous);
+            const record = noteOnly
+                ? editedNote(edit, records[id])
+                : editedRecord(edit, previous, base.states, records[id]);
             await confirmAccount(active);
             await ports.save({ account, id, expected: previous.version, record });
             assertVisit(active);
+            const canWrite = writes && (!cached || canVerifySavedCloudCard(active, row));
+            const saved = projectCard(
+                account,
+                row,
+                projects,
+                base.states,
+                record,
+                undefined,
+                canWrite,
+            );
             return {
                 ok: true,
-                session: projectCard(
-                    account,
-                    row,
-                    projects,
-                    base.states,
-                    record,
-                    undefined,
-                    writes,
-                ),
+                session: cached ? projectCachedCard(saved, row, active, writes) : saved,
             };
         },
     };

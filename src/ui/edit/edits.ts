@@ -23,7 +23,7 @@ export type OpenEditor = InstanceType<typeof SessionEditor>["open"];
 
 export function stateEdit(
     session: BoardSession,
-    state: string | null,
+    state: string | null | undefined,
     note?: string,
     deferReason?: string,
 ) {
@@ -38,6 +38,7 @@ interface EditsPorts extends BoardWritePorts {
     changes: SessionChanges;
     accept(session: BoardSession): void;
     canAdjust(session: BoardSession): boolean;
+    canOpenEditor(session: BoardSession): boolean;
 }
 
 type StateResult = Partial<Awaited<ReturnType<BoardService["update"]>>>;
@@ -71,10 +72,37 @@ export function confirmedSessionState(
     return confirmed;
 }
 
+function noteReceipt(current: BoardSession | undefined, confirmed: BoardSession) {
+    return (
+        current && {
+            ...current,
+            note: confirmed.note,
+            inputVersion: confirmed.inputVersion,
+            version: confirmed.version,
+        }
+    );
+}
+
+function editWasSaved(
+    current: BoardSession | undefined,
+    initial: BoardSession,
+    state: string | null | undefined,
+    note: string,
+    deferReason: string | null,
+) {
+    return (
+        current &&
+        current.version > initial.version &&
+        current.note === note &&
+        (state === undefined || current.state === state) &&
+        (state !== "deferred" || (current.deferReason ?? null) === deferReason)
+    );
+}
+
 export async function saveSessionEdit(
     ports: Pick<EditsPorts, "changes" | "request" | "invalidateSnapshot" | "load"> & {
         snapshot(): Pick<BoardSnapshot, "accountScope" | "sessions" | "states">;
-        accept(session: NonNullable<StateResult["session"]>): void;
+        accept(session: BoardSession): void;
     },
     session: BoardSession,
     edit: ReturnType<typeof stateEdit>,
@@ -84,17 +112,23 @@ export async function saveSessionEdit(
     const note = edit.note?.trim() ?? session.note;
     const deferReason =
         state === "deferred" ? (edit.deferReason ?? session.deferReason ?? null) : null;
-    const done = ports.changes.patch(accountScope, session, {
-        state: state ?? session.state,
-        note,
-        deferReason,
-    });
+    const patch =
+        state === undefined ? { note } : { state: state ?? session.state, note, deferReason };
+    const done = ports.changes.patch(accountScope, session, patch);
     ports.invalidateSnapshot();
     try {
         const receipt = await ports.request("/api/state", edit);
         const data = ports.snapshot();
         if (data.accountScope !== accountScope) throw new Error("看板账号已变更");
-        ports.accept(confirmedSessionState(data, session, receipt));
+        const confirmed = confirmedSessionState(data, session, receipt);
+        const next =
+            state === undefined
+                ? noteReceipt(
+                      data.sessions.find((row) => matchesSession(session, row)),
+                      confirmed,
+                  )
+                : confirmed;
+        if (next) ports.accept(next);
     } catch (error) {
         ports.invalidateSnapshot();
         await ports.load();
@@ -102,11 +136,7 @@ export async function saveSessionEdit(
         const current = data.sessions.find((row) => matchesSession(session, row));
         if (
             data.accountScope !== accountScope ||
-            !current ||
-            current.version <= session.version ||
-            current.state !== state ||
-            current.note !== note ||
-            (state === "deferred" && (current.deferReason ?? null) !== (deferReason ?? null))
+            !editWasSaved(current, session, state, note, deferReason)
         )
             throw error;
     } finally {
@@ -204,7 +234,7 @@ export function createBoardEdits(
         async refresh(session) {
             const data = (await ports.request("/api/sessions")) as BoardSnapshot;
             const latest = data.sessions.find((row) => matchesSession(session, row));
-            if (!latest || !ports.canAdjust(latest))
+            if (!latest || !ports.canOpenEditor(latest))
                 throw new Error("当前会话无法编辑，请关闭并刷新。");
             return latest;
         },
@@ -231,7 +261,7 @@ export function createBoardEdits(
                 ? await verifyEditorTarget(selected)
                 : selected;
             if (!session || !root.isConnected || ports.busy()) return;
-            if (!ports.canAdjust(session)) {
+            if (!ports.canOpenEditor(session) || (state && !ports.canAdjust(session))) {
                 ports.announce("当前会话仅供查看，不能修改状态或备注。", true);
                 return;
             }

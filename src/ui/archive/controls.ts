@@ -124,7 +124,11 @@ export function createBoardArchive(ports: ArchivePorts) {
             spinning,
             archiveMessage,
             canAdjust: !readOnly && available,
-            canOpenEditor: available && (!readOnly || session.canVerifyCloudEdit === true),
+            canOpenEditor:
+                available &&
+                (!readOnly ||
+                    session.canVerifyCloudEdit === true ||
+                    session.canEditCloudNote === true),
             canSubmit:
                 Boolean(connectedPilot) &&
                 available &&

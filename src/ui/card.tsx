@@ -21,7 +21,11 @@ function CardNotices({ session, actions }: { session: BoardSession; actions: Car
     const messages = Object.entries({
         followUp: session.followUp && "有新输入，待复核",
         archive: actions.archiveMessage,
-        readOnly: actions.readOnly && !session.canVerifyCloudEdit && "当前仅供查看",
+        readOnly:
+            actions.readOnly &&
+            !session.canVerifyCloudEdit &&
+            !session.canEditCloudNote &&
+            "当前仅供查看",
         history: session.observationError && "历史读取失败，保留原状态",
         warning: session.observationWarning,
         project: session.projectIssue && "项目归属待确认",
@@ -70,7 +74,8 @@ function CardFooter({
     actions,
     timeField = "created_at",
 }: SessionCardActions) {
-    const adjustTitle = `${session.state === null ? "归列：" : "调整状态或备注："}${session.title}`;
+    const adjust = session.canEditCloudNote ? "备注" : session.state === null ? "归列" : "调整";
+    const adjustTitle = `${adjust === "调整" ? "调整状态或备注" : adjust}：${session.title}`;
     const value = cardSortTime(session, timeField);
     const date = validTime(value) ? dependencies.date(value) : "无时间";
     return (
@@ -85,7 +90,7 @@ function CardFooter({
                     aria-label={adjustTitle}
                     disabled={!actions.canOpenEditor}
                     onClick={() => dependencies.edit(session.id)}>
-                    {session.state === null ? "归列" : "调整"}
+                    {adjust}
                 </button>
                 {dependencies.canAssign(session) && (
                     <button

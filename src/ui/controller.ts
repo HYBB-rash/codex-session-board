@@ -584,6 +584,7 @@ export function startBoardPage(
         ...page,
         changes,
         accept,
+        canOpenEditor: (session) => archive.cardActions(session).canOpenEditor,
         canAdjust: (session) =>
             archive.cardActions(session).canAdjust &&
             !changes.busy(snapshot().accountScope, session),

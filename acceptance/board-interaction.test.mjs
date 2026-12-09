@@ -3502,6 +3502,57 @@ test("Chat and Work open default drafts during loading and an open picker receiv
 test("card background, keyboard title and TODO title retain their separate actions", (context) =>
     isolatedWebCheck(context, cardBindings));
 
+async function rateLimitedCloudNote(host) {
+    const card = host.card;
+    Object.assign(card, {
+        accountScope: host.account.scope,
+        source: "cloud",
+        cloudSource: "work",
+        canVerifyCloudEdit: true,
+    });
+    const original = window.fetch;
+    let submission;
+    window.fetch = (path, options) => {
+        if (path === "/api/cloud-verify-edit") {
+            card.readOnly = true;
+            card.canEditCloudNote = true;
+            delete card.canVerifyCloudEdit;
+            return Promise.resolve(Response.json({}));
+        }
+        if (path !== "/api/state") return original(path, options);
+        submission = JSON.parse(options.body);
+        Object.assign(card, { note: submission.note, version: card.version + 1 });
+        return Promise.resolve(Response.json({ ok: true, session: card }));
+    };
+    const find = (selector) => document.querySelector(selector);
+    find("#refresh").click();
+    const adjust = await until(
+        () => find('.card [data-action="adjust"]:enabled'),
+        "editor was unavailable",
+    );
+    adjust.click();
+    const note = await until(() => find("#editor[open] #note"), "note field did not open");
+    requireInBrowser(
+        !find("#editor #state") && !find("#editor #cloud-title") && !find(".card").draggable,
+        "the note editor allowed a state or title change",
+    );
+    note.value = "限流期间保存";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    find("#editor #save").click();
+    await until(() => submission, "note was not submitted");
+    requireInBrowser(
+        submission.note === note.value && !Object.hasOwn(submission, "state"),
+        "saving the note submitted a state change",
+    );
+    await until(
+        () => find("#column-review .card").textContent.includes(note.value),
+        "note missing",
+    );
+}
+
+test("a cached cloud card can save a note when verification encounters a limit", (context) =>
+    isolatedWebCheck(context, rateLimitedCloudNote));
+
 async function confirmedCloudRename(host, source) {
     const original = host.card.title;
     const desired = "提交的标题";

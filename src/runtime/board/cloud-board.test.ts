@@ -1070,7 +1070,7 @@ for (const { source, archive } of cachedArchiveCases) {
     });
 }
 
-test("a rate-limited board can open saved cloud cards but cannot edit them", async () => {
+test("rate-limited Chat and Work save local notes while keeping cached placement and cloud changes locked", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const oldChat = cloudConversation({
         id: "00000000-0000-4000-8000-00000000013a",
@@ -1084,16 +1084,38 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
         title: "Saved Work",
         conversation_origin: "tpp",
     });
+    const activeChat = cloudConversation({
+        id: "00000000-0000-4000-8000-00000000013c",
+        is_archived: false,
+        title: "Active Chat",
+    });
     let currentOwner = owner;
+    let appOwner = owner;
     let clock = 1000000;
     let limited = false;
-    let rows = [oldChat, oldWork];
+    let rows = [oldChat, oldWork, activeChat];
     const cache = new Map<string, CloudCatalogueSnapshot>();
     const opens: { id: string; projectId: string | null }[] = [];
+    const prior: CardRecord = {
+        note: "Previous",
+        version: 4,
+        inputVersion: 2,
+        phaseKey: "confirmed-phase",
+        state: "review",
+        manual: true,
+        priority: "high",
+    };
+    const records: Record<string, CardRecord> = Object.fromEntries(
+        [oldWork, activeChat].map(({ id }) => [
+            JSON.stringify(["chatgpt", owner.accountScope, id]),
+            prior,
+        ]),
+    );
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
         async sidebar(command) {
+            if (command.kind === "context") return appOwner;
             assert.equal(command.kind, "cloud");
             assert.equal(command.accountId, owner.accountId);
             assert.equal(command.userId, owner.userId);
@@ -1115,8 +1137,11 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
     });
     const ports = {
         owner: () => currentOwner,
-        load: async () => ({}),
-        async save() {},
+        load: async () => records,
+        async save({ id, expected, record }: { id: string; expected: number; record: CardRecord }) {
+            assert.equal(expected, records[id]?.version);
+            records[id] = record;
+        },
         catalogueCache: {
             async load(scope: string) {
                 return cache.get(scope) ?? null;
@@ -1128,7 +1153,7 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
     };
     const base = {
         accountScope: owner.accountScope,
-        states: {},
+        states: { review: "Review" },
         sessions: [] as BoardSession[],
         archivedSessions: [] as BoardSession[],
     };
@@ -1138,14 +1163,15 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
 
     const reopened = createCloudBoard(desktop, ports, () => clock);
     const paused = await reopened.snapshot(base, true, true);
-    const [work] = paused.sessions;
+    const [work, active] = paused.sessions;
     const [chat] = paused.archivedSessions;
-    assert(chat && work);
+    assert(chat && work && active);
     assert.equal(chat.title, oldChat.title);
     assert.equal(work.title, oldWork.title);
     assert(chat.readOnly && chat.canOpen && chat.canRestore === false && chat.canRename === false);
     assert(work.readOnly && work.canOpen && work.canArchive === false && work.canRename === false);
     assert.equal(work.canVerifyCloudEdit, undefined);
+    assert.equal(chat.canEditCloudNote, undefined);
     assert.equal(chat.presence, "cachedUnknown");
     assert.equal(work.priorityRevision, undefined);
     await reopened.open(chat.id, "board");
@@ -1164,6 +1190,29 @@ test("a rate-limited board can open saved cloud cards but cannot edit them", asy
     await assert.rejects(
         reopened.edit(base, { ...sessionRevision(work), state: null, note: "Draft" }),
         /无法编辑此云端会话/,
+    );
+    for (const card of [work, active]) {
+        assert.equal(card.canEditCloudNote, true);
+        await reopened.verifyEdit(card.id);
+        const edit = { ...sessionRevision(card), note: " Updated " };
+        const receipt = await reopened.edit(base, edit, true);
+        assert(receipt.session.readOnly && receipt.session.canEditCloudNote);
+        assert.deepEqual(records[card.id], { ...prior, version: 5, note: "Updated" });
+        await assert.rejects(reopened.edit(base, edit, true), /已更新/);
+    }
+    const draft = { ...sessionRevision({ ...work, version: 5 }), note: "Wrong workspace" };
+    appOwner = { ...owner, userId: "different user" };
+    await assert.rejects(reopened.edit(base, draft, true), /App 账号已变更/);
+    assert.equal(records[work.id]?.note, "Updated");
+    appOwner = owner;
+    const persisted = await createCloudBoard(desktop, ports, () => clock).snapshot(
+        base,
+        true,
+        true,
+    );
+    assert.deepEqual(
+        persisted.sessions.map(({ note }) => note),
+        ["Updated", "Updated"],
     );
     assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
 
