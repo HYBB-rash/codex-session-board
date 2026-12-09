@@ -15,3 +15,5 @@ Repeated observation and reopening can both surface an old outcome from the same
 ## Local edits and native rename
 
 A saved edit and its native rename are separate commits. A successful native response can precede a readable title change, and an applied rename can lose its receipt. Full-title readback resolves the current intent so reopening can recover confirmation and an older receipt cannot clear a newer intent. [Title synchronization regressions](../../src/extensions/title-sync.test.ts)
+
+When App detail reads are rate limited, a cached active Chat or Work card can still save a board note. The save checks the App workspace and the board revision, then changes only the note in the board ledger. Placement and native edits still require their normal confirmation because a cached card can lag an archive or a new turn. [Cloud board edits](../../src/runtime/board/cloud-board.ts)
