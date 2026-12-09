@@ -6,6 +6,8 @@ English | [中文](navigation.zh.md)
 
 A window can replace native nodes while keeping the feature mounted. It can also start a new mount before an older asynchronous request returns. The window host owns routing, overlays, and focus. The extension owns its own content. Each mount owns its drawer, overlay, and cleanup. A close callback can open a successor page, so the retiring mount releases its own resources. A late receipt can only finish the call that initiated it, keeping the active page available. [Window host](../../src/runtime/host.ts) · [Navigation acceptance](../../acceptance/navigation-layout-native-20261208.zh.md)
 
+The native composer can request focus when its layout changes size. The host suspends native interaction in the area covered by the board and releases focus control when the native conversation becomes available again. [Focus regression](../../acceptance/verify-host-mount.mjs)
+
 ## Request acceptance and page readiness
 
 When the host accepts navigation, the page can still be loading or on a temporary draft route. Confirm the current session identity independently before treating it as displayed. Sending the first message can produce a final session in the same overlay. Archive protects the native return to home caused by that write to the current session. Other navigation hands control back to the host page. [Route adapter](../../src/extensions/desktop/conversation-route.ts) · [Public contract](../../src/navigation/contract.ts)
