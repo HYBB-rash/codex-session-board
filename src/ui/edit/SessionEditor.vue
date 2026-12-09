@@ -25,23 +25,8 @@
             </button>
         </template>
         <label v-if="!active?.fixedState" for="state">状态</label>
-        <select
-            v-if="!active?.fixedState"
-            id="state"
-            :value="state"
-            required
-            :disabled="busy"
-            @change="state = ($event.target as HTMLSelectElement).value">
-            <option v-if="(session?.lifecycleManaged || session?.cloudSource)" value="auto">自动归列</option>
-            <option v-else-if="session?.state === null" value="" disabled>选择状态</option>
-            <option
-                v-for="(label, value) in states"
-                :key="value"
-                :value="value"
-                :disabled="session ? !canChooseSessionState(session, value) : true">
-                {{ label }}
-            </option>
-        </select>
+        <Selection v-if="!active?.fixedState" id="state" label="状态" placeholder="选择状态"
+                   :options="stateOptions" :selected="state || null" required :disabled="busy" @choose="state = $event" />
         <template v-if="state === 'deferred'">
             <label for="defer-reason">{{ session?.lifecycleManaged ? "搁置原因（可选）" : "搁置原因（必填）" }}</label>
             <textarea
@@ -78,6 +63,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { errorText } from "../../error-text";
 import { type BoardSession, canChooseSessionState } from "../session";
+import { type Choice, Selection } from "../shared/selection";
 import { failedEdit, readDraft, writeDraft } from "./drafts";
 import { type EditorPorts, stateEdit } from "./edits";
 
@@ -91,6 +77,13 @@ const active = shallowRef<Edit>();
 const session = computed(() => active.value?.card);
 const states = shallowRef<Record<string, string>>({});
 const state = ref("");
+const stateOptions = computed((): Choice[] => {
+    const card = session.value;
+    if (!card) return [];
+    const options = Object.entries(states.value).map(([id, name]) => ({ id, name, disabled: !canChooseSessionState(card, id) }));
+    if (card.lifecycleManaged || card.cloudSource) options.unshift({ id: "auto", name: "自动归列", disabled: false });
+    return options;
+});
 const title = ref("");
 const awaitingRename = ref<string>();
 const renameLocked = computed(() => {

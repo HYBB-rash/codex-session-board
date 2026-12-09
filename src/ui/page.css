@@ -162,6 +162,12 @@ input[type="search"] {
     background: var(--bg);
     padding: 0 10px;
 }
+dialog form > .dropdown-trigger {
+    display: flex;
+    width: 100%;
+    min-height: 34px;
+    background: var(--subtle);
+}
 dialog select,
 dialog textarea,
 .project-manager-form input {

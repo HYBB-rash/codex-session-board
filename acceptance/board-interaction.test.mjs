@@ -508,7 +508,7 @@ async function checkDeferral({ find, drag, child, title }, { calls, current }) {
         field.value = value;
         field.dispatchEvent(new child.Event("input", { bubbles: true }));
     };
-    requireInBrowser(dialog.querySelector("#state").value === "deferred", "wrong target");
+    requireInBrowser(dialog.querySelector("#state").dataset.value === "deferred", "wrong target");
     requireInBrowser(dialog.querySelector("#note").value === initial.note, "lost the saved note");
     requireInBrowser(!dialog.querySelector("form").checkValidity(), "empty reason is accepted");
     setReason("　 ");

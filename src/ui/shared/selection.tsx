@@ -12,6 +12,7 @@ import {
 } from "vue";
 import { DropdownArrow, isComposing, nextOption, usePositionedMenu } from "./positioned-menu";
 import { choiceDomId, SearchInput, searchChoices } from "./selection-search";
+import { SelectionValidity } from "./selection-validity";
 
 export interface Choice<Value extends string = string> {
     id: Value;
@@ -31,6 +32,7 @@ type SelectionProps<Value extends string> = Pick<
     placeholder?: string;
     search?: string;
     disabled?: boolean;
+    required?: boolean;
     onChoose: (id: Value) => void;
 };
 
@@ -42,11 +44,16 @@ export const Selection = defineComponent(
         const listId = `${id}-choices`;
         const query = ref("");
         const highlighted = ref<Value>();
+        const invalid = ref(false);
         const selected = computed(() =>
             props.options.find((option) => option.id === props.selected),
         );
         const visible = computed(() => searchChoices(props.options, query.value));
         const enabled = computed(() => visible.value.filter((option) => !option.disabled));
+        const valid = computed(() => Boolean(selected.value && !selected.value.disabled));
+        watch(valid, (value) => {
+            if (value) invalid.value = false;
+        });
         watch(
             () => props.disabled,
             (disabled) => {
@@ -122,10 +129,24 @@ export const Selection = defineComponent(
                         disabled={Boolean(props.disabled)}
                         data-value={props.selected ?? ""}
                         aria-label={`${props.label}，${value}`}
-                        title={[value, selected.value?.description].filter(Boolean).join(" · ")}>
+                        title={[value, selected.value?.description].filter(Boolean).join(" · ")}
+                        aria-invalid={invalid.value || undefined}
+                        aria-describedby={invalid.value ? `${id}-error` : undefined}>
                         <span class="dropdown-value">{value}</span>
                         <DropdownArrow />
                     </button>
+                    <SelectionValidity
+                        id={id}
+                        label={props.label}
+                        required={Boolean(props.required)}
+                        disabled={Boolean(props.disabled)}
+                        valid={valid.value}
+                        invalid={invalid.value}
+                        onInvalid={() => {
+                            invalid.value = true;
+                            trigger.value?.focus();
+                        }}
+                    />
                     <div
                         {...panel.menuBindings}
                         {...{ popover: "auto" }}
@@ -160,7 +181,16 @@ export const Selection = defineComponent(
     },
     {
         inheritAttrs: false,
-        props: ["options", "selected", "label", "placeholder", "search", "disabled", "onChoose"],
+        props: [
+            "options",
+            "selected",
+            "label",
+            "placeholder",
+            "search",
+            "disabled",
+            "required",
+            "onChoose",
+        ],
     },
 );
 
