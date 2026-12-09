@@ -53,21 +53,16 @@ export async function waitForLoadedCloudActivity(
     id: ThreadId,
     hint: CloudTurnHint,
     signal: AbortSignal,
+    waitForTerminal?: true,
 ) {
     if (signal.aborted) return null;
     const read = (reader: Reader) => readLoadedCloudActivity(reader, atoms, id, hint);
     const activity = read(scope);
-    if (
-        activity ||
-        hint.terminal ||
-        !scope.watch ||
-        !atoms.jS ||
-        scope.get(atoms.jS, id) !== id ||
-        !atoms.iU ||
-        scope.get(atoms.iU, id) !== hint.turnId
-    )
-        return activity;
-    return waitForAcknowledgement(scope, read, signal);
+    if (activity || !scope.watch || !atoms.jS || scope.get(atoms.jS, id) !== id) return activity;
+    const awaitingState = hint.terminal
+        ? waitForTerminal === true
+        : atoms.iU && scope.get(atoms.iU, id) === hint.turnId;
+    return awaitingState ? waitForAcknowledgement(scope, read, signal) : null;
 }
 
 export async function waitForSubmittedCloudActivity(

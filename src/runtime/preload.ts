@@ -252,7 +252,7 @@ function bindTaskCloudWatch(
     notify: (
         target: Extract<MainConversation, { cloud: true }>,
         hint: CloudTurnHint,
-        inspectOnly?: true,
+        inspect?: "new" | "running",
     ) => void,
 ) {
     let visible = false;
@@ -266,15 +266,15 @@ function bindTaskCloudWatch(
         const target = current;
         const page = renderedCloudPage(target.threadId);
         if (!page) return;
-        const publish = (hint: CloudTurnHint, inspectOnly?: true) => {
+        const publish = (hint: CloudTurnHint, inspect?: "new" | "running") => {
             if (
                 container.checkVisibility({ visibilityProperty: true }) &&
                 renderedCloudPage(target.threadId) === page
             )
-                notify(target, hint, inspectOnly);
+                notify(target, hint, inspect);
         };
-        stopTurn = observeCloudTurn(page, publish, (turnId) =>
-            publish({ turnId, terminal: true }, true),
+        stopTurn = observeCloudTurn(page, publish, (turnId, previouslyRunning) =>
+            publish({ turnId, terminal: true }, previouslyRunning ? "running" : "new"),
         );
     }
 
@@ -431,8 +431,10 @@ function desktopBoard(
                 (hint) => {
                     if (cloud.followTurn(generation, target, hint)) changes.nativeChanged();
                 },
-                (turnId) =>
-                    void cloud.inspectCompletion(generation, target, turnId).catch(() => {}),
+                (turnId, previouslyRunning) =>
+                    void cloud
+                        .inspectCompletion(generation, target, turnId, previouslyRunning)
+                        .catch(() => {}),
             );
         },
         watchWorkspace: (id, retireOnNavigation) =>
@@ -448,14 +450,19 @@ function desktopBoard(
             const { container } = surface;
             const mainTurn = bindTaskCloudWatch(
                 container,
-                ({ accountScope, threadId }, hint, inspectOnly) => {
+                ({ accountScope, threadId }, hint, inspect) => {
                     const owner = board.cloudAccount();
                     const generation = cloud.generation();
                     if (mountedBoard || !generation || owner?.accountScope !== accountScope) return;
                     const target = { ...owner, threadId };
-                    if (inspectOnly)
+                    if (inspect)
                         void cloud
-                            .inspectCompletion(generation, target, hint.turnId)
+                            .inspectCompletion(
+                                generation,
+                                target,
+                                hint.turnId,
+                                inspect === "running" ? true : undefined,
+                            )
                             .catch(() => {});
                     else if (cloud.followTurn(generation, target, hint)) changes.nativeChanged();
                 },

@@ -63,6 +63,12 @@ import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
 
+function lastKnownPhaseAt(before: CardRecord, previous: CloudConversation) {
+    const exactAt =
+        previous.activity?.turnId === before.inputKey ? previous.activity?.phase?.at : null;
+    return Math.max(before.cloudPhaseAt ?? 0, exactAt ?? 0);
+}
+
 function loadedTurnIsCurrent(
     { phase, promptAt }: LoadedCloudActivity,
     before: CardRecord | undefined,
@@ -70,15 +76,14 @@ function loadedTurnIsCurrent(
     previousReply: number | null | undefined,
     since: number,
 ) {
-    if (phase.terminal && before?.inputKey === phase.turnId) return true;
+    if (phase.terminal && before?.inputKey === phase.turnId)
+        return phase.key === before.phaseKey || phase.at > lastKnownPhaseAt(before, previous);
     const startedAt = phase.terminal ? cloudTime(promptAt) : phase.at;
     if (startedAt === null || startedAt < since || startedAt > phase.at) return false;
     if (phase.terminal && previousReply != null && startedAt <= previousReply) return false;
     if (!before?.inputKey || before.phaseKey === phase.key) return true;
     if (phaseIsFromTurn(before.phaseKey, phase.turnId)) return false;
-    const exactAt =
-        previous.activity?.turnId === before.inputKey ? previous.activity.phase?.at : null;
-    const after = Math.max(before.cloudPhaseAt ?? 0, exactAt ?? 0);
+    const after = lastKnownPhaseAt(before, previous);
     return after > 0 && startedAt > after;
 }
 
@@ -471,9 +476,17 @@ export function createCloudBoard(
                     current: () => assertVisit(active),
                     accept: (row) => acceptObservation(active, row, since),
                     loadedActivity: {
-                        read: async (id, hint) =>
+                        read: async (id, hint, waitForTerminal) =>
                             loadedObservationTarget(active, id)
-                                ? desktop.cloud({ action: "loaded-activity", id, hint }, owner)
+                                ? desktop.cloud(
+                                      {
+                                          action: "loaded-activity",
+                                          id,
+                                          hint,
+                                          ...(waitForTerminal && { waitForTerminal }),
+                                      },
+                                      owner,
+                                  )
                                 : null,
                         readSubmitted: async (id, draftId) =>
                             loadedObservationTarget(active, id)
@@ -778,14 +791,24 @@ export function createCloudBoard(
         );
         assertVisit(active);
         if (!accepted || !available()) return false;
-        if (phase.terminal) acceptLoadedReply(active, row, phase.at);
+        if (phase.terminal) acceptLoadedTerminal(active, previous, activity, previousReply);
         return true;
     }
 
-    function acceptLoadedReply(active: Visit, row: CloudConversation, at: number) {
+    function acceptLoadedTerminal(
+        active: Visit,
+        row: CloudConversation,
+        activity: LoadedCloudActivity,
+        previousReply: number | null | undefined,
+    ) {
+        const replyAt =
+            activity.replyAt === null
+                ? (previousReply ?? null)
+                : Math.max(previousReply ?? activity.replyAt, activity.replyAt);
         const rows = active.catalog?.conversations ?? active.recent;
-        if (rows && !active.submittedDrafts.has(row.id)) acceptRow(rows, row);
-        active.replyTimes.set(row.id, at);
+        if (rows && !active.submittedDrafts.has(row.id))
+            acceptRow(rows, { ...row, activity: { ...activity, replyAt } });
+        active.replyTimes.set(row.id, replyAt);
     }
 
     async function reconcileObservedWrite(
@@ -1219,9 +1242,14 @@ export function createCloudBoard(
             generation: string,
             target: DesktopAccount & { threadId: string },
             turnId: string,
+            previouslyRunning?: true,
         ) {
             const observed = observedTurn(generation, target);
-            await observed?.active.observation.inspectLoadedCompletion(observed.threadId, turnId);
+            await observed?.active.observation.inspectLoadedCompletion(
+                observed.threadId,
+                turnId,
+                previouslyRunning,
+            );
         },
         setReplyTargets(account: unknown, ids: string[]) {
             const visit = current();

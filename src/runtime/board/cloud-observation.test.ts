@@ -1188,6 +1188,11 @@ test("loaded completion wins an acknowledgement race and holds through stale det
     await observer.runSubmissions();
     assert.deepEqual(accepted, [finished]);
     assert.equal(exactReads, 1);
+    exact = activity("current-turn", "blocked", 1000);
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.deepEqual(accepted, [finished]);
+    assert.equal(exactReads, 2);
     exact = finished;
     clock += 8000;
     await observer.runSubmissions();

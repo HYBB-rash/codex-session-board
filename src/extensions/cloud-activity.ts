@@ -28,9 +28,16 @@ export function isLoadedCloudActivity(
         cloudTime(phase.at) === null
     )
         return false;
-    return terminal
-        ? phase.state === "review" && phase.at === activity.replyAt
-        : phase.state === "in_progress";
+    if (!terminal) return phase.state === "in_progress";
+    if (phase.state === "review") return phase.at === activity.replyAt;
+    return phase.state === "blocked" && validEarlierReply(activity.replyAt, phase.at);
+}
+
+function validEarlierReply(replyAt: number | null, terminalAt: number) {
+    return (
+        replyAt === null ||
+        (typeof replyAt === "number" && cloudTime(replyAt) !== null && replyAt <= terminalAt)
+    );
 }
 
 type Message = NonNullable<ReturnType<typeof message>>;

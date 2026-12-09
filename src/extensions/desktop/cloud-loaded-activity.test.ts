@@ -153,6 +153,38 @@ test("unrelated and terminal hints do not wait for an optimistic turn", async ()
     assert.deepEqual(await Promise.all([stale, terminal]), [null, null]);
 });
 
+test("a running turn can wait for explicit App failure without supplying a successful reply", async () => {
+    const { id, prompt, atoms, scope, changed, watching } = optimisticTurn();
+    atoms.H.value = true;
+    atoms.iU.value = null;
+    const signal = new AbortController().signal;
+    const hint = { turnId: prompt, terminal: true };
+    const result = waitForLoadedCloudActivity(scope, atoms, id, hint, signal, true);
+    assert(watching());
+    atoms.H.value = false;
+    changed();
+    await Promise.resolve();
+    assert(watching(), "ending the stream without terminal evidence is still ambiguous");
+    atoms.Od.value = "reply";
+    Object.assign(atoms.Jv.value.reply.message, {
+        metadata: { finish_details: { type: "interrupted", reason: "server_error" } },
+    });
+    changed();
+    const failure = await result;
+    assert.equal(failure?.phase.state, "blocked");
+    assert.match(failure.phase.reason, /请求失败/);
+    assert.equal(failure.replyAt, null);
+    assert.equal(watching(), false);
+    Object.assign(atoms.Jv.value.reply.message, {
+        metadata: { finish_details: { type: "interrupted", reason: "client_stopped" } },
+    });
+    const stopped = readLoadedCloudActivity(scope, atoms, id, hint);
+    assert.equal(stopped?.phase.state, "blocked");
+    assert.match(stopped.phase.reason, /中断/);
+    atoms.Jv.value.reply.message.update_time = 0;
+    assert.equal(readLoadedCloudActivity(scope, atoms, id, hint), null);
+});
+
 test("an assigned draft can settle its first acknowledged turn from either App key", async () => {
     const { id, prompt, atoms } = loadedTurn();
     const draft = `local-chatgpt:${prompt}`;

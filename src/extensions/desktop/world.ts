@@ -910,7 +910,7 @@ function cloudActivityAtoms(modules: DesktopModules) {
 }
 
 async function visibleCloudActivity(
-    { id, hint }: Extract<CloudCommand, { action: "loaded-activity" }>,
+    { id, hint, waitForTerminal }: Extract<CloudCommand, { action: "loaded-activity" }>,
     modules: DesktopModules,
     scope: DesktopScope,
     lifetime: AbortController,
@@ -926,7 +926,14 @@ async function visibleCloudActivity(
     });
     window.addEventListener("pagehide", () => lifetime.abort(), { signal: lifetime.signal });
     try {
-        const activity = await waitForLoadedCloudActivity(scope, native, id, hint, lifetime.signal);
+        const activity = await waitForLoadedCloudActivity(
+            scope,
+            native,
+            id,
+            hint,
+            lifetime.signal,
+            waitForTerminal,
+        );
         current();
         return !lifetime.signal.aborted &&
             router.state?.location?.pathname === path &&

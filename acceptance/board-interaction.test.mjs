@@ -1279,7 +1279,7 @@ async function earlyCloudTurnFixture(observeCloudTurn) {
     const stop = observeCloudTurn(
         surface,
         (hint) => hints.push(hint),
-        (turnId) => inspections.push(turnId),
+        (turnId, previouslyRunning) => inspections.push({ turnId, previouslyRunning }),
     );
     await flush();
     requireInBrowser(!hints.length, "opening a completed chat requested a turn");
@@ -1288,7 +1288,9 @@ async function earlyCloudTurnFixture(observeCloudTurn) {
     await flush();
     requireInBrowser(!hints.length, "rendering history requested an old turn");
     requireInBrowser(
-        inspections.length === 1 && inspections[0] === finished,
+        inspections.length === 1 &&
+            inspections[0].turnId === finished &&
+            !inspections[0].previouslyRunning,
         "an appended finished turn was not limited to an App inspection",
     );
     const next = append(3, '<div data-talvt-turn-state="complete"></div>');
@@ -1296,6 +1298,18 @@ async function earlyCloudTurnFixture(observeCloudTurn) {
     requireInBrowser(
         hints.length === 1 && hints[0].turnId === next && !hints[0].terminal,
         "the new user message did not request its turn before generation started",
+    );
+    const state = transcript.lastElementChild.querySelector("[data-talvt-turn-state]");
+    state.setAttribute("data-talvt-turn-state", "in_progress");
+    await flush();
+    state.setAttribute("data-talvt-turn-state", "complete");
+    await flush();
+    requireInBrowser(hints.length === 1, "a transient completion requested a terminal detail read");
+    requireInBrowser(
+        inspections.length === 2 &&
+            inspections[1].turnId === next &&
+            inspections[1].previouslyRunning,
+        "a possibly failed turn did not request an App-only check",
     );
     stop();
     transcript.lastElementChild

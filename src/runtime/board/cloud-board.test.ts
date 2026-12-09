@@ -2091,7 +2091,7 @@ test("loaded Chat and Work phases update their cards during App limits without r
         [turnId, { at: 1001 }],
         [nextTurn, { at: 1004 }],
         [staleTurn, { at: 1003 }],
-        [quickTurn, { at: 1006, promptAt: 1005 }],
+        [quickTurn, { at: 1007, promptAt: 1006 }],
         [reopenedTurn, { at: 1012, promptAt: 999 }],
     ]);
     const rows = [null, "tpp"].map((origin, index) =>
@@ -2119,6 +2119,40 @@ test("loaded Chat and Work phases update their cards during App limits without r
     );
     const reads: string[] = [];
     let pendingReads = 0;
+    const loadedPhase = (id: string, input: string, terminal: boolean, waitForTerminal?: true) => {
+        reads.push(id);
+        if (terminal && input === nextTurn) {
+            assert.equal(waitForTerminal, true);
+            return {
+                turnId: input,
+                replyAt: id === rows[0]?.id ? null : 1000,
+                phase: {
+                    turnId: input,
+                    key: JSON.stringify([input, "blocked", ["failed"]]),
+                    state: "blocked",
+                    at: 1005,
+                    terminal: true,
+                    reason: "本轮请求失败，需要处理后重试。",
+                },
+            };
+        }
+        const state = terminal ? "review" : "in_progress";
+        const seen = phases.get(input);
+        assert(seen);
+        return {
+            turnId: input,
+            promptAt: seen.promptAt,
+            replyAt: terminal ? seen.at : null,
+            phase: {
+                turnId: input,
+                key: JSON.stringify([input, state, []]),
+                state,
+                at: seen.at,
+                terminal,
+                reason: "",
+            },
+        };
+    };
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
@@ -2126,24 +2160,12 @@ test("loaded Chat and Work phases update their cards during App limits without r
             assert.equal(command.kind, "cloud");
             if (command.action === "history") return { rows, nextOffset: null };
             assert.equal(command.action, "loaded-activity");
-            const { turnId: input, terminal } = command.hint;
-            const state = terminal ? "review" : "in_progress";
-            const seen = phases.get(input);
-            assert(seen);
-            reads.push(command.id);
-            return {
-                turnId: input,
-                promptAt: seen.promptAt,
-                replyAt: terminal ? seen.at : null,
-                phase: {
-                    turnId: input,
-                    key: JSON.stringify([input, state, []]),
-                    state,
-                    at: seen.at,
-                    terminal,
-                    reason: "",
-                },
-            };
+            return loadedPhase(
+                command.id,
+                command.hint.turnId,
+                command.hint.terminal,
+                command.waitForTerminal,
+            );
         },
     });
     let generation: string | undefined;
@@ -2182,13 +2204,28 @@ test("loaded Chat and Work phases update their cards during App limits without r
     );
     const base = {
         accountScope: owner.accountScope,
-        states: { review: "Review", in_progress: "Running", deferred: "Deferred" },
+        states: {
+            review: "Review",
+            in_progress: "Running",
+            deferred: "Deferred",
+            blocked: "Blocked",
+        },
         sessions: [] as BoardSession[],
     };
     await board.snapshot(base, true);
     const activeGeneration = generation;
     assert(activeGeneration);
     const initialPendingReads = pendingReads;
+    const display = async () => {
+        const { sessions } = await board.snapshot(base, false);
+        return sessions.map(({ title, state, note, recentReplyAt, priority }) => [
+            title,
+            state,
+            note,
+            recentReplyAt,
+            priority,
+        ]);
+    };
     const follow = async (input: string, terminal: boolean, expected = true) => {
         for (const { id } of rows)
             assert.equal(
@@ -2200,21 +2237,19 @@ test("loaded Chat and Work phases update their cards during App limits without r
                 expected,
             );
         await new Promise<void>((resolve) => setImmediate(resolve));
-        const { sessions } = await board.snapshot(base, false);
-        return sessions.map(({ title, state, note, recentReplyAt, priority }) => [
-            title,
-            state,
-            note,
-            recentReplyAt,
-            priority,
-        ]);
+        return display();
     };
     const expected = (state: string) =>
         rows.map(({ title }) => [title, state, "Keep", 1001, "high"]);
-    const inspect = (input: string) =>
+    const inspect = (input: string, previouslyRunning?: true) =>
         Promise.all(
             rows.map(({ id }) =>
-                board.inspectCompletion(activeGeneration, { ...owner, threadId: id }, input),
+                board.inspectCompletion(
+                    activeGeneration,
+                    { ...owner, threadId: id },
+                    input,
+                    previouslyRunning,
+                ),
             ),
         );
     clock = 1002000;
@@ -2228,6 +2263,8 @@ test("loaded Chat and Work phases update their cards during App limits without r
         keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
         rows.map(() => [nextTurn, 1004]),
     );
+    await inspect(nextTurn, true);
+    assert.deepEqual(await display(), expected("blocked"));
     const manualKey = keys[1];
     assert(manualKey);
     const manual = records[manualKey];
@@ -2238,27 +2275,17 @@ test("loaded Chat and Work phases update their cards during App limits without r
         title,
         index === 0 ? "review" : "deferred",
         "Keep",
-        1006,
+        1007,
         "high",
     ]);
     await inspect(quickTurn);
     await inspect(reopenedTurn);
-    const { sessions } = await board.snapshot(base, false);
-    assert.deepEqual(
-        sessions.map(({ title, state, note, recentReplyAt, priority }) => [
-            title,
-            state,
-            note,
-            recentReplyAt,
-            priority,
-        ]),
-        finished,
-    );
+    assert.deepEqual(await display(), finished);
     assert.deepEqual(
         keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
-        rows.map(() => [quickTurn, 1006]),
+        rows.map(() => [quickTurn, 1007]),
     );
-    assert.deepEqual(reads, Array.from({ length: 5 }, () => rows.map(({ id }) => id)).flat());
+    assert.deepEqual(reads, Array.from({ length: 6 }, () => rows.map(({ id }) => id)).flat());
     assert.equal(pendingReads, initialPendingReads);
 });
 

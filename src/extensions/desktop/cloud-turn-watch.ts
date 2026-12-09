@@ -5,6 +5,7 @@ const transcript =
     '[data-thread-find-target="conversation"]:not([data-app-shell-focus-area="right-panel"] *)';
 const activeTurn = '[data-turn-key]:has([data-talvt-turn-state="in_progress"])';
 const userTurn = "[data-turn-key]:has([data-user-message-bubble])";
+const completeTurn = '[data-talvt-turn-state="complete"]';
 
 function latestTurn(view: Element, selector: string) {
     const turns = view.querySelectorAll(selector);
@@ -22,8 +23,7 @@ function precedes(earlier: Element | null, later: Element | null) {
 function terminalTurn(turn: Element | null) {
     return (
         turn?.querySelector('[data-talvt-turn-state="cancelled"]') ||
-        (turn?.querySelector('[data-talvt-turn-state="complete"]') &&
-            turn.querySelector("[data-final-response]"))
+        (turn?.querySelector(completeTurn) && turn.querySelector("[data-final-response]"))
     );
 }
 
@@ -46,10 +46,22 @@ function transcriptTurns(view: Element, previousUserId?: string) {
 export function observeCloudTurn(
     surface: Element,
     notify: (hint: CloudTurnHint) => void,
-    inspectCompletion?: (turnId: string) => void,
+    inspectCompletion?: (turnId: string, previouslyRunning?: true) => void,
 ) {
     let last: CloudTurnHint | undefined;
     let latestUserId: string | undefined;
+    let watchedRunning: string | undefined;
+    function observeFinish(view: Element, runningId: string | null | undefined) {
+        if (!last || last.terminal || runningId === last.turnId) return;
+        const turn = view.querySelector(`[data-turn-key="${last.turnId}"]`);
+        if (terminalTurn(turn)) {
+            last = { ...last, terminal: true };
+            notify(last);
+        } else if (last.turnId === watchedRunning && turn?.querySelector(completeTurn)) {
+            watchedRunning = undefined;
+            inspectCompletion?.(last.turnId, true);
+        }
+    }
     const publish = () => {
         const view = surface.querySelector(transcript);
         if (!view) return;
@@ -58,6 +70,7 @@ export function observeCloudTurn(
             latestUserId,
         );
         if (isUuid(userId)) latestUserId = userId;
+        if (isUuid(runningId)) watchedRunning = runningId;
         if (completedAppend && isUuid(userId) && userId !== last?.turnId) {
             inspectCompletion?.(userId);
             return;
@@ -67,11 +80,7 @@ export function observeCloudTurn(
             notify(last);
             return;
         }
-        if (!last || last.terminal || runningId === last.turnId) return;
-        if (terminalTurn(view.querySelector(`[data-turn-key="${last.turnId}"]`))) {
-            last = { ...last, terminal: true };
-            notify(last);
-        }
+        observeFinish(view, runningId);
     };
     const observer = new MutationObserver(publish);
     observer.observe(surface, {
