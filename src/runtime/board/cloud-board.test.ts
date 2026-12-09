@@ -1911,9 +1911,11 @@ test("submitted Chat and Work merge by ID even when their exact reads overtake t
     }
 });
 
-test("loaded Chat and Work completions update only their already followed phase during App limits", async () => {
+test("loaded Chat and Work phases update their cards during App limits without replaying stale turns", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const turnId = "00000000-0000-4000-8000-000000000075";
+    const nextTurn = "00000000-0000-4000-8000-000000000076";
+    const staleTurn = "00000000-0000-4000-8000-000000000077";
     const rows = [null, "tpp"].map((origin, index) =>
         cloudConversation({
             id: `00000000-0000-4000-8000-00000000007${index}`,
@@ -1927,7 +1929,14 @@ test("loaded Chat and Work completions update only their already followed phase 
     const records: Record<string, CardRecord> = Object.fromEntries(
         keys.map((id) => [
             id,
-            { state: "in_progress", inputKey: turnId, inputVersion: 1, version: 1, note: "Keep" },
+            {
+                state: "in_progress",
+                inputKey: turnId,
+                inputVersion: 1,
+                version: 1,
+                note: "Keep",
+                priority: "high",
+            },
         ]),
     );
     const reads: string[] = [];
@@ -1938,18 +1947,20 @@ test("loaded Chat and Work completions update only their already followed phase 
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
             if (command.action === "history") return { rows, nextOffset: null };
-            assert.equal(command.action, "loaded-completion");
-            assert.equal(command.turnId, turnId);
+            assert.equal(command.action, "loaded-activity");
+            const { turnId: input, terminal } = command.hint;
+            const state = terminal ? "review" : "in_progress";
+            const at = input === nextTurn ? 1004 : input === staleTurn ? 1003 : 1001;
             reads.push(command.id);
             return {
-                turnId,
-                replyAt: 1001,
+                turnId: input,
+                replyAt: terminal ? at : null,
                 phase: {
-                    turnId,
-                    key: JSON.stringify([turnId, "review", []]),
-                    state: "review",
-                    at: 1001,
-                    terminal: true,
+                    turnId: input,
+                    key: JSON.stringify([input, state, []]),
+                    state,
+                    at,
+                    terminal,
                     reason: "",
                 },
             };
@@ -1995,29 +2006,43 @@ test("loaded Chat and Work completions update only their already followed phase 
         sessions: [] as BoardSession[],
     };
     await board.snapshot(base, true);
-    assert(generation);
+    const activeGeneration = generation;
+    assert(activeGeneration);
     const initialPendingReads = pendingReads;
-    clock = 1002000;
-    for (const { id } of rows)
-        assert(
-            board.followTurn(generation, { ...owner, threadId: id }, { turnId, terminal: true }),
-        );
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const { sessions } = await board.snapshot(base, false);
-    assert.deepEqual(
-        reads,
-        rows.map(({ id }) => id),
-    );
-    assert.equal(pendingReads, initialPendingReads);
-    assert.deepEqual(
-        sessions.map(({ title, state, note, recentReplyAt }) => [
+    const follow = async (input: string, terminal: boolean) => {
+        for (const { id } of rows)
+            assert(
+                board.followTurn(
+                    activeGeneration,
+                    { ...owner, threadId: id },
+                    { turnId: input, terminal },
+                ),
+            );
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const { sessions } = await board.snapshot(base, false);
+        return sessions.map(({ title, state, note, recentReplyAt, priority }) => [
             title,
             state,
             note,
             recentReplyAt,
-        ]),
-        rows.map(({ title }) => [title, "review", "Keep", 1001]),
+            priority,
+        ]);
+    };
+    const expected = (state: string) =>
+        rows.map(({ title }) => [title, state, "Keep", 1001, "high"]);
+    clock = 1002000;
+    assert.deepEqual(await follow(turnId, true), expected("review"));
+
+    clock = 1005000;
+    assert.deepEqual(await follow(turnId, false), expected("review"));
+    assert.deepEqual(await follow(nextTurn, false), expected("in_progress"));
+    assert.deepEqual(await follow(staleTurn, false), expected("in_progress"));
+    assert.deepEqual(
+        keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
+        rows.map(() => [nextTurn, 1004]),
     );
+    assert.deepEqual(reads, Array.from({ length: 4 }, () => rows.map(({ id }) => id)).flat());
+    assert.equal(pendingReads, initialPendingReads);
 });
 
 test("the visible task sidebar merges a completed cloud scan into its latest native snapshot", async () => {

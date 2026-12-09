@@ -1,4 +1,4 @@
-import { cloudActivity, isLoadedCloudCompletion } from "../cloud-activity.js";
+import { type CloudTurnHint, cloudActivity, isLoadedCloudActivity } from "../cloud-activity.js";
 import type { ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -12,18 +12,23 @@ interface LoadedConversationAtoms {
     iU?: Atom;
 }
 
-export function readLoadedCloudCompletion(
+export function readLoadedCloudActivity(
     scope: DesktopScope,
     { jS, Jv, Od, H, iU }: LoadedConversationAtoms,
     id: ThreadId,
-    turnId: string,
+    hint: CloudTurnHint,
 ) {
     if (!jS || !Jv || !Od || !H || !iU) return null;
-    if (scope.get(jS, id) !== id || scope.get(H, id) !== false || scope.get(iU, id) === turnId)
+    const running = !hint.terminal;
+    if (
+        scope.get(jS, id) !== id ||
+        scope.get(H, id) !== running ||
+        scope.get(iU, id) === hint.turnId
+    )
         return null;
     const activity = cloudActivity(
         { mapping: scope.get(Jv, id), current_node: scope.get(Od, id) },
-        false,
+        running,
     );
-    return isLoadedCloudCompletion(activity, turnId) ? activity : null;
+    return isLoadedCloudActivity(activity, hint) ? activity : null;
 }

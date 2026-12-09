@@ -12,19 +12,24 @@ export interface CloudTurnHint {
     terminal: boolean;
 }
 
-export function isLoadedCloudCompletion(
+export type LoadedCloudActivity = CloudActivity & { phase: Phase & { at: number } };
+
+export function isLoadedCloudActivity(
     activity: CloudActivity | null,
-    turnId: string,
-): activity is CloudActivity & { turnId: string; replyAt: number } {
-    return (
-        activity?.turnId === turnId &&
-        activity.phase?.state === "review" &&
-        activity.phase.turnId === turnId &&
-        activity.phase.terminal === true &&
-        typeof activity.replyAt === "number" &&
-        Number.isFinite(activity.replyAt) &&
-        activity.phase.at === activity.replyAt
-    );
+    { turnId, terminal }: CloudTurnHint,
+): activity is LoadedCloudActivity {
+    const phase = activity?.phase;
+    if (
+        activity?.turnId !== turnId ||
+        phase?.turnId !== turnId ||
+        phase.terminal !== terminal ||
+        typeof phase.at !== "number" ||
+        cloudTime(phase.at) === null
+    )
+        return false;
+    return terminal
+        ? phase.state === "review" && phase.at === activity.replyAt
+        : phase.state === "in_progress";
 }
 
 type Message = NonNullable<ReturnType<typeof message>>;

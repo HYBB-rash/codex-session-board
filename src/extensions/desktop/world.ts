@@ -13,7 +13,7 @@ import type {
 import type { TodoComposerBinding } from "../todo/types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
-import { readLoadedCloudCompletion } from "./cloud-loaded-completion.js";
+import { readLoadedCloudActivity } from "./cloud-loaded-activity.js";
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
@@ -909,8 +909,8 @@ async function desktopCloudCommand(
     };
     try {
         current();
-        if (command.action === "loaded-completion") {
-            const { id, turnId } = command;
+        if (command.action === "loaded-activity") {
+            const { id, hint } = command;
             if (
                 cloudThreadOnRoute(desktopRouter().state?.location?.pathname) !== id ||
                 !renderedCloudPage(id)
@@ -931,7 +931,7 @@ async function desktopCloudCommand(
                 ],
                 false,
             );
-            const activity = readLoadedCloudCompletion(scope, native, id, turnId);
+            const activity = readLoadedCloudActivity(scope, native, id, hint);
             current();
             return activity;
         }

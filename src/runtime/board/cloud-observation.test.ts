@@ -1048,7 +1048,7 @@ test("a cloud completion hint prompts a direct check and waits for a terminal re
                 observed.push(found.activity);
                 return true;
             },
-            loadedCompletion: {
+            loadedActivity: {
                 async read() {
                     return { ...activity("previous-turn", "review", 999), replyAt: 999 };
                 },
@@ -1076,6 +1076,43 @@ test("a cloud completion hint prompts a direct check and waits for a terminal re
     clock += 8000;
     await observer.runSubmissions();
     assert.deepEqual(observed, [running, finished]);
+});
+
+test("a loaded running turn still checks for an exact receipt of the same turn", async () => {
+    let clock = 1000000;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000025",
+        is_archived: false,
+    });
+    const running = activity("current-turn", "in_progress", 1000);
+    let exact = activity("previous-turn", "review", 999);
+    const observed: CloudActivity[] = [];
+    const observer = createCloudObservation(
+        {
+            async history() {
+                assert.fail("history was requested");
+            },
+            read: async () => ({ ...row, activity: exact }),
+            current() {},
+            async accept(found) {
+                assert(found.activity);
+                observed.push(found.activity);
+                return true;
+            },
+            loadedActivity: { read: async () => running, accept: async () => true },
+        },
+        999,
+        () => clock,
+    );
+    observer.followSubmission(row.id, { turnId: "current-turn", terminal: false });
+    await observer.runSubmissions();
+    clock += 8000;
+    await observer.runSubmissions();
+    assert.deepEqual(observed, []);
+    exact = running;
+    clock += 3500;
+    await observer.runSubmissions();
+    assert.deepEqual(observed, [running]);
 });
 
 test("a new submission cannot shorten the App rate-limit backoff", async () => {

@@ -1,5 +1,6 @@
 import { errorText } from "../../error-text.js";
-import type { CloudActivity } from "../cloud-activity.js";
+import { object } from "../../object.js";
+import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -29,7 +30,7 @@ export type CloudRequest =
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number; observe?: true }
     | { action: "read"; id: ThreadId; observe?: true }
-    | { action: "loaded-completion"; id: ThreadId; turnId: string }
+    | { action: "loaded-activity"; id: ThreadId; hint: CloudTurnHint }
     | {
           action: "open";
           id: ThreadId;
@@ -47,7 +48,7 @@ export interface CloudReplies {
     projects: CloudProject[];
     history: CloudHistoryWindow;
     read: CloudConversation;
-    "loaded-completion": CloudActivity | null;
+    "loaded-activity": CloudActivity | null;
     open: null;
     change: CloudWriteResult;
     new: null;
@@ -69,8 +70,15 @@ function parseCloudHistory({ archived, offset, observe }: Record<string, unknown
     };
 }
 
+function parseLoadedTurnHint(value: unknown): CloudTurnHint {
+    const hint = object<"turnId" | "terminal">(value);
+    if (!isUuid(hint?.turnId) || typeof hint?.terminal !== "boolean")
+        throw new Error("Invalid App cloud turn hint");
+    return { turnId: hint.turnId, terminal: hint.terminal };
+}
+
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
-    const { action, id, projectId, boardRoute, observe, openAttempt, turnId } = value;
+    const { action, id, projectId, boardRoute, observe, openAttempt, hint } = value;
     switch (action) {
         case "directory":
         case "projects":
@@ -83,10 +91,7 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read")
         return { action, id, ...(observe === true && { observe: true as const }) };
-    if (action === "loaded-completion") {
-        if (!isUuid(turnId)) throw new Error("Invalid App cloud turn ID");
-        return { action, id, turnId };
-    }
+    if (action === "loaded-activity") return { action, id, hint: parseLoadedTurnHint(hint) };
     if (action === "change") return parseCloudWrite(id, value);
     if (
         action !== "open" ||
@@ -313,7 +318,7 @@ async function dispatchCloudChange(
 }
 
 export async function cloudWorld(
-    command: Exclude<CloudCommand, { action: "new" | "loaded-completion" }>,
+    command: Exclude<CloudCommand, { action: "new" | "loaded-activity" }>,
     scope: DesktopScope,
     resolve: (markers: string[]) => Record<string, unknown>,
     current: () => void,

@@ -21,6 +21,7 @@ export interface CardRecord {
     priority?: Priority;
     manualTurnId?: string;
     phaseKey?: string;
+    cloudPhaseAt?: number;
     pendingPhaseKey?: string;
     previewTurnId?: string;
     selectedAt?: number;

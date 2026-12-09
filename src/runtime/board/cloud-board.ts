@@ -1,6 +1,6 @@
 import { errorText } from "../../error-text.js";
-import { emptyRecord } from "../../extensions/activity.js";
-import type { CloudActivity, CloudTurnHint } from "../../extensions/cloud-activity.js";
+import { emptyRecord, phaseIsFromTurn } from "../../extensions/activity.js";
+import type { CloudTurnHint, LoadedCloudActivity } from "../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -55,6 +55,22 @@ import {
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
+
+function loadedRunningIsCurrent(
+    phase: LoadedCloudActivity["phase"],
+    before: CardRecord | undefined,
+    previous: CloudConversation,
+    since: number,
+) {
+    if (phase.at < since) return false;
+    if (!before?.inputKey || before.phaseKey === phase.key) return true;
+    if (phaseIsFromTurn(before.phaseKey, phase.turnId)) return false;
+    const exactAt =
+        previous.activity?.turnId === before.inputKey ? previous.activity.phase?.at : null;
+    const after = Math.max(before.cloudPhaseAt ?? 0, exactAt ?? 0);
+    return after > 0 && phase.at > after;
+}
+
 interface CloudBoardPorts {
     owner(): Owner | undefined;
     publishGeneration?(generation?: string): void;
@@ -436,10 +452,10 @@ export function createCloudBoard(
                     read: (id) => readObservation(active, id),
                     current: () => assertVisit(active),
                     accept: (row) => acceptObservation(active, row, since),
-                    loadedCompletion: {
-                        read: async (id, turnId) =>
+                    loadedActivity: {
+                        read: async (id, hint) =>
                             loadedObservationTarget(active, id)
-                                ? desktop.cloud({ action: "loaded-completion", id, turnId }, owner)
+                                ? desktop.cloud({ action: "loaded-activity", id, hint }, owner)
                                 : null,
                         accept: (id, activity) =>
                             acceptLoadedObservation(active, id, activity, since),
@@ -691,21 +707,28 @@ export function createCloudBoard(
     async function acceptLoadedObservation(
         active: Visit,
         id: ThreadId,
-        activity: CloudActivity & { turnId: string; replyAt: number },
+        activity: LoadedCloudActivity,
         since: number,
     ) {
         assertVisit(active);
-        if (activity.replyAt > clock() / 1000) return false;
+        const { phase } = activity;
+        if (phase.at > clock() / 1000) return false;
         const target = loadedObservationTarget(active, id);
         if (!target) return false;
         const { previous, available } = target;
         const previousReply = active.replyTimes.get(id) ?? cloudReplyTime(previous);
-        if (previousReply != null && previousReply > activity.replyAt) return false;
+        if (previousReply != null && previousReply > phase.at) return false;
         const row = { ...previous, activity };
-        if (!(await recordObservation(active, row, since, available, activity.turnId)))
-            return false;
-        acceptRow(active.catalog?.conversations ?? active.recent ?? [], row);
-        active.replyTimes.set(id, activity.replyAt);
+        const accepted = await recordObservation(active, row, since, available, (before) =>
+            phase.terminal
+                ? before?.inputKey === phase.turnId
+                : loadedRunningIsCurrent(phase, before, previous, since),
+        );
+        if (!accepted) return false;
+        if (phase.terminal) {
+            acceptRow(active.catalog?.conversations ?? active.recent ?? [], row);
+            active.replyTimes.set(id, phase.at);
+        }
         return true;
     }
 
@@ -729,13 +752,13 @@ export function createCloudBoard(
         row: CloudConversation,
         since: number,
         available: () => boolean,
-        followedTurn?: string,
+        accept?: (before: CardRecord | undefined) => boolean,
     ) {
         if (!row.activity || row.archived || !writableCloudOrigin(row.origin)) return false;
         const account = active.owner.accountScope;
         const id = cardId(account, row.id);
         const before = (await ports.load(account))[id];
-        if (followedTurn && before?.inputKey !== followedTurn) return false;
+        if (accept && !accept(before)) return false;
         const next = observeCloudRecord(before, row.activity, since, clock() / 1000);
         assertVisit(active);
         if (next && available())
