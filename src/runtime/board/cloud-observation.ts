@@ -12,7 +12,7 @@ import type { CardRecord } from "../../extensions/records.js";
 import { cloudReadRateLimitMessage, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 
 interface ActivityPorts {
-    history(archived: boolean, offset: number): Promise<CloudHistoryWindow>;
+    history(archived: boolean, offset: number, observe?: true): Promise<CloudHistoryWindow>;
     read(id: ThreadId): Promise<CloudConversation | undefined>;
     current(): void;
     accept(row: CloudConversation): Promise<boolean>;
@@ -29,7 +29,8 @@ interface DetailBatch {
     recheckedRunning: boolean;
 }
 
-const headInterval = 12000;
+const headInterval = 3500;
+const olderHistoryInterval = 12000;
 const detailInterval = 8000;
 const detailBudget = 3;
 const runningRecheckDelay = 4000;
@@ -120,7 +121,9 @@ export function createCloudObservation(
     const running = new Set<ThreadId>();
     const submitted = new Map<ThreadId, FollowedSubmission>();
     let initialHeadAt: number | undefined;
+    let lastHeadRead: number | undefined;
     let nextHead = 0;
+    let nextOlder = 0;
     let nextDetail = 0;
     let archivedOffset = 0;
     let olderActiveOffset: number | null = null;
@@ -177,15 +180,24 @@ export function createCloudObservation(
         return trackDetails(checkDetail(id, now, batch.rows));
     }
 
+    function freshHead({ readStartedAt }: CloudHistoryWindow) {
+        if (readStartedAt === undefined) return true;
+        if (lastHeadRead !== undefined && readStartedAt <= lastHeadRead) return false;
+        lastHeadRead = readStartedAt;
+        return true;
+    }
+
     async function acceptHead(head: CloudHistoryWindow) {
         ports.current();
         const batch = currentBatch;
         if (!batch) return;
-        queue(head.rows, batch.rows);
-        olderActiveOffset =
-            head.nextOffset === null ? null : (olderActiveOffset ?? head.nextOffset);
-        await pending;
-        if (batch === currentBatch) await checkDetails(batch);
+        if (freshHead(head)) {
+            queue(head.rows, batch.rows);
+            olderActiveOffset =
+                head.nextOffset === null ? null : (olderActiveOffset ?? head.nextOffset);
+            await pending;
+            if (batch === currentBatch) await checkDetails(batch);
+        }
         const latest = currentBatch;
         if (latest?.scan === "full" && !cooldown.paused()) scanOlder(latest.rows);
     }
@@ -193,7 +205,7 @@ export function createCloudObservation(
     function checkHead(now: number) {
         if (pendingHead || now < nextHead) return;
         nextHead = now + headInterval;
-        pendingHead = Promise.resolve().then(() => ports.history(false, 0));
+        pendingHead = Promise.resolve().then(() => ports.history(false, 0, true));
         return pendingHead
             .finally(() => {
                 pendingHead = undefined;
@@ -203,7 +215,9 @@ export function createCloudObservation(
     }
 
     function scanOlder(rows: ReadonlyMap<ThreadId, CloudConversation>) {
-        if (pendingOlder) return;
+        const now = clock();
+        if (pendingOlder || now < nextOlder) return;
+        nextOlder = now + olderHistoryInterval;
         pendingOlder = checkOlderHistory(rows)
             .catch(observationFailure)
             .finally(() => {
@@ -348,6 +362,7 @@ export function createCloudObservation(
         },
         runSubmissions,
         seedHistoryHead(page: CloudHistoryWindow) {
+            if (!freshHead(page)) return;
             initialHeadAt = clock();
             olderActiveOffset = page.nextOffset;
             const batch = currentBatch;

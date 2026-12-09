@@ -4,6 +4,7 @@ import type { Phase } from "../../extensions/activity.js";
 import { type CloudActivity, cloudActivity } from "../../extensions/cloud-activity.js";
 import { cloudConversation } from "../../extensions/cloud-directory.js";
 import type { CardRecord } from "../../extensions/records.js";
+import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { createCloudObservation, observeCloudRecord } from "./cloud-observation.js";
 
 function activity(turnId: string, state: Phase["state"], at: number): CloudActivity {
@@ -140,16 +141,106 @@ test("a busy cloud poll leaves room for a requested reply and backs off on rate 
     await observe.run(rows, new Set([reply.id]));
     assert.equal(reads.length, 4);
     assert.match(observe.error() ?? "", /限流/);
+    const headsAtLimit = headReads;
     clock += 59000;
     await observe.run(rows, new Set([reply.id]));
     assert.equal(reads.length, 4);
-    assert.equal(headReads, 1);
+    assert.equal(headReads, headsAtLimit);
+});
+
+test("an external turn appears on the next fresh head without accelerating older scans", async () => {
+    const started = 1000000;
+    let clock = started;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000006",
+        is_archived: false,
+        async_status: 3,
+    });
+    const heads: number[] = [];
+    const older: number[] = [];
+    const details: number[] = [];
+    const refresh = createCloudCatalogRefresh(
+        () => null,
+        () => clock,
+    );
+    const current = () => {};
+    const observer = createCloudObservation(
+        {
+            history(archived, offset, observe) {
+                return refresh.history(
+                    "workspace",
+                    async () => {
+                        (archived ? older : heads).push(clock - started);
+                        return {
+                            rows: archived || clock < started + 4500 ? [] : [row],
+                            nextOffset: null,
+                        };
+                    },
+                    current,
+                    async () => {},
+                    { archived, offset, ...(observe && { observe }) },
+                );
+            },
+            async read(id) {
+                assert.equal(id, row.id);
+                details.push(clock - started);
+                return { ...row, activity: activity("turn", "in_progress", clock / 1000) };
+            },
+            current,
+            accept: async () => true,
+        },
+        999,
+        () => clock,
+    );
+    for (const elapsed of [0, 4000, 8000, 12000]) {
+        clock = started + elapsed;
+        await observer.run(elapsed >= 12000 ? [row] : [], new Set());
+        await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    assert.deepEqual(heads, [0, 8000]);
+    assert.deepEqual(older, [0, 12000]);
+    assert.equal(details[0], 8000);
+});
+
+test("reusing the same active page does not requeue an older title after exact readback", async () => {
+    const started = 1000000;
+    let clock = started;
+    const row = cloudConversation({
+        id: "00000000-0000-4000-8000-000000000005",
+        title: "Current",
+        is_archived: false,
+    });
+    let reads = 0;
+    const observer = createCloudObservation(
+        {
+            async history() {
+                return {
+                    rows: [{ ...row, title: "Stale" }],
+                    nextOffset: null,
+                    readStartedAt: started,
+                };
+            },
+            async read() {
+                reads++;
+                return row;
+            },
+            current() {},
+            accept: async () => true,
+        },
+        999,
+        () => clock,
+    );
+    for (const elapsed of [0, 4000, 8000]) {
+        clock = started + elapsed;
+        await observer.run([row], new Set(), new Set(), "recent");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    assert.equal(reads, 1);
 });
 
 test("an open board rechecks a running turn between regular detail cycles", async () => {
     const started = 1000000;
     let clock = started;
-    let historyReads = 0;
     const row = cloudConversation({
         id: "00000000-0000-4000-8000-000000000007",
         is_archived: false,
@@ -160,7 +251,6 @@ test("an open board rechecks a running turn between regular detail cycles", asyn
     const observer = createCloudObservation(
         {
             async history() {
-                historyReads++;
                 return { rows: [], nextOffset: null };
             },
             async read() {
@@ -193,7 +283,6 @@ test("an open board rechecks a running turn between regular detail cycles", asyn
     }
     assert.deepEqual(reads, [0, 4000, 8000]);
     assert.deepEqual(phases, ["in_progress", "in_progress", "review"]);
-    assert.equal(historyReads, 2);
 });
 
 for (const page of ["recent", "archived"] as const) {

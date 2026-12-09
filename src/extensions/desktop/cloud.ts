@@ -26,7 +26,7 @@ import type { DesktopScope } from "./world.js";
 export type CloudRequest =
     | { action: "directory" }
     | { action: "projects" }
-    | { action: "history"; archived: boolean; offset: number }
+    | { action: "history"; archived: boolean; offset: number; observe?: true }
     | { action: "read"; id: ThreadId; observe?: true }
     | {
           action: "open";
@@ -50,23 +50,30 @@ export interface CloudReplies {
     new: null;
 }
 
+function parseCloudHistory({ archived, offset, observe }: Record<string, unknown>): CloudRequest {
+    if (
+        typeof archived !== "boolean" ||
+        typeof offset !== "number" ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0
+    )
+        throw new Error("Invalid App cloud history window");
+    return {
+        action: "history",
+        archived,
+        offset,
+        ...(!archived && offset === 0 && observe === true && { observe: true as const }),
+    };
+}
+
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
     const { action, id, projectId, boardRoute, observe, openAttempt } = value;
     switch (action) {
         case "directory":
         case "projects":
             return { action };
-        case "history": {
-            const { archived, offset } = value;
-            if (
-                typeof archived !== "boolean" ||
-                typeof offset !== "number" ||
-                !Number.isSafeInteger(offset) ||
-                offset < 0
-            )
-                throw new Error("Invalid App cloud history window");
-            return { action, archived, offset };
-        }
+        case "history":
+            return parseCloudHistory(value);
         case "new":
             return parseCloudDraft(value);
     }

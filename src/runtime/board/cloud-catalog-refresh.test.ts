@@ -36,6 +36,54 @@ test("an active first page can be reused briefly and is discarded on an edit", a
     assert.equal(reads, 3);
 });
 
+test("staggered observers share the active head without extending the interactive cache", async () => {
+    let clock = 1000;
+    const refresh = createCloudCatalogRefresh(
+        () => null,
+        () => clock,
+    );
+    const starts: number[] = [];
+    let checkedWindow = 0;
+    const app = async () => {
+        starts.push(clock);
+        return page;
+    };
+    const window = async () => {
+        checkedWindow++;
+    };
+    const observed = { ...activeHead, observe: true as const };
+    const history = (query = observed) => refresh.history(scope, app, current, window, query);
+
+    const first = await history();
+    clock += 2000;
+    assert.equal(await history(), first);
+    clock += 2000;
+    assert.equal(await history(), first);
+    await assert.rejects(
+        refresh.history(
+            scope,
+            app,
+            current,
+            async () => {
+                throw new Error("foreign window");
+            },
+            observed,
+        ),
+        /foreign window/,
+    );
+    clock += 4000;
+    const next = await history();
+    assert.notEqual(next, first);
+    assert.equal(checkedWindow, 2);
+    assert.deepEqual(starts, [1000, 9000]);
+    clock += 3100;
+    await refresh.history(scope, app, current, window, activeHead);
+    assert.deepEqual(starts, [1000, 9000, 12100]);
+    refresh.invalidate(scope);
+    await history();
+    assert.deepEqual(starts, [1000, 9000, 12100, 12100]);
+});
+
 test("a limit on the active first page pauses both further windows and directory scans", async () => {
     let clock = 1000;
     const refresh = createCloudCatalogRefresh(
@@ -66,11 +114,14 @@ test("a limit on the active first page pauses both further windows and directory
     assert.equal(paused.pausedUntil, clock + cloudReadCooldownMs);
     clock += cloudReadCooldownMs;
     const recovered = await refresh.history(scope, async () => page, current, verify, activeHead);
-    assert.deepEqual(recovered, page);
+    assert.deepEqual(recovered, { ...page, readStartedAt: clock });
 });
 
 test("windows share one in-flight project list independently of the activity page", async () => {
-    const refresh = createCloudCatalogRefresh(() => null);
+    const refresh = createCloudCatalogRefresh(
+        () => null,
+        () => 1000,
+    );
     const project = { id: "g-p-first", title: "First" };
     let resolve!: (entries: (typeof project)[]) => void;
     const pending = new Promise<(typeof project)[]>((done) => {
@@ -86,7 +137,7 @@ test("windows share one in-flight project list independently of the activity pag
         throw new Error("foreign window");
     });
     const head = await refresh.history(scope, async () => page, current, verify, activeHead);
-    assert.deepEqual(head, page);
+    assert.deepEqual(head, { ...page, readStartedAt: 1000 });
     assert.equal(reads, 1);
     resolve([project]);
     assert.deepEqual(await first, [project]);

@@ -67,6 +67,7 @@ interface HistoryPage {
 export interface CloudHistoryWindow {
     rows: CloudConversation[];
     nextOffset: number | null;
+    readStartedAt?: number;
 }
 
 interface ProjectPage {

@@ -423,8 +423,11 @@ export function createCloudBoard(
             replyTimes: new Map(),
             observation: createCloudObservation(
                 {
-                    history: (archived, offset) =>
-                        desktop.cloud({ action: "history", archived, offset }, owner),
+                    history: (archived, offset, observe) =>
+                        desktop.cloud(
+                            { action: "history", archived, offset, ...(observe && { observe }) },
+                            owner,
+                        ),
                     read: (id) => readObservation(active, id),
                     current: () => assertVisit(active),
                     accept: (row) => acceptObservation(active, row, since),

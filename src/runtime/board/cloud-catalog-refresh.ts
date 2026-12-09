@@ -17,19 +17,21 @@ export type CloudCatalogRefresh = {
 };
 
 type Fresh<T> = { value: T; expiresAt: number };
-type EarlyRead<T> = { pending?: Promise<T>; recent?: Fresh<T> };
+type EarlyRead<T> = { pending?: Promise<T>; recent?: Fresh<T> & { startedAt: number } };
 type WorkspaceRead = {
     cooldown: ReturnType<typeof createCloudReadCooldown>;
     revision: number;
     pending?: Promise<CloudCatalogRefresh>;
     recent?: Fresh<CloudCatalogRefresh>;
     deferred?: Fresh<{ first: CloudDirectory; checkedAt: number }>;
+    activeHead: EarlyRead<CloudHistoryWindow>;
     activePages: Map<number, EarlyRead<CloudHistoryWindow>>;
     archivedPages: Map<number, EarlyRead<CloudHistoryWindow>>;
     projects: EarlyRead<CloudProject[]>;
 };
 
 const earlyReadReuseMs = 3000;
+const observedHeadReuseMs = 7500;
 
 export function createCloudCatalogRefresh(
     stored: (scope: string) => CloudCatalogueSnapshot | null,
@@ -39,10 +41,19 @@ export function createCloudCatalogRefresh(
     const fresh = <T>(entry?: Fresh<T>) =>
         entry && clock() < entry.expiresAt ? entry.value : undefined;
 
+    function recentEarlyRead<T>(
+        entry: EarlyRead<T>["recent"],
+        reuseSinceStart: number | undefined,
+    ) {
+        if (!entry || reuseSinceStart === undefined) return fresh(entry);
+        return clock() - entry.startedAt < reuseSinceStart ? entry.value : undefined;
+    }
+
     function workspace(scope: string, assertWorkspace: () => void) {
         const state: WorkspaceRead = workspaces.get(scope) ?? {
             cooldown: createCloudReadCooldown(clock),
             revision: 0,
+            activeHead: {},
             activePages: new Map<number, EarlyRead<CloudHistoryWindow>>(),
             archivedPages: new Map<number, EarlyRead<CloudHistoryWindow>>(),
             projects: {},
@@ -59,15 +70,16 @@ export function createCloudCatalogRefresh(
     function startEarlyRead<T>(
         state: WorkspaceRead,
         read: EarlyRead<T>,
-        readApp: () => Promise<T>,
+        readApp: (startedAt: number) => Promise<T>,
         current: () => void,
     ) {
         const revision = state.revision;
-        const pending = readApp()
+        const startedAt = clock();
+        const pending = readApp(startedAt)
             .then((value) => {
                 current();
                 if (state.revision !== revision) throw new Error("云端会话目录已变更");
-                read.recent = { value, expiresAt: clock() + earlyReadReuseMs };
+                read.recent = { value, startedAt, expiresAt: clock() + earlyReadReuseMs };
                 return value;
             })
             .catch((error: unknown) => {
@@ -103,10 +115,11 @@ export function createCloudCatalogRefresh(
     function earlyReader<T>(select: (state: WorkspaceRead, offset: number) => EarlyRead<T>) {
         return async (
             scope: string,
-            readApp: () => Promise<T>,
+            readApp: (startedAt: number) => Promise<T>,
             assertWorkspace: () => void,
             verifyWindow: () => Promise<unknown>,
             offset = 0,
+            reuseSinceStart?: number,
         ) => {
             const { state, current } = workspace(scope, assertWorkspace);
             const read = select(state, offset);
@@ -124,7 +137,7 @@ export function createCloudCatalogRefresh(
             if (existing !== undefined) return shared(existing, observedRevision);
             if (state.cooldown.paused()) throw new Error("App cloud history was rate limited");
             const revision = state.revision;
-            const recent = fresh(read.recent);
+            const recent = recentEarlyRead(read.recent, reuseSinceStart);
             if (recent !== undefined) return shared(recent, revision);
             const pending = read.pending;
             const value = await (pending ?? startEarlyRead(state, read, readApp, current));
@@ -189,6 +202,7 @@ export function createCloudCatalogRefresh(
     const readActivePage = earlyReader((state, offset) =>
         historyReadForOffset(state.activePages, offset),
     );
+    const readActiveHead = earlyReader((state) => state.activeHead);
     const readArchivedPage = earlyReader((state, offset) =>
         historyReadForOffset(state.archivedPages, offset),
     );
@@ -198,8 +212,17 @@ export function createCloudCatalogRefresh(
             readApp: () => Promise<CloudHistoryWindow>,
             assertWorkspace: () => void,
             verifyWindow: () => Promise<unknown>,
-            { archived, offset }: { archived: boolean; offset: number },
+            { archived, offset, observe }: { archived: boolean; offset: number; observe?: true },
         ) {
+            if (!archived && offset === 0)
+                return readActiveHead(
+                    scope,
+                    async (readStartedAt) => ({ ...(await readApp()), readStartedAt }),
+                    assertWorkspace,
+                    verifyWindow,
+                    offset,
+                    observe ? observedHeadReuseMs : undefined,
+                );
             const read = archived ? readArchivedPage : readActivePage;
             return read(scope, readApp, assertWorkspace, verifyWindow, offset);
         },
@@ -243,6 +266,7 @@ export function createCloudCatalogRefresh(
             state.revision++;
             delete state.recent;
             delete state.deferred;
+            state.activeHead = {};
             state.activePages.clear();
             state.archivedPages.clear();
             delete state.projects.recent;
