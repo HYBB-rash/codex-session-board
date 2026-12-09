@@ -64,6 +64,13 @@ function activeMainSurface() {
     return [...document.querySelectorAll(mainSurface)].find(visible) ?? null;
 }
 
+function mainConversationLoading(surface: Element | null) {
+    return [...(surface?.querySelectorAll(openingSkeleton) ?? [])].some((skeleton) => {
+        const area = skeleton.closest(`[${focusArea}]`)?.getAttribute(focusArea);
+        return (area === undefined || area === "main") && visible(skeleton);
+    });
+}
+
 function readMainConversation(
     surface: Element | null,
     resolveHost: ResolveHost,
@@ -72,14 +79,10 @@ function readMainConversation(
     const thread = cloudId
         ? renderedCloudThread(surface, cloudId)
         : renderedLocalThread(surface, resolveHost);
-    const loading = [...(surface?.querySelectorAll(openingSkeleton) ?? [])].some((skeleton) => {
-        const area = skeleton.closest(`[${focusArea}]`)?.getAttribute(focusArea);
-        return (area === undefined || area === "main") && visible(skeleton);
-    });
-    return { thread, ready: thread !== null && !loading };
+    return { thread, ready: thread !== null && !mainConversationLoading(surface) };
 }
 
-function cloudConversationPage(surface: Element | null, threadId: ThreadId) {
+function cloudConversationPage(surface: Element | null, threadId: string) {
     const markers = [...(surface?.querySelectorAll(`[${conversationId}]`) ?? [])].filter(
         (marker) =>
             !marker.closest(inactivePage) &&
@@ -90,8 +93,9 @@ function cloudConversationPage(surface: Element | null, threadId: ThreadId) {
     return markers.length === 1 ? (markers[0]?.closest(activePage) ?? null) : null;
 }
 
-export function renderedCloudPage(threadId: ThreadId) {
-    return cloudConversationPage(activeMainSurface(), threadId);
+export function renderedCloudPage(threadId: string) {
+    const surface = activeMainSurface();
+    return mainConversationLoading(surface) ? null : cloudConversationPage(surface, threadId);
 }
 
 function renderedCloudThread(surface: Element | null, threadId: ThreadId): MainThread | null {

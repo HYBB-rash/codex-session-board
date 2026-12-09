@@ -107,6 +107,7 @@ const fixture = `<!doctype html>
     row.hidden = true;
     let closeConversation;
     let openConversation;
+    let watchedCloudPage;
     let unmounts = 0;
     const host = runtime.startUiHost({
       async fetchState() {
@@ -120,6 +121,7 @@ const fixture = `<!doctype html>
         anchor.setAttribute("data-codex-enhancer-conversation-route", "current");
         return true;
       },
+      watchCloudTurn(_target, surface) { watchedCloudPage = surface; },
       mountPage(_id, panel, layout) {
         closeConversation = layout.closeConversation;
         openConversation = async (...args) => (await layout.openConversation(...args)) === "opened";
@@ -581,6 +583,46 @@ const fixture = `<!doctype html>
     readingHistory.remove();
     content.removeAttribute("data-thread-find-target");
     content.style.cssText = nativeContentStyle;
+    const cloudThreadId = "12345678-0000-4000-8000-000000000002";
+    const previousCloudMarker = document.createElement("div");
+    previousCloudMarker.setAttribute("data-above-composer-conversation-id", "chatgpt:12345678-0000-4000-8000-000000000001");
+    const cloudMarker = document.createElement("div");
+    cloudMarker.setAttribute("data-above-composer-conversation-id", "chatgpt:" + cloudThreadId);
+    conversation.setAttribute("data-app-shell-active-page", "true");
+    content.setAttribute("data-thread-find-target", "conversation");
+    content.setAttribute("data-app-shell-focus-area", "main");
+    content.append(previousCloudMarker);
+    const sideWasHidden = sidePanel.hidden;
+    sidePanel.hidden = false;
+    sidePanel.append(cloudMarker);
+    const cloudOpening = openConversation({
+      openCard: async () => ({
+        cloud: true, accountId: "account", userId: "user", threadId: cloudThreadId, projectId: null,
+      }),
+    }, card);
+    await settle();
+    if (!openPage.querySelector(loading) || watchedCloudPage)
+      throw new Error("the cloud card opened with the previous conversation still displayed");
+    const skeleton = document.createElement("div");
+    skeleton.setAttribute("data-thread-opening-skeleton", "");
+    skeleton.style.height = "10px";
+    previousCloudMarker.remove();
+    content.append(cloudMarker, skeleton);
+    sidePanel.hidden = sideWasHidden;
+    await settle();
+    if (!openPage.querySelector(loading) || watchedCloudPage)
+      throw new Error("the cloud card treated the target skeleton as a loaded conversation");
+    skeleton.remove();
+    if (!await cloudOpening || watchedCloudPage !== conversation ||
+        openPage.querySelector(loading) || document.activeElement !== conversation)
+      throw new Error("the cloud card did not open and watch the displayed App conversation");
+    closeConversation();
+    if (document.activeElement !== card || openPage.querySelector(scrim))
+      throw new Error("closing the cloud conversation did not restore its card focus");
+    cloudMarker.remove();
+    conversation.removeAttribute("data-app-shell-active-page");
+    content.removeAttribute("data-app-shell-focus-area");
+    content.removeAttribute("data-thread-find-target");
     let completeNavigation;
     let openingAttempt;
     const canceled = openConversation({
@@ -816,7 +858,9 @@ const modules = [
     "./sidebar-tasks.js",
     "../sidebar/examples/section-toggle.js",
     "../extensions/desktop/identity.js",
+    "../extensions/encoding.js",
     "../extensions/desktop/conversation-route.js",
+    "../extensions/desktop/main-conversation.js",
     "./navigation-access.js",
 ];
 const sources = Object.fromEntries(

@@ -7,6 +7,7 @@ import {
     stopRouteWatch,
     workspaceRouteChanged,
 } from "../extensions/desktop/conversation-route.js";
+import { renderedCloudPage } from "../extensions/desktop/main-conversation.js";
 import type {
     ConversationOpenAttempt,
     ConversationTarget,
@@ -34,7 +35,7 @@ export interface UiHostOptions {
     watchConversation?(target: ConversationTarget, id: string): Promise<unknown>;
     watchCloudTurn?(
         target: Extract<ConversationTarget, { cloud: true }>,
-        surface: HTMLElement,
+        surface: Element,
     ): (() => void) | undefined;
     watchWorkspace?(id: string, wide: boolean): Promise<unknown>;
     openTarget?(target: LocalConversationTarget, owner?: string): Promise<unknown>;
@@ -629,7 +630,6 @@ function watchCardRoute(
     host: HostState,
     conversation: ConversationOverlay,
     target: ConversationTarget,
-    surface: HTMLElement,
 ): void {
     const watch = host.options.watchConversation;
     const { scrim } = conversation;
@@ -647,8 +647,10 @@ function watchCardRoute(
         (subscribed) => {
             if (host.conversation !== conversation || subscribed !== true) return;
             observer.observe(scrim, { attributes: true, attributeFilter: [routeStatus] });
-            if ("cloud" in target && scrim.getAttribute(routeStatus) === "current")
-                stopCloudTurn = host.options.watchCloudTurn?.(target, surface);
+            if ("cloud" in target && scrim.getAttribute(routeStatus) === "current") {
+                const page = renderedCloudPage(target.threadId);
+                if (page) stopCloudTurn = host.options.watchCloudTurn?.(target, page);
+            }
             syncCardRoute(host, conversation);
         },
         (error: unknown) => {
@@ -766,13 +768,18 @@ function clearConversationLoading(conversation: ConversationOverlay) {
 async function waitForConversation(
     host: HostState,
     conversation: ConversationOverlay,
-    draft = false,
+    draft: boolean,
+    destination?: ConversationTarget,
 ) {
     const deadline = performance.now() + 5000;
     const selector = draft ? DRAFT_COMPOSER : CONVERSATION_CONTENT;
+    const cloudThreadId = destination && "cloud" in destination ? destination.threadId : undefined;
     while (host.conversation === conversation) {
-        const surface = document.querySelector(ACTIVE_MAIN);
-        const content = surface && firstVisible(selector, surface);
+        const scope = cloudThreadId
+            ? renderedCloudPage(cloudThreadId)
+            : document.querySelector(ACTIVE_MAIN);
+        const content = scope && firstVisible(selector, scope);
+        const surface = content?.closest(ACTIVE_MAIN);
         if (isHtmlElement(surface) && isHtmlElement(content)) return draft ? content : surface;
         if (performance.now() >= deadline) throw new Error("等待 Codex 会话加载超时。");
         await whileActive(
@@ -842,13 +849,18 @@ async function openConversation(
             closeConversation(host);
             return "registration";
         }
-        const target = await waitForConversation(host, conversation, options?.draft !== undefined);
+        const target = await waitForConversation(
+            host,
+            conversation,
+            options?.draft !== undefined,
+            destination,
+        );
         if (!target || host.conversation !== conversation) return conversation.end;
         if (panel.hasAttribute(workspaceRouteChanged)) return "target-changed";
         clearConversationLoading(conversation);
         place(host);
         target.focus({ preventScroll: true });
-        if (destination) watchCardRoute(host, conversation, destination, target);
+        if (destination) watchCardRoute(host, conversation, destination);
         return "opened";
     } catch (error) {
         if (host.conversation !== conversation) return conversation.end;
