@@ -141,7 +141,7 @@ test("a bounded native call ignores a reply received after its deadline", async 
     }
 });
 
-test("native discovery and title calls use the existing connection with specific methods", async (context) => {
+test("native discovery and verified thread writes use the existing connection", async (context) => {
     const original = Reflect.get(globalThis, "window");
     Reflect.set(globalThis, "window", globalThis);
     context.after(() => Reflect.set(globalThis, "window", original));
@@ -162,7 +162,7 @@ test("native discovery and title calls use the existing connection with specific
             desktop.receive({ type: "mcp-response", hostId, message: { id: request.id, result } });
         },
         async sidebar() {
-            assert.fail("原生发现与改名不需要打开侧栏");
+            assert.fail("原生发现、读取与归档不需要打开侧栏");
         },
     });
     desktop.knownHosts();
@@ -172,8 +172,8 @@ test("native discovery and title calls use the existing connection with specific
     await desktop.turns(connection, thread, "summary");
     assert.deepEqual(methods.splice(0), ["thread/list", "project/list", "thread/turns/list"]);
     await desktop.read(connection, thread, false);
-    await desktop.writeThread(connection, "thread/name/set", { threadId: thread, name: "name" });
-    assert.deepEqual(methods, ["thread/read", "thread/name/set"]);
+    await desktop.writeThread(connection, "thread/archive", { threadId: thread });
+    assert.deepEqual(methods, ["thread/read", "thread/archive"]);
 });
 
 test("SSH project write probes require the live connection to reject an absent required field", async (context) => {

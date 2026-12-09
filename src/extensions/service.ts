@@ -1929,7 +1929,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const state = presentState(context, from, runtime.settings.mode);
         const record = shared
             ? editHostRecord(edit, resolved, intent, from)
-            : legacyNoteRecord(edit, resolved, state);
+            : legacyNoteRecord(edit, resolved);
         const change = shared ? undefined : { kind: "manual" as const, state };
         await commitRecord(context, card.id, current.version, record, change, connection);
         publishThread(card.hostId, before);
@@ -1967,7 +1967,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function legacyNoteRecord(
         edit: Edit,
         { current, latest }: Awaited<ReturnType<typeof resolveEdit>>,
-        state: BoardState | null,
     ): CardDraft {
         return {
             ...current,
@@ -1975,7 +1974,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...(current.inputKey && { confirmedInputKey: current.inputKey }),
             ...(latest && finalAnswer(latest) && { previewTurnId: latest.id }),
             manual: true,
-            ...(runtime.settings.syncTitles && { title: { state } }),
         };
     }
 
@@ -2049,47 +2047,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             false,
             remainingTitleTime(deadline),
         );
-        if (!available()) return;
-        const current = before.name || before.preview.split("\n")[0] || threadId;
-        if (hostTasks()) {
-            if (projectedTitle(current, lifecycleState(record)) === current) return before;
-            throw new Error("宿主未提供可校验旧标题的条件写入");
-        }
-        return syncLegacyTitle(
-            connection,
-            before,
-            title.state ?? null,
-            current,
-            deadline,
-            owner,
-            available,
-        );
-    }
-
-    async function syncLegacyTitle(
-        connection: HostConnection,
-        before: Thread,
-        state: BoardState | null,
-        current: string,
-        deadline: number,
-        owner: SidebarContext,
-        available: () => boolean,
-    ) {
-        const threadId = before.id;
-        const desired = projectedTitle(current, state);
-        if (desired === current) return before;
         const context = await freshContext(owner);
         if (!available() || !runtime.settings.syncTitles) return;
-        const position = placement(context, connection.hostId, before);
-        if (!position.managed || presentState(context, position, runtime.settings.mode) !== state)
-            return before;
-        const fields = { threadId, name: desired };
-        const timeout = remainingTitleTime(deadline);
-        await desktop.writeThread(connection, "thread/name/set", fields, timeout);
-        const after = await desktop.read(connection, threadId, false, remainingTitleTime(deadline));
-        await freshContext(owner);
-        if (after.name !== desired) throw new Error("Codex 尚未读回更新后的标题");
-        return after;
+        const state = hostTasks() ? lifecycleState(record) : (title.state ?? null);
+        if (!hostTasks()) {
+            const position = placement(context, connection.hostId, before);
+            if (
+                !position.managed ||
+                presentState(context, position, runtime.settings.mode) !== state
+            )
+                return before;
+        }
+        const current = before.name || before.preview.split("\n")[0] || threadId;
+        if (projectedTitle(current, state) === current) return before;
+        throw new Error("宿主未提供可校验旧标题的条件写入");
     }
 
     function pendingTitle(hostId: HostId, threadId: ThreadId) {

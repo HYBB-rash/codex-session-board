@@ -147,7 +147,6 @@ const projectWriteProbes = {
 } as const;
 type ProjectWriteProbe = (typeof projectWriteProbes)[keyof typeof projectWriteProbes];
 type ThreadWriteFields = {
-    "thread/name/set": { threadId: ThreadId; name: string };
     "thread/metadata/update": { threadId: ThreadId; projectId: string };
 } & Record<"thread/archive" | "thread/unarchive", { threadId: ThreadId }>;
 type NativeMethod =

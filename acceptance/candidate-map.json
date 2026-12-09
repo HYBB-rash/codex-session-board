@@ -81,7 +81,7 @@
         },
         "native-method-scope": {
             "file": "src/extensions/desktop/connection.test.ts",
-            "test": "native discovery and title calls use the existing connection with specific methods"
+            "test": "native discovery and verified thread writes use the existing connection"
         },
         "discovery-coverage": {
             "file": "src/extensions/discovery.test.ts",
@@ -221,7 +221,11 @@
         },
         "title-manual-projection": {
             "file": "src/extensions/title-sync.test.ts",
-            "test": "manual saves sync the latest full title and strip only leading state prefixes"
+            "test": "legacy note saves never schedule a native title write"
+        },
+        "title-conditional-write": {
+            "file": "src/extensions/title-sync.test.ts",
+            "test": "legacy title reconciliation preserves external edits without a conditional write"
         },
         "title-epoch": {
             "file": "src/extensions/title-sync.test.ts",
@@ -233,11 +237,11 @@
         },
         "title-restart": {
             "file": "src/extensions/title-sync.test.ts",
-            "test": "restart reconciles a lost rename receipt without repeating an applied write"
+            "test": "restart settles a previously applied title without another write"
         },
         "title-retry-after-restart": {
             "file": "src/extensions/title-sync.test.ts",
-            "test": "a rejected native rename preserves the saved card and is retried after reopening"
+            "test": "a failed native title read keeps the job recoverable after reopening"
         },
         "title-fair-retry": {
             "file": "src/extensions/title-sync.test.ts",
@@ -245,7 +249,7 @@
         },
         "title-shared-budget": {
             "file": "src/extensions/title-sync.test.ts",
-            "test": "a hanging native context respects the shared three-second title budget"
+            "test": "a hanging native title read respects the shared three-second budget"
         },
         "section-replicas": {
             "file": "src/extensions/placement.test.ts",
@@ -428,15 +432,16 @@
             "evidence": [
                 "fedora-signed-package",
                 "fedora-desktop",
-                "title-manual-projection",
+                "title-conditional-write",
                 "title-epoch"
             ],
-            "remaining": "自动已验证完整标题和新自动状态立即写入。补当前发行包的两端实测。"
+            "remaining": "历史候选曾执行直接改名。当前宿主缺少原生条件写入能力，待补安全写入后复验两端。"
         },
         "TITLE-002": {
-            "status": "fixture",
+            "status": "partial",
             "implementation": ["src/extensions/activity.ts"],
-            "evidence": ["title-manual-projection"]
+            "evidence": ["title-conditional-write", "title-restart"],
+            "remaining": "模型验证前缀替换与幂等性。候选已验证匹配目标时不发改名，原生条件写入待证。"
         },
         "TITLE-003": {
             "status": "partial",
@@ -448,7 +453,7 @@
                 "title-concurrency",
                 "title-shared-budget"
             ],
-            "remaining": "已注入丢回执、挂起及并发保存，重开复查结果。补双平台真实宿主验证。"
+            "remaining": "已注入读回失败、挂起和并发保存，重开复查可恢复的意图。待验证含条件改名回执的双平台路径。"
         },
         "TITLE-004": {
             "status": "fixture",
@@ -458,7 +463,7 @@
         "TITLE-005": {
             "status": "fixture",
             "implementation": ["src/extensions/service.ts", "src/extensions/records.ts"],
-            "evidence": ["title-epoch", "title-restart"]
+            "evidence": ["title-epoch", "title-restart", "title-manual-projection"]
         },
         "DISCOVERY-001": {
             "status": "partial",
