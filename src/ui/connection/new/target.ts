@@ -215,7 +215,7 @@ export function createBoardNewTarget(
         if (!selected && view.host !== "local") return;
         if (!availableHosts(scope.host, view.todo).some(({ value }) => value === view.host))
             return ports.announce(removedHost, true);
-        if (selected && !selectedProject(view.host, selected, Boolean(todoOrigin)))
+        if (selected && !view.projects.some(({ id }) => id === selected))
             return ports.announce("项目暂不可用，请刷新后重新选择。", true);
         const origin = todoOrigin;
         todoOrigin = undefined;

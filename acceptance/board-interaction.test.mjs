@@ -1706,6 +1706,7 @@ function isolatedWebHost() {
         updatedAt: 10,
     };
     const projects = [];
+    const health = { connected: true };
     const todos = [todo];
     const account = { scope: todo.accountScope };
     const previewReads = [];
@@ -1735,7 +1736,7 @@ function isolatedWebHost() {
                 states: { review: "待审阅", in_progress: "进行中" },
                 fourColumns: sessions.some(({ state }) => state === null),
                 sessions,
-                health: { connected: true },
+                health,
                 projectCatalog: { loaded: true, items: projects },
                 cloudEnabled: cloud.enabled,
                 ...(cloud.projects && { cloudProjects: cloud.projects, cloudIssues: cloud.issues }),
@@ -1795,6 +1796,7 @@ function isolatedWebHost() {
     return {
         card,
         account,
+        health,
         sessions,
         newSessions,
         cloud,
@@ -4170,3 +4172,57 @@ async function dropdownResourceLifetime(mount) {
 
 test("desktop Shadow DOM dropdowns release listeners on focus exit and repeated unmount", (context) =>
     desktopBoardCheck(context, dropdownResourceLifetime, []));
+
+async function remoteProjectReadLifetime(host) {
+    const field = () => document.querySelector("#project-filter");
+    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    const hostId = "remote-ssh:project-owner";
+    const project = {
+        id: "work",
+        label: "远程项目",
+        hostId,
+        hostLabel: "测试主机",
+        remote: true,
+        paths: ["/work"],
+    };
+    const connected = {
+        hostId,
+        hostLabel: project.hostLabel,
+        connected: true,
+        catalog: { complete: true },
+    };
+    host.health.remoteConnections = [connected];
+    host.projects.push(project);
+    refresh();
+    await until(() => choiceValues(field()).includes("project:work"), "remote project missing");
+    chooseOption(field(), "project:work");
+    await until(() => field().dataset.value === "project:work", "selection did not settle");
+    host.health.remoteConnections = [
+        { ...connected, connected: false, catalog: { complete: false, error: "断开" } },
+    ];
+    host.projects.splice(0);
+    refresh();
+    await until(
+        () => field().textContent.includes("资料暂不可读"),
+        "host loss replaced the selected project",
+    );
+    requireInBrowser(
+        field().dataset.value === "project:work" &&
+            choices(field())
+                .find((option) => option.dataset.optionId === "project:work")
+                ?.getAttribute("aria-disabled") === "true",
+        "unavailable project permitted new selection",
+    );
+    host.health.remoteConnections = [connected];
+    host.projects.push(project);
+    refresh();
+    await until(
+        () =>
+            field().dataset.value === "project:work" &&
+            !field().textContent.includes("资料暂不可读"),
+        "confirmed reconnect did not restore project",
+    );
+}
+
+test("the cross-host project filter retains a temporarily disconnected owner's selection", (context) =>
+    isolatedWebCheck(context, remoteProjectReadLifetime));

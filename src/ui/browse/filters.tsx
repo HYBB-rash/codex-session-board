@@ -139,14 +139,15 @@ export function createBoardFilters(
         const projectingRemoval =
             confirmed !== snapshot &&
             confirmed.projectCatalog.items.some(({ id }) => `project:${id}` === state.project);
+        const selectedHost = prior?.group?.id;
+        const sourceHost =
+            state.host === "all" && selectedHost && selectedHost !== "local"
+                ? catalog.hostCatalog(`host:${selectedHost}`)
+                : remote;
+        const local = state.host === "local" || selectedHost === "local";
         const unavailable = isCloudProjectFilter(state.project)
             ? Boolean(snapshot.cloudLoading || snapshot.cloudIssues?.length)
-            : projectCatalogUnavailable(
-                  state.host === "local",
-                  remote,
-                  snapshot,
-                  memory !== undefined,
-              );
+            : projectCatalogUnavailable(local, sourceHost, snapshot, memory !== undefined);
         const retained = missingProject(prior, projectingRemoval, Boolean(unavailable));
         if (retained) return { projects: [...projects, retained], selected: retained };
         state.project = "all";

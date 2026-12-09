@@ -13,11 +13,11 @@ export const projectSearch = "搜索项目、主机或路径";
 type ProjectFacts = {
     id: string;
     name: string;
-    host: Choice["group"];
+    host: NonNullable<Choice["group"]>;
     description: string;
 };
 
-export function localProjectFacts(project: CatalogProject, hostName?: string): ProjectFacts {
+export function localProjectFacts(project: CatalogProject): ProjectFacts {
     const suffix = ` · ${project.hostLabel}`;
     const name =
         project.remote && project.label.endsWith(suffix)
@@ -26,7 +26,7 @@ export function localProjectFacts(project: CatalogProject, hostName?: string): P
     const host = project.remote
         ? {
               id: project.hostId ?? "remote",
-              name: hostName || project.hostLabel || project.hostId || "远程主机",
+              name: project.hostLabel || project.hostId || "远程主机",
           }
         : { id: "local", name: "本机" };
     return {
@@ -60,7 +60,7 @@ export function projectChoices<Value extends string>(
     value: (project: ProjectFacts) => Value,
 ): Choice<Value>[] {
     const identity = (project: ProjectFacts) =>
-        JSON.stringify([project.host?.id, project.name, project.description]);
+        JSON.stringify([project.host.name, project.name, project.description]);
     const counts = new Map<string, number>();
     for (const project of projects) {
         const key = identity(project);
@@ -76,7 +76,7 @@ export function projectChoices<Value extends string>(
         return {
             id: value(project),
             name: project.name,
-            ...(project.host && { group: project.host }),
+            group: project.host,
             description,
         };
     });
