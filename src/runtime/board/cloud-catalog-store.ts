@@ -13,8 +13,7 @@ import {
 } from "../../extensions/cloud-directory.js";
 import { type CloudChange, matchesCloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
-import { atomicWrite } from "../../extensions/records.js";
-import { allowErrno } from "../../installer/system-files.js";
+import { allowErrno, atomicWrite } from "../../installer/system-files.js";
 import { object } from "../../object.js";
 
 export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "projects"> & {

@@ -1,7 +1,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { atomicWrite } from "../../extensions/records.js";
 import { sha256 } from "../file-hash.js";
+import { atomicWrite } from "../system-files.js";
 
 const systemUserUnits = "/etc/systemd/user";
 const serviceName = "codex-enhancer-upgrade-check.service";

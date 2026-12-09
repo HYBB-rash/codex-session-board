@@ -97,6 +97,11 @@ export function publishFile(
     fs.renameSync(staging, destination);
 }
 
+export function atomicWrite(target: string, value: unknown): void {
+    fs.mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+    replacePrivateJson(target, value);
+}
+
 export function replacePrivateJson(target: string, value: unknown): void {
     const file = `${target}.${randomUUID()}.tmp`;
     try {

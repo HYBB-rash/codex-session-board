@@ -5,7 +5,6 @@ import * as path from "node:path";
 import type { BoardLedger, LedgerWrite } from "../../extensions/ledger.js";
 import type { ProjectJournal } from "../../extensions/project-management-types.js";
 import {
-    atomicWrite,
     createBoardLedgers,
     createBoardRecords,
     createCardCache,
@@ -14,6 +13,7 @@ import {
     type TitleResolution,
 } from "../../extensions/records.js";
 import { withCloudWorkspace } from "../../extensions/settings.js";
+import { atomicWrite } from "../../installer/system-files.js";
 import { createLegacyBoardRuntime } from "../../migration/runtime.js";
 import { isRecord } from "../../object.js";
 

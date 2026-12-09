@@ -2,14 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, posix, resolve } from "node:path";
 import ts from "typescript";
 
-const callers = /^src\/(?:ui|compat|bin|navigation|sidebar|extensions\/desktop)\//;
+const owners = /^src\/(?:extensions\/(?!desktop\/)|runtime\/(?:board\/|preload\.ts$)|migration\/)/;
 const internals = /^src\/extensions\/(?:lifecycle|task-store|records)(?:\.[cm]?[jt]sx?)?$/;
 
-function publicFiles(directory) {
+function sourceFiles(directory) {
     return readdirSync(directory, { withFileTypes: true, recursive: true })
         .filter((entry) => entry.isFile() && /\.(?:[cm]?[jt]sx?|vue)$/.test(entry.name))
         .map(({ parentPath, name }) => posix.join(parentPath, name))
-        .filter((path) => callers.test(path) && !/\.test\./.test(path));
+        .filter((path) => !/\.test\./.test(path));
 }
 
 function dependency(node) {
@@ -26,7 +26,7 @@ function dependency(node) {
 }
 
 export function sessionBoundary(path, source) {
-    if (!callers.test(path)) return [];
+    if (owners.test(path)) return [];
     const text = path.endsWith(".vue")
         ? [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
               .map((match) => match[1])
@@ -50,7 +50,7 @@ export function sessionBoundary(path, source) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-    for (const path of publicFiles("src")) {
+    for (const path of sourceFiles("src")) {
         for (const error of sessionBoundary(path, readFileSync(path, "utf8"))) {
             console.error(error);
             process.exitCode = 1;

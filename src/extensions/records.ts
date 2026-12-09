@@ -1,7 +1,7 @@
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { allowErrno, replacePrivateJson } from "../installer/system-files.js";
+import { allowErrno, atomicWrite } from "../installer/system-files.js";
 import { isExecutionPhase, type Phase, settleCardTitle } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
@@ -317,9 +317,4 @@ export function createBoardRecords(file: string) {
         });
     }
     return { account, write, settleTitle };
-}
-
-export function atomicWrite(target: string, value: unknown): void {
-    mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    replacePrivateJson(target, value);
 }
