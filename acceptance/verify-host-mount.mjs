@@ -658,9 +658,17 @@ const fixture = `<!doctype html>
     await check(null, "inert rail retained an inaccessible launcher");
     rail.removeAttribute("inert");
     await check(rail, "restored rail did not regain the launcher");
-    const stopping = openConversation(() => Promise.resolve(), card);
+    const retiring = openConversation(() => Promise.resolve(), card, {
+      closed: () => document.querySelector(item).click(),
+    });
+    openPage.remove();
+    await settle();
+    const replacement = document.querySelector(page);
+    if (await retiring || !replacement || replacement === openPage || unmounts !== 1)
+      throw new Error("a retiring page removed the replacement opened by its close callback");
+    const stopping = openConversation(() => Promise.resolve(), replacement.querySelector("button"));
     host.stop();
-    if (await stopping || unmounts !== 1 || getComputedStyle(conversation).position === "fixed" ||
+    if (await stopping || unmounts !== 2 || getComputedStyle(conversation).position === "fixed" ||
         document.querySelector(scrim))
       throw new Error("host stop did not restore the original native layout");
     window.dispatchEvent(new Event("resize"));
