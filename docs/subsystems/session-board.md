@@ -22,6 +22,8 @@ The App's completion marker can also appear on failure or during a state transit
 
 For an existing cloud conversation, the board uses the App’s enabled project destinations, including the option to leave a project when available. It rechecks the conversation’s current project and the target’s eligibility before dispatch. The confirmed conversation receipt determines the project shown across windows and retained in the catalog.
 
+Recent results use write receipts while archive history may still be loading. If a receipt points to an unlisted archive, the board reads the conversation by ID from the current App workspace and retains the same card and note. An older catalog response cannot replace this readback. [Archive lookup](../../src/runtime/board/cloud-board.ts) · [UI regression](../../acceptance/board-interaction.test.mjs)
+
 <a id="column-sort"></a>
 
 ## Column sorting
