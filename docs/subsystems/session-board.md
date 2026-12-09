@@ -14,6 +14,8 @@ Native UI activity can signal a new turn before App details are ready and prompt
 
 The App can confirm a running turn or a finished reply from the loaded branch of the visible conversation in the same workspace. An optimistic prompt for that turn gets a brief App-only acknowledgement wait. The wait ends if the route or workspace changes. A fast reply and progressively rendered history can look the same, so an appended finished reply only checks App memory. A new turn needs an acknowledged prompt that began after the last known phase. Verified completion can publish the reply time immediately. Later detail reads check that same turn. Rename, archive and restore require their catalog or mutation receipts. [Native activity read](../../src/extensions/desktop/cloud-loaded-activity.ts)
 
+A Chat or Work draft started from the board can appear once the App assigns its server conversation ID. While the entry is missing from the catalog and detail, the card uses the source and project selected at creation and accepts board notes keyed by conversation ID. Native catalog or detail metadata takes over on the same card. The catalog cache and cloud mutations use verified conversation metadata. [Draft submission receipt](../../src/extensions/desktop/cloud-composer.ts) · [Board intake](../../src/runtime/board/cloud-board.ts)
+
 <a id="column-sort"></a>
 
 ## Column sorting
