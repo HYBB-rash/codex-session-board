@@ -15,7 +15,7 @@ import {
 } from "../../extensions/desktop/connection.js";
 import { isThreadId, type ThreadId } from "../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../extensions/records.js";
-import type { BoardService } from "../../extensions/service.js";
+import type { BoardService, RecoveringSession } from "../../extensions/service.js";
 import { type BoardSession, sessionRevision } from "../../ui/session.js";
 import { groupSessionColumns } from "../../ui/sorting.js";
 import { createCloudBoard } from "./cloud-board.js";
@@ -3028,6 +3028,139 @@ test("an exact cloud edit read cannot replace a running turn with a stale comple
     );
     assert.deepEqual(saved.execution, prior.execution);
 });
+
+for (const origin of [null, "tpp"] as const) {
+    test(`${origin ?? "Chat"} keeps an uncertain interruption isolated until a later exact phase`, async () => {
+        const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+        const row = cloudConversation({
+            id: "00000000-0000-4000-8000-000000000091",
+            is_archived: false,
+            conversation_origin: origin,
+            update_time: 1000,
+        });
+        const peer = cloudConversation({
+            id: "00000000-0000-4000-8000-000000000092",
+            is_archived: false,
+            conversation_origin: origin === "tpp" ? null : "tpp",
+            update_time: 1,
+        });
+        const id = JSON.stringify(["chatgpt", owner.accountScope, row.id]);
+        const active = {
+            turnId: row.id,
+            state: "in_progress",
+            at: 995,
+            terminal: false,
+            key: JSON.stringify([row.id, "in_progress", []]),
+            reason: "",
+        } as const;
+        const original: CardRecord = {
+            note: "keep",
+            version: 1,
+            inputVersion: 1,
+            inputKey: row.id,
+            phaseKey: active.key,
+            execution: active,
+            cloudPhaseAt: active.at,
+        };
+        let saved = original;
+        let now = 1000000;
+        let reads = 0;
+        let activity: CloudConversation["activity"] = {
+            turnId: row.id,
+            promptAt: 995,
+            phase: null,
+            replyAt: null,
+            unattributedInterruptionAt: 1002,
+        };
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {},
+            async sidebar(command) {
+                assert.equal(command.kind, "cloud");
+                if (command.action === "history") return { rows: [], nextOffset: null };
+                if (command.action === "directory")
+                    return { conversations: [row, peer], projects: [], issues: [], conflicts: [] };
+                assert.equal(command.action, "read");
+                reads++;
+                return { ...row, activity };
+            },
+        });
+        const board = createCloudBoard(
+            desktop,
+            {
+                owner: () => owner,
+                load: async () => ({ [id]: saved }),
+                async save({ record }) {
+                    saved = record;
+                },
+            },
+            () => now,
+        );
+        const base = {
+            accountScope: owner.accountScope,
+            states: { in_progress: "Running", review: "Review" },
+            sessions: [] as BoardSession[],
+            recoveringSessions: [] as RecoveringSession[],
+        };
+        const initial = await board.snapshot(base, true);
+        const stale = initial.sessions.find((card) => card.id === id);
+        assert(stale);
+        now = 1006000;
+        await board.observeInBackground();
+        const recovering = await board.snapshot(base, true);
+        assert.equal(recovering.recoveringSessions[0]?.id, id);
+        assert.equal(recovering.recoveringSessions[0]?.lastState, "in_progress");
+        assert.deepEqual(
+            recovering.sessions.map((card) => card.threadId),
+            [peer.id],
+        );
+        assert.equal(saved, original);
+        await assert.rejects(board.open(id), /中断原因尚未确认/);
+        await assert.rejects(
+            board.edit(base, {
+                ...sessionRevision(stale),
+                intent: "save-note",
+                note: "outdated form",
+            }),
+            /中断原因尚未确认/,
+        );
+        await assert.rejects(
+            board.changeConversation(
+                id,
+                { kind: "archive", archived: true, updatedAt: 1000 },
+                "board",
+            ),
+            /中断原因尚未确认/,
+        );
+        function completion(at: number) {
+            return {
+                turnId: row.id,
+                promptAt: 995,
+                replyAt: at,
+                phase: {
+                    ...active,
+                    key: JSON.stringify([row.id, "review", []]),
+                    state: "review",
+                    terminal: true,
+                    at,
+                },
+            } as const;
+        }
+        activity = completion(1001);
+        now += 10000;
+        await board.observeInBackground();
+        assert.equal(saved, original);
+        assert.equal((await board.snapshot(base, false)).recoveringSessions.length, 1);
+        activity = completion(1003);
+        now += 10000;
+        await board.observeInBackground();
+        const recovered = await board.snapshot(base, false);
+        assert(reads >= 3);
+        assert.equal(recovered.recoveringSessions.length, 0);
+        assert.equal(recovered.sessions.find((card) => card.id === id)?.state, "review");
+        assert.equal(saved.note, "keep");
+    });
+}
 
 test("a newer cloud observation retires a held edit read before commit", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };

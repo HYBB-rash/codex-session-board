@@ -55,6 +55,18 @@ test("a restore checks the current App source before sending", async () => {
 
 const archivePrechecks = [
     { value: { ...chat, running: true }, reason: /正在执行/ },
+    {
+        value: {
+            ...chat,
+            activity: {
+                turnId: chat.id,
+                phase: null,
+                replyAt: null,
+                unattributedInterruptionAt: 20,
+            },
+        },
+        reason: /中断原因尚未确认/,
+    },
     { value: { ...chat, updatedAt: 30 }, reason: /已经变更/ },
     { value: { ...chat, updatedAt: 15 }, reason: /已经变更/ },
     { value: { ...chat, updatedAt: null }, reason: /尚未确认更新时间/ },

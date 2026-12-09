@@ -159,7 +159,7 @@ test("dated detail from an older turn leaves a newer cloud record intact", () =>
     );
 });
 
-test("a server failure can replace a stop reason on the same cloud card and recover after retry", () => {
+test("an unattributed interruption leaves the ledger intact until a verifiable result arrives", () => {
     function result(reason: string, at: number) {
         const activity = cloudActivity(
             {
@@ -187,12 +187,14 @@ test("a server failure can replace a stop reason on the same cloud card and reco
         assert(activity);
         return activity;
     }
-    const stopped = observeCloudRecord(undefined, result("client_stopped", 40), 20, 70);
-    assert.equal(projected(stopped), "blocked");
-    const failed = observeCloudRecord(stopped, result("server_error", 45), 20, 70);
+    const running = observeCloudRecord(undefined, activity("prompt", "in_progress", 30), 20, 70);
+    const stopped = result("client_stopped", 40);
+    assert.equal(observeCloudRecord(undefined, stopped, 20, 70), undefined);
+    assert.equal(observeCloudRecord(running, stopped, 20, 70), undefined);
+    const failed = observeCloudRecord(running, result("server_error", 45), 20, 70);
     assert.equal(projected(failed), "blocked");
     assert.equal(failed?.execution?.reason, "本轮请求失败，需要处理后重试。");
-    assert.equal(failed?.inputVersion, stopped?.inputVersion);
+    assert.equal(failed?.inputVersion, running?.inputVersion);
     assert.equal(observeCloudRecord(failed, result("server_error", 45), 20, 70), undefined);
     const recovered = observeCloudRecord(failed, result("", 65), 20, 70);
     assert.equal(projected(recovered), "review");

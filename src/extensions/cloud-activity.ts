@@ -2,12 +2,14 @@ import { object } from "../object.js";
 import { type Phase, runtimeState } from "./activity.js";
 import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript.js";
 
-export interface CloudActivity {
+export type CloudActivity = {
     turnId: string | null;
     promptAt?: number;
-    phase: Phase | null;
     replyAt: number | null;
-}
+} & (
+    | { phase: Phase | null; unattributedInterruptionAt?: never }
+    | { phase: null; unattributedInterruptionAt: number | null }
+);
 
 export interface CloudTurnHint {
     turnId: string;
@@ -168,8 +170,8 @@ function finalReply(entry: Message): boolean {
 function terminalStatus(entry: Message) {
     if (!visibleAssistant(entry)) return null;
     const stopped = interruption(entry);
-    if (stopped?.reason === "server_error")
-        return typeof entry.id === "string" && entry.id ? "failed" : null;
+    if (stopped?.reason === "server_error" && typeof entry.id === "string" && entry.id)
+        return "failed";
     if (stopped) return "interrupted";
     return finalReply(entry) ? "completed" : null;
 }
@@ -187,6 +189,33 @@ function promptOnBranch(messages: Message[], firstTurnOnly?: true) {
     return firstTurnOnly && messages.slice(index + 1).some(visiblePrompt) ? -1 : index;
 }
 
+function observedCloudPhase(
+    activity: Pick<CloudActivity, "promptAt" | "replyAt"> & { turnId: string },
+    terminal: ReturnType<typeof latestTerminal>,
+    running: boolean,
+): CloudActivity {
+    const { turnId, promptAt } = activity;
+    const status = running ? "inProgress" : terminal?.status;
+    const at = running
+        ? (promptAt ?? null)
+        : (cloudTime(terminal?.entry.update_time) ??
+          (status === "failed" ? cloudTime(terminal?.entry.create_time) : null));
+    if (status === "interrupted")
+        return { ...activity, phase: null, unattributedInterruptionAt: at };
+    const decision =
+        status && runtimeState({ type: running ? "active" : "idle" }, { status, completedAt: at });
+    const phase = decision
+        ? {
+              ...decision,
+              turnId,
+              key: JSON.stringify([turnId, decision.state, status === "failed" ? [status] : []]),
+              at,
+              terminal: !running,
+          }
+        : null;
+    return { ...activity, phase };
+}
+
 export function cloudActivity(
     value: unknown,
     running: boolean,
@@ -200,22 +229,9 @@ export function cloudActivity(
     const prompt = messages[promptIndex];
     if (typeof prompt?.id !== "string" || !prompt.id) return { turnId: null, phase: null, replyAt };
     const promptAt = cloudTime(prompt.create_time);
-    const terminal = running ? undefined : latestTerminal(messages, promptIndex);
-    const status = running ? "inProgress" : terminal?.status;
-    const at = running
-        ? promptAt
-        : (cloudTime(terminal?.entry.update_time) ??
-          (status === "failed" ? cloudTime(terminal?.entry.create_time) : null));
-    const decision =
-        status && runtimeState({ type: running ? "active" : "idle" }, { status, completedAt: at });
-    const phase = decision
-        ? {
-              ...decision,
-              turnId: prompt.id,
-              key: JSON.stringify([prompt.id, decision.state, status === "failed" ? [status] : []]),
-              at,
-              terminal: !running,
-          }
-        : null;
-    return { turnId: prompt.id, ...(promptAt !== null && { promptAt }), phase, replyAt };
+    return observedCloudPhase(
+        { turnId: prompt.id, ...(promptAt !== null && { promptAt }), replyAt },
+        running ? undefined : latestTerminal(messages, promptIndex),
+        running,
+    );
 }

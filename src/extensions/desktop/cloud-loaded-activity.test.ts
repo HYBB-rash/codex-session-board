@@ -178,9 +178,10 @@ test("a running turn can wait for explicit App failure without supplying a succe
     Object.assign(atoms.Jv.value.reply.message, {
         metadata: { finish_details: { type: "interrupted", reason: "client_stopped" } },
     });
-    const stopped = readLoadedCloudActivity(scope, atoms, id, hint);
-    assert.equal(stopped?.phase.state, "blocked");
-    assert.match(stopped.phase.reason, /中断/);
+    assert.equal(readLoadedCloudActivity(scope, atoms, id, hint), null);
+    Object.assign(atoms.Jv.value.reply.message, {
+        metadata: { finish_details: { type: "interrupted", reason: "server_error" } },
+    });
     atoms.Jv.value.reply.message.update_time = 0;
     assert.equal(readLoadedCloudActivity(scope, atoms, id, hint), null);
 });

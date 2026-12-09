@@ -76,7 +76,13 @@ function hasLoadedCompletion(submission: FollowedSubmission | undefined, turnId:
 }
 
 function awaitingFirstPhase(row: CloudConversation, submission: FollowedSubmission) {
-    return !submission.visibleOnly && !submission.hint && !row.archived && !row.activity?.phase;
+    return (
+        !submission.visibleOnly &&
+        !submission.hint &&
+        !row.archived &&
+        !row.activity?.phase &&
+        row.activity?.unattributedInterruptionAt === undefined
+    );
 }
 
 function pendingDraftPhase(submission: FollowedSubmission) {
@@ -95,8 +101,10 @@ function matchesSubmission(row: CloudConversation, submission?: FollowedSubmissi
     const hint = submission?.hint;
     if (!hint || row.archived) return true;
     const { activity } = row;
+    if (activity?.turnId !== hint.turnId) return false;
+    if (activity.unattributedInterruptionAt !== undefined)
+        return !hint.terminal || submission.loadedAt === undefined;
     return (
-        activity?.turnId === hint.turnId &&
         activity.phase !== null &&
         (!hint.terminal ||
             (activity.phase.terminal && (activity.phase.at ?? 0) >= (submission.loadedAt ?? 0)))
@@ -120,6 +128,8 @@ function cardChanged(row: CloudConversation, previous?: CloudConversation) {
         summaryChanged(row, previous) ||
         row.activity?.turnId !== previous?.activity?.turnId ||
         row.activity?.phase?.key !== previous?.activity?.phase?.key ||
+        row.activity?.unattributedInterruptionAt !==
+            previous?.activity?.unattributedInterruptionAt ||
         row.activity?.replyAt !== previous?.activity?.replyAt
     );
 }

@@ -108,6 +108,22 @@ function latestCloudPhaseAt(record: CardRecord) {
     return Math.max(record.cloudPhaseAt ?? 0, record.execution?.at ?? 0);
 }
 
+export function cloudInterruptionNeedsRecovery(
+    before: CardRecord | undefined,
+    activity: CloudActivity,
+    since: number,
+    now: number,
+) {
+    const { turnId, unattributedInterruptionAt: at, promptAt } = activity;
+    if (turnId === null || at === undefined || (at !== null && at > now)) return false;
+    if (!before) return at === null || at >= since;
+    const latest = Math.max(latestCloudPhaseAt(before), before.selectedAt ?? 0);
+    const currentTurn = before.execution?.turnId ?? before.inputKey;
+    if (currentTurn === turnId) return at === null ? wasCloudRunning(before) : at > latest;
+    if (currentTurn && latest > 0 && (cloudTime(promptAt) ?? 0) <= latest) return false;
+    return at === null || (at > latest && at >= since);
+}
+
 export function cloudEditEvidence(
     before: CardRecord,
     activity: CloudActivity | null | undefined,
@@ -136,6 +152,7 @@ export function observeCloudRecord(
     since: number,
     now = Date.now() / 1000,
 ): CardRecord | undefined {
+    if (activity.unattributedInterruptionAt !== undefined) return;
     const before = saved ?? emptyRecord;
     const { turnId, phase } = activity;
     const freshInput = turnId !== null && turnId !== before.inputKey;

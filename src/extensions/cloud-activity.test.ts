@@ -81,7 +81,7 @@ test("only a selected and completed answer supplies the reply timestamp", () => 
     assert.equal(successful?.replyAt, 20);
 });
 
-test("a stopped turn remains blocked when a reasoning recap is its last message", () => {
+test("an interruption without a verified cause yields no phase even after a reasoning recap", () => {
     const detail = {
         current_node: "recap",
         mapping: {
@@ -101,9 +101,13 @@ test("a stopped turn remains blocked when a reasoning recap is its last message"
         },
     };
     const status = cloudActivity(detail, false);
-    assert.equal(status?.phase?.state, "blocked");
-    assert.equal(status?.phase?.at, 40);
-    assert.equal(status?.replyAt, null);
+    assert.deepEqual(status, {
+        turnId: "prompt",
+        promptAt: 30,
+        phase: null,
+        replyAt: null,
+        unattributedInterruptionAt: 40,
+    });
 });
 
 test("a completed reply needs a completion timestamp and a readable path", () => {

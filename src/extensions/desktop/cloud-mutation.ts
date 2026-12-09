@@ -15,6 +15,7 @@ export type CloudChange =
     | { kind: "project"; projectId: string | null; previousProjectId: string | null };
 
 export const cloudWriteRetryDelayMs = 15000;
+export const cloudInterruptionPending = "本轮中断原因尚未确认，请重新核对";
 
 export interface CloudWrite {
     action: "change";
@@ -143,6 +144,7 @@ function archiveRejection(
     row: CloudConversation,
 ) {
     if (cloudConversationRunning(row)) return "会话正在执行，请等本轮结束后归档";
+    if (row.activity?.unattributedInterruptionAt !== undefined) return cloudInterruptionPending;
     if (turn) {
         const current = confirmedCloudArchiveTurn(row);
         if (!current) return "App 尚未确认最后一轮已结束，请核对后再归档";

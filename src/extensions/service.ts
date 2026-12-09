@@ -271,7 +271,8 @@ const offlineCardAccess = {
     archiveReason: "主机离线或会话目录暂不可核对",
     ...cachedCardPresence,
 };
-export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel" | "hostId"> & {
+export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
+    hostId?: Card["hostId"];
     lastState: Card["state"];
     confirmedAt?: number;
     reason: string;
