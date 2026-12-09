@@ -51,6 +51,7 @@ function readOnlySnapshot(value: unknown, capturedAt: number) {
         },
         projectCatalog: { ...projectCatalog, cached: true, pending: false },
         sessions: hostTaskState === true ? [] : cards,
+        ...(Object.hasOwn(current, "recoveringSessions") && { recoveringSessions: [] }),
         ...(typeof todoSupported === "boolean" && { todoSupported: false }),
         archivedSessions:
             hostTaskState === true

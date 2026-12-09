@@ -3,6 +3,7 @@ import { errorText } from "../error-text.js";
 import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
+import type { RecoveringSession } from "../extensions/service.js";
 import type { TodoCard } from "../extensions/todo/service.js";
 import { createBoardArchive } from "./archive/controls";
 import type { DesktopResults } from "./archive/pilot";
@@ -37,6 +38,7 @@ export interface BoardSnapshot {
     recentResults?: boolean;
     states: Record<string, string>;
     sessions: BoardSession[];
+    recoveringSessions?: RecoveringSession[];
     archivedSessions?: BoardSession[];
     cloudArchiveStatus?: CloudHistoryStatus;
     cloudActiveStatus?: CloudHistoryStatus;
@@ -694,6 +696,8 @@ export function startBoardPage(
         pluginUpdate,
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
+        recoveringSessions: () => snapshot().recoveringSessions ?? [],
+        stateLabel: (state: string | null) => state && snapshot().states[state],
         cloudIssues: () => snapshot().cloudIssues,
         cloudLoading: () => snapshot().cloudLoading === true,
         cloudWorkspace: {

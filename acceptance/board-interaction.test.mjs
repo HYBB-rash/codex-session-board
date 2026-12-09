@@ -204,9 +204,25 @@ function boardHost(frame, result, scope) {
         sessions:
             scope === "reply-sorting"
                 ? sortCards.map((card, index) => ({ ...card, recentReplyAt: replyTimes[index] }))
-                : scope === "sorting" || scope === "open-creation-order"
+                : scope === "sorting" ||
+                    scope === "open-creation-order" ||
+                    (scope === "session-recovery" && refreshed)
                   ? sortCards
                   : [session],
+        ...(scope === "session-recovery" &&
+            !refreshed && {
+                recoveringSessions: [
+                    {
+                        id: older.id,
+                        title: older.title,
+                        hostId: "local",
+                        hostLabel: "本机",
+                        lastState: "blocked",
+                        confirmedAt: 200,
+                        reason: "宿主任务记录暂不可读取",
+                    },
+                ],
+            }),
         columnSorts,
         ...(scope === "reply-sorting"
             ? { accountScope: "a".repeat(64), recentReplySort: true }
@@ -647,6 +663,39 @@ async function checkPlacement(controls, host) {
     await verifyMove("deferred", "review", "lost", 2);
     requireInBrowser(calls.length === 2, "lost receipt triggered a second write");
     await checkPlacementDraft(controls, host);
+}
+
+async function checkSessionRecovery({ find }, { calls }) {
+    const section = await until(() => find("#session-recovery"), "recovery area missing");
+    requireInBrowser(
+        !section.open && section.querySelector("summary").textContent.includes("恢复中 · 1"),
+        "recovery must start collapsed",
+    );
+    section.querySelector("summary").click();
+    requireInBrowser(
+        section.open &&
+            section.textContent.includes("较早更新") &&
+            section.textContent.includes("本机") &&
+            section.textContent.includes("上次确认 · 已阻塞"),
+        "recovery entry lost its history",
+    );
+    requireInBrowser(
+        !Array.from(find("#board").querySelectorAll("article.card")).some((card) =>
+            card.textContent.includes("较早更新"),
+        ),
+        "recovering session was in a normal column",
+    );
+    const buttons = section.querySelectorAll("button");
+    requireInBrowser(
+        buttons.length === 1 && buttons[0].textContent === "重新核对",
+        "recovery exposed a management action",
+    );
+    buttons[0].click();
+    await until(
+        () => !find("#session-recovery") && find("#column-review").textContent.includes("较早更新"),
+        "confirmed session did not return to review",
+    );
+    requireInBrowser(calls.length === 0, "recovery issued a management operation");
 }
 
 async function checkRemoteControl({ find, drag, title }, { calls, current }) {
@@ -1188,6 +1237,7 @@ async function fixture(scope) {
             "open-creation-order": checkOpenKeepsCreationOrder,
             "todo-sorting": checkTodoSort,
             "remote-control": checkRemoteControl,
+            "session-recovery": checkSessionRecovery,
         }[scope];
         if (directCheck) {
             await directCheck(controls, host);
@@ -1238,6 +1288,7 @@ async function check(context, scope) {
         checkPlacementDraft,
         checkPlacement,
         checkRemoteControl,
+        checkSessionRecovery,
         checkArchive,
         checkCardProperties,
         checkSideChat,
@@ -1672,6 +1723,8 @@ test("reply sorting keeps creation order until the whole column has been confirm
     check(context, "reply-sorting"));
 test("opening an old session preserves its position in both creation sort directions", (context) =>
     check(context, "open-creation-order"));
+test("session recovery shows history without write controls and returns a confirmed session to its column", (context) =>
+    check(context, "session-recovery"));
 test("TODO column sorting combines time and priority and retains both preferences after refresh", (context) =>
     check(context, "todo-sorting"));
 

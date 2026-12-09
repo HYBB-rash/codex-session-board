@@ -446,6 +446,92 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
     );
 });
 
+test("an unreadable host task recovers separately from other sessions on the same host", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const threads = [first, second].map((id) => row(id, { status: { type: "idle" } }));
+    native.list = (_host, { archived }) => ({ data: archived ? [] : threads, nextCursor: null });
+    native.read = (_host, id) => threads.find((thread) => thread.id === id) ?? assert.fail(id);
+    native.history = () => [];
+    await service.refresh();
+    const revision = (id: ThreadId) => {
+        const card = service.snapshot().sessions.find(({ threadId }) => threadId === id);
+        assert(card);
+        const { version, inputVersion, sectionVersion } = card;
+        return { id, version, inputVersion, sectionVersion };
+    };
+    const saved = await service.update({ ...revision(first), intent: "defer", note: "old" });
+    await service.refresh();
+    const stale = revision(first);
+    const file = (await readdir(directory, { recursive: true })).find((path) =>
+        path.endsWith(`/${first}.${saved.session.version}.json`),
+    );
+    assert(file);
+    const prior = JSON.parse(await readFile(join(directory, file), "utf8"));
+    const nextVersion = saved.session.version + 1;
+    const nextFile = join(directory, dirname(file), `${first}.${nextVersion}.json`);
+    const read = native.read;
+    const paused = pauseRead(native);
+    native.open = () => assert.fail("Revoked session must not open");
+    const opening = assert.rejects(service.request("/api/open", { id: first }), /核对/);
+    await paused.started;
+    await writeFile(nextFile, "damaged revision");
+    const files = native.files;
+    assert(files);
+    let attempts = 0;
+    native.files = (method, params) => {
+        if (method === "fs/readFile" && (params as { path?: string }).path === nextFile) attempts++;
+        return files(method, params);
+    };
+    await service.refresh();
+    paused.release();
+    await opening;
+    native.read = read;
+    const snapshot = service.snapshot();
+    assert.deepEqual(
+        snapshot.sessions.map(({ id }) => id),
+        [second],
+    );
+    const recovering = snapshot.recoveringSessions;
+    assert.equal(recovering?.[0]?.id, first);
+    assert.equal(recovering[0]?.lastState, "deferred");
+    await assert.rejects(service.update({ ...stale, intent: "save-note", note: "forged" }), /核对/);
+    await assert.rejects(service.request("/api/open", { id: first }), /核对/);
+    await assert.rejects(
+        service.request("/api/priority", {
+            accountScope: snapshot.accountScope,
+            hostId: localHostId,
+            kind: "session",
+            id: first,
+            priority: "high",
+            revision: 0,
+        }),
+        /不可修改/,
+    );
+    const other = await service.update({
+        ...revision(second),
+        intent: "save-note",
+        note: "healthy",
+    });
+    assert.equal(other.session.note, "healthy");
+    await writeFile(
+        nextFile,
+        JSON.stringify({
+            ...prior,
+            record: { ...prior.record, version: nextVersion, note: "recovered" },
+        }),
+    );
+    await service.refresh();
+    assert.equal(attempts, 1);
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, first);
+    await service.request("/api/refresh", {});
+    assert.equal(attempts, 2);
+    assert.deepEqual(service.snapshot().recoveringSessions, []);
+    assert.equal(service.snapshot().sessions.find(({ id }) => id === first)?.note, "recovered");
+});
+
 test("Remote Control participates in discovery and task migration alongside SSH", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);

@@ -211,6 +211,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
         archivedSessions: [
             { id: "archived", canOpen: true, canRestore: true, sideChatActivity: liveSideChat },
         ],
+        recoveringSessions: [{ id: "restoring", title: "Online recovery" }],
     };
     const { url, switchAccount } = await fixture(test, async (path) => {
         if (!online) throw new HostUnavailableError();
@@ -230,8 +231,10 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
             sideChatActivity: object;
         }[];
         archivedSessions: { canRestore: boolean; sideChatActivity: object }[];
+        recoveringSessions: unknown[];
     };
     assert.equal(stale.offline, true);
+    assert.deepEqual(stale.recoveringSessions, []);
     assert.equal(stale.sessions[0]?.readOnly, true);
     assert.equal(stale.sessions[0]?.canOpen, false);
     assert.equal(stale.sessions[0]?.state, "review");

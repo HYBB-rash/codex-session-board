@@ -101,6 +101,19 @@
             <div id="filter-scope">{{ board?.filters.view.scope }}</div>
         </div>
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+        <details v-if="recoveringSessions.length" class="unplaced" id="session-recovery">
+            <summary>恢复中 · {{ recoveringSessions.length }}</summary>
+            <ul class="cards">
+                <li v-for="session in recoveringSessions" :key="session.id">
+                    <strong>{{ session.title }}</strong> · {{ session.hostLabel }}
+                    <div v-if="session.confirmedAt" class="muted-caption">
+                        上次确认 · {{ board?.stateLabel(session.lastState) || "未归列" }} · {{ sessionDate(session.confirmedAt) }}
+                    </div>
+                    <div class="muted-caption">{{ session.reason }}</div>
+                </li>
+            </ul>
+            <button type="button" class="quiet" @click="board?.requestRefresh()">重新核对</button>
+        </details>
         <details class="unplaced" id="unplaced" hidden>
             <summary id="unplaced-summary">未归列会话</summary>
             <div id="unplaced-cards" class="cards"></div>
@@ -272,6 +285,7 @@ import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardPageOptions } from "./mount";
 import ReplyPreview from "./preview/ReplyPreview.vue";
 import ProjectManager from "./projects/ProjectManager.vue";
+import { sessionDate } from "./session";
 import { Selection } from "./shared/selection";
 
 interface BoardPageProps extends BoardPageOptions {
@@ -293,6 +307,7 @@ const recovery = useTemplateRef<HTMLDialogElement>("recovery");
 const board = shallowRef<ReturnType<typeof startBoardPage>>();
 const archiveHistory = useTemplateRef("archiveHistory");
 const recent = computed(() => board.value?.recent());
+const recoveringSessions = computed(() => board.value?.recoveringSessions() ?? []);
 
 async function openResult(result: RecentResult) {
     const { id } = result.target;
