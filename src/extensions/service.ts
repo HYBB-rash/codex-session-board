@@ -1419,7 +1419,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (historyTimeout === undefined) notice(connection.hostId, thread.id);
             return;
         }
-        const queuedTitle = await withInFlight(runtime.editing, id, async () => {
+        await withInFlight(runtime.editing, id, async () => {
             const latest = await readObservedTurn(connection, thread.id, id, historyTimeout);
             const current = runtime.records[id] ?? emptyRecord;
             const accepted =
@@ -1434,9 +1434,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const record = accepted ? await applyPhase(connection, thread, accepted, next) : next;
             delete record.pendingPhaseKey;
             await commitRecord(context, id, current.version, record, undefined, connection);
-            return record.title !== undefined && record.title !== current.title;
         });
-        if (queuedTitle) void retryTitle(connection, thread.id);
     }
 
     function acceptedHostPhase(thread: Thread, latest: Turn | undefined, current: CardRecord) {
@@ -1478,9 +1476,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { thread: current, latest } = await inspectThread(connection, thread.id);
         if (runtimePhase(current.status, latest)?.key !== phase.key)
             throw new Error("会话执行状态已变更，等待重新观察");
-        const record = executionRecord(next, phase);
-        if (runtime.settings.syncTitles) record.title = {};
-        return record;
+        return executionRecord(next, phase);
     }
 
     function oldestTitleRetry(hostId: HostId, host: HostSnapshot) {
@@ -2109,8 +2105,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...changed,
             note: edit.note?.trim() ?? current.note,
             ...(current.inputKey && { confirmedInputKey: current.inputKey }),
-            ...(runtime.settings.syncTitles &&
-                lifecycleState(changed) !== lifecycleState(current) && { title: {} }),
         };
     }
 

@@ -348,8 +348,7 @@ async function verifyHostDecision(client, id, unaffected) {
     assert.equal(receipt.session.state, "deferred");
     assert.equal(receipt.session.note, note);
     assert.equal(receipt.session.title, before.title);
-    assert.equal(receipt.titlePending, true);
-    assert.match(receipt.titleError, /条件写入/);
+    assert.equal(receipt.titlePending, undefined);
     await assert.rejects(
         request("/api/state", { ...revision, intent: "defer" }),
         /卡片位置或输入已更新|卡片已更新/,
@@ -373,6 +372,7 @@ async function verifyHostRecovery(client, request, card, unaffected) {
     assert.match(accountScope, /^[a-f0-9]{64}$/);
     const ledger = join("state", "codex-home", `enhancer-tasks-v1-${accountScope}`);
     const prior = JSON.parse(await readFile(join(ledger, `${id}.${version}.json`), "utf8"));
+    assert.equal(prior.record.title, undefined);
     const nextFile = join(ledger, `${id}.${version + 1}.json`);
     await writeFile(nextFile, "damaged fixture revision", { flag: "wx" });
     const blocked = await request("/api/refresh", {});

@@ -930,13 +930,14 @@ test("note edits preserve the observed phase and verified live changes are refle
     }
 });
 
-test("host title projection failure leaves the committed decision intact", async (testContext) => {
+test("host deferral commits once without a legacy title task", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
     settings.taskState = "host";
     settings.syncTitles = true;
-    const thread = row(first, { name: "User-owned title", status: { type: "idle" } });
+    const title = "[待审阅]【进行中】 User-owned title";
+    const thread = row(first, { name: title, status: { type: "idle" } });
     native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
     native.read = () => thread;
     await service.refresh();
@@ -950,12 +951,13 @@ test("host title projection failure leaves the committed decision intact", async
         sectionVersion,
         intent: "defer",
     });
-    assert.match(saved.titleError ?? "", /条件写入/);
-    assert.equal(saved.session.title, "User-owned title");
+    assert.equal(saved.session.title, title);
     assert.equal(saved.session.state, "deferred");
-    assert.equal(saved.titlePending, true);
+    assert.equal(saved.titlePending, undefined);
+    assert.equal(saved.session.version, version + 1);
     await service.refresh();
     assert.equal(service.snapshot().sessions[0]?.state, "deferred");
+    assert.equal(service.snapshot().sessions[0]?.version, version + 1);
 });
 
 test("host tasks follow runtime stages without native sidebar sections", async (testContext) => {
@@ -963,6 +965,7 @@ test("host tasks follow runtime stages without native sidebar sections", async (
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
     settings.taskState = "host";
+    settings.syncTitles = true;
     let now = Date.now();
     testContext.mock.method(Date, "now", () => now);
     const session = row(first, { status: { type: "active" }, updatedAt: now / 1000 });
@@ -979,6 +982,8 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         service.notice(localHostId, first);
         await service.refresh();
         assert.equal(session.section, null);
+        assert.equal(card().title, session.name);
+        assert.equal(card().titleSyncPending, undefined);
     };
     await refresh();
     assert.equal(card().state, "in_progress");
