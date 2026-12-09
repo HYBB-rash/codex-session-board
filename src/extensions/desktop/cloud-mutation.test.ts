@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CloudActivity } from "../cloud-activity.js";
-import { cloudConversation } from "../cloud-directory.js";
+import { type CloudConversation, cloudConversation } from "../cloud-directory.js";
 import { type CloudArchiveTurn, confirmCloudMutation, parseCloudWrite } from "./cloud-mutation.js";
 
 const chat = cloudConversation({
@@ -55,7 +55,9 @@ test("a restore checks the current App source before sending", async () => {
 
 const archivePrechecks = [
     { value: { ...chat, running: true }, reason: /正在执行/ },
-    { value: { ...chat, updatedAt: 30 }, reason: /有更新/ },
+    { value: { ...chat, updatedAt: 30 }, reason: /已经变更/ },
+    { value: { ...chat, updatedAt: 15 }, reason: /已经变更/ },
+    { value: { ...chat, updatedAt: null }, reason: /尚未确认更新时间/ },
 ];
 
 for (const { value, reason } of archivePrechecks) {
@@ -159,6 +161,28 @@ test("an archive with a lost reply is read back without resending it", async () 
     );
     assert.deepEqual(result, { status: "confirmed", row: archived });
     assert.equal(writes, 1);
+});
+
+test("a turn started elsewhere after archive dispatch requires native readback", async () => {
+    const finished = { ...chat, activity: finishedActivity(turn) };
+    const external = { ...chat, running: true, updatedAt: 25 };
+    const change = { kind: "archive", archived: true, updatedAt: 20, turn } as const;
+    let row: CloudConversation = finished;
+    let sent = 0;
+    const ports = {
+        read: async () => row,
+        async send() {
+            sent++;
+            row = external;
+        },
+        current() {},
+        pause: async () => {},
+    };
+    assert.deepEqual(await confirmCloudMutation(change, ports), { status: "pending" });
+    const retry = await confirmCloudMutation(change, ports);
+    assert.equal(retry.status, "rejected");
+    assert.equal(retry.row, external);
+    assert.equal(sent, 1);
 });
 
 test("a project move verifies the previous project and reads an uncertain result back by ID", async () => {

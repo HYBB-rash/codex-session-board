@@ -150,8 +150,8 @@ function archiveRejection(
             return "会话在提交前有新一轮输入或回复，请核对后再归档";
         return;
     }
-    if ((row.updatedAt ?? 0) > updatedAt && !sameCloudTime(row.updatedAt, updatedAt))
-        return "会话在提交前有更新，请核对后再归档";
+    if (row.updatedAt === null) return "App 尚未确认更新时间，请刷新后再归档";
+    if (!sameCloudTime(row.updatedAt, updatedAt)) return "会话在提交前已经变更，请核对后再归档";
     return undefined;
 }
 
