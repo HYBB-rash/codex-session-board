@@ -536,6 +536,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         openingDrafts: new Map<string, { projectId: string; result: Promise<DraftResult> }>(),
         restoring: new Set<string>(),
         projectAliases: [] as ProjectRouteAlias[],
+        taskAliases: [] as ProjectRouteAlias[],
     };
     const projectRegistries = createProjectRegistries(
         desktop,
@@ -665,6 +666,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (
             host?.taskError ||
             host?.tasks?.store.connection.epoch !== connection.epoch ||
+            host.tasks.store.scope !== requiredScope() ||
+            canonicalSessionHost(connection.hostId) !== connection.hostId ||
             host.tasks.failures.has(threadId)
         )
             throw new Error(host?.taskError ?? "目标主机的任务记录尚未确认");
@@ -708,6 +711,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function canonicalProjectHost(host: HostId): HostId {
         return runtime.projectAliases.find(({ control }) => control === host)?.ssh ?? host;
+    }
+
+    function sessionAliases() {
+        return hostTasks() ? runtime.taskAliases : runtime.projectAliases;
+    }
+
+    function canonicalSessionHost(host: HostId): HostId {
+        return sessionAliases().find(({ control }) => control === host)?.ssh ?? host;
     }
 
     function isLive(host?: HostSnapshot): boolean {
@@ -876,16 +887,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await Promise.all(
             hosts.map((host) => refreshHost(host, context, linkProjects && isRemoteControl(host))),
         );
-        const ownsTasks = (host: HostId) => canonicalProjectHost(host) === host;
         if (linkProjects) {
             await refreshProjectDiscovery(context, account);
             await Promise.all(
                 hosts
-                    .filter((host) => isRemoteControl(host) && ownsTasks(host))
+                    .filter((host) => isRemoteControl(host) && canonicalSessionHost(host) === host)
                     .map((host) => refreshControlTasks(host, context)),
             );
-        } else runtime.projectAliases = [];
-        return hosts.filter(ownsTasks);
+        } else {
+            runtime.projectAliases = [];
+            runtime.taskAliases = [];
+        }
+        return hosts.filter((host) => canonicalProjectHost(host) === host);
     }
 
     async function loadAccount(account: string, shared: boolean): Promise<void> {
@@ -900,6 +913,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (account !== accountKey(await desktop.context())) throw new Error("Codex 账号已变更");
         runtime.hosts.clear();
         runtime.projectAliases = [];
+        runtime.taskAliases = [];
         sideChats.clear();
         runtime.runtimeDirty.clear();
         runtime.historyReads.clear();
@@ -981,7 +995,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function rememberTasks(context: SidebarContext) {
         const account = accountKey(context);
         for (const [hostId, host] of runtime.hosts)
-            if (canonicalProjectHost(hostId) === hostId) rememberHostTasks(hostId, host, context);
+            if (canonicalSessionHost(hostId) === hostId) rememberHostTasks(hostId, host, context);
         try {
             await ports.saveTaskCache?.(account, [...runtime.taskCache.values()]);
         } catch (error) {
@@ -1181,7 +1195,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function refreshControlTasks(hostId: HostId, context: SidebarContext) {
         const host = runtime.hosts.get(hostId);
         const connection = host?.connection;
-        if (!host || !connection || !isLive(host)) return;
+        if (!host || !connection || !isLive(host) || host.taskError) return;
         try {
             await prepareHostTasks(connection, host, context);
             if (archiveWasRead(host)) {
@@ -1227,14 +1241,37 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await freshContext(context);
         const journal = await readProjectJournal(account);
         const aliases = projectRouteAliases(await projectEvidence(context), journal.aliases ?? []);
+        const taskAliases = hostTasks()
+            ? await Promise.all(aliases.map((alias) => verifyTaskAlias(alias, context)))
+            : [];
         await freshContext(context);
         runtime.projectAliases = aliases;
+        runtime.taskAliases = taskAliases.filter((alias) => alias !== undefined);
         if (JSON.stringify(journal.aliases ?? []) !== JSON.stringify(aliases)) {
             await writeProjectJournal(account, aliasedProjectJournal(journal, aliases)).catch(
                 reportFailure("board-project-alias"),
             );
         }
         void projectManagement.observe().catch(reportFailure("board-project-sync"));
+    }
+
+    async function verifyTaskAlias(alias: ProjectRouteAlias, context: SidebarContext) {
+        const control = runtime.hosts.get(alias.control);
+        const connection = control?.connection;
+        if (!control || !connection || !isLive(control)) return;
+        const ssh = runtime.hosts.get(alias.ssh);
+        const store = ssh?.tasks?.store;
+        const scope = requiredScope();
+        try {
+            if (ssh?.taskError || store?.scope !== scope)
+                throw new Error("SSH 路由的宿主账本尚未核对");
+            const identity = await taskStore.readIdentity(connection, scope, context);
+            if (identity !== store.id) throw new Error("远程控制路由读到了不同的宿主账本");
+            return alias;
+        } catch (error) {
+            control.taskError = errorText(error);
+            return undefined;
+        }
     }
 
     function aliasedProjectJournal(
@@ -1741,7 +1778,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             .filter(
                 (key) =>
                     key !== localHostId &&
-                    canonicalProjectHost(key) === key &&
+                    canonicalSessionHost(key) === key &&
                     !hostManagementError(key),
             )
             .map((key) => ({ hostId: key, hostLabel: hostLabel(key) }));
@@ -1830,7 +1867,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 discovered.has(card.id) ||
                 hiddenOfflineCard(card.hostId) ||
                 hostManagementError(card.hostId) ||
-                canonicalProjectHost(card.hostId) !== card.hostId
+                canonicalSessionHost(card.hostId) !== card.hostId
             )
                 continue;
             discovered.set(card.id, {
@@ -1847,7 +1884,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     !discovered.has(encodeCardId(hostId, threadId)) &&
                     !hiddenOfflineCard(hostId) &&
                     !hostManagementError(hostId) &&
-                    canonicalProjectHost(hostId) === hostId,
+                    canonicalSessionHost(hostId) === hostId,
             )
             .map((card) => cachedLegacyCard(card, states));
         const hidden = todos.hiddenThreads();
@@ -1864,7 +1901,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ([left], [right]) => Number(isRemoteControl(left)) - Number(isRemoteControl(right)),
         );
         for (const [route, host] of sorted) {
-            const id = canonicalProjectHost(route);
+            const id = canonicalSessionHost(route);
             for (const card of hostCards(id, route, host, context)) {
                 if (!cards.has(card.id) || (!cards.get(card.id)?.canOpen && card.canOpen))
                     cards.set(card.id, card);
@@ -1942,7 +1979,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!projectManagementEnabled()) return desktop.capture(card.hostId);
         const routes = [
             card.hostId,
-            ...runtime.projectAliases
+            ...sessionAliases()
                 .filter(({ ssh }) => ssh === card.hostId)
                 .map(({ control }) => control),
         ];
@@ -2583,12 +2620,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         requireAccount(accountKey(context));
         const position = taskPlacement(context, card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
-        if (hostTasks())
-            await taskStore.verify(
-                currentTaskTarget(connection, card.threadId),
-                card.threadId,
-                record,
-            );
+        await verifyHostRevision(connection, card.threadId, record);
         if (!sameCardRevision(item, { ...record, sectionVersion: position.version }))
             throw new NewInputError("卡片状态、位置或输入已更新，请刷新后重试");
         verifyArchiveInput(item, before, latest);
@@ -2619,6 +2651,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (latest?.startedAt ?? 0) > item.updatedAt
         )
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
+    }
+
+    async function verifyHostRevision(
+        connection: HostConnection,
+        threadId: ThreadId,
+        record?: CardRecord,
+    ) {
+        if (hostTasks())
+            await taskStore.verify(currentTaskTarget(connection, threadId), threadId, record);
     }
 
     async function archiveThread(
@@ -2777,6 +2818,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (existing) return { thread: existing, place: intent.sent === true };
         if (intent.sent) throw new Error("宿主尚未确认恢复，重新连接后可以再次核对");
         if (!(await isArchived(id))) throw new Error("宿主未确认此会话仍在归档中");
+        await verifyHostRevision(connection, threadId, runtime.records[id]);
         await archiveRestoreIntent(id, { ...intent, sent: true });
         let failure: { error: unknown } | undefined;
         try {
@@ -3079,7 +3121,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ...[...runtime.taskCache.values()].map(({ hostId }) => hostId),
             ]),
         ]
-            .filter((host) => !hostManagementError(host) && canonicalProjectHost(host) === host)
+            .filter((host) => !hostManagementError(host) && canonicalSessionHost(host) === host)
             .sort();
         const report = {
             accountScope: requiredScope(),
@@ -3232,7 +3274,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function migrationHosts(context: SidebarContext) {
         return [...runtime.hosts]
-            .filter(([hostId]) => canonicalProjectHost(hostId) === hostId)
+            .filter(([hostId]) => canonicalSessionHost(hostId) === hostId)
             .map(([hostId, host]) => ({
                 hostId,
                 store: host.tasks?.store.id ?? null,
@@ -3398,7 +3440,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function validateSessionPriority(host: HostId, id: ThreadId) {
         const snapshot = runtime.hosts.get(host);
         if (
-            canonicalProjectHost(host) !== host ||
+            canonicalSessionHost(host) !== host ||
             !confirmedThreads(snapshot)?.has(id) ||
             (hostTasks() && !canEditHostTasks(snapshot, id)) ||
             activeRecoveryReason(host, id)
@@ -3506,7 +3548,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 !mainReplyThread(thread)
             )
                 return;
-            const id = canonicalProjectHost(route);
+            const id = canonicalSessionHost(route);
             const card = buildCard(id, thread, context, isLive(host), false, route);
             if (card.readOnly || todos.hiddenThreads().has(card.id)) return;
             const phaseKey = runtime.records[card.id]?.phaseKey;

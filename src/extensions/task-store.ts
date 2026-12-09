@@ -59,6 +59,11 @@ function validRevision(id: string, version: number) {
     return uuidPattern.test(id) && Number.isSafeInteger(version) && version >= 1;
 }
 
+function storeIdentity(id: string): string {
+    if (!uuidPattern.test(id)) throw new Error("目标主机的任务存储标识无效");
+    return id;
+}
+
 export function journalFileName(key: string, version: number) {
     return `${key}.${version}.json`;
 }
@@ -179,31 +184,41 @@ export function createHostStore<Stored, Observed>(
         }
     }
 
-    async function open(
+    async function locate(
         connection: HostConnection,
         scope: string,
         identity: Pick<SidebarContext, "accountId" | "userId">,
     ) {
         if (!/^[0-9a-f]{64}$/.test(scope)) throw new Error("任务账号标识无效");
         const home = await desktop.dataHome(connection, identity);
-        const directory = `${home}/${namespace}-${scope}`;
+        return { home, directory: `${home}/${namespace}-${scope}`, connection, scope };
+    }
+
+    async function open(
+        connection: HostConnection,
+        scope: string,
+        identity: Pick<SidebarContext, "accountId" | "userId">,
+    ) {
+        const { home, ...target } = await locate(connection, scope, identity);
         const result = await desktop.taskCommand(connection, home, [
             "/bin/sh",
             "-c",
             ensurePrivateDirectory,
             "enhancer-task-directory",
-            directory,
+            target.directory,
         ]);
         if (result.exitCode !== 0) throw new Error("目标主机无法准备私有任务目录");
-        const target = { connection, directory, scope };
         const id = (await fileNames(target)).includes("identity")
             ? await read(target, "identity")
             : await publish(target, "identity", crypto.randomUUID());
-        if (!uuidPattern.test(id)) throw new Error("目标主机的任务存储标识无效");
-        return { ...target, id };
+        return { ...target, id: storeIdentity(id) };
     }
 
-    return { open, publish, fileNames, read, revision };
+    async function readIdentity(connection: HostConnection, scope: string, owner: SidebarContext) {
+        return storeIdentity(await read(await locate(connection, scope, owner), "identity"));
+    }
+
+    return { open, publish, fileNames, read, revision, readIdentity };
 }
 
 export function createTaskStore(desktop: DesktopConnection) {
@@ -288,5 +303,14 @@ export function createTaskStore(desktop: DesktopConnection) {
         claim.settled = true;
     }
 
-    return { target, heads, read, verify, write, archiveClaim, settleArchiveClaim };
+    return {
+        target,
+        heads,
+        read,
+        verify,
+        write,
+        archiveClaim,
+        settleArchiveClaim,
+        readIdentity: journal.readIdentity,
+    };
 }

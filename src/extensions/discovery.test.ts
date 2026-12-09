@@ -83,7 +83,7 @@ interface NativeFixture {
     closePage?: () => void;
     dataHome?: (host: string) => string;
     projects?: (host: string) => HostProject[];
-    files?: (method: string, params: object) => Promise<object>;
+    files?: (method: string, params: object, host: string) => Promise<object>;
 }
 
 async function readFixture(native: NativeFixture, host: string, method: string, params: ListArgs) {
@@ -108,7 +108,7 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
         case "project/list":
             return { data: native.projects?.(host) ?? [], nextCursor: null };
         default:
-            if (native.files) return native.files(method, params);
+            if (native.files) return native.files(method, params, host);
             return assert.fail(method);
     }
 }
@@ -447,6 +447,61 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
     );
 });
 
+for (const evidence of ["shared", "different", "unavailable"] as const) {
+    test(`Remote Control task pairing uses the actual ledger identity, ${evidence}`, async (context) => {
+        const { native, service, settings } = fixture(context);
+        const directory = await taskFilesFixture(context, native);
+        await mkdir(join(directory, "one"));
+        settings.taskState = "host";
+        settings.projectManagement = true;
+        native.hosts = [remoteName, controlHost];
+        const project = { id: "shared", name: "Same project", roots: [] };
+        const thread = row(first, { projectId: project.id, status: { type: "idle" } });
+        native.projects = (host) => (host === localHostId ? [] : [project]);
+        native.list = (host, { archived }) => ({
+            data: host === localHostId || archived ? [] : [thread],
+            nextCursor: null,
+        });
+        native.read = () => thread;
+        const files = native.files;
+        assert(files);
+        let identityReads = 0;
+        native.files = async (method, params, host) => {
+            if (host === controlHost) {
+                const path = (params as { path?: string }).path;
+                assert.equal(method, "fs/readFile");
+                assert.ok(path?.endsWith("/identity"));
+                identityReads++;
+                if (evidence === "unavailable") throw new Error("Ledger read is unavailable");
+                if (evidence === "different")
+                    return { dataBase64: Buffer.from(crypto.randomUUID()).toString("base64") };
+            }
+            return files(method, params, host);
+        };
+
+        await service.refresh();
+        const { sessions, recoveringSessions } = service.snapshot();
+        assert.equal(identityReads, 1);
+        const [card] = sessions;
+        assert.equal(sessions.length, 1);
+        assert(card && card.hostId === remoteName && !card.readOnly);
+        assert.deepEqual(
+            recoveringSessions.map(({ hostId }) => hostId),
+            evidence === "shared" ? [] : [controlHost],
+        );
+        const { id, version, inputVersion, sectionVersion } = card;
+        await service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "save-note",
+            note: "SSH remains available",
+        });
+        assert.equal(service.snapshot().sessions[0]?.note, "SSH remains available");
+    });
+}
+
 test("host writes stop when the ledger identity changes on a live route", async (context) => {
     const { native, service, settings, desktop } = fixture(context);
     const directory = await taskFilesFixture(context, native);
@@ -560,9 +615,9 @@ test("an unreadable host task recovers separately from other sessions on the sam
     const files = native.files;
     assert(files);
     let attempts = 0;
-    native.files = (method, params) => {
+    native.files = (method, params, host) => {
         if (method === "fs/readFile" && (params as { path?: string }).path === nextFile) attempts++;
-        return files(method, params);
+        return files(method, params, host);
     };
     await service.refresh();
     paused.release();
