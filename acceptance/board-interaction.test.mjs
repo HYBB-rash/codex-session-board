@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { build as bundle } from "esbuild";
 import { build } from "vite";
 
 const execute = promisify(execFile);
@@ -1259,6 +1260,72 @@ async function runBrowserFixture(context, server, budget = 8000) {
     );
     assert.equal(stdout.match(/<output>([^<]*)<\/output>/u)?.[1], "passed");
 }
+
+async function earlyCloudTurnFixture(observeCloudTurn) {
+    const surface = document.querySelector("main");
+    const transcript = surface.querySelector("[data-thread-find-target]");
+    const hints = [];
+    const flush = async () => {};
+    const append = (number, body) => {
+        const id = `00000000-0000-4000-8000-00000000000${number}`;
+        transcript.insertAdjacentHTML(
+            "beforeend",
+            `<article data-turn-key="${id}"><div data-user-message-bubble></div>${body}</article>`,
+        );
+        return id;
+    };
+    append(1, '<div data-talvt-turn-state="complete" data-final-response></div>');
+    const stop = observeCloudTurn(surface, (hint) => hints.push(hint));
+    await flush();
+    requireInBrowser(!hints.length, "opening a completed chat requested a turn");
+    append(2, '<div data-talvt-turn-state="complete" data-final-response></div>');
+    await flush();
+    requireInBrowser(!hints.length, "rendering history requested an old turn");
+    const next = append(3, '<div data-talvt-turn-state="complete"></div>');
+    await flush();
+    requireInBrowser(
+        hints.length === 1 && hints[0].turnId === next && !hints[0].terminal,
+        "the new user message did not request its turn before generation started",
+    );
+    stop();
+    transcript.lastElementChild
+        .querySelector("[data-talvt-turn-state]")
+        .setAttribute("data-talvt-turn-state", "in_progress");
+    await flush();
+    requireInBrowser(hints.length === 1, "closed overlay kept observing the transcript");
+}
+
+test("a cloud turn can be read when the overlay closes before generation starts", async (context) => {
+    const { outputFiles } = await bundle({
+        entryPoints: [
+            fileURLToPath(
+                new URL("../src/extensions/desktop/cloud-turn-watch.ts", import.meta.url),
+            ),
+        ],
+        bundle: true,
+        write: false,
+        format: "esm",
+    });
+    const html = `<!doctype html><meta charset="utf-8"><output>waiting</output>
+<main><div data-thread-find-target="conversation"></div></main>
+<script type="module">
+${requireInBrowser}
+${earlyCloudTurnFixture}
+import { observeCloudTurn } from "/observer.js";
+earlyCloudTurnFixture(observeCloudTurn).then(
+    () => document.querySelector("output").textContent = "passed",
+    (cause) => document.querySelector("output").textContent = cause.message,
+);
+</script>`;
+    const server = createServer((request, response) => {
+        if (request.url === "/")
+            return response.setHeader("Content-Type", "text/html; charset=utf-8").end(html);
+        if (request.url === "/observer.js")
+            return response.setHeader("Content-Type", "text/javascript").end(outputFiles[0].text);
+        return response.writeHead(404).end();
+    });
+    await runBrowserFixture(context, server);
+});
 
 function visibilitySnapshot(stage) {
     const session = (index, state) => {
