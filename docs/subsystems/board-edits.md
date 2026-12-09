@@ -12,7 +12,9 @@ Whether the background scan or form save sees new input first, it must advance t
 
 Host-task mode and the cloud pilot share the [lifecycle decision module](../../src/extensions/lifecycle.ts). Adapters establish turn identity, phase and time. The record retains the admitted phase and any effective deferral for the views to project. Host turns and cloud message branches provide different evidence of ordering. Cross-device clock skew and workspace reconnection still require native checks.
 
-Recognized historical sessions may appear in Review before a reliable terminal result is available. This placement is a display choice and creates no completion record. When the current host status conflicts with the recorded phase, placement waits for readback of the same turn. The cloud pilot uses the historical fallback for sessions confirmed by the current directory. [Host phase verification](../../src/extensions/service.ts) · [Cloud directory projection](../../src/runtime/board/cloud-board.ts)
+Codex status and flags describe a phase kind. They do not identify individual waits within a turn. Notifications trigger readback on the current connection, using status and native newest-first turn history. Deduplication compares consecutive confirmed values. A different turn must be ordered by history that includes the previously confirmed turn. Conflicting status reads or unverified turn order retain the saved record and trigger recovery.
+
+Recognized historical sessions may appear in Review before a reliable terminal result is available. This placement is a display choice and creates no completion record. When the current host status conflicts with the recorded phase, placement waits for renewed verification of the turn. The cloud pilot uses the historical fallback for sessions confirmed by the current directory. [Host phase verification](../../src/extensions/service.ts) · [Cloud directory projection](../../src/runtime/board/cloud-board.ts)
 
 Interrupted Codex host sessions stay in recovery until the turn’s cause is confirmed. [Stop attribution](../../acceptance/session-architecture-20261210.zh.md#原生中断归因)
 
