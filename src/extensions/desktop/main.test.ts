@@ -20,7 +20,7 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
         { action: "history", archived: false, offset: 0 },
         { action: "history", archived: true, offset: 100 },
         { action: "read", id },
-        { action: "new", mode: "work", projectId: null, pageId: id, generation: id },
+        { action: "new", mode: "work", projectId: "g-p-project", pageId: id, generation: id },
     ]) {
         assert.throws(
             () => boardDesktopRequest(execute, { ...owner, ...request }, disabledCloud),

@@ -14,9 +14,7 @@ export const cloudPage = "data-codex-enhancer-cloud-page";
 const cloudSubmittedConversation = "data-codex-enhancer-cloud-submitted-conversation";
 const stopCloudDraftWatch = "codex-enhancer:cloud-draft-watch-stop";
 
-export type CloudDraftTarget =
-    | { mode: "chat"; projectId: string | null }
-    | { mode: "work"; projectId: null };
+export type CloudDraftTarget = { mode: "chat" | "work"; projectId: string | null };
 
 export type CloudDraftRequest = CloudDraftTarget & {
     action: "new";
@@ -29,9 +27,8 @@ export type SubmittedCloudDraft = CloudDraftTarget & { draftId: string };
 type CloudDraftSubmission = SubmittedCloudDraft & { id: ThreadId; generation: string };
 
 export function parseCloudDraftTarget(mode: unknown, projectId: unknown): CloudDraftTarget {
-    if (mode === "chat" && (projectId === null || isCloudProjectId(projectId)))
+    if ((mode === "chat" || mode === "work") && (projectId === null || isCloudProjectId(projectId)))
         return { mode, projectId };
-    if (mode === "work" && projectId === null) return { mode, projectId };
     throw new Error("云端会话的新建位置无效");
 }
 

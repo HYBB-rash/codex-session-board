@@ -154,7 +154,7 @@ test("saved cloud projects remain visible during startup and require App confirm
                 return [current];
             }
             assert.equal(command.action, "new");
-            requests.push(command.projectId ?? "default");
+            requests.push(`${command.mode}:${command.projectId ?? "default"}`);
             return null;
         },
     });
@@ -181,13 +181,13 @@ test("saved cloud projects remain visible during startup and require App confirm
         assert("cloudLoading" in pending && pending.cloudLoading);
         assert("cloudProjects" in pending);
         assert.deepEqual(pending.cloudProjects, [existing, removed]);
-        await board.openDraft({ mode: "chat", projectId: existing.id }, page);
+        await board.openDraft({ mode: "work", projectId: existing.id }, page);
         await assert.rejects(
-            board.openDraft({ mode: "chat", projectId: removed.id }, page),
+            board.openDraft({ mode: "work", projectId: removed.id }, page),
             /云端项目已不可用/,
         );
         await board.openDraft({ mode: "chat", projectId: null }, page);
-        assert.deepEqual(requests, ["projects", existing.id, "projects", "default"]);
+        assert.deepEqual(requests, ["projects", `work:${existing.id}`, "projects", "chat:default"]);
     } finally {
         resolve({ conversations: [], projects: [current], issues: [], conflicts: [] });
     }
@@ -196,7 +196,7 @@ test("saved cloud projects remain visible during startup and require App confirm
     assert.deepEqual(settled.cloudProjects, [current]);
     await board.openDraft({ mode: "chat", projectId: current.id }, page);
     assert.equal(requests.length, 5);
-    assert.equal(requests.at(-1), current.id);
+    assert.equal(requests.at(-1), `chat:${current.id}`);
 });
 
 test("a cold board can open a project draft before history returns", async () => {

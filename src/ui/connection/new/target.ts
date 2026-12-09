@@ -89,7 +89,7 @@ export function createBoardNewTarget(
     }
 
     function cloudOptions(selected?: string) {
-        const projects = view.mode === "chat" ? (ports.snapshot().cloudProjects ?? []) : [];
+        const projects = ports.snapshot().cloudProjects ?? [];
         const options = [
             new Option("默认工作区", ""),
             ...labelledCloudProjects(projects).map(({ id, label }) => new Option(label, id)),
@@ -115,8 +115,10 @@ export function createBoardNewTarget(
     function selectMode(mode: string) {
         if (mode !== "codex" && (!view.cloudEnabled || (mode !== "chat" && mode !== "work")))
             return;
+        const selected = view.mode === "codex" ? undefined : project.value;
         view.mode = mode;
-        optionsForHost();
+        if (mode === "codex") optionsForHost();
+        else cloudOptions(selected);
     }
 
     function selectedProject(host: string, id: string, forTodo = false) {
@@ -207,12 +209,9 @@ export function createBoardNewTarget(
     }
 
     function submitCloud(mode: CloudDraftTarget["mode"]) {
-        const draft: CloudDraftTarget =
-            mode === "work"
-                ? { mode, projectId: null }
-                : { mode, projectId: project.value || null };
+        const projectId = project.value || null;
         dialog.close();
-        void createCloud(draft);
+        void createCloud({ mode, projectId });
     }
 
     async function createCloud(draft: CloudDraftTarget) {
@@ -357,7 +356,6 @@ export function createBoardNewTarget(
             dialog.close();
             return ports.announce("当前工作区的云端会话未启用。", true);
         }
-        if (view.mode !== "chat") return;
         const selected = project.value;
         if (selected && !snapshot.cloudProjects?.some(({ id }) => id === selected)) {
             dialog.close();

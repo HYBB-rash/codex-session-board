@@ -1906,10 +1906,14 @@ async function cloudProjectBrowsing(host) {
 async function cloudProjectDraft(host) {
     const find = (query) => document.querySelector(query);
     const projectId = "g-p-target";
+    const otherProjectId = "g-p-other";
     const selected = `project:${JSON.stringify(["chatgpt", projectId])}`;
     host.cloud.enabled = true;
     host.cloud.loading = true;
-    host.cloud.projects = [{ id: projectId, title: "云端项目" }];
+    host.cloud.projects = [
+        { id: projectId, title: "云端项目" },
+        { id: otherProjectId, title: "另一个项目" },
+    ];
     find("#refresh").click();
     const project = await until(() => {
         const field = find("#project-filter");
@@ -1938,6 +1942,31 @@ async function cloudProjectDraft(host) {
     await until(
         () => host.cloud.drafts[0]?.mode === "chat" && host.cloud.drafts[0].projectId === projectId,
         "wrong cloud draft target submitted",
+    );
+    (await until(() => find("#new-session:enabled"), "could not reopen picker")).click();
+    const workSource = await until(() => find("#new-target[open] #new-source"), "missing picker");
+    requireInBrowser(workSource.value === "codex", "cloud draft changed the default source");
+    const choose = (mode) => {
+        workSource.value = mode;
+        workSource.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    choose("work");
+    const destination = find("#new-project");
+    await until(
+        () => destination.checkVisibility() && destination.value === projectId,
+        "Work did not inherit the visible cloud project",
+    );
+    destination.value = otherProjectId;
+    choose("chat");
+    requireInBrowser(destination.value === otherProjectId, "switching to Chat lost the project");
+    choose("work");
+    requireInBrowser(destination.value === otherProjectId, "switching to Work lost the project");
+    find("#new-target-open").click();
+    await until(
+        () =>
+            host.cloud.drafts[1]?.mode === "work" &&
+            host.cloud.drafts[1].projectId === otherProjectId,
+        "wrong Work project draft target submitted",
     );
 }
 
@@ -1974,7 +2003,7 @@ async function earlyCloudDraft(host) {
         await until(() => host.cloud.drafts[index]?.mode === mode, "wrong early draft mode");
         requireInBrowser(host.cloud.drafts[index].projectId === null, "wrong default draft target");
     }
-    await open("chat");
+    await open("work");
     const confirmed = { id: "g-p-confirmed", title: "刚读回的项目" };
     host.cloud.projects = [confirmed];
     refresh();
@@ -3519,7 +3548,7 @@ test("the board opens across hosts and defaults new sessions to the local worksp
     isolatedWebCheck(context, boardDefaults));
 test("cloud project filters distinguish project identity and survive a partial catalogue", (context) =>
     isolatedWebCheck(context, cloudProjectBrowsing));
-test("choosing Chat inherits a cloud project while Codex remains the default", (context) =>
+test("choosing Chat or Work inherits a cloud project while Codex remains the default", (context) =>
     isolatedWebCheck(context, cloudProjectDraft));
 test("Chat and Work open default drafts during loading and an open picker receives confirmed projects", (context) =>
     isolatedWebCheck(context, earlyCloudDraft));

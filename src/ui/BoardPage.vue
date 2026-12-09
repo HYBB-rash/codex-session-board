@@ -199,8 +199,8 @@
             </template>
             <label v-show="board?.newTarget.view.mode === 'codex'" for="new-host">主机</label>
             <select v-show="board?.newTarget.view.mode === 'codex'" id="new-host" required @change="board?.newTarget.optionsForHost()"></select>
-            <label v-show="board?.newTarget.view.mode !== 'work'" id="new-project-label" for="new-project">{{ board?.newTarget.view.todo ? "项目" : "在这个项目中打开新会话" }}</label>
-            <select v-show="board?.newTarget.view.mode !== 'work'" id="new-project" required></select>
+            <label id="new-project-label" for="new-project">{{ board?.newTarget.view.todo ? "项目" : "在这个项目中打开新会话" }}</label>
+            <select id="new-project" required></select>
             <p id="new-target-hint" class="reason">{{ board?.newTarget.view.hint }}</p>
             <div class="dialog-actions">
                 <button type="button" id="new-target-cancel" @click="closeDialog">取消</button><button
