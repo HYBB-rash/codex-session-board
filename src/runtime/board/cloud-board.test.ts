@@ -259,14 +259,17 @@ test("a cold board can open a project draft before history returns", async () =>
 
 test("opening archive history reads the first archived page and preserves a restore across catalogue loading", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+    const project = { id: "g-p-project", title: "Project" };
     const chat = cloudConversation({
         id: "00000000-0000-4000-8000-00000000016a",
         is_archived: true,
+        gizmo_id: project.id,
     });
     const work = cloudConversation({
         id: "00000000-0000-4000-8000-00000000016b",
         is_archived: true,
         conversation_origin: "tpp",
+        gizmo_id: project.id,
     });
     let finishDirectory!: (value: CloudDirectory) => void;
     const directory = new Promise<CloudDirectory>((resolve) => {
@@ -277,6 +280,7 @@ test("opening archive history reads the first archived page and preserves a rest
         finishActive = resolve;
     });
     let archivedReads = 0;
+    const opened: string[] = [];
     const desktop = createDesktopConnection({
         bootstrap: () => null,
         async send() {},
@@ -288,6 +292,11 @@ test("opening archive history reads the first archived page and preserves a rest
                 assert.equal(command.offset, 0);
                 archivedReads++;
                 return { rows: [chat, work], nextOffset: 100 };
+            }
+            if (command.action === "open") {
+                assert.equal(command.projectId, project.id);
+                opened.push(command.id);
+                return null;
             }
             assert.equal(command.action, "change");
             assert.equal(command.id, work.id);
@@ -306,6 +315,7 @@ test("opening archive history reads the first archived page and preserves a rest
             },
         }),
         async save() {},
+        readProjects: async () => [project],
     });
     const base = {
         accountScope: owner.accountScope,
@@ -331,6 +341,7 @@ test("opening archive history reads the first archived page and preserves a rest
         );
         const [, archivedWork] = early.archivedSessions;
         assert(archivedWork?.canOpen && archivedWork.canRestore);
+        await board.open(archivedWork.id, "board");
         assert.equal(archivedWork.note, "Keep");
         assert.equal(archivedReads, 1);
         finishActive({ rows: [activeChat], nextOffset: null });
@@ -344,6 +355,10 @@ test("opening archive history reads the first archived page and preserves a rest
             merged.archivedSessions.map(({ threadId }) => threadId),
             [work.id],
         );
+        const [activeChatCard] = merged.sessions;
+        assert(activeChatCard?.canOpen);
+        await board.open(activeChatCard.id, "board");
+        assert.deepEqual(opened, [work.id, chat.id]);
         const result = await board.changeConversation(
             archivedWork.id,
             { kind: "archive", archived: false, updatedAt: 0 },
@@ -353,7 +368,7 @@ test("opening archive history reads the first archived page and preserves a rest
     } finally {
         finishDirectory({
             conversations: [activeChat, work],
-            projects: [],
+            projects: [project],
             issues: [],
             conflicts: [],
         });
