@@ -54,6 +54,7 @@ import type { CloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { CloudConfirmation } from "./cloud-confirmation.js";
 import {
+    cloudHeadIntervalMs,
     createCloudObservation,
     observeCloudRecord,
     wasCloudRunning,
@@ -136,6 +137,7 @@ interface Visit {
     replyTimes: Map<ThreadId, number | null>;
     catalogComplete?: true;
     recent?: CloudConversation[];
+    initialHistory?: "pending" | { retryAt: number };
     activeNextOffset?: number | null;
     activePageRead?: Promise<void>;
     recentProjects?: CloudProject[];
@@ -603,14 +605,28 @@ export function createCloudBoard(
         return true;
     }
 
-    function initialHistory(active: Visit) {
-        if (active.catalog || active.recent) return;
-        return desktop
-            .cloud({ action: "history", archived: false, offset: 0 }, active.owner)
-            .catch((error: unknown) => {
+    function readInitialHistory(active: Visit) {
+        const read = active.initialHistory;
+        if (
+            active.catalog ||
+            active.recent ||
+            active.writing.size > 0 ||
+            active.cooldown.paused() ||
+            read === "pending"
+        )
+            return;
+        if (read && clock() < read.retryAt) return;
+        active.initialHistory = "pending";
+        void desktop.cloud({ action: "history", archived: false, offset: 0 }, active.owner).then(
+            (page) => {
+                delete active.initialHistory;
+                publishRecent(active, page);
+            },
+            (error: unknown) => {
+                active.initialHistory = { retryAt: clock() + cloudHeadIntervalMs };
                 if (current() === active) noteCatalogueLimit(active, error);
-                return undefined;
-            });
+            },
+        );
     }
 
     function restoreCatalogue(active: Visit) {
@@ -656,7 +672,6 @@ export function createCloudBoard(
                 ? expected.deferredCatalog
                 : undefined;
         delete expected.deferredCatalog;
-        const head = initialHistory(expected);
         const checkedAt = deferred?.checkedAt ?? clock();
         const assertCurrent = () => assertVisit(expected);
         const newerRows = deferred?.newerRows ?? new Map<ThreadId, CloudConversation>();
@@ -705,7 +720,6 @@ export function createCloudBoard(
                 if (current() === expected) publish();
             });
         expected.catalogRead = { result, newerRows };
-        if (head) void publishRecent(expected, result, head);
         void publishInitialProjects(expected, result);
         return result;
     }
@@ -728,13 +742,8 @@ export function createCloudBoard(
         }
     }
 
-    async function publishRecent(
-        expected: Visit,
-        scan: Promise<void>,
-        head: Promise<CloudHistoryWindow | undefined>,
-    ) {
-        const page = await head;
-        if (current() !== expected || expected.catalogRead?.result !== scan || !page) return;
+    function publishRecent(expected: Visit, page: CloudHistoryWindow) {
+        if (current() !== expected || expected.catalog) return;
         const rows = [...page.rows];
         for (const row of expected.recent ?? []) acceptRow(rows, row);
         forgetListedDrafts(expected, rows);
@@ -1326,6 +1335,7 @@ export function createCloudBoard(
             if (!active || active.owner.accountScope !== base.accountScope) return base;
             const scope = active.owner.accountScope;
             restoreCatalogue(active);
+            readInitialHistory(active);
             const refreshWork =
                 force || active.retryCatalogue || (!active.catalog && !active.error)
                     ? refresh(active, force)

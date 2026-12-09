@@ -132,6 +132,75 @@ test("disabling cloud access during the initial read retires its publication", a
     assert.equal(publications, 0);
 });
 
+test("the startup history head recovers while the directory is still loading", async () => {
+    const { owner, base } = deferredCatalog();
+    const conversations = [null, "tpp"].map((origin, index) =>
+        cloudConversation({
+            id: `00000000-0000-4000-8000-00000000005${index}`,
+            is_archived: false,
+            conversation_origin: origin,
+        }),
+    );
+    let finishDirectory!: (value: CloudDirectory) => void;
+    const directory = new Promise<CloudDirectory>((resolve) => {
+        finishDirectory = resolve;
+    });
+    let finishHistory!: (value: CloudHistoryWindow) => void;
+    const history = new Promise<CloudHistoryWindow>((resolve) => {
+        finishHistory = resolve;
+    });
+    let now = 1000000;
+    let directoryReads = 0;
+    let headReads = 0;
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {},
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            if (command.action === "directory") {
+                directoryReads++;
+                return directory;
+            }
+            assert.equal(command.action, "history");
+            assert.equal(command.archived, false);
+            assert.equal(command.offset, 0);
+            if (++headReads === 1) throw new Error("App history is temporarily unavailable");
+            return history;
+        },
+    });
+    const board = createCloudBoard(
+        desktop,
+        { owner: () => owner, load: async () => ({}), async save() {} },
+        () => now,
+    );
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+    try {
+        await board.snapshot(base, false, true);
+        await settle();
+        assert.equal(headReads, 1);
+        now += 1000;
+        await board.snapshot(base, false, true);
+        assert.equal(headReads, 1);
+        now += 3000;
+        await Promise.all([board.snapshot(base, false, true), board.snapshot(base, false, true)]);
+        await settle();
+        assert.equal(headReads, 2);
+        assert.equal(directoryReads, 1);
+        finishHistory({ rows: conversations, nextOffset: 40 });
+        await settle();
+        const current = await board.snapshot(base, false);
+        assert("cloudLoading" in current && current.cloudLoading);
+        assert("cloudActiveStatus" in current && current.cloudActiveStatus === "more");
+        assert.deepEqual(
+            current.sessions.map(({ cloudSource }) => cloudSource),
+            [undefined, "chat", "work"],
+        );
+    } finally {
+        finishHistory({ rows: [], nextOffset: null });
+        finishDirectory({ conversations, projects: [], issues: [], conflicts: [] });
+    }
+});
+
 test("saved cloud projects remain visible during startup and require App confirmation to open a draft", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const existing = { id: "g-p-existing", title: "Old title" };

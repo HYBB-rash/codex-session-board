@@ -49,7 +49,7 @@ interface DetailBatch {
     recheckedRunning: boolean;
 }
 
-const headInterval = 3500;
+export const cloudHeadIntervalMs = 3500;
 const olderHistoryInterval = 12000;
 const detailInterval = 8000;
 const detailBudget = 3;
@@ -340,7 +340,7 @@ export function createCloudObservation(
 
     function checkHead(now: number) {
         if (pendingHead || now < nextHead) return;
-        nextHead = now + headInterval;
+        nextHead = now + cloudHeadIntervalMs;
         pendingHead = Promise.resolve().then(() => ports.history(false, 0, true));
         return pendingHead
             .finally(() => {
@@ -680,7 +680,7 @@ export function createCloudObservation(
     ) {
         if (cooldown.paused()) return pending;
         if (scan === "recent" && initialHeadAt !== undefined)
-            nextHead = Math.max(nextHead, initialHeadAt + headInterval);
+            nextHead = Math.max(nextHead, initialHeadAt + cloudHeadIntervalMs);
         initialHeadAt = undefined;
         const now = clock();
         if (pending || now < nextDetail) {
