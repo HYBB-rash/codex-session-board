@@ -16,7 +16,7 @@
 
 ## 布局
 
-`openConversation` 支持已知卡片目标，也支持启动普通新会话或 TODO 的原生输入页。`unavailable` 表示当前无法提供浮层区域或已有独占浮层。远程目标需要登记时返回 `registration`。其他宿主操作错误由调用方处理。`setConversationExpanded` 在受确认的当前会话中切换浮层和全幅，并返回操作是否生效。宽看板的 `collapse` 恢复原生侧栏位置。用户主动关闭浮层或打开失败需要退回时，适配器调用功能提供的 `restoreFocus`，默认把焦点还给仍连接的触发按钮或重建后的同一卡片。页面失效时释放浮层，焦点交给原生目标。
+`openConversation` 支持已知卡片目标，也支持启动普通新会话或 TODO 的原生输入页。原生内容就绪即可显示，宿主一并释放加载面板和它的入场动画。`unavailable` 表示当前无法提供浮层区域或已有独占浮层。远程目标需要登记时返回 `registration`。其他宿主操作错误由调用方处理。`setConversationExpanded` 在受确认的当前会话中切换浮层和全幅，并返回操作是否生效。宽看板的 `collapse` 恢复原生侧栏位置。用户主动关闭浮层或打开失败需要退回时，适配器调用功能提供的 `restoreFocus`，默认把焦点还给仍连接的触发按钮或重建后的同一卡片。页面失效时释放浮层，焦点交给原生目标。
 
 [宿主](../../src/runtime/host.ts)与[路由适配](../../src/extensions/desktop/conversation-route.ts)负责原生节点、路由状态和窗口间接入。看板使用[功能绑定](../../src/runtime/board/navigation.ts)。账号与卡片权限仍由看板服务确认。
 
