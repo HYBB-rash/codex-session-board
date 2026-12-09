@@ -5,9 +5,12 @@
 /codex-enhancer-architecture:
   en: 4392451283370afa
   zh: bece81567cad8529
-/codex-enhancer-architecture/startup-and-request-flow:
-  en: 4972ab588936f3cf
-  zh: 675986f4eaf3f7c7
-/codex-enhancer-architecture/verification:
-  en: 2840ebf2a0ec6891
-  zh: ecc4b872256396d3
+/codex-enhancer-architecture/official-window-and-extension-boundary:
+  en: cc47d7f4ba4b090c
+  zh: 01adb6114c515c94
+/codex-enhancer-architecture/native-ui-lifecycle:
+  en: 4d43379059cfbe80
+  zh: 7c75216c4c38642f
+/codex-enhancer-architecture/board-state-boundary:
+  en: f8a9c90885c518b7
+  zh: fe52b7a82b299c02

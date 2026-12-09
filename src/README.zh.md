@@ -14,6 +14,6 @@
 | [ui](ui/README.zh.md) | 已审阅页面入口、草稿、预览和还焦。跨账号同 ID 保存失败、重连期间原生还焦的组合待验。 |
 | [migration](migration/README.zh.md) | 已审阅旧库快照、显式绑定、增量覆盖与回退。每个数据库分别备份。 |
 
-启动顺序见[架构概览](../docs/architecture.zh.md)。首轮已审阅表中七个目录列出的调用链，目录级待审阅项为零。各链接说明局部机制、权威契约、验证依据及尚未落实的保证。具体修改场景与导航修正见[独立走查记录](../acceptance/maintenance-review-20261202.zh.md)。
+跨模块设计见[架构概览](../docs/architecture.zh.md)。首轮已审阅表中七个目录列出的调用链，目录级待审阅项为零。各链接说明局部机制、权威契约、验证依据及尚未落实的保证。具体修改场景与导航修正见[独立走查记录](../acceptance/maintenance-review-20261202.zh.md)。
 
-跨目录修改可从[列排序的值域和版本](../docs/subsystems/session-board.zh.md#column-sort)、[账号账本的写入顺序](../docs/subsystems/recovery.zh.md#ledger-writes)、[持久化输入身份](../docs/subsystems/board-edits.zh.md)或[离线身份与绑定](migration/README.zh.md)进入。[源码审查](../acceptance/source-organization-20261202.zh.md)对照了迁移前后的修改路径。
+跨目录修改可从[列排序的兼容与时序](../docs/subsystems/session-board.zh.md#column-sort)、[账号账本的写入顺序](../docs/subsystems/recovery.zh.md#ledger-writes)、[持久化输入身份](../docs/subsystems/board-edits.zh.md)或[离线身份与绑定](migration/README.zh.md)进入。[源码审查](../acceptance/source-organization-20261202.zh.md)对照了迁移前后的修改路径。

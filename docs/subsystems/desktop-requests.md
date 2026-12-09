@@ -2,34 +2,18 @@
 
 English | [中文](desktop-requests.zh.md)
 
-## Which reply can complete a request
+## Two layers of receipt ownership
 
-`createBoardBroker` routes live HTTP, CLI and MCP operations to one window. `pendingRequests.take` checks the receiving `WebContents` before removing a request. Another window cannot consume its reply. Window destruction cancels only its requests. [Window relay](../../src/runtime/board/broker.ts) · [Request table](../../src/runtime/requests.ts) · [Ownership tests](../../src/runtime/requests.test.ts)
+Another window may use the same request ID, and another host may have the same session ID. Window forwarding leaves a foreign-window reply pending for the actual recipient. A foreign-host reply fails the current host call. Ignoring both would hide a routing error. Consuming both could end another window's request. [Window regression](../../src/runtime/requests.test.ts) · [Host regression](../../src/extensions/desktop/connection.test.ts)
 
-[IPC parser](../../src/extensions/desktop/main.ts) defines native commands. Commands and watches share account and host checks. The [native window](../../src/extensions/desktop/world.ts) reads branded `AppScope` from a React ref or memo hook. It shares section fields with the [connection adapter](../../src/extensions/desktop/connection.ts). `besideBoard` defaults to `false`. Both bridges share [error formatting](../../src/error-text.ts).
+## Connection retirement and applied writes
 
-[Board storage](../../src/runtime/board/storage.ts) supplies the complete IPC channel names to both transports. Electron alone registers the TODO cache and project journal channels.
+Reconnect can reuse the host ID, and preload reentry can reuse the document. Each generation releases its own waits and listeners so callbacks cannot publish into a newer context. A write already handed to the host can still finish. Follow [recovery](recovery.md) to read back after timeout or teardown. [Connection generation](../../src/extensions/desktop/connection.ts) · [Same-document reentry regression](../../acceptance/verify-preload-reentry.cjs)
 
-App Server requests target a host. Thread IDs can recur across hosts. A mismatched host causes `receiveReply` to reject the call. [Desktop connection](../../src/extensions/desktop/connection.ts) · [Host mismatch regression](../../src/extensions/desktop/connection.test.ts)
-
-Project creation and editing share receipt validation. Reads map project-not-found to `null`. Thread writes share typed dispatch and keep operation-specific readback.
-
-## Reconnection and write outcomes
-
-`setConnection` advances its epoch when a connection or catalog membership changes, cancelling that host's requests. `assertCurrent` rejects old handles. The same host name, thread and revision may recur after an account switch. Check the account and window separately. Timeout ends the wait; read back potentially submitted writes under the [recovery contract](recovery.md). [Connection regression](../../src/extensions/desktop/connection.test.ts) · [Account-switch regressions](../../src/extensions/discovery.test.ts)
-
-Sidebar moves, side-chat relations and data-directory reads check the host connection both before dispatch and after reply. The side-chat read has its own wait limit.
-
-Replacing or stopping a document preload, hiding the page or failing during setup releases its DOM and IPC listeners, timers, UI subscriptions and pending waits. The renderer requests removal of its file watches on the current connection. Late callbacks cannot publish through a retired instance. A dispatched write may still complete. [Packaged preload regression](../../acceptance/verify-preload-reentry.cjs)
-
-All Tasks observes the window’s active main conversation. When loading ends, the rendered instance supplies both identifiers. Account changes clear the value and retire the prior view and pending account reads. Unmounting stops observation. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
-
-The official launcher tracks each App window separately. Reload and close release only its attachment and pending requests, even with reused request numbers. [Bridge teardown](../../src/installer/official/shim.test.ts) · [Same-document reconnect](../../acceptance/verify-official-preload-reconnect.cjs) · [Window reuse](../../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.md).
-
-The macOS web listener survives renderer reattachment. The [relay](../../src/runtime/board/broker.ts) binds requests to the current attachment and account.
+The task sidebar follows the main conversation actually displayed in its window. Navigation acceptance can precede display, and side chats and other windows have their own conversations. Highlighting uses the mounted main conversation identity in this window. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts) · [Native acceptance](../../acceptance/task-sidebar.zh.md)
 
 <a id="instance-account"></a>
 
 ## Service instance and board account
 
-The compatibility receipt identifies the service instance being called. The desktop account determines snapshot visibility. If the account changes while waiting for the desktop, both a successful result and offline fallback require revalidation to prevent the new account seeing the old account's data. For CLI reuse and stop decisions see the [command entry points](../../src/bin/README.md). For authorization and offline projections see the replacement-instance and account-switch regressions in the [compatibility service](../../src/compat/README.md).
+Credentials establish the service instance. A port can be reused, and the same instance can switch accounts. Recheck the originating account for both live replies and offline fallback to prevent old-account results from reaching the new account. [Compatibility service](../../src/compat/README.md) · [Account-switch regression](../../src/compat/entrypoints.test.ts)

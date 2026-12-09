@@ -7,10 +7,6 @@
         "README.md",
         "acceptance/README.md",
         "docs/AGENTS.md",
-        "docs/CLAUDE.md",
-        "docs/official-window-bridge.md",
-        "docs/session-board-typescript-investigation.md",
-        "docs/ui-integration-report.md",
-        "docs/verification-report.md"
+        "docs/CLAUDE.md"
     ]
 }

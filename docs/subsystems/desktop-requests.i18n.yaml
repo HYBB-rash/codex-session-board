@@ -5,12 +5,12 @@
 /desktop-requests-and-connection-ownership:
   en: 9f4ea0f5ace142ab
   zh: 976d429d791c0323
-/desktop-requests-and-connection-ownership/which-reply-can-complete-a-request:
-  en: f36f640bee10464d
-  zh: 6e76ba47b842fc92
-/desktop-requests-and-connection-ownership/reconnection-and-write-outcomes:
-  en: 8c5b65346c9aea72
-  zh: c9fc4424becb06fa
+/desktop-requests-and-connection-ownership/two-layers-of-receipt-ownership:
+  en: 5cd777ea09f4ecab
+  zh: 086d5f877c34c68c
+/desktop-requests-and-connection-ownership/connection-retirement-and-applied-writes:
+  en: dbfde37fc62d4852
+  zh: 376b0e2729c673e4
 /desktop-requests-and-connection-ownership/service-instance-and-board-account:
-  en: edb327a9432341dc
-  zh: 39f3d55ebf22d827
+  en: 855f0f80ed2eaf09
+  zh: f2959e2365cf1b04

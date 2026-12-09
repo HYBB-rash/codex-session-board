@@ -11,7 +11,7 @@
 - 开工先读[架构概览](docs/architecture.zh.md)。进入目标目录前，补读尚未加载的各级适用 `AGENTS.md`。
 - `src/` 是产品实现，入口和各模块职责见[源码导航](src/README.zh.md)。
 - `scripts/` 维护构建、打包、安装和提交检查。`acceptance/` 维护冻结行为模型、验收脚本和发布证据。
-- `docs/` 保存架构和验收资料，写入前读[文档规则](docs/AGENTS.md)。`.agents/notes/` 保存[长期决策理由](.agents/notes/README.zh.md)，`.agents/skills/` 保存项目工作流。
+- `docs/` 保存架构与跨模块设计，写入前读[文档规则](docs/AGENTS.md)。`.agents/notes/` 保存[长期决策理由](.agents/notes/README.zh.md)，`.agents/skills/` 保存项目工作流。
 
 ## 上下文提交
 

@@ -14,7 +14,7 @@ Status: implemented
 
 ## 考虑过的方案
 
-旧插件自行发现后台，并管理 SSH 连接和探针的生命周期。沿用这套方案会重复连接管理和分区解析。[重写调查](../../../../docs/session-board-typescript-investigation.md#已有连接能替代哪些插件工作)记录了桌面已有的能力。
+旧插件自行发现后台，并管理 SSH 连接和探针的生命周期。沿用这套方案会重复连接管理和分区解析。Fedora 测试副本的页面探针曾直接用窗口已有连接读回本机和 MacBook Pro 会话。后续写入证据见[原生移卡检查点](../../../../acceptance/session-board-native-checkpoint.md)。
 
 ## 后果
 

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/board-edits.md
 /input-manual-placement-and-titles:
-  en: 8796e4393271c5dc
+  en: 97ae4dd9f4488155
   zh: b4ee2d6c5871d7de
-/input-manual-placement-and-titles/observing-and-confirming-input:
-  en: a03419e773b0a88a
-  zh: af16e7b75d09a68e
-/input-manual-placement-and-titles/when-a-phase-supersedes-a-selection:
-  en: 646b77f2f556a836
-  zh: 36a4ced8c3c929b6
-/input-manual-placement-and-titles/a-saved-state-can-still-have-a-pending-title:
-  en: 8b6ccdbc2bd427d3
-  zh: b089880e59cd1401
+/input-manual-placement-and-titles/when-input-counts-as-confirmed:
+  en: 9f1c1c356b06ede1
+  zh: 354618f8c6bdeab7
+/input-manual-placement-and-titles/when-manual-placement-gives-way:
+  en: 254ff0da43fe70df
+  zh: 77e1d6b6ff1c90db
+/input-manual-placement-and-titles/local-edits-and-native-rename:
+  en: 9520690f32477f10
+  zh: d4a21d983ddf2097

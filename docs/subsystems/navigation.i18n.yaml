@@ -5,15 +5,9 @@
 /native-navigation-and-layout-contract:
   en: 53edccd3c560cba2
   zh: 3d39799e88d32f96
-/native-navigation-and-layout-contract/window-and-mount-ownership:
-  en: db2aabeb341d26de
-  zh: d9d7b7f875154227
-/native-navigation-and-layout-contract/navigation:
-  en: f21726be738ce5e9
-  zh: 2515b3b047e9e5d6
-/native-navigation-and-layout-contract/layout:
-  en: 55db10cc3813fc39
-  zh: 2467f0b55d6705c8
-/native-navigation-and-layout-contract/feature-integration:
-  en: 51188b23821a5e45
-  zh: d7e2443055ba5fec
+/native-navigation-and-layout-contract/window-mount-and-navigation:
+  en: 1732571981828bf2
+  zh: f4a08f4f553706e4
+/native-navigation-and-layout-contract/request-acceptance-and-page-readiness:
+  en: f386cafa13fb7985
+  zh: 11901c4b1c7cf434

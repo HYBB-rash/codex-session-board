@@ -2,36 +2,21 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write docs/subsystems/session-board.md
-/session-board-boundaries:
-  en: d33129b2937431b7
-  zh: 5155da0260f2d91d
-/session-board-boundaries/desktop-ownership:
-  en: 72536e796f96fd1d
-  zh: 9025a3ae0cea41fc
-/session-board-boundaries/cloud-session-pilot:
-  en: a986e73f82e6268f
-  zh: c7081f9994494f53
-/session-board-boundaries/local-state-and-public-operations:
-  en: f2e049d1b5584d97
-  zh: d6d7fd7e0420823a
-/session-board-boundaries/column-sorting:
-  en: a42917a61abf9213
-  zh: b5f1d6c9fd3f7205
-/session-board-boundaries/priority:
-  en: a54b19f8e83cf828
-  zh: a7e489e48193eb2a
-/session-board-boundaries/session-cards-and-placement:
-  en: 8484a715a3e39cbd
-  zh: 2c1ceacbdb49686b
-/session-board-boundaries/recent-results:
-  en: 6829ad60c266a8d1
-  zh: 4bfd7dd4d9a9fe5f
-/session-board-boundaries/project-management:
-  en: b16912d1fe4f63e7
-  zh: bde4e44b6145a067
-/session-board-boundaries/todo-launch-validation:
-  en: 0f8a584862131265
-  zh: be092753ac474e40
-/session-board-boundaries/todo-deletion:
-  en: 1d8ec0766e3fefbf
-  zh: 2386d501db9e1a4d
+/session-board-contract:
+  en: 23f9375e6a1128a9
+  zh: cf7deb59c1fae4d2
+/session-board-contract/desktop-ownership:
+  en: e84afffe6677993e
+  zh: 8a57adf6aae71713
+/session-board-contract/cloud-catalog-and-write-confirmation:
+  en: bf1bc90e8b2d7cb8
+  zh: 4e918cf0c4682ba2
+/session-board-contract/column-sorting:
+  en: 22bb1f33fe96d7d8
+  zh: e22639689eb4bb8e
+/session-board-contract/focus-after-an-overlay-closes:
+  en: 02f09d425bb38930
+  zh: c295a77795185c6a
+/session-board-contract/todo-launch-validation:
+  en: 2b065b42c256d6ef
+  zh: 548229c2f80badac

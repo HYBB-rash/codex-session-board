@@ -14,7 +14,7 @@ The board uses the window's desktop connection for live session operations. See 
 
 ## Alternatives considered
 
-The previous plugin discovered backends and kept its own SSH and probe lifecycle. Reusing that approach would duplicate connection management and section resolution. The [rewrite investigation](../../../../docs/session-board-typescript-investigation.md#已有连接能替代哪些插件工作) records what the desktop could already provide.
+The previous plugin discovered backends and kept its own SSH and probe lifecycle. Reusing that approach would duplicate connection management and section resolution. A page probe in the Fedora test copy read back both local and MacBook Pro sessions through the window's existing connections. See the [native move checkpoint](../../../../acceptance/session-board-native-checkpoint.md) for subsequent write evidence.
 
 ## Consequences
 

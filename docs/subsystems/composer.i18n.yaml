@@ -5,12 +5,9 @@
 /native-composer-contract:
   en: 440e2c5469fc6a06
   zh: fb0e659d40299409
-/native-composer-contract/session-ownership:
-  en: cf5a4522afd098cc
-  zh: 9695204fcb049e07
-/native-composer-contract/draft-and-submission:
-  en: b44f51dad9542b1e
-  zh: eeb847af83ded148
-/native-composer-contract/feature-integration:
-  en: 5ade032828ccf7a1
-  zh: 8d38ca9bbf244e53
+/native-composer-contract/editor-feature-session-and-card:
+  en: 145d20c2af8838da
+  zh: dd8af6e23593790f
+/native-composer-contract/draft-round-trip-boundary:
+  en: d81ae54073db81f4
+  zh: 6c4a60cdeb29a188
