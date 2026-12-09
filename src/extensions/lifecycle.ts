@@ -94,10 +94,8 @@ function supersededPhase(
     return (freshInput || activity.phase?.terminal) && observedAt !== null && observedAt < latest;
 }
 
-export function wasCloudRunning(
-    record?: CardRecord,
-): record is CardRecord & { state: "in_progress" } {
-    return record?.state === "in_progress" && !record.manual;
+export function wasCloudRunning(record?: CardRecord): record is CardRecord {
+    return record !== undefined && lifecycleState(record) === "in_progress" && !record.manual;
 }
 
 export function observeCloudRecord(
@@ -109,24 +107,23 @@ export function observeCloudRecord(
     const before = saved ?? emptyRecord;
     const { turnId, phase } = activity;
     const freshInput = turnId !== null && turnId !== before.inputKey;
-    const freshPhase = phase !== null && phase.key !== before.phaseKey;
     const at = cloudTime(phase?.at);
     const latest = before.cloudPhaseAt ?? 0;
     if (supersededPhase(activity, at, latest, freshInput)) return undefined;
+    if (phase && staleExecution(phase, before.execution)) return undefined;
     const placement = cloudPlacement(before, activity, freshInput, since, now);
-    if (freshPhase && phase.terminal && wasCloudRunning(before) && !placement) return undefined;
+    if (phase?.terminal && wasCloudRunning(before) && !placement) return undefined;
     const laterPhaseAt = at !== null && at <= now && at > latest;
-    if (!freshInput && !freshPhase && !laterPhaseAt && !placement) return undefined;
+    if (!freshInput && !laterPhaseAt && !placement) return undefined;
     const next = {
         ...before,
         ...(freshInput && { inputKey: turnId, inputVersion: before.inputVersion + 1 }),
-        ...(phase && { phaseKey: phase.key }),
+        ...(placement && { phaseKey: placement.key }),
         ...(laterPhaseAt && { cloudPhaseAt: at }),
         version: before.version + 1,
     };
     if (!placement) return next;
-    const { deferred: _deferred, ...record } = next;
-    return { ...record, state: placement.state, reason: placement.reason, manual: false };
+    return executionRecord(next, placement);
 }
 
 function cloudPlacement(

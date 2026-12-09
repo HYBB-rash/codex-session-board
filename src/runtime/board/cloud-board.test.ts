@@ -976,7 +976,11 @@ test("direct editing and opening saved cloud cards use an exact App read during 
         );
         assert(liveChat?.canOpen && liveChat.canRestore);
         assert.equal(liveChat.cloudProject, "Current project");
-        await board.edit(base, { ...sessionRevision(liveWork), state: null, note: "Work note" });
+        await board.edit(base, {
+            ...sessionRevision(liveWork),
+            intent: "save-note",
+            note: "Work note",
+        });
         assert.equal((await board.snapshot(base, false)).sessions[0]?.note, "Work note");
         await board.changeConversation(
             liveWork.id,
@@ -1068,7 +1072,7 @@ test("a newer cross-window archive prevents editing after a delayed cache lookup
     assert(cached && !cached.readOnly && cached.priorityRevision);
     const editing = [
         board.verifyEdit(cached.id),
-        board.edit(base, { ...sessionRevision(cached), state: "review" }),
+        board.edit(base, { ...sessionRevision(cached), intent: "defer" }),
         board.priority(cached.id, {
             ...cached.priorityRevision,
             kind: "cloud",
@@ -1225,7 +1229,7 @@ for (const { source, archive } of cachedArchiveCases) {
     });
 }
 
-test("rate-limited Chat and Work save local notes while keeping cached placement and cloud changes locked", async () => {
+test("rate-limited Chat and Work keep cached notes, placement and cloud changes locked", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const oldChat = cloudConversation({
         id: "00000000-0000-4000-8000-00000000013a",
@@ -1245,7 +1249,7 @@ test("rate-limited Chat and Work save local notes while keeping cached placement
         title: "Active Chat",
     });
     let currentOwner = owner;
-    let appOwner = owner;
+    const appOwner = owner;
     let clock = 1000000;
     let limited = false;
     let rows = [oldChat, oldWork, activeChat];
@@ -1340,33 +1344,19 @@ test("rate-limited Chat and Work save local notes while keeping cached placement
     );
     assert.equal(refused.status, "rejected");
     assert.match(refused.message, /当前无法恢复此云端会话/);
-    await assert.rejects(
-        reopened.edit(base, { ...sessionRevision(work), state: null, note: "Draft" }),
-        /无法编辑此云端会话/,
-    );
     for (const card of [work, active]) {
-        assert.equal(card.canEditCloudNote, true);
-        await reopened.verifyEdit(card.id);
-        const edit = { ...sessionRevision(card), note: " Updated " };
-        const receipt = await reopened.edit(base, edit, true);
-        assert(receipt.session.readOnly && receipt.session.canEditCloudNote);
-        assert.deepEqual(records[card.id], { ...prior, version: 5, note: "Updated" });
-        await assert.rejects(reopened.edit(base, edit, true), /已更新/);
+        assert.equal(card.canEditCloudNote, undefined);
+        await assert.rejects(reopened.verifyEdit(card.id), /无法编辑此云端会话/);
+        await assert.rejects(
+            reopened.edit(
+                base,
+                { ...sessionRevision(card), intent: "save-note", note: "Updated" },
+                true,
+            ),
+            /无法编辑此云端会话/,
+        );
+        assert.deepEqual(records[card.id], prior);
     }
-    const draft = { ...sessionRevision({ ...work, version: 5 }), note: "Wrong workspace" };
-    appOwner = { ...owner, userId: "different user" };
-    await assert.rejects(reopened.edit(base, draft, true), /App 账号已变更/);
-    assert.equal(records[work.id]?.note, "Updated");
-    appOwner = owner;
-    const persisted = await createCloudBoard(desktop, ports, () => clock).snapshot(
-        base,
-        true,
-        true,
-    );
-    assert.deepEqual(
-        persisted.sessions.map(({ note }) => note),
-        ["Updated", "Updated"],
-    );
     assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
 
     rows = [{ ...oldWork, title: "Current title" }];
@@ -2235,7 +2225,14 @@ test("App-acknowledged drafts appear before history and use the same card after 
     assert(pendingChat);
     assert.equal((await board.open(pendingChat.id)).threadId, chat.id);
     const { id, version, inputVersion, sectionVersion } = pendingChat;
-    await board.edit(base, { id, version, inputVersion, sectionVersion, note: "Keep" }, true);
+    await assert.rejects(
+        board.edit(
+            base,
+            { id, version, inputVersion, sectionVersion, intent: "save-note", note: "Keep" },
+            true,
+        ),
+        /等 App 同步新会话/,
+    );
     assert.equal(
         (
             await board.changeConversation(
@@ -2267,7 +2264,7 @@ test("App-acknowledged drafts appear before history and use the same card after 
     assert.deepEqual(
         confirmed.map(({ title, note, canRename }) => [title, note, canRename]),
         [
-            ["App title 0", "Keep", true],
+            ["App title 0", "", true],
             ["App title 1", "", true],
         ],
     );
@@ -2867,7 +2864,7 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
         assert.deepEqual(opened, [project.id]);
         await board.edit(base, {
             ...sessionRevision(card),
-            state: null,
+            intent: "save-note",
             note: "Saved before history",
         });
         const rename: CloudChange = { kind: "rename", title: "Renamed", previousTitle: card.title };
@@ -2960,23 +2957,27 @@ test("Chat and Work keep their observed phase on note edits and remain archivabl
     });
     const base = {
         accountScope: owner.accountScope,
-        states: { review: "Review", in_progress: "Running" },
+        states: { review: "Review", in_progress: "Running", deferred: "Deferred" },
         sessions: [] as BoardSession[],
     };
     const { sessions } = await board.snapshot(base, true);
     assert.equal(sessions.length, 2);
     for (const card of sessions) {
-        const edit = { ...sessionRevision(card), state: "review", note: "Next step" };
+        const edit = { ...sessionRevision(card), intent: "save-note", note: "Next step" };
         const { session } = await board.edit(base, edit);
         assert.deepEqual(records[card.id], { ...prior, version: 5, note: "Next step" });
         assert.equal(session.reason, prior.reason);
+        await assert.rejects(
+            board.edit(base, { ...sessionRevision(session), state: "in_progress" }),
+            /操作意图/,
+        );
         const moved = await board.edit(base, {
             ...sessionRevision(session),
-            state: "in_progress",
+            intent: "defer",
             note: session.note,
         });
         assert.equal(moved.session.manual, true);
-        assert.equal(moved.session.state, "in_progress");
+        assert.equal(moved.session.state, "deferred");
         assert.equal(moved.session.note, "Next step");
     }
     const placed = await board.snapshot(base, false, true);
@@ -2987,8 +2988,8 @@ test("Chat and Work keep their observed phase on note edits and remain archivabl
             canArchive,
         ]),
         [
-            ["chat", "in_progress", true],
-            ["work", "in_progress", true],
+            ["chat", "deferred", true],
+            ["work", "deferred", true],
         ],
     );
     const activeTurn = "00000000-0000-4000-8000-000000000099";
@@ -3019,10 +3020,16 @@ test("Chat and Work keep their observed phase on note edits and remain archivabl
             canArchive,
         ]),
         [
-            ["chat", "in_progress", false],
-            ["work", "in_progress", false],
+            ["chat", "deferred", false],
+            ["work", "deferred", false],
         ],
     );
+    for (const card of executing.sessions) {
+        await assert.rejects(
+            board.edit(base, { ...sessionRevision(card), intent: "defer" }),
+            /执行尚未结束/,
+        );
+    }
 });
 
 test("saved Chat and Work accept placement and priority before the catalogue loads", async () => {
@@ -3077,7 +3084,7 @@ test("saved Chat and Work accept placement and priority before the catalogue loa
     });
     const base = {
         accountScope: owner.accountScope,
-        states: { review: "Review" },
+        states: { review: "Review", deferred: "Deferred" },
         sessions: [] as BoardSession[],
     };
     try {
@@ -3088,8 +3095,8 @@ test("saved Chat and Work accept placement and priority before the catalogue loa
         assert(savedChat && !savedChat.readOnly && savedChat.canDefer);
         assert(savedWork && !savedWork.readOnly && savedWork.priorityRevision);
         assert.deepEqual(exactReads, []);
-        const placed = await board.edit(base, { ...sessionRevision(savedChat), state: "review" });
-        assert.equal(placed.session.state, "review");
+        const placed = await board.edit(base, { ...sessionRevision(savedChat), intent: "defer" });
+        assert.equal(placed.session.state, "deferred");
         assert.equal(placed.session.note, "Keep");
         assert.equal(placed.session.priority, "medium");
         assert.deepEqual(
@@ -3112,8 +3119,16 @@ test("saved Chat and Work accept placement and priority before the catalogue loa
         finishDirectory({ conversations, projects: [], issues: [], conflicts: [] });
     }
     const merged = await board.snapshot(base, true);
-    assert.equal(merged.sessions.find(({ threadId }) => threadId === chat.id)?.state, "review");
+    const retired = merged.sessions.find(({ threadId }) => threadId === chat.id);
+    assert.equal(retired?.state, "deferred");
     assert.equal(merged.sessions.find(({ threadId }) => threadId === work.id)?.priority, "high");
+    assert(retired);
+    board.invalidate();
+    assert.equal((await board.snapshot(base, true)).sessions[0]?.version, retired.version);
+    await assert.rejects(
+        board.edit(base, { ...sessionRevision(retired), intent: "save-note", note: "stale" }),
+        /会话已更新/,
+    );
 });
 
 test("active cloud cards copy the same private destination as the App", async () => {

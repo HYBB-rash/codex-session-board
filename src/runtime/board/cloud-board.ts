@@ -45,11 +45,18 @@ import {
     type ThreadId,
 } from "../../extensions/desktop/identity.js";
 import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
-import { observeCloudRecord, wasCloudRunning } from "../../extensions/lifecycle.js";
-import { type BoardState, cachedCardPresence } from "../../extensions/placement.js";
+import {
+    applySessionIntent,
+    canDeferLifecycle,
+    lifecycleState,
+    observeCloudRecord,
+    wasCloudRunning,
+} from "../../extensions/lifecycle.js";
+import { cachedCardPresence } from "../../extensions/placement.js";
 import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
 import type { CardRecord, RecordWrite } from "../../extensions/records.js";
 import type { BoardService } from "../../extensions/service.js";
+import { readSessionIntent, type SessionIntent } from "../../extensions/session-intent.js";
 import type { ConversationOpenAttempt, ConversationTarget } from "../../navigation/contract.js";
 import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../ui/controller.js";
 import type { BoardSession, sessionRevision } from "../../ui/session.js";
@@ -237,8 +244,23 @@ function unfinishedCloudRows(
     return unfinished;
 }
 
+function activeCloudActions(
+    row: CloudConversation,
+    generation: string,
+    id: string,
+    version: number,
+) {
+    if (row.archived || !writableCloudOrigin(row.origin)) return {};
+    const archiveTurn = confirmedCloudArchiveTurn(row);
+    return {
+        ...(archiveTurn && { cloudArchiveTurn: archiveTurn }),
+        sessionLink: { url: cloudSessionLinkUrl(row.id) },
+        priorityRevision: { storeId: generation, recordKey: id, version },
+    };
+}
+
 function projectCard(
-    scope: string,
+    { owner: { accountScope: scope }, generation }: Visit,
     row: CloudConversation,
     projects: readonly CloudProject[],
     states: Snapshot["states"],
@@ -250,15 +272,9 @@ function projectCard(
     const id = cardId(scope, row.id);
     const project = projects.find(({ id }) => id === row.projectId);
     const recentReplyAt = cloudReplyTime(row);
-    const { version, note, inputVersion, state, manual, reason } = record;
-    const archiveTurn = confirmedCloudArchiveTurn(row);
-    const activeActions = row.archived
-        ? {}
-        : {
-              ...(archiveTurn && { cloudArchiveTurn: archiveTurn }),
-              sessionLink: { url: cloudSessionLinkUrl(row.id) },
-              priorityRevision: { storeId: scope, recordKey: id, version },
-          };
+    const { version, note, inputVersion, manual } = record;
+    const state = lifecycleState(record);
+    const reason = record.execution?.reason ?? record.reason;
     return {
         id,
         ...projectTitle(row, retryable ? undefined : pending),
@@ -273,10 +289,11 @@ function projectCard(
             }),
         ...cloudWriteActions(row, record, writes, pending, retryable),
         canOpen: true,
-        canDefer: true,
-        readOnly: row.archived,
+        canDefer: canDeferLifecycle(cloudConversationRunning(row) ? "in_progress" : state),
+        lifecycleManaged: true,
+        readOnly: row.archived || !writableCloudOrigin(row.origin),
         priority: record.priority ?? undefined,
-        ...activeActions,
+        ...activeCloudActions(row, generation, id, version),
         threadId: row.id,
         accountScope: scope,
         updatedAt: row.updatedAt ?? 0,
@@ -287,7 +304,7 @@ function projectCard(
         deferReason: record.deferred?.reason ?? null,
         version,
         inputVersion,
-        sectionVersion: id,
+        sectionVersion: JSON.stringify([generation, id]),
         manual: manual ?? false,
         ...(reason && { reason }),
     };
@@ -307,7 +324,7 @@ function projectSnapshot<T extends Snapshot>(
     const project = (row: CloudConversation, writes: boolean) => {
         const pending = active.unsettled.get(row.id);
         return projectCard(
-            owner.accountScope,
+            active,
             retainCloudReplyTime(row, active.replyTimes.get(row.id)),
             projects,
             base.states,
@@ -391,13 +408,8 @@ function projectCachedCard(
         canRename: false,
         canChangeCloudProject: false,
         ...(canEdit && { canVerifyCloudEdit: true as const }),
-        ...(writes && canEditSavedNote(active, row) && { canEditCloudNote: true as const }),
         ...(checkedAt && { checkedAt: checkedAt / 1000 }),
     };
-}
-
-function canEditSavedNote(active: Visit, row: CloudConversation) {
-    return active.cooldown.paused() && !row.archived && writableCloudOrigin(row.origin);
 }
 
 function canVerifySavedCloudCard(active: Visit, row: CloudConversation) {
@@ -434,7 +446,7 @@ function restoreReplyTimes(active: Visit, rows: CloudConversation[]) {
 }
 
 type CloudEdit = Partial<ReturnType<typeof sessionRevision>> & {
-    state?: BoardState | null;
+    intent: SessionIntent;
     note?: string;
     deferReason?: string;
 };
@@ -457,36 +469,21 @@ function editedNote(edit: CloudEdit, previous = emptyRecord): CardRecord {
 function editedRecord(
     edit: CloudEdit,
     card: BoardSession,
-    states: Snapshot["states"],
-    before?: CardRecord,
-): CardRecord {
-    if (
-        (edit.note !== undefined && typeof edit.note !== "string") ||
-        !(
-            edit.state === null ||
-            (typeof edit.state === "string" && Object.hasOwn(states, edit.state))
-        )
-    )
-        throw new Error("云端会话落位无效");
-    const reason = edit.state === "deferred" ? edit.deferReason?.trim() : undefined;
-    if (edit.state === "deferred" && !reason) throw new Error("请填写待处理原因");
-    const update = {
-        note: edit.note?.trim() ?? card.note,
-        version: card.version + 1,
-        inputVersion: card.inputVersion,
-    };
-    if (before && edit.state === card.state && reason === card.deferReason?.trim())
-        return { ...before, ...update };
-    const { deferred: _deferred, reason: _reason, ...previous } = before ?? {};
-    return {
-        ...previous,
-        ...update,
-        state: edit.state,
-        manual: edit.state !== null,
-        selectedAt: Date.now() / 1000,
-        ...(card.priority && { priority: card.priority }),
-        ...(reason && { deferred: { sectionVersion: card.id, reason } }),
-    };
+    row: CloudConversation,
+    before = emptyRecord,
+) {
+    if (edit.intent === "save-note") return editedNote(edit, before);
+    const record = applySessionIntent(
+        before,
+        edit.intent,
+        row.activity?.phase ?? null,
+        card.id,
+        edit.deferReason,
+        cloudConversationRunning(row),
+    );
+    if (edit.note !== undefined && typeof edit.note !== "string")
+        throw new Error("云端会话备注无效");
+    return { ...record, note: edit.note?.trim() ?? before.note, version: before.version + 1 };
 }
 
 export function createCloudBoard(
@@ -991,7 +988,7 @@ export function createCloudBoard(
 
     async function editableTarget(id: string) {
         const selected = target(id, true);
-        if (!selected.cached) return selected;
+        if (!selected.cached) return { ...selected, verified: false };
         const { active, row } = selected;
         if (row.archived || !canVerifySavedCloudCard(active, row))
             throw new Error("当前无法编辑此云端会话，请刷新后重试");
@@ -1005,7 +1002,26 @@ export function createCloudBoard(
         const confirmed = target(id);
         if (confirmed.row.archived || !writableCloudOrigin(confirmed.row.origin))
             throw new Error("当前无法编辑此云端会话，请刷新后重试");
-        return confirmed;
+        return { ...confirmed, verified: true };
+    }
+
+    function assertEditableRow(row: CloudConversation) {
+        if (row.archived || !writableCloudOrigin(row.origin))
+            throw new Error("当前没有可编辑的云端会话");
+    }
+
+    async function verifyPlacementTarget(
+        active: Visit,
+        row: CloudConversation,
+        verified: boolean,
+        intent: SessionIntent,
+    ) {
+        if (active.submittedDrafts.has(row.id))
+            throw new Error("请等 App 同步新会话后再修改云端信息");
+        const exact =
+            intent === "save-note" || verified ? row : await readAccessTarget(active, row, false);
+        assertEditableRow(exact);
+        return exact;
     }
 
     async function conversationForOpen(active: Visit, row: CloudConversation, cached: boolean) {
@@ -1277,6 +1293,14 @@ export function createCloudBoard(
         sync: () => {
             current();
         },
+        async observeInBackground() {
+            const active = current();
+            if (!active) return;
+            restoreCatalogue(active);
+            readInitialHistory(active);
+            const records = await ports.load(active.owner.accountScope);
+            if (current() === active) await observe(active, records);
+        },
         recordsChanged() {
             if (current()) publish();
         },
@@ -1464,11 +1488,11 @@ export function createCloudBoard(
         async priority(id: string, input: Partial<CloudPriorityEdit>) {
             const { active, row } = await editableTarget(id);
             const account = active.owner.accountScope;
-            if (row.archived || input.accountScope !== account)
+            if (row.archived || !writableCloudOrigin(row.origin) || input.accountScope !== account)
                 throw new Error("当前没有可修改优先级的云端会话");
             if (
                 input.kind !== "cloud" ||
-                input.storeId !== account ||
+                input.storeId !== active.generation ||
                 input.recordKey !== id ||
                 !isPriority(input.value)
             )
@@ -1523,47 +1547,32 @@ export function createCloudBoard(
             );
         },
         async verifyEdit(id: string) {
-            const { row } = await editableTarget(id).catch((error: unknown) => {
-                const saved = target(id, true);
-                if (!saved.cached || !canEditSavedNote(saved.active, saved.row)) throw error;
-                return saved;
-            });
-            if (row.archived || !writableCloudOrigin(row.origin))
-                throw new Error("当前无法编辑此云端会话，请刷新后重试");
+            const { row } = await editableTarget(id);
+            assertEditableRow(row);
         },
         async edit(base: Snapshot, input: object, writes = false) {
-            const edit = input as CloudEdit;
+            const edit = { ...input, intent: readSessionIntent(input) } as CloudEdit;
             const { id } = edit;
             if (typeof id !== "string") throw new Error("当前没有可编辑的云端会话");
-            const noteOnly = writes && edit.state === undefined;
-            const {
-                active,
-                row: live,
-                cached,
-            } = noteOnly ? target(id, true) : await editableTarget(id);
-            const submitted = active.submittedDrafts.get(live.id) === live;
+            const { active, row: live, cached, verified } = await editableTarget(id);
+
             const row = retainCloudReplyTime(live, active.replyTimes.get(live.id));
             const account = active.owner.accountScope;
-            if (
-                base.accountScope !== account ||
-                row.archived ||
-                (noteOnly && !writableCloudOrigin(row.origin))
-            )
-                throw new Error("当前没有可编辑的云端会话");
+            if (base.accountScope !== account) throw new Error("当前没有可编辑的云端会话");
+            assertEditableRow(row);
             const records = await ports.load(account);
             const projects = visibleCloudProjects(active);
-            const previous = projectCard(account, row, projects, base.states, records[id]);
+            const previous = projectCard(active, row, projects, base.states, records[id]);
             assertCloudRevision(edit, previous);
-            const record = noteOnly
-                ? editedNote(edit, records[id])
-                : editedRecord(edit, previous, base.states, records[id]);
+            const exact = await verifyPlacementTarget(active, row, verified, edit.intent);
+            const record = editedRecord(edit, previous, exact, records[id]);
             await confirmAccount(active);
+            assertEditableRow(target(id).row);
             await ports.save({ account, id, expected: previous.version, record });
             assertVisit(active);
-            const canWrite =
-                writes && !submitted && (!cached || canVerifySavedCloudCard(active, row));
+            const canWrite = writes && (!cached || canVerifySavedCloudCard(active, row));
             const saved = projectCard(
-                account,
+                active,
                 row,
                 projects,
                 base.states,

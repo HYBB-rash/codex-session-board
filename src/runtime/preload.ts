@@ -129,6 +129,7 @@ function observeDesktop(
     desktop: DesktopConnection,
     board: BoardService,
     sends: ReturnType<typeof createNativeSends>,
+    observeCloud: () => Promise<void>,
     signal: AbortSignal,
 ): void {
     const receive = (data: unknown) => {
@@ -158,8 +159,11 @@ function observeDesktop(
     );
     listen(signal, "codex_desktop:message-for-view", receive);
     const timer = window.setInterval(() => {
-        if (!signal.aborted && document.querySelector("[data-app-shell-workspace]"))
-            refreshObservedBoard(board, signal);
+        if (signal.aborted || !isNativeDesktopWindow()) return;
+        refreshObservedBoard(board, signal);
+        void observeCloud().catch((error: unknown) => {
+            if (!signal.aborted) proof("cloud-observation-failed", { error: String(error) });
+        });
     }, 4000);
     signal.addEventListener("abort", () => window.clearInterval(timer), { once: true });
 }
@@ -421,7 +425,7 @@ function desktopBoard(
     signal.addEventListener("abort", stopChanges, { once: true });
     recent = connectResults(board, signal, () => mountedBoard?.owner);
     relay(board, signal);
-    observeDesktop(desktop, board, sends, signal);
+    observeDesktop(desktop, board, sends, cloud.observeInBackground, signal);
     return startUiHost({
         onPageHide: stop,
         fetchState: () => ipcRenderer.invoke("codex-enhancer:ui-items"),

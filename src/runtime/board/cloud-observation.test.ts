@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Phase } from "../../extensions/activity.js";
 import { type CloudActivity, cloudActivity } from "../../extensions/cloud-activity.js";
 import { cloudConversation } from "../../extensions/cloud-directory.js";
-import { observeCloudRecord } from "../../extensions/lifecycle.js";
+import { lifecycleState, observeCloudRecord } from "../../extensions/lifecycle.js";
 import type { CardRecord } from "../../extensions/records.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { createCloudObservation } from "./cloud-observation.js";
@@ -16,6 +16,8 @@ function latch() {
     });
     return { promise, resolve };
 }
+
+const projected = (record?: CardRecord) => record && lifecycleState(record);
 
 function activity(turnId: string, state: Phase["state"], at: number): CloudActivity {
     return {
@@ -43,15 +45,15 @@ test("cloud activity keeps old history and manual choices while accepting a new 
         priority: "high",
     };
     const old = observeCloudRecord(existing, activity("earlier", "review", 10), 50, 100);
-    assert.equal(old?.state, "deferred");
+    assert.equal(projected(old), "deferred");
     assert.equal(old?.note, "Keep");
     assert.equal(old?.deferred?.reason, "later");
     const running = observeCloudRecord(old, activity("new", "in_progress", 70), 50, 100);
-    assert.equal(running?.state, "in_progress");
+    assert.equal(projected(running), "in_progress");
     assert.equal(running?.priority, "high");
     assert.equal(running?.deferred, undefined);
     const done = observeCloudRecord(running, activity("new", "review", 90), 95, 100);
-    assert.equal(done?.state, "review");
+    assert.equal(projected(done), "review");
     assert.equal(done?.inputVersion, running?.inputVersion);
     assert.equal(observeCloudRecord(done, activity("new", "review", 90), 95, 100), undefined);
 });
@@ -61,11 +63,11 @@ test("a manual edit protects its column against a completion older than the sele
     assert(current);
     const manual = { ...current, manual: true, state: "deferred" as const, selectedAt: 70 };
     assert.equal(
-        observeCloudRecord(manual, activity("turn", "review", 65), 50, 80)?.state,
+        projected(observeCloudRecord(manual, activity("turn", "review", 65), 50, 80) ?? manual),
         "deferred",
     );
     assert.equal(
-        observeCloudRecord(manual, activity("turn", "review", 75), 50, 80)?.state,
+        projected(observeCloudRecord(manual, activity("turn", "review", 75), 50, 80)),
         "review",
     );
 });
@@ -77,7 +79,7 @@ test("a confirmed turn started and finished during closure replaces the saved ru
     for (const state of ["review", "blocked"] as const) {
         const result = { ...activity("during-close", state, 150), promptAt: 110 };
         const updated = observeCloudRecord(saved, result, 180, 200);
-        assert.equal(updated?.state, state);
+        assert.equal(projected(updated), state);
         assert.equal(updated?.inputKey, "during-close");
         assert.equal(updated?.inputVersion, saved.inputVersion + 1);
         assert.equal(updated?.note, "Keep");
@@ -85,7 +87,7 @@ test("a confirmed turn started and finished during closure replaces the saved ru
         assert.equal(observeCloudRecord(updated, result, 180, 200), undefined);
 
         const manual = { ...saved, state: "deferred" as const, manual: true, selectedAt: 160 };
-        assert.equal(observeCloudRecord(manual, result, 180, 200)?.state, "deferred");
+        assert.equal(projected(observeCloudRecord(manual, result, 180, 200) ?? manual), "deferred");
     }
 });
 
@@ -98,7 +100,7 @@ test("an earlier or undated prompt cannot replace a saved running turn with hist
     for (const result of [missingPrompt, olderPrompt, impossiblePrompt])
         assert.equal(observeCloudRecord(running, result, 180, 200), undefined);
     const confirmed = observeCloudRecord(running, { ...missingPrompt, promptAt: 120 }, 180, 200);
-    assert.equal(confirmed?.state, "review");
+    assert.equal(projected(confirmed), "review");
 });
 
 test("a repeated App terminal result repairs an older ledger that saved the phase without moving", () => {
@@ -114,7 +116,7 @@ test("a repeated App terminal result repairs an older ledger that saved the phas
         note: "Keep",
     };
     const repaired = observeCloudRecord(inconsistent, result, 180, 200);
-    assert.equal(repaired?.state, "review");
+    assert.equal(projected(repaired), "review");
     assert.equal(repaired?.inputVersion, 2);
     assert.equal(repaired?.version, 5);
     assert.equal(repaired?.note, "Keep");
@@ -165,14 +167,14 @@ test("a server failure can replace a stop reason on the same cloud card and reco
         return activity;
     }
     const stopped = observeCloudRecord(undefined, result("client_stopped", 40), 20, 70);
-    assert.equal(stopped?.state, "blocked");
+    assert.equal(projected(stopped), "blocked");
     const failed = observeCloudRecord(stopped, result("server_error", 45), 20, 70);
-    assert.equal(failed?.state, "blocked");
-    assert.equal(failed?.reason, "本轮请求失败，需要处理后重试。");
+    assert.equal(projected(failed), "blocked");
+    assert.equal(failed?.execution?.reason, "本轮请求失败，需要处理后重试。");
     assert.equal(failed?.inputVersion, stopped?.inputVersion);
     assert.equal(observeCloudRecord(failed, result("server_error", 45), 20, 70), undefined);
     const recovered = observeCloudRecord(failed, result("", 65), 20, 70);
-    assert.equal(recovered?.state, "review");
+    assert.equal(projected(recovered), "review");
 });
 
 test("a busy cloud poll leaves room for a requested reply and backs off on rate limits", async () => {
@@ -750,7 +752,7 @@ test("polling rechecks an unfinished record after restart even when the active l
         update_time: 30,
     });
     let saved = observeCloudRecord(undefined, activity("turn", "in_progress", 20), 10, 20);
-    assert.equal(saved?.state, "in_progress");
+    assert.equal(projected(saved), "in_progress");
     const observer = createCloudObservation(
         {
             history: async (archived) => ({ rows: archived ? [] : [row], nextOffset: null }),
@@ -766,7 +768,7 @@ test("polling rechecks an unfinished record after restart even when the active l
         () => 320000,
     );
     await observer.run([row], new Set(), new Set([row.id]));
-    assert.equal(saved?.state, "review");
+    assert.equal(projected(saved), "review");
 });
 
 test("a submitted cloud ID is read without waiting for the history head to list it", async () => {
@@ -835,7 +837,7 @@ test("a submitted cloud ID is read without waiting for the history head to list 
     assert.equal(heads, 1);
     assert.equal(reads, 3);
     assert.equal(published, 2);
-    assert.equal(installed[0]?.state, "review");
+    assert.equal(projected(installed[0]), "review");
     assert.equal(installed[0]?.inputVersion, 1);
 });
 
