@@ -4,37 +4,37 @@
     "operation_registry_sha256": "aca7b518b375a217831c8ead3c7e7efe93cfff32a8b28ca58f04ef69a5297e15",
     "evidence": {
         "native-move": {
-            "file": "docs/session-board-native-checkpoint.md",
+            "file": "acceptance/session-board-native-checkpoint.md",
             "checkpoint_commit": "f3a1512",
             "coverage": "Fedora 宿主用 Chromium 拖动本机和 MacBook Pro 专用卡，原生侧栏与目标主机均读回；反向移卡使旧表单提交失败，已保存备注及草稿值保留。"
         },
         "fedora-desktop": {
-            "file": "docs/session-board-typescript-acceptance.md",
+            "file": "acceptance/session-board-typescript-acceptance.md",
             "checkpoint_commit": "dc27e05",
             "coverage": "Fedora 实际连接上的观察、预览、归档读回、原生导航和远程项目登记对话框。"
         },
         "fedora-package": {
-            "file": "docs/session-board-typescript-acceptance.md",
+            "file": "acceptance/session-board-typescript-acceptance.md",
             "checkpoint_commit": "e2565ec",
             "coverage": "0.3.7 从 Fedora 已安装网页入口激活、完全退出重启、页面读回、回退、卸载和数据夹具。"
         },
         "macos-package": {
-            "file": "docs/session-board-typescript-acceptance.md",
+            "file": "acceptance/session-board-typescript-acceptance.md",
             "checkpoint_commit": "e2565ec",
             "coverage": "MacBook Pro 清洁解包运行 0.3.7 测试和冻结模型，安装预检报告内嵌 ASAR 完整性摘要。"
         },
         "fedora-signed-package": {
-            "file": "docs/session-board-typescript-acceptance.md",
+            "file": "acceptance/session-board-typescript-acceptance.md",
             "checkpoint_commit": "e2565ec",
             "coverage": "0.3.7 在登录的 Enhancer 测试副本复验两端移卡、备注、标题、归档、排序及重启读回，随包 CLI 与 MCP 复用同一窗口。"
         },
         "native-mcp-and-remote-new": {
-            "file": "docs/session-board-typescript-acceptance.md",
+            "file": "acceptance/session-board-typescript-acceptance.md",
             "checkpoint_commit": "5e17a60",
             "coverage": "Fedora 0.3.7 使用已安装 MCP App 写专用卡备注，网页及 Enhancer 读回；新建远程专用项目的空白输入页、首条输入和显式归属读回。"
         },
         "mcp-global-fixtures": {
-            "file": "docs/session-board-typescript-acceptance.md",
+            "file": "acceptance/session-board-typescript-acceptance.md",
             "checkpoint_commit": "1e063d4",
             "coverage": "随包 MCP stdio 暴露单一原生全局入口和完整看板。MCP 工具与网页相互读回已保存的状态和备注，重启后仍可读回。"
         },
@@ -252,7 +252,7 @@
             "test": "section preflight only accepts unique replicas on the queried host"
         },
         "frozen-cross-replay": {
-            "file": "docs/session-board-typescript-acceptance.md",
+            "file": "acceptance/session-board-typescript-acceptance.md",
             "checkpoint_commit": "da7e451",
             "coverage": "指定提交的 Rust 及当前 TypeScript 分别运行同一独立模型的 520 条状态边和 1417 次操作，检查状态、版本、备注和查看、重开的持久数据。"
         },

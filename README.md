@@ -26,7 +26,7 @@ node dist/bin/codex-enhancer.js official uninstall-launcher
 
 如果日用 Codex 将登录缓存写在 `CODEX_HOME/auth.json`，且副本还没有自己的缓存，该命令会让副本引用同一份登录缓存。日用 `CODEX_HOME` 默认为 `~/.codex`。两个窗口使用同一份登录凭据，账号退出或切换可能影响另一个窗口。
 
-本轮交付 `0.3.33`。Fedora 44 x86_64 的 Codex `26.1111.71704` 已通过副本和原地模式的安装、启动、更新、回退和卸载验收。macOS arm64 另有对照用副本候选，剩余验收暂缓。 [下载与校验文件](docs/session-board-typescript-acceptance.md#0333-候选) · [macOS 暂缓项](docs/session-board-typescript-acceptance.md#本轮交付范围)
+以下为 `0.3.33` 的历史候选包示例。Fedora 44 x86_64 的 Codex `26.1111.71704` 已通过副本和原地模式的安装、启动、更新、回退和卸载验收。macOS arm64 另有对照用副本候选，剩余验收暂缓。 [下载与校验文件](acceptance/session-board-typescript-acceptance.md#0333-候选) · [macOS 暂缓项](acceptance/session-board-typescript-acceptance.md#本轮交付范围)
 
 在 Linux 候选包所在目录校验归档，再进入解压目录运行 Node.js 22 或更新版本。
 
@@ -125,7 +125,7 @@ sudo /usr/bin/node dist/bin/codex-enhancer.js install --in-place
 /usr/bin/node dist/bin/codex-enhancer.js status --in-place
 ```
 
-从原 Codex 图标启动，沿用该窗口已有的登录、项目和远程连接。系统归档备份、看板运行时和当前版本指针保存在 `/var/lib/codex-enhancer/`，归系统管理员所有。每个用户的看板数据保存在 `$XDG_STATE_HOME/codex-enhancer/in-place/`，缺省为 `~/.local/state/codex-enhancer/in-place/`。原地网页使用 `http://127.0.0.1:18768/`，公共 CLI 和 MCP 可用 `--state-dir` 指向原地数据目录。Fedora 44 已在隔离 RPM 环境验证沿用专用测试登录、项目和双端连接，完成原生移卡、原生 MCP App 和卸载复验。现场覆盖见[验收记录](docs/session-board-typescript-acceptance.md)。
+从原 Codex 图标启动，沿用该窗口已有的登录、项目和远程连接。系统归档备份、看板运行时和当前版本指针保存在 `/var/lib/codex-enhancer/`，归系统管理员所有。每个用户的看板数据保存在 `$XDG_STATE_HOME/codex-enhancer/in-place/`，缺省为 `~/.local/state/codex-enhancer/in-place/`。原地网页使用 `http://127.0.0.1:18768/`，公共 CLI 和 MCP 可用 `--state-dir` 指向原地数据目录。Fedora 44 已在隔离 RPM 环境验证沿用专用测试登录、项目和双端连接，完成原生移卡、原生 MCP App 和卸载复验。现场覆盖见[验收记录](acceptance/session-board-typescript-acceptance.md)。
 
 校验新版归档后，用新版解压目录里的 CLI 执行 `update`。对于指纹匹配的 Codex `26.1120.50957`、`26.1123.101703` 和 `26.1201.41126`，首次安装和更新都会接入 TODO 原生补丁，并保留原始归档备份。更新中断后，完全退出 Codex，再运行同一条更新命令。`rollback` 切换看板运行时版本，重新启动 Codex 后生效。完全退出 Codex 后执行 `uninstall` 可恢复原始归档。
 
@@ -160,7 +160,7 @@ MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--s
 
 在 `state/session-board/config.json` 设置 `mode`（`four`、`five` 或 `legacy`）和 `syncTitles`。默认显示进行中、待审阅、待处理、已阻塞和未归列区，标题同步默认关闭。卡片标题右侧的「归档会话」执行单条 Codex 归档，顶部「已归档会话」用于查找、查看和恢复由看板归档的会话。旧配置中的定时间隔不生效。
 
-macOS 官方窗口默认显示任务分区切换、项目范围、宽版看板入口和「近期结果」。可分别用 `taskSidebar: false` 和 `recentResults: false` 关闭任务侧栏和近期结果。已有状态和备注沿用原有存储，切换到主机共享任务状态时按[主机任务迁移流程](docs/session-board-host-tasks.md)核对后启用。
+macOS 官方窗口默认显示任务分区切换、项目范围、宽版看板入口和「近期结果」。可分别用 `taskSidebar: false` 和 `recentResults: false` 关闭任务侧栏和近期结果。已有状态和备注沿用原有存储，切换到主机共享任务状态时按[主机任务迁移流程](scripts/host-task-migration.md)核对后启用。
 
 升级时先保留原生「待归档」分区，再从当前 Enhancer 的 CLI 生成只读迁移清单。
 
@@ -199,4 +199,4 @@ bash scripts/package.sh 0.3.23 state/acceptance/packages linux-x86_64
 bash scripts/package.sh 0.3.23 state/acceptance/packages macos-arm64
 ```
 
-查看 [Fedora 原生移卡检查点](docs/session-board-native-checkpoint.md)、[冻结模型对照](acceptance/typescript-model.md)、[逐项验收清单](acceptance/candidate-map.json)和[统一发布门槛](acceptance/release-gate.md)。
+查看 [Fedora 原生移卡检查点](acceptance/session-board-native-checkpoint.md)、[冻结模型对照](acceptance/typescript-model.md)、[逐项验收清单](acceptance/candidate-map.json)和[统一发布门槛](acceptance/release-gate.md)。

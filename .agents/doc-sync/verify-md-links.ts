@@ -16,9 +16,8 @@ import { isArchivedAgentNotePath, uniqueRepoFiles } from './repo-files.ts'
 const root = resolve(import.meta.dirname, '../..')
 
 const localEvidenceSources = new Set([
-  'docs/session-board-native-checkpoint.md',
-  'docs/session-board-typescript-acceptance.md',
-  'docs/session-board-typescript-goal.md',
+  'acceptance/session-board-native-checkpoint.md',
+  'acceptance/session-board-typescript-acceptance.md',
 ])
 
 /** Repo-authored Markdown checked for relative links. */

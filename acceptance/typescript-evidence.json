@@ -65,13 +65,13 @@
         "MANUAL-001": {
             "sources": ["src/extensions/records.ts", "src/extensions/service.ts"],
             "checks": ["four_column_state_edges_match_the_typescript_service"],
-            "evidence": "Fedora 原生移卡实测保留了本机和远端专用卡原备注。见 docs/session-board-native-checkpoint.md。",
+            "evidence": "Fedora 原生移卡实测保留了本机和远端专用卡原备注。见 acceptance/session-board-native-checkpoint.md。",
             "missing": "还需确认全部模式相应的人工选项，以及可回读的变更历史持久保存。"
         },
         "MANUAL-002": {
             "sources": ["src/extensions/service.ts", "src/extensions/records.ts"],
             "checks": ["input_ids_ignore_order_and_assistant_updates"],
-            "evidence": "Fedora 本机及远端旧表单均在原生侧栏异动后拒绝并保留草稿。见 docs/session-board-native-checkpoint.md。",
+            "evidence": "Fedora 本机及远端旧表单均在原生侧栏异动后拒绝并保留草稿。见 acceptance/session-board-native-checkpoint.md。",
             "missing": "还需同轮新增输入夺取旧表单版本、两个同时提交及同一 ID 跨账号主机的自动对照。"
         },
         "MANUAL-003": {
@@ -112,7 +112,7 @@
         },
         "DISCOVERY-001": {
             "sources": ["src/extensions/desktop/connection.ts", "src/extensions/service.ts"],
-            "evidence": "Fedora 窗口已读到本机及 MacBook Pro 的专用会话。见 docs/session-board-native-checkpoint.md。",
+            "evidence": "Fedora 窗口已读到本机及 MacBook Pro 的专用会话。见 acceptance/session-board-native-checkpoint.md。",
             "missing": "尚缺 cli、vscode、appServer 各来源及模型提供方，重复或无尽分页和非交互排除的端到端证据。"
         },
         "DISCOVERY-002": {
@@ -136,12 +136,12 @@
                 "src/compat/server.ts",
                 "src/compat/mcp.ts"
             ],
-            "evidence": "Fedora 在 Enhancer 正式 Vue 看板使用本机和真实远端卡。见 docs/session-board-native-checkpoint.md。",
+            "evidence": "Fedora 在 Enhancer 正式 Vue 看板使用本机和真实远端卡。见 acceptance/session-board-native-checkpoint.md。",
             "missing": "尚缺正式发行产物在两个桌面宿主直接点击入口、MCP/备用网页同账号共享状态的实测。"
         },
         "UI-001": {
             "sources": ["src/ui/drag.ts", "src/ui/SessionColumns.vue", "src/extensions/service.ts"],
-            "evidence": "Fedora 的本机和远端专用卡都经过真实拖拽、原生侧栏和独立分区读回，备注保留。见 docs/session-board-native-checkpoint.md。",
+            "evidence": "Fedora 的本机和远端专用卡都经过真实拖拽、原生侧栏和独立分区读回，备注保留。见 acceptance/session-board-native-checkpoint.md。",
             "missing": "同列、拖出看板、横向及边缘自动滚动以及 macOS 桌面尚未取证。"
         },
         "UI-002": {

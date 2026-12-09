@@ -20,4 +20,4 @@
 
 回退核对迁移 ID、凭证路径唯一性、文件摘要和目录内容，再将导入目录移入保留的备份。运行时不再读取导入的历史，后续本地修改继续保留。[迁移回归](legacy.test.ts)覆盖并发发布、远端数据库损坏、WAL 中已提交与未提交的写入、非 UUID 会话键，以及人工修改后的回退。
 
-命令和绑定配置见[安装说明](../../README.md)。`task-migration` 将符合条件的记录写入所属主机台账，逐项报告已导入与待核对结果。`archive-migration` 将旧「待归档」分区中的活动会话移到「待审阅」。两者均由[看板服务](../extensions/service.ts)通过当前桌面执行，预览和恢复方式分别见[主机迁移手册](../../docs/session-board-host-tasks.md)和[安装说明](../../README.md)。
+命令和绑定配置见[安装说明](../../README.md)。`task-migration` 将符合条件的记录写入所属主机台账，逐项报告已导入与待核对结果。`archive-migration` 将旧「待归档」分区中的活动会话移到「待审阅」。两者均由[看板服务](../extensions/service.ts)通过当前桌面执行，预览和恢复方式分别见[主机迁移手册](../../scripts/host-task-migration.md)和[安装说明](../../README.md)。

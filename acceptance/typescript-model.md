@@ -17,4 +17,4 @@ python3 -B acceptance/verify-typescript.py --model-only
 
 上游 Rust 形式模型的 138,040 条会话边、分区配置、账号组合、归档及远端草稿边，以及变化日志和标题任务的原子性断言仍待迁移。真实桌面、正式产物和外部环境证据也仍需补齐。
 
-2026 年 11 月 22 日，修复同轮新阶段识别后，10 项对照全部通过，包含全部 520 条状态转换。31 项发布验收仍有待验证项，详见 [真实宿主及交付证据](../docs/session-board-typescript-acceptance.md)。
+2026 年 11 月 22 日，修复同轮新阶段识别后，10 项对照全部通过，包含全部 520 条状态转换。31 项发布验收仍有待验证项，详见 [真实宿主及交付证据](session-board-typescript-acceptance.md)。
