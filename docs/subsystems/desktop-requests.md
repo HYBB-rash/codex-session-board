@@ -19,3 +19,5 @@ The task sidebar follows the main conversation actually displayed in its window.
 ## Service instance and board account
 
 Credentials establish the service instance. A port can be reused, and the same instance can switch accounts. Recheck the originating account for both live replies and offline fallback to prevent old-account results from reaching the new account. [Compatibility service](../../src/compat/README.md) · [Account-switch regression](../../src/compat/entrypoints.test.ts)
+
+A client can obtain valid credentials for a replacement service and still submit a card form captured earlier. Host task forms therefore bind to a connection generation that is unique across service lifetimes, even when the account, host and ledger revision are identical. [Stale form regression](../../src/extensions/discovery.test.ts)
