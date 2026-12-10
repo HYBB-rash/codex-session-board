@@ -128,13 +128,21 @@ interface MutationPorts {
     dispatched?(): boolean;
 }
 
-function rejection(change: CloudChange, row: CloudConversation): string | undefined {
+export function cloudMutationAccessError(change: CloudChange, row: CloudConversation) {
     if (!writableCloudOrigin(row.origin)) return "此云端会话的来源尚未支持写入";
+    if (row.archived && change.kind !== "archive") return "请先恢复会话，再修改会话信息";
+    if (!row.archived && row.activity?.unattributedInterruptionAt !== undefined)
+        return cloudInterruptionPending;
+    return undefined;
+}
+
+function rejection(change: CloudChange, row: CloudConversation): string | undefined {
+    const accessError = cloudMutationAccessError(change, row);
+    if (accessError) return accessError;
     if (change.kind === "rename" && row.title !== change.previousTitle)
         return "会话标题已更新，请核对当前标题后重新提交";
     if (change.kind === "project" && row.projectId !== change.previousProjectId)
         return "会话的项目归属已更新，请核对后重新提交";
-    if (change.kind === "project" && row.archived) return "请先恢复会话，再调整项目";
     if (change.kind === "archive" && change.archived) return archiveRejection(change, row);
     return undefined;
 }
@@ -144,7 +152,6 @@ function archiveRejection(
     row: CloudConversation,
 ) {
     if (cloudConversationRunning(row)) return "会话正在执行，请等本轮结束后归档";
-    if (row.activity?.unattributedInterruptionAt !== undefined) return cloudInterruptionPending;
     if (turn) {
         const current = confirmedCloudArchiveTurn(row);
         if (!current) return "App 尚未确认最后一轮已结束，请核对后再归档";

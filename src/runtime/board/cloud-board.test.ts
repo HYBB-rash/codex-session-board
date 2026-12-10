@@ -2899,6 +2899,14 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
         assert.equal(beforeDirectory.archivedSessions[0]?.id, workCard.id);
         const archivedCard = (await board.snapshot(base, false, true)).archivedSessions[0];
         assert(archivedCard?.canRestore);
+        assert.equal(archivedCard.canRename, false);
+        const rejected = await board.changeConversation(
+            archivedCard.id,
+            { ...rename, previousTitle: archivedCard.title },
+            "board",
+        );
+        assert.equal(rejected.status, "rejected");
+        assert.match(rejected.message, /请先恢复会话/);
         const restore: CloudChange = { ...archive, archived: false };
         const restored = board.changeConversation(archivedCard.id, restore, "board");
         staleReceipts = [{ id: work.id, change: archive, receipt: "archive" }];
@@ -3715,7 +3723,8 @@ for (const { change, archived } of lostWriteCases) {
         const settled = (after.archived ? current.archivedSessions : current.sessions)[0];
         assert.equal(settled?.title, after.title);
         assert.equal(settled?.confirmedCloudTitle, undefined);
-        assert.equal(settled?.canRename, true);
+        assert.equal(settled?.canRename, !after.archived);
+        assert.equal(settled?.canRestore, after.archived);
         assert.equal(settled?.archivePending, undefined);
         assert.equal(journal, undefined);
         assert.equal(writes, 1);

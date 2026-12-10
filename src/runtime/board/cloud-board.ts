@@ -28,6 +28,7 @@ import {
     type CloudWriteResult,
     cloudConversationRunning,
     cloudInterruptionPending,
+    cloudMutationAccessError,
     cloudWriteRetryDelayMs,
     concurrentCloudWrite,
     confirmedCloudArchiveTurn,
@@ -193,13 +194,14 @@ function cloudWriteActions(
 ) {
     const canWrite = writes && writableCloudOrigin(row.origin);
     const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
+    const canEditMetadata = canWrite && !row.archived;
     return {
         canArchive:
             archive && !row.archived && !cloudConversationRunning(row) && !wasCloudRunning(record),
         canRestore: archive && row.archived,
-        canRename: canWrite && (!pending || (retryable && pending.kind === "rename")),
+        canRename: canEditMetadata && (!pending || (retryable && pending.kind === "rename")),
         canChangeCloudProject:
-            canWrite && !row.archived && (!pending || (retryable && pending.kind === "project")),
+            canEditMetadata && (!pending || (retryable && pending.kind === "project")),
         ...(pending?.kind === "archive" && !retryable && { archivePending: true }),
         ...(canWrite && retryable && { cloudWriteRetry: true as const }),
     };
@@ -1136,6 +1138,8 @@ export function createCloudBoard(
                     ? "当前无法归档此云端会话，请刷新后重试"
                     : "当前无法恢复此云端会话，请刷新后重试",
             };
+        const message = cloudMutationAccessError(change, result.row);
+        if (message) return { status: "rejected" as const, message };
         return result;
     }
 

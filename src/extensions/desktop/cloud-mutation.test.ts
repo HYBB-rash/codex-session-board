@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CloudActivity } from "../cloud-activity.js";
 import { type CloudConversation, cloudConversation } from "../cloud-directory.js";
-import { type CloudArchiveTurn, confirmCloudMutation, parseCloudWrite } from "./cloud-mutation.js";
+import {
+    type CloudArchiveTurn,
+    type CloudChange,
+    confirmCloudMutation,
+    parseCloudWrite,
+} from "./cloud-mutation.js";
 
 const chat = cloudConversation({
     id: "10000000-0000-4000-8000-000000000000",
@@ -52,6 +57,47 @@ test("a restore checks the current App source before sending", async () => {
     assert.equal(result.status, "rejected");
     assert.equal(result.row, unsupported);
 });
+
+const metadataChanges: CloudChange[] = [
+    { kind: "rename", title: "Draft", previousTitle: chat.title },
+    { kind: "project", projectId: "g-p-other", previousProjectId: null },
+];
+
+const restrictedRows = [
+    { value: { ...chat, archived: true }, reason: /请先恢复会话/, status: "archive" },
+    {
+        value: {
+            ...chat,
+            activity: {
+                turnId: chat.id,
+                phase: null,
+                replyAt: null,
+                unattributedInterruptionAt: 20,
+            },
+        },
+        reason: /中断原因尚未确认/,
+        status: "unresolved interruption",
+    },
+];
+
+for (const origin of [null, "tpp"] as const) {
+    for (const { value, reason, status } of restrictedRows) {
+        for (const change of metadataChanges) {
+            test(`${origin === null ? "Chat" : "Work"} rejects stale ${change.kind} after ${status}`, async () => {
+                const row = { ...value, origin };
+                const result = await confirmCloudMutation(change, {
+                    read: async () => row,
+                    send: async () => assert.fail("a restricted conversation sent a write"),
+                    current() {},
+                    pause: async () => {},
+                });
+                assert.equal(result.status, "rejected");
+                assert.match(result.message, reason);
+                assert.equal(result.row, row);
+            });
+        }
+    }
+}
 
 const archivePrechecks = [
     { value: { ...chat, running: true }, reason: /正在执行/ },
