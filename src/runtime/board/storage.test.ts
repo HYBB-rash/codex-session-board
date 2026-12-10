@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { observeCloudRecord } from "../../extensions/lifecycle.js";
 import { readSettings } from "../../extensions/settings.js";
 import { boardStorageChannels, cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
@@ -72,6 +73,42 @@ for (const surface of ["desktop", "official"] as const) {
         assert.deepEqual(observed, [{ [id]: record }]);
     });
 }
+
+test("cloud storage derives execution at the current revision and rejects a raw projection", (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "cloud-record-causality-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const account = "a".repeat(64);
+    const id = JSON.stringify(["chatgpt", account, "00000000-0000-4000-8000-000000000001"]);
+    const records = boardStorageChannels(directory, "official").get(
+        "codex-enhancer:cloud-board-records",
+    );
+    assert(records);
+    const activity = {
+        turnId: "turn",
+        replyAt: null,
+        phase: {
+            key: '["turn","in_progress",[]]',
+            turnId: "turn",
+            state: "in_progress",
+            terminal: false,
+            at: 10,
+            reason: "running",
+        },
+    } as const;
+    const record = observeCloudRecord(undefined, activity, 0, 20);
+    assert(record);
+    const write = { account, id, expected: 0, record };
+    assert.throws(() => records(write), /生命周期/);
+    assert.throws(() => records({ ...write, lifecycle: { kind: "observe" } }), /生命周期/);
+    const lifecycle = { kind: "observe", activity, since: 0, at: 20 };
+    assert.throws(
+        () => records({ ...write, lifecycle, record: { ...record, execution: undefined } }),
+        /生命周期/,
+    );
+    records({ ...write, lifecycle });
+    assert.throws(() => records({ ...write, lifecycle }), /卡片已更新/);
+    assert.deepEqual(records(account), { [id]: record });
+});
 
 test("cloud storage preserves old placement on a note edit and refuses a new raw placement", (t) => {
     const directory = mkdtempSync(join(tmpdir(), "cloud-record-legacy-"));

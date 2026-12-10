@@ -2261,7 +2261,7 @@ test("a previously registered unscoped archive batch keeps its pending and unsen
 });
 
 test("a reopened batch reconciles uncached submitted cards on connected hosts independently", async (testContext) => {
-    const { native, service, ledgers, desktop } = fixture(testContext);
+    const { native, service, ledgers } = fixture(testContext);
     const { writes, sectionVersion } = archiveFixture(native);
     const remote = JSON.stringify([remoteName, first]);
     const account = '["account","user"]';
@@ -2299,7 +2299,6 @@ test("a reopened batch reconciles uncached submitted cards on connected hosts in
     assert.deepEqual(statuses(), ["pending", "verified", "awaiting"]);
 
     native.hosts.push(remoteName);
-    desktop.knownHosts();
     reads.length = 0;
     await service.request("/api/archive-batches/check", { id });
     assert.deepEqual(reads, [remoteName]);

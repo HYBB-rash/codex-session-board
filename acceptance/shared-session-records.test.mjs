@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { observeCloudRecord } from "../dist/extensions/lifecycle.js";
 import { boardStorageChannels } from "../dist/runtime/board/storage.js";
 
 const channel = "cloud-board-records";
@@ -22,12 +23,17 @@ const execution = {
     reason: "Running",
 };
 
+const activity = { turnId: "turn", replyAt: null, phase: execution };
+const lifecycle = { kind: "observe", activity, since: 0, at: 20 };
+const initial = observeCloudRecord(undefined, activity, 0, 20);
+assert(initial);
+
 if (process.argv[2] === "--commit") {
     const [, , , directory, id, note] = process.argv;
-    const record = { note, version: 1, inputVersion: 0, execution };
+    const record = { ...initial, note };
     const write = boardStorageChannels(directory, "official").get(`codex-enhancer:${channel}`);
     try {
-        write({ account: scope, id, expected: 0, record });
+        write({ account: scope, id, expected: 0, record, lifecycle });
         process.stdout.write("committed");
     } catch (error) {
         process.stdout.write(error.message);
@@ -62,12 +68,10 @@ if (process.argv[2] === "--commit") {
         const read = storage.get(`codex-enhancer:${channel}`);
         assert.deepEqual(read(scope), {
             [key(1)]: {
+                ...initial,
                 note: outcome[0] === "committed" ? "first" : "second",
-                version: 1,
-                inputVersion: 0,
-                execution,
             },
-            [key(2)]: { note: "keep", version: 1, inputVersion: 0, execution },
+            [key(2)]: { ...initial, note: "keep" },
         });
     });
 }

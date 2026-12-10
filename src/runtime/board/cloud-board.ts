@@ -51,10 +51,10 @@ import {
 } from "../../extensions/desktop/identity.js";
 import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
 import {
-    applySessionIntent,
+    type CloudLifecycleWrite,
     canDeferLifecycle,
-    cloudEditEvidence,
     cloudInterruptionNeedsRecovery,
+    decideCloudWrite,
     lifecycleState,
     observeCloudRecord,
     wasCloudRunning,
@@ -515,18 +515,22 @@ function editedRecord(
     now: number,
     before = emptyRecord,
 ) {
-    if (edit.intent === "save-note") return editedNote(edit, before);
-    const record = applySessionIntent(
-        before,
-        edit.intent,
-        cloudEditEvidence(before, row.activity, cloudConversationRunning(row), now),
-        card.id,
-        edit.deferReason,
-        now,
-    );
+    if (edit.intent === "save-note") return { record: editedNote(edit, before) };
+    const lifecycle: CloudLifecycleWrite = {
+        kind: "intent",
+        intent: edit.intent,
+        activity: row.activity ?? null,
+        running: cloudConversationRunning(row),
+        at: now,
+        ...(edit.deferReason !== undefined && { reason: edit.deferReason }),
+    };
+    const record = decideCloudWrite(before, card.id, lifecycle);
     if (edit.note !== undefined && typeof edit.note !== "string")
         throw new Error("云端会话备注无效");
-    return { ...record, note: edit.note?.trim() ?? before.note, version: before.version + 1 };
+    return {
+        lifecycle,
+        record: { ...record, note: edit.note?.trim() ?? before.note, version: before.version + 1 },
+    };
 }
 
 export function createCloudBoard(
@@ -955,7 +959,14 @@ export function createCloudBoard(
         const now = clock() / 1000;
         if (!observationCanCommit(active, row.id, row.activity, before, now)) return false;
         const next = observeCloudRecord(before, row.activity, since, now);
-        if (next) await ports.save({ account, id, expected: before?.version ?? 0, record: next });
+        if (next)
+            await ports.save({
+                account,
+                id,
+                expected: before?.version ?? 0,
+                record: next,
+                lifecycle: { kind: "observe", activity: row.activity, since, at: now },
+            });
         assertVisit(active);
         if (!available()) return false;
         settleInterruption(active, row.id, row.activity, next ?? before);
@@ -1657,11 +1668,23 @@ export function createCloudBoard(
             const previous = projectCard(active, row, projects, base.states, records[id]);
             assertCloudRevision(edit, previous);
             const exact = await verifyPlacementTarget(active, row, verified, edit.intent);
-            const record = editedRecord(edit, previous, exact, clock() / 1000, records[id]);
+            const { record, lifecycle } = editedRecord(
+                edit,
+                previous,
+                exact,
+                clock() / 1000,
+                records[id],
+            );
             await confirmAccount(active);
             if (!available()) throw new Error("云端会话在核对期间已变更，请刷新");
             assertEditableRow(target(id).row);
-            await ports.save({ account, id, expected: previous.version, record });
+            await ports.save({
+                account,
+                id,
+                expected: previous.version,
+                record,
+                ...(lifecycle && { lifecycle }),
+            });
             assertVisit(active);
             const canWrite = writes && (!cached || canVerifySavedCloudCard(active, row));
             const saved = projectCard(

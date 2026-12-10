@@ -3,9 +3,10 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, atomicWrite } from "../installer/system-files.js";
 import { readCardRecord } from "../migration/session-placement.js";
-import { isExecutionPhase, type Phase } from "./activity.js";
+import { emptyRecord, isExecutionPhase, type Phase } from "./activity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
+import { type CloudLifecycleWrite, decideCloudWrite, sameLifecycle } from "./lifecycle.js";
 import { type BoardState, labels } from "./placement.js";
 import type { Priority } from "./priority-types.js";
 import type { ProjectJournal } from "./project-management-types.js";
@@ -40,6 +41,7 @@ interface RecordRevision {
 export interface RecordWrite extends RecordRevision {
     record: CardRecord;
     change?: RecordChange;
+    lifecycle?: CloudLifecycleWrite;
 }
 
 export type RecordChange =
@@ -261,20 +263,17 @@ function storeCard(record: CardRecord, previous?: StoredCardRecord, event?: Reco
     return changes.length ? { ...card, changes } : card;
 }
 
-function validManagedCommit(previous: CardRecord | undefined, record: CardRecord) {
-    const old = previous && readCardRecord(previous);
-    if (old?.execution && !record.execution) return false;
-    if (
-        record.legacyPlacement !== old?.legacyPlacement &&
-        (record.legacyPlacement !== undefined || !record.execution)
-    )
-        return false;
-    if (record.legacyPlacement !== undefined && record.manual !== old?.manual) return false;
-    if (record.decision === "defer" && record.execution?.state !== "review")
-        return (
-            old?.decision === record.decision && isDeepStrictEqual(old.execution, record.execution)
-        );
-    return true;
+function validManagedCommit(
+    previous: CardRecord | undefined,
+    { record, lifecycle, id }: RecordWrite,
+) {
+    const old = previous ? readCardRecord(previous) : emptyRecord;
+    const projected = decideCloudWrite(old, id, lifecycle);
+    return (
+        sameLifecycle(projected, record) &&
+        projected.inputVersion === record.inputVersion &&
+        projected.inputKey === record.inputKey
+    );
 }
 
 function validCompatibilityCommit(previous: CardRecord | undefined, record: CardRecord) {
@@ -304,10 +303,8 @@ export function createBoardRecords(file: string, managed = false) {
         return { ...imported, ...Object.fromEntries(cards) };
     }
 
-    function write(
-        { account, id, expected, record, change }: RecordWrite,
-        imported: Record<string, CardRecord> = {},
-    ): void {
+    function write(update: RecordWrite, imported: Record<string, CardRecord> = {}): void {
+        const { account, id, expected, record, change, lifecycle } = update;
         if (Object.hasOwn(record, "state") || Object.hasOwn(record, "title"))
             throw new Error("无效的会话生命周期提交");
         if (!validRecordChange(change, record) || !validLifecycle(record))
@@ -319,8 +316,8 @@ export function createBoardRecords(file: string, managed = false) {
             const current = saved ?? ownRow(imported, id);
             if ((current?.version ?? 0) !== expected) throw new Error("卡片已更新，请刷新后重试");
             const valid = managed
-                ? change === undefined && validManagedCommit(current, record)
-                : validCompatibilityCommit(current, record);
+                ? change === undefined && validManagedCommit(current, update)
+                : lifecycle === undefined && validCompatibilityCommit(current, record);
             if (!valid) throw new Error("无效的会话生命周期提交");
             const stored = storeCard(record, saved, change);
             atomicWrite(file, { ...accounts, [account]: { ...rows, [id]: stored } });

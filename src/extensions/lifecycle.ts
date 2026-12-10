@@ -1,4 +1,4 @@
-import { sameJsonValue } from "../object.js";
+import { object, sameJsonValue } from "../object.js";
 import { emptyRecord, isExecutionPhase, type Phase, phaseIsFromTurn } from "./activity.js";
 import { type CloudActivity, cloudTime } from "./cloud-activity.js";
 import type { BoardState } from "./placement.js";
@@ -150,6 +150,64 @@ export function decideHostWrite(before: CardRecord, change?: HostLifecycleWrite)
         case "migrate-archive":
             if (lifecycleState(before)) break;
             return { ...before, legacyPlacement: "review" };
+    }
+    throw new Error("无效的会话生命周期提交");
+}
+
+export type CloudLifecycleWrite =
+    | { kind: "observe"; activity: CloudActivity; since: number; at: number }
+    | {
+          kind: "intent";
+          intent: "defer" | "resume-automatic";
+          activity: CloudActivity | null;
+          running: boolean;
+          reason?: string;
+          at: number;
+      };
+
+function validCloudActivity(value: unknown): value is CloudActivity {
+    const activity = object<
+        "phase" | "turnId" | "promptAt" | "replyAt" | "unattributedInterruptionAt"
+    >(value);
+    if (!activity || (activity.turnId !== null && typeof activity.turnId !== "string"))
+        return false;
+    if (activity.phase === null) return true;
+    const phase = activity.phase;
+    return (
+        isExecutionPhase(phase) &&
+        phase.turnId === activity.turnId &&
+        phase.terminal === (phase.state !== "in_progress")
+    );
+}
+
+export function decideCloudWrite(before: CardRecord, id: string, value: unknown): CardRecord {
+    if (value === undefined) return before;
+    const change = object<"kind" | "activity" | "since" | "at" | "intent" | "running" | "reason">(
+        value,
+    );
+    if (typeof change?.at === "number" && Number.isFinite(change.at)) {
+        if (
+            change.kind === "observe" &&
+            typeof change.since === "number" &&
+            Number.isFinite(change.since) &&
+            validCloudActivity(change.activity)
+        )
+            return observeCloudRecord(before, change.activity, change.since, change.at) ?? before;
+        if (
+            change.kind === "intent" &&
+            (change.intent === "defer" || change.intent === "resume-automatic") &&
+            (change.activity === null || validCloudActivity(change.activity)) &&
+            typeof change.running === "boolean" &&
+            (change.reason === undefined || typeof change.reason === "string")
+        )
+            return applySessionIntent(
+                before,
+                change.intent,
+                cloudEditEvidence(before, change.activity, change.running, change.at),
+                id,
+                change.reason,
+                change.at,
+            );
     }
     throw new Error("无效的会话生命周期提交");
 }
