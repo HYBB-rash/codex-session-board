@@ -26,4 +26,4 @@ On the same host, ledger directory access and individual task readback are separ
 
 ## Cloud turn verification
 
-Cloud lifecycle commits consume a host receipt bound to the originating document, workspace and conversation. Directory refreshes preserve unresolved interruptions. The ledger retains the last confirmed phase until native readback verifies the same or a newer turn. [Receipt ownership](../../src/runtime/board/authority/cloud-record-evidence.ts) · [Cloud regression](../../src/runtime/board/authority/cloud-board.test.ts)
+Cloud record writes consume a host receipt bound to the originating document, workspace and conversation. Notes and priorities require current conversation details. The ledger keeps the last confirmed phase until native readback resolves an interruption. [Receipt ownership](../../src/runtime/board/authority/cloud-record-evidence.ts) · [Cloud regression](../../src/runtime/board/authority/cloud-board.test.ts)

@@ -26,4 +26,4 @@
 
 ## 云端轮次核对
 
-云端生命周期提交消耗宿主回执，回执绑定发起文档、工作区和会话。目录刷新保留待核对的中断。账本保留最后确认的阶段，直到原生读回核对同轮或证明有更新的执行。[回执归属](../../src/runtime/board/authority/cloud-record-evidence.ts) · [云端回归](../../src/runtime/board/authority/cloud-board.test.ts)
+云端记录写入消耗宿主回执，回执绑定发起文档、工作区和会话。备注和优先级须凭当前会话详情写入。账本保留最后确认的阶段，直到原生读回确认中断结果。[回执归属](../../src/runtime/board/authority/cloud-record-evidence.ts) · [云端回归](../../src/runtime/board/authority/cloud-board.test.ts)
