@@ -779,6 +779,9 @@ const fixture = `<!doctype html>
     modeBuild.src = "/assets/348410.e9ea667b94.js";
     if (modeControl.dispatchEvent(pointer()))
       throw new Error("the second native renderer did not lock its mode control");
+    modeBuild.src = "/assets/348410.beb5f48e0d.js";
+    if (modeControl.dispatchEvent(pointer()) || modeControl.dispatchEvent(key("Enter")))
+      throw new Error("the 26.1204 renderer did not lock its mode control");
     modeBuild.src = "/assets/unknown.js";
     if (!modeControl.dispatchEvent(pointer()))
       throw new Error("the unknown native renderer was treated as verified");

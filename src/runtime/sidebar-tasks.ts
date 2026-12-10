@@ -8,6 +8,7 @@ export const sidebarScroll = `[${sidebarScrollMarker}]`;
 const taskView = "data-codex-enhancer-task-view";
 const taskContainer = "data-codex-enhancer-tasks";
 const rendererBuilds = new Map([
+    ["/assets/348410.beb5f48e0d.js", "26.1204.51411"],
     ["/assets/348410.72fffc68ce.js", "26.1201.41126"],
     ["/assets/348410.e9ea667b94.js", "26.1123.101703"],
 ]);
@@ -23,7 +24,7 @@ function rendererBuild() {
 
 export function nativeModeControl(): HTMLButtonElement | undefined {
     const build = rendererBuild();
-    if (build !== "26.1201.41126" && build !== "26.1123.101703") return;
+    if (build === "legacy" || build === "ambiguous-renderer") return;
     const selector =
         '[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]';
     const controls = [...document.querySelectorAll<HTMLButtonElement>(selector)].filter((control) =>

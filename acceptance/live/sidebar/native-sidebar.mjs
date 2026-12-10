@@ -25,6 +25,7 @@ const editor =
     "[...document.querySelectorAll('.ProseMirror[contenteditable=true]')].find(x=>x.checkVisibility())";
 const pageRoot = "[data-codex-enhancer-page='session-board']";
 const scrim = "[data-codex-enhancer-conversation-scrim]";
+const modeControl = `document.querySelector('button[aria-label^="Switch mode"]')`;
 const taskRoot = `document.querySelector("${tasks}")?.shadowRoot`;
 const boardRoot = `document.querySelector("${pageRoot}")?.firstElementChild?.shadowRoot`;
 const current = `JSON.parse(document.querySelector("${tasks}")?.getAttribute('data-codex-enhancer-main-conversation') || 'null')`;
@@ -207,12 +208,41 @@ async function overlay(client, threadId) {
         await client.evaluate(`document.querySelector(${JSON.stringify(pageRoot)}).inert`),
         true,
     );
+    await verifyLockedModeControl(client);
     await dom(client, "[data-codex-enhancer-conversation-toggle]").click();
     await dom(client, "[data-codex-enhancer-conversation-close]").click();
     await until(async () => !(await dom(client, scrim).exists()), "close floating session");
     assert.equal(await client.evaluate(`${boardRoot}.activeElement === ${card}`), true);
     await dom(client, item).click();
+    await client.evaluate(`${modeControl}.focus()`);
+    await key(client, "Enter", 13);
+    await until(
+        () => client.evaluate(`${modeControl}.ariaExpanded === "true"`),
+        "restored mode menu",
+    );
+    await key(client, "Escape", 27);
+    await until(
+        () => client.evaluate(`${modeControl}.ariaExpanded === "false"`),
+        "close mode menu",
+    );
     mark("floating-titlebar-and-return", { threadId, focusRestored: true });
+}
+
+async function verifyLockedModeControl(client) {
+    await until(() => client.evaluate(`${modeControl}?.checkVisibility()`), "native mode control");
+    const state = () =>
+        client.evaluate(
+            `[${modeControl}.ariaLabel, ${modeControl}.ariaExpanded, Boolean(document.querySelector('${scrim}'))]`,
+        );
+    const before = await state();
+    assert.deepEqual(before.slice(1), ["false", true]);
+    await clickControl(client, modeControl);
+    assert.deepEqual(await state(), before, "focused conversation locked mouse mode selection");
+    await client.evaluate(`${modeControl}.focus()`);
+    assert.equal(await client.evaluate(`document.activeElement === ${modeControl}`), true);
+    await key(client, "Enter", 13);
+    assert.deepEqual(await state(), before, "focused conversation locked keyboard mode selection");
+    mark("focused-conversation-locks-native-mode", { mouse: true, keyboard: true });
 }
 
 async function nativeSidebarReplacement(client) {
