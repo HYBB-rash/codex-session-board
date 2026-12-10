@@ -12,6 +12,8 @@ Drafts, sorting, and restores for one account can all commit a whole ledger. The
 
 An applied native write can lose its receipt. That outcome requires different recovery from a definitive rejection. Archive records intent before calling the host. On reopening, an unconfirmed operation only reads the target catalog. A claim binds one archive attempt. After restore the same input can be archived again, while the old operation ID only checks its original outcome. Cached state cannot confirm a native archive. Verify the result with the host. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
 
+The live archive attempt retains the connection that authorized it through registration and dispatch. A replacement connection can read the original receipt and check the native result. The durable record keeps the placement and input being archived. Access expires independently of that record. [Connection replacement regression](../../src/extensions/discovery.test.ts)
+
 ## Restore and verification
 
 Native unarchive and board placement are separate commits. Capturing both placement intent and the send boundary lets reopening verify the active catalog and finish placement. A definitive rejection permits retry. An ambiguous result retains the pending intent to avoid repeating the native write. [Restore regressions](../../src/extensions/discovery.test.ts)
