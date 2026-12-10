@@ -6,8 +6,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { errorText } from "../../error-text.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import {
+    boardLedgerChannel,
     boardStorageChannels,
     cloudRecordsChannel,
+    verifyLedgerAccount,
 } from "../../runtime/board/authority/storage.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
 import {
@@ -130,7 +132,6 @@ export async function invokeOfficialBoard(
     args: unknown[],
 ): Promise<unknown> {
     const run = storage.get(channel);
-    if (run && channel !== cloudRecordsChannel) return run(args[0], args[1]);
     const execute = (script: string) =>
         evaluate(
             connection,
@@ -140,7 +141,11 @@ export async function invokeOfficialBoard(
             })()`,
             30000,
         );
-    if (run) return cloud.records(args[0], execute, run);
+    if (run) {
+        if (channel === cloudRecordsChannel) return cloud.records(args[0], execute, run);
+        if (channel === boardLedgerChannel) await verifyLedgerAccount(args[0], execute);
+        return run(args[0], args[1]);
+    }
     switch (channel) {
         case "codex-enhancer:ui-items":
             return { items: [item], autoOpen: false };

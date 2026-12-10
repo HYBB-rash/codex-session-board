@@ -205,6 +205,8 @@ function connectBoard(
         save: (update) => boardWrite("board-records", update),
         loadLedger: (account) => boardCall<BoardLedger>("board-ledger", account),
         writeLedger: (account, update) => boardCall("board-ledger", account, update),
+        settleLedger: (account, settlement) =>
+            boardWrite("board-ledger-settlement", account, settlement),
         projectJournal: (account, value) => boardCall("board-project-journal", account, value),
         settings: async (account) => readSettings(await boardCall("board-config", account)),
         closePage: () => mounted()?.layout.close(),

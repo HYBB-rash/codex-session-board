@@ -721,6 +721,7 @@ function boardForMigration(runtime: ReturnType<typeof runtimeFixture>) {
         settings: async (key) => runtime.migration.settings(key, { syncTitles: false }),
         save: async () => assert.fail("Writing a cached card must be rejected"),
         writeLedger: async () => assert.fail("A cached card cannot verify its archive receipt"),
+        settleLedger: async () => assert.fail("A cached card cannot settle an archive"),
         closePage: () => assert.fail("A cached card must not open"),
         authority: () => {},
         proof: () => {},

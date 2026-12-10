@@ -53,6 +53,72 @@ function fixture(directory: string, channels = officialBoardChannels(directory))
     };
 }
 
+test("the official ledger accepts ordinary reads and writes only for the current Codex account", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-codex-ledger-owner-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(directory);
+    const channel = "codex-enhancer:board-ledger";
+    const key = accountKey(account);
+    const own = { batches: [], columnSorts: {} };
+    const update = {
+        expected: own,
+        next: {
+            ...own,
+            columnSorts: { review: { field: "updated_at", direction: "desc", version: 1 } },
+        },
+    };
+    const other = { ...account, userId: "another-user" };
+    native.push(other, other);
+    await assert.rejects(request(channel, key), /账号已变更/);
+    await assert.rejects(request(channel, key, update), /账号已变更/);
+    native.push(account, account);
+    assert.deepEqual(await request(channel, key), own);
+    assert.deepEqual(await request(channel, key, update), { committed: true, ledger: update.next });
+});
+
+test("a retired Codex visit can release only its original archive or restore reservation", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-codex-ledger-settlement-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(directory);
+    const channel = "codex-enhancer:board-ledger";
+    const settle = "codex-enhancer:board-ledger-settlement";
+    const key = accountKey(account);
+    const batchId = crypto.randomUUID();
+    const attemptId = crypto.randomUUID();
+    const pending = {
+        id: boardId,
+        title: "Archived session",
+        status: "pending",
+        version: 2,
+        inputVersion: 1,
+        sectionVersion: null,
+        checkedAt: 10,
+    };
+    const current = {
+        columnSorts: { review: { field: "updated_at", direction: "asc", version: 1 } },
+        batches: [{ id: batchId, single: true, items: [pending], createdAt: 10, finishedAt: null }],
+        archiveRestores: {
+            [boardId]: { state: "deferred", sent: true, attemptId, preservePlacement: true },
+        },
+    };
+    native.push(account);
+    await request(channel, key, { expected: { batches: [], columnSorts: {} }, next: current });
+    const reject = { kind: "archive", batchId, pending, status: "rejected", reason: "visit ended" };
+    await request(settle, key, { ...reject, pending: { ...pending, checkedAt: 9 } });
+    await request(settle, key, { kind: "restore", id: boardId, attemptId: crypto.randomUUID() });
+    await assert.rejects(request(settle, key, { ...reject, status: "verified" }), /无效的归档结清/);
+    native.push(account);
+    assert.deepEqual(await request(channel, key), current);
+    await request(settle, key, reject);
+    await request(settle, key, { kind: "restore", id: boardId, attemptId });
+    await request(settle, key, reject);
+    native.push(account);
+    const saved = (await request(channel, key)) as typeof current;
+    assert.equal(saved.batches[0]?.items[0]?.status, "rejected");
+    assert.deepEqual(saved.archiveRestores, { [boardId]: { state: "deferred" } });
+    assert.deepEqual(saved.columnSorts, current.columnSorts);
+});
+
 test("official windows share both catalogue reads and a recent result, while manual refresh reads again", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-shared-directory-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));

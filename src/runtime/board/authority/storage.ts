@@ -2,7 +2,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { cloudThreadId } from "../../../extensions/desktop/identity.js";
+import type { ArchiveSettlement } from "../../../extensions/archive.js";
+import { accountKey, cloudThreadId, isUuid } from "../../../extensions/desktop/identity.js";
+import { boardDesktopRequest } from "../../../extensions/desktop/main.js";
 import type { BoardLedger, LedgerWrite } from "../../../extensions/ledger.js";
 import type { ProjectJournal } from "../../../extensions/project-management-types.js";
 import {
@@ -20,7 +22,7 @@ import {
     writePrivateFile,
 } from "../../../installer/system-files.js";
 import { createLegacyBoardRuntime } from "../../../migration/runtime.js";
-import { isRecord } from "../../../object.js";
+import { isRecord, object } from "../../../object.js";
 
 function isFields<T extends object>(value: unknown): value is T {
     return isRecord(value);
@@ -45,6 +47,18 @@ export const cloudWorkspaceScope = (account: string) =>
     createHash("sha256").update(account).digest("hex");
 
 export const cloudRecordsChannel = "codex-enhancer:cloud-board-records";
+export const boardLedgerChannel = "codex-enhancer:board-ledger";
+
+export async function verifyLedgerAccount(
+    account: unknown,
+    execute: (script: string) => Promise<unknown>,
+) {
+    const value = await boardDesktopRequest(execute, { kind: "context" });
+    const { accountId, userId } = object<"accountId" | "userId">(value) ?? {};
+    if (typeof accountId !== "string" || typeof userId !== "string")
+        throw new Error("Codex 账号不可用");
+    if (accountKey({ accountId, userId }) !== account) throw new Error("Codex 账号已变更");
+}
 
 function cloudWorkspaceFile(directory: string, scope: string) {
     if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
@@ -58,6 +72,19 @@ export function saveCloudWorkspace(directory: string, scope: string, enabled: bo
 function isLedger(value: unknown): value is BoardLedger {
     return (
         isFields<BoardLedger>(value) && Array.isArray(value.batches) && isFields(value.columnSorts)
+    );
+}
+
+function isSettlement(value: unknown): value is ArchiveSettlement {
+    if (!isFields<ArchiveSettlement>(value)) return false;
+    if (value.kind === "restore") return typeof value.id === "string" && isUuid(value.attemptId);
+    return (
+        value.kind === "archive" &&
+        isUuid(value.batchId) &&
+        isRecord(value.pending) &&
+        typeof value.pending.id === "string" &&
+        (value.status === "newInput" || value.status === "rejected") &&
+        typeof value.reason === "string"
     );
 }
 
@@ -129,6 +156,14 @@ export function boardStorageChannels(
         );
     }
 
+    function settleLedger(account: string, value: unknown): unknown {
+        if (!isSettlement(value)) throw new Error("无效的归档结清");
+        return withSqlite("board-ledger-settlement", [account, value], () => {
+            ledgers.settle(account, value, () => legacy.forAccount(account)?.ledger);
+            return null;
+        });
+    }
+
     function config(account: string): unknown {
         const file = path.join(directory, "config.json");
         const settings = legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
@@ -186,6 +221,7 @@ export function boardStorageChannels(
     const channels = {
         "task-cache": cardCache(path.join(directory, "task-cache.json"), "Invalid task cache"),
         "board-ledger": byAccount(ledger),
+        "board-ledger-settlement": byAccount(settleLedger),
         "board-config": byAccount(config),
         "board-records": record,
         "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),

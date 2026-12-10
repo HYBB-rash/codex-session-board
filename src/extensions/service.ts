@@ -19,11 +19,11 @@ import {
     ArchiveReadUnavailable,
     type ArchiveRejection,
     type ArchiveRestore,
+    type ArchiveSettlement,
     type ArchiveTarget,
     archiveHistory,
     createArchive,
     NewInputError,
-    settleArchiveRejection,
 } from "./archive.js";
 import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migration.js";
 import {
@@ -148,6 +148,7 @@ interface BoardPorts {
     save(update: RecordWrite): Promise<void>;
     loadLedger(account: string): Promise<BoardLedger>;
     writeLedger(account: string, update: LedgerWrite): Promise<LedgerReceipt>;
+    settleLedger(account: string, settlement: ArchiveSettlement): Promise<void>;
     projectJournal?(account: string, value?: ProjectJournal): Promise<unknown>;
     settings(account: string): Promise<BoardSettings>;
     closePage(): void;
@@ -2915,26 +2916,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function rejectExpiredArchive(owner: BoardAccountContext, rejection: ArchiveRejection) {
-        return reconcileAccountLedger(owner, (latest) =>
-            settleArchiveRejection(latest, rejection),
-        ).catch(reportFailure("board-archive-rejection-failed"));
+        return settleAccountArchive(owner, { kind: "archive", ...rejection }).catch(
+            reportFailure("board-archive-rejection-failed"),
+        );
     }
 
-    function reconcileAccountLedger(
-        owner: BoardAccountContext,
-        settle: (latest: BoardLedger) => BoardLedger,
-    ) {
+    function settleAccountArchive(owner: BoardAccountContext, settlement: ArchiveSettlement) {
         const account = accountKey(owner);
         return enqueueLedger(async () => {
-            let expected = await ports.loadLedger(account);
-            for (let attempt = 0; attempt < 3; attempt++) {
-                const next = settle(expected);
-                if (next === expected) break;
-                const receipt = await ports.writeLedger(account, { expected, next });
-                if (receipt.committed) break;
-                if (attempt === 2) throw new Error("操作回执未提交，账本仍在变更");
-                expected = receipt.ledger;
-            }
+            await ports.settleLedger(account, settlement);
             await reloadCurrentLedger(account);
         });
     }
@@ -3264,9 +3254,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } catch (error) {
             if (dispatched && !definiteArchiveFailure(error)) return { error };
             if (committed || isExpiredLedgerReceipt(error))
-                await reconcileAccountLedger(owner, (old) =>
-                    replaceRestoreIntent(old, id, reservation, previous),
-                ).catch(reportFailure("board-restore-rejection-failed"));
+                await settleAccountArchive(owner, {
+                    kind: "restore",
+                    id,
+                    attemptId: reservation.attemptId,
+                }).catch(reportFailure("board-restore-rejection-failed"));
             requireAccountVisit(owner);
             if (dispatched) throw restoreRefused(errorText(error));
             throw error;
@@ -3288,7 +3280,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await requireArchivedThread(connection, owner, threadId);
         await verifyHostRevision(connection, threadId, runtime.records[id]);
         const state = previous ? previous.state : restoreState(card, owner);
-        const reservation = { state, sent: true as const, attemptId: crypto.randomUUID() };
+        const reservation = {
+            state,
+            sent: true as const,
+            attemptId: crypto.randomUUID(),
+            ...(previous && { preservePlacement: true as const }),
+        };
         const failure = await sendRestore(owner, connection, card, previous, reservation);
         const restored = await readRestored(owner, connection, threadId);
         if (restored) return { thread: restored, reservation };

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { promisify } from "node:util";
+import { settleArchiveOperation } from "./archive.js";
 import {
     createDesktopConnection,
     type HostProject,
@@ -205,6 +206,11 @@ function fixture(testContext: TestContext, maxPages = 3) {
             await native.beforeLedgerWrite?.(ledger);
             ledgers.set(account, ledger);
             return { committed: true, ledger };
+        },
+        settleLedger: async (account, settlement) => {
+            const ledger = ledgers.get(account) ?? emptyLedger();
+            const next = settleArchiveOperation(ledger, settlement);
+            if (next !== ledger) ledgers.set(account, next);
         },
         async projectJournal(account, value) {
             if (value) {

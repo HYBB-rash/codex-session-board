@@ -157,6 +157,7 @@ function fixture(testContext: TestContext) {
             save: async (update) => store.write(update),
             loadLedger: async () => emptyLedger(),
             writeLedger: async () => assert.fail("Title must not touch the ledger"),
+            settleLedger: async () => assert.fail("Title must not settle an archive"),
             settings: async () => readSettings({ syncTitles: true }),
             closePage: () => assert.fail("Title must not navigate"),
             authority: () => {},

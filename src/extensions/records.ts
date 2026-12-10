@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { allowErrno, atomicWrite } from "../installer/system-files.js";
 import { readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase, type Phase } from "./activity.js";
+import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type CloudLifecycleWrite, decideCloudWrite, sameLifecycle } from "./lifecycle.js";
@@ -235,23 +236,35 @@ export function createBoardLedgers(file: string) {
         return effectiveLedger(readRecord<BoardLedger>(file)[account], imported);
     }
 
-    function save(
+    function commit(
         account: string,
-        update: LedgerWrite,
-        seed?: () => BoardLedger | undefined,
+        seed: (() => BoardLedger | undefined) | undefined,
+        apply: (current: BoardLedger) => BoardLedger | undefined,
     ): LedgerReceipt {
         return withRecordLock(file, () => {
             const imported = seed?.() ?? emptyLedger();
             const accounts = readRecord<BoardLedger>(file);
             const current = effectiveLedger(accounts[account], imported);
-            const next = applyLedgerWrite(update, current);
+            const next = apply(current);
             if (!next) return { committed: false, ledger: current };
+            if (next === current) return { committed: true, ledger: current };
             atomicWrite(file, { ...accounts, [account]: changedLedger(next, imported) });
             return { committed: true, ledger: load(account, imported) };
         });
     }
 
-    return { load, save };
+    return {
+        load,
+        save: (account: string, update: LedgerWrite, seed?: () => BoardLedger | undefined) =>
+            commit(account, seed, (current) => applyLedgerWrite(update, current)),
+        settle(
+            account: string,
+            settlement: ArchiveSettlement,
+            seed?: () => BoardLedger | undefined,
+        ) {
+            commit(account, seed, (current) => settleArchiveOperation(current, settlement));
+        },
+    };
 }
 
 export type BoardRecords = ReturnType<typeof createBoardRecords>;

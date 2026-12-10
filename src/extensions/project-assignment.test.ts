@@ -193,6 +193,7 @@ function assignmentFixture(
         save: async () => assert.fail("Assignment must not change card records"),
         loadLedger: async () => emptyLedger(),
         writeLedger: async () => assert.fail("Assignment must not change archive data"),
+        settleLedger: async () => assert.fail("Assignment must not settle an archive"),
         ...ledger,
         settings: async () => defaults,
         closePage: () => assert.fail("The board must stay open"),
@@ -526,6 +527,7 @@ function draftFixture(beforeWrite?: (next: BoardLedger) => Promise<void>) {
             stages.push(stage);
             return { committed: true, ledger };
         },
+        settleLedger: async () => assert.fail("Draft navigation must not settle an archive"),
         settings: async () => defaults,
         closePage: () => {
             closeCount++;

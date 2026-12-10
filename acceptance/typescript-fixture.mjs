@@ -148,9 +148,8 @@ export function createBoardFixture(directory, states, hooks = {}) {
 
     function reopen() {
         const records = createBoardRecords(recordsFile);
-        const ledger = boardStorageChannels(directory, hooks.surface ?? "desktop").get(
-            "codex-enhancer:board-ledger",
-        );
+        const storage = boardStorageChannels(directory, hooks.surface ?? "desktop");
+        const ledger = storage.get("codex-enhancer:board-ledger");
         const desktop = createDesktopConnection({
             bootstrap: () => ({ catalogHostIds: [host] }),
             send: async (request) => interceptTransport(request, desktop, transport),
@@ -161,6 +160,8 @@ export function createBoardFixture(directory, states, hooks = {}) {
             save: async (update) => records.write(update),
             loadLedger: async (key) => ledger(key),
             writeLedger: async (key, update) => ledger(key, update),
+            settleLedger: async (key, settlement) =>
+                storage.get("codex-enhancer:board-ledger-settlement")(key, settlement),
             settings: async () => ({ ...defaults, mode: "legacy", ...hooks.settings }),
             closePage: () => assert.fail("模型路径意外关闭看板"),
             authority: (key) => assert.equal(key, account),

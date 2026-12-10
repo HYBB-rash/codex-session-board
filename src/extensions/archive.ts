@@ -49,8 +49,8 @@ export interface ArchiveMove {
 }
 
 export type ArchiveRestore = { state: BoardState | null } & (
-    | { sent?: undefined; attemptId?: undefined }
-    | { sent: true; attemptId?: string }
+    | { sent?: undefined; attemptId?: undefined; preservePlacement?: undefined }
+    | { sent: true; attemptId?: string; preservePlacement?: true }
 );
 
 interface ArchivePorts {
@@ -70,6 +70,10 @@ export interface ArchiveRejection {
     status: "newInput" | "rejected";
     reason: string;
 }
+
+export type ArchiveSettlement =
+    | ({ kind: "archive" } & ArchiveRejection)
+    | { kind: "restore"; id: string; attemptId: string };
 
 export class ArchivePreconditionError extends Error {}
 export class NewInputError extends ArchivePreconditionError {}
@@ -122,6 +126,20 @@ export function settleArchiveRejection(
         finishedAt: checkedAt,
         items: [archiveItemStatus(item, status, checkedAt, reason)],
     });
+}
+
+export function settleArchiveOperation(
+    ledger: BoardLedger,
+    settlement: ArchiveSettlement,
+): BoardLedger {
+    if (settlement.kind === "archive") return settleArchiveRejection(ledger, settlement);
+    const { id, attemptId } = settlement;
+    const restore = ledger.archiveRestores?.[id];
+    if (restore?.sent !== true || restore.attemptId !== attemptId) return ledger;
+    const archiveRestores = { ...ledger.archiveRestores };
+    if (restore.preservePlacement) archiveRestores[id] = { state: restore.state };
+    else delete archiveRestores[id];
+    return { ...ledger, archiveRestores };
 }
 
 export function archiveHistory(batches: ArchiveBatch[]) {
