@@ -277,12 +277,11 @@ function validManagedCommit(
 }
 
 function validCompatibilityCommit(previous: CardRecord | undefined, record: CardRecord) {
-    const old = previous && readCardRecord(previous);
-    return (
-        (record.legacyPlacement === undefined || record.legacyPlacement === old?.legacyPlacement) &&
-        record.decision === old?.decision &&
-        isDeepStrictEqual(record.execution, old?.execution)
-    );
+    const old = previous ? readCardRecord(previous) : { ...emptyRecord };
+    if (record.manual === undefined) delete old.manual;
+    else old.manual = record.manual;
+    if (record.deferred === undefined) delete old.deferred;
+    return sameLifecycle(old, record);
 }
 
 export function createBoardRecords(file: string, managed = false) {

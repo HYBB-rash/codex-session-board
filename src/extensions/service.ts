@@ -1491,8 +1491,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             phase === "busy" ||
             (phase === "idle" && current.execution !== undefined);
         const observed = runtime.historyReads.get(id);
-        if (observed) runtime.historyReads.set(id, { ...observed, phaseUncertain: uncertain });
-        if (!uncertain) publishThread(connection.hostId, fresh);
+        if (uncertain && observed)
+            runtime.historyReads.set(id, { ...observed, phaseUncertain: true });
+        if (!uncertain) {
+            rememberTurnRead(id, latest, observed?.sequence ?? ++runtime.historySequence);
+            publishThread(connection.hostId, fresh);
+        }
         return { latest, phase: typeof phase === "object" ? phase : null, orderedTurns, uncertain };
     }
 
@@ -1507,19 +1511,24 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const latest = (await desktop.turns(connection, threadId, "summary", null, timeout))
                 .data[0];
             desktop.assertCurrent(connection);
-            runtime.historyReads.set(id, {
-                sequence,
-                turnId: latest?.id ?? null,
-                inputKey: turnInput(latest),
-                ...(unattributedInterruption(latest) && {
-                    unattributedInterruptionAt: latest?.completedAt ?? null,
-                }),
-            });
+            rememberTurnRead(id, latest, sequence);
             return latest;
         } catch (error) {
-            runtime.historyReads.set(id, { sequence, error: errorText(error) });
+            if (isCurrentConnection(desktop, connection))
+                runtime.historyReads.set(id, { sequence, error: errorText(error) });
             throw error;
         }
+    }
+
+    function rememberTurnRead(id: string, latest: Turn | undefined, sequence: number) {
+        runtime.historyReads.set(id, {
+            sequence,
+            turnId: latest?.id ?? null,
+            inputKey: turnInput(latest),
+            ...(unattributedInterruption(latest) && {
+                unattributedInterruptionAt: latest?.completedAt ?? null,
+            }),
+        });
     }
 
     function buildCard(
@@ -2114,6 +2123,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             latest,
             current,
             evidence,
+            orderedTurns: lifecycle?.orderedTurns ?? [],
         };
     }
 
@@ -2122,7 +2132,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const shared = hostTasks();
         if (!shared && intent !== "save-note") throw new Error("请先迁移到宿主任务管理");
         const resolved = await resolveEdit(edit);
-        const { card, connection, context, before, current, from } = resolved;
+        const { card, connection, context, before, current, from, evidence, latest } = resolved;
         const state = presentState(context, from, runtime.settings.mode);
         const { record, lifecycle } = shared
             ? editHostRecord(edit, resolved, intent, from)
@@ -2134,7 +2144,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 source: connection,
                 lifecycle,
             });
+        if (typeof evidence === "object" || evidence === "idle") {
+            rememberTurnRead(card.id, latest, ++runtime.historySequence);
+            notice(card.hostId, card.threadId);
+        }
         publishThread(card.hostId, before);
+        publishSnapshot();
         return {
             ok: true as const,
             session: withSessionLink(buildCard(card.hostId, before, context, true)),
@@ -2143,7 +2158,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function editHostRecord(
         edit: Edit,
-        { current, evidence, latest }: Awaited<ReturnType<typeof resolveEdit>>,
+        { current, evidence, latest, orderedTurns }: Awaited<ReturnType<typeof resolveEdit>>,
         intent: SessionIntent,
         position: Placement,
     ) {
@@ -2151,6 +2166,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             kind: "intent",
             intent,
             evidence,
+            orderedTurns,
             scope: position.version,
             ...(edit.deferReason !== undefined && { reason: edit.deferReason }),
             at: Date.now() / 1000,

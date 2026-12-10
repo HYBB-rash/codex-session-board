@@ -18,11 +18,12 @@ export function canUseHostPhase(
     current: CardRecord,
     orderedTurns: readonly string[],
 ) {
+    if (orderedTurns[0] !== phase.turnId) return false;
     const previous = current.execution;
     if (!previous) return !phase.terminal || current.decision !== "defer";
     if (previous.turnId === phase.turnId)
         return !previous.terminal || (phase.terminal && phase.key === previous.key);
-    return orderedTurns[0] === phase.turnId && orderedTurns.indexOf(previous.turnId) > 0;
+    return orderedTurns.indexOf(previous.turnId) > 0;
 }
 
 export function observeHostPhase(
@@ -119,6 +120,7 @@ export type HostLifecycleWrite =
           kind: "intent";
           intent: SessionIntent;
           evidence: EditEvidence;
+          orderedTurns: readonly string[];
           scope: string;
           reason?: string;
           at: number;
@@ -133,15 +135,20 @@ export function decideHostWrite(before: CardRecord, change?: HostLifecycleWrite)
         case "observe":
             if (!isExecutionPhase(change.phase)) break;
             return observeHostPhase(before, change.phase, change.orderedTurns) ?? before;
-        case "intent":
+        case "intent": {
+            const { evidence, orderedTurns } = change;
+            const verified =
+                typeof evidence !== "object" ||
+                (isExecutionPhase(evidence) && canUseHostPhase(evidence, before, orderedTurns));
             return applySessionIntent(
                 before,
                 change.intent,
-                change.evidence,
+                verified ? evidence : "unverified",
                 change.scope,
                 change.reason,
                 change.at,
             );
+        }
         case "import":
             if (before.version !== 0 || lifecycleState(before)) break;
             return {

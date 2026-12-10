@@ -1125,6 +1125,62 @@ test("a current readback can confirm repeated identical waits within one turn", 
     }
 });
 
+test("resume automatic checks the current turn even when a scan is waiting, and rejects a retired connection", async (context) => {
+    const { desktop, native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const session = row(first, { status: { type: "idle" } });
+    const previous: Turn = { id: "completed", status: "completed", completedAt: 10, items: [] };
+    const active: Turn = {
+        id: "new",
+        status: "inProgress",
+        startedAt: 3,
+        items: [{ id: "prompt", type: "userMessage" }],
+    };
+    let history = [previous];
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : [structuredClone(session)],
+        nextCursor: null,
+    });
+    native.read = () => structuredClone(session);
+    native.history = () => history;
+    const revision = () => {
+        const [card] = service.snapshot().sessions;
+        assert(card);
+        const { id, version, inputVersion, sectionVersion } = card;
+        return { id, version, inputVersion, sectionVersion };
+    };
+    await service.refresh();
+    const deferred = (await service.update({ ...revision(), intent: "defer" })).session;
+    const paused = pauseRead(native);
+    const retired = assert.rejects(
+        service.update({ ...revision(), intent: "resume-automatic" }),
+        /连接已变更/,
+    );
+    await paused.started;
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: "local", state });
+    paused.release();
+    native.read = () => structuredClone(session);
+    await retired;
+    await service.refresh();
+    assert.equal(revision().version, deferred.version);
+    session.status = { type: "notLoaded" };
+    history = [];
+    const stale = (await service.update({ ...revision(), intent: "resume-automatic" })).session;
+    assert.equal(stale.state, "deferred");
+    assert.equal(stale.version, deferred.version);
+    session.status = { type: "active" };
+    history = [active, previous];
+    const resumed = (await service.update({ ...revision(), intent: "resume-automatic" })).session;
+    assert.equal(resumed.state, "in_progress");
+    assert.equal(resumed.version, deferred.version + 1);
+    assert.equal(resumed.inputVersion, deferred.inputVersion + 1);
+    await service.refresh();
+    assert.equal(revision().version, resumed.version);
+});
+
 test("host deferral commits once without a legacy title task", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
