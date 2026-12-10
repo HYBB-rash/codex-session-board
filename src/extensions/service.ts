@@ -381,14 +381,13 @@ function confirmedDraftId(host: HostId, result: unknown): string | undefined {
 }
 
 function validateProjectAssignment(card: Card, hostId: HostId, project: HostProject): void {
-    if (
-        hostId !== card.hostId ||
-        card.readOnly ||
-        project.roots.length !== 1 ||
-        project.roots[0]?.path !== card.cwd
-    ) {
+    if (hostId !== card.hostId || card.readOnly || !projectMatchesDirectory(project, card.cwd)) {
         throw new Error("目标项目与会话主机或工作目录不一致");
     }
+}
+
+function projectMatchesDirectory({ roots }: HostProject, cwd: string) {
+    return roots.length === 1 && roots[0]?.path === cwd;
 }
 
 function projectAssignmentRevision(
@@ -398,17 +397,19 @@ function projectAssignmentRevision(
     return JSON.stringify([accountScope, epoch, id, version, inputVersion, cwd]);
 }
 
-function withProjectAssignment(card: Card, connection?: HostConnection): Card {
+function withProjectAssignment(card: Card, host?: HostSnapshot): Card {
     if (
-        !connection ||
+        !host?.connection ||
+        !host.projectRead ||
         card.readOnly ||
         card.projectId !== null ||
         card.projectIssue ||
         card.archivePending ||
-        (card.lifecycleManaged && card.state === null)
+        (card.lifecycleManaged && card.state === null) ||
+        ![...host.projects.values()].some((project) => projectMatchesDirectory(project, card.cwd))
     )
         return card;
-    return { ...card, projectAssignmentRevision: projectAssignmentRevision(connection, card) };
+    return { ...card, projectAssignmentRevision: projectAssignmentRevision(host.connection, card) };
 }
 
 function failedHostScan(
@@ -1666,7 +1667,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...archiveCardFields(id, hostId, thread, { live, archived, writable }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
-        return withProjectAssignment(card, runtime.hosts.get(hostId)?.connection);
+        return withProjectAssignment(card, runtime.hosts.get(hostId));
     }
 
     function cardDetails(

@@ -374,6 +374,10 @@ for (const [name, change, error] of [
         change(host);
         await assert.rejects(service.request("/api/project/assign", request), error);
         assert.deepEqual(writes, []);
+        await service.refresh();
+        const refreshed = service.snapshot().sessions.find(({ id }) => id === request.id);
+        assert.ok(refreshed);
+        assert.equal(refreshed.projectAssignmentRevision, undefined);
     });
 }
 
