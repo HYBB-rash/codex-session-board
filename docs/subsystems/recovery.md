@@ -16,7 +16,7 @@ An archive attempt retains its authorizing connection and account visit through 
 
 ## Restore and verification
 
-Native unarchive and board placement are separate commits. Capturing both placement intent and the send boundary lets reopening verify the active catalog and finish placement. A definitive rejection permits retry. An ambiguous result retains the pending intent to avoid repeating the native write. [Restore regressions](../../src/extensions/discovery.test.ts)
+Native unarchive and board placement are separate commits. Persist the placement and the restore attempt before dispatch, then recheck the originating account visit and archived directory. A known unsent or rejected request clears only its own reservation. An ambiguous result needs active-directory readback before placement can resume. Older reservations remain recoverable through readback. [Restore regressions](../../src/extensions/discovery.test.ts)
 
 ## Host session recovery
 
