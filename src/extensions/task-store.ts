@@ -17,6 +17,11 @@ const settledClaimSuffix = ".settled";
 const ensurePrivateDirectory =
     'umask 077; if [ ! -e "$1" ]; then /bin/mkdir -m 700 "$1" || [ -d "$1" ] || exit; fi; ' +
     '[ ! -L "$1" ] && [ -d "$1" ] && [ -O "$1" ] && /bin/chmod 700 "$1"';
+const ledgerIdentityChangedExit = 73;
+const publishOwnedFile =
+    'actual=$(/bin/cat ./identity && printf .) && [ "$actual" = "$1." ] || ' +
+    `exit ${ledgerIdentityChangedExit}; ` +
+    '/bin/ln "./$2" "./$3"';
 
 const conflictName = "TaskConflict";
 
@@ -33,6 +38,7 @@ export function isTaskConflict(error: unknown) {
 interface HostStoreDirectory {
     connection: HostConnection;
     directory: string;
+    id?: string;
 }
 
 export interface HostStoreTarget extends HostStoreDirectory {
@@ -158,27 +164,30 @@ export function createHostStore<Stored, Observed>(
     }
 
     async function publish(target: HostStoreDirectory, name: string, data: string, binary = false) {
-        const { connection, directory } = target;
+        const { connection, directory, id } = target;
         const destination = `${directory}/${name}`;
-        const temporary = `${directory}/.draft-${crypto.randomUUID()}`;
+        const draft = `.draft-${crypto.randomUUID()}`;
+        const temporary = `${directory}/${draft}`;
+        const command = id
+            ? ["/bin/sh", "-c", publishOwnedFile, "enhancer-ledger-publication", id, draft, name]
+            : ["/bin/ln", temporary, destination];
         try {
             await (binary ? files.writeBase64 : files.write)(connection, temporary, data);
             const confirm = () => read(target, name, binary);
+            let result: Awaited<ReturnType<DesktopConnection["taskCommand"]>>;
             try {
-                const { exitCode, stderr } = await desktop.taskCommand(connection, directory, [
-                    "/bin/ln",
-                    temporary,
-                    destination,
-                ]);
-                if (exitCode !== 0)
-                    return await confirm().catch(() => {
-                        throw new Error(stderr?.trim() || "目标主机未提交任务记录");
-                    });
+                result = await desktop.taskCommand(connection, directory, command);
             } catch (error) {
                 return await confirm().catch(() => {
                     throw error;
                 });
             }
+            if (id && result.exitCode === ledgerIdentityChangedExit)
+                throw taskConflict("目标主机账本归属已变更，请重新连接后核对");
+            if (result.exitCode !== 0)
+                return await confirm().catch(() => {
+                    throw new Error(result.stderr?.trim() || "目标主机未提交任务记录");
+                });
             return await confirm();
         } finally {
             await files.remove(connection, temporary).catch(() => undefined);

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { link, mkdir, mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { promisify } from "node:util";
 import {
     createDesktopConnection,
     type HostProject,
@@ -352,7 +354,18 @@ function pauseRead(native: NativeFixture) {
     return { started: started.promise, release: () => reply.resolve(row(first)) };
 }
 
-async function taskFixtureCommand(command: string[]) {
+const execute = promisify(execFile);
+
+async function taskFixtureCommand(command: string[], cwd?: string) {
+    if (command[3] === "enhancer-ledger-publication") {
+        assert.ok(cwd);
+        try {
+            await execute("/bin/sh", command.slice(1), { cwd });
+            return { exitCode: 0 };
+        } catch (error) {
+            return { exitCode: (error as { code: number }).code };
+        }
+    }
     if (command[0] === "/bin/sh" && command[4]) {
         await mkdir(command[4], { recursive: true });
         return { exitCode: 0 };
@@ -373,12 +386,13 @@ async function taskFilesFixture(testContext: TestContext, native: NativeFixture)
     const directory = await mkdtemp(join(tmpdir(), "enhancer-task-records-"));
     testContext.after(() => rm(directory, { recursive: true, force: true }));
     native.files = async (method, params) => {
-        const { path, command, dataBase64 } = params as {
+        const { path, command, cwd, dataBase64 } = params as {
             path?: string;
             command?: string[];
+            cwd?: string;
             dataBase64?: string;
         };
-        if (command) return taskFixtureCommand(command);
+        if (command) return taskFixtureCommand(command, cwd);
         if (method === "fs/watch" || method === "fs/unwatch") return {};
         assert.ok(path?.startsWith(`${directory}/`));
         assert.ok(path);
@@ -558,6 +572,30 @@ test("host writes stop when the ledger identity changes on a live route", async 
     assert(rebound && !rebound.readOnly);
     assert.notEqual(rebound.sectionVersion, sectionVersion);
     await assert.rejects(service.update(edit), /位置或输入已更新/);
+});
+
+test("the host rejects a ledger replacement after the write preflight", async (context) => {
+    const { native, desktop } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    const store = createTaskStore(desktop);
+    desktop.knownHosts();
+    const target = await store.target(
+        desktop.capture(localHostId),
+        "a".repeat(64),
+        await desktop.context(),
+    );
+    const files = native.files;
+    assert(files);
+    native.files = async (method, params, host) => {
+        const { command } = params as { command?: string[] };
+        if (method === "command/exec" && command?.at(-1)?.endsWith(".1.json"))
+            await writeFile(join(target.directory, "identity"), crypto.randomUUID());
+        return files(method, params, host);
+    };
+    const record: CardRecord = { version: 1, inputVersion: 0, note: "stale authority" };
+    await assert.rejects(store.write(target, first, record), /账本归属已变更/);
+    assert.deepEqual(await readdir(target.directory), ["identity"]);
 });
 
 test("a missing confirmed host revision blocks stale writes until readback recovers", async (context) => {

@@ -130,6 +130,12 @@ function fixture(options?: FixtureOptions) {
         return data;
     }
 
+    function publishFile(source?: string, destination?: string) {
+        if (!source || !destination || files.has(destination)) return { exitCode: 1 };
+        files.set(destination, files.get(source) ?? "");
+        return { exitCode: 0 };
+    }
+
     const skillBytes = btoa("# Fixture skill");
     if (options?.skillEnabled !== undefined) files.set(`${cwd}/${skillFile}`, skillBytes);
 
@@ -152,17 +158,18 @@ function fixture(options?: FixtureOptions) {
         async taskCommand(
             _connection: unknown,
             directory: string,
-            [command, source, destination]: string[],
+            [command, source, destination, invocation, identity, draft, name]: string[],
         ) {
             if (command === "/bin/pwd") return { exitCode: 0, stdout: directory };
             if (command === "/bin/sh" && destination === "cd && /bin/pwd -P")
                 return { exitCode: 0, stdout: `${cwd}\n` };
             if (command === "/bin/sh" && destination?.includes("git rev-parse"))
                 return { exitCode: 0, stdout: `${cwd}/.git\n${"a".repeat(40)}\nHEAD\n` };
-            if (command !== "/bin/ln") return { exitCode: 0 };
-            if (!source || !destination || files.has(destination)) return { exitCode: 1 };
-            files.set(destination, files.get(source) ?? "");
-            return { exitCode: 0 };
+            if (invocation === "enhancer-ledger-publication") {
+                assert.equal(files.get(`${directory}/identity`), identity);
+                return publishFile(`${directory}/${draft}`, `${directory}/${name}`);
+            }
+            return command === "/bin/ln" ? publishFile(source, destination) : { exitCode: 0 };
         },
         taskFiles: {
             async list(_connection: unknown, directory: string) {
