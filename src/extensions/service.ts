@@ -887,7 +887,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function refreshBoardHosts(context: SidebarContext, account: string) {
-        const hosts = desktop.knownHosts();
+        const hosts = await desktop.discoverHosts();
         const linkProjects = projectManagementEnabled();
         await Promise.all(
             hosts.map((host) => refreshHost(host, context, linkProjects && isRemoteControl(host))),

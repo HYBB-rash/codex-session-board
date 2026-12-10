@@ -309,7 +309,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
     function synchronizeCatalog() {
         signal?.throwIfAborted();
         const bootstrap = transport.bootstrap() as { catalogHostIds?: string[] } | null;
-        if (!Array.isArray(bootstrap?.catalogHostIds)) return;
+        if (!Array.isArray(bootstrap?.catalogHostIds)) return false;
         const catalog = new Set(bootstrap.catalogHostIds.map(hostId).filter((key) => key !== null));
         for (const key of catalog) {
             if (!hosts.has(key)) hosts.set(key, hostState(0, true, true));
@@ -318,6 +318,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             const present = catalog.has(key);
             if (state.catalog !== present) setConnection(key, present, present);
         }
+        return true;
     }
 
     function connectedHost(key: HostId) {
@@ -385,11 +386,29 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         pending.resolve(reply.result);
     }
 
+    function sendNative(
+        host: HostId,
+        method: NativeMethod,
+        params: object,
+        timeoutMs = nativeRequestTimeoutMs,
+    ) {
+        const id = crypto.randomUUID();
+        return requests.request(id, host, timeoutMs, `Codex ${method} 请求超时`, () => {
+            void transport
+                .send({
+                    type: "mcp-request",
+                    hostId: host,
+                    request: { id, method, params },
+                })
+                .catch((error: unknown) => requests.reject(id, new Error(String(error))));
+        });
+    }
+
     function request(
         connection: HostConnection,
         method: NativeMethod,
         params: object,
-        timeoutMs = nativeRequestTimeoutMs,
+        timeoutMs?: number,
     ): Promise<unknown> {
         try {
             currentHost(connection);
@@ -398,35 +417,15 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                 name: "NativeRequestUnsent",
             });
         }
-        const id = crypto.randomUUID();
-        return requests.request(
-            id,
-            connection.hostId,
-            timeoutMs,
-            `Codex ${method} 请求超时`,
-            () => {
-                void transport
-                    .send({
-                        type: "mcp-request",
-                        hostId: connection.hostId,
-                        request: { id, method, params },
-                    })
-                    .catch((error: unknown) => requests.reject(id, new Error(String(error))));
-            },
-        );
+        return sendNative(connection.hostId, method, params, timeoutMs);
     }
 
-    async function page<T>(
-        connection: HostConnection,
+    function decodePage<T>(
+        result: unknown,
         method: PageMethod,
-        params: object,
-        timeoutMs?: number,
         loadedRow?: (value: unknown) => value is T,
-    ): Promise<Page<T>> {
-        const reply = (await request(connection, method, params, timeoutMs)) as Partial<
-            Page<T>
-        > | null;
-        if (loadedRow) currentHost(connection);
+    ): Page<T> {
+        const reply = result as Partial<Page<T>> | null;
         if (
             !Array.isArray(reply?.data) ||
             (loadedRow &&
@@ -438,6 +437,32 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             throw new Error(`Codex ${method} 分页回执无效`);
         }
         return { data: reply.data, nextCursor: reply.nextCursor ?? null };
+    }
+
+    async function page<T>(
+        connection: HostConnection,
+        method: PageMethod,
+        params: object,
+        timeoutMs?: number,
+        loadedRow?: (value: unknown) => value is T,
+    ): Promise<Page<T>> {
+        const reply = await request(connection, method, params, timeoutMs);
+        if (loadedRow) currentHost(connection);
+        return decodePage(reply, method, loadedRow);
+    }
+
+    async function confirmLocalConnection(): Promise<void> {
+        try {
+            const reply = await sendNative(localHostId, "thread/loaded/list", { limit: 1 }, 2500);
+            decodePage(reply, "thread/loaded/list", isThreadId);
+        } catch {
+            return;
+        }
+        if (!synchronizeCatalog() && !hosts.has(localHostId)) setConnection(localHostId, true);
+    }
+
+    function managedHosts() {
+        return [...hosts.keys()].filter((key) => !hostManagementError(key));
     }
 
     function projectValue(reply: unknown): ProjectValue {
@@ -628,9 +653,13 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
     }
 
     return {
+        async discoverHosts(): Promise<HostId[]> {
+            if (!synchronizeCatalog() && !hosts.has(localHostId)) await confirmLocalConnection();
+            return managedHosts();
+        },
         knownHosts(): HostId[] {
             synchronizeCatalog();
-            return [...hosts.keys()].filter((key) => !hostManagementError(key));
+            return managedHosts();
         },
         connected: (key: HostId) => hosts.get(key)?.connected === true,
         unsupportedHosts() {

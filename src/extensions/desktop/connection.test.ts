@@ -115,6 +115,61 @@ test("a disconnected catalog host retires pending reads and prior connection epo
     }
 });
 
+test("discovery verifies a live local host when the window has no startup catalog", async () => {
+    const calls: Array<{ hostId: string; request: { id: string; method: string } }> = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => ({}),
+        async send(frame) {
+            calls.push(frame as (typeof calls)[number]);
+        },
+        async sidebar() {},
+    });
+    const prove = (hostId: string) => {
+        const call = calls.at(-1);
+        assert.equal(call?.hostId, localHostId);
+        assert.equal(call?.request.method, "thread/loaded/list");
+        desktop.receive({
+            type: "mcp-response",
+            hostId,
+            message: { id: call?.request.id, result: { data: [thread], nextCursor: null } },
+        });
+    };
+    const mismatch = desktop.discoverHosts();
+    assert.throws(() => desktop.capture(localHostId), /连接已断开/);
+    prove(remoteName);
+    assert.deepEqual(await mismatch, []);
+    const valid = desktop.discoverHosts();
+    prove(localHostId);
+    assert.deepEqual(await valid, [localHostId]);
+    assert.equal(desktop.capture(localHostId).hostId, localHostId);
+    await desktop.discoverHosts();
+    assert.equal(calls.length, 2);
+});
+
+test("discovery cannot revive an explicitly disconnected local host", async () => {
+    let id: string | undefined;
+    const desktop = createDesktopConnection({
+        bootstrap: () => ({}),
+        async send(frame) {
+            id = (frame as { request: { id: string } }).request.id;
+        },
+        async sidebar() {},
+    });
+    const discovery = desktop.discoverHosts();
+    desktop.receive({
+        type: "codex-app-server-connection-changed",
+        hostId: localHostId,
+        state: "disconnected",
+    });
+    desktop.receive({
+        type: "mcp-response",
+        hostId: localHostId,
+        message: { id, result: { data: [thread], nextCursor: null } },
+    });
+    await discovery;
+    assert.throws(() => desktop.capture(localHostId), /连接已断开/);
+});
+
 test("a bounded native call ignores a reply received after its deadline", async () => {
     const original = Reflect.get(globalThis, "window");
     Reflect.set(globalThis, "window", globalThis);
