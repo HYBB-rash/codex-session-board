@@ -6,7 +6,7 @@
 
 [桌面入口](entry/desktop/mount.ts)将看板挂到窗口的 Shadow DOM，并支持打开原生会话。[网页](entry/standalone/web.ts)和 [MCP 页面](entry/standalone/mcp.ts)点卡片可预览回复。三者共用[挂载代码](mount.tsx)、[页面](BoardPage.vue)和[控制器](controller.ts)。「全部任务」高亮[当前主会话](../../docs/subsystems/desktop-requests.zh.md)。卡片操作和落位见[看板契约](../../docs/subsystems/session-board.zh.md)。
 
-控制器共用同代读取，拒收旧快照。编辑期间可暂缓刷新。确认整个桌面离线或账号变化时，[挂载入口](mount.tsx)重新挂载页面，隔离旧对话框和回执。重连后可取回所属账号的备注草稿。
+控制器共用同代读取，拒收旧快照。编辑期间可暂缓刷新。确认连接中断或账号变化时，[挂载入口](mount.tsx)重新挂载页面，隔离旧对话框和回执。重连后可取回所属账号的备注草稿。
 
 空列提示、连接摘要和已打开的连接详情共用一份[连接状态](health/banner.tsx)。
 
