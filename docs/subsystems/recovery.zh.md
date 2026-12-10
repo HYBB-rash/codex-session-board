@@ -6,13 +6,13 @@
 
 <a id="ledger-writes"></a>
 
-同一账号的草稿、排序和恢复都可能提交整份账本。进程内共用队列防止这些操作用各自的旧快照互相覆盖，多个进程仍需在同一个文件边界内核对和替换。不同账号也共用该文件。独立安装写同一个主机的任务台账时，应由目标主机裁定谁取得版本。[队列取舍](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.zh.md) · [多进程反例](../../acceptance/shared-ledger.test.mjs) · [主机任务台账](../../src/extensions/task-store.ts)
+草稿、排序和恢复都可能提交整份账号账本。共用队列在操作开始时读取最新账本，账号访问结束时撤销原来排队的操作。已经发出的写入若在回到原账号后完成，看板为当前访问重新读取权威账本。共享文件裁定跨进程竞争，任务台账的版本由目标主机裁定。[队列取舍](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.zh.md) · [多进程回归](../../acceptance/shared-ledger.test.mjs)
 
 ## 归档与核对
 
 原生写入可能已生效，此时回执丢失与明确拒绝需要不同的恢复动作。归档先保存意图，再调用原生宿主，重开后对未确认的操作只查目标目录。认领绑定的是一次归档尝试。会话恢复后同一输入仍可再次归档，旧操作 ID 只核对它原先的结果。缓存无法确认原生归档，结果由宿主读回。[归档回归](../../src/extensions/archive.test.ts) · [同输入重新归档](../../src/extensions/discovery.test.ts)
 
-归档操作从登记到发送都沿用原先授予资格的连接。替代连接可以读取原回执并核对宿主结果。账本保留归档时的位置和输入，连接资格单独失效。[重连反例](../../src/extensions/discovery.test.ts)
+归档尝试直到发送都沿用原先授予资格的连接和账号访问。重新访问账号或替换连接后，可以读取原回执并核对宿主结果。账本保留归档时的位置和输入。[重连反例](../../src/extensions/discovery.test.ts)
 
 ## 恢复与验证
 

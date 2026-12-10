@@ -6,13 +6,13 @@ English | [中文](recovery.zh.md)
 
 <a id="ledger-writes"></a>
 
-Drafts, sorting, and restores for one account can all commit a whole ledger. The in-process queue prevents those operations from overwriting each other with stale snapshots. Separate processes still need to compare and replace under the same file boundary, which spans accounts. When separate installations write to a host-task journal, the target host arbitrates version ownership. [Queue tradeoff](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md) · [Multiple-process counterexample](../../acceptance/shared-ledger.test.mjs) · [Host-task journal](../../src/extensions/task-store.ts)
+Drafts, sorting, and restores can each commit a whole account ledger. The shared queue reads the latest ledger when work begins and expires queued work when the originating account visit ends. If an already dispatched write finishes after returning to the same account, the board reloads the authoritative ledger for the current visit. The shared file arbitrates cross-process contention, while the target host arbitrates versions in its task journal. [Queue tradeoff](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md) · [Cross-process regression](../../acceptance/shared-ledger.test.mjs)
 
 ## Archive and readback
 
 An applied native write can lose its receipt. That outcome requires different recovery from a definitive rejection. Archive records intent before calling the host. On reopening, an unconfirmed operation only reads the target catalog. A claim binds one archive attempt. After restore the same input can be archived again, while the old operation ID only checks its original outcome. Cached state cannot confirm a native archive. Verify the result with the host. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
 
-The live archive attempt retains the connection that authorized it through registration and dispatch. A replacement connection can read the original receipt and check the native result. The durable record keeps the placement and input being archived. Access expires independently of that record. [Connection replacement regression](../../src/extensions/discovery.test.ts)
+An archive attempt retains its authorizing connection and account visit through dispatch. A later visit or replacement connection can read the original receipt and check the host result. The durable record keeps the original placement and input. [Connection replacement regression](../../src/extensions/discovery.test.ts)
 
 ## Restore and verification
 
