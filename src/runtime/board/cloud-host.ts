@@ -48,10 +48,8 @@ export function createCloudHost(
         return value.revision;
     }
 
-    function pendingWrite(scope: string, id: ThreadId, receipt?: string) {
-        return journal
-            .pending(scope)
-            .find((entry) => entry.id === id && (!receipt || entry.receipt === receipt));
+    function pendingWrite(scope: string, id: ThreadId) {
+        return journal.pending(scope).find((entry) => entry.id === id);
     }
 
     function saveConfirmed(
@@ -71,10 +69,10 @@ export function createCloudHost(
             const write = pendingWrite(scope, id);
             if (write)
                 return (row: unknown) => {
-                    if (!pendingWrite(scope, id, write.receipt)) return;
-                    const confirmedRow = saveConfirmed(scope, write, row);
-                    if (confirmedRow && journal.settle(scope, write))
-                        confirmed(scope, confirmedRow);
+                    const confirmedRow = journal.settle(scope, write, () =>
+                        saveConfirmed(scope, write, row),
+                    );
+                    if (confirmedRow) confirmed(scope, confirmedRow);
                 };
             const applyObservation = observe && catalogue.observe(scope, id);
             if (applyObservation)
@@ -180,7 +178,9 @@ export function createCloudHost(
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
             const owner = await checkedOwner(scope, execute);
             requireEnabled(accountKey(owner), scope);
-            return journal.pending(scope).map(({ receipt: _receipt, ...write }) => write);
+            return journal
+                .pending(scope)
+                .map(({ receipt: _receipt, writer: _writer, ...write }) => write);
         },
         async records(input: unknown, execute: Execute, store: (input: unknown) => unknown) {
             const scope = typeof input === "string" ? input : object<"account">(input)?.account;

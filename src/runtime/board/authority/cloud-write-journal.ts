@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { join } from "node:path";
 import {
     type CloudChange,
     type CloudWrite,
@@ -13,34 +12,39 @@ import {
     type DesktopAccount,
     type ThreadId,
 } from "../../../extensions/desktop/identity.js";
-import { createCardCache } from "../../../extensions/records.js";
+import { cloudWriteOwner, cloudWriterActive } from "./cloud-write-owner.js";
+import { cloudWriteStore, type JournalWrite } from "./cloud-write-store.js";
 
-export type PendingCloudWrite = {
-    id: ThreadId;
-    change: CloudChange;
-    retryAt?: number;
-};
+export type { PendingCloudWrite } from "./cloud-write-store.js";
 
-type JournalWrite = PendingCloudWrite & { receipt: string };
 type ConfirmedWrite = Extract<CloudWriteResult, { status: "confirmed" }>;
 
 export function cloudWriteJournal(directory: string, clock = Date.now) {
-    const records = createCardCache<JournalWrite>(join(directory, "cloud-writes.json"));
-    const active = new Set<string>();
+    const records = cloudWriteStore(directory);
     const scopeFor = (account: DesktopAccount) =>
         createHash("sha256").update(accountKey(account)).digest("hex");
 
-    function complete(scope: string, receipt: string) {
-        const rows = records.read(scope);
-        const remaining = rows.filter((entry) => entry.receipt !== receipt);
-        if (remaining.length === rows.length) return false;
-        records.save(scope, remaining);
-        return true;
+    function find(scope: string, id: ThreadId) {
+        return records.read(scope).find((row) => row.id === id) ?? null;
     }
 
-    function settle(scope: string, row: JournalWrite) {
-        if (active.has(JSON.stringify([scope, row.id]))) return false;
-        return complete(scope, row.receipt);
+    function finish(scope: string, write: JournalWrite, complete: boolean) {
+        const { writer: _writer, ...pending } = write;
+        records.replace(scope, write.id, write, complete ? null : pending);
+    }
+
+    function settle<T>(scope: string, observed: JournalWrite, persist: () => T | undefined) {
+        const row = find(scope, observed.id);
+        if (row?.receipt !== observed.receipt || cloudWriterActive(row.writer)) return;
+        const owned = { ...row, writer: cloudWriteOwner() };
+        if (!records.replace(scope, row.id, row, owned)) return;
+        let saved: T | undefined;
+        try {
+            saved = persist();
+            return saved;
+        } finally {
+            finish(scope, owned, saved !== undefined);
+        }
     }
 
     return {
@@ -52,38 +56,42 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
         ): Promise<CloudWriteResult> {
             const scope = scopeFor(command);
             const { id, change } = command;
-            const key = JSON.stringify([scope, id]);
             if (!allowed(accountKey(command), scope))
                 return { status: "rejected", message: "此工作区的云端看板已停用" };
-            const rows = records.read(scope);
-            const pending = rows.find((entry) => entry.id === id);
-            const retry =
-                command.retryPending &&
-                pending &&
-                clock() >= (pending.retryAt ?? 0) &&
-                sameCloudWriteTarget(change, pending.change);
-            if (active.has(key) || (pending && !retry))
-                return concurrentCloudWrite(change, pending?.change);
-            active.add(key);
-            const receipt = randomUUID();
-            const original = pending?.change ?? change;
+            const pending = find(scope, id);
+            if (pending && !canRetry(command, pending, clock()))
+                return concurrentCloudWrite(change, pending.change);
+            const write = {
+                id,
+                change: pending?.change ?? change,
+                receipt: randomUUID(),
+                retryAt: clock() + cloudWriteRetryDelayMs,
+                writer: cloudWriteOwner(),
+            };
+            if (!records.replace(scope, id, pending, write))
+                return concurrentCloudWrite(change, find(scope, id)?.change);
+            let outcome: CloudWriteResult = { status: "pending" };
             try {
-                records.save(scope, [
-                    ...rows.filter((row) => row !== pending),
-                    { id, change: original, receipt, retryAt: clock() + cloudWriteRetryDelayMs },
-                ]);
-                const result = (await send(original)) as CloudWriteResult;
-                const outcome: CloudWriteResult =
+                const result = (await send(write.change)) as CloudWriteResult;
+                outcome =
                     result.status === "confirmed"
-                        ? (persist(result, original) ?? { status: "pending" })
+                        ? (persist(result, write.change) ?? { status: "pending" })
                         : result;
-                if (outcome.status !== "pending") complete(scope, receipt);
                 return outcome;
             } finally {
-                active.delete(key);
+                finish(scope, write, outcome.status !== "pending");
             }
         },
         pending: records.read,
         settle,
     };
+}
+
+function canRetry(command: CloudWrite, pending: JournalWrite, now: number) {
+    return (
+        command.retryPending &&
+        now >= (pending.retryAt ?? 0) &&
+        sameCloudWriteTarget(command.change, pending.change) &&
+        !cloudWriterActive(pending.writer)
+    );
 }

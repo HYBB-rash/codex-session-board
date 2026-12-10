@@ -198,7 +198,7 @@ function applyLedgerWrite({ expected, next }: LedgerWrite, current: BoardLedger)
     };
 }
 
-function withRecordLock<T>(file: string, update: () => T): T {
+export function withRecordLock<T>(file: string, update: () => T): T {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const lock = `${file}.lock.sqlite`;
     allowErrno(() => closeSync(openSync(lock, "wx", 0o600)), "EEXIST");
