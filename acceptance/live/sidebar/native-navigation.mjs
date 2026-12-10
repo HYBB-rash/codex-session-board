@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { mark, modelSeen, seedIdentity, until } from "./native-composer-cdp.mjs";
 
 const page = "[data-codex-enhancer-wide-board]";
@@ -72,6 +73,31 @@ async function archiveCurrent(client, thread) {
     );
     await until(() => client.evaluate(`!${card(thread, ".card-title")}`), "archived card removed");
     mark("archive-retains-wide-board", { thread, update, samePanel: true });
+    await verifyArchiveReadAccess(client, thread);
+}
+
+async function verifyArchiveReadAccess(client, id) {
+    const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
+    const { request } = await connectBoard("state/session-board");
+    await until(async () => {
+        const { archivedSessions } = await request("/api/sessions");
+        return archivedSessions.some((card) => card.id === id && card.canOpen);
+    }, "confirmed archive history entry");
+    const before = await client.evaluate("location.pathname + location.search");
+    await assert.rejects(request("/api/open", { id }), /恢复后可继续对话/);
+    const transcript = await request("/api/archive-read", { id });
+    assert(
+        transcript.turns.some(({ messages }) =>
+            messages.some(({ role }) => role === "userMessage"),
+        ),
+    );
+    assert.equal(await client.evaluate("location.pathname + location.search"), before);
+    assert.equal(await client.evaluate(`Boolean(document.querySelector('${scrim}'))`), false);
+    mark("archived-session-opens-only-in-history", {
+        id,
+        transcriptRead: true,
+        routePreserved: true,
+    });
 }
 
 async function sendBoardDraft(client) {

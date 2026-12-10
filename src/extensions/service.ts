@@ -2373,17 +2373,27 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { after, fresh, confirmed, failure };
     }
 
+    function activeOpenTarget(id: string) {
+        const selected = target(id);
+        const { card } = selected;
+        if (card.archived) throw new Error("请在已归档会话中查看，恢复后可继续对话。");
+        if (card.archivePending) throw new Error("会话归档待核对，请刷新后重试");
+        return selected;
+    }
+
     async function open(
         id: string,
         besideBoard = false,
         boardRoute?: string,
         dispatch?: (target: LocalConversationTarget) => Promise<void>,
     ) {
-        const { card, connection } = target(id);
+        const { card, connection } = activeOpenTarget(id);
         const context = await freshContext();
         await desktop.read(connection, card.threadId, false);
         await verifyConnection(connection, context);
-        requireRecovered(card);
+        const { connection: current } = activeOpenTarget(id);
+        if (current.hostId !== connection.hostId || current.epoch !== connection.epoch)
+            throw new Error("会话打开期间连接已变更，请重试");
         const destination = {
             accountId: context.accountId,
             userId: context.userId,

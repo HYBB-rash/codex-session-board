@@ -2091,6 +2091,9 @@ test("manual archive blocks waiting and stale turns and allows an explicit retry
 test("an unconfirmed archive stays in the board until late native readback and never sends again", async (testContext) => {
     const { native, service } = fixture(testContext);
     const { archivedThreads } = archiveFixture(native);
+    const open = testContext.mock.fn();
+    native.open = open;
+    native.closePage = testContext.mock.fn();
     let writes = 0;
     native.archive = () => {
         writes++;
@@ -2109,6 +2112,8 @@ test("an unconfirmed archive stays in the board until late native readback and n
     );
     await service.refresh();
     await assert.rejects(service.request("/api/archive", archiveClick(card)), /已有操作待核对/);
+    await assert.rejects(service.request("/api/open", { id: second }), /归档待核对/);
+    assert.equal(open.mock.callCount(), 0);
     assert.equal(writes, 1);
     archivedThreads.add(second);
     await service.refresh();
@@ -2618,6 +2623,72 @@ test("opening rejects invalid, undiscovered and mismatched threads and uses the 
     assert.deepEqual(dispatched[1], { ...command, besideBoard: true });
     assert.deepEqual(reads, [remote, remote, remote]);
     assert.equal(closePage.mock.callCount(), 1);
+});
+
+test("Codex archive history can be read while normal navigation waits for restoration", async (context) => {
+    const { native, service } = fixture(context);
+    archiveFixture(native);
+    const opened = context.mock.fn();
+    const closed = context.mock.fn();
+    native.open = opened;
+    native.closePage = closed;
+    await service.refresh();
+    const active = service.snapshot().sessions.find(({ id }) => id === second);
+    assert(active);
+    await service.request("/api/archive", archiveClick(active));
+    assert(service.snapshot().archivedSessions.some(({ id, canOpen }) => id === second && canOpen));
+
+    const results = await Promise.allSettled([
+        service.request("/api/open", { id: second }),
+        service.openBesideBoard(second),
+    ]);
+    for (const result of results) {
+        assert.equal(result.status, "rejected");
+        assert.match(String(result.reason), /恢复后可继续对话/);
+    }
+    assert.equal(opened.mock.callCount(), 0);
+    assert.equal(closed.mock.callCount(), 0);
+    assert.deepEqual(await service.request("/api/archive-read", { id: second }), { turns: [] });
+    assert.equal(opened.mock.callCount(), 0);
+
+    assert.partialDeepStrictEqual(await service.request("/api/archive-restore", { id: second }), {
+        restored: true,
+    });
+    assert.deepEqual(await service.request("/api/open", { id: second }), { ok: true });
+    assert.equal(opened.mock.callCount(), 1);
+    assert.equal(closed.mock.callCount(), 1);
+});
+
+test("a host archive confirmed during open verification invalidates the navigation request", async (context) => {
+    const { native, service } = fixture(context);
+    archiveFixture(native);
+    const opened = context.mock.fn();
+    native.open = opened;
+    await service.refresh();
+    const active = service.snapshot().sessions.find(({ id }) => id === second);
+    assert(active && native.read);
+    const read = native.read;
+    const started = deferred<void>();
+    const release = deferred<void>();
+    let held = false;
+    native.read = async (host, id) => {
+        if (id === second && !held) {
+            held = true;
+            started.resolve();
+            await release.promise;
+        }
+        return read(host, id);
+    };
+    const opening = assert.rejects(service.openBesideBoard(second), /恢复后可继续对话/);
+    try {
+        await started.promise;
+        await service.request("/api/archive", archiveClick(active));
+        assert(service.snapshot().archivedSessions.some(({ id }) => id === second));
+    } finally {
+        release.resolve();
+        await opening;
+    }
+    assert.equal(opened.mock.callCount(), 0);
 });
 
 test("discovery pages interactive sources across all providers and keeps the newest duplicate", async (testContext) => {
