@@ -21,6 +21,8 @@ const receipt = join(official, "board.json");
 const board = join(root, "dist", "installer", "official", "board.js");
 const launcher = '[data-codex-enhancer-item="session-board"]';
 const children = new Set();
+const initialService = prepareServiceProcess();
+const replacementService = prepareServiceProcess();
 const timeout = setTimeout(() => {
     console.error("Official preload reconnect timed out");
     app.exit(1);
@@ -32,18 +34,34 @@ protocol.registerSchemesAsPrivileged([
     { scheme: "app", privileges: { standard: true, secure: true } },
 ]);
 
-async function startService() {
+function prepareServiceProcess() {
     const child = spawn(
         process.execPath,
         [
             "-e",
-            "require(process.argv[1]).serveOfficialBoard().catch(e => { console.error(e); process.exitCode = 1 })",
+            `process.once("message", () => {
+                process.disconnect();
+                require(process.argv[1]).serveOfficialBoard().catch(error => {
+                    console.error(error);
+                    process.exitCode = 1;
+                });
+            })`,
             board,
         ],
-        { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, stdio: "inherit" },
+        {
+            env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+            stdio: ["ignore", "inherit", "inherit", "ipc"],
+        },
     );
     children.add(child);
     child.once("exit", () => children.delete(child));
+    return child;
+}
+
+async function startService(child) {
+    await new Promise((resolve, reject) =>
+        child.send("start", (error) => (error ? reject(error) : resolve())),
+    );
     const start = Date.now();
     while (Date.now() - start < 15000) {
         if (child.exitCode !== null) throw new Error(`official service exited ${child.exitCode}`);
@@ -66,6 +84,18 @@ async function createWindow() {
     return (script) => window.webContents.executeJavaScript(script);
 }
 
+function launchIdentity() {
+    if (process.platform !== "linux") return { binary: process.execPath };
+    const { linuxProcess } = require(
+        join(root, "dist", "installer", "official", "linux-process.js"),
+    );
+    const instance = linuxProcess(process.pid);
+    if (!instance?.group)
+        throw new Error("Run the Electron fixture in its own session with setsid");
+    const { binary, created, group } = instance;
+    return { binary, created, group };
+}
+
 function prepareService() {
     mkdirSync(official, { recursive: true });
     cpSync(resolve("dist"), join(root, "dist"), {
@@ -77,7 +107,7 @@ function prepareService() {
         join(official, "launch.json"),
         JSON.stringify({
             appDir: root,
-            binary: process.execPath,
+            ...launchIdentity(),
             pid: process.pid,
             dataDir,
             startedAt: new Date().toISOString(),
@@ -88,7 +118,7 @@ function prepareService() {
 async function exercise() {
     const run = await createWindow();
     prepareService();
-    const first = await startService();
+    const first = await startService(initialService);
     await run(`window.fixtureDocument = document; window.fixtureOriginalHost = window.__codexEnhancerHost;
         window.fixtureOldIpc = window.__officialRequire("electron").ipcRenderer; true`);
     const closed = once(first, "exit");
@@ -97,7 +127,7 @@ async function exercise() {
     await run(
         `window.fixtureOldRequest = window.fixtureOldIpc.invoke("codex-enhancer:ui-items").then(() => "resolved", () => "cancelled"); true`,
     );
-    await startService();
+    await startService(replacementService);
     const outcome = await run(`(async () => {
         const stale = await Promise.race([window.fixtureOldRequest, new Promise(resolve => setTimeout(() => resolve("pending"), 150))]);
         const current = await window.__officialRequire("electron").ipcRenderer.invoke("codex-enhancer:ui-items");
