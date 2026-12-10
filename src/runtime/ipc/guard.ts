@@ -44,13 +44,24 @@ function boardDocument(sender: WebContents): AbortSignal {
     return lifetime.signal;
 }
 
-export async function executeInBoardFrame(event: IpcMainInvokeEvent, script: string) {
+function boardRequestFrame(event: IpcMainInvokeEvent) {
     const frame = event.senderFrame;
     if (!frame || !boardFrame(event)) throw new Error("enhancer IPC rejected");
-    const { sender } = event;
-    const value = await whileActive(boardDocument(sender), () => sender.executeJavaScript(script));
-    if (event.senderFrame !== frame || !boardFrame(event)) throw new Error("enhancer IPC rejected");
-    return value;
+    const document = boardDocument(event.sender);
+    const assertCurrent = () => {
+        document.throwIfAborted();
+        if (event.senderFrame !== frame || !boardFrame(event))
+            throw new Error("enhancer IPC rejected");
+    };
+    return {
+        document,
+        async execute(script: string) {
+            assertCurrent();
+            const value = await whileActive(document, () => frame.executeJavaScript(script));
+            assertCurrent();
+            return value;
+        },
+    };
 }
 
 export function handleBoard(
@@ -62,4 +73,12 @@ export function handleBoard(
         if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
         return run(event, ...args);
     });
+}
+
+export function handleBoardRequest(
+    ipc: IpcMain,
+    channel: string,
+    run: (frame: ReturnType<typeof boardRequestFrame>, ...args: unknown[]) => unknown,
+) {
+    handleBoard(ipc, channel, (event, ...args) => run(boardRequestFrame(event), ...args));
 }

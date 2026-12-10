@@ -14,7 +14,7 @@ import {
     cloudRecordsChangedChannel,
 } from "./board/cloud-confirmation.js";
 import { createCloudHost } from "./board/cloud-host.js";
-import { executeInBoardFrame, handleBoard, trustedAppFrame } from "./ipc/guard.js";
+import { handleBoardRequest, trustedAppFrame } from "./ipc/guard.js";
 import {
     createSidebarRegistry,
     isRecord,
@@ -241,30 +241,28 @@ function registerIpc(
         (account) => storage.get("codex-enhancer:board-config")?.(account),
         (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
     );
-    handleBoard(ipcMain, "codex-enhancer:board-desktop", (event, command) =>
-        cloud.desktop(command, (script) => event.sender.executeJavaScript(script), event.sender),
+    handleBoardRequest(ipcMain, "codex-enhancer:board-desktop", ({ execute, document }, command) =>
+        cloud.desktop(command, execute, document),
     );
-    handleBoard(ipcMain, "codex-enhancer:cloud-pending-writes", (event, scope) =>
-        cloud.pending(scope, (script) => event.sender.executeJavaScript(script)),
+    handleBoardRequest(ipcMain, "codex-enhancer:cloud-pending-writes", ({ execute }, scope) =>
+        cloud.pending(scope, execute),
     );
-    handleBoard(ipcMain, "codex-enhancer:cloud-catalogue", (event, ...args) =>
-        cloud.catalogue(args, (script) => event.sender.executeJavaScript(script)),
+    handleBoardRequest(ipcMain, "codex-enhancer:cloud-catalogue", ({ execute }, ...args) =>
+        cloud.catalogue(args, execute),
     );
-    handleBoard(ipcMain, "codex-enhancer:cloud-directory", (event, scope, force) =>
-        cloud.directory(scope, force, (script) => event.sender.executeJavaScript(script)),
+    handleBoardRequest(ipcMain, "codex-enhancer:cloud-directory", ({ execute }, scope, force) =>
+        cloud.directory(scope, force, execute),
     );
-    handleBoard(ipcMain, cloudConfirmationChannel, (event, scope, revision) =>
-        cloud.confirmation(scope, revision, (script) => event.sender.executeJavaScript(script)),
+    handleBoardRequest(ipcMain, cloudConfirmationChannel, ({ execute }, scope, revision) =>
+        cloud.confirmation(scope, revision, execute),
     );
-    handleBoard(ipcMain, "codex-enhancer:cloud-workspace", async (event, input) => {
-        const setting = await cloud.setWorkspace(input, (script) =>
-            event.sender.executeJavaScript(script),
-        );
+    handleBoardRequest(ipcMain, "codex-enhancer:cloud-workspace", async ({ execute }, input) => {
+        const setting = await cloud.setWorkspace(input, execute);
         publishBoardEvent("codex-enhancer:cloud-workspace", setting);
     });
     for (const [channel, run] of boardStorageForWindow(storage, cloud.records))
-        handleBoard(ipcMain, channel, (event, first, second) =>
-            run((script) => executeInBoardFrame(event, script), first, second),
+        handleBoardRequest(ipcMain, channel, ({ execute }, first, second) =>
+            run(execute, first, second),
         );
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
         captureProof(event, payload, BrowserWindow);
