@@ -47,7 +47,11 @@ if ! dbus-run-session -- bash -c '
     launch=$(node dist/bin/codex-enhancer.js launch --ozone-platform=x11 \
         --remote-debugging-port="$APP_CDP_PORT" --remote-debugging-address=127.0.0.1)
     printf "%s\n" "$launch"
-    node native-sidebar.mjs
+    if [[ ${COLD_RESTART_LIVE:-0} == 1 ]]; then
+        node native-cold-restart.mjs
+    else
+        node native-sidebar.mjs
+    fi
     if [[ $NAVIGATION_LIVE == 1 ]]; then
         node native-navigation-stop.mjs
         node dist/bin/codex-enhancer.js uninstall
