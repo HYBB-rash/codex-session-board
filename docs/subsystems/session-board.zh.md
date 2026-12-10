@@ -4,7 +4,7 @@
 
 ## 桌面负责的数据
 
-同一个会话 ID 可属于不同 Codex 数据目录。会话可从已核实的同源备用路由打开。任务状态写入要求当前连接确认目标台账，远端项目写入还要求同源 SSH。读取和打开成功只证明该路由有读取权限。能力边界见[产品原则](../product-principles.zh.md#connectivity-and-recovery)。[宿主与会话身份](../../src/extensions/desktop/identity.ts) · [项目目录](../../src/extensions/project-management.ts) · [公开入口授权](../../src/compat/README.zh.md#public-access)
+同一个会话 ID 可属于不同 Codex 台账。项目归属只能找到配对候选。宿主任务模式须从 Remote Control 读到 SSH 所属账本的同一标识，才合并会话路由。缺少证据时，暂停该候选路由的任务管理，SSH 资格独立判断。打开和远端项目写入各自核对权限。[账本核对](../../src/extensions/task-store.ts) · [产品能力边界](../product-principles.zh.md#connectivity-and-recovery)
 
 ## 云端目录与写入确认
 
@@ -28,7 +28,7 @@ App 已确认轮次结束时，卡片应同时显示新的归列和归档可用�
 
 App 仍能核对草稿与正式会话的对应关系时，首轮可以从同一工作区的消息缓存读回。首条消息仍在等待确认时继续观察，读到实际运行或完结才自动归列。随后用同一轮次核对详情，避免旧结果覆盖已确认状态。关闭输入浮层后仍可读回 App 保留的首轮消息。[首轮读回](../../src/extensions/desktop/cloud-loaded-activity.ts) · [观察时序](../../src/runtime/board/cloud-observation.ts)
 
-App 界面的结束标记也可能出现在失败或状态切换时。已观察的运行轮次出现模糊的结束标记后，先检查 App 内存是否有同轮次的明确终态。确认中断或失败后可归到已阻塞，回复排序继续使用上一次成功回复的时间。[终态判断](../../src/extensions/cloud-activity.ts) · [界面提示](../../src/extensions/desktop/cloud-turn-watch.ts)
+App 界面的结束标记也可能出现在失败或状态切换时。已观察的运行轮次出现模糊的结束标记后，先检查 App 内存是否有同轮次的明确终态。已确认的失败可进入已阻塞，无归因的最新中断需要继续核对。回复排序沿用上一次成功回复的时间。[终态判断](../../src/extensions/cloud-activity.ts) · [界面提示](../../src/extensions/desktop/cloud-turn-watch.ts)
 
 调整已有云端会话的项目时，看板使用 App 原生菜单允许的目标，含 App 允许时移出项目。发送前重新核对会话当前的项目和目标资格。项目以 App 确认的会话回执为准，用于同步其他窗口和目录缓存。
 

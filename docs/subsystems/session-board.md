@@ -4,7 +4,7 @@ English | [中文](session-board.zh.md)
 
 ## Desktop ownership
 
-The same session ID can belong to different Codex data directories. A verified fallback route can open a session from the same source. Task-state writes require the current connection to verify the target journal. Remote project writes also require SSH to that source. A successful read or open only establishes read access for that route. See the [product capability rules](../product-principles.md#connectivity-and-recovery). [Host and session identity](../../src/extensions/desktop/identity.ts) · [Project directory](../../src/extensions/project-management.ts) · [Public access](../../src/compat/README.md#public-access)
+The same session ID can belong to different Codex journals. Project evidence identifies possible pairs. Host-task mode combines routes after Remote Control reads the SSH journal’s identity. Missing evidence suspends task management for that candidate while SSH eligibility is checked independently. Opening and remote project writes have their own checks. [Journal verification](../../src/extensions/task-store.ts) · [Product capability rules](../product-principles.md#connectivity-and-recovery)
 
 ## Cloud catalog and write confirmation
 
@@ -28,7 +28,7 @@ The Chat and Work draft picker starts with the board’s cloud project filter an
 
 While the App can verify the draft-to-conversation assignment, the board can read the first turn from the same workspace's message cache. It waits briefly for acknowledgement and places the card based on observed running or completed state. Later detail checks follow that same turn to keep older results from replacing a verified phase. Closing the composer overlay still permits readback from the first-turn messages the App retains. [First-turn readback](../../src/extensions/desktop/cloud-loaded-activity.ts) · [Observation timing](../../src/runtime/board/cloud-observation.ts)
 
-The App's completion marker can also appear on failure or during a state transition. An ambiguous completion marker on a previously observed running turn first checks App memory for explicit terminal evidence of that turn. A verified interruption or failure can move the card to Blocked. Reply order still uses the last successful reply time. [Terminal evidence](../../src/extensions/cloud-activity.ts) · [Interface hints](../../src/extensions/desktop/cloud-turn-watch.ts)
+The App's completion marker can also appear on failure or during a state transition. An ambiguous marker on a running turn triggers a check for explicit terminal evidence of that turn in App memory. A verified failure can move the card to Blocked. A recent unattributed interruption needs further verification. Reply order uses the last successful reply time. [Terminal evidence](../../src/extensions/cloud-activity.ts) · [Interface hints](../../src/extensions/desktop/cloud-turn-watch.ts)
 
 For an existing cloud conversation, the board uses the App’s enabled project destinations, including the option to leave a project when available. It rechecks the conversation’s current project and the target’s eligibility before dispatch. The confirmed conversation receipt determines the project shown across windows and retained in the catalog.
 
