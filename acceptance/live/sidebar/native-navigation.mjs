@@ -3,7 +3,13 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { mark, modelSeen, seedIdentity, until } from "./native-composer-cdp.mjs";
+import {
+    mark,
+    modelSeen,
+    scriptModelResponse,
+    seedIdentity,
+    until,
+} from "./native-composer-cdp.mjs";
 
 const page = "[data-codex-enhancer-wide-board]";
 const scrim = "[data-codex-enhancer-conversation-scrim]";
@@ -142,9 +148,19 @@ async function archiveInAnotherProcess(beforeArchive) {
         });
         write({ method: "initialized" });
         const { thread } = await request("thread/start", { cwd: process.cwd() });
+        const prompt = "Isolated conversation from another App Server";
+        scriptModelResponse(prompt, [
+            () => ({
+                id: "fixture-peer-reply",
+                type: "message",
+                role: "assistant",
+                phase: "final_answer",
+                content: [{ type: "output_text", text: "Reply from the peer session" }],
+            }),
+        ]);
         const { turn } = await request("turn/start", {
             threadId: thread.id,
-            input: [{ type: "text", text: "Isolated conversation from another App Server" }],
+            input: [{ type: "text", text: prompt }],
         });
         const finished = (message) =>
             message.method === "turn/completed" && message.params.turn.id === turn.id;
@@ -177,7 +193,18 @@ async function verifyExternalArchive(client) {
     await seedIdentity(client);
     const staleCard = Boolean(await listedActive(id));
     await assert.rejects(request("/api/open", { id }), /恢复后可继续对话/);
-    const { version, inputVersion, sectionVersion } = before;
+    await assert.rejects(request("/api/preview-reply", { id }), /已归档/);
+    const { version, inputVersion, sectionVersion, updatedAt } = before;
+    const { item: archive } = await request("/api/archive", {
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        updatedAt,
+        attemptId: crypto.randomUUID(),
+    });
+    assert.equal(archive.status, "rejected");
+    assert.equal(archive.archivedAt, undefined);
     await assert.rejects(
         request("/api/state", {
             id,
@@ -193,11 +220,16 @@ async function verifyExternalArchive(client) {
     assert.deepEqual(await request("/api/archive-restore", { id }), { restored: true });
     const after = await until(() => listedActive(id), "restored session");
     assert.equal(after.note, before.note);
+    assert.match((await request("/api/preview-reply", { id })).html, /Reply from the peer session/);
+    await assert.rejects(request("/api/archive-read", { id }), /未确认此会话已归档/);
     mark("external-archive-history-and-restore", {
         id,
         staleCard,
         restored: true,
         archivedNoteRejected: true,
+        archivedPreviewRejected: true,
+        duplicateArchiveRejected: true,
+        restoredPreviewRead: true,
     });
 }
 

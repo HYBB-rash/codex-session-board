@@ -2762,6 +2762,60 @@ test("the open path checks the exact host directory after an external archive", 
     assert.deepEqual(writes, []);
 });
 
+test("reply preview refuses an externally archived session even while its active card is visible", async (context) => {
+    const { native, service } = fixture(context);
+    const { archivedThreads } = archiveFixture(native);
+    await service.refresh();
+    assert(service.snapshot().sessions.some(({ id, archived }) => id === second && !archived));
+    archivedThreads.add(second);
+    await assert.rejects(service.request("/api/preview-reply", { id: second }), /已归档/);
+});
+
+for (const { path, id, message } of [
+    { path: "/api/preview-reply", id: second, message: /已归档/ },
+    { path: "/api/archive-read", id: first, message: /仍在归档中/ },
+]) {
+    test(`${path} refuses a reply if its host directory changes during the transcript read`, async (context) => {
+        const { native, service } = fixture(context);
+        const { archivedThreads } = archiveFixture(native);
+        const read = native.read;
+        assert.ok(read);
+        const turns: Turn[] = [
+            {
+                id: "complete",
+                status: "completed",
+                items: [
+                    {
+                        id: "reply",
+                        type: "agentMessage",
+                        phase: "final_answer",
+                        text: "Fixture reply",
+                    },
+                ],
+            },
+        ];
+        native.history = () => turns;
+        await service.refresh();
+        const started = deferred<void>();
+        const release = deferred<void>();
+        native.read = async (host, threadId) => {
+            started.resolve();
+            await release.promise;
+            return { ...(await read(host, threadId)), turns };
+        };
+        const stale = assert.rejects(service.request(path, { id }), message);
+        await started.promise;
+        if (id === second) archivedThreads.add(id);
+        else archivedThreads.delete(id);
+        release.resolve();
+        await stale;
+
+        await service.refresh();
+        const currentPath = id === second ? "/api/archive-read" : "/api/preview-reply";
+        assert.match(JSON.stringify(await service.request(currentPath, { id })), /Fixture reply/);
+    });
+}
+
 for (const mode of ["compatibility", "host"] as const) {
     test(`${mode} notes do not write a card archived since discovery`, async (context) => {
         const { native, records, service, settings } = fixture(context);

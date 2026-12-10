@@ -2471,11 +2471,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function preview(id: string) {
-        const { card, connection } = target(id);
+        const { card, connection } = activeTarget(id);
         const context = await freshContext();
         const result = await previewReply(desktop, connection, card.threadId);
-        await verifyConnection(connection, context);
-        requireRecovered(card);
+        await verifyActiveTarget(id, connection, context);
         return result;
     }
 
@@ -2970,10 +2969,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { card, connection } = target(id);
         if (!card.archived) throw new Error("当前目录未确认此会话已归档");
         const context = await freshContext();
-        if (!(await listedThread(connection, true, card.threadId)))
-            throw new Error("宿主未确认此会话仍在归档中");
+        await requireArchivedThread(connection, context, card.threadId);
         const thread = await desktop.read(connection, card.threadId, true);
-        await verifyConnection(connection, context);
+        await requireArchivedThread(connection, context, card.threadId);
         return {
             turns: thread.turns.map(({ id: turnId, status, items }) => ({
                 id: turnId,
@@ -2992,6 +2990,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 }),
             })),
         };
+    }
+
+    async function requireArchivedThread(
+        connection: HostConnection,
+        context: SidebarContext,
+        id: ThreadId,
+    ) {
+        const archived = await listedThread(connection, true, id);
+        await verifyConnection(connection, context);
+        if (!archived) {
+            queueArchiveRead();
+            throw new Error("宿主未确认此会话仍在归档中");
+        }
     }
 
     function archiveRestoreIntent(id: string, intent: ArchiveRestore | undefined) {
