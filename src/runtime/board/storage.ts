@@ -12,8 +12,13 @@ import {
     createProjectJournals,
     type RecordWrite,
 } from "../../extensions/records.js";
-import { withCloudWorkspace } from "../../extensions/settings.js";
-import { atomicWrite } from "../../installer/system-files.js";
+import { type BoardSettings, withCloudWorkspace } from "../../extensions/settings.js";
+import {
+    allowErrno,
+    atomicWrite,
+    withTemporaryDirectorySync,
+    writePrivateFile,
+} from "../../installer/system-files.js";
 import { createLegacyBoardRuntime } from "../../migration/runtime.js";
 import { isRecord } from "../../object.js";
 
@@ -73,11 +78,26 @@ function cardCache(file: string, error: string) {
     });
 }
 
+function initializeBoardStorage(directory: string): void {
+    const exists = () => fs.lstatSync(directory, { throwIfNoEntry: false }) !== undefined;
+    if (exists()) return;
+    const parent = path.dirname(directory);
+    fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+    withTemporaryDirectorySync(path.join(parent, ".board-initializing-"), (staging) => {
+        const staged = path.join(staging, "session-board");
+        fs.mkdirSync(staged, { mode: 0o700 });
+        const config = { taskState: "host" } satisfies Pick<BoardSettings, "taskState">;
+        writePrivateFile(path.join(staged, "config.json"), JSON.stringify(config));
+        if (!exists()) allowErrno(() => fs.renameSync(staged, directory), "EEXIST", "ENOTEMPTY");
+    });
+}
+
 export function boardStorageChannels(
     directory: string,
     surface: "desktop" | "official",
     cloudRecordsChanged?: () => void,
 ) {
+    initializeBoardStorage(directory);
     const projectStorage = surface === "desktop" || process.platform === "linux";
     const records = createBoardRecords(path.join(directory, "records.json"));
     const cloudRecords = createBoardRecords(path.join(directory, "cloud-records.json"), true);

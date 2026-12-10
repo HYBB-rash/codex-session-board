@@ -1,11 +1,47 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { observeCloudRecord } from "../../extensions/lifecycle.js";
 import { readSettings } from "../../extensions/settings.js";
 import { boardStorageChannels, cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
+
+test("a new board starts with the host ledger on either desktop surface", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "new-session-board-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const account = JSON.stringify(["account", "user"]);
+    for (const surface of ["desktop", "official"] as const) {
+        const directory = join(root, surface, "session-board");
+        const channel = boardStorageChannels(directory, surface).get("codex-enhancer:board-config");
+        assert.equal(readSettings(channel?.(account)).taskState, "host");
+        const file = join(directory, "config.json");
+        const saved = JSON.parse(readFileSync(file, "utf8"));
+        assert.deepEqual(saved, { taskState: "host" });
+        writeFileSync(file, '{"taskState":"migration"}');
+        const restarted = boardStorageChannels(directory, surface).get(
+            "codex-enhancer:board-config",
+        );
+        assert.equal(readSettings(restarted?.(account)).taskState, "migration");
+    }
+});
+
+test("starting a known board leaves its legacy storage and configuration in place", (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "existing-session-board-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const account = JSON.stringify(["account", "user"]);
+    const cache = join(directory, "session-board");
+    mkdirSync(cache);
+    const settings = () =>
+        boardStorageChannels(cache, "official").get("codex-enhancer:board-config")?.(account);
+    assert.equal(readSettings(settings()).taskState, undefined);
+    const config = join(cache, "config.json");
+    assert.equal(existsSync(config), false);
+    const legacy = '{"mode":"legacy","port":6000}';
+    writeFileSync(config, legacy);
+    assert.equal(readSettings(settings()).mode, "legacy");
+    assert.equal(readFileSync(config, "utf8"), legacy);
+});
 
 test("desktop cloud preferences are per workspace and override the legacy pilot list", (t) => {
     const directory = mkdtempSync(join(tmpdir(), "cloud-workspace-"));

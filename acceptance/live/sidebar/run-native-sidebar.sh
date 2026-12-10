@@ -16,11 +16,17 @@ cp -a /tmp/sidebar-runtime dist
 if [[ -f /tmp/sidebar-release.json ]]; then install -m 644 /tmp/sidebar-release.json release.json; fi
 install -m 644 /tmp/sidebar-suite/sidebar/*.mjs /tmp/sidebar-suite/composer/native-composer-cdp.mjs .
 node dist/bin/codex-enhancer.js install --copy
-mkdir -p state/codex-home state/session-board
-if [[ $HOST_TASKS_LIVE == 1 ]]; then
-    printf '%s\n' '{"port":18767,"taskSidebar":true,"taskState":"host","syncTitles":true}' > state/session-board/config.json
+mkdir -p state/codex-home
+if [[ $HOST_TASKS_LIVE == fresh ]]; then
+    [[ ! -e state/session-board ]]
+    HOST_TASKS_LIVE=1
 else
-    printf '%s\n' '{"port":18767,"taskSidebar":true}' > state/session-board/config.json
+    mkdir -p state/session-board
+    if [[ $HOST_TASKS_LIVE == 1 ]]; then
+        printf '%s\n' '{"port":18767,"taskSidebar":true,"taskState":"host","syncTitles":true}' > state/session-board/config.json
+    else
+        printf '%s\n' '{"port":18767,"taskSidebar":true}' > state/session-board/config.json
+    fi
 fi
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > state/codex-home/auth.json
 cat > state/codex-home/config.toml <<'CONFIG'
