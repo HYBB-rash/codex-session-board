@@ -1157,7 +1157,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (deferTasks) {
                 await Promise.all([
                     refreshProjects(connection, next),
-                    refreshArchives(connection, next, false),
+                    refreshArchives(connection, next),
                 ]);
             } else await refreshHostDetails(connection, next, context);
         } catch (error) {
@@ -1173,9 +1173,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host: HostSnapshot,
         context: SidebarContext,
     ) {
+        await refreshArchives(connection, host);
         await prepareHostTasks(connection, host, context);
         await Promise.all([
-            refreshArchives(connection, host).then(() => sideChats.refresh(connection)),
+            finishArchiveRefresh(connection, host).then(() => sideChats.refresh(connection)),
             refreshProjects(connection, host),
             observeHostTasks(connection, host, context),
         ]);
@@ -1211,18 +1212,24 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function refreshArchives(
-        connection: HostConnection,
-        host: HostSnapshot,
-        reconcile = true,
-    ): Promise<void> {
+    async function refreshArchives(connection: HostConnection, host: HostSnapshot): Promise<void> {
         try {
             const archived = await listedThreads(connection, true);
             await verifyConnection(connection);
             acceptArchiveDirectory(host, archived);
-            if (reconcile) await reconcileArchiveDirectory(connection, host);
         } catch (error) {
             host.archiveStatus = archiveWasRead(host) ? "readBeforeFailure" : undefined;
+            host.archiveError = errorText(error);
+        }
+    }
+
+    async function finishArchiveRefresh(connection: HostConnection, host: HostSnapshot) {
+        if (host.archiveStatus !== "confirmed") return;
+        try {
+            await verifyConnection(connection);
+            await reconcileArchiveDirectory(connection, host);
+        } catch (error) {
+            host.archiveStatus = "readBeforeFailure";
             host.archiveError = errorText(error);
         }
     }
@@ -1233,10 +1240,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!host || !connection || !isLive(host) || host.taskError) return;
         try {
             await prepareHostTasks(connection, host, context);
-            if (archiveWasRead(host)) {
-                await verifyConnection(connection, context);
-                await reconcileArchiveDirectory(connection, host);
-            }
+            await finishArchiveRefresh(connection, host);
             await Promise.all([
                 sideChats.refresh(connection),
                 observeHostTasks(connection, host, context),
@@ -3489,12 +3493,44 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return same ? "unchanged" : "conflict";
     }
 
-    function migrationCandidate(context: SidebarContext, hostId: HostId, thread: Thread) {
+    function migrationPlacement(
+        context: SidebarContext,
+        thread: Thread,
+        previous: CardRecord,
+        position: Placement,
+        archived: boolean,
+    ) {
+        const state = archived
+            ? (previous.legacyPlacement ?? null)
+            : presentState(context, position, "four");
+        const savedReason = archived
+            ? previous.deferred?.reason
+            : savedDeferReason(previous, position);
+        const reason = state === "deferred" ? savedReason : null;
+        const needsReview =
+            (state === "deferred" && !reason) ||
+            (!archived &&
+                ((thread.section !== null && state === null) ||
+                    Boolean(previous.deferred && !reason)));
+        return { state, reason, needsReview };
+    }
+
+    function migrationCandidate(
+        context: SidebarContext,
+        hostId: HostId,
+        thread: Thread,
+        archived = false,
+    ) {
         const id = encodeCardId(hostId, thread.id);
         const previous = runtime.migrationRecords[id] ?? emptyRecord;
         const position = placement(context, hostId, thread);
-        const state = presentState(context, position, "four");
-        const reason = state === "deferred" ? savedDeferReason(previous, position) : null;
+        const { state, reason, needsReview } = migrationPlacement(
+            context,
+            thread,
+            previous,
+            position,
+            archived,
+        );
         const { pendingPhaseKey: _phase, deferred: _deferred, ...old } = previous;
         const record: CardRecord = {
             ...old,
@@ -3505,18 +3541,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const source = migrationFields({ ...previous, legacyPlacement: state });
         const existing = runtime.records[id];
         const destination = existing ? migrationFields(existing) : undefined;
-        const needsReview =
-            (thread.section !== null && state === null) ||
-            (state === "deferred" && !reason) ||
-            Boolean(previous.deferred && !reason) ||
-            !canWrite(runtime.settings, thread.id);
         return {
             id,
-            action: migrationAction(id, source, destination, needsReview),
+            action: migrationAction(
+                id,
+                source,
+                destination,
+                needsReview || !canWrite(runtime.settings, thread.id),
+            ),
             source,
             destination,
             section: thread.section,
             record,
+            ...(archived && { archived: true as const }),
         };
     }
 
@@ -3538,6 +3575,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }));
     }
 
+    function migrationCandidates(context: SidebarContext, hostId: HostId, host: HostSnapshot) {
+        const active = [...host.active.values()]
+            .filter((thread) => host.currentActive.has(thread.id))
+            .map((thread) => migrationCandidate(context, hostId, thread));
+        const archived = host.archiveStatus === "confirmed" ? [...host.archived.values()] : [];
+        const history = archived
+            .filter(
+                ({ id }) =>
+                    !host.currentActive.has(id) &&
+                    Object.hasOwn(runtime.migrationRecords, encodeCardId(hostId, id)),
+            )
+            .map((thread) => migrationCandidate(context, hostId, thread, true));
+        return [...active, ...history].sort((left, right) => left.id.localeCompare(right.id));
+    }
+
     function migrationHosts(context: SidebarContext) {
         return [...runtime.hosts]
             .filter(([hostId]) => canonicalSessionHost(hostId) === hostId)
@@ -3547,10 +3599,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 available: Boolean(
                     isLive(host) && host.scanComplete && host.tasks && !host.taskError,
                 ),
-                candidates: [...host.active.values()]
-                    .filter((thread) => host.currentActive.has(thread.id))
-                    .map((thread) => migrationCandidate(context, hostId, thread))
-                    .sort((left, right) => left.id.localeCompare(right.id)),
+                candidates: migrationCandidates(context, hostId, host),
             }));
     }
 
@@ -3597,12 +3646,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         for (const item of candidates) {
             requireAccount(account);
             try {
+                const { hostId, threadId } = cardThread(item.id);
+                const source = desktop.capture(hostId);
+                if (
+                    item.archived &&
+                    (await threadPresence(source, context, threadId)) !== "archived"
+                )
+                    throw new Error("宿主不再确认此会话已归档");
                 const lifecycle = {
                     kind: "import",
                     placement: item.record.legacyPlacement ?? null,
                     ...(item.record.deferred && { defer: item.record.deferred }),
                 } as const;
-                await commitRecord(context, item.id, 0, item.record, { lifecycle });
+                await commitRecord(context, item.id, 0, item.record, { lifecycle, source });
                 imported.push(item.id);
             } catch (error) {
                 pending.push({ id: item.id, error: errorText(error) });

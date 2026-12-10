@@ -994,6 +994,62 @@ test("host task migration previews and preserves existing shared records", async
     assert.equal(service.snapshot().sessions[0]?.note, "Original note");
 });
 
+test("migration retains an archived legacy note through restore without changing native archive state", async (context) => {
+    const { native, service, settings, records } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    const session = row(first, { status: { type: "idle" } });
+    const note = "Archived note";
+    records[first] = { note, version: 8, inputVersion: 3 };
+    let archived = true;
+    let restores = 0;
+    native.list = (_host, args) => ({
+        data: args.archived === archived ? [session] : [],
+        nextCursor: null,
+    });
+    native.read = () => session;
+    native.history = () => [];
+    native.archive = () => assert.fail("migration must not archive a native session");
+    native.unarchive = () => {
+        restores++;
+        archived = false;
+    };
+    await service.refresh();
+    assert.equal(service.snapshot().archivedSessions[0]?.note, note);
+    settings.taskState = "migration";
+    const preview = (await service.request("/api/task-migration/preview")) as {
+        token: string;
+        missingLegacyRecords: string[];
+        hosts: { candidates: { id: string; archived: boolean; action: string }[] }[];
+    };
+    assert.deepEqual(preview.missingLegacyRecords, []);
+    assert.deepEqual(
+        preview.hosts[0]?.candidates.map(({ id, action, archived }) => [id, action, archived]),
+        [[first, "import", true]],
+    );
+    assert.deepEqual(
+        await service.request("/api/task-migration/apply", { confirm: preview.token }),
+        {
+            token: preview.token,
+            imported: [first],
+            pending: [],
+        },
+    );
+    assert.equal(restores, 0);
+    settings.taskState = "host";
+    await service.refresh();
+    const [card] = service.snapshot().archivedSessions;
+    assert.equal(card?.note, note);
+    assert.equal(card?.readOnly, true);
+    await assert.rejects(service.request("/api/open", { id: first }), /已归档/);
+    assert.deepEqual(await service.request("/api/archive-restore", { id: first }), {
+        restored: true,
+    });
+    assert.equal(restores, 1);
+    await service.refresh();
+    assert.equal(service.snapshot().sessions.find(({ id }) => id === first)?.note, note);
+});
+
 test("legacy working sections do not prove that migrated sessions are still running or blocked", async (context) => {
     const { native, service, settings, records } = fixture(context);
     const directory = await taskFilesFixture(context, native);
