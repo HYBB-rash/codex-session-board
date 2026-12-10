@@ -31,6 +31,23 @@ test("a new ordinary storage channel requires the current Codex account by defau
     assert.deepEqual(calls, [key]);
 });
 
+test("the project journal can commit through the storage worker without in-process SQLite", (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "project-journal-worker-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const builtin = process.getBuiltinModule.bind(process);
+    t.mock.method(process, "getBuiltinModule", (name: string) =>
+        name === "node:sqlite" ? undefined : builtin(name),
+    );
+    const project = boardStorageChannels(directory, "desktop").get(
+        "codex-enhancer:board-project-journal",
+    );
+    assert(project);
+    const account = JSON.stringify(["account", "user"]);
+    const journal = { revision: 1, bindings: [], intents: [] };
+    assert.equal(project(account, journal), null);
+    assert.deepEqual(project(account), journal);
+});
+
 test("a new board starts with the host ledger on either desktop surface", (t) => {
     const root = mkdtempSync(join(tmpdir(), "new-session-board-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));

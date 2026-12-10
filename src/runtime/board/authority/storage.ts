@@ -122,13 +122,17 @@ export function boardStorageChannels(
     function withSqlite(channel: string, args: unknown[], run: () => unknown): unknown {
         if (process.getBuiltinModule("node:sqlite")) return run();
         return JSON.parse(
-            execFileSync(process.execPath, ["--experimental-sqlite", __filename, directory], {
-                input: JSON.stringify([channel, args]),
-                encoding: "utf8",
-                maxBuffer: Infinity,
-                windowsHide: true,
-                env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-            }),
+            execFileSync(
+                process.execPath,
+                ["--experimental-sqlite", __filename, directory, surface],
+                {
+                    input: JSON.stringify([channel, args]),
+                    encoding: "utf8",
+                    maxBuffer: Infinity,
+                    windowsHide: true,
+                    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+                },
+            ),
         ) as unknown;
     }
 
@@ -165,7 +169,7 @@ export function boardStorageChannels(
         return withCloudWorkspace(configured, scope, enabled);
     }
 
-    function projectJournal(account: string, value?: unknown): ProjectJournal | null {
+    function projectJournal(account: string, value?: unknown): unknown {
         if (value === undefined) return projects.load(account);
         if (
             !isFields<ProjectJournal>(value) ||
@@ -174,8 +178,10 @@ export function boardStorageChannels(
             !Array.isArray(value.intents)
         )
             throw new Error("Invalid board project journal");
-        projects.save(account, value);
-        return null;
+        return withSqlite("board-project-journal", [account, value], () => {
+            projects.save(account, value);
+            return null;
+        });
     }
 
     function record(value: unknown): unknown {
@@ -252,7 +258,8 @@ if (require.main === module) {
         string,
         [unknown, unknown?],
     ];
-    const channels = boardStorageChannels(process.argv[2] as string, "official");
+    const surface = process.argv[3] === "desktop" ? "desktop" : "official";
+    const channels = boardStorageChannels(process.argv[2] as string, surface);
     const run = channels.get(`codex-enhancer:${channel}`);
     if (!run || !process.getBuiltinModule("node:sqlite"))
         throw new Error("Invalid board storage worker");

@@ -93,10 +93,12 @@ export function createProjectJournals(file: string) {
             );
         },
         save(account: string, journal: ProjectJournal): void {
-            const previous = readRecord<ProjectJournal>(file);
-            if (journal.revision !== (previous[account]?.revision ?? 0) + 1)
-                throw new Error("项目操作已由另一窗口更新，请重新核对");
-            atomicWrite(file, { ...previous, [account]: journal });
+            withRecordLock(file, () => {
+                const previous = readRecord<ProjectJournal>(file);
+                if (journal.revision !== (previous[account]?.revision ?? 0) + 1)
+                    throw new Error("项目操作已由另一窗口更新，请重新核对");
+                atomicWrite(file, { ...previous, [account]: journal });
+            });
         },
     };
 }

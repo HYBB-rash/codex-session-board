@@ -10,6 +10,7 @@ import { observeCloudRecord } from "../dist/extensions/lifecycle.js";
 import { boardStorageChannels } from "../dist/runtime/board/authority/storage.js";
 
 const channel = "cloud-board-records";
+const projectChannel = "codex-enhancer:board-project-journal";
 const scope = "a".repeat(64);
 const key = (suffix) =>
     JSON.stringify(["chatgpt", scope, `00000000-0000-4000-8000-00000000000${suffix}`]);
@@ -28,12 +29,39 @@ const lifecycle = { kind: "observe", activity, since: 0 };
 const initial = observeCloudRecord(undefined, activity, 0);
 assert(initial);
 
+function projectJournal(name) {
+    return {
+        revision: 1,
+        bindings: [],
+        intents: [
+            {
+                id: `create-${name}`,
+                action: "create",
+                hostId: "local",
+                key: `local:${name}`,
+                nativeBefore: null,
+                targetBefore: null,
+                after: { name, roots: [`/fixture/${name}`] },
+            },
+        ],
+    };
+}
+
 if (process.argv[2] === "--commit") {
     const [, , , directory, id, note] = process.argv;
     const record = { ...initial, note };
     const write = boardStorageChannels(directory, "official").get(`codex-enhancer:${channel}`);
     try {
         write({ account: scope, id, expected: 0, record, lifecycle });
+        process.stdout.write("committed");
+    } catch (error) {
+        process.stdout.write(error.message);
+    }
+} else if (process.argv[2] === "--project-commit") {
+    const [, , , directory, surface, account, name] = process.argv;
+    const write = boardStorageChannels(directory, surface).get(projectChannel);
+    try {
+        write(account, projectJournal(name));
         process.stdout.write("committed");
     } catch (error) {
         process.stdout.write(error.message);
@@ -73,5 +101,42 @@ if (process.argv[2] === "--commit") {
             },
             [key(2)]: { ...initial, note: "keep" },
         });
+    });
+
+    test("project intents arbitrate across processes and preserve other accounts", async (context) => {
+        const directory = await mkdtemp(join(tmpdir(), "enhancer-project-commit-"));
+        context.after(() => rm(directory, { recursive: true, force: true }));
+        const account = JSON.stringify(["account", "first"]);
+        const other = JSON.stringify(["account", "other"]);
+        const official = process.platform === "linux" ? "official" : "desktop";
+        const commit = async (surface, account, name) =>
+            (
+                await run(process.execPath, [
+                    import.meta.filename,
+                    "--project-commit",
+                    directory,
+                    surface,
+                    account,
+                    name,
+                ])
+            ).stdout;
+        const lock = new DatabaseSync(join(directory, "project-journal.json.lock.sqlite"));
+        try {
+            lock.exec("BEGIN IMMEDIATE");
+            assert.match(await commit("desktop", account, "locked"), /locked/);
+        } finally {
+            lock.close();
+        }
+        const [first, second, separate] = await Promise.all([
+            commit("desktop", account, "first"),
+            commit(official, account, "second"),
+            commit(official, other, "other"),
+        ]);
+        assert.equal(separate, "committed");
+        assert.equal([first, second].filter((result) => result === "committed").length, 1);
+        assert.match(first === "committed" ? second : first, /另一窗口更新/);
+        const read = boardStorageChannels(directory, "desktop").get(projectChannel);
+        assert.deepEqual(read(account), projectJournal(first === "committed" ? "first" : "second"));
+        assert.deepEqual(read(other), projectJournal("other"));
     });
 }
