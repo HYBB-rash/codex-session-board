@@ -26,6 +26,7 @@ export const workspaceNavigation = "data-codex-enhancer-workspace-navigation";
 export const workspaceNavigationEvent = "codex-enhancer:workspace-navigation";
 export const workspaceRouteChanged = "data-codex-enhancer-workspace-route-changed";
 export const stopWorkspaceWatch = "codex-enhancer:workspace-watch-stop";
+export const conversationScrim = "data-codex-enhancer-conversation-scrim";
 export const boardNewConversation = "data-codex-enhancer-board-new-conversation";
 export const cloudDraftConversation = "data-codex-enhancer-cloud-draft-conversation";
 export const cloudDraftProject = "data-codex-enhancer-cloud-draft-project";
@@ -178,6 +179,7 @@ export function watchWorkspaceRoute(
     id: string,
     submittedCloudId?: SubmittedCloudId,
     retireOnNavigation = true,
+    protectModeCommands?: (anchor: Element) => (() => void) | undefined,
 ): boolean {
     const anchor = document.querySelector(`[${workspaceWatch}="${id}"]`);
     if (!anchor || !router.state?.location || !router.subscribe) return false;
@@ -212,11 +214,22 @@ export function watchWorkspaceRoute(
         publish(state, reason);
     });
     if (typeof stop !== "function") return false;
+    let releaseModeCommands: (() => void) | undefined;
+    try {
+        releaseModeCommands = protectModeCommands?.(anchor);
+    } catch (error) {
+        stop();
+        throw error;
+    }
     anchor.addEventListener(
         stopWorkspaceWatch,
         () => {
             active = false;
-            stop();
+            try {
+                stop();
+            } finally {
+                releaseModeCommands?.();
+            }
         },
         { once: true },
     );

@@ -184,6 +184,7 @@ async function nativeInput(client) {
 }
 
 async function overlay(client, threadId) {
+    const shortcut = process.env.MODE_SHORTCUT_LIVE === "1" && (await assignModeShortcut(client));
     await dom(client, item).click();
     const card = `${boardRoot}?.querySelector('.card[data-id="${threadId}"] .card-title')`;
     await until(() => client.evaluate(`Boolean(${card})`), "board target card");
@@ -208,7 +209,7 @@ async function overlay(client, threadId) {
         await client.evaluate(`document.querySelector(${JSON.stringify(pageRoot)}).inert`),
         true,
     );
-    await verifyLockedModeControl(client);
+    await verifyLockedModeControl(client, Boolean(shortcut));
     await dom(client, "[data-codex-enhancer-conversation-toggle]").click();
     await dom(client, "[data-codex-enhancer-conversation-close]").click();
     await until(async () => !(await dom(client, scrim).exists()), "close floating session");
@@ -225,10 +226,75 @@ async function overlay(client, threadId) {
         () => client.evaluate(`${modeControl}.ariaExpanded === "false"`),
         "close mode menu",
     );
+    if (shortcut) {
+        await modeShortcut(client);
+        await until(
+            () => client.evaluate(`${modeControl}.ariaLabel !== ${JSON.stringify(shortcut)}`),
+            "mode shortcut restores switching after the overlay closes",
+        );
+        await clickControl(client, modeControl);
+        await until(
+            () => client.evaluate(`${modeControl}.ariaExpanded === "true"`),
+            "restore the original mode",
+        );
+        const original = shortcut.split(": ").at(-1);
+        await clickControl(
+            client,
+            `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.trim().startsWith(${JSON.stringify(original)}))`,
+        );
+        await until(
+            () => client.evaluate(`${modeControl}.ariaLabel === ${JSON.stringify(shortcut)}`),
+            "original mode restored",
+        );
+        mark("native-mode-shortcut-works-after-close", true);
+    }
     mark("floating-titlebar-and-return", { threadId, focusRestored: true });
 }
 
-async function verifyLockedModeControl(client) {
+function otherModeCommand(mode) {
+    return mode.endsWith("Codex") ? "Switch to Work" : "Switch to Codex";
+}
+
+async function modeShortcut(client) {
+    for (const type of ["rawKeyDown", "keyUp"])
+        await client.send("Input.dispatchKeyEvent", {
+            type,
+            key: "M",
+            code: "KeyM",
+            modifiers: 11,
+            windowsVirtualKeyCode: 77,
+        });
+}
+
+async function assignModeShortcut(client) {
+    const mode = await client.evaluate(`${modeControl}.ariaLabel`);
+    const command = otherModeCommand(mode);
+    await selectNativeCommand(client, "Keyboard shortcuts");
+    const search = `document.querySelector('input[placeholder="Search shortcuts"]')`;
+    await until(() => client.evaluate(`Boolean(${search})`), "shortcut settings open");
+    await clickControl(client, search);
+    await client.send("Input.insertText", { text: command });
+    const edit = `document.querySelector('[aria-label="Set shortcut for ${command}"]')`;
+    await until(() => client.evaluate(`Boolean(${edit})`), "mode shortcut editable");
+    await clickControl(client, edit);
+    await until(
+        () =>
+            client.evaluate(
+                `document.activeElement.ariaLabel === 'Shortcut capture for ${command}'`,
+            ),
+        "mode shortcut capture",
+    );
+    await modeShortcut(client);
+    await until(
+        () => client.evaluate(`document.body.innerText.includes('Ctrl+Alt+Shift+M')`),
+        "assigned mode shortcut",
+    );
+    await client.button("Back to app");
+    await until(() => client.evaluate(`${modeControl}.checkVisibility()`), "back from shortcuts");
+    return mode;
+}
+
+async function verifyLockedModeControl(client, shortcut) {
     await until(() => client.evaluate(`${modeControl}?.checkVisibility()`), "native mode control");
     const state = () =>
         client.evaluate(
@@ -242,7 +308,46 @@ async function verifyLockedModeControl(client) {
     assert.equal(await client.evaluate(`document.activeElement === ${modeControl}`), true);
     await key(client, "Enter", 13);
     assert.deepEqual(await state(), before, "focused conversation locked keyboard mode selection");
-    mark("focused-conversation-locks-native-mode", { mouse: true, keyboard: true });
+    if (shortcut) {
+        await modeShortcut(client);
+        await client.evaluate("new Promise(resolve => requestAnimationFrame(resolve))");
+        assert.deepEqual(
+            await state(),
+            before,
+            "focused conversation locked the assigned shortcut",
+        );
+    }
+    const command = otherModeCommand(before[0]);
+    await selectNativeCommand(client, command);
+    assert.deepEqual(
+        await state(),
+        before,
+        "focused conversation locked command-menu mode selection",
+    );
+    mark("focused-conversation-locks-native-mode", {
+        mouse: true,
+        keyboard: true,
+        command,
+        shortcut,
+    });
+}
+
+async function selectNativeCommand(client, command) {
+    for (const type of ["rawKeyDown", "keyUp"])
+        await client.send("Input.dispatchKeyEvent", {
+            type,
+            key: "k",
+            code: "KeyK",
+            modifiers: 2,
+            windowsVirtualKeyCode: 75,
+        });
+    const search = `document.activeElement?.placeholder === 'Search ChatGPT'`;
+    await until(() => client.evaluate(search), "command menu focused");
+    await client.send("Input.insertText", { text: command });
+    const option = `[...document.querySelectorAll('[role=option]')].find(item=>item.textContent.trim().startsWith(${JSON.stringify(command)}))`;
+    await until(() => client.evaluate(`Boolean(${option})`), "native command is available");
+    await clickControl(client, option);
+    await until(() => client.evaluate(`!(${search})`), "command menu closed");
 }
 
 async function nativeSidebarReplacement(client) {

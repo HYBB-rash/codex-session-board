@@ -29,6 +29,7 @@ import {
 import { accountKey, type DesktopAccount, hostId, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopCommand } from "./main.js";
 import { mainWatchAnchor, renderedCloudPage, watchMainConversation } from "./main-conversation.js";
+import { protectNativeModeCommands } from "./mode-commands.js";
 
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
@@ -1046,9 +1047,8 @@ function cloudServerIdAtom(modules: DesktopModules) {
     return native.jS;
 }
 
-async function cloudDraftResolver() {
+function cloudDraftResolver(modules: DesktopModules) {
     try {
-        const modules = await loadedModules();
         const serverId = cloudServerIdAtom(modules);
         if (!serverId) return undefined;
         const scope = appScope();
@@ -1069,6 +1069,24 @@ async function cloudDraftResolver() {
     } catch {
         return undefined;
     }
+}
+
+async function watchDesktopWorkspace(id: string, retireOnNavigation: boolean) {
+    const modules = await loadedModules().catch(() => undefined);
+    const registry = modules
+        ? exported(
+              modules,
+              ["chat-search-command-menu", '"keyboard_shortcut"', "aP:function", "zf:function"],
+              false,
+          )
+        : {};
+    return watchWorkspaceRoute(
+        desktopRouter(),
+        id,
+        modules && cloudDraftResolver(modules),
+        retireOnNavigation,
+        (anchor) => protectNativeModeCommands(anchor, registry),
+    );
 }
 
 export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
@@ -1095,12 +1113,7 @@ export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
             );
     }
     if (command.kind === "watch-workspace")
-        return watchWorkspaceRoute(
-            desktopRouter(),
-            command.id,
-            await cloudDraftResolver(),
-            command.retireOnNavigation,
-        );
+        return watchDesktopWorkspace(command.id, command.retireOnNavigation);
     const modules = await loadedModules();
     if (command.kind === "watch-main-conversation") return watchMain(modules, command.id);
     const scope = appScope();

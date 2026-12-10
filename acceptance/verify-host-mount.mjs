@@ -695,6 +695,8 @@ const fixture = `<!doctype html>
       requireFrom("./host.js")("../extensions/desktop/conversation-route.js");
     const archiveTarget = {hostId: "local", threadId: "archived-card"};
     let publishRoute;
+    let allowWorkspaceWatch;
+    const startWorkspaceWatch = new Promise(resolve => { allowWorkspaceWatch = resolve; });
     const router = {
       state: {location: {pathname: "/local/archived-card", search: "?hostId=local"}},
       subscribe(callback) { publishRoute = callback; return () => { publishRoute = null; }; },
@@ -706,7 +708,10 @@ const fixture = `<!doctype html>
       },
       subscribe() {},
       proof() {},
-      async watchWorkspace(id) { return watchWorkspaceRoute(router, id); },
+      async watchWorkspace(id) {
+        await startWorkspaceWatch;
+        return watchWorkspaceRoute(router, id);
+      },
       mountTasks({ container }, open) {
         container.append(expand);
         expand.onclick = () => open(expand);
@@ -737,8 +742,15 @@ const fixture = `<!doctype html>
         getComputedStyle(left).visibility !== "hidden" || boardRoot.activeElement?.id !== "board-collapse")
       throw new Error("full board did not cover and deactivate the native workspace");
     content.setAttribute("data-thread-find-target", "conversation");
-    const wideOpening = openWideConversation(() => Promise.resolve());
+    let allowWideNavigation;
+    const wideNavigation = new Promise(resolve => { allowWideNavigation = resolve; });
+    const wideOpening = openWideConversation(() => wideNavigation);
+    if (covered.querySelector(scrim))
+      throw new Error("an overlay opened before the workspace watch was installed");
+    allowWorkspaceWatch();
+    await settle();
     covered.querySelector(loading).getAnimations()[0].finish();
+    allowWideNavigation();
     if (!await wideOpening) throw new Error("the wide board did not open its native conversation");
     boardRoot.getElementById("board-collapse").click();
     expand.click();
@@ -807,6 +819,7 @@ const fixture = `<!doctype html>
       throw new Error("collapse did not preserve native input and return focus");
     expand.click();
     const archiveBoard = document.querySelector(page);
+    await settle();
     const release = protectWideArchive(archiveTarget);
     publishRoute({historyAction: "REPLACE", location: {pathname: "/", search: ""}});
     await settle();

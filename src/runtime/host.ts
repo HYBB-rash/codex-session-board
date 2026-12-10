@@ -4,6 +4,7 @@ import {
     boardNewConversation,
     routeAnchor,
     routeStatus,
+    conversationScrim as SCRIM,
     stopRouteWatch,
     workspaceRouteChanged,
 } from "../extensions/desktop/conversation-route.js";
@@ -84,7 +85,6 @@ const ITEM = "data-codex-enhancer-item";
 const PAGE = "data-codex-enhancer-page";
 const WIDE_BOARD = "data-codex-enhancer-wide-board";
 const BOARD_COLLAPSE = "board-collapse";
-const SCRIM = "data-codex-enhancer-conversation-scrim";
 const LOADING = "data-codex-enhancer-conversation-loading";
 const NAVIGATION = `${RAIL}, ${DESTINATION}`;
 const CONVERSATION_MARKERS = [
@@ -133,6 +133,7 @@ interface HostedPage {
     id: string;
     panel: HTMLElement;
     workspace: ReturnType<typeof bindWorkspaceNavigation>;
+    workspacePending?: Promise<void>;
     drawer?: BoardDrawer;
     background?: HTMLElement;
     conversation?: ConversationOverlay;
@@ -847,7 +848,9 @@ async function openConversation(
     options?: Parameters<OpenConversation>[2],
 ): ReturnType<OpenConversation> {
     const page = host.page;
-    if (!page || page.conversation || !contentBox(!!page.drawer)) return "unavailable";
+    if (page?.workspacePending) await page.workspacePending;
+    if (!page || host.page !== page || page.conversation || !contentBox(!!page.drawer))
+        return "unavailable";
     const { panel } = page;
     const start = origin?.getBoundingClientRect();
     const loading = loadingConversation();
@@ -1001,14 +1004,18 @@ function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLE
     if (origin) page.drawer = widenBoard(host, panel, origin);
     host.page = page;
     const owns = () => host.page === page;
-    void host.options.watchWorkspace?.(workspace.id, !!origin).then(
-        (watching) => {
-            if (watching !== true && owns()) reportFailure(host, "Workspace router unavailable");
-        },
-        (error: unknown) => {
-            if (owns()) reportFailure(host, error);
-        },
-    );
+    const watching = host.options.watchWorkspace?.(workspace.id, !!origin);
+    if (watching)
+        page.workspacePending = watching
+            .then((watched) => {
+                if (watched !== true && owns()) reportFailure(host, "Workspace router unavailable");
+            })
+            .catch((error: unknown) => {
+                if (owns()) reportFailure(host, error);
+            })
+            .finally(() => {
+                delete page.workspacePending;
+            });
     mountExtensionPage(host, page);
     if (!owns()) return;
     if (!page.unmount) panel.append(pageContent(host, item));
