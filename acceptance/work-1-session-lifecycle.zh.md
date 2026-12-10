@@ -73,7 +73,7 @@
 | 原生停止 | 点击停止，核对成功回执和后续账本。归因不足时保持原确认 | `native-stop-without-attribution` 确认进入恢复区并保留进行中，未写入待审阅 |
 | 记录损坏、普通操作与卸载 | 故意损坏隔离账本一条新版本，恢复后读取备注，核对相邻会话及归档可用 | `native-host-recovery`、`archive-retains-wide-board` 和卸载断言通过 |
 
-本机原始附件位于 `state/acceptance/work-1-lifecycle-20261210/`。`native-evidence.json` 含事件与实际账本版本。`native.log` 的 SHA-256 为 `cefd978fda2e2b03bed386911149a38d7a8277af0557273655e7ef83b8efa958`。本轮证明窗口与增强层重挂载后的读回。Desktop 和 App Server 整体进程重启期间的同一观察序列仍待实测。
+本机原始附件位于 `state/acceptance/work-1-lifecycle-20261210/`。`native-evidence.json` 含事件与实际账本版本。`native.log` 的 SHA-256 为 `cefd978fda2e2b03bed386911149a38d7a8277af0557273655e7ef83b8efa958`。本轮证明窗口与增强层重挂载后的读回。Desktop 和 App Server 整体退出时的外部轮次与归档另有[进程重启实测](session-architecture-20261210.zh.md#desktop-完整退出期间的外部变化)。同轮审批和输入跨进程重启的序列仍待实测。
 
 ## 检查与合入
 
