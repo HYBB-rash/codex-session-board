@@ -10,6 +10,8 @@
 
 连接重建可沿用主机 ID，preload 重入可沿用文档。各代分别释放自己的等待和监听，避免旧回调发布到新上下文。已经交给宿主的写入仍可完成，超时或释放后按[恢复规则](recovery.zh.md)读回。[连接代次](../../src/extensions/desktop/connection.ts) · [同文档重入回归](../../acceptance/verify-preload-reentry.cjs)
 
+替代服务接回同一窗口时，原生启动资料可能省略主机目录，已有连接也可能没有新通知。此时只通过本机 App Server 的只读回执恢复连接发现，后续管理仍核对目录、轮次和账本。明确断开的连接继续等待原生通知。[正式入口实测](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
+
 任务侧栏跟随本窗口实际显示的主会话。导航受理可以早于实际显示，侧边会话和其他窗口也各有自己的会话。高亮以本窗口挂载后的主会话身份为准。当前云端会话尚未出现在历史列表时，侧栏按会话 ID 从 App 读取，可以在历史继续加载时高亮会话并跟随项目。切换会话时会移除仍在排队的侧栏查询。[主会话观察](../../src/extensions/desktop/main-conversation.ts) · [现场验收](../../acceptance/task-sidebar.zh.md)
 
 <a id="instance-account"></a>
