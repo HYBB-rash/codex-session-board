@@ -56,6 +56,51 @@ async function respond(client, mode) {
     await findButton(client, /submit|continue|send answer/i);
 }
 
+function latestNativeTurn(client, threadId) {
+    return client.call(
+        (threadId) =>
+            new Promise((resolve, reject) => {
+                const id = crypto.randomUUID();
+                const finish = (settle) => {
+                    clearTimeout(timer);
+                    window.removeEventListener("message", receive);
+                    settle();
+                };
+                const receive = ({ data }) => {
+                    if (
+                        data?.type !== "mcp-response" ||
+                        data.hostId !== "local" ||
+                        data.message?.id !== id
+                    )
+                        return;
+                    if (data.message.error)
+                        finish(() => reject(new Error(data.message.error.message)));
+                    else finish(() => resolve(data.message.result?.data?.[0]));
+                };
+                const timer = setTimeout(
+                    () => finish(() => reject(new Error("Native turn query timed out"))),
+                    4000,
+                );
+                window.addEventListener("message", receive);
+                window.electronBridge.sendMessageFromView({
+                    type: "mcp-request",
+                    hostId: "local",
+                    request: {
+                        id,
+                        method: "thread/turns/list",
+                        params: {
+                            threadId,
+                            limit: 1,
+                            sortDirection: "desc",
+                            itemsView: "notLoaded",
+                        },
+                    },
+                });
+            }),
+        threadId,
+    );
+}
+
 export async function verifyNativeWaiting(client, mode, start) {
     const id = await start(`Isolated ${mode} setup`);
     await until(
@@ -116,7 +161,9 @@ export async function verifyNativeWaiting(client, mode, start) {
             `${mode} native ${state}`,
             12000,
         );
-        sequence.push({ state, version: card.version, reason: card.reason });
+        const turn = await latestNativeTurn(client, id);
+        assert(turn?.id);
+        sequence.push({ state, version: card.version, turnId: turn.id, reason: card.reason });
         mark("native-lifecycle-phase", { mode, id, ...sequence.at(-1) });
         return card;
     };
@@ -174,11 +221,11 @@ export async function verifyNativeWaiting(client, mode, start) {
             "native app shell reloaded without the previous account binding",
         );
         gates[2].resolve();
-        await until(
-            () =>
-                client.evaluate(`document.body.innerText.includes('isolated lifecycle finished')`),
-            "the App Server completed before the board account was rebound",
-        );
+        const terminal = await until(async () => {
+            const turn = await latestNativeTurn(client, id);
+            return turn?.status === "completed" && turn;
+        }, "the App Server completed before the board account was rebound");
+        assert.equal(terminal.id, sequence.at(-1).turnId);
         await seedIdentity(client);
         const finalized = await read("review");
         const { sessions } = await request("/api/refresh", {});
@@ -186,14 +233,16 @@ export async function verifyNativeWaiting(client, mode, start) {
         mark("native-lifecycle-reload", {
             mode,
             id,
+            turnId: terminal.id,
             version: finalized.version,
             state: finalized.state,
         });
         assert(
             sequence.every(
-                (entry, index) => index === 0 || entry.version > sequence[index - 1].version,
+                (entry, index) => index === 0 || entry.version === sequence[index - 1].version + 1,
             ),
         );
+        assert.equal(new Set(sequence.map(({ turnId }) => turnId)).size, 1);
         mark("native-lifecycle-waits", { mode, id, sequence });
     } finally {
         for (const { resolve } of gates) resolve();
