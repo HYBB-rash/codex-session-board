@@ -4,7 +4,7 @@ import type { CloudWriteResult } from "../../extensions/desktop/cloud-mutation.j
 import type { BoardService } from "../../extensions/service.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, cardSelector, sessionRevision } from "../session";
-import { matchesSession, type SessionChanges } from "../session-changes";
+import { matchesSession, matchesSessionEdit, type SessionChanges } from "../session-changes";
 import type SessionEditor from "./SessionEditor.vue";
 
 export interface EditorPorts {
@@ -172,7 +172,7 @@ export function createBoardEdits(
 ) {
     let verifyingEdit = false;
     const currentSession = (session: BoardSession) =>
-        ports.snapshot().sessions.find((row) => matchesSession(session, row));
+        ports.snapshot().sessions.find((row) => matchesSessionEdit(session, row));
 
     async function verifyEditorTarget(session: BoardSession) {
         verifyingEdit = true;
@@ -191,8 +191,10 @@ export function createBoardEdits(
 
     function acceptTitle(session: BoardSession, title: string) {
         const current = currentSession(session);
-        if (current && confirmedTitle(current) === session.title)
-            ports.accept({ ...current, title, confirmedCloudTitle: title });
+        if (!current) return;
+        const confirmed = confirmedTitle(current);
+        if (confirmed !== session.title) return confirmed === title ? title : undefined;
+        ports.accept({ ...current, title, confirmedCloudTitle: title });
         return title;
     }
     async function readBackTitle(session: BoardSession, desired: string) {
@@ -211,6 +213,7 @@ export function createBoardEdits(
                 id: session.id,
                 title: desired,
                 previousTitle: session.title,
+                sectionVersion: session.sectionVersion,
             })) as CloudWriteResult;
         } catch (error) {
             const confirmed = await readBackTitle(session, desired);

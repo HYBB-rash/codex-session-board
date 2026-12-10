@@ -294,9 +294,12 @@ export function createBoardArchive(ports: ArchivePorts) {
     function restore(session: BoardSession, inline: () => boolean = () => false) {
         const { id, title, hostLabel } = session;
         const pilot = pilotFor(session);
+        const origin = session.cloudSource
+            ? { id, sectionVersion: session.sectionVersion }
+            : { id };
         if (pilot && session.cloudSource)
             return whileSubmitting(session, false, () =>
-                submitCloud(pilot, session, false, { id }, undefined, inline),
+                submitCloud(pilot, session, false, origin, undefined, inline),
             );
         if (pilot)
             return whileSubmitting(session, false, async () => {
@@ -312,12 +315,15 @@ export function createBoardArchive(ports: ArchivePorts) {
                 };
             });
         if (ports.desktopResults && usesPilot(session)) return Promise.resolve(undefined);
-        return whileSubmitting(session, false, () => restoreLegacy(id));
+        return whileSubmitting(session, false, () => restoreLegacy(origin));
     }
 
-    async function restoreLegacy(id: string): Promise<{ result?: string; unconfirmed?: boolean }> {
+    async function restoreLegacy(origin: {
+        id: string;
+        sectionVersion?: string | null;
+    }): Promise<{ result?: string; unconfirmed?: boolean }> {
         try {
-            const result = (await ports.request("/api/archive-restore", { id })) as {
+            const result = (await ports.request("/api/archive-restore", origin)) as {
                 message?: string;
                 pending?: boolean;
             };

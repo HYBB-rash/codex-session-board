@@ -18,7 +18,7 @@ import type { CardRecord } from "../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../extensions/service.js";
 import { type BoardSession, sessionRevision } from "../../ui/session.js";
 import { groupSessionColumns } from "../../ui/sorting.js";
-import { createCloudBoard } from "./cloud-board.js";
+import { createCloudBoard, withCloudBoard } from "./cloud-board.js";
 import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { CloudConfirmation } from "./cloud-confirmation.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
@@ -452,7 +452,7 @@ test("archive history reads older pages without waiting for the catalogue and pr
         await board.open(activeChatCard.id, "board");
         assert.deepEqual(opened, [chat.id]);
         const result = await board.changeConversation(
-            archivedWork.id,
+            archivedWork,
             { kind: "archive", archived: false, updatedAt: 0 },
             "board",
         );
@@ -854,7 +854,7 @@ for (const delay of [60000, 120001]) {
         assert(card);
         assert.equal(directoryReads, 2);
         const receipt = await board.changeConversation(
-            card.id,
+            card,
             { kind: "rename", previousTitle: chat.title, title: changed.title },
             "board",
         );
@@ -987,12 +987,12 @@ test("direct editing and opening saved cloud cards use an exact App read during 
         });
         assert.equal((await board.snapshot(base, false)).sessions[0]?.note, "Work note");
         await board.changeConversation(
-            liveWork.id,
+            liveWork,
             { kind: "rename", previousTitle: work.title, title: "Current Work" },
             "board",
         );
         await board.changeConversation(
-            liveChat.id,
+            liveChat,
             { kind: "archive", archived: false, updatedAt: liveChat.updatedAt },
             "board",
         );
@@ -1190,8 +1190,8 @@ for (const { source, archive } of cachedArchiveCases) {
             sessions: [] as BoardSession[],
             archivedSessions: [] as BoardSession[],
         };
-        async function refused(id: string, requested: CloudChange = change) {
-            const receipt = await board.changeConversation(id, requested, "board");
+        async function refused(card: BoardSession, requested: CloudChange = change) {
+            const receipt = await board.changeConversation(card, requested, "board");
             assert.equal(receipt.status, "rejected");
             assert.match(receipt.message, view.error);
         }
@@ -1202,9 +1202,9 @@ for (const { source, archive } of cachedArchiveCases) {
             assert(saved?.[view.flag]);
             assert.equal(saved.readOnly, !archive);
             assert(unsupported?.readOnly && !unsupported[view.flag]);
-            await refused(unsupported.id);
-            if (archive) await refused(saved.id, { ...change, updatedAt: 100 });
-            const receipt = await board.changeConversation(saved.id, change, "board");
+            await refused(unsupported);
+            if (archive) await refused(saved, { ...change, updatedAt: 100 });
+            const receipt = await board.changeConversation(saved, change, "board");
             assert.equal(receipt.status, source === "chat" ? "confirmed" : "pending");
             await board.snapshot(base, false, true);
             await new Promise<void>((resolve) => setImmediate(resolve));
@@ -1348,7 +1348,7 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
     await assert.rejects(reopened.open(work.id, "board"), /限流/);
     assert.deepEqual(opens, []);
     const refused = await reopened.changeConversation(
-        chat.id,
+        chat,
         { kind: "archive", archived: false, updatedAt: chat.updatedAt },
         "board",
     );
@@ -1445,7 +1445,7 @@ for (const origin of [null, "tpp"] as const) {
         assert.equal(after.archivedSessions[0]?.id, stale.id);
         assert.deepEqual(await board.archiveTranscript(stale.id), { turns: [] });
         const restore = await board.changeConversation(
-            stale.id,
+            stale,
             { kind: "archive", archived: false, updatedAt: 0 },
             "board",
         );
@@ -2342,7 +2342,7 @@ test("App-acknowledged drafts appear before history and use the same card after 
     assert.equal(
         (
             await board.changeConversation(
-                id,
+                pendingChat,
                 { kind: "rename", title: "Edit", previousTitle: pendingChat.title },
                 "route",
             )
@@ -2980,8 +2980,8 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
         const rename: CloudChange = { kind: "rename", title: "Renamed", previousTitle: card.title };
         const confirmed = await Promise.race([
             Promise.all([
-                board.changeConversation(card.id, rename, "board"),
-                board.changeConversation(workCard.id, archive, "board"),
+                board.changeConversation(card, rename, "board"),
+                board.changeConversation(workCard, archive, "board"),
             ]),
             new Promise<null>((resolve) => setImmediate(() => resolve(null))),
         ]);
@@ -2996,14 +2996,14 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
         assert(archivedCard?.canRestore);
         assert.equal(archivedCard.canRename, false);
         const rejected = await board.changeConversation(
-            archivedCard.id,
+            archivedCard,
             { ...rename, previousTitle: archivedCard.title },
             "board",
         );
         assert.equal(rejected.status, "rejected");
         assert.match(rejected.message, /请先恢复会话/);
         const restore: CloudChange = { ...archive, archived: false };
-        const restored = board.changeConversation(archivedCard.id, restore, "board");
+        const restored = board.changeConversation(archivedCard, restore, "board");
         staleReceipts = [{ id: work.id, change: archive, receipt: "archive" }];
         complete({ conversations: [exact, work], projects: [project], issues: [], conflicts: [] });
         const current = await full;
@@ -3223,7 +3223,7 @@ for (const origin of [null, "tpp"] as const) {
         assert(stale?.priorityRevision);
         now = 1006000;
         const receipt = await board.changeConversation(
-            id,
+            stale,
             { kind: "rename", title: "Changed", previousTitle: stale.title },
             "board",
         );
@@ -3258,7 +3258,7 @@ for (const origin of [null, "tpp"] as const) {
         );
         await assert.rejects(
             board.changeConversation(
-                id,
+                stale,
                 { kind: "archive", archived: true, updatedAt: 1000 },
                 "board",
             ),
@@ -3313,6 +3313,116 @@ const inaccessibleCloudRows = [
         error: /中断原因尚未确认/,
     },
 ] satisfies { reason: string; update: Partial<CloudConversation>; error: RegExp }[];
+
+const metadataChanges = {
+    rename: { path: "/api/cloud-rename", input: { title: "Changed", previousTitle: "Original" } },
+    project: {
+        path: "/api/cloud-project-move",
+        input: { projectId: "g-p-next", previousProjectId: null },
+    },
+    archive: { path: "/api/archive", input: { updatedAt: 10 } },
+    restore: { path: "/api/archive-restore", input: {} },
+};
+
+for (const origin of [null, "tpp"] as const) {
+    for (const [kind, operation] of Object.entries(metadataChanges)) {
+        test(`${origin === null ? "Chat" : "Work"} ${kind} rejects a confirmation from a previous workspace visit`, async () => {
+            const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+            const base = {
+                accountScope: owner.accountScope,
+                states: {},
+                sessions: [] as BoardSession[],
+                archivedSessions: [] as BoardSession[],
+            };
+            let row = cloudConversation({
+                id: "00000000-0000-4000-8000-000000000099",
+                conversation_origin: origin,
+                title: "Original",
+                is_archived: kind === "restore",
+                update_time: 10,
+            });
+            let enabled = true;
+            let menuReads = 0;
+            const changes: CloudChange[] = [];
+            const desktop = createDesktopConnection({
+                bootstrap: () => null,
+                async send() {},
+                async sidebar(command) {
+                    assert.equal(command.kind, "cloud");
+                    if (command.action === "history") return { rows: [], nextOffset: null };
+                    if (command.action === "directory")
+                        return { conversations: [row], projects: [], issues: [], conflicts: [] };
+                    if (command.action === "read") return row;
+                    if (command.action === "project-targets") {
+                        menuReads++;
+                        return {
+                            current: null,
+                            canRemove: false,
+                            projects: [{ id: "g-p-next", title: "Project" }],
+                        };
+                    }
+                    assert.equal(command.action, "change");
+                    const { change } = command;
+                    changes.push(change);
+                    switch (change.kind) {
+                        case "rename":
+                            row = { ...row, title: change.title };
+                            break;
+                        case "project":
+                            row = { ...row, projectId: change.projectId };
+                            break;
+                        case "archive":
+                            row = { ...row, archived: change.archived };
+                            break;
+                    }
+                    return { status: "confirmed", row };
+                },
+            });
+            const board = createCloudBoard(desktop, {
+                owner: () => (enabled ? owner : undefined),
+                load: async () => ({}),
+                async save() {},
+            });
+            const request = withCloudBoard(
+                board,
+                {} as BoardService,
+                async () => assert.fail(),
+                "board",
+            );
+            const confirmation = async () => {
+                const { sessions, archivedSessions } = await board.snapshot(base, true, true);
+                const card = (kind === "restore" ? archivedSessions : sessions)[0];
+                assert(card);
+                return { ...operation.input, ...sessionRevision(card) };
+            };
+            const previous = await confirmation();
+            enabled = false;
+            assert.equal(board.generation(), undefined);
+            enabled = true;
+            const current = await confirmation();
+            assert.equal(previous.id, current.id);
+            assert.notEqual(previous.sectionVersion, current.sectionVersion);
+            await assert.rejects(request(operation.path, previous), /操作确认已失效/);
+            await assert.rejects(
+                request(operation.path, { id: current.id, ...operation.input }),
+                /操作确认已失效/,
+            );
+            assert.equal(changes.length, 0);
+            if (kind === "project") {
+                await assert.rejects(
+                    request("/api/cloud-project-targets", previous),
+                    /操作确认已失效/,
+                );
+                assert.equal(menuReads, 0);
+                await request("/api/cloud-project-targets", current);
+                assert.equal(menuReads, 1);
+            }
+            await request(operation.path, current);
+            assert.equal(changes.length, 1);
+            assert.equal(changes[0]?.kind, kind === "restore" ? "archive" : kind);
+        });
+    }
+}
 
 for (const origin of [null, "tpp"] as const) {
     for (const operation of ["note", "priority"] as const) {
@@ -3927,7 +4037,7 @@ for (const { change, archived } of lostWriteCases) {
         const initial = await board.snapshot(base, true);
         const card = [...initial.sessions, ...initial.archivedSessions][0];
         assert(card);
-        const result = board.changeConversation(card.id, change, "fixture");
+        const result = board.changeConversation(card, change, "fixture");
         if (change.kind === "rename") {
             await assert.rejects(result, /App receipt connection closed/);
             const pending = (await board.snapshot(base, false)).sessions[0];
@@ -3954,14 +4064,14 @@ for (const { change, archived } of lostWriteCases) {
                 /归档待核对/,
             );
         }
-        assert.deepEqual(await board.changeConversation(card.id, change, "fixture"), {
+        assert.deepEqual(await board.changeConversation(card, change, "fixture"), {
             status: "pending",
         });
         const conflicting =
             change.kind === "rename"
                 ? { ...change, title: "Other" }
                 : { ...change, archived: !change.archived };
-        assert.deepEqual(await board.changeConversation(card.id, conflicting, "fixture"), {
+        assert.deepEqual(await board.changeConversation(card, conflicting, "fixture"), {
             status: "rejected",
             message: "此会话正在处理另一项操作，请稍后重试",
         });

@@ -8,7 +8,7 @@ import { cloudProjectFacts, localProjectFacts, projectChoices } from "../browse/
 import type { CatalogProject } from "../browse/scope";
 import type { BoardDialogPorts, BoardSnapshot, BoardWritePorts } from "../controller";
 import { type BoardSession, cardSelector } from "../session";
-import { matchesSession, type SessionChanges } from "../session-changes";
+import { matchesSession, matchesSessionEdit, type SessionChanges } from "../session-changes";
 import type { Choice } from "../shared/selection";
 
 interface AssignmentPorts
@@ -21,10 +21,16 @@ interface AssignmentPorts
         path: "/api/project/assign",
         body: { id: string; projectId: string; confirmed: true; revision: string },
     ): Promise<unknown>;
-    request(path: "/api/cloud-project-targets", body: { id: string }): Promise<unknown>;
+    request(
+        path: "/api/cloud-project-targets",
+        body: Pick<BoardSession, "id" | "sectionVersion">,
+    ): Promise<unknown>;
     request(
         path: "/api/cloud-project-move",
-        body: { id: string; projectId: string | null; previousProjectId: string | null },
+        body: Pick<BoardSession, "id" | "sectionVersion"> & {
+            projectId: string | null;
+            previousProjectId: string | null;
+        },
     ): Promise<unknown>;
 }
 
@@ -116,6 +122,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         try {
             const targets = (await ports.request("/api/cloud-project-targets", {
                 id: session.id,
+                sectionVersion: session.sectionVersion,
             })) as CloudProjectTargets;
             if (!current()) return;
             cloudTargets = targets;
@@ -189,9 +196,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         ports.render();
         void focusAfterSubmit(selected.id);
         try {
-            await moveCloudProject(selected.id, projectId, targets.current);
-            await ports.load();
-            if (ports.snapshot().accountScope === scope) ports.announce("已调整项目");
+            await moveCloudProject(selected, projectId, targets.current, scope);
         } catch (cause) {
             await reportCloudAssignment(scope, selected, placement, cause);
         } finally {
@@ -201,12 +206,14 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
     }
 
     async function moveCloudProject(
-        id: string,
+        selected: BoardSession,
         projectId: string | null,
         previousProjectId: string | null,
+        scope: BoardSnapshot["accountScope"],
     ) {
         const receipt = (await ports.request("/api/cloud-project-move", {
-            id,
+            id: selected.id,
+            sectionVersion: selected.sectionVersion,
             projectId,
             previousProjectId,
         })) as CloudWriteResult;
@@ -216,6 +223,13 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
                     ? receipt.message
                     : "App 尚未确认项目调整，请刷新查看。",
             );
+        await ports.load();
+        const current = ports.snapshot();
+        if (
+            current.accountScope === scope &&
+            current.sessions.some((row) => matchesSessionEdit(selected, row))
+        )
+            ports.announce("已调整项目");
     }
 
     async function reportCloudAssignment(
@@ -228,7 +242,11 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
         await ports.load();
         const snapshot = ports.snapshot();
         const row = snapshot.sessions.find((row) => matchesSession(selected, row));
-        if (snapshot.accountScope === scope && row?.projectId !== placement)
+        if (
+            snapshot.accountScope === scope &&
+            (!row || matchesSessionEdit(selected, row)) &&
+            row?.projectId !== placement
+        )
             ports.announce(errorText(cause), true);
     }
 

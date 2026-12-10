@@ -13,6 +13,13 @@ export function matchesSession(left: BoardSession, right?: BoardSession) {
     );
 }
 
+export function matchesSessionEdit(left: BoardSession, right: BoardSession) {
+    return (
+        matchesSession(left, right) &&
+        (left.source !== "cloud" || left.sectionVersion === right.sectionVersion)
+    );
+}
+
 type SessionPatch = Partial<
     Pick<
         BoardSession,
@@ -72,7 +79,7 @@ export function projectPriority(
 }
 
 function projectSession(snapshot: BoardSnapshot, card: BoardSession, patch: SessionPatch) {
-    const matches = (row: BoardSession) => matchesSession(card, row);
+    const matches = (row: BoardSession) => matchesSessionEdit(card, row);
     const active = snapshot.sessions.find(matches);
     const history = snapshot.archivedSessions?.find(matches);
     const current = active ?? history;

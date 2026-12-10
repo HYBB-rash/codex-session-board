@@ -1807,7 +1807,10 @@ function isolatedWebHost() {
             return true;
         },
         "/api/cloud-project-targets": (body) => {
-            requireInBrowser(body.id === card.id, "project lookup used another card");
+            requireInBrowser(
+                body.id === card.id && body.sectionVersion === card.sectionVersion,
+                "project lookup lost its card confirmation",
+            );
             return cloud.projectTargets;
         },
         "/api/cloud-project-move": (body) => {
@@ -3456,8 +3459,9 @@ async function cloudRecentFixture(mount, connect) {
     const archive = await until(() => writes[0], "cloud archive did not submit");
     requireInBrowser(
         archive.body.cloudArchiveTurn?.turnId === chat.cloudArchiveTurn.turnId &&
-            archive.body.cloudArchiveTurn.endedAt === chat.cloudArchiveTurn.endedAt,
-        "the archive click did not retain the confirmed terminal turn",
+            archive.body.cloudArchiveTurn.endedAt === chat.cloudArchiveTurn.endedAt &&
+            archive.body.sectionVersion === chat.sectionVersion,
+        "the archive click lost its card confirmation or terminal turn",
     );
     close();
     chat.archived = true;
@@ -3498,7 +3502,12 @@ async function cloudRecentFixture(mount, connect) {
             "Work restore missing",
         )
     ).click();
-    (await until(() => writes[1], "Work restore did not submit")).resolve({ pending: true });
+    const restore = await until(() => writes[1], "Work restore did not submit");
+    requireInBrowser(
+        restore.body.sectionVersion === work.sectionVersion,
+        "the restore click lost its card confirmation",
+    );
+    restore.resolve({ pending: true });
     await sleep(25);
     requireInBrowser(
         !find(".archive-feedback").textContent && !find("#feedback").textContent,
@@ -3830,7 +3839,8 @@ async function moveCloudProject(host) {
     requireInBrowser(
         move.body.id === card.id &&
             move.body.projectId === "g-p-allowed" &&
-            move.body.previousProjectId === "g-p-old",
+            move.body.previousProjectId === "g-p-old" &&
+            move.body.sectionVersion === card.sectionVersion,
         "move used the wrong source or destination",
     );
     await until(
@@ -3843,6 +3853,29 @@ async function moveCloudProject(host) {
         "rejected project move did not restore the prior card",
     );
 
+    const previousVisit = await open();
+    chooseOption(previousVisit, "g-p-allowed");
+    await until(() => previousVisit.dataset.value === "g-p-allowed", "no project selected");
+    find("#assignment-save").click();
+    const retired = await until(() => host.cloud.projectMoves[1], "old visit move did not submit");
+    await until(
+        () => find(`article[data-id="${card.id}"]`).textContent.includes("可用项目"),
+        "old visit move did not project before retirement",
+    );
+    card.sectionVersion = "returned-workspace";
+    find("#refresh").click();
+    await until(
+        () => find(`article[data-id="${card.id}"]`).textContent.includes("原项目"),
+        "old visit move covered the new visit's card",
+    );
+    retired.resolve({ status: "confirmed", row: { projectId: "g-p-allowed" } });
+    await until(action, "the current visit's project button did not return");
+    requireInBrowser(
+        find(`article[data-id="${card.id}"]`).textContent.includes("原项目") &&
+            !find("#feedback").textContent.includes("已调整项目"),
+        "late confirmation projected or reported success on the current visit",
+    );
+
     const defaultPicker = await open();
     chooseOption(defaultPicker, "cloud-default");
     await until(
@@ -3850,15 +3883,18 @@ async function moveCloudProject(host) {
         "assignment did not select the default workspace",
     );
     find("#assignment-save").click();
-    const remove = await until(() => host.cloud.projectMoves[1], "remove was not dispatched");
-    requireInBrowser(remove.body.projectId === null, "default workspace had a project ID");
+    const remove = await until(() => host.cloud.projectMoves[2], "remove was not dispatched");
+    requireInBrowser(
+        remove.body.projectId === null && remove.body.sectionVersion === card.sectionVersion,
+        "default workspace removal lost its destination or current confirmation",
+    );
     Object.assign(card, { projectId: null, cloudProject: undefined });
     remove.resolve({ status: "confirmed", row: { projectId: null } });
     await until(
         () => !find(`article[data-id="${card.id}"]`).textContent.includes("原项目") && action(),
         "confirmed removal retained the old project",
     );
-    requireInBrowser(host.cloud.projectMoves.length === 2, "a write was replayed");
+    requireInBrowser(host.cloud.projectMoves.length === 3, "a write was replayed");
 }
 
 test("cloud project adjustment respects App destinations and restores a rejected move", (context) =>
@@ -4002,7 +4038,11 @@ async function confirmedCloudRename(host, source) {
     await until(() => !save().disabled, "rename was unavailable");
     save().click();
     const request = await until(() => host.renames[0], "rename was not sent");
-    requireInBrowser(request.body.previousTitle === original, "rename used an optimistic title");
+    requireInBrowser(
+        request.body.previousTitle === original &&
+            request.body.sectionVersion === host.card.sectionVersion,
+        "rename lost its confirmed title or card confirmation",
+    );
     Object.assign(host.card, { title: desired, confirmedCloudTitle: original, canRename: false });
     if (source === "work") request.reject(new Error("App 回执连接已断开"));
     else request.resolve({ status: "pending" });

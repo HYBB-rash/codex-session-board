@@ -261,6 +261,17 @@ function historicalCloudRow(since: number, row: CloudConversation) {
     );
 }
 
+type CloudCardConfirmation = Pick<BoardSession, "id" | "sectionVersion">;
+
+function cloudSectionVersion(generation: string, id: string): string {
+    return JSON.stringify([generation, id]);
+}
+
+function requireCloudCardVisit(active: Visit, { id, sectionVersion }: CloudCardConfirmation) {
+    if (sectionVersion !== cloudSectionVersion(active.generation, id))
+        throw new Error("云端会话操作确认已失效，请刷新后重试");
+}
+
 function projectCard(
     { owner: { accountScope: scope }, generation }: Visit,
     row: CloudConversation,
@@ -307,7 +318,7 @@ function projectCard(
         deferReason: record.deferred?.reason ?? null,
         version,
         inputVersion,
-        sectionVersion: JSON.stringify([generation, id]),
+        sectionVersion: cloudSectionVersion(generation, id),
         manual: manual ?? false,
         ...(reason && { reason }),
     };
@@ -1145,9 +1156,10 @@ export function createCloudBoard(
         return active.writing.get(id);
     }
 
-    function writeTarget(id: string, change: CloudChange) {
+    function writeTarget(card: CloudCardConfirmation, change: CloudChange) {
         const archive = change.kind === "archive" ? change : undefined;
-        const result = target(id, archive !== undefined);
+        const result = target(card.id, archive !== undefined);
+        requireCloudCardVisit(result.active, card);
         if (result.active.submittedDrafts.has(result.row.id))
             return { status: "rejected" as const, message: "请等 App 同步新会话后再修改云端信息" };
         if (result.cached && archive && !canChangeSavedArchive(result.active, result.row, archive))
@@ -1163,11 +1175,11 @@ export function createCloudBoard(
     }
 
     async function changeConversation(
-        id: string,
+        card: CloudCardConfirmation,
         change: CloudChange,
         boardRoute: string,
     ): Promise<CloudWriteResult> {
-        const selected = writeTarget(id, change);
+        const selected = writeTarget(card, change);
         if ("status" in selected) return selected;
         const { active, row, cached } = selected;
         const blocking = blockingWrite(active, row.id, change);
@@ -1567,8 +1579,9 @@ export function createCloudBoard(
         nextActivePage(scope: unknown) {
             return loadHistoryPage(scope, false, ({ activeNextOffset }) => activeNextOffset);
         },
-        async projectTargets(id: string) {
-            const { active, row } = target(id);
+        async projectTargets(card: CloudCardConfirmation) {
+            const { active, row } = editableTarget(card.id);
+            requireCloudCardVisit(active, card);
             const result = await desktop.cloud(
                 { action: "project-targets", id: row.id },
                 active.owner,
@@ -1710,6 +1723,12 @@ export function createCloudBoard(
 
 export type CloudBoard = ReturnType<typeof createCloudBoard>;
 
+function cloudCardConfirmation(id: string, body: object): CloudCardConfirmation {
+    const { sectionVersion } = body as { sectionVersion?: unknown };
+    if (typeof sectionVersion !== "string") throw new Error("云端会话操作确认已失效，请刷新后重试");
+    return { id, sectionVersion };
+}
+
 async function requestArchive(
     cloud: CloudBoard,
     boardRoute: string,
@@ -1725,7 +1744,7 @@ async function requestArchive(
     const turn = readCloudArchiveTurn(cloudArchiveTurn);
     if (archived && cloudArchiveTurn !== undefined && !turn) throw new Error("云端归档轮次无效");
     const result = await cloud.changeConversation(
-        id,
+        cloudCardConfirmation(id, body),
         {
             kind: "archive",
             archived,
@@ -1748,7 +1767,7 @@ function requestRename(cloud: CloudBoard, boardRoute: string, id: string, body: 
     if (typeof title !== "string" || typeof previousTitle !== "string")
         throw new Error("会话标题无效");
     return cloud.changeConversation(
-        id,
+        cloudCardConfirmation(id, body),
         { kind: "rename", title: title.trim(), previousTitle },
         boardRoute,
     );
@@ -1765,7 +1784,7 @@ function requestCloudProject(cloud: CloudBoard, boardRoute: string, id: string, 
     )
         throw new Error("云端会话的项目选择无效");
     return cloud.changeConversation(
-        id,
+        cloudCardConfirmation(id, body),
         { kind: "project", projectId, previousProjectId },
         boardRoute,
     );
@@ -1792,7 +1811,7 @@ function cloudRequest(
         case "/api/cloud-rename":
             return requestRename(cloud, boardRoute, id, body);
         case "/api/cloud-project-targets":
-            return cloud.projectTargets(id);
+            return cloud.projectTargets(cloudCardConfirmation(id, body));
         case "/api/cloud-project-move":
             return requestCloudProject(cloud, boardRoute, id, body);
         case "/api/archive":
