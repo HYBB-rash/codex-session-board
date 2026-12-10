@@ -31,7 +31,12 @@ interface Packet {
     request: {
         id: string;
         method: string;
-        params: { archived?: boolean; projectId?: string; threadId?: ThreadId };
+        params: {
+            archived?: boolean;
+            projectId?: string;
+            threadId?: ThreadId;
+            includedThreadIds?: ThreadId[];
+        };
     };
 }
 
@@ -78,6 +83,8 @@ function transportFixture(
     const writes: string[] = [];
     const readIds: (ThreadId | undefined)[] = [];
     let externallyArchived = false;
+    let projectAtPreflight: string | undefined;
+    let currentProject = project;
     const rootChecked = deferred<void>();
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: [localHostId, remote] }),
@@ -101,6 +108,12 @@ function transportFixture(
             const packet = payload as Packet;
             const { method, params } = packet.request;
             if (method === "thread/read") readIds.push(params.threadId);
+            if (
+                method === "thread/list" &&
+                params.includedThreadIds?.includes(threadId) &&
+                projectAtPreflight
+            )
+                thread.projectId = projectAtPreflight;
             const message =
                 method === "thread/metadata/update"
                     ? update(packet.hostId, params.projectId)
@@ -133,7 +146,7 @@ function transportFixture(
             case "project/list":
                 return page([
                     host === remote
-                        ? project
+                        ? currentProject
                         : {
                               ...project,
                               id: "local-project",
@@ -157,6 +170,12 @@ function transportFixture(
         rootChecked: rootChecked.promise,
         archiveExternally() {
             externallyArchived = true;
+        },
+        assignExternallyDuringPreflight(id: string) {
+            projectAtPreflight = id;
+        },
+        replaceProjectRoot(path: string) {
+            currentProject = { ...project, roots: [{ path }] };
         },
     };
 }
@@ -279,22 +298,17 @@ test("project assignment verifies a lost native acknowledgment and rejects the w
     try {
         const { service, writes } = assignmentFixture();
         await service.refresh();
-        const id = encodeCardId(remote, threadId);
-        const target = service
-            .snapshot()
-            .projectCatalog.items.find(({ hostId }) => hostId === remote);
-        assert.ok(target);
+        const confirmation = assignmentRequest(service);
         const assign = (projectId: string) =>
-            service.request("/api/project/assign", { id, projectId, confirmed: true });
+            service.request("/api/project/assign", { ...confirmation, projectId });
         await assert.rejects(assign("local-project"), /主机或工作目录不一致/);
         assert.deepEqual(writes, []);
-        assert.deepEqual(await assign(target.id), { ok: true });
-        assert.deepEqual(await assign(target.id), { ok: true });
+        assert.deepEqual(await assign(confirmation.projectId), { ok: true });
+        assert.deepEqual(await assign(confirmation.projectId), { ok: true });
         assert.deepEqual(writes, [project.id]);
-        assert.equal(
-            service.snapshot().sessions.find((card) => card.id === id)?.projectId,
-            target.id,
-        );
+        const card = service.snapshot().sessions.find(({ id }) => id === confirmation.id);
+        assert.equal(card?.projectId, confirmation.projectId);
+        assert.equal(card?.projectAssignmentRevision, undefined);
     } finally {
         Reflect.set(globalThis, "window", original);
     }
@@ -307,16 +321,76 @@ test("project assignment rechecks activity before sending a native write", async
     const transport = transportFixture();
     const { service, writes } = assignmentFixture(transport);
     await service.refresh();
-    const id = encodeCardId(remote, threadId);
-    const target = service.snapshot().projectCatalog.items.find(({ hostId }) => hostId === remote);
-    assert(target);
+    const confirmation = assignmentRequest(service);
     transport.archiveExternally();
-    await assert.rejects(
-        service.request("/api/project/assign", { id, projectId: target.id, confirmed: true }),
-        /已归档/,
-    );
+    await assert.rejects(service.request("/api/project/assign", confirmation), /已归档/);
     assert.deepEqual(writes, []);
 });
+
+test("project assignment rejects a confirmation from a retired connection", async (context) => {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    const transport = transportFixture();
+    const { service, writes } = assignmentFixture(transport);
+    await service.refresh();
+    const previous = assignmentRequest(service);
+    for (const state of ["disconnected", "connected"])
+        transport.desktop.receive({
+            type: "codex-app-server-connection-changed",
+            hostId: remote,
+            state,
+        });
+    await service.refresh();
+    await assert.rejects(service.request("/api/project/assign", previous), /项目分配确认已失效/);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(await service.request("/api/project/assign", assignmentRequest(service)), {
+        ok: true,
+    });
+    assert.deepEqual(writes, [project.id]);
+});
+
+for (const [name, change, error] of [
+    [
+        "a concurrent project assignment",
+        (host: ReturnType<typeof transportFixture>) =>
+            host.assignExternallyDuringPreflight("other-project"),
+        /项目归属已变更/,
+    ],
+    [
+        "a changed project root",
+        (host: ReturnType<typeof transportFixture>) => host.replaceProjectRoot("/somewhere/else"),
+        /主机或工作目录不一致/,
+    ],
+] as const) {
+    test(`project assignment preserves ${name} after confirmation`, async (context) => {
+        const original = Reflect.get(globalThis, "window");
+        Reflect.set(globalThis, "window", globalThis);
+        context.after(() => Reflect.set(globalThis, "window", original));
+        const host = transportFixture();
+        const { service, writes } = assignmentFixture(host);
+        await service.refresh();
+        const request = assignmentRequest(service);
+        change(host);
+        await assert.rejects(service.request("/api/project/assign", request), error);
+        assert.deepEqual(writes, []);
+    });
+}
+
+function assignmentRequest(service: BoardService) {
+    const { sessions, projectCatalog } = service.snapshot();
+    assert(remote);
+    const id = encodeCardId(remote, threadId);
+    const card = sessions.find((row) => row.id === id);
+    const project = projectCatalog.items.find(({ hostId }) => hostId === remote);
+    assert(card?.projectAssignmentRevision && project);
+    return {
+        id,
+        projectId: project.id,
+        confirmed: true,
+        revision: card.projectAssignmentRevision,
+    };
+}
 
 test("local new sessions repair only the bound draft with no existing assignment", async (context) => {
     const directory = await mkdtemp(join(tmpdir(), "board-project-root-"));
@@ -332,6 +406,7 @@ test("local new sessions repair only the bound draft with no existing assignment
             { bound: threadId, expected: ["local-project"] },
             { bound: null, expected: [] },
             { bound: threadId, existingProject: "already-assigned", expected: [] },
+            { bound: threadId, projectDuringPreflight: "assigned-elsewhere", expected: [] },
             { bound: threadId, workingDirectory: "/another/project", expected: [] },
             {
                 bound: threadId,
@@ -340,7 +415,14 @@ test("local new sessions repair only the bound draft with no existing assignment
                 expected: ["local-project"],
             },
         ];
-        for (const { bound, expected, existingProject, workingDirectory, projectRoot } of cases) {
+        for (const {
+            bound,
+            expected,
+            existingProject,
+            workingDirectory,
+            projectRoot,
+            projectDuringPreflight,
+        } of cases) {
             const binding = deferred<ThreadId | null>();
             let draftsShown = 0;
             const transport = transportFixture(
@@ -367,6 +449,8 @@ test("local new sessions repair only the bound draft with no existing assignment
             assert.equal(draftsShown, 1);
             assert.deepEqual(writes, []);
             const readsBeforeBinding = readIds.length;
+            if (projectDuringPreflight)
+                transport.assignExternallyDuringPreflight(projectDuringPreflight);
             binding.resolve(bound);
             if (workingDirectory) await transport.rootChecked;
             await setImmediate();

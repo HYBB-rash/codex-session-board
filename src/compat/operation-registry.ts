@@ -87,7 +87,7 @@ const archiveCard = fields(
 );
 const newSession = fields(textFields("projectId", "requestId", "hostId", "operationId", "consent"));
 const resetDraft = confirmedText("projectId", "requestId");
-const assignProject = confirmedText("id", "projectId");
+const assignProject = confirmedText("id", "projectId", "revision");
 const previewRemoval = requiredText("projectId", "revision");
 const changeProject = fields(
     {

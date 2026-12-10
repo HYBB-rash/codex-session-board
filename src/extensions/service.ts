@@ -227,6 +227,7 @@ export interface Card extends CardRevision, PriorityFields, ReturnType<typeof ca
     cwd: string;
     projectId: string | null;
     projectIssue?: string | null;
+    projectAssignmentRevision?: string | undefined;
     createdAt?: number | null;
     recentReplyAt?: number | null;
     updatedAt: number;
@@ -388,6 +389,26 @@ function validateProjectAssignment(card: Card, hostId: HostId, project: HostProj
     ) {
         throw new Error("目标项目与会话主机或工作目录不一致");
     }
+}
+
+function projectAssignmentRevision(
+    { epoch }: HostConnection,
+    { accountScope, id, version, inputVersion, cwd }: Card,
+) {
+    return JSON.stringify([accountScope, epoch, id, version, inputVersion, cwd]);
+}
+
+function withProjectAssignment(card: Card, connection?: HostConnection): Card {
+    if (
+        !connection ||
+        card.readOnly ||
+        card.projectId !== null ||
+        card.projectIssue ||
+        card.archivePending ||
+        (card.lifecycleManaged && card.state === null)
+    )
+        return card;
+    return { ...card, projectAssignmentRevision: projectAssignmentRevision(connection, card) };
 }
 
 function failedHostScan(
@@ -1006,7 +1027,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             )
                 runtime.taskCache.delete(id);
         });
-        for (const { priorityRevision: _revision, ...card } of hostCards(hostId, host, context)) {
+        for (const {
+            priorityRevision: _priority,
+            projectAssignmentRevision: _assignment,
+            ...card
+        } of hostCards(hostId, host, context)) {
             if (card.hostId === hostId && card.presence === "present" && confirmed(card))
                 runtime.taskCache.set(card.id, {
                     ...card,
@@ -1613,7 +1638,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const activity =
             live && taskRoute ? sideChats.activity(hostId, thread.id) : emptySideChatActivity;
         const cachedPriority = runtime.taskCache.get(id)?.priority;
-        return {
+        const card: Card = {
             ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
             ...(priorities.fields(
                 hostId,
@@ -1641,6 +1666,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...archiveCardFields(id, hostId, thread, { live, archived, writable }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
+        return withProjectAssignment(card, runtime.hosts.get(hostId)?.connection);
     }
 
     function cardDetails(
@@ -2674,13 +2700,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const before = await waitForUnassignedThread(owner, connection, threadId);
         if (!before) return;
         const { project } = findProject(projectId);
-        const roots = project.roots.map(({ path }) => path);
+        const target = (await readHostProjects(connection)).get(project.id);
+        if (!target) return;
+        const roots = target.roots.map(({ path }) => path);
         if (!(await desktop.matchesLocalProjectRoot(before.cwd, roots))) return;
-        await freshContext(owner);
+        await requireActiveThread(connection, owner, threadId);
         const latest = await desktop.read(connection, threadId, false);
         if (latest.projectId !== null || latest.cwd !== before.cwd) return;
-        await requireActiveThread(connection, owner, threadId);
-        await confirmProject(owner, connection, hostId, latest, project.id);
+        await confirmProject(owner, connection, hostId, latest, target.id);
     }
 
     async function waitForUnassignedThread(
@@ -2762,23 +2789,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function assign(id: string, projectId: string): Promise<{ ok: true }> {
+    async function assign(id: string, projectId: string, revision: unknown): Promise<{ ok: true }> {
         const { card, connection } = activeTarget(id);
+        if (revision !== projectAssignmentRevision(connection, card))
+            throw new Error("项目分配确认已失效，请刷新后重新确认");
         const { hostId, project } = findProject(projectId);
         validateProjectAssignment(card, hostId, project);
         const context = await freshContext();
+        const target = (await readHostProjects(connection)).get(project.id);
+        if (!target) throw new Error("项目已变更，请刷新后选择");
+        await verifyActiveTarget(id, connection, context);
         const before = await desktop.read(connection, card.threadId, false);
+        if (before.cwd !== card.cwd) throw new Error("项目归属已变更，请刷新后重试");
+        const current = activeTarget(id);
         if (
-            before.cwd !== card.cwd ||
-            (before.projectId !== null && before.projectId !== project.id)
+            revision !== projectAssignmentRevision(current.connection, current.card) ||
+            (before.projectId === null && revision !== current.card.projectAssignmentRevision)
         )
-            throw new Error("项目归属已变更，请刷新后重试");
-        validateProjectAssignment(
-            await verifyActiveTarget(id, connection, context),
-            hostId,
-            project,
-        );
-        await confirmProject(context, connection, hostId, before, project.id);
+            throw new Error("项目分配确认已失效，请刷新后重新确认");
+        validateProjectAssignment(current.card, hostId, target);
+        await confirmProject(context, connection, hostId, before, target.id);
         return { ok: true };
     }
 
@@ -2789,6 +2819,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         before: Thread,
         projectId: string,
     ) {
+        if (before.projectId !== null && before.projectId !== projectId)
+            throw new Error("项目归属已变更，请刷新后重试");
+        requireAccount(accountKey(owner));
         let actual = before;
         if (before.projectId !== projectId) {
             const fields = { threadId: before.id, projectId };
@@ -3723,7 +3756,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function requestSessionAction(path: string, body?: object) {
         if (!body) throw new Error(unsupportedOperation);
-        const input = body as DraftInput & { id?: string };
+        const input = body as DraftInput & { id?: string; revision?: unknown };
         switch (path) {
             case "/api/state":
                 return updateSession(body as Edit);
@@ -3741,7 +3774,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 break;
             case "/api/project/assign":
                 if (input.confirmed && input.id && input.projectId)
-                    return assign(input.id, input.projectId);
+                    return assign(input.id, input.projectId, input.revision);
                 break;
         }
         throw new Error(unsupportedOperation);

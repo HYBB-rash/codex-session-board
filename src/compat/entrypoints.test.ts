@@ -57,7 +57,7 @@ const argumentsByAction: Record<string, object> = {
     PreviewReply: byId,
     New: requestId,
     NewReset: { ...requestId, confirmed: true },
-    ProjectAssign: { ...byId, projectId: "project", confirmed: true },
+    ProjectAssign: { ...byId, projectId: "project", confirmed: true, revision: "confirmed-card" },
     ProjectCatalog: {},
     ProjectRemovePreview: { projectId: "project", revision: "reviewed" },
     ProjectSubmit: {
@@ -206,6 +206,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
         sessions: example.sessions.map((card) => ({
             ...card,
             state: "to_archive",
+            projectAssignmentRevision: "live-confirmation",
             sideChatActivity: liveSideChat,
         })),
         archivedSessions: [
@@ -238,6 +239,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     assert.equal(stale.sessions[0]?.readOnly, true);
     assert.equal(stale.sessions[0]?.canOpen, false);
     assert.equal(stale.sessions[0]?.state, "review");
+    assert.ok(stale.sessions[0] && !Object.hasOwn(stale.sessions[0], "projectAssignmentRevision"));
     assert.deepEqual(stale.sessions[0]?.sideChatActivity, { items: [] });
     assert.equal(Object.hasOwn(stale.health, "sideChatCoverage"), false);
     assert.deepEqual(stale.health.remoteConnections, [{ hostId: "ssh" }]);

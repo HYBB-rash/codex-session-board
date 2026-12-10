@@ -27,7 +27,7 @@ type SessionPatch = Partial<
         | "archiveRestorePending"
     >
 > &
-    Pick<BoardSession, "projectIssue">;
+    Pick<BoardSession, "projectIssue" | "projectAssignmentRevision">;
 
 type Entry = { scope: BoardSnapshot["accountScope"] } & (
     | { card: BoardSession; patch: SessionPatch }
@@ -77,6 +77,11 @@ function projectSession(snapshot: BoardSnapshot, card: BoardSession, patch: Sess
     const history = snapshot.archivedSessions?.find(matches);
     const current = active ?? history;
     if (!current) return snapshot;
+    if (
+        "projectAssignmentRevision" in patch &&
+        current.projectAssignmentRevision !== card.projectAssignmentRevision
+    )
+        return snapshot;
     if (patch.archived === undefined) {
         if (!active || active.archived || active.version > card.version) return snapshot;
         return {

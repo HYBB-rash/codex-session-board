@@ -6,12 +6,13 @@ import { object } from "./operations.js";
 import { readPrivateJson } from "./service/private-file.js";
 
 function offlineCard(row: unknown, requireIdentity = false) {
-    const card = object<"id" | "title" | "state">(row);
+    const card = object<"id" | "title" | "state" | "projectAssignmentRevision">(row);
     if (!card) return null;
     if (requireIdentity && (typeof card.id !== "string" || typeof card.title !== "string"))
         return null;
+    const { projectAssignmentRevision: _assignment, ...fields } = card;
     return {
-        ...card,
+        ...fields,
         state: migratedState(card.state),
         sideChatActivity: emptySideChatActivity,
         ...cachedCardAccess,

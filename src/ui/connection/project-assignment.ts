@@ -19,7 +19,7 @@ interface AssignmentPorts
     accept(session: BoardSession): void;
     request(
         path: "/api/project/assign",
-        body: { id: string; projectId: string; confirmed: true },
+        body: { id: string; projectId: string; confirmed: true; revision: string },
     ): Promise<unknown>;
     request(path: "/api/cloud-project-targets", body: { id: string }): Promise<unknown>;
     request(
@@ -64,12 +64,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
             );
         return !!(
             session.remote &&
-            session.catalogCurrent &&
-            session.ordinary &&
-            !session.archived &&
-            !session.readOnly &&
-            session.canOpen !== false &&
-            !session.projectId &&
+            session.projectAssignmentRevision &&
             !ports.changes.busy(ports.snapshot().accountScope, session) &&
             projectsFor(session).length
         );
@@ -143,12 +138,18 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
     }
 
     async function submitLocal(selected: BoardSession, projectId: string) {
+        const revision = selected.projectAssignmentRevision;
+        if (!revision) return;
         if (!projectsFor(selected).some((item) => item.id === projectId)) {
             view.error = "项目暂不可用，请刷新后重新选择。";
             return;
         }
         const scope = ports.snapshot().accountScope;
-        const finish = ports.changes.patch(scope, selected, { projectId, projectIssue: null });
+        const finish = ports.changes.patch(scope, selected, {
+            projectId,
+            projectIssue: null,
+            projectAssignmentRevision: undefined,
+        });
         ports.invalidateSnapshot();
         dialog.close();
         ports.render();
@@ -158,6 +159,7 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
                 id: selected.id,
                 projectId,
                 confirmed: true,
+                revision,
             });
             if (ports.snapshot().accountScope === scope) acceptAssignment(selected, projectId);
         } catch (cause) {
@@ -233,8 +235,13 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
     function acceptAssignment(selected: BoardSession, projectId: string) {
         retry.delete(selected.id);
         const current = ports.snapshot().sessions.find((row) => matchesSession(selected, row));
-        if (current?.version === selected.version)
-            ports.accept({ ...current, projectId, projectIssue: null });
+        if (current && current.projectAssignmentRevision === selected.projectAssignmentRevision)
+            ports.accept({
+                ...current,
+                projectId,
+                projectIssue: null,
+                projectAssignmentRevision: undefined,
+            });
         ports.announce("已分配项目");
     }
 

@@ -3863,6 +3863,71 @@ async function moveCloudProject(host) {
 
 test("cloud project adjustment respects App destinations and restores a rejected move", (context) =>
     isolatedWebCheck(context, moveCloudProject));
+
+async function assignCodexProject(host) {
+    const { card, projects } = host;
+    const cwd = "/tmp/assigned";
+    const projectId = "remote-project";
+    const hostId = "remote-ssh:fixture";
+    const label = "赋予的项目";
+    Object.assign(card, { remote: true, hostId, cwd, projectId: null });
+    projects.push({ id: projectId, hostId, label, paths: [cwd], origin: "targetServer" });
+    const refresh = () => document.querySelector("#refresh").click();
+    const action = () => document.querySelector('[data-action="assign-project"]:enabled');
+    const displayed = () => document.querySelector(`article[data-id="${card.id}"]`);
+    const writes = [];
+    const fetchHost = window.fetch;
+    window.fetch = async (path, options) => {
+        if (path !== "/api/project/assign") return fetchHost(path, options);
+        const pending = Promise.withResolvers();
+        writes.push({ ...pending, body: JSON.parse(options.body) });
+        return Response.json(await pending.promise);
+    };
+    refresh();
+    await until(() => displayed(), "missing remote card");
+    requireInBrowser(!action(), "card without a confirmation opened project assignment");
+
+    async function submit(revision) {
+        const previous = writes.length;
+        (await until(action, "missing confirmed project action")).click();
+        await until(() => document.querySelector("#project-assignment[open]"), "assignment dialog");
+        document.querySelector("#assignment-save").click();
+        const write = await until(() => writes[previous], "assignment was not dispatched");
+        requireInBrowser(
+            write.body.id === card.id &&
+                write.body.projectId === projectId &&
+                write.body.confirmed === true &&
+                write.body.revision === revision,
+            "assignment lost its confirmation",
+        );
+        return write;
+    }
+
+    card.projectAssignmentRevision = "before-reconnect";
+    refresh();
+    const stale = await submit("before-reconnect");
+    await until(() => displayed()?.textContent.includes(label), "missing optimistic assignment");
+    card.projectAssignmentRevision = "after-reconnect";
+    refresh();
+    await until(() => !displayed()?.textContent.includes(label), "old assignment covered new card");
+    stale.resolve({ ok: true });
+    await until(action, "old receipt removed the current assignment action");
+    requireInBrowser(
+        !displayed()?.textContent.includes(label),
+        "old receipt restored the assignment",
+    );
+    const fresh = await submit("after-reconnect");
+    card.projectId = projectId;
+    delete card.projectAssignmentRevision;
+    fresh.resolve({ ok: true });
+    await until(
+        () => displayed()?.textContent.includes(label) && !action(),
+        "the current assignment did not reach the card",
+    );
+}
+
+test("Codex project assignment keeps the original confirmation and discards a retired projection", (context) =>
+    isolatedWebCheck(context, assignCodexProject));
 test("card background, keyboard title and TODO title retain their separate actions", (context) =>
     isolatedWebCheck(context, cardBindings));
 
