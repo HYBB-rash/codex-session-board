@@ -1052,17 +1052,26 @@ export function createCloudBoard(
         const { available } = prepareObservation(active, row.id);
         const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
         assertVisit(active);
-        if (!exact.archived && exact.activity?.unattributedInterruptionAt !== undefined) {
-            const wasRecovering = active.recovering.has(row.id);
-            await recordObservation(active, exact, active.since, available);
-            if (!wasRecovering && active.recovering.has(row.id)) publish();
-            if (active.recovering.has(row.id)) throw new Error(cloudInterruptionPending);
-        }
+        if (await observeAccessInterruption(active, exact, available))
+            throw new Error(cloudInterruptionPending);
         if (cached && available() && cachedOnlyConversations(active).includes(row)) {
             acceptExactRow(active, exact);
             publish();
         }
         return exact;
+    }
+
+    async function observeAccessInterruption(
+        active: Visit,
+        row: CloudConversation,
+        available: () => boolean,
+    ) {
+        if (row.archived || row.activity?.unattributedInterruptionAt === undefined) return false;
+        const wasRecovering = active.recovering.has(row.id);
+        await recordObservation(active, row, active.since, available);
+        const recovering = active.recovering.has(row.id);
+        if (recovering && !wasRecovering) publish();
+        return recovering;
     }
 
     async function editableTarget(id: string) {
@@ -1158,11 +1167,8 @@ export function createCloudBoard(
         try {
             const result = await dispatchConversationChange(active, row.id, boardRoute, change);
             assertVisit(active);
-            applyWriteResult(active, row.id, change, result);
+            await applyWriteResult(active, row.id, change, result);
             return result;
-        } catch (error) {
-            if (current() === active) markUnsettled(active, row.id, change);
-            throw error;
         } finally {
             finishConversationWrite(active, row.id);
         }
@@ -1179,7 +1185,7 @@ export function createCloudBoard(
         active.unsettled.set(id, { change, retryAt: clock() + cloudWriteRetryDelayMs });
     }
 
-    function applyWriteResult(
+    async function applyWriteResult(
         active: Visit,
         id: ThreadId,
         change: CloudChange,
@@ -1191,7 +1197,16 @@ export function createCloudBoard(
         }
         active.unsettled.delete(id);
         if (result.status === "confirmed") acceptConfirmation(active, result);
-        else if (result.row) acceptExactRow(active, result.row);
+        else if (result.row) {
+            acceptExactRow(active, result.row);
+            const row = observedConversation(active, id);
+            if (row)
+                await observeAccessInterruption(
+                    active,
+                    row,
+                    () => observedConversation(active, id) === row,
+                );
+        }
     }
 
     function acceptConfirmation(
@@ -1290,6 +1305,9 @@ export function createCloudBoard(
                 },
                 active.owner,
             );
+        } catch (error) {
+            if (current() === active) markUnsettled(active, id, change);
+            throw error;
         } finally {
             releaseRoute?.();
         }

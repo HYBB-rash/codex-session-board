@@ -8,7 +8,7 @@ import {
     cloudHistoryWindow,
     cloudProjectKey,
 } from "../../extensions/cloud-directory.js";
-import type { CloudChange } from "../../extensions/desktop/cloud-mutation.js";
+import { type CloudChange, confirmCloudMutation } from "../../extensions/desktop/cloud-mutation.js";
 import {
     createDesktopConnection,
     nativeRequestTimeoutMs,
@@ -3041,7 +3041,7 @@ test("an exact cloud edit read cannot replace a running turn with a stale comple
 });
 
 for (const origin of [null, "tpp"] as const) {
-    test(`${origin ?? "Chat"} keeps an uncertain interruption isolated until a later exact phase`, async () => {
+    test(`${origin ?? "Chat"} retires a stale card as soon as a rejected write reads an uncertain interruption`, async () => {
         const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
         const row = cloudConversation({
             id: "00000000-0000-4000-8000-000000000091",
@@ -3076,12 +3076,16 @@ for (const origin of [null, "tpp"] as const) {
         let saved = original;
         let now = 1000000;
         let reads = 0;
-        let activity: CloudConversation["activity"] = {
+        let activity: NonNullable<CloudConversation["activity"]> = {
             turnId: row.id,
             promptAt: 995,
             phase: null,
             replyAt: null,
             unattributedInterruptionAt: 1002,
+        };
+        const read = async () => {
+            reads++;
+            return { ...row, activity };
         };
         const desktop = createDesktopConnection({
             bootstrap: () => null,
@@ -3091,9 +3095,15 @@ for (const origin of [null, "tpp"] as const) {
                 if (command.action === "history") return { rows: [], nextOffset: null };
                 if (command.action === "directory")
                     return { conversations: [row, peer], projects: [], issues: [], conflicts: [] };
+                if (command.action === "change")
+                    return confirmCloudMutation(command.change, {
+                        read,
+                        send: async () => assert.fail("a recovering card sent a write"),
+                        current() {},
+                        pause: async () => assert.fail(),
+                    });
                 assert.equal(command.action, "read");
-                reads++;
-                return { ...row, activity };
+                return read();
             },
         });
         const board = createCloudBoard(
@@ -3115,18 +3125,34 @@ for (const origin of [null, "tpp"] as const) {
         };
         const initial = await board.snapshot(base, true);
         const stale = initial.sessions.find((card) => card.id === id);
-        assert(stale);
+        assert(stale?.priorityRevision);
         now = 1006000;
-        await board.observeInBackground();
-        const recovering = await board.snapshot(base, true);
+        const receipt = await board.changeConversation(
+            id,
+            { kind: "rename", title: "Changed", previousTitle: stale.title },
+            "board",
+        );
+        assert.equal(receipt.status, "rejected");
+        assert.match(receipt.message, /中断原因尚未确认/);
+        const recovering = await board.snapshot(base, false);
         assert.equal(recovering.recoveringSessions[0]?.id, id);
         assert.equal(recovering.recoveringSessions[0]?.lastState, "in_progress");
         assert.deepEqual(
             recovering.sessions.map((card) => card.threadId),
             [peer.id],
         );
+        assert.equal((await board.snapshot(base, true)).recoveringSessions[0]?.id, id);
         assert.equal(saved, original);
         await assert.rejects(board.open(id), /中断原因尚未确认/);
+        await assert.rejects(
+            board.priority(id, {
+                ...stale.priorityRevision,
+                accountScope: owner.accountScope,
+                kind: "cloud",
+                value: "high",
+            }),
+            /中断原因尚未确认/,
+        );
         await assert.rejects(
             board.edit(base, {
                 ...sessionRevision(stale),
