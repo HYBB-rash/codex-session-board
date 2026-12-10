@@ -2,6 +2,7 @@
 
 目标行为统一按[产品原则](../docs/product-principles.zh.md)验收。冻结模型、候选清单和历史回执按各自基线解读，旧标题写入与直接移列断言只用于旧基线对照。
 [会话生命周期架构验收](session-architecture-20261210.zh.md)记录 A1–A10 的改造、反向用例、冻结模型冲突与现场范围。
+[工作 1 会话生命周期验收](work-1-session-lifecycle.zh.md)记录转换表、正式写入边界、回归索引和本机隔离实测。
 
 [12 月 2 日架构审查回执索引](architecture-receipt-20261202.zh.md)列出受验提交、原始回执路径、命令对应日志和干净打包补验。维护规则的独立查找场景见[走查记录](maintenance-review-20261202.zh.md)。
 
