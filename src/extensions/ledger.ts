@@ -27,13 +27,22 @@ export interface LedgerReceipt {
     ledger: BoardLedger;
 }
 
+const visitExpiredAfterCommit = Symbol("visit expired after ledger commit");
+
+export function expiredLedgerReceipt() {
+    return Object.assign(new Error("Codex 账号已变更"), { [visitExpiredAfterCommit]: true });
+}
+
+export function isExpiredLedgerReceipt(error: unknown): boolean {
+    return error instanceof Error && visitExpiredAfterCommit in error;
+}
+
 export function createLedgerTransactions(
     scope: () => string,
     read: () => BoardLedger,
     write: (update: LedgerWrite) => Promise<void>,
+    enqueue = serialQueue(),
 ) {
-    const enqueue = serialQueue();
-
     function captureScope() {
         const expected = scope();
         return () => {
@@ -50,7 +59,12 @@ export function createLedgerTransactions(
             const expected = read();
             const { next, result } = transform(expected);
             await write({ expected, next });
-            requireScope();
+            try {
+                requireScope();
+            } catch (error) {
+                if (next !== expected) throw expiredLedgerReceipt();
+                throw error;
+            }
             return result;
         });
     }

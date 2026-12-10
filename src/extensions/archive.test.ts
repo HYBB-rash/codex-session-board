@@ -7,6 +7,7 @@ import {
     ArchiveReadUnavailable,
     type ArchiveTarget,
     createArchive,
+    settleArchiveRejection,
 } from "./archive.js";
 import { type BoardLedger, createLedgerTransactions, emptyLedger } from "./ledger.js";
 
@@ -39,6 +40,7 @@ function harness(
         });
         const submission = {
             verify,
+            async rejectExpired() {},
             async write({ id }: ArchiveItem) {
                 if (id === "rejected") throw new ArchivePreconditionError("位置已变更");
                 writes++;
@@ -248,6 +250,26 @@ test("a successful native archive receipt cannot update a pending item after an 
     assert.equal(batch?.finishedAt, null);
     assert.equal(fixture.writes(), 1);
     assert.deepEqual(fixture.checked, []);
+});
+
+test("an expired archive rejection cannot replace native evidence added by another reader", () => {
+    const batchId = crypto.randomUUID();
+    const pending = { ...item("sent"), status: "pending", checkedAt: 1 } as const;
+    const rejection = { batchId, pending, status: "rejected", reason: "visit ended" } as const;
+    const newer: ArchiveItem[] = [
+        { ...pending, status: "verified" },
+        { ...pending, archivedAt: 2 },
+        { ...pending, checkedAt: 2, message: "readback was inconclusive" },
+    ];
+    for (const latest of newer) {
+        const ledger: BoardLedger = {
+            ...emptyLedger(),
+            batches: [
+                { id: batchId, items: [latest], createdAt: 1, finishedAt: null, single: true },
+            ],
+        };
+        assert.equal(settleArchiveRejection(ledger, rejection), ledger);
+    }
 });
 
 test("an archive attempt keeps its original target and can be replayed without sending again", async () => {

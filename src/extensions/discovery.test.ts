@@ -2108,6 +2108,139 @@ function archiveClick(
     };
 }
 
+for (const mode of ["host", "compat"] as const) {
+    test(`an interrupted ${mode} archive preflight permits a new click after returning to the account`, async (context) => {
+        const { native, service, settings, ledgers } = fixture(context);
+        const { writes } = archiveFixture(native);
+        if (mode === "host") {
+            const directory = await taskFilesFixture(context, native);
+            await mkdir(join(directory, "one"));
+            settings.taskState = "host";
+        }
+        await service.refresh();
+        const card = () => {
+            const row = service.snapshot().sessions.find(({ id }) => id === second);
+            assert(row);
+            return row;
+        };
+        const preflight = deferred<void>();
+        const release = deferred<void>();
+        const read = native.read;
+        assert(read);
+        native.read = async (host, id) => {
+            native.read = read;
+            preflight.resolve();
+            await release.promise;
+            return read(host, id);
+        };
+        const oldClick = archiveClick(card());
+        const stopped = assert.rejects(service.request("/api/archive", oldClick), /账号已变更/);
+        await preflight.promise;
+        try {
+            native.accountId = "other-account";
+            await service.refresh();
+            if (mode === "host") {
+                native.accountId = "account";
+                await service.refresh();
+            } else {
+                await service.request("/api/column-sort", {
+                    state: "review",
+                    version: 0,
+                    field: "created_at",
+                    direction: "asc",
+                });
+            }
+        } finally {
+            release.resolve();
+        }
+        await stopped;
+        if (mode === "compat") {
+            const other = ledgers.get(JSON.stringify(["other-account", "user"]));
+            assert.deepEqual(other?.batches, []);
+            assert.equal(Object.values(other?.columnSorts ?? {})[0]?.version, 1);
+        }
+        native.accountId = "account";
+        await service.refresh();
+        assert.deepEqual(writes, []);
+        assert.equal(card().archivePending, false);
+        const replay = (await service.request("/api/archive", oldClick)) as {
+            item: { status: string };
+        };
+        assert.equal(replay.item.status, "rejected");
+        assert.deepEqual(writes, []);
+        await service.request("/api/archive", archiveClick(card()));
+        assert.deepEqual(writes, [second]);
+    });
+}
+
+test("a committed archive reservation with an expired visit can be retried without sending it", async (context) => {
+    const board = fixture(context);
+    const { native, service, ledgers } = board;
+    const { writes } = archiveFixture(native);
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card?.canArchive);
+    const reserved = deferred<void>();
+    const release = deferred<void>();
+    native.beforeLedgerWrite = async ({ batches }) => {
+        if (batches[0]?.items[0]?.status !== "pending") return;
+        delete native.beforeLedgerWrite;
+        reserved.resolve();
+        await release.promise;
+    };
+    const click = archiveClick(card);
+    const stopped = assert.rejects(service.request("/api/archive", click), /账号已变更/);
+    await reserved.promise;
+    try {
+        await switchAwayAndBack(board);
+    } finally {
+        release.resolve();
+    }
+    await stopped;
+    const account = JSON.stringify(["account", "user"]);
+    assert.equal(ledgers.get(account)?.batches[0]?.items[0]?.status, "rejected");
+    assert.deepEqual(writes, []);
+    const [current] = service.snapshot().sessions;
+    assert(current && !current.archivePending);
+    await service.request("/api/archive", archiveClick(current));
+    assert.deepEqual(writes, [second]);
+});
+
+test("an archive sent before switching accounts waits for native readback after a lost receipt", async (context) => {
+    const board = fixture(context);
+    const { native, service } = board;
+    const { archivedThreads } = archiveFixture(native);
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card?.canArchive);
+    const sent = deferred<void>();
+    const release = deferred<void>();
+    const writes: ThreadId[] = [];
+    native.archive = async (id) => {
+        writes.push(id);
+        sent.resolve();
+        await release.promise;
+        throw new Error("native reply lost");
+    };
+    const click = archiveClick(card);
+    const stopped = assert.rejects(service.request("/api/archive", click), /账号已变更/);
+    await sent.promise;
+    try {
+        await switchAwayAndBack(board);
+    } finally {
+        release.resolve();
+    }
+    await stopped;
+    const [current] = service.snapshot().sessions;
+    assert(current?.archivePending);
+    await assert.rejects(service.request("/api/archive", archiveClick(current)), /待核对/);
+    archivedThreads.add(second);
+    await service.refresh();
+    const replay = (await service.request("/api/archive", click)) as { item: { status: string } };
+    assert.equal(replay.item.status, "verified");
+    assert.deepEqual(writes, [second]);
+});
+
 test("loaded side chats are grouped by native host and root, with separate task state", async (testContext) => {
     const { native, service } = fixture(testContext);
     const section = "review" as SidebarContext["sections"][number]["id"];

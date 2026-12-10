@@ -3,7 +3,7 @@ import type { LegacyCachedCard, LoadedBoardRecords } from "../migration/runtime.
 import { readLegacyTaskCandidates } from "../migration/session-placement.js";
 import type { LocalConversationTarget } from "../navigation/contract.js";
 import { sameJsonValue } from "../object.js";
-import { afterDelay, whileActive, withInFlight } from "../runtime/requests.js";
+import { afterDelay, serialQueue, whileActive, withInFlight } from "../runtime/requests.js";
 import {
     emptyRecord,
     finalAnswer,
@@ -17,11 +17,13 @@ import {
     type ArchiveMove,
     ArchivePreconditionError,
     ArchiveReadUnavailable,
+    type ArchiveRejection,
     type ArchiveRestore,
     type ArchiveTarget,
     archiveHistory,
     createArchive,
     NewInputError,
+    settleArchiveRejection,
 } from "./archive.js";
 import { archiveMigrationDecision, canRollbackArchiveMove } from "./archive-migration.js";
 import {
@@ -71,6 +73,7 @@ import {
     type BoardLedger,
     createLedgerTransactions,
     emptyLedger,
+    expiredLedgerReceipt,
     type LedgerReceipt,
     type LedgerWrite,
 } from "./ledger.js";
@@ -721,7 +724,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error(host?.taskError ?? "目标主机的任务记录尚未确认");
         return host.tasks.store;
     }
-    const ledger = createLedgerTransactions(activeVisit, () => runtime.ledger, writeLedger);
+    const enqueueLedger = serialQueue();
+    const ledger = createLedgerTransactions(
+        activeVisit,
+        () => runtime.ledger,
+        writeLedger,
+        enqueueLedger,
+    );
     const archive = createArchive({
         ledger,
         isArchived,
@@ -2890,18 +2899,38 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const context = await freshContext();
         const account = accountKey(context);
         const receipt = await ports.writeLedger(account, update);
-        const current = runtime.context;
-        if (current?.[accountVisit] !== context[accountVisit]) {
-            if (current && accountKey(current) === account) {
-                const latest = await ports.loadLedger(account);
-                requireAccountVisit(current);
-                runtime.ledger = latest;
-                publishSnapshot();
-            }
+        if (runtime.context?.[accountVisit] !== context[accountVisit]) {
+            await reloadCurrentLedger(account).catch(reportFailure("board-ledger-reload-failed"));
+            if (receipt.committed && update.next !== update.expected) throw expiredLedgerReceipt();
             throw new Error("Codex 账号已变更");
         }
         runtime.ledger = receipt.ledger;
         if (!receipt.committed) throw new Error("看板账本已变更，请重试");
+    }
+
+    async function reloadCurrentLedger(account: string) {
+        const current = runtime.context;
+        if (!current || accountKey(current) !== account) return;
+        const latest = await ports.loadLedger(account);
+        if (runtime.context?.[accountVisit] !== current[accountVisit]) return;
+        runtime.ledger = latest;
+        publishSnapshot();
+    }
+
+    function rejectExpiredArchive(owner: BoardAccountContext, rejection: ArchiveRejection) {
+        const account = accountKey(owner);
+        return enqueueLedger(async () => {
+            let expected = await ports.loadLedger(account);
+            for (let attempt = 0; attempt < 3; attempt++) {
+                const next = settleArchiveRejection(expected, rejection);
+                if (next === expected) break;
+                const receipt = await ports.writeLedger(account, { expected, next });
+                if (receipt.committed) break;
+                if (attempt === 2) throw new Error("归档回执未提交，账本仍在变更");
+                expected = receipt.ledger;
+            }
+            await reloadCurrentLedger(account);
+        }).catch(reportFailure("board-archive-rejection-failed"));
     }
 
     function sortColumn(requested: SortPreference & { state: string }) {
@@ -3322,6 +3351,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 { ...args, sectionVersion, state: card.state, title: card.title },
                 {
                     verify: (item) => verifyArchiveEligibility(item, connection, owner),
+                    rejectExpired: (rejection) => rejectExpiredArchive(owner, rejection),
                     write: (item) =>
                         archiveThread(item, connection, owner, (target) => {
                             if (boardRoute !== undefined)

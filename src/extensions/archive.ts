@@ -1,5 +1,9 @@
 import { withInFlight } from "../runtime/requests.js";
-import type { BoardLedger, createLedgerTransactions } from "./ledger.js";
+import {
+    type BoardLedger,
+    type createLedgerTransactions,
+    isExpiredLedgerReceipt,
+} from "./ledger.js";
 import { type BoardState, type CardRevision, sameCardRevision } from "./placement.js";
 
 export interface ArchiveTarget extends CardRevision {
@@ -57,6 +61,14 @@ interface ArchivePorts {
 interface ArchiveSubmission {
     verify(item: ArchiveItem): Promise<void>;
     write(item: ArchiveItem): Promise<void>;
+    rejectExpired(rejection: ArchiveRejection): Promise<void>;
+}
+
+export interface ArchiveRejection {
+    batchId: string;
+    pending: ArchiveItem;
+    status: "newInput" | "rejected";
+    reason: string;
 }
 
 export class ArchivePreconditionError extends Error {}
@@ -86,6 +98,31 @@ function rejectedStatus(error: unknown): "newInput" | "rejected" {
 
 const confirmedArchive = ({ status }: ArchiveItem) =>
     status === "archived" || status === "verified";
+
+export function settleArchiveRejection(
+    ledger: BoardLedger,
+    { batchId, pending, status, reason }: ArchiveRejection,
+): BoardLedger {
+    const batch = ledger.batches.find(({ id }) => id === batchId);
+    const item = batch?.items[0];
+    if (
+        !batch?.single ||
+        batch.items.length !== 1 ||
+        batch.finishedAt !== null ||
+        item?.status !== "pending" ||
+        item.archivedAt !== undefined ||
+        item.checkedAt !== pending.checkedAt ||
+        item.message !== pending.message ||
+        !sameArchiveTarget(pending, item)
+    )
+        return ledger;
+    const checkedAt = Date.now() / 1000;
+    return replaceBatch(ledger, {
+        ...batch,
+        finishedAt: checkedAt,
+        items: [archiveItemStatus(item, status, checkedAt, reason)],
+    });
+}
 
 export function archiveHistory(batches: ArchiveBatch[]) {
     const history = new Map<string, ArchiveItem>();
@@ -243,7 +280,7 @@ export function createArchive(ports: ArchivePorts) {
     async function submitItem(
         batch: string,
         item: ArchiveItem,
-        { verify, write }: ArchiveSubmission,
+        { verify, write, rejectExpired }: ArchiveSubmission,
     ): Promise<ArchiveItem> {
         const requireScope = captureScope();
         try {
@@ -253,22 +290,56 @@ export function createArchive(ports: ArchivePorts) {
             return rejectItem(batch, item, "awaiting", error);
         }
         requireScope();
-        const claimed = await set(batch, item, "awaiting", "pending");
+        const rejectReservation = (pending: ArchiveItem, error: unknown) =>
+            rejectExpired({
+                batchId: batch,
+                pending,
+                status: rejectedStatus(error),
+                reason: String(error),
+            });
+        const claimed = await reserveArchive(batch, item, requireScope, rejectReservation);
         if (!claimed.changed) return claimed.item;
         let message: string | undefined;
         try {
-            requireScope();
             await write(item);
         } catch (error) {
-            requireScope();
-            if (error instanceof ArchivePreconditionError)
+            if (error instanceof ArchivePreconditionError) {
+                try {
+                    requireScope();
+                } catch (expired) {
+                    await rejectReservation(claimed.item, error);
+                    throw expired;
+                }
                 return rejectItem(batch, item, "pending", error);
+            }
+            requireScope();
             message = String(error);
         }
         requireScope();
         const archivedAt = message === undefined ? Date.now() / 1000 : undefined;
         const pending = await set(batch, item, "pending", "pending", message, archivedAt);
         return confirmSubmission(batch, pending.item, requireScope, archivedAt !== undefined);
+    }
+
+    async function reserveArchive(
+        batch: string,
+        item: ArchiveItem,
+        requireScope: () => void,
+        rejectReservation: (pending: ArchiveItem, error: unknown) => Promise<void>,
+    ) {
+        let pending: ArchiveItem | undefined;
+        try {
+            const claimed = await set(batch, item, "awaiting", "pending");
+            if (claimed.changed) {
+                pending = claimed.item;
+                requireScope();
+            }
+            return claimed;
+        } catch (error) {
+            if (pending || isExpiredLedgerReceipt(error))
+                await rejectReservation(pending ?? item, error);
+            throw error;
+        }
     }
 
     async function rejectItem(
