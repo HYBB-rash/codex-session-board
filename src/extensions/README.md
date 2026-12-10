@@ -14,7 +14,7 @@ Availability, navigation, links and priority use the current connection's direct
 
 [`turnInput`](activity.ts) binds edits to sorted, loaded user-message IDs and their turn across ordinary refreshes. [Frozen adapter](../../acceptance/typescript-adapter.mjs) `input_ids_ignore_order_and_assistant_updates`.
 
-See [recovery](../../docs/subsystems/recovery.md) for writes, claims, replay and restore, and [migration](../migration/README.md) for imports. Archive previews keep ledger order and prefer task-cache cards offline.
+See [recovery](../../docs/subsystems/recovery.md) for writes, claims, replay and restore, and [migration](../migration/README.md) for imports. Archive results and migration previews restore receipts after reconnect.
 
 The [TODO composer](../installer/todo-native-bridge.ts) shares decoding across pick and save, and shares attachment limits with the [host store](todo/store.ts). Each checks its input.
 

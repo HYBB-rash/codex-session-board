@@ -14,7 +14,7 @@
 
 [`turnInput`](activity.ts)要求已加载并排序的用户消息 ID 及其轮次，避免普通刷新使编辑过期。核对[冻结模型适配器](../../acceptance/typescript-adapter.mjs)的 `input_ids_ignore_order_and_assistant_updates`。
 
-写入、归档认领、重放及恢复见[看板记录与恢复](../../docs/subsystems/recovery.zh.md)，旧库投影见[迁移模块](../migration/README.zh.md)。归档迁移预览保留账本顺序，离线时同 ID 的任务缓存卡片优先于旧库缓存卡片。
+写入、归档认领、重放及恢复见[看板记录与恢复](../../docs/subsystems/recovery.zh.md)，旧库投影见[迁移模块](../migration/README.zh.md)。重连后，归档结果和迁移预览可再次读回账本保留的回执。
 
 [原生 TODO 编辑器](../installer/todo-native-bridge.ts)在选取和保存附件时共用解码。编辑器和[宿主台账](todo/store.ts)共用大小限制，并在各自边界校验附件。
 
