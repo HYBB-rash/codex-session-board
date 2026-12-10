@@ -220,14 +220,15 @@ export function boardStorageForWindow(
         input: unknown,
         execute: Execute,
         store: (input: unknown) => unknown,
+        document?: object,
     ) => Promise<unknown>,
 ) {
     return new Map(
         [...storage].map(([channel, store]) => [
             channel,
-            async (execute: Execute, first: unknown, second?: unknown) => {
+            async (execute: Execute, first: unknown, second?: unknown, document?: object) => {
                 if (channel === "codex-enhancer:cloud-board-records")
-                    return cloudRecords(first, execute, store);
+                    return cloudRecords(first, execute, store, document);
                 if (channel !== "codex-enhancer:board-ledger-settlement") {
                     const owner = await boardDesktopAccount(execute, "Codex 账号不可用");
                     const account =

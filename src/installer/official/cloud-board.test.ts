@@ -3,7 +3,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { accountKey, isThreadId } from "../../extensions/desktop/identity.js";
+import type { CloudActivity, CloudRecordEvidence } from "../../extensions/cloud-activity.js";
+import type { CloudConversation } from "../../extensions/cloud-directory.js";
+import { accountKey, encodeCloudCardId, isThreadId } from "../../extensions/desktop/identity.js";
+import { observeCloudRecord } from "../../extensions/lifecycle.js";
 import type { PendingCloudWrite } from "../../runtime/board/authority/cloud-write-journal.js";
 import { cloudWorkspaceScope } from "../../runtime/board/authority/storage.js";
 import type { CloudCatalogRefresh } from "../../runtime/board/cloud-catalog-refresh.js";
@@ -51,12 +54,101 @@ function fixture(directory: string, channels = officialBoardChannels(directory))
         onEvent: () => () => {},
         close() {},
     };
+    const page = { connection, binding: "fixtureBinding" };
     return {
         calls: () => calls,
         native,
         request: (channel: string, ...args: unknown[]) =>
-            invokeOfficialBoard({ connection, binding: "fixtureBinding" }, channels, channel, args),
+            invokeOfficialBoard(page, channels, channel, args),
     };
+}
+
+const runningObservation = {
+    turnId: boardId,
+    replyAt: null,
+    phase: {
+        key: JSON.stringify([boardId, "in_progress", []]),
+        turnId: boardId,
+        state: "in_progress",
+        terminal: false,
+        at: 100,
+        reason: "running",
+    },
+} as const;
+const enableCloud = { accountScope: scope, enabled: true };
+
+function executionWrite(proof?: CloudRecordEvidence) {
+    const since = proof?.since ?? 0;
+    const record = observeCloudRecord(undefined, runningObservation, since);
+    assert(record);
+    return {
+        account: scope,
+        id: encodeCloudCardId(scope, boardId),
+        expected: 0,
+        record,
+        evidence: proof?.id,
+        lifecycle: { kind: "observe", activity: runningObservation, since },
+    };
+}
+
+test("a cloud execution commit uses only its current App observation and cannot change the note", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-verified-record-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const other = fixture(directory, channels);
+    const row = {
+        id: boardId,
+        title: "Native",
+        origin: null,
+        archived: false,
+        activity: runningObservation,
+    };
+    const read = { ...account, kind: "cloud", action: "read", id: boardId, evidence: true };
+    first.native.push(account, account, account, row, row);
+    await first.request(workspace, enableCloud);
+    await assert.rejects(first.request(records, executionWrite()), /原生.*证据/);
+    assert.deepEqual(await first.request(records, scope), {});
+    const stale = (await first.request(desktop, read)) as CloudConversation;
+    const latest = (await first.request(desktop, read)) as CloudConversation;
+    assert(stale.recordEvidence && latest.recordEvidence);
+    const update = executionWrite(latest.recordEvidence);
+    other.native.push(account);
+    await assert.rejects(other.request(records, update), /原生.*证据/);
+    first.native.push(account, account, account, account, account);
+    await assert.rejects(
+        first.request(records, executionWrite(stale.recordEvidence)),
+        /原生.*证据/,
+    );
+    await assert.rejects(
+        first.request(records, { ...update, record: { ...update.record, note: "Side effect" } }),
+        /生命周期/,
+    );
+    await first.request(records, update);
+    await assert.rejects(first.request(records, update), /原生.*证据/);
+    assert.deepEqual(await first.request(records, scope), { [update.id]: update.record });
+});
+
+for (const action of ["loaded-activity", "submitted-activity"] as const) {
+    test(`a native ${action} result can commit its observed phase`, async (t) => {
+        const directory = mkdtempSync(join(tmpdir(), "official-cloud-loaded-evidence-"));
+        t.after(() => rmSync(directory, { recursive: true, force: true }));
+        const { native, request } = fixture(directory);
+        native.push(account, runningObservation, account, account);
+        await request(workspace, enableCloud);
+        const result = (await request(desktop, {
+            ...account,
+            kind: "cloud",
+            action,
+            id: boardId,
+            hint: { turnId: boardId, terminal: false },
+            draftId: `local-chatgpt:${boardId}`,
+        })) as CloudActivity;
+        assert(result.recordEvidence);
+        const update = executionWrite(result.recordEvidence);
+        await request(records, update);
+        assert.deepEqual(await request(records, scope), { [update.id]: update.record });
+    });
 }
 
 test("the official ledger accepts ordinary reads and writes only for the current Codex account", async (t) => {

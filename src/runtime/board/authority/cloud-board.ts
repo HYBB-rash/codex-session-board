@@ -63,7 +63,7 @@ import {
 } from "../../../extensions/lifecycle.js";
 import { cachedCardPresence } from "../../../extensions/placement.js";
 import { type CloudPriorityEdit, isPriority } from "../../../extensions/priority-types.js";
-import type { CardRecord, RecordWrite } from "../../../extensions/records.js";
+import type { CardRecord, CloudRecordWrite } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import { readSessionIntent, type SessionIntent } from "../../../extensions/session-intent.js";
 import type { ConversationOpenAttempt, ConversationTarget } from "../../../navigation/contract.js";
@@ -119,7 +119,7 @@ export interface CloudBoardPorts {
     readConfirmation?(scope: string, revision: number): Promise<CloudConfirmation | undefined>;
     readCatalogue?(scope: string): Promise<CloudCatalogueSnapshot | null>;
     load(scope: string): Promise<Record<string, CardRecord>>;
-    save(update: RecordWrite): Promise<void>;
+    save(update: CloudRecordWrite): Promise<void>;
 }
 type Snapshot = Pick<
     BoardSnapshot,
@@ -814,7 +814,10 @@ export function createCloudBoard(
     async function readObservation(active: Visit, id: ThreadId) {
         const { available } = prepareObservation(active, id);
         if (!available()) return;
-        const row = await desktop.cloud({ action: "read", id, observe: true }, active.owner);
+        const row = await desktop.cloud(
+            { action: "read", id, observe: true, evidence: true },
+            active.owner,
+        );
         assertVisit(active);
         return available() ? row : undefined;
     }
@@ -861,7 +864,7 @@ export function createCloudBoard(
         if (!target) return false;
         const { previous, available } = target;
         const previousReply = active.replyTimes.get(id) ?? cloudReplyTime(previous);
-        const row = { ...previous, activity };
+        const row = { ...previous, activity, recordEvidence: activity.recordEvidence };
         const accepted = await recordObservation(
             active,
             row,
@@ -929,14 +932,16 @@ export function createCloudBoard(
         assertVisit(active);
         if (!available() || accept?.(before) === false) return false;
         if (!observationCanCommit(active, row.id, row.activity, before)) return false;
-        const next = observeCloudRecord(before, row.activity, since);
+        const observedSince = row.recordEvidence?.since ?? since;
+        const next = observeCloudRecord(before, row.activity, observedSince);
         if (next)
             await ports.save({
                 account,
                 id,
                 expected: before?.version ?? 0,
                 record: next,
-                lifecycle: { kind: "observe", activity: row.activity, since },
+                lifecycle: { kind: "observe", activity: row.activity, since: observedSince },
+                evidence: row.recordEvidence?.id,
             });
         assertVisit(active);
         if (!available()) return false;
@@ -1034,11 +1039,16 @@ export function createCloudBoard(
         return { active, row, cached: cached !== undefined };
     }
 
-    async function readAccessTarget(active: Visit, row: CloudConversation, cached: boolean) {
+    async function readAccessTarget(
+        active: Visit,
+        row: CloudConversation,
+        cached: boolean,
+        evidence?: true,
+    ) {
         if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
         let { available } = prepareObservation(active, row.id);
         const exact = await desktop
-            .cloud({ action: "read", id: row.id }, active.owner)
+            .cloud({ action: "read", id: row.id, ...(evidence && { evidence }) }, active.owner)
             .catch((error: unknown) => {
                 assertVisit(active);
                 if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
@@ -1090,7 +1100,7 @@ export function createCloudBoard(
         id: string,
         { active, row, cached }: ReturnType<typeof editableTarget>,
     ) {
-        const { exact, available } = await readAccessTarget(active, row, cached);
+        const { exact, available } = await readAccessTarget(active, row, cached, true);
         assertEditableRow(active, exact);
         function requireCurrent() {
             assertVisit(active);
@@ -1667,7 +1677,7 @@ export function createCloudBoard(
                 edit,
                 previous,
                 exact,
-                clock() / 1000,
+                exact.recordEvidence?.at ?? clock() / 1000,
                 records[id],
             );
             await confirmAccount(active);
@@ -1678,6 +1688,7 @@ export function createCloudBoard(
                 expected: previous.version,
                 record,
                 ...(lifecycle && { lifecycle }),
+                ...(lifecycle && exact.recordEvidence && { evidence: exact.recordEvidence.id }),
             });
             assertVisit(active);
             const saved = projectCard(

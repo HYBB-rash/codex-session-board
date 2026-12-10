@@ -261,8 +261,8 @@ function registerIpc(
         publishBoardEvent("codex-enhancer:cloud-workspace", setting);
     });
     for (const [channel, run] of boardStorageForWindow(storage, cloud.records))
-        handleBoardRequest(ipcMain, channel, ({ execute }, first, second) =>
-            run(execute, first, second),
+        handleBoardRequest(ipcMain, channel, ({ execute, document }, first, second) =>
+            run(execute, first, second, document),
         );
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
         captureProof(event, payload, BrowserWindow);

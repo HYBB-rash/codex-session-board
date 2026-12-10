@@ -125,11 +125,12 @@ function deliverBoardEvent({ connection, binding }: OfficialPage, channel: strin
 }
 
 export async function invokeOfficialBoard(
-    { connection, binding }: OfficialPage,
+    page: OfficialPage,
     { storage, cloud }: OfficialChannels,
     channel: string,
     args: unknown[],
 ): Promise<unknown> {
+    const { connection, binding } = page;
     const run = storage.get(channel);
     const execute = (script: string) =>
         evaluate(
@@ -142,14 +143,14 @@ export async function invokeOfficialBoard(
             })()`,
             30000,
         );
-    if (run) return run(execute, args[0], args[1]);
+    if (run) return run(execute, args[0], args[1], page);
     switch (channel) {
         case "codex-enhancer:ui-items":
             return { items: [item], autoOpen: false };
         case "codex-enhancer:board-update":
             return boardUpdateStatus(args[0] === true);
         case "codex-enhancer:board-desktop":
-            return cloud.desktop(args[0], execute, connection);
+            return cloud.desktop(args[0], execute, page);
         case "codex-enhancer:cloud-workspace":
             return cloud.setWorkspace(args[0], execute);
         case "codex-enhancer:cloud-pending-writes":

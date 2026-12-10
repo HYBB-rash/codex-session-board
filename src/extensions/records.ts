@@ -44,6 +44,8 @@ export interface RecordWrite extends RecordRevision {
     lifecycle?: CloudLifecycleWrite;
 }
 
+export type CloudRecordWrite = RecordWrite & { evidence?: string | undefined };
+
 export type RecordChange =
     | { kind: "manual"; state: BoardState | null }
     | { kind: "automatic"; state: BoardState };
@@ -268,6 +270,11 @@ function validManagedCommit(
     { record, lifecycle, id }: RecordWrite,
 ) {
     const old = previous ? readCardRecord(previous) : emptyRecord;
+    if (
+        lifecycle?.kind === "observe" &&
+        (record.note !== old.note || record.priority !== old.priority)
+    )
+        return false;
     const projected = decideCloudWrite(old, id, lifecycle);
     return (
         sameLifecycle(projected, record) &&

@@ -2,11 +2,14 @@ import { object } from "../object.js";
 import { type Phase, runtimeState } from "./activity.js";
 import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript.js";
 
+export type CloudRecordEvidence = { id: string; since: number; at: number };
+
 export type CloudActivity = {
     turnId: string | null;
     promptAt?: number;
     ancestors?: readonly string[];
     replyAt: number | null;
+    recordEvidence?: CloudRecordEvidence;
 } & (
     | { phase: Phase | null; unattributedInterruptionAt?: never }
     | { phase: null; unattributedInterruptionAt: number | null }

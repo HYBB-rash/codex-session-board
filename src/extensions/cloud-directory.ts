@@ -1,6 +1,11 @@
 import { errorText } from "../error-text.js";
 import { object } from "../object.js";
-import { type CloudActivity, cloudActivity, cloudTime } from "./cloud-activity.js";
+import {
+    type CloudActivity,
+    type CloudRecordEvidence,
+    cloudActivity,
+    cloudTime,
+} from "./cloud-activity.js";
 import { isCloudRateLimited } from "./cloud-rate-limit.js";
 import { isThreadId, type ThreadId } from "./desktop/identity.js";
 
@@ -16,6 +21,7 @@ export interface CloudConversation {
     updatedAt: number | null;
     running?: boolean;
     activity?: CloudActivity | null;
+    recordEvidence?: CloudRecordEvidence | undefined;
     recentReplyAt?: number | null;
 }
 

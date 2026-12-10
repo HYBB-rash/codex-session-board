@@ -1,3 +1,4 @@
+import type { CloudActivity } from "../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectoryCheckpoint,
@@ -7,10 +8,11 @@ import {
 } from "../../extensions/cloud-directory.js";
 import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
 import type { CloudProjectTargets } from "../../extensions/desktop/cloud-project-actions.js";
-import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
+import { accountKey, cloudThreadId, type ThreadId } from "../../extensions/desktop/identity.js";
 import { boardDesktopAccount, boardDesktopRequest } from "../../extensions/desktop/main.js";
 import { readSettings } from "../../extensions/settings.js";
 import { isRecord, object } from "../../object.js";
+import { createCloudRecordEvidence } from "./authority/cloud-record-evidence.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./authority/cloud-write-journal.js";
 import { cloudWorkspaceScope, saveCloudWorkspace } from "./authority/storage.js";
 import { type CloudCatalogRefresh, createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
@@ -27,6 +29,7 @@ export function createCloudHost(
     const journal = cloudWriteJournal(directory);
     const catalogue = cloudCatalogueStore(directory);
     const refresh = createCloudCatalogRefresh((scope) => catalogue.snapshot(scope));
+    const observations = createCloudRecordEvidence();
     const allowed = (account: string, scope: string) =>
         readSettings(loadSettings(account)).cloudSessionScopes?.includes(scope) === true;
     const confirmations = new Map<number, { scope: string; value: CloudConfirmation }>();
@@ -115,6 +118,26 @@ export function createCloudHost(
         };
     }
 
+    async function readConversation(
+        scope: string,
+        cloud: Extract<CloudRequest, { action: "read" }>,
+        read: () => Promise<CloudConversation>,
+        current: () => void,
+        verify: () => Promise<unknown>,
+        sender?: object,
+    ) {
+        const proof = sender && observations.begin(scope, cloud.id, sender);
+        const apply = readProjection(scope, cloud.id, cloud.observe);
+        const result = await (cloud.observe && sender
+            ? refresh.observeDetail(scope, cloud.id, sender, read, current, verify)
+            : refresh.detail(scope, read, current));
+        try {
+            apply?.(result);
+        } catch {}
+        const row = catalogue.includeArchiveConfirmation(scope)(result);
+        return proof ? proof.detail(row, cloud.evidence) : row;
+    }
+
     async function desktop(
         command: unknown,
         execute: Execute,
@@ -126,6 +149,7 @@ export function createCloudHost(
             async change(change, send) {
                 const scope = cloudWorkspaceScope(accountKey(change));
                 refresh.invalidate(scope);
+                observations.invalidate(scope, change.id);
                 return journal.dispatch(change, allowed, send, (result, original) => {
                     const row = saveConfirmed(
                         scope,
@@ -156,6 +180,7 @@ export function createCloudHost(
                             verify,
                             cloud,
                         );
+                        if (sender) observations.visit(scope, sender);
                         return {
                             ...page,
                             rows: page.rows.map(catalogue.includeArchiveConfirmation(scope)),
@@ -176,16 +201,20 @@ export function createCloudHost(
                         );
                     case "archive-transcript":
                         return refresh.detail(scope, send, current);
-                    case "read": {
-                        const apply = readProjection(scope, cloud.id, cloud.observe);
-                        const read = () => send() as Promise<CloudConversation>;
-                        const result = await (cloud.observe && sender
-                            ? refresh.observeDetail(scope, cloud.id, sender, read, current, verify)
-                            : refresh.detail(scope, read, current));
-                        try {
-                            apply?.(result);
-                        } catch {}
-                        return catalogue.includeArchiveConfirmation(scope)(result);
+                    case "read":
+                        return readConversation(
+                            scope,
+                            cloud,
+                            () => send() as Promise<CloudConversation>,
+                            current,
+                            verify,
+                            sender,
+                        );
+                    case "loaded-activity":
+                    case "submitted-activity": {
+                        const proof = sender && observations.begin(scope, cloud.id, sender);
+                        const activity = (await send()) as CloudActivity | null;
+                        return proof ? proof.loaded(activity) : activity;
                     }
                     default:
                         return send();
@@ -204,12 +233,24 @@ export function createCloudHost(
                 .pending(scope)
                 .map(({ receipt: _receipt, writer: _writer, ...write }) => write);
         },
-        async records(input: unknown, execute: Execute, store: (input: unknown) => unknown) {
-            const scope = typeof input === "string" ? input : object<"account">(input)?.account;
+        async records(
+            input: unknown,
+            execute: Execute,
+            store: (input: unknown) => unknown,
+            document?: object,
+        ) {
+            const update = object<"account" | "id" | "lifecycle">(input);
+            const scope = typeof input === "string" ? input : update?.account;
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
             const owner = await checkedOwner(scope, execute);
             requireEnabled(accountKey(owner), scope);
-            return store(input);
+            if (document) observations.visit(scope, document);
+            if (update?.lifecycle === undefined) return store(input);
+            const id = typeof update.id === "string" && cloudThreadId(scope, update.id);
+            if (!document || !id) throw new Error("云端会话缺少当前原生轮次证据");
+            if (pendingWrite(scope, id)?.change.kind === "archive")
+                throw new Error("云端会话归档待核对，请刷新后重试");
+            return observations.commit(scope, id, document, update, store);
         },
         async confirmation(scope: unknown, revision: unknown, execute: Execute) {
             if (typeof scope !== "string" || typeof revision !== "number") return;
@@ -261,7 +302,10 @@ export function createCloudHost(
             if (typeof accountScope !== "string" || typeof enabled !== "boolean")
                 throw new Error("云端工作区设置无效");
             const owner = await checkedOwner(accountScope, execute);
-            if (allowed(accountKey(owner), accountScope) !== enabled) refresh.retire(accountScope);
+            if (allowed(accountKey(owner), accountScope) !== enabled) {
+                refresh.retire(accountScope);
+                observations.retire(accountScope);
+            }
             saveCloudWorkspace(directory, accountScope, enabled);
             return { accountScope, enabled };
         },

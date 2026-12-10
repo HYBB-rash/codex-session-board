@@ -36,7 +36,7 @@ export type CloudRequest =
     | { action: "directory"; checkpoint?: CloudDirectoryCheckpoint }
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number; observe?: true }
-    | { action: "read"; id: ThreadId; observe?: true }
+    | { action: "read"; id: ThreadId; observe?: true; evidence?: true }
     | { action: "archive-transcript"; id: ThreadId }
     | { action: "project-targets"; id: ThreadId }
     | { action: "loaded-activity"; id: ThreadId; hint: CloudTurnHint; waitForTerminal?: true }
@@ -101,8 +101,20 @@ function parseLoadedActivity(id: ThreadId, value: Record<string, unknown>): Clou
     };
 }
 
+function parseCloudRead(
+    id: ThreadId,
+    { observe, evidence }: Record<string, unknown>,
+): CloudRequest {
+    return {
+        action: "read",
+        id,
+        ...(observe === true && { observe: true as const }),
+        ...(evidence === true && { evidence: true as const }),
+    };
+}
+
 export function parseCloudRequest(value: Record<string, unknown>): CloudRequest {
-    const { action, id, projectId, boardRoute, observe, openAttempt, draftId } = value;
+    const { action, id, projectId, boardRoute, openAttempt, draftId } = value;
     switch (action) {
         case "directory":
         case "projects":
@@ -113,8 +125,7 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
             return parseCloudDraft(value);
     }
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
-    if (action === "read")
-        return { action, id, ...(observe === true && { observe: true as const }) };
+    if (action === "read") return parseCloudRead(id, value);
     switch (action) {
         case "archive-transcript":
         case "project-targets":
