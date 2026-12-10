@@ -116,7 +116,7 @@
             "missing": "尚缺 cli、vscode、appServer 各来源及模型提供方，重复或无尽分页和非交互排除的端到端证据。"
         },
         "DISCOVERY-002": {
-            "sources": ["src/extensions/service.ts", "src/compat/cache.ts"],
+            "sources": ["src/extensions/service.ts", "src/compat/server.ts"],
             "missing": "尚缺一条读取失败、完整扫描缺席、离线后重启和后续恢复的逐条数据对照。"
         },
         "NAV-001": {

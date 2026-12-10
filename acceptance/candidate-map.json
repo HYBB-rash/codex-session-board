@@ -299,7 +299,7 @@
         },
         "legacy-offline-card": {
             "file": "src/migration/legacy.test.ts",
-            "test": "a bound remote migration is visible even if Codex has never connected"
+            "test": "a bound migration retains history without exposing cards before the remote connects"
         },
         "legacy-offline-authority": {
             "file": "src/migration/legacy.test.ts",
@@ -453,7 +453,7 @@
         },
         "DISCOVERY-002": {
             "status": "fixture",
-            "implementation": ["src/extensions/service.ts", "src/compat/cache.ts"],
+            "implementation": ["src/extensions/service.ts", "src/compat/server.ts"],
             "evidence": [
                 "offline-cache",
                 "discovery-limit",

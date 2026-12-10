@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 [Desktop](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) preview replies. All share [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). All Tasks highlights the [main conversation](../../docs/subsystems/desktop-requests.md). [Card placement](../../docs/subsystems/session-board.md)
 
-The controller coalesces same-generation reads, rejects stale results, and reports read and refresh failures together. Editing can defer same-account refreshes. Archive history and SSH availability use the accepted snapshot. [Remounting](mount.tsx) isolates dialogs and receipts across known account scopes.
+The controller coalesces reads by generation and rejects stale results. Edits can defer refresh. [Remounting](mount.tsx) retires dialogs and receipts on account changes or confirmed desktop disconnection. Reconnection restores account-bound note drafts.
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
