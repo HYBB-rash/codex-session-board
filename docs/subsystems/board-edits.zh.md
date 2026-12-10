@@ -18,7 +18,7 @@ Codex flags 描述阶段类型。通知触发当前连接读回状态与原生�
 
 Codex 宿主把无归因中断留在恢复区，直到查明同一轮次的中断原因。[停止归因验收](../../acceptance/session-architecture-20261210.zh.md#原生中断归因)
 
-宿主账本和云端账本按[产品管理归属](../product-principles.zh.md#session-ownership)分别提交。旧兼容模式继续读取原生分区以保留历史会话的位置和备注。现场切换须先核对迁移清单及所属主机的账本。[宿主提交](../../src/extensions/task-store.ts) · [安装内提交](../../src/extensions/records.ts) · [来源与路由证据](../../acceptance/feasibility-20261210.zh.md)
+宿主账本和云端账本按[产品管理归属](../product-principles.zh.md#session-ownership)分别提交。宿主发布命令重新核对已绑定的账本，防止发布前的账本替换令客户端预检失效。旧兼容模式继续读取原生分区以保留历史会话的位置和备注。现场切换须先核对迁移清单及所属主机的账本。[宿主提交](../../src/extensions/task-store.ts) · [安装内提交](../../src/extensions/records.ts) · [来源与路由证据](../../acceptance/feasibility-20261210.zh.md)
 
 历史落位经[迁移解码](../../src/migration/session-placement.ts)读入。迁移根据原生分区和可核对的历史资料构造候选。宿主已确认的执行事实优先，兼容账本的旧执行和决定字段不作为宿主事实。云端提交核对工作区、会话键和版本，并在写锁内派生阶段。旧记录只有人工落位且无法确定操作时的阶段时，由用户主动恢复自动管理并立即核对事实。[云端提交](../../src/runtime/board/storage.ts) · [访问校验](../../src/runtime/board/cloud-host.ts)
 
