@@ -7,6 +7,7 @@ import { pendingRequests } from "../../../runtime/requests.js";
 
 declare global {
     interface Window {
+        electronBridge?: { sendMessageFromView(value: unknown): unknown };
         __officialBridgeSend?: (value: string) => void;
         __officialBridgeInstalled?: boolean;
         __officialBootstrap?: unknown;
@@ -31,6 +32,11 @@ scope.process ??= {
     platform: "darwin",
     versions: {},
 };
+async function forwardNative(packet: unknown) {
+    if (!window.electronBridge) throw new Error("原生桌面桥接不可用");
+    return window.electronBridge.sendMessageFromView(packet);
+}
+
 function request(
     method: BridgeRequest["method"],
     channel: string,
@@ -38,6 +44,8 @@ function request(
 ): Promise<unknown> {
     if (!binding || window.__officialBridgeStop !== stop)
         return Promise.reject(new Error("看板桥接尚未连接"));
+    if (method === "invoke" && channel === "codex_desktop:message-from-view")
+        return forwardNative(args[0]);
     const id = ++sequence;
     return pending.request(id, undefined, requestTimeoutMs, `看板请求超时：${channel}`, () =>
         binding(JSON.stringify({ id, method, channel, args } satisfies BridgeRequest)),

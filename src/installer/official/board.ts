@@ -155,8 +155,6 @@ export async function invokeOfficialBoard(
             return cloud.directory(args[0], args[1], execute);
         case cloudConfirmationChannel:
             return cloud.confirmation(args[0], args[1], execute);
-        case "codex_desktop:message-from-view":
-            return execute(`window.electronBridge.sendMessageFromView(${JSON.stringify(args[0])})`);
         default:
             throw new Error(`未知的看板通道：${channel}`);
     }

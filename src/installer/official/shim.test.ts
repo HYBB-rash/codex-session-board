@@ -93,3 +93,47 @@ test("replacing the official bridge retires pending calls and the old renderer",
         page.dispatchEvent(new Event("pagehide"));
     }
 });
+
+test("official renderer retirement can release native watches after the service dies", async (context) => {
+    const native = context.mock.fn();
+    const service = context.mock.fn(() => {
+        throw new Error("fixture service already exited");
+    });
+    const page = Object.assign(new EventTarget(), {
+        electronBridge: { sendMessageFromView: native },
+        __officialBridgeSend: service,
+        __officialRequire: undefined as ((name: string) => typeof import("electron")) | undefined,
+        __officialBridgeHost: undefined as { stop(): void } | undefined,
+        __codexEnhancerHost: undefined as { stop(): void } | undefined,
+    });
+    const sandbox = createContext({ window: page, setTimeout, clearTimeout });
+    const shim = new Script(readFileSync(join(__dirname, "../../official/inject.js"), "utf8"));
+    shim.runInContext(sandbox);
+    const first = page.__officialRequire?.("electron").ipcRenderer;
+    assert.ok(first);
+    const channel = "codex_desktop:message-from-view";
+    const unwatch = {
+        type: "mcp-request",
+        hostId: "local",
+        request: { id: "native-request", method: "fs/unwatch", params: { watchId: "first" } },
+    };
+    let release: Promise<unknown> | undefined;
+    const host = {
+        stop: () => {
+            release = first.invoke(channel, unwatch);
+        },
+    };
+    page.__officialBridgeHost = page.__codexEnhancerHost = host;
+    try {
+        shim.runInContext(sandbox);
+        assert.ok(release);
+        await release;
+        assert.equal(native.mock.callCount(), 1);
+        assert.equal(native.mock.calls[0]?.arguments[0], unwatch);
+        await assert.rejects(first.invoke(channel, unwatch));
+        assert.equal(native.mock.callCount(), 1);
+        assert.equal(service.mock.callCount(), 0);
+    } finally {
+        page.dispatchEvent(new Event("pagehide"));
+    }
+});
