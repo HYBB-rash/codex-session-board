@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { IpcMain, WebContents } from "electron";
-import { HostUnavailableError, startBoardServer } from "../../compat/server.js";
+import { hostUnavailableError } from "../../compat/board-availability.js";
+import { startBoardServer } from "../../compat/server.js";
 import { stateDir } from "../../installer/paths.js";
 import { boardUpdateStatus } from "../../installer/release/store.js";
 import { boardFrame, handleBoard } from "../ipc/guard.js";
@@ -57,7 +58,7 @@ export function createBoardRelay<Owner>(
         if (path === "/api/plugin-update") return boardUpdateStatus(body !== undefined);
         const owner = activeOwner;
         const account = activeAccount;
-        if (owner === undefined || !account) throw new HostUnavailableError();
+        if (owner === undefined || !account) throw hostUnavailableError();
         const id = randomUUID();
         const request: BoardRelayRequest = {
             id,

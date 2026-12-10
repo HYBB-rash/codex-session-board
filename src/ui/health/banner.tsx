@@ -1,5 +1,5 @@
 import { Fragment, render as renderVue, shallowReactive } from "vue";
-import type { BoardWritePorts } from "../controller";
+import type { BoardSnapshot, BoardWritePorts } from "../controller";
 import { type HealthReport, type HealthSources, healthReports } from "./report";
 
 interface HealthPorts extends HealthSources, Pick<BoardWritePorts, "announce" | "load"> {
@@ -17,11 +17,13 @@ function hostReadInstructions(host: HealthReport) {
 }
 
 function healthSummary(
+    snapshot: BoardSnapshot,
     current: HealthReport | undefined,
     { error, loaded }: ReturnType<HealthPorts["readState"]>,
     ready: boolean | undefined,
     others: number,
 ) {
+    if (snapshot.offline) return snapshot.health.error ?? "看板离线";
     if (error) return `看板连接暂时断开，${loaded ? "显示上次结果" : "尚未读取会话"}`;
     if (current) return `${current.label}${ready ? " · 连接正常" : `：${current.status}`}`;
     if (others) return `有 ${others} 台主机需要处理`;
@@ -150,7 +152,7 @@ export function createBoardHealth(
         ).length;
         const attention = reports.some((host) => host.attention);
         const ready = current?.ready && !attention;
-        const summary = healthSummary(current, readState, ready, others);
+        const summary = healthSummary(ports.snapshot(), current, readState, ready, others);
         const otherHosts = current && others ? ` · 另有 ${others} 台主机需要处理` : "";
         const readError = reports.some((host) => host.key === "service")
             ? " · 另有资料读取问题"

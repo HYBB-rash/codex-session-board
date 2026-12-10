@@ -1774,6 +1774,86 @@ test("an offline snapshot retires the open editor and preserves its account-boun
     assert.deepEqual(writes, []);
 });
 
+test("a browser board clears sessions when its HTTP listener stops and reopens on the same port", async (context) => {
+    const assets = new URL("../dist/board-assets/", import.meta.url);
+    const [board, script] = await Promise.all([
+        readFile(new URL("index.html", assets), "utf8"),
+        readFile(new URL("board.js", assets)),
+    ]);
+    async function verifyListener(control) {
+        const frame = document.querySelector("iframe");
+        const output = document.querySelector("output");
+        frame.src = "/board";
+        const { child, find } = pageControls(frame);
+        const adjust = () => find('article.card [data-action="adjust"]');
+        try {
+            (await until(adjust, "online board did not load")).click();
+            const note = await until(() => find("#editor[open] #note"), "editor did not open");
+            note.value = "退出服务前的草稿";
+            note.dispatchEvent(new child.Event("input", { bubbles: true }));
+            requireInBrowser((await fetch(`${control}/stop`)).ok, "listener did not stop");
+            await until(
+                () => !find("article.card"),
+                "stopped listener left an old session visible",
+                165,
+            );
+            requireInBrowser(!find("#editor[open]"), "stopped listener left the editor visible");
+            requireInBrowser(
+                find("#health-summary").textContent.includes("本地看板服务未连接"),
+                "stopped listener did not report its status",
+            );
+            requireInBrowser((await fetch(`${control}/start`)).ok, "listener did not restart");
+            (await until(adjust, "restarted board did not load", 165)).click();
+            const reopened = await until(
+                () => find("#editor[open] #note"),
+                "editor did not reopen",
+            );
+            requireInBrowser(reopened.value === note.value, "reconnecting lost the account draft");
+            output.textContent = "passed";
+        } catch (error) {
+            output.textContent = error.message;
+        }
+    }
+    const source = [requireInBrowser, sleep, until, pageControls, verifyListener].join("\n");
+    const accountScope = "test-account";
+    const online = {
+        ...visibilitySnapshot(0),
+        accountScope,
+        sessions: [{ ...initialCard(), accountScope }],
+    };
+    let boardPort;
+    const server = createServer((request, response) => {
+        const files = {
+            "/": [
+                "text/html",
+                `<!doctype html><meta charset="utf-8"><output>waiting</output><iframe></iframe>
+                <script>${source}\nverifyListener("http://127.0.0.1:${control.address().port}")</script>`,
+            ],
+            "/board": ["text/html", board],
+            "/board.js": ["text/javascript", script],
+            "/api/sessions": ["application/json", JSON.stringify(online)],
+        };
+        if (!Object.hasOwn(files, request.url)) return response.writeHead(404).end();
+        const [type, content] = files[request.url];
+        return response.setHeader("Content-Type", type).end(content);
+    });
+    const control = createServer((request, response) => {
+        if (request.headers.origin !== `http://127.0.0.1:${boardPort ?? server.address()?.port}`)
+            return response.writeHead(403).end();
+        response.setHeader("Access-Control-Allow-Origin", request.headers.origin);
+        if (request.url === "/stop") {
+            boardPort = server.address().port;
+            server.close(() => response.end());
+            server.closeAllConnections();
+        } else if (request.url === "/start") {
+            server.listen(boardPort, "127.0.0.1", () => response.end());
+        } else response.writeHead(404).end();
+    });
+    await new Promise((ready, fail) => control.once("error", fail).listen(0, "127.0.0.1", ready));
+    context.after(() => new Promise((done) => control.close(done)));
+    await runBrowserFixture(context, server, 14_000);
+});
+
 test("MCP preview respects private and public reply priority and rejects tool errors and empty results", (context) =>
     check(context, "mcp-preview"));
 test("dragging the card title suppresses preview and navigation without disabling nearby controls", (context) =>

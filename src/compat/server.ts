@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import { errorText } from "../error-text.js";
 import { migrationRequest } from "../extensions/migration-requests.js";
+import { isHostUnavailableError, offlineSnapshot } from "./board-availability.js";
 import {
     argumentsFor,
     assetsDirectory,
@@ -19,12 +20,6 @@ import {
     requireInactiveReceipt,
     writeReceipt,
 } from "./service/receipt.js";
-
-export class HostUnavailableError extends Error {
-    constructor() {
-        super("请打开装有 Enhancer 的 Codex 窗口");
-    }
-}
 
 export interface BoardServerOptions {
     request: BoardRequest;
@@ -140,26 +135,18 @@ async function dispatch(
     const argument = argumentsFor(operation, payload);
     const account = runtime.options.activeAccount?.();
     let result: unknown;
-    let offline: HostUnavailableError | undefined;
+    let offline: Error | undefined;
     try {
         result = await runtime.options.request(operation.path, argument);
     } catch (error) {
-        if (!(error instanceof HostUnavailableError)) throw error;
+        if (!isHostUnavailableError(error)) throw error;
         offline = error;
     }
     if (account !== runtime.options.activeAccount?.())
         throw new RequestError(409, "Codex 账号已变更，请重新读取看板");
     if (offline) {
         if (operation.action !== "Snapshot") throw new RequestError(503, offline.message);
-        return {
-            offline: true,
-            states: {},
-            health: { connected: false, error: offline.message },
-            projectCatalog: { loaded: false, items: [] },
-            sessions: [],
-            archivedSessions: [],
-            recoveringSessions: [],
-        };
+        return offlineSnapshot(offline.message);
     }
     if (operation.action !== "Snapshot") return result;
     const view = result as { todoSupported?: boolean } | null;

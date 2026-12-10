@@ -1,10 +1,10 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { hostUnavailableError } from "./board-availability.js";
 import { jsonRequest } from "./http-request.js";
 import type { BoardRequest } from "./operations.js";
 import { object } from "./operations.js";
-import { HostUnavailableError } from "./server.js";
 import {
     expectedServiceBuild,
     readServiceIdentity,
@@ -36,14 +36,14 @@ async function fetchLocal(path: string, receipt: Receipt, body?: object): Promis
             signal: AbortSignal.timeout(45000),
         });
     } catch (error) {
-        if (error instanceof TypeError) throw new HostUnavailableError();
+        if (error instanceof TypeError) throw hostUnavailableError();
         throw error;
     }
     if (response.headers.get("X-Board-Instance") !== receipt.instance)
         throw new Error("看板服务实例已变更");
     const result: unknown = await response.json();
     if (!response.ok) {
-        if (response.status === 503) throw new HostUnavailableError();
+        if (response.status === 503) throw hostUnavailableError();
         const message = object<"error">(result)?.error;
         throw new Error(typeof message === "string" ? message : "看板操作失败");
     }
@@ -55,7 +55,7 @@ async function discoverBoard(stateDir: string) {
     const nestedReceipt = readReceipt(nested);
     const receiptDirectory = nestedReceipt ? nested : stateDir;
     const receipt = readActiveReceipt(receiptDirectory);
-    if (!receipt) throw new HostUnavailableError();
+    if (!receipt) throw hostUnavailableError();
     const directory = realpathSync(receiptDirectory);
     if (receipt.service && receipt.service.directory !== directory) {
         throw new Error("看板服务属于其他数据目录");

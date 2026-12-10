@@ -17,10 +17,11 @@ import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { hostUnavailableError, isHostUnavailableError } from "./board-availability.js";
 import { connectBoard } from "./client.js";
 import { createMcpHandler, resourceUri } from "./mcp.js";
 import { assetsDirectory, type BoardRequest, loadOperations } from "./operations.js";
-import { HostUnavailableError, startBoardServer } from "./server.js";
+import { startBoardServer } from "./server.js";
 import { readReceipt, writeReceipt } from "./service/receipt.js";
 
 const exec = promisify(execFile);
@@ -216,7 +217,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
         recoveringSessions: [{ id: "restoring", title: "Online recovery" }],
     };
     const { url, directory, switchAccount } = await fixture(test, async (path) => {
-        if (!online) throw new HostUnavailableError();
+        if (!online) throw hostUnavailableError();
         if (path === "/api/state") updates++;
         return previous;
     });
@@ -275,7 +276,7 @@ test("a pending offline response cannot fall back to the previous account's snap
         if (online) return example;
         requested();
         await released;
-        throw new HostUnavailableError();
+        throw hostUnavailableError();
     });
     const snapshot = new URL("/api/sessions", url);
     assert.deepEqual(await (await fetch(snapshot)).json(), example);
@@ -320,6 +321,45 @@ test("MCP keeps empty private results in app metadata", async () => {
             });
         }
     }
+});
+
+test("MCP reports only offline health while the board service is stopped and reads its replacement", async (test) => {
+    const { directory, close } = await fixture(test, async () => example);
+    const answer = mcp(async (path, body) => (await connectBoard(directory)).request(path, body));
+    const operation = loadOperations().find(({ action }) => action === "Snapshot");
+    assert(operation);
+    const snapshot = () => answer("tools/call", { name: operation.tool });
+    assert.deepEqual(await snapshot(), expectedToolResult("Snapshot", example));
+    await close();
+    assert.deepEqual(
+        await snapshot(),
+        expectedToolResult("Snapshot", {
+            offline: true,
+            states: {},
+            health: { connected: false, error: "请打开装有 Enhancer 的 Codex 窗口" },
+            projectCatalog: { loaded: false, items: [] },
+            sessions: [],
+            archivedSessions: [],
+            recoveringSessions: [],
+        }),
+    );
+    for (const [name, args] of [
+        ["board_preview_reply", byId],
+        ["board_update", state],
+    ] as const) {
+        assert.deepEqual(await answer("tools/call", { name, arguments: args }), {
+            isError: true,
+            content: [{ type: "text", text: "请打开装有 Enhancer 的 Codex 窗口" }],
+        });
+    }
+    const current = { ...example, sessions: [{ id: "current", title: "Current session" }] };
+    const restarted = await startBoardServer({
+        stateDir: directory,
+        port: 0,
+        request: async () => current,
+    });
+    test.after(() => restarted.close());
+    assert.deepEqual(await snapshot(), expectedToolResult("Snapshot", current));
 });
 
 test("HTTP and MCP reject a packaged operation list that disagrees with the definition", async (context) => {
@@ -538,7 +578,7 @@ test("an unreachable live host keeps its state directory and cannot be replaced"
     assert.ok(processStart);
     for (const live of [receipt, legacyReceipt]) {
         writeReceipt(directory, live);
-        await assert.rejects(connectBoard(directory), HostUnavailableError);
+        await assert.rejects(connectBoard(directory), isHostUnavailableError);
         await assert.rejects(
             startBoardServer({
                 stateDir: directory,
@@ -565,7 +605,7 @@ test("a reused process ID does not hold a stale board receipt", async (test) => 
     ]) {
         writeFileSync(target, JSON.stringify(stale), { mode: 0o600 });
         utimesSync(target, new Date(0), new Date(0));
-        await assert.rejects(connectBoard(directory), HostUnavailableError);
+        await assert.rejects(connectBoard(directory), isHostUnavailableError);
         const replacement = await startBoardServer({
             stateDir: directory,
             port: 0,

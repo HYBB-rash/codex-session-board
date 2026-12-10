@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { errorText } from "../error-text.js";
+import { isHostUnavailableError, offlineSnapshot } from "./board-availability.js";
 import { privateResultField } from "./mcp-result.js";
 import {
     argumentsFor,
@@ -72,10 +73,9 @@ function toolResult(value: unknown) {
 }
 
 async function callTool(operations: Operation[], options: McpOptions, parameters: McpParameters) {
+    const operation = operations.find(({ tool }) => parameters.name === tool);
     try {
-        const name = parameters.name;
-        if (name === publisher) return toolResult({ ready: true });
-        const operation = operations.find(({ tool }) => name === tool);
+        if (parameters.name === publisher) return toolResult({ ready: true });
         if (!operation) throw new Error("未知看板工具");
         const payload = argumentsFor(operation, parameters.arguments ?? {});
         const result = await options.request(operation.path, payload);
@@ -83,6 +83,8 @@ async function callTool(operations: Operation[], options: McpOptions, parameters
         if (field) return { content: [], _meta: { [field]: result } };
         return toolResult(result);
     } catch (error) {
+        if (operation?.action === "Snapshot" && isHostUnavailableError(error))
+            return toolResult(offlineSnapshot(error.message));
         return { isError: true, content: text(errorText(error)) };
     }
 }

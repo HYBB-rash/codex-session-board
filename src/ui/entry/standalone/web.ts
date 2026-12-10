@@ -1,3 +1,4 @@
+import { offlineSnapshot } from "../../../compat/board-availability.js";
 import { jsonRequest } from "../../../compat/http-request";
 import type { BoardRequest } from "../../controller";
 import { setupPwa } from "../../install";
@@ -15,7 +16,15 @@ async function requestToken(): Promise<string> {
 
 const transport: BoardRequest = async (path, body) => {
     const headers = body === undefined ? undefined : { "X-CSRF-Token": await requestToken() };
-    const response = await fetch(path, { ...browserRequest, ...jsonRequest(body, headers) });
+    const snapshot = path === "/api/sessions" && body === undefined;
+    const response = await fetch(path, { ...browserRequest, ...jsonRequest(body, headers) }).catch(
+        (error: unknown) => {
+            if (snapshot && error instanceof TypeError) return null;
+            throw error;
+        },
+    );
+    if (!response || (snapshot && response.status === 503))
+        return offlineSnapshot("本地看板服务未连接");
     const value = await response.json();
     if (!response.ok) throw new Error(value.error || "本地看板操作失败");
     return value;
