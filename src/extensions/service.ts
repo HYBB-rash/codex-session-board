@@ -677,9 +677,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     const archive = createArchive({
         ledger,
         nativeVersion: nativeSectionVersion,
-        verify: async ({ id }) => {
-            archivableTarget(id);
-        },
+        verify: verifyArchiveEligibility,
         isArchived,
         archive: archiveThread,
     });
@@ -2447,14 +2445,25 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
         id: ThreadId,
     ) {
-        const active = await listedThread(connection, false, id);
-        const archived = !active && (await listedThread(connection, true, id));
-        await verifyConnection(connection, context);
-        if (archived) {
+        const presence = await threadPresence(connection, context, id);
+        if (presence === "archived") {
             queueArchiveRead();
             throw archivedSessionError();
         }
-        if (!active) throw new Error("宿主尚未确认此会话仍在活动目录，请刷新后重试");
+        if (presence !== "active") throw new Error("宿主尚未确认此会话仍在活动目录，请刷新后重试");
+    }
+
+    async function threadPresence(
+        connection: HostConnection,
+        context: SidebarContext,
+        id: ThreadId,
+    ) {
+        const active = await listedThread(connection, false, id);
+        const archived = !active && (await listedThread(connection, true, id));
+        await verifyConnection(connection, context);
+        if (active) return "active";
+        if (archived) return "archived";
+        return "unknown";
     }
 
     function archivedSessionError() {
@@ -2807,6 +2816,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return targetSession;
     }
 
+    async function verifyArchiveEligibility({ id }: ArchiveItem) {
+        const { card, connection } = archivableTarget(id);
+        await requireArchivablePresence(connection, await freshContext(), card.threadId);
+    }
+
+    async function requireArchivablePresence(
+        connection: HostConnection,
+        context: SidebarContext,
+        id: ThreadId,
+    ) {
+        const presence = await threadPresence(connection, context, id);
+        if (presence === "archived") throw new ArchivePreconditionError("宿主已确认此会话已归档");
+        if (presence !== "active") throw new ArchivePreconditionError("宿主尚未确认此会话可归档");
+    }
+
     async function verifyArchive(item: ArchiveItem) {
         const { card, connection } = archivableTarget(item.id);
         const context = await freshContext();
@@ -2827,7 +2851,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
         if (taskPlacement(context, card.hostId, after).version !== position.version)
             throw new ArchivePreconditionError("归档核对期间会话位置已变更");
-        await verifyConnection(connection, context);
+        await requireArchivablePresence(connection, context, card.threadId);
         return { connection, context };
     }
 

@@ -2143,7 +2143,7 @@ test("the next active scan carries the archive directory confirmed while it was 
     const failArchives = deferred<void>();
     let delayArchives = false;
     native.list = async (host, request) => {
-        if (!request.archived) {
+        if (!request.archived && !request.includedThreadIds) {
             readingActive.resolve();
             await releaseActive.promise;
         } else if (delayArchives) {
@@ -2251,6 +2251,47 @@ test("generic preflight failure releases the host claim before any native archiv
     await service.request("/api/archive", archiveClick(card));
     assert.deepEqual(writes, [second]);
 });
+
+for (const timing of ["before submission", "during native preflight"]) {
+    test(`host archive rejects an external archive ${timing}`, async (context) => {
+        const { native, service, settings } = fixture(context);
+        const directory = await taskFilesFixture(context, native);
+        await mkdir(join(directory, "one"));
+        settings.taskState = "host";
+        const { archivedThreads, writes } = archiveFixture(native);
+        await service.refresh();
+        const active = () => {
+            const card = service.snapshot().sessions.find(({ id }) => id === second);
+            assert.ok(card?.canArchive);
+            return card;
+        };
+        const request = archiveClick(active());
+        const read = native.read;
+        assert.ok(read);
+        if (timing === "before submission") {
+            archivedThreads.add(second);
+        } else {
+            native.read = (host, id) => {
+                if (id === second) archivedThreads.add(id);
+                return read(host, id);
+            };
+        }
+        const result = (await service.request("/api/archive", request)) as {
+            item: { status: string; message?: string; archivedAt?: number };
+        };
+        assert.equal(result.item.status, "rejected");
+        assert.match(result.item.message ?? "", /宿主已确认此会话已归档/);
+        assert.equal(result.item.archivedAt, undefined);
+        assert.deepEqual(writes, []);
+        assert.deepEqual(await service.request("/api/archive", request), result);
+
+        native.read = read;
+        archivedThreads.delete(second);
+        await service.refresh();
+        await service.request("/api/archive", archiveClick(active()));
+        assert.deepEqual(writes, [second]);
+    });
+}
 
 test("restore resumes after a lost receipt and a fresh board service without resending native restore", async (context) => {
     const { native, service, ledgers } = fixture(context);
