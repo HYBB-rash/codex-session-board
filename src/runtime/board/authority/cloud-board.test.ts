@@ -3007,7 +3007,7 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
         assert.match(rejected.message, /请先恢复会话/);
         const restore: CloudChange = { ...archive, archived: false };
         const restored = board.changeConversation(archivedCard, restore, "board");
-        staleReceipts = [{ id: work.id, change: archive, receipt: "archive" }];
+        staleReceipts = [{ id: work.id, change: archive }];
         complete({ conversations: [exact, work], projects: [project], issues: [], conflicts: [] });
         const current = await full;
         assert.equal(current.sessions[0]?.note, "Saved before history");
@@ -4002,12 +4002,13 @@ for (const { change, archived } of lostWriteCases) {
                 if (command.action === "change") {
                     assert.equal(routeProtected, archiving);
                     writes++;
-                    journal = { id: command.id, change: command.change, receipt: "fixture" };
+                    journal = { id: command.id, change: command.change };
                     if (change.kind === "rename") throw new Error("App receipt connection closed");
                     return { status: "pending" };
                 }
                 assert.equal(command.action, "read");
                 assert.equal(command.id, before.id);
+                journal = undefined;
                 return after;
             },
         });
@@ -4024,11 +4025,6 @@ for (const { change, archived } of lostWriteCases) {
                 return () => {
                     routeProtected = false;
                 };
-            },
-            async settleWrite(scope, receipt) {
-                assert.equal(scope, owner.accountScope);
-                assert.equal(receipt, journal?.receipt);
-                journal = undefined;
             },
         });
         const base = {

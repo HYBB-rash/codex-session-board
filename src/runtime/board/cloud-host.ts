@@ -51,7 +51,7 @@ export function createCloudHost(
     function pendingWrite(scope: string, id: ThreadId, receipt?: string) {
         return journal
             .pending(scope)
-            ?.find((entry) => entry.id === id && (!receipt || entry.receipt === receipt));
+            .find((entry) => entry.id === id && (!receipt || entry.receipt === receipt));
     }
 
     function saveConfirmed(
@@ -111,19 +111,20 @@ export function createCloudHost(
             async change(change, send) {
                 const scope = cloudWorkspaceScope(accountKey(change));
                 refresh.invalidate(scope);
-                const result = await journal.dispatch(change, allowed, send);
-                if (result.status === "confirmed") {
-                    const row = saveConfirmed(scope, change, result.row);
-                    if (row) {
-                        const revision = confirmed(scope, row);
-                        return {
-                            ...result,
-                            row: retainCloudArchiveConfirmation(result.row, row.archiveConfirmedAt),
-                            ...(revision !== undefined && { revision }),
-                        };
-                    }
-                }
-                return result;
+                return journal.dispatch(change, allowed, send, (result, original) => {
+                    const row = saveConfirmed(
+                        scope,
+                        { id: change.id, change: original },
+                        result.row,
+                    );
+                    if (!row) return;
+                    const revision = confirmed(scope, row);
+                    return {
+                        ...result,
+                        row: retainCloudArchiveConfirmation(result.row, row.archiveConfirmedAt),
+                        ...(revision !== undefined && { revision }),
+                    };
+                });
             },
             async read(cloud, send) {
                 const account = accountKey(cloud);
@@ -180,7 +181,12 @@ export function createCloudHost(
 
     return {
         desktop,
-        pending: journal.pending,
+        async pending(scope: unknown, execute: Execute): Promise<PendingCloudWrite[]> {
+            if (typeof scope !== "string") throw new Error("无效的云端工作区");
+            const owner = await checkedOwner(scope, execute);
+            requireEnabled(accountKey(owner), scope);
+            return journal.pending(scope).map(({ receipt: _receipt, ...write }) => write);
+        },
         async records(input: unknown, execute: Execute, store: (input: unknown) => unknown) {
             const scope = typeof input === "string" ? input : object<"account">(input)?.account;
             if (typeof scope !== "string") throw new Error("无效的云端工作区");

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { cloudConversation } from "../../../extensions/cloud-directory.js";
 import {
     type CloudWrite,
+    type CloudWriteResult,
     cloudWriteRetryDelayMs,
     confirmCloudMutation,
     parseCloudWrite,
@@ -13,6 +14,10 @@ import {
 import { accountKey, isThreadId } from "../../../extensions/desktop/identity.js";
 import { cloudWriteJournal } from "./cloud-write-journal.js";
 import { cloudWorkspaceScope } from "./storage.js";
+
+function persistConfirmation(result: Extract<CloudWriteResult, { status: "confirmed" }>) {
+    return result;
+}
 
 test("lost cloud writes persist, suppress redispatch, and settle only the matching receipt", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "cloud-write-journal-"));
@@ -32,16 +37,24 @@ test("lost cloud writes persist, suppress redispatch, and settle only the matchi
     const journal = cloudWriteJournal(directory);
     const stopped = () => Promise.reject(new Error("renderer disconnected"));
     const allowed = () => true;
-    await assert.rejects(journal.dispatch(command, allowed, stopped), /renderer disconnected/);
+    await assert.rejects(
+        journal.dispatch(command, allowed, stopped, persistConfirmation),
+        /renderer disconnected/,
+    );
     const reopened = cloudWriteJournal(directory);
-    assert.deepEqual(await reopened.dispatch(command, allowed, stopped), { status: "pending" });
-    const [first] = reopened.pending(scope) ?? [];
+    assert.deepEqual(await reopened.dispatch(command, allowed, stopped, persistConfirmation), {
+        status: "pending",
+    });
+    const [first] = reopened.pending(scope);
     assert(first);
-    reopened.pending(scope, first.receipt);
+    assert(reopened.settle(scope, first));
     assert.deepEqual(reopened.pending(scope), []);
-    await assert.rejects(reopened.dispatch(command, allowed, stopped), /renderer disconnected/);
-    reopened.pending(scope, first.receipt);
-    assert.equal(reopened.pending(scope)?.length, 1);
+    await assert.rejects(
+        reopened.dispatch(command, allowed, stopped, persistConfirmation),
+        /renderer disconnected/,
+    );
+    assert.equal(reopened.settle(scope, first), false);
+    assert.equal(reopened.pending(scope).length, 1);
 });
 
 for (const prior of ["unchanged", "already applied", "edited elsewhere"] as const) {
@@ -64,7 +77,12 @@ for (const prior of ["unchanged", "already applied", "edited elsewhere"] as cons
             identity === accountKey(account) && workspace === scope;
         let clock = 1000;
         const first = cloudWriteJournal(directory, () => clock);
-        await first.dispatch(command, allowed, async () => ({ status: "pending" }));
+        await first.dispatch(
+            command,
+            allowed,
+            async () => ({ status: "pending" }),
+            persistConfirmation,
+        );
         const reopened = cloudWriteJournal(directory, () => clock);
         const retry = {
             ...command,
@@ -72,13 +90,21 @@ for (const prior of ["unchanged", "already applied", "edited elsewhere"] as cons
             change: { ...command.change, previousTitle: "Another client's title" },
         } as const;
         const forbidden = async () => assert.fail("sent without an eligible explicit retry");
-        assert.deepEqual(await reopened.dispatch(retry, allowed, forbidden), { status: "pending" });
-        clock += cloudWriteRetryDelayMs;
-        assert.deepEqual(await reopened.dispatch(command, allowed, forbidden), {
+        assert.deepEqual(await reopened.dispatch(retry, allowed, forbidden, persistConfirmation), {
             status: "pending",
         });
+        clock += cloudWriteRetryDelayMs;
+        assert.deepEqual(
+            await reopened.dispatch(command, allowed, forbidden, persistConfirmation),
+            {
+                status: "pending",
+            },
+        );
         const different = { ...retry, change: { ...retry.change, title: "Different" } };
-        assert.equal((await reopened.dispatch(different, allowed, forbidden)).status, "rejected");
+        assert.equal(
+            (await reopened.dispatch(different, allowed, forbidden, persistConfirmation)).status,
+            "rejected",
+        );
 
         let row = cloudConversation({
             id,
@@ -91,7 +117,7 @@ for (const prior of ["unchanged", "already applied", "edited elsewhere"] as cons
                       : "Another client's title",
         });
         let writes = 0;
-        const inFlight = reopened.dispatch(retry, allowed, (change) => {
+        const send = (change: CloudWrite["change"]) => {
             assert.deepEqual(change, command.change);
             return confirmCloudMutation(change, {
                 async read() {
@@ -104,8 +130,11 @@ for (const prior of ["unchanged", "already applied", "edited elsewhere"] as cons
                 current() {},
                 async pause() {},
             });
+        };
+        const inFlight = reopened.dispatch(retry, allowed, send, persistConfirmation);
+        assert.deepEqual(await reopened.dispatch(retry, allowed, forbidden, persistConfirmation), {
+            status: "pending",
         });
-        assert.deepEqual(await reopened.dispatch(retry, allowed, forbidden), { status: "pending" });
         const result = await inFlight;
         assert.equal(result.status, prior === "edited elsewhere" ? "rejected" : "confirmed");
         assert.deepEqual(reopened.pending(scope), []);

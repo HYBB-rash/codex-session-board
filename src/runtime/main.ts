@@ -244,8 +244,8 @@ function registerIpc(
     handleBoard(ipcMain, "codex-enhancer:board-desktop", (event, command) =>
         cloud.desktop(command, (script) => event.sender.executeJavaScript(script), event.sender),
     );
-    handleBoard(ipcMain, "codex-enhancer:cloud-pending-writes", (_event, scope, id) =>
-        cloud.pending(scope, id),
+    handleBoard(ipcMain, "codex-enhancer:cloud-pending-writes", (event, scope) =>
+        cloud.pending(scope, (script) => event.sender.executeJavaScript(script)),
     );
     handleBoard(ipcMain, "codex-enhancer:cloud-catalogue", (event, scope, value) =>
         cloud.catalogue(scope, value, (script) => event.sender.executeJavaScript(script)),

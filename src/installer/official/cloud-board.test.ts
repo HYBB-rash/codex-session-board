@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -373,15 +373,89 @@ test("the official bridge journals uncertain cloud writes and rejects writes aft
     assert.deepEqual(await request(desktop, write), { status: "pending" });
     assert.equal(calls(), 2);
     const reopened = fixture(directory);
+    reopened.native.push(account);
     const [saved] = (await reopened.request(pending, scope)) as PendingCloudWrite[];
     assert.deepEqual(saved?.change, write.change);
-    assert(saved);
-    await reopened.request(pending, scope, saved.receipt);
-    assert.deepEqual(await request(pending, scope), []);
     native.push(account);
     await request(workspace, { accountScope: scope, enabled: false });
+    native.push(account);
+    await assert.rejects(request(pending, scope), /停用/);
     assert.equal(((await request(desktop, write)) as { status: string }).status, "rejected");
-    assert.equal(calls(), 3);
+    assert.equal(calls(), 4);
+});
+
+test("pending cloud writes remain in the journal until native readback", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-journal-owner-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(directory);
+    const write = {
+        ...account,
+        kind: "cloud",
+        action: "change",
+        id: boardId,
+        boardRoute: boardId,
+        generation: boardId,
+        change: { kind: "archive", archived: true, updatedAt: 0 },
+    };
+    native.push(account, { status: "pending" });
+    await request(workspace, { accountScope: scope, enabled: true });
+    assert.deepEqual(await request(desktop, write), { status: "pending" });
+    const file = join(directory, "cloud-writes.json");
+    const original = readFileSync(file, "utf8");
+    const [stored] = JSON.parse(original)[scope] as { receipt: string; retryAt: number }[];
+    assert(stored);
+    native.push(account);
+    await request(pending, scope, stored.receipt);
+    assert.equal(readFileSync(file, "utf8"), original);
+    native.push({ ...account, userId: "different-user" });
+    await assert.rejects(request(pending, scope), /工作区已变更/);
+    native.push(account);
+    assert.deepEqual(await request(pending, scope), [
+        { id: boardId, change: write.change, retryAt: stored.retryAt },
+    ]);
+});
+
+test("a confirmed native archive is recoverable when saving its catalogue result fails", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 2000000 });
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-recovery-save-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const first = fixture(directory);
+    const change = { kind: "archive", archived: true, updatedAt: 0 };
+    const write = {
+        ...account,
+        kind: "cloud",
+        action: "change",
+        id: boardId,
+        boardRoute: boardId,
+        generation: boardId,
+        change,
+    };
+    const archived = {
+        id: boardId,
+        title: "Archived while storage is unavailable",
+        projectId: null,
+        origin: "tpp",
+        archived: true,
+        createdAt: null,
+        updatedAt: null,
+    };
+    const catalogues = join(directory, "cloud-catalogues");
+    writeFileSync(catalogues, "path unavailable");
+    first.native.push(account, { status: "confirmed", row: archived });
+    await first.request(workspace, { accountScope: scope, enabled: true });
+    assert.deepEqual(await first.request(desktop, write), { status: "pending" });
+    rmSync(catalogues);
+
+    const reopened = fixture(directory);
+    reopened.native.push(account);
+    const [saved] = (await reopened.request(pending, scope)) as PendingCloudWrite[];
+    assert.deepEqual(saved?.change, change);
+    reopened.native.push(archived);
+    await reopened.request(desktop, { ...account, kind: "cloud", action: "read", id: boardId });
+    reopened.native.push(account, account);
+    assert.deepEqual(await reopened.request(pending, scope), []);
+    const cached = (await reopened.request(catalogue, scope)) as { conversations: unknown[] };
+    assert.deepEqual(cached.conversations, [{ ...archived, archiveConfirmedAt: 2000 }]);
 });
 
 test("a window cannot reuse a pending cloud receipt for a different edit", async (t) => {
@@ -698,11 +772,13 @@ test("another window can confirm a pending cloud archive and immediately restore
     await first.request(workspace, { accountScope: scope, enabled: true });
     await first.request(catalogue, scope, saved);
     const archive = first.request(desktop, write);
+    other.native.push(account);
     const [pendingWrite] = (await other.request(pending, scope)) as PendingCloudWrite[];
     assert(pendingWrite);
 
     other.native.push(archived);
     await other.request(desktop, read);
+    other.native.push(account);
     assert.deepEqual(await other.request(pending, scope), [pendingWrite]);
     dispatch.resolve({ status: "pending" });
     assert.deepEqual(await archive, { status: "pending" });
@@ -710,6 +786,7 @@ test("another window can confirm a pending cloud archive and immediately restore
     other.native.push(before, { ...archived, id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" });
     await other.request(desktop, read);
     await other.request(desktop, read);
+    other.native.push(account);
     assert.deepEqual(await other.request(pending, scope), [pendingWrite]);
 
     const delayed = deferred<typeof archived>();
@@ -722,6 +799,7 @@ test("another window can confirm a pending cloud archive and immediately restore
         ...saved,
         conversations: [confirmed],
     });
+    reopened.native.push(account);
     assert.deepEqual(await reopened.request(pending, scope), []);
     const restore = { status: "confirmed", row: before };
     other.native.push(restore);

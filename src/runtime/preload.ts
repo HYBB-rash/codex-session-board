@@ -342,8 +342,6 @@ function desktopBoard(
             ipcRenderer.invoke("codex-enhancer:cloud-pending-writes", scope) as Promise<
                 PendingCloudWrite[]
             >,
-        settleWrite: (scope, receipt) =>
-            ipcRenderer.invoke("codex-enhancer:cloud-pending-writes", scope, receipt),
         protectArchive(pageId, threadId) {
             if (cloudPanel?.getAttribute(cloudPage) !== pageId) return undefined;
             return mountedBoard?.layout.navigation.protectArchive({ cloud: true, threadId });

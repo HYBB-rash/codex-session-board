@@ -11,7 +11,6 @@ import {
 import {
     accountKey,
     type DesktopAccount,
-    isThreadId,
     type ThreadId,
 } from "../../../extensions/desktop/identity.js";
 import { createCardCache } from "../../../extensions/records.js";
@@ -19,27 +18,29 @@ import { createCardCache } from "../../../extensions/records.js";
 export type PendingCloudWrite = {
     id: ThreadId;
     change: CloudChange;
-    receipt: string;
     retryAt?: number;
 };
 
+type JournalWrite = PendingCloudWrite & { receipt: string };
+type ConfirmedWrite = Extract<CloudWriteResult, { status: "confirmed" }>;
+
 export function cloudWriteJournal(directory: string, clock = Date.now) {
-    const records = createCardCache<PendingCloudWrite>(join(directory, "cloud-writes.json"));
+    const records = createCardCache<JournalWrite>(join(directory, "cloud-writes.json"));
     const active = new Set<string>();
     const scopeFor = (account: DesktopAccount) =>
         createHash("sha256").update(accountKey(account)).digest("hex");
 
     function complete(scope: string, receipt: string) {
-        records.save(
-            scope,
-            records.read(scope).filter((entry) => entry.receipt !== receipt),
-        );
+        const rows = records.read(scope);
+        const remaining = rows.filter((entry) => entry.receipt !== receipt);
+        if (remaining.length === rows.length) return false;
+        records.save(scope, remaining);
+        return true;
     }
 
-    function settle(scope: string, row: PendingCloudWrite) {
+    function settle(scope: string, row: JournalWrite) {
         if (active.has(JSON.stringify([scope, row.id]))) return false;
-        complete(scope, row.receipt);
-        return true;
+        return complete(scope, row.receipt);
     }
 
     return {
@@ -47,6 +48,7 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
             command: DesktopAccount & CloudWrite,
             allowed: (account: string, scope: string) => boolean,
             send: (change: CloudChange) => Promise<unknown>,
+            persist: (result: ConfirmedWrite, change: CloudChange) => ConfirmedWrite | undefined,
         ): Promise<CloudWriteResult> {
             const scope = scopeFor(command);
             const { id, change } = command;
@@ -71,22 +73,17 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
                     { id, change: original, receipt, retryAt: clock() + cloudWriteRetryDelayMs },
                 ]);
                 const result = (await send(original)) as CloudWriteResult;
-                if (result.status !== "pending") complete(scope, receipt);
-                return result;
+                const outcome: CloudWriteResult =
+                    result.status === "confirmed"
+                        ? (persist(result, original) ?? { status: "pending" })
+                        : result;
+                if (outcome.status !== "pending") complete(scope, receipt);
+                return outcome;
             } finally {
                 active.delete(key);
             }
         },
-        pending(scope: unknown, receipt?: unknown): PendingCloudWrite[] | undefined {
-            if (typeof scope !== "string" || !/^[\da-f]{64}$/.test(scope))
-                throw new Error("Invalid cloud board scope");
-            const rows = records.read(scope);
-            if (receipt === undefined) return rows;
-            if (!isThreadId(receipt)) throw new Error("Invalid cloud receipt");
-            const row = rows.find((entry) => entry.receipt === receipt);
-            if (row) settle(scope, row);
-            return undefined;
-        },
+        pending: records.read,
         settle,
     };
 }

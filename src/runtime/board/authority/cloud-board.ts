@@ -111,7 +111,6 @@ export interface CloudBoardPorts {
     publishGeneration?(generation?: string): void;
     published?(): void;
     pendingWrites?(scope: string): Promise<PendingCloudWrite[]>;
-    settleWrite?(scope: string, receipt: string): Promise<void>;
     protectArchive?(boardRoute: string, threadId: ThreadId): (() => void) | undefined;
     archiveResultTargets?(scope: string): ThreadId[];
     observeArchive?(scope: string, id: string, archived: boolean): void;
@@ -928,9 +927,9 @@ export function createCloudBoard(
         const saved = await ports.pendingWrites?.(active.owner.accountScope);
         assertVisit(active);
         if (!available()) return;
-        const receipt = saved?.find(({ id }) => id === row.id);
-        const current = receipt ? rememberWrite(active, receipt) : original;
-        await settleMatchingWrite(active, row, current, receipt?.receipt);
+        const write = saved?.find(({ id }) => id === row.id);
+        const current = write ? rememberWrite(active, write) : original;
+        clearObservedWrite(active, row, current);
     }
 
     async function recordObservation(
@@ -1002,7 +1001,6 @@ export function createCloudBoard(
     ) {
         const saved = await ports.pendingWrites?.(expected.owner.accountScope);
         assertVisit(expected);
-        const receipts = new Map(saved?.map(({ id, receipt }) => [id, receipt]));
         saved?.forEach((write) => {
             if (!newerRows.has(write.id)) rememberWrite(expected, write);
         });
@@ -1014,7 +1012,7 @@ export function createCloudBoard(
                 assertVisit(expected);
                 if (newerRows.has(id)) continue;
                 acceptRow(catalog.conversations, row);
-                await settleMatchingWrite(expected, row, change, receipts.get(id));
+                clearObservedWrite(expected, row, change);
                 const scope = expected.owner.accountScope;
                 ports.observeArchive?.(scope, cardId(scope, id), row.archived);
             } catch (error) {
@@ -1030,14 +1028,8 @@ export function createCloudBoard(
         return pending;
     }
 
-    async function settleMatchingWrite(
-        active: Visit,
-        row: CloudConversation,
-        pending: UnsettledWrite,
-        receipt?: string,
-    ) {
+    function clearObservedWrite(active: Visit, row: CloudConversation, pending: UnsettledWrite) {
         if (!matchesCloudChange(pending.change, row)) return;
-        if (receipt) await ports.settleWrite?.(active.owner.accountScope, receipt);
         assertVisit(active);
         if (active.unsettled.get(row.id) === pending) active.unsettled.delete(row.id);
     }
