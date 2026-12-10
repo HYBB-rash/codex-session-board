@@ -14,7 +14,7 @@ A lost native receipt may hide a completed write. Archive records intent before 
 
 Archive dispatch retains its authorizing connection and account visit. Ordinary ledger access requires the current account. The ledger settles definite failures under lock against the original reservation. Ambiguous results await native readback. Receipts keep placement and input. [Account and reservation checks](../../src/installer/official/cloud-board.test.ts)
 
-The cloud host saves the App result before clearing the intent. A failed save leaves it for readback. Windows only read their workspace’s pending writes. [Cloud recovery](../../src/installer/official/cloud-board.test.ts)
+While a process owns a pending cloud write, other conversations can proceed. When the sender exits, native readback can recover the intent. Clearing it requires a saved App result. [Cloud recovery](../../src/installer/official/cloud-board.test.ts) · [Concurrent writes](../../src/runtime/board/authority/cloud-write-journal.test.ts)
 
 ## Restore and verification
 

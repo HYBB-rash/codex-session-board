@@ -14,7 +14,7 @@
 
 归档发出时沿用原连接和账号访问。普通账本访问须核对当前账号。明确失败由账本在锁内核对原登记后结清，结果不明时等待读回。回执保留位置和输入。[账号与登记回归](../../src/installer/official/cloud-board.test.ts)
 
-云端宿主保存 App 结果后才结清写入意图。保存失败时保留意图，等待读回。窗口只读取当前工作区的待核对操作。[云端恢复回归](../../src/installer/official/cloud-board.test.ts)
+进程持有一条云端会话的待核对写入时，其他会话可继续操作。发出请求的进程退出后可通过原生读回恢复意图。宿主保存 App 结果后才结清。[云端恢复回归](../../src/installer/official/cloud-board.test.ts) · [跨进程写入](../../src/runtime/board/authority/cloud-write-journal.test.ts)
 
 ## 恢复与验证
 
