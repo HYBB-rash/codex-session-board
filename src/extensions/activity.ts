@@ -1,6 +1,6 @@
 import type { Thread, Turn } from "./desktop/connection.js";
 import type { BoardState } from "./placement.js";
-import type { CardRecord } from "./records.js";
+import type { CardRecord } from "./session-record.js";
 
 export const emptyRecord: CardRecord = { note: "", version: 0, inputVersion: 0 };
 

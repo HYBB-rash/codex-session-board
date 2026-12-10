@@ -715,7 +715,7 @@ function boardForMigration(runtime: ReturnType<typeof runtimeFixture>) {
         },
     });
     const service = createBoardService(desktop, {
-        load: async (key) => runtime.migration.loadRecords(key, runtime.records),
+        load: async (key) => runtime.migration.loadRecords(key, runtime.records.account),
         loadLedger: async (key) =>
             runtime.ledgers.load(key, runtime.migration.forAccount(key)?.ledger),
         settings: async (key) => runtime.migration.settings(key, { syncTitles: false }),

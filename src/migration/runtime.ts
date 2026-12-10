@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { accountKey, hostId, isThreadId, localHostId } from "../extensions/desktop/identity.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { migratedState } from "../extensions/placement.js";
-import type { BoardRecords } from "../extensions/records.js";
+import type { CardRecord } from "../extensions/session-record.js";
 import { type BoardSettings, readSettings } from "../extensions/settings.js";
 import { readRegular, regularFile } from "./files.js";
 import { projectLedger } from "./ledger.js";
@@ -96,10 +96,16 @@ export function createLegacyBoardRuntime(directory: string) {
         return cached;
     }
 
-    function loadRecords(account: string, records: BoardRecords) {
+    function loadRecords(
+        account: string,
+        readAccount: (
+            account: string,
+            imported?: Record<string, CardRecord>,
+        ) => Record<string, CardRecord>,
+    ) {
         const imported = forAccount(account);
         return {
-            records: records.account(account, imported?.board.cards),
+            records: readAccount(account, imported?.board.cards),
             legacyCachedCards: imported?.cachedCards ?? [],
         };
     }

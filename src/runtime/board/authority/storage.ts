@@ -172,7 +172,7 @@ export function boardStorageChannels(
     }
 
     function record(value: unknown): unknown {
-        if (typeof value === "string") return legacy.loadRecords(value, records);
+        if (typeof value === "string") return legacy.loadRecords(value, records.account);
         if (!isRecordWrite(value)) throw new Error("Invalid board record");
         return withSqlite("board-records", [value], () => {
             records.write(value, importedCards(value.account));

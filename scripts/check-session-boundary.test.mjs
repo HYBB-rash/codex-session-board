@@ -127,3 +127,33 @@ test("an extension cannot reach the host journals through its directory membersh
         [],
     );
 });
+
+test("new extensions and migration code cannot import session decision or installed writes", () => {
+    assert.equal(sessionBoundary("src/extensions/new.ts", "import './lifecycle.js'").length, 1);
+    assert.equal(
+        sessionBoundary("src/migration/new.ts", "export * from '../extensions/records.js'").length,
+        1,
+    );
+    assert.equal(
+        sessionBoundary("src/runtime/new.ts", "import './board/authority/ports/new.js'").length,
+        1,
+    );
+    assert.deepEqual(
+        sessionBoundary(
+            "src/migration/new.ts",
+            "import type { CardRecord } from '../extensions/session-record.js'",
+        ),
+        [],
+    );
+});
+
+test("a local Node loader must respect the same session dependency boundary", () => {
+    const source = `
+        import { createRequire as loader } from 'node:module';
+        function getStore() { return load('../runtime/board/authority/storage.js'); }
+        const load = loader(__filename);
+        loader(__filename)('./session-authority/task-store.js');
+        load('./session-intent.js');
+    `;
+    assert.equal(sessionBoundary("src/extensions/new.ts", source).length, 2);
+});

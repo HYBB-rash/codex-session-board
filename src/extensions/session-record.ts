@@ -1,0 +1,24 @@
+import type { Phase } from "./activity.js";
+import type { BoardState } from "./placement.js";
+import type { Priority } from "./priority-types.js";
+
+export interface CardRecord {
+    legacyPlacement?: BoardState | null;
+    execution?: Phase;
+    decision?: "defer";
+    note: string;
+    version: number;
+    inputVersion: number;
+    inputKey?: string;
+    confirmedInputKey?: string;
+    manual?: boolean;
+    priority?: Priority;
+    manualTurnId?: string;
+    phaseKey?: string;
+    cloudPhaseAt?: number;
+    pendingPhaseKey?: string;
+    previewTurnId?: string;
+    selectedAt?: number;
+    reason?: string;
+    deferred?: { sectionVersion: string; reason: string };
+}

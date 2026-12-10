@@ -2,35 +2,16 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-files.js";
 import { readCardRecord } from "../migration/session-placement.js";
-import { emptyRecord, isExecutionPhase, type Phase } from "./activity.js";
+import { emptyRecord, isExecutionPhase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type CloudLifecycleWrite, decideCloudWrite, sameLifecycle } from "./lifecycle.js";
 import { type BoardState, labels } from "./placement.js";
-import type { Priority } from "./priority-types.js";
 import type { ProjectJournal } from "./project-management-types.js";
+import type { CardRecord } from "./session-record.js";
 
-export interface CardRecord {
-    legacyPlacement?: BoardState | null;
-    execution?: Phase;
-    decision?: "defer";
-    note: string;
-    version: number;
-    inputVersion: number;
-    inputKey?: string;
-    confirmedInputKey?: string;
-    manual?: boolean;
-    priority?: Priority;
-    manualTurnId?: string;
-    phaseKey?: string;
-    cloudPhaseAt?: number;
-    pendingPhaseKey?: string;
-    previewTurnId?: string;
-    selectedAt?: number;
-    reason?: string;
-    deferred?: { sectionVersion: string; reason: string };
-}
+export type { CardRecord } from "./session-record.js";
 
 interface RecordRevision {
     account: string;
@@ -255,8 +236,6 @@ export function createBoardLedgers(file: string) {
         },
     };
 }
-
-export type BoardRecords = ReturnType<typeof createBoardRecords>;
 
 function storeCard(record: CardRecord, previous?: StoredCardRecord, event?: RecordChange) {
     const { changes: _changes, ...card } = record as StoredCardRecord;

@@ -1,5 +1,5 @@
 import { type BoardState, labels, migratedState } from "../extensions/placement.js";
-import type { CardRecord } from "../extensions/records.js";
+import type { CardRecord } from "../extensions/session-record.js";
 
 function historicalPlacement(value: unknown): BoardState | null | undefined {
     const state = migratedState(value);
