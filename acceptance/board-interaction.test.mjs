@@ -1699,6 +1699,81 @@ test("standalone board hides the running column while session snapshots and loca
     assert.deepEqual(writes, []);
 });
 
+test("an offline snapshot retires the open editor and preserves its account-bound draft", async (context) => {
+    const assets = new URL("../dist/board-assets/", import.meta.url);
+    const [board, script] = await Promise.all([
+        readFile(new URL("index.html", assets), "utf8"),
+        readFile(new URL("board.js", assets)),
+    ]);
+    async function offlineFixture() {
+        const frame = document.querySelector("iframe");
+        const output = document.querySelector("output");
+        frame.src = "/board";
+        const { child, find } = pageControls(frame);
+        const adjust = () => find('article.card [data-action="adjust"]');
+        try {
+            (await until(adjust, "board did not load")).click();
+            const input = await until(() => find("#editor[open] #note"), "editor did not open");
+            input.value = "离线前的备注草稿";
+            input.dispatchEvent(new child.Event("input", { bubbles: true }));
+            await fetch("/stage/offline");
+            await until(() => !find("article.card"), "offline session was retained", 165);
+            requireInBrowser(!find("#editor[open]"), "offline editor stayed visible");
+            await fetch("/stage/online");
+            (await until(adjust, "reconnected board did not load", 165)).click();
+            const reopened = await until(
+                () => find("#editor[open] #note"),
+                "editor did not reopen",
+            );
+            requireInBrowser(reopened.value === input.value, "account draft was lost");
+            output.textContent = "passed";
+        } catch (error) {
+            output.textContent = error.message;
+        }
+    }
+    const source = [requireInBrowser, sleep, until, pageControls, offlineFixture].join("\n");
+    const home = `<!doctype html><meta charset="utf-8"><output>waiting</output><iframe></iframe>
+<script>${source}\nofflineFixture()</script>`;
+    const accountScope = "test-account";
+    const online = {
+        ...visibilitySnapshot(0),
+        accountScope,
+        sessions: [{ ...initialCard(), accountScope }],
+    };
+    const offline = {
+        offline: true,
+        states: {},
+        health: { connected: false },
+        projectCatalog: { loaded: false, items: [] },
+        sessions: [],
+    };
+    let current = online;
+    const writes = [];
+    const files = {
+        "/": ["text/html", home],
+        "/board": ["text/html", board],
+        "/board.js": ["text/javascript", script],
+    };
+    const server = createServer((request, response) => {
+        if (request.method !== "GET") writes.push(request.url);
+        if (Object.hasOwn(files, request.url)) {
+            const [type, content] = files[request.url];
+            return response.setHeader("Content-Type", type).end(content);
+        }
+        if (request.url === "/api/sessions")
+            return response
+                .setHeader("Content-Type", "application/json")
+                .end(JSON.stringify(current));
+        if (request.url === "/stage/offline" || request.url === "/stage/online") {
+            current = request.url.endsWith("/offline") ? offline : online;
+            return response.end();
+        }
+        return response.writeHead(404).end();
+    });
+    await runBrowserFixture(context, server, 14_000);
+    assert.deepEqual(writes, []);
+});
+
 test("MCP preview respects private and public reply priority and rejects tool errors and empty results", (context) =>
     check(context, "mcp-preview"));
 test("dragging the card title suppresses preview and navigation without disabling nearby controls", (context) =>

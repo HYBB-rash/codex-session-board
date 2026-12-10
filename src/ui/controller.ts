@@ -34,6 +34,7 @@ import { createBoardTodos } from "./todos";
 export type CloudHistoryStatus = "more" | "loading" | "incomplete" | "complete";
 
 export interface BoardSnapshot {
+    offline?: boolean;
     accountScope?: string;
     recentResults?: boolean;
     states: Record<string, string>;
@@ -383,14 +384,16 @@ export function startBoardPage(
         try {
             const next = (await request("/api/sessions")) as BoardSnapshot;
             if (requested !== generation || lifetime.signal.aborted) return;
-            const { accountScope } = snapshot();
+            const { accountScope, offline } = snapshot();
             const accountChanged =
                 accountScope !== undefined &&
                 next.accountScope !== undefined &&
                 accountScope !== next.accountScope;
-            if (readsLocked() && !accountChanged) return;
+            const offlineChanged = (offline === true) !== (next.offline === true);
+            const replaceBoard = accountChanged || offlineChanged;
+            if (readsLocked() && !replaceBoard) return;
             readError = null;
-            if (accountChanged) replaceAccount(next);
+            if (replaceBoard) replaceAccount(next);
             else applySnapshot(next);
         } catch (cause) {
             if (requested !== generation || readsLocked()) return;

@@ -4,7 +4,6 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import { errorText } from "../error-text.js";
 import { migrationRequest } from "../extensions/migration-requests.js";
-import { readCache, writeCache } from "./cache.js";
 import {
     argumentsFor,
     assetsDirectory,
@@ -32,8 +31,8 @@ export interface BoardServerOptions {
     stateDir: string;
     port?: number;
     assetsDir?: string;
-    cacheAccount?: () => string | undefined;
-    cacheError?: (error: unknown) => void;
+    activeAccount?: () => string | undefined;
+    stopError?: (error: unknown) => void;
 }
 
 export interface BoardServer {
@@ -66,7 +65,6 @@ interface Runtime {
     options: BoardServerOptions;
     operations: Operation[];
     stop(): Promise<void>;
-    cachedAt: number;
 }
 
 function headers(response: ServerResponse, nonce: string) {
@@ -134,24 +132,13 @@ async function body(request: IncomingMessage, max: number): Promise<unknown> {
     }
 }
 
-function persist(runtime: Runtime, account: string | undefined, value: unknown) {
-    if (!account || Date.now() - runtime.cachedAt < 4000) return;
-    if (account !== runtime.options.cacheAccount?.()) return;
-    try {
-        writeCache(runtime.options.stateDir, account, value);
-        runtime.cachedAt = Date.now();
-    } catch (error) {
-        runtime.options.cacheError?.(error);
-    }
-}
-
 async function dispatch(
     runtime: Runtime,
     operation: Operation,
     payload: unknown,
 ): Promise<unknown> {
     const argument = argumentsFor(operation, payload);
-    const account = runtime.options.cacheAccount?.();
+    const account = runtime.options.activeAccount?.();
     let result: unknown;
     let offline: HostUnavailableError | undefined;
     try {
@@ -160,15 +147,21 @@ async function dispatch(
         if (!(error instanceof HostUnavailableError)) throw error;
         offline = error;
     }
-    if (account !== runtime.options.cacheAccount?.())
+    if (account !== runtime.options.activeAccount?.())
         throw new RequestError(409, "Codex 账号已变更，请重新读取看板");
-    if (offline && operation.action === "Snapshot") {
-        const cached = readCache(runtime.options.stateDir, account);
-        if (cached) return cached;
+    if (offline) {
+        if (operation.action !== "Snapshot") throw new RequestError(503, offline.message);
+        return {
+            offline: true,
+            states: {},
+            health: { connected: false, error: offline.message },
+            projectCatalog: { loaded: false, items: [] },
+            sessions: [],
+            archivedSessions: [],
+            recoveringSessions: [],
+        };
     }
-    if (offline) throw new RequestError(503, offline.message);
     if (operation.action !== "Snapshot") return result;
-    persist(runtime, account, result);
     const view = result as { todoSupported?: boolean } | null;
     if (view && typeof view.todoSupported === "boolean") return { ...view, todoSupported: false };
     return result;
@@ -205,7 +198,7 @@ async function respondStop(runtime: Runtime, request: IncomingMessage, response:
         throw new RequestError(409, "看板服务实例已变更");
     }
     response.once("finish", () => {
-        void runtime.stop().catch(runtime.options.cacheError ?? console.error);
+        void runtime.stop().catch(runtime.options.stopError ?? console.error);
     });
     json(response, 202, { stopping: true, instance: runtime.receipt.instance });
 }
@@ -340,7 +333,6 @@ export async function startBoardServer(options: BoardServerOptions): Promise<Boa
         options: { ...options, stateDir: directory },
         operations,
         stop: close,
-        cachedAt: 0,
     };
     server.unref();
     return { url: url.href, close };

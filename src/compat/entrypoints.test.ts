@@ -87,7 +87,7 @@ async function fixture(test: TestContext, request: BoardRequest) {
         stateDir: directory,
         port: 0,
         request,
-        cacheAccount: () => account,
+        activeAccount: () => account,
     });
     test.after(() => server.close());
     return {
@@ -215,40 +215,40 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
         ],
         recoveringSessions: [{ id: "restoring", title: "Online recovery" }],
     };
-    const { url, switchAccount } = await fixture(test, async (path) => {
+    const { url, directory, switchAccount } = await fixture(test, async (path) => {
         if (!online) throw new HostUnavailableError();
         if (path === "/api/state") updates++;
         return previous;
     });
     assert.deepEqual(await (await fetch(new URL("/api/sessions", url))).json(), previous);
+    const legacyCache = join(directory, "board-offline.json");
+    const legacy = JSON.stringify({
+        accountKey: "test-account",
+        cachedAt: Date.now(),
+        data: previous,
+    });
+    writeFileSync(legacyCache, legacy, { mode: 0o600 });
+    const client = await connectBoard(directory);
     online = false;
-    const stale = (await (await fetch(new URL("/api/sessions", url))).json()) as {
-        offline: boolean;
-        states: object;
-        health: { remoteConnections: object[] };
-        sessions: {
-            state: string;
-            readOnly: boolean;
-            canOpen: boolean;
-            sectionVersion: string | null;
-            sideChatActivity: object;
-        }[];
-        archivedSessions: { canRestore: boolean; sideChatActivity: object }[];
-        recoveringSessions: unknown[];
+    const offline = {
+        offline: true,
+        states: {},
+        health: { connected: false, error: "请打开装有 Enhancer 的 Codex 窗口" },
+        projectCatalog: { loaded: false, items: [] },
+        sessions: [],
+        archivedSessions: [],
+        recoveringSessions: [],
     };
-    assert.equal(stale.offline, true);
-    assert.deepEqual(stale.recoveringSessions, []);
-    assert.equal(stale.sessions[0]?.readOnly, true);
-    assert.equal(stale.sessions[0]?.canOpen, false);
-    assert.equal(stale.sessions[0]?.state, "review");
-    assert.equal(stale.sessions[0]?.sectionVersion, null);
-    assert.ok(stale.sessions[0] && !Object.hasOwn(stale.sessions[0], "projectAssignmentRevision"));
-    assert.deepEqual(stale.sessions[0]?.sideChatActivity, { items: [] });
-    assert.equal(Object.hasOwn(stale.health, "sideChatCoverage"), false);
-    assert.deepEqual(stale.health.remoteConnections, [{ hostId: "ssh" }]);
-    assert.ok(!Object.hasOwn(stale.states, "to_archive"));
-    assert.equal(stale.archivedSessions[0]?.canRestore, false);
-    assert.deepEqual(stale.archivedSessions[0]?.sideChatActivity, { items: [] });
+    assert.deepEqual(await (await fetch(new URL("/api/sessions", url))).json(), offline);
+    const rpc = mcp(client.request);
+    const snapshotTool = loadOperations(assetsDirectory).find(
+        ({ action }) => action === "Snapshot",
+    );
+    assert(snapshotTool);
+    assert.deepEqual(await rpc("tools/call", { name: snapshotTool.tool }), {
+        structuredContent: offline,
+        content: [{ type: "text", text: JSON.stringify(offline) }],
+    });
     const info = (await (await fetch(new URL("/api/info", url))).json()) as {
         requestToken: string;
     };
@@ -257,7 +257,8 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     assert.equal((await post(url, "api/preview-reply", { id: "thread" }, headers)).status, 503);
     assert.equal(updates, 0);
     switchAccount("new-account");
-    assert.equal((await fetch(new URL("/api/sessions", url))).status, 503);
+    assert.deepEqual(await (await fetch(new URL("/api/sessions", url))).json(), offline);
+    assert.equal(readFileSync(legacyCache, "utf8"), legacy);
 });
 
 test("a pending offline response cannot fall back to the previous account's snapshot", async (test) => {

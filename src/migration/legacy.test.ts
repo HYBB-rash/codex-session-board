@@ -402,7 +402,7 @@ test("projection keeps old non-UUID session keys and their history on each bound
     await service.refresh();
     assert.ok(!nativeCalls.includes(installedRemote));
     const visible = new Set(service.snapshot().sessions.map(({ id }) => id));
-    assert.ok(visible.has(installedId));
+    assert.ok(!visible.has(installedId));
     assert.ok(!visible.has(remoteId));
 });
 
@@ -794,14 +794,14 @@ async function assertReadOnly(service: BoardService, cached: BoardCard) {
     );
 }
 
-test("a bound remote migration is visible even if Codex has never connected", async (testContext) => {
+test("a bound migration retains history without exposing cards before the remote connects", async (testContext) => {
     const { runtime, nativeCalls, service, hosts } = await boundMigration(testContext);
     await service.refresh();
     const first = service.snapshot();
     assert.deepEqual(new Set(nativeCalls), new Set(["local"]));
     assert.deepEqual(
         first.sessions.map(({ id }) => id),
-        [threadId, offlineId],
+        [threadId],
     );
     assert.deepEqual(
         first.projectCatalog.remoteHosts.map(({ hostId }) => hostId),
@@ -809,11 +809,8 @@ test("a bound remote migration is visible even if Codex has never connected", as
     );
     assert.equal(first.health.remoteConnections[0]?.connected, false);
     assert.equal(first.health.remoteConnections[0]?.scanComplete, false);
-    const cached = first.sessions.find(({ id }) => id === offlineId);
-    assertOfflineCard(cached);
-    assert.deepEqual(cached.sessionLink, { unavailable: "disconnected" });
     const priorCalls = nativeCalls.length;
-    await assertReadOnly(service, cached);
+    await assert.rejects(service.request("/api/open", { id: offlineId }), /找不到该会话/);
     const { batches } = runtime.migration.forAccount(storedAccount)?.ledger ?? assert.fail();
     assert.deepEqual(await service.request("/api/archive-batches"), { batches });
     const remoteBatch = batches.find(({ items }) => items.some(({ id }) => id === offlineId));
@@ -828,11 +825,8 @@ test("a bound remote migration is visible even if Codex has never connected", as
     const offline = service.snapshot().sessions.find(({ id }) => id === offlineId);
     assertOfflineCard(offline);
     assert.match(offline.archiveMessage ?? "", /fixture offline/);
-    assert.deepEqual(offline, {
-        ...cached,
-        archiveMessage: offline.archiveMessage,
-        sessionLink: { unavailable: "unconfirmed" },
-    });
+    assert.deepEqual(offline.sessionLink, { unavailable: "unconfirmed" });
+    await assertReadOnly(service, offline);
 });
 
 async function assertNoImportedCards(service: BoardService) {
@@ -848,8 +842,11 @@ test("a migrated remote card belongs to the bound user and yields to native disc
         await boundMigration(testContext);
     await service.refresh();
     const first = service.snapshot();
-    const cached = first.sessions.find(({ id }) => id === offlineId);
-    assertOfflineCard(cached);
+    assert.ok(!first.sessions.some(({ id }) => id === offlineId));
+    const importedCard = runtime.migration.forAccount(storedAccount)?.board.cards[offlineId];
+    assert.ok(importedCard);
+    assert.equal(importedCard.note, `${sourceOffline} WAL note`);
+    assert.equal(importedCard.version, 12);
 
     context.userId = "other-user";
     await service.refresh();
@@ -867,8 +864,8 @@ test("a migrated remote card belongs to the bound user and yields to native disc
         presence: "present",
         canOpen: true,
         readOnly: false,
-        note: cached.note,
-        version: cached.version,
+        note: importedCard.note,
+        version: importedCard.version,
     });
     assert.equal(
         runtime.migration.forAccount(storedAccount)?.board.changes[offlineId]?.[0]?.note,

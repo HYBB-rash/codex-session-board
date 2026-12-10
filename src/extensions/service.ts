@@ -2024,7 +2024,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         for (const card of runtime.taskCache.values()) {
             if (
                 discovered.has(card.id) ||
-                hiddenOfflineCard(card.hostId) ||
+                !desktop.connected(card.hostId) ||
                 hostManagementError(card.hostId) ||
                 canonicalSessionHost(card.hostId, card.threadId) !== card.hostId
             )
@@ -2041,17 +2041,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             .filter(
                 ({ hostId, threadId }) =>
                     !discovered.has(encodeCardId(hostId, threadId)) &&
-                    !hiddenOfflineCard(hostId) &&
+                    desktop.connected(hostId) &&
                     !hostManagementError(hostId) &&
                     canonicalSessionHost(hostId, threadId) === hostId,
             )
             .map((card) => cachedLegacyCard(card, states));
         const hidden = todos.hiddenThreads();
         return [...discovered.values(), ...cached].filter(({ id }) => !hidden.has(id));
-    }
-
-    function hiddenOfflineCard(hostId: HostId) {
-        return hostTasks() && !desktop.connected(hostId);
     }
 
     function discoveredCards(context: SidebarContext) {
@@ -2069,8 +2065,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function* hostCards(route: HostId, host: HostSnapshot, context: SidebarContext) {
+        if (!desktop.connected(route)) return;
         const connected = isLive(host);
-        if (!connected && hiddenOfflineCard(route)) return;
         const project = (thread: Thread, archived: boolean) => {
             const directory = archived ? currentArchives(host) : host.currentActive;
             const present = connected && directory?.has(thread.id) === true;

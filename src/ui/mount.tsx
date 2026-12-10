@@ -44,7 +44,7 @@ export function mountBoardPage(
         render(
             <BoardPage
                 {...options}
-                key={snapshot?.accountScope ?? 0}
+                key={snapshot?.offline ? "offline" : (snapshot?.accountScope ?? 0)}
                 request={request}
                 replaceAccount={mount}
                 {...(snapshot ? { snapshot } : {})}

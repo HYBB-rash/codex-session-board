@@ -76,8 +76,8 @@ export function createBoardRelay<Owner>(
         const service = await startBoardServer({
             request: dispatch,
             stateDir: directory,
-            cacheAccount: () => activeAccount,
-            cacheError: (error) => log("board-cache-error", { error: String(error) }),
+            activeAccount: () => activeAccount,
+            stopError: (error) => log("board-stop-error", { error: String(error) }),
         });
         log("board-listening", { url: service.url });
         return service;

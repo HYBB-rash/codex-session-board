@@ -99,7 +99,7 @@ async function liveBoard(context, settings) {
         stateDir: directory,
         port: 0,
         request: (route, body) => board.service.request(route, body),
-        cacheAccount: () => "acceptance-account",
+        activeAccount: () => "acceptance-account",
     });
     context.after(() => server.close());
     const client = await connectBoard(directory);
@@ -379,7 +379,7 @@ test("recent reply sorting is scoped, responds to completion, and preserves roll
         stateDir: directory,
         port: 0,
         request: (route, body) => board.service.request(route, body),
-        cacheAccount: () => "acceptance-account",
+        activeAccount: () => "acceptance-account",
     });
     context.after(() => server.close());
     const { request } = await connectBoard(directory);

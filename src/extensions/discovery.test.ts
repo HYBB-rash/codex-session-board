@@ -2590,7 +2590,7 @@ test("unavailable native registration preserves persistent activity and clears o
         service.sideChatConnectionChanged(remote, state === "connected");
     };
     connection("error");
-    assert.deepEqual(active(), { items: [] });
+    assert.equal(active(), undefined);
     native.loaded = () => ({ data: [sideRunning], nextCursor: null });
     connection("connected");
     await service.refresh();
@@ -3829,7 +3829,9 @@ test("historical read failures rotate and old interrupted turns do not change na
         state: "disconnected",
     });
     await service.refresh();
-    assert.equal(byId(second)?.readOnly, true);
+    assert.equal(byId(second), undefined);
+    assert.equal(records[second]?.note, "人工备注");
+    assert.equal(records[second]?.version, 9);
     assert.equal(service.snapshot().health.runtimeVerified, false);
 });
 
@@ -3986,8 +3988,12 @@ test("remote cache survives removal, a failed scan, reconnect, and a confirmed a
     assert.equal(remoteCard()?.readOnly, false);
     native.hosts.pop();
     await service.refresh();
-    assert.equal(remoteCard()?.readOnly, true);
-    assert.equal(remoteCard()?.archived, false);
+    assert.equal(remoteCard(), undefined);
+    assert.equal(
+        service.snapshot().health.remoteConnections.find(({ hostId }) => hostId === remote)
+            ?.connected,
+        false,
+    );
     native.hosts.push(remoteName);
     broken = true;
     await service.refresh();
@@ -4003,4 +4009,8 @@ test("remote cache survives removal, a failed scan, reconnect, and a confirmed a
     assert.equal(remoteCard()?.canOpen, true);
     assert.equal(remoteCard()?.readOnly, true);
     assert.equal(remoteCard()?.sessionLink, undefined);
+    native.hosts.pop();
+    await service.refresh();
+    assert.equal(remoteCard(), undefined);
+    assert.deepEqual(service.snapshot().archivedSessions, []);
 });
