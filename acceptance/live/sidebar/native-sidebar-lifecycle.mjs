@@ -166,7 +166,19 @@ export async function verifyNativeWaiting(client, mode, start) {
             await read("in_progress");
         }
         await client.send("Page.reload");
+        await until(
+            () =>
+                client.evaluate(
+                    `!window.restoreAcceptanceAccount && Boolean(document.querySelector('[data-app-shell-workspace]'))`,
+                ),
+            "native app shell reloaded without the previous account binding",
+        );
         gates[2].resolve();
+        await until(
+            () =>
+                client.evaluate(`document.body.innerText.includes('isolated lifecycle finished')`),
+            "the App Server completed before the board account was rebound",
+        );
         await seedIdentity(client);
         const finalized = await read("review");
         const { sessions } = await request("/api/refresh", {});

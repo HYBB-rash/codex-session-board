@@ -1465,6 +1465,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (!current.execution && (timeout !== undefined || !runtimePhase(thread.status, read)))
         )
             return;
+        const observed = runtime.historyReads.get(id);
+        if (observed) runtime.historyReads.set(id, { ...observed, phaseUncertain: true });
         const {
             thread: fresh,
             latest,
@@ -1475,9 +1477,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             phase === "unverified" ||
             phase === "busy" ||
             (phase === "idle" && current.execution !== undefined);
-        const observed = runtime.historyReads.get(id);
-        if (uncertain && observed)
-            runtime.historyReads.set(id, { ...observed, phaseUncertain: true });
         if (!uncertain) {
             rememberTurnRead(id, latest, observed?.sequence ?? ++runtime.historySequence);
             publishThread(connection.hostId, fresh);
@@ -2040,23 +2039,41 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         timeout?: number,
     ) {
         const before = await desktop.read(connection, id, false, timeout);
-        const { data } = await desktop.turns(
+        const { latest, orderedTurns } = await readLifecycleTurns(
             connection,
             id,
-            "summary",
-            null,
+            current.execution?.turnId,
             timeout,
-            current.execution ? 16 : 1,
         );
         const thread = await desktop.read(connection, id, false, timeout);
         desktop.assertCurrent(connection);
-        const latest = data[0];
         const first = hostEditEvidence(before.status, latest);
         const last = hostEditEvidence(thread.status, latest);
-        const orderedTurns = data.map(({ id }) => id);
         const ordered = typeof last !== "object" || canUseHostPhase(last, current, orderedTurns);
         const phase: EditEvidence = ordered && sameJsonValue(first, last) ? last : "unverified";
         return { thread, latest: ordered ? latest : undefined, phase, orderedTurns };
+    }
+
+    async function readLifecycleTurns(
+        connection: HostConnection,
+        id: ThreadId,
+        previous: string | undefined,
+        timeout?: number,
+    ) {
+        const limit = previous ? 16 : 1;
+        const pages = cursorPages(
+            (cursor) => desktop.turns(connection, id, "summary", cursor, timeout, limit),
+            "宿主轮次分页游标重复",
+            { pages: () => runtime.settings.maxPages, exhausted: () => "尚未读取到先前确认的轮次" },
+        );
+        let latest: Turn | undefined;
+        const orderedTurns: string[] = [];
+        for await (const { data } of pages) {
+            latest ??= data[0];
+            orderedTurns.push(...data.map(({ id }) => id));
+            if (!previous || orderedTurns.includes(previous)) break;
+        }
+        return { latest, orderedTurns };
     }
 
     async function updateSession(edit: Edit) {

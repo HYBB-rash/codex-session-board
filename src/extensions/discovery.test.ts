@@ -79,6 +79,7 @@ interface NativeFixture {
     loaded?: (host: string, args: ListArgs) => { data: ThreadId[]; nextCursor: string | null };
     sideChatLinks?: (host: string) => SideChatLinks;
     history?: (id: ThreadId) => Turn[];
+    historyPage?: (args: ListArgs) => { data: Turn[]; nextCursor: string | null };
     read?: (host: string, id: ThreadId) => Thread | Promise<Thread>;
     open?: (command: Extract<DesktopCommand, { kind: "open" }>) => void;
     closePage?: () => void;
@@ -94,7 +95,12 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
         case "thread/loaded/list":
             return native.loaded?.(host, params) ?? { data: [], nextCursor: null };
         case "thread/turns/list":
-            return { data: native.history?.(params.threadId) ?? [], nextCursor: null };
+            return (
+                native.historyPage?.(params) ?? {
+                    data: native.history?.(params.threadId) ?? [],
+                    nextCursor: null,
+                }
+            );
         case "thread/read":
             assert.ok(native.read);
             return { thread: await native.read(host, params.threadId) };
@@ -1288,7 +1294,14 @@ test("a reopened host checks the native turn order and keeps repeated recovery i
         nextCursor: null,
     });
     writer.native.read = () => session;
-    writer.native.history = () => history;
+    writer.native.historyPage = ({ cursor, limit }) => {
+        const offset = cursor ? Number(cursor) : 0;
+        const end = offset + limit;
+        return {
+            data: history.slice(offset, end),
+            nextCursor: end < history.length ? `${end}` : null,
+        };
+    };
     Object.assign(reader.native, writer.native);
     writer.settings.taskState = reader.settings.taskState = "host";
     await writer.service.refresh();
@@ -1300,7 +1313,12 @@ test("a reopened host checks the native turn order and keeps repeated recovery i
     const deferred = reader.service.snapshot().sessions[0];
     assert.equal(deferred?.state, "deferred");
     const next: Turn = { ...previous, id: "next", completedAt: 500 };
-    history = [next, previous];
+    const recoveredHistory = [
+        next,
+        ...Array.from({ length: 17 }, (_, i) => ({ ...previous, id: `missed-${i}` })),
+        previous,
+    ];
+    history = recoveredHistory;
     await reader.service.refresh();
     const [confirmed] = reader.service.snapshot().sessions;
     assert.equal(confirmed?.state, "review");
@@ -1308,7 +1326,7 @@ test("a reopened host checks the native turn order and keeps repeated recovery i
     history = [previous];
     await reader.service.refresh();
     assert.equal(reader.service.snapshot().recoveringSessions[0]?.lastState, "review");
-    history = [next, previous];
+    history = recoveredHistory;
     await reader.service.refresh();
     await reader.service.refresh();
     assert.equal(reader.service.snapshot().sessions[0]?.version, confirmed?.version);
