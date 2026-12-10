@@ -38,7 +38,7 @@ Recent results use write receipts while archive history may still be loading. If
 
 When the App archive list supplies only the archived flag, the host records when it confirms an archive requested from the board. A confirmation can survive a reopen before the first complete catalog. A confirmed restore clears the earlier confirmation time. History joins these receipts to the same workspace and conversation and uses the App's update time to order cloud entries with unknown archive times. [Archive receipts](../../src/runtime/board/cloud-catalog-store.ts) · [Archive history](../../src/ui/archive/ArchiveHistory.vue)
 
-The App can supply a writable composer on an archived route. The board uses its shared archive reader for all three sources. For Chat and Work it confirms the workspace, conversation and archive flag through the App and reads visible text from the selected branch. The reader keeps navigation within history, and returning restores the list position and focus. [App archive read](../../src/extensions/desktop/cloud.ts) · [History reader](../../src/ui/archive/ArchiveHistory.vue)
+The App can supply a writable composer on an archived route. The board uses its archive reader for all three sources. Chat and Work read the archive flag and transcript from the same App detail. Codex reads the transcript separately from the directory and checks the directory again before returning it, because another client may archive or restore the session during the read. Returning from the reader restores the history list position and focus. [App archive read](../../src/extensions/desktop/cloud.ts) · [Codex read](../../src/extensions/service.ts) · [History reader](../../src/ui/archive/ArchiveHistory.vue)
 
 <a id="column-sort"></a>
 

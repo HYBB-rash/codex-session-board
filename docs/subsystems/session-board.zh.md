@@ -38,7 +38,7 @@ App 界面的结束标记也可能出现在失败或状态切换时。已观察�
 
 App 归档列表仅提供归档标记时，主进程记录从看板发起的归档得到确认的时间。即使首次完整目录尚未读完，重开后也能读回确认时间。确认恢复后清除先前的确认时间。历史按工作区和会话关联回执，归档时间未知的云端条目按 App 的更新时间排序。[归档回执](../../src/runtime/board/cloud-catalog-store.ts) · [归档历史](../../src/ui/archive/ArchiveHistory.vue)
 
-App 的归档会话路由仍可能提供可编辑输入框。三种来源从看板打开归档时共用历史阅读器。Chat 和 Work 通过 App 核实工作区、会话和归档标记，再读取所选分支的可见文本。阅读过程留在归档历史里，返回时恢复列表位置和焦点。[App 归档读取](../../src/extensions/desktop/cloud.ts) · [历史阅读器](../../src/ui/archive/ArchiveHistory.vue)
+App 的归档会话路由仍可能提供可编辑输入框。三种来源从看板打开归档时共用历史阅读器。Chat 和 Work 通过 App 的同一份详情核对归档标记和会话文本。Codex 的会话正文与目录分开读取，返回正文前再次核对当前目录，处理读取期间发生的归档或恢复。阅读结束后恢复历史列表位置和焦点。[App 归档读取](../../src/extensions/desktop/cloud.ts) · [Codex 读取](../../src/extensions/service.ts) · [历史阅读器](../../src/ui/archive/ArchiveHistory.vue)
 
 <a id="column-sort"></a>
 
