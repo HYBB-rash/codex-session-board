@@ -284,6 +284,15 @@ export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
 const historyPollBudgetMs = 3000;
 const taskReadBackoffMs = 30000;
 const unsupportedOperation = "当前看板尚未接入这项操作";
+const accountVisit = Symbol("account visit");
+type BoardAccountContext = SidebarContext & { [accountVisit]: string };
+
+function bindAccountVisit(context: SidebarContext, visit: string): BoardAccountContext {
+    return Object.defineProperty({ ...context }, accountVisit, {
+        value: visit,
+    }) as BoardAccountContext;
+}
+
 const newHostSnapshot = (previous?: HostSnapshot): HostSnapshot => ({
     active: new Map(),
     archived: previous?.archived ?? new Map(),
@@ -291,19 +300,19 @@ const newHostSnapshot = (previous?: HostSnapshot): HostSnapshot => ({
     projects: previous?.projects ?? new Map(),
     ...(previous?.tasks && { tasks: previous.tasks }),
 });
-function sectionScopeSuffix(id: string, { epoch }: HostConnection, account: string): string {
-    return `,${JSON.stringify(id)},${JSON.stringify(epoch)},${JSON.stringify(account)}]`;
+function sectionScopeSuffix(id: string, { epoch }: HostConnection, visit: string): string {
+    return `,${JSON.stringify(id)},${JSON.stringify(epoch)},${JSON.stringify(visit)}]`;
 }
 
 function scopedSectionVersion(
     position: Placement,
     id: string,
-    account: string,
+    visit: string,
     connection: HostConnection | undefined,
     live: boolean,
 ): string | null {
     return live && connection
-        ? position.version.slice(0, -1) + sectionScopeSuffix(id, connection, account)
+        ? position.version.slice(0, -1) + sectionScopeSuffix(id, connection, visit)
         : null;
 }
 
@@ -532,7 +541,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     let cloudSettingsRevision = 0;
     const runtime = {
         hosts: new Map<HostId, HostSnapshot>(),
-        context: undefined as SidebarContext | undefined,
+        context: undefined as BoardAccountContext | undefined,
         accountScope: null as string | null,
         records: {} as Record<string, CardRecord>,
         migrationRecords: {} as Record<string, CardRecord>,
@@ -708,11 +717,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error(host?.taskError ?? "目标主机的任务记录尚未确认");
         return host.tasks.store;
     }
-    const ledger = createLedgerTransactions(
-        () => accountKey(requiredContext()),
-        () => runtime.ledger,
-        writeLedger,
-    );
+    const ledger = createLedgerTransactions(activeVisit, () => runtime.ledger, writeLedger);
     const archive = createArchive({
         ledger,
         isArchived,
@@ -874,11 +879,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             : undefined;
     }
 
-    async function prepareBoardAccount(): Promise<SidebarContext> {
+    async function prepareBoardAccount(): Promise<BoardAccountContext> {
         const context = await desktop.context();
         const account = accountKey(context);
-        const switched = runtime.context === undefined || account !== accountKey(runtime.context);
-        if (switched && runtime.context) {
+        const previous = runtime.context;
+        const visit =
+            previous && account === accountKey(previous) ? previous[accountVisit] : undefined;
+        const switched = visit === undefined;
+        if (switched && previous) {
             runtime.context = undefined;
             runtime.accountScope = null;
             sideChats.clear();
@@ -897,10 +905,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     cloudSessionScopes: runtime.settings.cloudSessionScopes ?? [],
                 }),
         };
-        runtime.context = context;
+        runtime.context = bindAccountVisit(context, visit ?? crypto.randomUUID());
         ports.authority(account);
         if (switched) publishSnapshot();
-        return context;
+        return runtime.context;
     }
 
     async function readBoardHosts(context: SidebarContext): Promise<void> {
@@ -1663,7 +1671,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             sectionVersion: scopedSectionVersion(
                 position,
                 id,
-                requiredScope(),
+                activeVisit(),
                 runtime.hosts.get(route)?.connection,
                 live,
             ),
@@ -1818,10 +1826,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function requiredContext(): SidebarContext {
+    function requiredContext(): BoardAccountContext {
         signal?.throwIfAborted();
         if (!runtime.context) throw new Error("看板尚未读取当前账号");
         return runtime.context;
+    }
+
+    function activeVisit(): string {
+        return requiredContext()[accountVisit];
     }
 
     function requiredSections(bindings: ReturnType<typeof sectionBindings>) {
@@ -2119,6 +2131,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new Error("Codex 账号已变更");
     }
 
+    function requireAccountVisit(owner: SidebarContext): string {
+        const visit = runtime.context?.[accountVisit];
+        if (!visit || !(accountVisit in owner) || owner[accountVisit] !== visit)
+            throw new Error("Codex 账号已变更");
+        return visit;
+    }
+
     function requiredScope(): string {
         if (runtime.accountScope === null) throw new Error("看板尚未读取当前账号");
         return runtime.accountScope;
@@ -2129,17 +2148,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         version: string | null,
         connection: HostConnection,
     ): string {
-        const suffix = sectionScopeSuffix(id, connection, requiredScope());
+        const suffix = sectionScopeSuffix(id, connection, activeVisit());
         if (version?.endsWith(suffix)) return `${version.slice(0, -suffix.length)}]`;
         throw new Error("卡片位置或输入已更新，请刷新后重试");
     }
 
-    async function freshContext(expected = requiredContext()): Promise<SidebarContext> {
+    async function freshContext(
+        expected: SidebarContext = requiredContext(),
+    ): Promise<BoardAccountContext> {
         const account = accountKey(expected);
         const context = await desktop.context();
-        requireAccount(account);
+        const visit = requireAccountVisit(expected);
         if (account !== accountKey(context)) throw new Error("Codex 账号已变更");
-        return context;
+        return bindAccountVisit(context, visit);
     }
 
     async function verifyConnection(connection: HostConnection, owner?: SidebarContext) {
@@ -2333,7 +2354,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function commitHostRecord(
         id: string,
         record: CardRecord,
-        account: string,
+        owner: SidebarContext,
         source?: HostConnection,
         lifecycle?: HostLifecycleWrite,
     ) {
@@ -2342,6 +2363,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (connection.hostId !== hostId) throw new Error("会话写入连接不属于当前宿主");
         desktop.assertCurrent(connection);
         const target = currentTaskTarget(connection, threadId);
+        const account = accountKey(owner);
+        const beforeCommit = () => {
+            requireAccountVisit(owner);
+            desktop.assertCurrent(connection);
+        };
         try {
             const confirmed = await taskStore.write(
                 target,
@@ -2349,7 +2375,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 record,
                 runtime.records[id],
                 lifecycle,
+                beforeCommit,
             );
+            requireAccountVisit(owner);
             rememberRecord(account, id, confirmed, true);
             if (hostId !== localHostId && canonicalSessionHost(hostId, threadId) === localHostId)
                 rememberRecord(account, encodeCardId(localHostId, threadId), confirmed, true);
@@ -2384,8 +2412,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (source) desktop.assertCurrent(source);
         const account = accountKey(context);
         const record = { ...draft, version: expected + 1 };
-        if (hostTasks()) return commitHostRecord(id, record, account, source, lifecycle);
+        if (hostTasks()) return commitHostRecord(id, record, context, source, lifecycle);
         await ports.save({ account, id, expected, record, ...(change ? { change } : {}) });
+        requireAccountVisit(context);
         rememberRecord(account, id, record);
     }
 
@@ -2499,7 +2528,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ...(boardRoute && { boardRoute }),
             });
         }
-        requireAccount(accountKey(context));
+        requireAccountVisit(context);
         return destination;
     }
 
@@ -2837,7 +2866,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         if (before.projectId !== null && before.projectId !== projectId)
             throw new Error("项目归属已变更，请刷新后重试");
-        requireAccount(accountKey(owner));
+        requireAccountVisit(owner);
         let actual = before;
         if (before.projectId !== projectId) {
             const fields = { threadId: before.id, projectId };
@@ -2856,7 +2885,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const context = await freshContext();
         const account = accountKey(context);
         const receipt = await ports.writeLedger(account, update);
-        requireAccount(account);
+        const current = runtime.context;
+        if (current?.[accountVisit] !== context[accountVisit]) {
+            if (current && accountKey(current) === account) {
+                const latest = await ports.loadLedger(account);
+                requireAccountVisit(current);
+                runtime.ledger = latest;
+                publishSnapshot();
+            }
+            throw new Error("Codex 账号已变更");
+        }
         runtime.ledger = receipt.ledger;
         if (!receipt.committed) throw new Error("看板账本已变更，请重试");
     }
@@ -2901,9 +2939,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return card;
     }
 
-    async function verifyArchiveEligibility({ id }: ArchiveItem, connection: HostConnection) {
+    async function verifyArchiveEligibility(
+        { id }: ArchiveItem,
+        connection: HostConnection,
+        owner: BoardAccountContext,
+    ) {
         const card = archivableTarget(id, connection);
-        await requireArchivablePresence(connection, await freshContext(), card.threadId);
+        await requireArchivablePresence(connection, await freshContext(owner), card.threadId);
     }
 
     async function requireArchivablePresence(
@@ -2916,11 +2958,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (presence !== "active") throw new ArchivePreconditionError("宿主尚未确认此会话可归档");
     }
 
-    async function verifyArchive(item: ArchiveItem, connection: HostConnection) {
+    async function verifyArchive(
+        item: ArchiveItem,
+        connection: HostConnection,
+        owner: BoardAccountContext,
+    ) {
         const card = archivableTarget(item.id, connection);
-        const context = await freshContext();
+        const context = await freshContext(owner);
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
-        requireAccount(accountKey(context));
+        requireAccountVisit(owner);
         const position = taskPlacement(context, card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
         await verifyHostRevision(connection, card.threadId, record);
@@ -2967,15 +3013,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function archiveThread(
         item: ArchiveItem,
         connection: HostConnection,
+        owner: BoardAccountContext,
         beforeWrite?: (target: { hostId: HostId; threadId: ThreadId }) => void,
     ): Promise<void> {
         let releaseClaim: (() => Promise<void>) | undefined;
         let submitStarted = false;
         try {
+            requireAccountVisit(owner);
             const card = archivableTarget(item.id, connection);
-            releaseClaim = await claimThreadArchive(connection, card.threadId);
-            const context = await verifyArchive(item, connection);
-            requireAccount(accountKey(context));
+            releaseClaim = await claimThreadArchive(connection, card.threadId, owner);
+            const context = await verifyArchive(item, connection, owner);
+            requireAccountVisit(owner);
             desktop.assertCurrent(connection);
             beforeWrite?.({ hostId: connection.hostId, threadId: card.threadId });
             submitStarted = true;
@@ -2989,11 +3037,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function claimThreadArchive(connection: HostConnection, threadId: ThreadId) {
+    async function claimThreadArchive(
+        connection: HostConnection,
+        threadId: ThreadId,
+        owner: BoardAccountContext,
+    ) {
         if (!hostTasks()) return;
         const store = currentTaskTarget(connection, threadId);
-        const claim = await taskStore.archiveClaim(store, threadId);
-        runtime.hosts.get(connection.hostId)?.tasks?.claims.set(threadId, claim);
+        const claim = await taskStore.archiveClaim(store, threadId, () => {
+            requireAccountVisit(owner);
+            desktop.assertCurrent(connection);
+        });
+        if (runtime.context?.[accountVisit] === owner[accountVisit])
+            runtime.hosts.get(connection.hostId)?.tasks?.claims.set(threadId, claim);
         return () => taskStore.settleArchiveClaim(store, claim);
     }
 
@@ -3247,6 +3303,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const previous = archive.batches().find(({ id }) => id === attemptId);
         if (previous?.single && previous.items[0]?.id === args.id) return previous.items[0];
         const { card, connection } = target(args.id);
+        const owner = requiredContext();
         const sectionVersion = nativeSectionVersion(
             card.id,
             args.sectionVersion ?? null,
@@ -3259,9 +3316,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             return await archive.single(
                 { ...args, sectionVersion, state: card.state, title: card.title },
                 {
-                    verify: (item) => verifyArchiveEligibility(item, connection),
+                    verify: (item) => verifyArchiveEligibility(item, connection, owner),
                     write: (item) =>
-                        archiveThread(item, connection, (target) => {
+                        archiveThread(item, connection, owner, (target) => {
                             if (boardRoute !== undefined)
                                 releaseRoute = ports.preserveBoardOnArchive?.(boardRoute, target);
                         }),
@@ -3525,7 +3582,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             accountId: owner.accountId,
             userId: owner.userId,
         });
-        requireAccount(accountKey(owner));
+        requireAccountVisit(owner);
         ports.closePage();
     }
 

@@ -1915,6 +1915,156 @@ test("a stale card cannot save or register an archive after a switch to identica
     assert.equal(service.snapshot().sessions[0]?.note, "当前账号备注");
 });
 
+async function switchAwayAndBack({ native, service }: ReturnType<typeof fixture>) {
+    const scope = service.snapshot().accountScope;
+    native.accountId = "other-account";
+    await service.refresh();
+    assert.notEqual(service.snapshot().accountScope, scope);
+    native.accountId = "account";
+    await service.refresh();
+    assert.equal(service.snapshot().accountScope, scope);
+}
+
+for (const operation of ["note", "archive"] as const) {
+    test(`returning to a Codex account does not renew an old ${operation} form`, async (context) => {
+        const board = fixture(context);
+        const { native, service, records, ledgers } = board;
+        const { writes } = archiveFixture(native);
+        await service.refresh();
+        const previous = service.snapshot().sessions.find(({ id }) => id === second);
+        assert(previous);
+        await switchAwayAndBack(board);
+        await assert.rejects(
+            operation === "archive"
+                ? service.request("/api/archive", archiveClick(previous))
+                : service.request("/api/state", {
+                      ...archiveClick(previous),
+                      intent: "save-note",
+                      note: "old visit",
+                  }),
+            /卡片位置或输入已更新/,
+        );
+        assert.equal(records[second], undefined);
+        assert.equal(ledgers.size, 0);
+        assert.deepEqual(writes, []);
+    });
+}
+
+test("an in-flight note waiting for native readback cannot write after returning to the same account", async (context) => {
+    const board = fixture(context);
+    const { native, service, records } = board;
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : [row(first)],
+        nextCursor: null,
+    });
+    native.history = () => [];
+    await service.refresh();
+    const [previous] = service.snapshot().sessions;
+    assert(previous);
+    const paused = pauseRead(native);
+    const note = service.request("/api/state", {
+        ...archiveClick(previous),
+        intent: "save-note",
+        note: "in flight",
+    });
+    const rejected = assert.rejects(note, /Codex 账号已变更/);
+    await paused.started;
+    try {
+        await switchAwayAndBack(board);
+    } finally {
+        paused.release();
+    }
+    await rejected;
+    assert.equal(records[first], undefined);
+});
+
+test("a prepared host record cannot publish after returning to the same account", async (context) => {
+    const board = fixture(context);
+    const { native, service, settings } = board;
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    archiveFixture(native);
+    await service.refresh();
+    const original = service.snapshot().sessions.find(({ id }) => id === second);
+    assert(original);
+    const written = deferred<void>();
+    const release = deferred<void>();
+    const files = native.files;
+    assert(files);
+    const value = "staged note from the old visit";
+    native.files = async (method, params, host) => {
+        const result = await files(method, params, host);
+        const { dataBase64 } = params as { dataBase64?: string };
+        if (
+            method === "fs/writeFile" &&
+            dataBase64 &&
+            Buffer.from(dataBase64, "base64").toString().includes(value)
+        ) {
+            written.resolve();
+            await release.promise;
+        }
+        return result;
+    };
+    const note = service.request("/api/state", {
+        ...archiveClick(original),
+        intent: "save-note",
+        note: value,
+    });
+    const rejected = assert.rejects(note, /Codex 账号已变更/);
+    await written.promise;
+    try {
+        await switchAwayAndBack(board);
+    } finally {
+        release.resolve();
+    }
+    await rejected;
+    await service.refresh();
+    const current = service.snapshot().sessions.find(({ id }) => id === second);
+    assert.equal(current?.note, original.note);
+    assert.equal(current?.version, original.version);
+    const entry = `${second}.${original.version + 1}.json`;
+    assert(!(await readdir(directory, { recursive: true })).some((path) => path.endsWith(entry)));
+});
+
+test("returning to a Codex account does not admit a write from its previous ledger queue", async (context) => {
+    const board = fixture(context);
+    const { native, service, ledgers } = board;
+    archiveFixture(native);
+    const started = deferred<void>();
+    const release = deferred<void>();
+    native.beforeLedgerWrite = async () => {
+        started.resolve();
+        await release.promise;
+    };
+    await service.refresh();
+    const [writtenState, queuedState] = ["review", "blocked"] as const;
+    const sort = (state: string) =>
+        service.request("/api/column-sort", {
+            state,
+            version: 0,
+            field: "created_at",
+            direction: "asc",
+        });
+    const writing = sort(writtenState);
+    await started.promise;
+    const queued = sort(queuedState);
+    const stale = Promise.all([
+        assert.rejects(writing, /Codex 账号已变更/),
+        assert.rejects(queued, /Codex 账号已变更/),
+    ]);
+    try {
+        await switchAwayAndBack(board);
+    } finally {
+        release.resolve();
+    }
+    await stale;
+    const [saved] = ledgers.values();
+    assert.equal(saved?.columnSorts[writtenState]?.version, 1);
+    assert.equal(saved?.columnSorts[queuedState], undefined);
+    assert.equal(service.snapshot().columnSorts[writtenState]?.version, 1);
+});
+
 function archiveFixture(native: NativeFixture) {
     const replica = "archive-replica" as NonNullable<Thread["section"]>["id"];
     const section = "archive" as SidebarContext["sections"][number]["id"];

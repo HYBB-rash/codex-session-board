@@ -159,14 +159,28 @@ export function createHostStore<Stored, Observed>(
         return (binary ? files.readBase64 : files.read)(connection, `${directory}/${name}`);
     }
 
-    async function revision(target: HostStoreTarget, key: string, version: number, body?: Stored) {
+    async function revision(
+        target: HostStoreTarget,
+        key: string,
+        version: number,
+        body?: Stored,
+        beforeCommit?: () => void,
+    ) {
         const name = journalFileName(key, version);
         const data =
-            body === undefined ? read(target, name) : publish(target, name, JSON.stringify(body));
+            body === undefined
+                ? read(target, name)
+                : publish(target, name, JSON.stringify(body), false, beforeCommit);
         return decode(JSON.parse(await data) as Stored, version, target, key);
     }
 
-    async function publish(target: HostStoreDirectory, name: string, data: string, binary = false) {
+    async function publish(
+        target: HostStoreDirectory,
+        name: string,
+        data: string,
+        binary = false,
+        beforeCommit?: () => void,
+    ) {
         const { connection, directory, id } = target;
         const destination = `${directory}/${name}`;
         const draft = `.draft-${crypto.randomUUID()}`;
@@ -176,6 +190,7 @@ export function createHostStore<Stored, Observed>(
             : ["/bin/ln", temporary, destination];
         try {
             await (binary ? files.writeBase64 : files.write)(connection, temporary, data);
+            beforeCommit?.();
             const confirm = () => read(target, name, binary);
             let result: Awaited<ReturnType<DesktopConnection["taskCommand"]>>;
             try {
@@ -298,6 +313,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         record: CardRecord,
         previous?: CardRecord,
         lifecycle?: HostLifecycleWrite,
+        beforeCommit?: () => void,
     ) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
@@ -311,12 +327,12 @@ export function createTaskStore(desktop: DesktopConnection) {
         await verify(current, thread, previous);
         const operation = crypto.randomUUID();
         const body = { record, operation, confirmedAt: Date.now() / 1000 };
-        const observed = await journal.revision(current, thread, version, body);
+        const observed = await journal.revision(current, thread, version, body, beforeCommit);
         if (observed.operation !== operation) throw taskConflict();
         return observed.record;
     }
 
-    async function archiveClaim(current: Target, threadId: string) {
+    async function archiveClaim(current: Target, threadId: string, beforeCommit?: () => void) {
         if (!uuidPattern.test(threadId)) throw new Error("归档任务标识无效");
         const previous = (await heads(current)).claims.get(threadId);
         if (previous && !previous.settled)
@@ -324,7 +340,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         const operation = crypto.randomUUID();
         const sequence = (previous?.sequence ?? -1) + 1;
         const name = `${threadId}.${sequence}.archive`;
-        if ((await journal.publish(current, name, operation)) !== operation)
+        if ((await journal.publish(current, name, operation, false, beforeCommit)) !== operation)
             throw new Error("其他设备已提交归档意图，请核对实际结果");
         return { sequence, name, settled: false };
     }
