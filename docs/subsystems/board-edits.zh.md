@@ -22,7 +22,7 @@ Codex 宿主把无归因中断留在恢复区，直到查明同一轮次的中�
 
 历史落位经[迁移解码](../../src/migration/session-placement.ts)读入。迁移根据原生分区和可核对的历史资料构造候选。宿主已确认的执行事实优先，兼容账本的旧执行和决定字段不作为宿主事实。云端提交核对工作区、会话键和版本，并在写锁内派生阶段。旧记录只有人工落位且无法确定操作时的阶段时，由用户主动恢复自动管理并立即核对事实。[云端提交](../../src/runtime/board/storage.ts) · [访问校验](../../src/runtime/board/cloud-host.ts)
 
-原生归档前检查最近轮次证据和可取得的目录版本。[归档产品契约](../product-principles.zh.md#archive)规定原生并发责任。无法确认结果时，账本保留重试前所需的读回依据。[归档与改名回读](../../src/extensions/desktop/cloud-mutation.test.ts)
+云端提交发送前重查资格。拒绝回执若先于轮询发现新执行证据，也进入同一恢复判断。结果未确认时，账本保留重试前的读回依据。[原生并发契约](../product-principles.zh.md#archive) · [写入与恢复回归](../../src/runtime/board/cloud-board.test.ts)
 
 ## 遗留标题任务
 
