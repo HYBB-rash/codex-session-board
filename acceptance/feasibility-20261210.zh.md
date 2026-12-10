@@ -94,7 +94,7 @@ Chat 与 Work 都使用 App 工作区、偏移分页、两轮目录核对、单�
 | Chat | 窗口 → App Chat 工作区目录与原生变更 → Enhancer 的 `cloud-records.json`。同安装广播确认。 | 以同账号的两个设备独立发起同版本条件写，验证经过权限校验的共享记录、跨账号隔离和重开读回。 |
 | Work | 窗口 → App Work 来源、工作区与项目权限 → 同一安装存储机制。 | 用独立 Work 测试工作区，分别验证会话归属、项目迁移、成员权限或账号切换和两个设备条件写。 |
 
-宿主台账由 `createHostStore` 先写临时文件，再用 `/bin/ln` 竞争同一版本名，读回操作 UUID 判胜。E2 覆盖别名同源与同 ID 异源，E3 证明安装侧文件账本的两个进程能裁定同版本。两个证据覆盖不同边界。现有 `write` 每次创建新的操作 UUID，业务重试仍需绑定原意图，发送后先 readback，不能用新 UUID 重放未知副作用。建议保留属主存储 ID、规范会话键、操作 ID 和预期版本，先核对读路径是否归一，再接入写入。同版本冲突拒绝后应读回并请用户重新确认。当时按跨设备权威门槛建议另行验证共享记录。现行安装实例内边界见[管理归属](../docs/product-principles.zh.md#session-ownership)。[主机事务](../src/extensions/task-store.ts#L128) · [写入与读回](../src/extensions/task-store.ts#L235) · [Codex 提交分派](../src/extensions/service.ts#L2005) · [安装云端账本](../src/runtime/board/authority/storage.ts#L81)
+宿主台账由 `createHostStore` 先写临时文件，再用 `/bin/ln` 竞争同一版本名，读回操作 UUID 判胜。E2 覆盖别名同源与同 ID 异源，E3 证明安装侧文件账本的两个进程能裁定同版本。两个证据覆盖不同边界。现有 `write` 每次创建新的操作 UUID，业务重试仍需绑定原意图，发送后先 readback，不能用新 UUID 重放未知副作用。建议保留属主存储 ID、规范会话键、操作 ID 和预期版本，先核对读路径是否归一，再接入写入。同版本冲突拒绝后应读回并请用户重新确认。当时按跨设备权威门槛建议另行验证共享记录。现行安装实例内边界见[管理归属](../docs/product-principles.zh.md#session-ownership)。[主机事务](../src/extensions/session-authority/task-store.ts#L128) · [写入与读回](../src/extensions/session-authority/task-store.ts#L235) · [Codex 提交分派](../src/extensions/service.ts#L2005) · [安装云端账本](../src/runtime/board/authority/storage.ts#L81)
 
 ## F5 标题投影与乐观反馈
 

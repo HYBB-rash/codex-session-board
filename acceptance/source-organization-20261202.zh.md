@@ -48,7 +48,7 @@
 | 保留的概念 | 已比较的替代与判断 | 依据 |
 | --- | --- | --- |
 | 账号、用户、宿主、连接代次、请求窗口 | 当前窗口或者端口不能代表最初发送者。复用连接前仍要核对宿主和失效代次；纯 ID 函数可以离线使用。 | [桌面请求](../docs/subsystems/desktop-requests.zh.md) |
-| 草稿、归档、恢复，TODO 认领和首条消息回执 | 请求返回、操作实际生效、重开后读回分别可能失败。单一忙碌标志无法决定能否重发。跨设备宿主写入的版本和操作 ID 也不能从进程内队列推导。 | [恢复规则](../docs/subsystems/recovery.zh.md)、[任务持久化](../src/extensions/task-store.ts) |
+| 草稿、归档、恢复，TODO 认领和首条消息回执 | 请求返回、操作实际生效、重开后读回分别可能失败。单一忙碌标志无法决定能否重发。跨设备宿主写入的版本和操作 ID 也不能从进程内队列推导。 | [恢复规则](../docs/subsystems/recovery.zh.md)、[任务持久化](../src/extensions/session-authority/task-store.ts) |
 | 完整快照离线与单台宿主离线 | 全账号降权和健康宿主继续可写有各自的反例。合并两个判断会丢失账号隔离或影响仍在线的会话。 | [公开缓存](../src/compat/README.zh.md)、[服务回归](../src/extensions/discovery.test.ts) |
 | 输入已观察与已确认、手动落位与阶段接管、标题意图与读回 | 修改备注、发现新输入及迟到回执可独立发生。保留独立版本与读回，否则重开或刷新可能覆盖人工选择。 | [编辑契约](../docs/subsystems/board-edits.zh.md)、[冻结模型](typescript-model.md) |
 | 项目键、SSH 与 Remote Control 的同源证据 | 键编码用于离线引用，项目和成员证据用于跨连接路由。单独打包 `projectKey` 只产生 86 字节编码逻辑。现有纯模块已切断桌面传输，继续拆文件未显示额外业务收益。 | [项目身份](../src/extensions/project-identity.ts)、[证据与歧义测试](../src/extensions/project-identity.test.ts) |

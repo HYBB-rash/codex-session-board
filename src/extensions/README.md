@@ -16,7 +16,7 @@ Availability, navigation, links and priority use the current connection's direct
 
 See [recovery](../../docs/subsystems/recovery.md) for writes, claims, replay and restore, and [migration](../migration/README.md) for imports. Archive results and migration previews restore receipts after reconnect.
 
-The [TODO composer](../installer/todo-native-bridge.ts) shares decoding across pick and save, and shares attachment limits with the [host store](todo/store.ts). Each checks its input.
+The [TODO composer](../installer/todo-native-bridge.ts) shares decoding across pick and save, and shares attachment limits with the [host store](session-authority/todo-store.ts). Each checks its input.
 
 [Settings](settings.ts) shares validation and projection, keeping obsolete fields inactive.
 

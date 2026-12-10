@@ -22,6 +22,6 @@
 
 卡片编辑与归档确认绑定原连接代次和原账号访问。换回原账号仍使用原存储标识。嵌入式 App 请求的多次原生核对都绑定发起文档。文档替换时丢弃未返回的核对结果，旧请求也不能继续读新文档。[旧表单回归](../../src/extensions/discovery.test.ts) · [文档生命周期](../../src/runtime/ipc/guard.ts)
 
-已保存的优先级可在重连和账号切换后读回。宿主连接、Codex 账号访问或云端工作区访问换代时，原编辑资格随即失效。看板按此资格处理待确认的操作和重试。[宿主优先级](../../src/extensions/priority.ts) · [看板投影](../../src/ui/session-changes.ts)
+已保存的优先级可在重连和账号切换后读回。宿主连接、Codex 账号访问或云端工作区访问换代时，原编辑资格随即失效。看板按此资格处理待确认的操作和重试。[宿主优先级](../../src/extensions/session-authority/priority.ts) · [看板投影](../../src/ui/session-changes.ts)
 
 Codex 项目分配的确认绑定连接、账号访问和卡片版本。目标项目必须有匹配的根目录。人工分配与草稿补配都在活动目录核对之后读取会话归属。写入回执丢失时，从原生项目 ID 确认结果。[项目分配回归](../../src/extensions/project-assignment.test.ts)

@@ -18,7 +18,7 @@ Codex flags 描述阶段类型。通知触发当前连接读回状态与原生�
 
 Codex 宿主把无归因中断留在恢复区，直到查明同一轮次的中断原因。[停止归因验收](../../acceptance/session-architecture-20261210.zh.md#原生中断归因)
 
-宿主账本和云端账本按[产品管理归属](../product-principles.zh.md#session-ownership)分别提交。宿主发布命令重新核对已绑定的账本，防止发布前的账本替换令客户端预检失效。首次创建看板目录时随目录发布宿主模式配置。已有目录继续用原配置，切换前须在各所属主机核对迁移。[宿主提交](../../src/extensions/task-store.ts) · [安装内提交](../../src/extensions/records.ts) · [配置初始化](../../src/runtime/board/authority/storage.ts)
+宿主账本和云端账本按[产品管理归属](../product-principles.zh.md#session-ownership)分别提交。宿主发布命令重新核对已绑定的账本，防止发布前的账本替换令客户端预检失效。首次创建看板目录时随目录发布宿主模式配置。已有目录继续用原配置，切换前须在各所属主机核对迁移。[宿主提交](../../src/extensions/session-authority/task-store.ts) · [安装内提交](../../src/extensions/records.ts) · [配置初始化](../../src/runtime/board/authority/storage.ts)
 
 历史落位经[迁移解码](../../src/migration/session-placement.ts)读入。迁移根据原生分区和可核对的历史资料构造候选。宿主已确认的执行事实优先，兼容账本的旧执行和决定字段不作为宿主事实。云端提交核对工作区、会话键和版本，并在写锁内派生阶段。窗口使用公开看板端口，原始存储归主进程权威模块。旧记录只有人工落位且无法确定操作时的阶段时，由用户主动恢复自动管理并立即核对事实。[云端提交](../../src/runtime/board/authority/storage.ts) · [访问校验](../../src/runtime/board/authority/cloud-host.ts)
 
