@@ -82,7 +82,11 @@ interface NativeFixture {
     loaded?: (host: string, args: ListArgs) => { data: ThreadId[]; nextCursor: string | null };
     sideChatLinks?: (host: string) => SideChatLinks;
     history?: (id: ThreadId, host: string) => Turn[];
-    historyPage?: (args: ListArgs) => { data: Turn[]; nextCursor: string | null };
+    historyPage?: (
+        args: ListArgs,
+    ) =>
+        | { data: Turn[]; nextCursor: string | null }
+        | Promise<{ data: Turn[]; nextCursor: string | null }>;
     read?: (host: string, id: ThreadId) => Thread | Promise<Thread>;
     open?: (command: Extract<DesktopCommand, { kind: "open" }>) => void;
     closePage?: () => void;
@@ -1472,6 +1476,64 @@ test("a reopened host checks the native turn order and keeps repeated recovery i
     await reader.service.refresh();
     await reader.service.refresh();
     assert.equal(reader.service.snapshot().sessions[0]?.version, confirmed?.version);
+});
+
+test("a saved deferral waits for turn readback at startup and after reconnect", {
+    timeout: 12000,
+}, async (context) => {
+    const writer = fixture(context);
+    const directory = await taskFilesFixture(context, writer.native);
+    await mkdir(join(directory, "one"));
+    const reader = fixture(context);
+    const thread = row(first, { status: { type: "idle" } });
+    const old: Turn = { id: "old", status: "completed", completedAt: 10, items: [] };
+    const changed: Turn = { ...old, id: "changed", completedAt: 11 };
+    writer.native.list = (_host, { archived }) => ({
+        data: archived ? [] : [thread],
+        nextCursor: null,
+    });
+    writer.native.read = () => thread;
+    writer.native.history = () => [old];
+    Object.assign(reader.native, writer.native);
+    writer.settings.taskState = reader.settings.taskState = "host";
+    await writer.service.refresh();
+    const oldCard = writer.service.snapshot().sessions[0];
+    assert.ok(oldCard);
+    const { id, version, inputVersion, sectionVersion } = oldCard;
+    const deferredCard = (
+        await writer.service.update({ id, version, inputVersion, sectionVersion, intent: "defer" })
+    ).session;
+
+    for (const { service, native } of [writer, reader]) {
+        if (service === writer.service)
+            for (const state of ["disconnected", "connected"])
+                writer.desktop.receive({
+                    type: "codex-app-server-connection-changed",
+                    hostId: "local",
+                    state,
+                });
+        const started = deferred<void>();
+        const read = deferred<void>();
+        native.historyPage = async ({ cursor }) => {
+            started.resolve();
+            await read.promise;
+            return { data: cursor ? [old] : [changed], nextCursor: cursor ? null : "prior" };
+        };
+        const refreshing = service.refresh();
+        try {
+            await started.promise;
+            const { sessions, recoveringSessions } = service.snapshot();
+            assert.ok(!sessions.some((card) => card.id === id));
+            assert.ok(recoveringSessions.some((card) => card.id === id));
+            await assert.rejects(service.request("/api/open", { id }), /正在恢复/);
+        } finally {
+            read.resolve();
+            await refreshing;
+        }
+        const current = service.snapshot().sessions.find((card) => card.id === id);
+        assert.equal(current?.state, "review");
+        assert.equal(current?.version, deferredCard.version + 1);
+    }
 });
 
 test("an in-flight same-column edit cannot persist after the active Codex account switches", async (testContext) => {

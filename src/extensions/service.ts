@@ -191,6 +191,7 @@ type TaskReadFailure = { version: number; retryAt: number };
 
 interface HistoryRead {
     sequence: number;
+    epoch: number;
     error?: string;
     turnId?: string | null;
     inputKey?: string | null;
@@ -309,8 +310,8 @@ function unconfirmedHostPhase(
     observed: HistoryRead | undefined,
 ) {
     if (observed?.phaseUncertain || observed?.unattributedInterruption) return true;
-    if (status === "active" || status === "systemError")
-        return !execution || execution.terminal || observed?.turnId !== execution.turnId;
+    if (execution && observed?.turnId !== execution.turnId) return true;
+    if (status === "active" || status === "systemError") return !execution || execution.terminal;
     return status === "idle" && execution !== undefined && !execution.terminal;
 }
 
@@ -615,6 +616,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function hostLifecycleState(
+        hostId: HostId,
         thread: Thread | undefined,
         record: CardRecord,
         id: string,
@@ -625,7 +627,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const peer =
             id === thread.id ? sharedTaskExecution(thread.id, record.execution?.turnId) : undefined;
         const status = (peer?.thread ?? thread).status.type;
-        const observed = runtime.historyReads.get(peer?.id ?? id);
+        const observed = currentHistoryRead(peer?.hostId ?? hostId, peer?.id ?? id);
         if (unconfirmedHostPhase(status, record.execution, observed)) return null;
         const historical =
             status === "idle" ||
@@ -638,15 +640,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const host = runtime.hosts.get(route);
             const thread = host?.active.get(threadId);
             return thread && !host?.taskError && confirmedThreads(host)?.has(threadId)
-                ? [{ thread, id: encodeCardId(route, threadId) }]
+                ? [{ thread, hostId: route, id: encodeCardId(route, threadId) }]
                 : [];
         });
         return (
             peers.find(({ thread }) => ["active", "systemError"].includes(thread.status.type)) ??
             (turnId
-                ? peers.find(({ id }) => runtime.historyReads.get(id)?.turnId === turnId)
+                ? peers.find(({ hostId, id }) => currentHistoryRead(hostId, id)?.turnId === turnId)
                 : undefined)
         );
+    }
+
+    function currentHistoryRead(hostId: HostId, id: string) {
+        const observed = runtime.historyReads.get(id);
+        return observed?.epoch === runtime.hosts.get(hostId)?.connection?.epoch
+            ? observed
+            : undefined;
     }
 
     function taskDeferred(record: CardRecord, position: Placement): string | null {
@@ -1433,7 +1442,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ): Promise<void> {
         const { hostId } = connection;
         const sequence = (thread: Thread) =>
-            runtime.historyReads.get(encodeCardId(hostId, thread.id))?.sequence ?? 0;
+            currentHistoryRead(hostId, encodeCardId(hostId, thread.id))?.sequence ?? 0;
         candidates.sort((left, right) => sequence(left) - sequence(right));
         const deadline = performance.now() + historyPollBudgetMs;
         const budget = historyBudget(runtime.settings.historyPerPoll, deadline);
@@ -1528,7 +1537,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             phase === "busy" ||
             (phase === "idle" && current.execution !== undefined);
         if (!uncertain) {
-            rememberTurnRead(id, latest, observed?.sequence ?? ++runtime.historySequence);
+            rememberTurnRead(
+                connection,
+                id,
+                latest,
+                observed?.sequence ?? ++runtime.historySequence,
+            );
             publishThread(connection.hostId, fresh);
         }
         return { latest, phase: typeof phase === "object" ? phase : null, orderedTurns, uncertain };
@@ -1541,25 +1555,38 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         timeout?: number,
     ) {
         const sequence = ++runtime.historySequence;
+        const phaseUncertain = hostTasks() && runtime.records[id]?.execution !== undefined;
         try {
             const latest = (await desktop.turns(connection, threadId, "summary", null, timeout))
                 .data[0];
             desktop.assertCurrent(connection);
-            rememberTurnRead(id, latest, sequence);
+            rememberTurnRead(connection, id, latest, sequence, phaseUncertain);
             return latest;
         } catch (error) {
             if (isCurrentConnection(desktop, connection))
-                runtime.historyReads.set(id, { sequence, error: errorText(error) });
+                runtime.historyReads.set(id, {
+                    sequence,
+                    epoch: connection.epoch,
+                    error: errorText(error),
+                });
             throw error;
         }
     }
 
-    function rememberTurnRead(id: string, latest: Turn | undefined, sequence: number) {
+    function rememberTurnRead(
+        { epoch }: HostConnection,
+        id: string,
+        latest: Turn | undefined,
+        sequence: number,
+        phaseUncertain = false,
+    ) {
         runtime.historyReads.set(id, {
             sequence,
+            epoch,
             turnId: latest?.id ?? null,
             inputKey: turnInput(latest),
             ...(unattributedInterruption(latest) && { unattributedInterruption: true }),
+            ...(phaseUncertain && { phaseUncertain: true }),
         });
     }
 
@@ -1575,7 +1602,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const record = runtime.records[id] ?? emptyRecord;
         const position = taskPlacement(context, hostId, thread);
         const state = hostTasks()
-            ? hostLifecycleState(thread, record, id, archived)
+            ? hostLifecycleState(hostId, thread, record, id, archived)
             : legacyTaskState(context, thread, position);
         const taskRoute = route === hostId;
         const { writable, ...access } = cardAccess(hostId, thread.id, taskRoute, state);
@@ -1656,7 +1683,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const peer = hostId === localHostId ? sharedTaskExecution(thread.id) : undefined;
         const archiveReason = archiveBlocked(peer?.thread ?? thread, live, writable && !archived);
-        const baseline = runtime.historyReads.get(id);
+        const baseline = currentHistoryRead(hostId, id);
         return {
             canArchive: archiveReason === undefined,
             ...(archiveReason && { archiveReason }),
@@ -2010,7 +2037,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const thread = host.active.get(threadId);
         const id = encodeCardId(hostId, threadId);
         const record = runtime.records[id] ?? emptyRecord;
-        return hostLifecycleState(thread, record, id) ? undefined : "会话执行状态待核对";
+        return hostLifecycleState(hostId, thread, record, id) ? undefined : "会话执行状态待核对";
     }
 
     function recoveryReason(card: Card) {
@@ -2192,7 +2219,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 lifecycle,
             });
         if (typeof evidence === "object" || evidence === "idle") {
-            rememberTurnRead(card.id, latest, ++runtime.historySequence);
+            rememberTurnRead(connection, card.id, latest, ++runtime.historySequence);
             notice(card.hostId, card.threadId);
         }
         publishThread(card.hostId, before);
