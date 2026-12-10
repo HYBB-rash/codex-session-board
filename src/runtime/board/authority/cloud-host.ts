@@ -1,23 +1,23 @@
-import type { CloudActivity } from "../../extensions/cloud-activity.js";
+import type { CloudActivity } from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectoryCheckpoint,
     type CloudHistoryWindow,
     type CloudProject,
     retainCloudArchiveConfirmation,
-} from "../../extensions/cloud-directory.js";
-import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
-import type { CloudProjectTargets } from "../../extensions/desktop/cloud-project-actions.js";
-import { accountKey, cloudThreadId, type ThreadId } from "../../extensions/desktop/identity.js";
-import { boardDesktopAccount, boardDesktopRequest } from "../../extensions/desktop/main.js";
-import { readSettings } from "../../extensions/settings.js";
-import { isRecord, object } from "../../object.js";
-import { createCloudRecordEvidence } from "./authority/cloud-record-evidence.js";
-import { cloudWriteJournal, type PendingCloudWrite } from "./authority/cloud-write-journal.js";
-import { cloudWorkspaceScope, saveCloudWorkspace } from "./authority/storage.js";
-import { type CloudCatalogRefresh, createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
+} from "../../../extensions/cloud-directory.js";
+import type { CloudReplies, CloudRequest } from "../../../extensions/desktop/cloud.js";
+import type { CloudProjectTargets } from "../../../extensions/desktop/cloud-project-actions.js";
+import { accountKey, cloudThreadId, type ThreadId } from "../../../extensions/desktop/identity.js";
+import { boardDesktopAccount, boardDesktopRequest } from "../../../extensions/desktop/main.js";
+import { readSettings } from "../../../extensions/settings.js";
+import { isRecord, object } from "../../../object.js";
+import { type CloudCatalogRefresh, createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
+import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
-import type { CloudConfirmation } from "./cloud-confirmation.js";
+import { createCloudRecordEvidence } from "./cloud-record-evidence.js";
+import { cloudWriteJournal, type PendingCloudWrite } from "./cloud-write-journal.js";
+import { cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
 type Execute = (script: string) => Promise<unknown>;
 

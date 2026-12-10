@@ -6,13 +6,13 @@ import type {
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
 import type { DesktopConnection } from "../../extensions/desktop/connection.js";
 import type { DesktopAccount, ThreadId } from "../../extensions/desktop/identity.js";
+import type { CloudCatalogueSnapshot } from "./authority/ports/window.js";
 import {
     type CloudCatalogResume,
     cloudCatalogResumeExpiry,
     type ReconciledCatalog,
     reconcileCloudCatalog,
 } from "./cloud-catalog.js";
-import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import { cloudOlderHistoryIntervalMs } from "./cloud-observation.js";
 import {
     cloudReadCooldownMs,

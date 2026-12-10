@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { cloudTime } from "../../extensions/cloud-activity.js";
+import { cloudTime } from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -10,12 +10,15 @@ import {
     isCloudProjectId,
     retainCloudArchiveConfirmation,
     retainCloudReplyTime,
-} from "../../extensions/cloud-directory.js";
-import { type CloudChange, matchesCloudChange } from "../../extensions/desktop/cloud-mutation.js";
-import type { ThreadId } from "../../extensions/desktop/identity.js";
-import { allowErrno, atomicWrite, withRecordLock } from "../../installer/system-files.js";
-import { object } from "../../object.js";
-import { runBoardStorageWrite } from "./authority/storage-worker.js";
+} from "../../../extensions/cloud-directory.js";
+import {
+    type CloudChange,
+    matchesCloudChange,
+} from "../../../extensions/desktop/cloud-mutation.js";
+import type { ThreadId } from "../../../extensions/desktop/identity.js";
+import { allowErrno, atomicWrite, withRecordLock } from "../../../installer/system-files.js";
+import { object } from "../../../object.js";
+import { runBoardStorageWrite } from "./storage-worker.js";
 
 export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "projects"> & {
     checkedAt: number;

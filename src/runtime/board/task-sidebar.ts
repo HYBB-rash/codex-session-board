@@ -1,7 +1,7 @@
 import type { BoardService } from "../../extensions/service.js";
 import { isRecord } from "../../object.js";
 import type { BoardSnapshot } from "../../ui/controller.js";
-import type { CloudBoard } from "./authority/cloud-board.js";
+import type { CloudBoard } from "./authority/ports/window.js";
 
 type BaseSnapshot = ReturnType<BoardService["snapshot"]>;
 type TaskSidebarSnapshot = Omit<BaseSnapshot, "sessions" | "archivedSessions"> &
@@ -14,7 +14,7 @@ export function createTaskSidebarBoard(
         BoardService,
         "accountScope" | "cloudAccount" | "snapshot" | "subscribe" | "refresh" | "request"
     >,
-    cloud: CloudBoard,
+    cloud: Pick<CloudBoard, "snapshot" | "subscribe" | "owns" | "open" | "edit">,
 ) {
     const cloudEnabled = (scope: string) => board.cloudAccount()?.accountScope === scope;
     function enabled(snapshot: BaseSnapshot) {

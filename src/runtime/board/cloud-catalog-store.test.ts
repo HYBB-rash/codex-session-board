@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { isThreadId } from "../../extensions/desktop/identity.js";
-import { cloudCatalogueStore } from "./cloud-catalog-store.js";
+import { cloudCatalogueStore } from "./authority/cloud-catalog-store.js";
 
 const scope = "a".repeat(64);
 const ids = ["10000000-0000-4000-8000-000000000000", "20000000-0000-4000-8000-000000000000"];
@@ -56,7 +56,7 @@ test("cloud catalogue merges overlapping confirmations from separate processes",
         promisify(execFile)(process.execPath, [
             "-e",
             worker,
-            join(__dirname, "cloud-catalog-store.js"),
+            join(__dirname, "authority", "cloud-catalog-store.js"),
             JSON.stringify([directory, scope, id, role]),
         ]);
     const [first, second] = ids;

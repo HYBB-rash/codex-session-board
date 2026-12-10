@@ -7,13 +7,12 @@ import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js
 import { runningVersion } from "../installer/release/store.js";
 import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
-import { boardStorageChannels, boardStorageForWindow } from "./board/authority/storage.js";
+import { createBoardAuthority } from "./board/authority/ports/host.js";
 import { createBoardBroker } from "./board/broker.js";
 import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
 } from "./board/cloud-confirmation.js";
-import { createCloudHost } from "./board/cloud-host.js";
 import { handleBoardRequest, trustedAppFrame } from "./ipc/guard.js";
 import {
     createSidebarRegistry,
@@ -233,14 +232,10 @@ function registerIpc(
             } catch {}
         }
     }
-    const storage = boardStorageChannels(directory, "desktop", () =>
-        publishBoardEvent(cloudRecordsChangedChannel, null),
-    );
-    const cloud = createCloudHost(
-        directory,
-        (account) => storage.get("codex-enhancer:board-config")?.(account),
-        (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
-    );
+    const { cloud, storage } = createBoardAuthority(directory, "desktop", {
+        recordsChanged: () => publishBoardEvent(cloudRecordsChangedChannel, null),
+        confirmation: (revision) => publishBoardEvent(cloudConfirmationChannel, revision),
+    });
     handleBoardRequest(ipcMain, "codex-enhancer:board-desktop", ({ execute, document }, command) =>
         cloud.desktop(command, execute, document),
     );
@@ -260,7 +255,7 @@ function registerIpc(
         const setting = await cloud.setWorkspace(input, execute);
         publishBoardEvent("codex-enhancer:cloud-workspace", setting);
     });
-    for (const [channel, run] of boardStorageForWindow(storage, cloud.records))
+    for (const [channel, run] of storage)
         handleBoardRequest(ipcMain, channel, ({ execute, document }, first, second) =>
             run(execute, first, second, document),
         );

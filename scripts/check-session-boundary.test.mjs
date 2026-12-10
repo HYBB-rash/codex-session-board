@@ -63,3 +63,34 @@ test("ordinary board modules cannot read or reexport session authority", () => {
         [],
     );
 });
+
+test("ordinary modules use window ports and cannot import cloud authority files", () => {
+    const path = "src/runtime/board/new-presentation.ts";
+    const imports = [
+        "import { cloudCatalogueStore } from './authority/cloud-catalog-store.js'",
+        "export * from './authority/cloud-write-journal.js'",
+        "import('./authority/cloud-record-evidence.js')",
+        "const store = require('./authority/storage.js')",
+        "import { createBoardAuthority } from './authority/ports/host.js'",
+    ];
+    assert.equal(sessionBoundary(path, imports.join("\n")).length, imports.length);
+    for (const caller of ["src/extensions/new.ts", "src/migration/new.ts"]) {
+        assert.equal(
+            sessionBoundary(caller, "import '../runtime/board/authority/cloud-write-store.js'")
+                .length,
+            1,
+        );
+    }
+    assert.deepEqual(
+        sessionBoundary(path, "import { createCloudBoard } from './authority/ports/window.js'"),
+        [],
+    );
+    assert.deepEqual(
+        sessionBoundary("src/runtime/main.ts", "import './board/authority/ports/host.js'"),
+        [],
+    );
+    assert.deepEqual(
+        sessionBoundary("src/runtime/board/authority/ports/host.ts", "import '../storage.js'"),
+        [],
+    );
+});

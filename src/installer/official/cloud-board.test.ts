@@ -7,10 +7,10 @@ import type { CloudActivity, CloudRecordEvidence } from "../../extensions/cloud-
 import type { CloudConversation } from "../../extensions/cloud-directory.js";
 import { accountKey, encodeCloudCardId, isThreadId } from "../../extensions/desktop/identity.js";
 import { observeCloudRecord } from "../../extensions/lifecycle.js";
+import { cloudCatalogueStore } from "../../runtime/board/authority/cloud-catalog-store.js";
 import type { PendingCloudWrite } from "../../runtime/board/authority/cloud-write-journal.js";
 import { cloudWorkspaceScope } from "../../runtime/board/authority/storage.js";
 import type { CloudCatalogRefresh } from "../../runtime/board/cloud-catalog-refresh.js";
-import { cloudCatalogueStore } from "../../runtime/board/cloud-catalog-store.js";
 import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
 import type { CdpConnection } from "./attach.js";
 import { invokeOfficialBoard, officialBoardChannels } from "./board.js";

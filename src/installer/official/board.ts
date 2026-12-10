@@ -5,16 +5,12 @@ import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { errorText } from "../../error-text.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
-import {
-    boardStorageChannels,
-    boardStorageForWindow,
-} from "../../runtime/board/authority/storage.js";
+import { createBoardAuthority } from "../../runtime/board/authority/ports/host.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
 import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
 } from "../../runtime/board/cloud-confirmation.js";
-import { createCloudHost } from "../../runtime/board/cloud-host.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
@@ -54,15 +50,8 @@ export function officialBoardChannels(
     directory: string,
     events?: { confirmation(revision: number): void; recordsChanged(): void },
 ) {
-    const storage = boardStorageChannels(directory, "official", events?.recordsChanged);
-    const cloud = createCloudHost(
-        directory,
-        (account) => storage.get("codex-enhancer:board-config")?.(account),
-        events?.confirmation,
-    );
     return {
-        storage: boardStorageForWindow(storage, cloud.records),
-        cloud,
+        ...createBoardAuthority(directory, "official", events),
         pages: new Set<OfficialPage>(),
     };
 }

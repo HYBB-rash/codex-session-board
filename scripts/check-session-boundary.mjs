@@ -2,8 +2,19 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, posix, resolve } from "node:path";
 import ts from "typescript";
 
-const owners = /^src\/(?:extensions\/(?!desktop\/)|runtime\/board\/authority\/|migration\/)/;
-const internals = /^src\/extensions\/(?:lifecycle|task-store|records)(?:\.[cm]?[jt]sx?)?$/;
+const hostOwners = /^src\/(?:extensions\/(?!desktop\/)|runtime\/board\/authority\/|migration\/)/;
+const hostInternals = /^src\/extensions\/(?:lifecycle|task-store|records)(?:\.[cm]?[jt]sx?)?$/;
+const boardAuthority = /^src\/runtime\/board\/authority(?:\/|$)/;
+const boardPorts = /^src\/runtime\/board\/authority\/ports(?:\/|$)/;
+const boardAssemblyPort = /^src\/runtime\/board\/authority\/ports\/host(?:\.[cm]?[jt]sx?)?$/;
+const boardAssembly = new Set(["src/runtime/main.ts", "src/installer/official/board.ts"]);
+
+function restricted(path, target) {
+    if (boardAssemblyPort.test(target))
+        return !boardAssembly.has(path) && !boardAuthority.test(path);
+    if (boardAuthority.test(target) && !boardPorts.test(target)) return !boardAuthority.test(path);
+    return hostInternals.test(target) && !hostOwners.test(path);
+}
 
 function sourceFiles(directory) {
     return readdirSync(directory, { withFileTypes: true, recursive: true })
@@ -26,7 +37,6 @@ function dependency(node) {
 }
 
 export function sessionBoundary(path, source) {
-    if (owners.test(path)) return [];
     const text = path.endsWith(".vue")
         ? [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
               .map((match) => match[1])
@@ -38,7 +48,7 @@ export function sessionBoundary(path, source) {
         const specifier = dependency(node);
         if (specifier && ts.isStringLiteralLike(specifier)) {
             const target = posix.resolve("/", dirname(path), specifier.text).slice(1);
-            if (internals.test(target)) {
+            if (restricted(path, target)) {
                 const { line } = tree.getLineAndCharacterOfPosition(specifier.getStart());
                 errors.push(`${path}:${line + 1}: use the public session contract`);
             }

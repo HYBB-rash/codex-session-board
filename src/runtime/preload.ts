@@ -36,13 +36,13 @@ import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { createSessionChanges, type SessionChanges } from "../ui/session-changes";
 import {
     type CloudBoardPorts,
+    type CloudCatalogueSnapshot,
     createCloudBoard,
+    type PendingCloudWrite,
     withCloudBoard,
-} from "./board/authority/cloud-board.js";
-import type { PendingCloudWrite } from "./board/authority/cloud-write-journal.js";
+} from "./board/authority/ports/window.js";
 import type { BoardRelayRequest } from "./board/broker.js";
 import type { CloudCatalogRefresh } from "./board/cloud-catalog-refresh.js";
-import type { CloudCatalogueSnapshot } from "./board/cloud-catalog-store.js";
 import {
     type CloudConfirmation,
     cloudConfirmationChannel,

@@ -22,10 +22,10 @@ import type { BoardService, RecoveringSession } from "../../../extensions/servic
 import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import { groupSessionColumns } from "../../../ui/sorting.js";
 import { createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
-import type { CloudCatalogueSnapshot } from "../cloud-catalog-store.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { createTaskSidebarBoard } from "../task-sidebar.js";
 import { createCloudBoard, withCloudBoard } from "./cloud-board.js";
+import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 function deferredCatalog() {

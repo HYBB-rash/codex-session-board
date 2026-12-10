@@ -79,7 +79,6 @@ import {
     retainConfirmedCloudCatalog,
 } from "../cloud-catalog.js";
 import type { CloudCatalogRefresh } from "../cloud-catalog-refresh.js";
-import type { CloudCatalogueSnapshot } from "../cloud-catalog-store.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { cloudHeadIntervalMs, createCloudObservation } from "../cloud-observation.js";
 import {
@@ -87,6 +86,7 @@ import {
     cloudReadRateLimitMessage,
     createCloudReadCooldown,
 } from "../cloud-read-cooldown.js";
+import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
