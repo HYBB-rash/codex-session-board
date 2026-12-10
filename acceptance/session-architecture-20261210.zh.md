@@ -106,9 +106,11 @@
 
 隔离的 Linux Desktop `26.1201.41126` 与 `26.1123.101703` 都复现了专注期间原生菜单从 ChatGPT Work 切到 Codex、浮窗仍保持打开的问题。新构建以候选 `0.6.88` 复现并另验 Enter 也能打开菜单。普通浮窗内，点击同一位置命中遮罩，仍按原行为关闭浮窗。旧构建以 `0.6.89` 复现原生菜单绕过。
 
-`085d4ace`、`dbbdb326` 将两个已验证的菜单入口接入窗口宿主。新构建用 `0.6.89`、旧构建用 `0.6.90` 分别复验。真实原生控件在专注期间点击和按 Enter 都无法打开菜单，当前模式及浮窗保持原状。第一次 Escape 退出专注，第二次关闭浮窗，随后可从原生菜单切回 Codex。两轮使用隔离账号和回环模型，只出现 Codex 和 ChatGPT Work。无浮窗时 `Alt+3` 在两轮均未触发模式变化，未覆盖全局模式快捷键或登录后的第三种模式。
+`085d4ace`、`dbbdb326` 将两个已验证的菜单入口接入窗口宿主。同一 `0.6.90` 候选在两个构建上通过。真实原生控件在专注期间点击和按 Enter 都无法打开菜单，当前模式及浮窗保持原状。第一次 Escape 退出专注，第二次关闭浮窗，随后可从原生菜单切回 Codex。两轮使用隔离账号和回环模型，只出现 Codex 和 ChatGPT Work。无浮窗时 `Alt+3` 在两轮均未触发模式变化，未覆盖全局模式快捷键或登录后的第三种模式。
 
-新构建的基线记录为 `/tmp/enhancer-native-mode.sAaOh0/focus-mode.log`、`mode-keyboard-red.log` 和 `modality-no-wm.log`。两个修复版及旧构建的复现记录保存在 `/tmp/enhancer-native-mode-checks.44n71I/`，文件为 `native.log`、`native-old-green.log` 和 `native-old.log`。
+新构建的基线记录为 `/tmp/enhancer-native-mode.sAaOh0/focus-mode.log`、`mode-keyboard-red.log` 和 `modality-no-wm.log`。最终候选的两个原生回执和旧构建的复现记录保存在 `/tmp/enhancer-native-mode-checks.44n71I/`，分别为 `merged/native-41126.log`、`native-old-green.log` 和 `native-old.log`。
+
+最终候选通过类型检查、Lint、507 项 Node 测试、63 项集成测试、窗口宿主夹具和 23 项发布门槛单测。3 项平台专用 Node 测试跳过。候选清单仍有 55 项待核验，冻结模型复验仍有 239／275 条边不符。自动验证日志位于 `/tmp/enhancer-native-mode-checks.44n71I/merged/`。
 
 ## 宿主任务恢复区
 
