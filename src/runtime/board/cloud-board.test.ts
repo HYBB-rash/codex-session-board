@@ -1906,10 +1906,11 @@ test("cached unfinished cloud cards recheck before the first page and catalogue 
             [
                 ["review", "Keep 0"],
                 ["blocked", "Keep 1"],
-                ["in_progress", "Keep 2"],
+                [null, "Keep 2"],
             ],
         );
         assert.equal(updated.sessions[0]?.recentReplyAt, 950);
+        assert.equal(records[key(2)]?.legacyPlacement, "in_progress");
         assert.equal(records[key(2)]?.version, 1);
         assert.equal(records[key(3)]?.version, 1);
     } finally {

@@ -42,8 +42,17 @@ export function lifecycleState(record: CardRecord, historical = false): Lifecycl
     const execution = record.execution?.state;
     if (execution === "in_progress" || execution === "blocked") return execution;
     if (record.decision === "defer") return "deferred";
-    const state = execution ?? record.legacyPlacement ?? (historical ? "review" : null);
-    return state === "unknown" || state === "completed" ? "review" : state;
+    if (execution) return execution;
+    switch (record.legacyPlacement) {
+        case "deferred":
+            return "deferred";
+        case "review":
+        case "unknown":
+        case "completed":
+            return "review";
+        default:
+            return historical ? "review" : null;
+    }
 }
 
 export function executionRecord(record: CardRecord, execution: Phase): CardRecord {
@@ -251,7 +260,11 @@ function supersededPhase(before: CardRecord, activity: CloudActivity) {
 }
 
 export function wasCloudRunning(record?: CardRecord): record is CardRecord {
-    return record !== undefined && lifecycleState(record) === "in_progress" && !record.manual;
+    return (
+        record !== undefined &&
+        !record.manual &&
+        (record.execution?.state ?? record.legacyPlacement) === "in_progress"
+    );
 }
 
 function latestCloudPhaseAt(record: CardRecord) {

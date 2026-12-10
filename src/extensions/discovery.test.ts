@@ -994,6 +994,77 @@ test("host task migration previews and preserves existing shared records", async
     assert.equal(service.snapshot().sessions[0]?.note, "Original note");
 });
 
+test("legacy working sections do not prove that migrated sessions are still running or blocked", async (context) => {
+    const { native, service, settings, records } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    const legacy = [
+        [first, "进行中"],
+        [second, "已阻塞"],
+    ] as const;
+    const threads = legacy.map(([id, name]) => {
+        const replica = `legacy-${id}` as NonNullable<Thread["section"]>["id"];
+        records[id] = { note: name, version: 1, inputVersion: 0 };
+        return row(id, { section: { id: replica, name }, status: { type: "idle" } });
+    });
+    native.sections = threads.map(({ section }, index) => {
+        assert.ok(section);
+        return {
+            id: `section-${index}` as SidebarContext["sections"][number]["id"],
+            name: section.name,
+            itemKeys: [],
+            hostSectionIds: { local: section.id },
+        };
+    });
+    native.list = (_host, { archived }) => ({
+        data: archived ? [] : threads,
+        nextCursor: null,
+    });
+    native.read = (_host, id) => {
+        const thread = threads.find((thread) => thread.id === id);
+        assert.ok(thread);
+        return thread;
+    };
+    native.history = () => [];
+    settings.taskState = "migration";
+    const readPreview = async () =>
+        (await service.request("/api/task-migration/preview")) as {
+            token: string;
+            hosts: { candidates: { action: string; source: { state: string } }[] }[];
+        };
+    const { token } = await readPreview();
+    assert.deepEqual(await service.request("/api/task-migration/apply", { confirm: token }), {
+        token,
+        imported: [first, second],
+        pending: [],
+    });
+    const { hosts } = await readPreview();
+    assert.deepEqual(
+        hosts[0]?.candidates.map(({ action, source }) => [action, source.state]),
+        [
+            ["unchanged", "in_progress"],
+            ["unchanged", "blocked"],
+        ],
+    );
+    settings.taskState = "host";
+    await service.refresh();
+    const cards = service.snapshot().sessions;
+    assert.deepEqual(
+        cards.map(({ state, note, canDefer }) => ({ state, note, canDefer })),
+        legacy.map(([, note]) => ({ state: "review", note, canDefer: true })),
+    );
+    for (const { id, version, inputVersion, sectionVersion } of cards) {
+        const { session } = await service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "defer",
+        });
+        assert.equal(session.state, "deferred");
+    }
+});
+
 test("host history starts in review without declaring that a turn completed", async (context) => {
     const { native, service, settings } = fixture(context);
     const directory = await taskFilesFixture(context, native);

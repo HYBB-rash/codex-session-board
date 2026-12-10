@@ -3467,7 +3467,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function migrationFields(record: CardRecord) {
         return {
-            state: lifecycleState(record),
+            state:
+                record.execution || record.decision
+                    ? lifecycleState(record)
+                    : (record.legacyPlacement ?? null),
             note: record.note,
             deferReason: record.deferred?.reason ?? null,
         };
