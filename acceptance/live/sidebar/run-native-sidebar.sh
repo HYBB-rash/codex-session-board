@@ -8,7 +8,7 @@ export HOME=/tmp/test-home USER=tester PATH=/tmp/test-node:/usr/bin:/bin
 export XDG_RUNTIME_DIR="$HOME/run" XDG_SESSION_TYPE=x11 CODEX_ENHANCER_SOURCE=/tmp/codex-original
 export CODEX_ENHANCER_LOG_STDOUT=1 CODEX_LINUX_DISABLE_USAGE_REPORTING=1 APP_CDP_PORT=19848
 export APP_BUILD="${1:?Supply the expected Desktop version}"
-export NAVIGATION_LIVE="${2:-0}" HOST_TASKS_LIVE="${3:-0}"
+export NAVIGATION_LIVE="${2:-0}" HOST_TASKS_LIVE="${3:-0}" LIFECYCLE_LIVE="${4:-0}"
 unset DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY XAUTHORITY XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
 install -d -m 700 "$XDG_RUNTIME_DIR" "$HOME/runtime"
 cd "$HOME/runtime"
@@ -32,6 +32,10 @@ wire_api = "responses"
 request_max_retries = 0
 stream_max_retries = 0
 CONFIG
+if [[ $LIFECYCLE_LIVE != 0 ]]; then
+    mkdir -p state/codex-home/rules
+    printf '%s\n' 'prefix_rule(pattern=["echo"], decision="prompt", justification="Isolated lifecycle test")' > state/codex-home/rules/default.rules
+fi
 Xvfb :78 -nolisten tcp -screen 0 1600x1000x24 > "$HOME/xvfb.log" 2>&1 &
 xvfb=$!
 trap 'kill "$xvfb" 2>/dev/null || :' EXIT

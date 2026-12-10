@@ -498,12 +498,15 @@ test("migration rollback removes projected histories and keeps later manual chan
             [installedId, "new remote"],
         ] as const;
         for (const [id, note] of authored) {
+            const previous: import("../extensions/records.js").CardRecord | undefined =
+                seed.board.cards[id];
+            assert(previous);
             records.write(
                 {
                     account: storedAccount,
                     id,
                     expected: 12,
-                    record: { note, manual: true, version: 13, inputVersion: 7 },
+                    record: { ...previous, note, manual: true, version: 13 },
                     change: { kind: "manual", state: "completed" },
                 },
                 seed.board.cards,
@@ -574,11 +577,13 @@ function editMigrated(
     seed: ReturnType<typeof assertSeeded>,
 ) {
     const { records, ledgers } = runtime;
+    const previous = seed.board.cards[threadId];
+    assert(previous);
     const update = {
         account: storedAccount,
         id: threadId,
         expected: 12,
-        record: { note: "new", version: 13, inputVersion: 7 },
+        record: { ...previous, note: "new", version: 13 },
     };
     records.write(update, seed.board.cards);
     assert.throws(() => records.write(update, seed.board.cards), /已更新/);

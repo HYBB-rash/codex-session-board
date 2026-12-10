@@ -13,6 +13,7 @@ import {
     until,
 } from "./native-composer-cdp.mjs";
 import { navigationLifecycle } from "./native-navigation.mjs";
+import { verifyNativeFailure, verifyNativeWaiting } from "./native-sidebar-lifecycle.mjs";
 import { windowLifecycle } from "./native-sidebar-windows.mjs";
 
 const item = "[data-codex-enhancer-item='session-board']";
@@ -533,6 +534,20 @@ async function run(client) {
     mark("native-dropdowns", { sidebarTab: true, boardEscape: true, outsideFocus: true });
     await nativeSidebarReplacement(client);
     if (process.env.HOST_TASKS_LIVE === "1") await verifyNativeStop(client);
+    const lifecycle = process.env.LIFECYCLE_LIVE;
+    if (lifecycle && lifecycle !== "0") {
+        for (const mode of lifecycle === "1" ? ["approval", "input", "failure"] : [lifecycle]) {
+            await client.evaluate("window.restoreAcceptanceAccount()");
+            await client.button("New chat");
+            await until(
+                async () => (await visibleThread(client)) === null,
+                "new lifecycle session",
+            );
+            const start = (prompt) => startOrdinary(client, prompt);
+            if (mode === "failure") await verifyNativeFailure(client, start);
+            else await verifyNativeWaiting(client, mode, start);
+        }
+    }
 }
 
 const target = await until(async () => (await targets())[0], "real Desktop window");

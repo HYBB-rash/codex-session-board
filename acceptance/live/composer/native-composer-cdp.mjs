@@ -102,6 +102,16 @@ function connect(target) {
 }
 const modelSeen = [];
 const heldModelPrompts = new Set();
+const scripts = new Map();
+const failedModelPrompts = new Set();
+
+export function failModelResponse(prompt) {
+    failedModelPrompts.add(prompt);
+}
+
+export function scriptModelResponse(prompt, steps) {
+    scripts.set(prompt, [...steps]);
+}
 
 export function holdModelResponse(prompt) {
     heldModelPrompts.add(prompt);
@@ -116,26 +126,33 @@ const model = createServer(async (req, res) => {
     for await (const p of req) pieces.push(p);
     const body = JSON.parse(Buffer.concat(pieces));
     modelSeen.push(body);
-    res.writeHead(200, { "content-type": "text/event-stream" });
     const input = JSON.stringify(body.input);
+    if ([...failedModelPrompts].some((prompt) => input.includes(prompt))) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "Isolated lifecycle provider failure" } }));
+        return;
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" });
     for (const prompt of heldModelPrompts) {
         if (!input.includes(prompt)) continue;
         const created = { type: "response.created", response: { id: "resp_held_fixture" } };
         res.write(`event: ${created.type}\ndata: ${JSON.stringify(created)}\n\n`);
         return;
     }
-    const reply = "isolated echo";
-    const id = "resp_isolated_composer";
+    const steps = [...scripts].find(([prompt]) => input.includes(prompt))?.[1];
+    const step = steps?.shift();
+    const id = step ? `resp_isolated_${modelSeen.length}` : "resp_isolated_composer";
+    const reply = {
+        id: "fixture-reply",
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "isolated echo" }],
+    };
     for (const record of [
         { type: "response.created", response: { id } },
         {
             type: "response.output_item.done",
-            item: {
-                id: "fixture-reply",
-                type: "message",
-                role: "assistant",
-                content: [{ type: "output_text", text: reply }],
-            },
+            item: step ? await step(body) : reply,
         },
         {
             type: "response.completed",
