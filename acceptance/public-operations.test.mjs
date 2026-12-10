@@ -575,6 +575,42 @@ test("disabling title sync still saves notes and never renames", async (context)
     assert.equal(board.controls.commands.filter(({ kind }) => kind === "move").length, 0);
 });
 
+test("disabling title sync still saves state and never renames", async (context) => {
+    const { board, mcpUpdate, client } = await liveBoard(context, {
+        taskState: "host",
+        mode: "four",
+        syncTitles: false,
+    });
+    await board.step("finished", 1010);
+    const before = board.card();
+    assert.equal(before.state, "review");
+    const start = board.controls.nativeMethods.length;
+    const result = await mcpUpdate(board.edit("defer", "保留备注"));
+    assert.equal(result.isError, undefined);
+    const { session } = result.structuredContent;
+    assert.equal(session.state, "deferred");
+    assert.equal(session.version, before.version + 1);
+    board.reopen();
+    await board.service.refresh();
+    const { sessions } = await client.request("/api/sessions");
+    const saved = sessions.find(({ id }) => id === before.id);
+    assert.equal(saved?.state, "deferred");
+    assert.equal(saved?.version, session.version);
+    assert.equal(saved?.note, "保留备注");
+    assert.equal(saved?.title, before.title);
+    assert.equal(saved?.titleSyncPending, undefined);
+    const forbidden =
+        /^(?:turn\/(?:start|interrupt)|thread\/(?:archive|unarchive|resume|name\/set))$/;
+    assert.deepEqual(
+        board.controls.nativeMethods.slice(start).filter((method) => forbidden.test(method)),
+        [],
+    );
+    assert.equal(
+        board.controls.commands.some(({ kind }) => kind === "move"),
+        false,
+    );
+});
+
 test("manual confirmations append durable change records and rejected saves leave them alone", async (context) => {
     const { board, client, mcpUpdate } = await liveBoard(context);
     const stale = board.edit("save-note", "initial");
