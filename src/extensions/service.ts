@@ -13,6 +13,7 @@ import {
     unattributedInterruption,
 } from "./activity.js";
 import {
+    type ArchiveBatch,
     type ArchiveItem,
     type ArchiveMove,
     ArchivePreconditionError,
@@ -3375,12 +3376,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             | (Partial<ArchiveTarget> & { attemptId?: string; batchId?: unknown })
             | undefined;
         if (path === "/api/archive-batches" && (!body || !Object.keys(body).length))
-            return { batches: archive.batches() };
+            return { batches: visibleArchiveBatches() };
         if (!args?.id) throw new Error("缺少归档批次或会话 ID");
         switch (path) {
             case "/api/archive-batches/check":
-                desktop.knownHosts();
-                return { batch: await archive.check(args.id) };
+                return checkVisibleArchiveBatch(args.id);
             case "/api/archive":
                 if (args.batchId === undefined && args.attemptId && args.updatedAt !== undefined)
                     return {
@@ -3399,9 +3399,36 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         throw new Error("归档请求不完整");
     }
 
+    function cardHostOnline(id: string) {
+        try {
+            return desktop.connected(cardThread(id).hostId);
+        } catch {
+            return false;
+        }
+    }
+
+    function visibleArchiveBatch(batch: ArchiveBatch) {
+        const items = batch.items.filter(({ id }) => cardHostOnline(id));
+        return items.length ? { ...batch, items } : undefined;
+    }
+
+    function visibleArchiveBatches() {
+        return archive.batches().flatMap((batch) => visibleArchiveBatch(batch) ?? []);
+    }
+
+    async function checkVisibleArchiveBatch(id: string) {
+        desktop.knownHosts();
+        const batch = visibleArchiveBatch(await archive.check(id));
+        if (!batch) throw new Error("会话主机当前离线，暂不能读取归档回执");
+        return { batch };
+    }
+
     async function submitArchive(args: ArchiveTarget, attemptId: string, boardRoute?: string) {
         const previous = archive.batches().find(({ id }) => id === attemptId);
-        if (previous?.single && previous.items[0]?.id === args.id) return previous.items[0];
+        if (previous?.single && previous.items[0]?.id === args.id) {
+            if (!cardHostOnline(args.id)) throw new Error("会话主机当前离线，暂不能读取归档回执");
+            return previous.items[0];
+        }
         const { card, connection } = target(args.id);
         const owner = requiredContext();
         const sectionVersion = nativeSectionVersion(
@@ -3556,15 +3583,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function archiveMigrationHostPreview(hostId: HostId, context: SidebarContext) {
-        const receipts = { pending: new Set<string>(), awaiting: new Set<string>() };
-        for (const { id, status } of archive.batches().flatMap(({ items }) => items)) {
-            if (cardThread(id).hostId !== hostId) continue;
-            if (status === "pending" || status === "awaiting") receipts[status].add(id);
-        }
-        const pending = [...receipts.pending];
-        const unsubmitted = [...receipts.awaiting];
         try {
             const active = await activeArchiveDirectory(desktop.capture(hostId));
+            const receipts = { pending: new Set<string>(), awaiting: new Set<string>() };
+            for (const { id, status } of visibleArchiveBatches().flatMap(({ items }) => items)) {
+                if (cardThread(id).hostId !== hostId) continue;
+                if (status === "pending" || status === "awaiting") receipts[status].add(id);
+            }
             const candidates = [...active.values()]
                 .flatMap((thread) => {
                     const id = encodeCardId(hostId, thread.id);
@@ -3573,27 +3598,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     return [{ id, title: thread.name ?? thread.preview, ...decision }];
                 })
                 .sort((left, right) => left.id.localeCompare(right.id));
-            return { hostId, available: true, candidates, pending, unsubmitted };
-        } catch (error) {
             return {
                 hostId,
-                available: false,
-                cachedLegacyCards: cachedArchiveMigrationCards(hostId),
-                error: errorText(error),
-                pending,
-                unsubmitted,
+                available: true,
+                candidates,
+                pending: [...receipts.pending],
+                unsubmitted: [...receipts.awaiting],
             };
+        } catch (error) {
+            return { hostId, available: false, error: errorText(error) };
         }
-    }
-
-    function cachedArchiveMigrationCards(hostId: HostId) {
-        const cards = new Map<string, { id: string; title: string }>();
-        for (const card of [...runtime.legacyCachedCards, ...runtime.taskCache.values()]) {
-            if (card.hostId !== hostId || card.archived || !card.legacyArchivePlacement) continue;
-            const id = encodeCardId(hostId, card.threadId);
-            cards.set(id, { id, title: card.title });
-        }
-        return [...cards.values()].sort((left, right) => left.id.localeCompare(right.id));
     }
 
     async function archiveMigrationPreview() {
@@ -3608,17 +3622,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         ]
             .filter((host) => !hostManagementError(host) && canonicalSessionHost(host) === host)
             .sort();
+        const previews = await Promise.all(
+            hosts.map((host) => archiveMigrationHostPreview(host, context)),
+        );
+        await freshContext(context);
         const report = {
             accountScope: requiredScope(),
             enabled: runtime.ledger.archiveMigrationEnabled === true,
-            hosts: await Promise.all(
-                hosts.map((host) => archiveMigrationHostPreview(host, context)),
+            hosts: previews.map((host) =>
+                !host.available || desktop.connected(host.hostId)
+                    ? host
+                    : { hostId: host.hostId, available: false, error: "会话主机当前离线" },
             ),
-            completed: Object.entries(runtime.ledger.archiveMoves ?? {}).sort(([left], [right]) =>
-                left.localeCompare(right),
-            ),
+            completed: Object.entries(runtime.ledger.archiveMoves ?? {})
+                .filter(([id]) => cardHostOnline(id))
+                .sort(([left], [right]) => left.localeCompare(right)),
         };
-        await freshContext(context);
         const consent = {
             ...report,
             hosts: report.hosts.map(({ error: _diagnostic, ...host }) => host),
@@ -3629,7 +3648,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function rollbackArchiveMoves(context: SidebarContext) {
         const results = [];
         for (const [id, move] of Object.entries(runtime.ledger.archiveMoves ?? {})) {
-            if (move.rolledBack || !move.after) continue;
+            if (move.rolledBack || !move.after || !cardHostOnline(id)) continue;
             const { hostId, threadId } = cardThread(id);
             try {
                 const connection = desktop.capture(hostId);
@@ -3784,7 +3803,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function oldArchiveEvidence() {
-        return runtime.ledger.batches.map((batch) => ({
+        return visibleArchiveBatches().map((batch) => ({
             ...batch,
             items: batch.items.map((item) => ({
                 ...item,
@@ -3811,14 +3830,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function migrationHosts(context: SidebarContext) {
         return [...runtime.hosts]
             .filter(([hostId]) => canonicalSessionHost(hostId) === hostId)
-            .map(([hostId, host]) => ({
-                hostId,
-                store: host.tasks?.store.id ?? null,
-                available: Boolean(
-                    isLive(host) && host.scanComplete && host.tasks && !host.taskError,
-                ),
-                candidates: migrationCandidates(context, hostId, host),
-            }));
+            .map(([hostId, host]) => {
+                const online = desktop.connected(hostId);
+                return {
+                    hostId,
+                    store: online ? (host.tasks?.store.id ?? null) : null,
+                    available: Boolean(
+                        isLive(host) && host.scanComplete && host.tasks && !host.taskError,
+                    ),
+                    candidates: online ? migrationCandidates(context, hostId, host) : [],
+                };
+            });
     }
 
     async function taskMigration(confirm?: unknown) {
@@ -3839,7 +3861,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             hosts: report,
             unsupportedRemoteHosts: unsupportedRemoteHosts(),
             missingLegacyRecords: Object.keys(records)
-                .filter((id) => !reviewed.has(id))
+                .filter((id) => !reviewed.has(id) && cardHostOnline(id))
                 .sort(),
             oldArchiveBatches: oldArchiveEvidence(),
             columnSorts: currentColumnSorts(),

@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { settleArchiveOperation } from "./archive.js";
 import {
     createDesktopConnection,
+    encodeCardId,
     type HostProject,
     hostId,
     localHostId,
@@ -850,11 +851,33 @@ test("an unreadable host task recovers separately from other sessions on the sam
 });
 
 test("Remote Control participates in discovery and task migration alongside SSH", async (testContext) => {
-    const { native, service, settings } = fixture(testContext);
+    const { desktop, native, records, ledgers, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
     native.hosts.push(remoteName, controlHost, wslHost);
     native.remoteHostNames = { [controlHost]: "MacBook Remote Control" };
+    const controlId = encodeCardId(controlHost, first);
+    records[controlId] = { note: "Retained on disk", version: 1, inputVersion: 0 };
+    ledgers.set('["account","user"]', {
+        ...emptyLedger(),
+        batches: [
+            {
+                id: crypto.randomUUID(),
+                createdAt: 1,
+                finishedAt: 2,
+                items: [
+                    {
+                        id: controlId,
+                        title: "Old remote receipt",
+                        version: 1,
+                        inputVersion: 0,
+                        sectionVersion: null,
+                        status: "verified",
+                    },
+                ],
+            },
+        ],
+    });
     const scanned = new Set<string>();
     native.list = (host, { archived }) => {
         scanned.add(host);
@@ -876,13 +899,28 @@ test("Remote Control participates in discovery and task migration alongside SSH"
         "MacBook Remote Control",
     );
     const preview = (await service.request("/api/task-migration/preview")) as {
-        hosts: { hostId: string }[];
+        hosts: { hostId: string; available: boolean; candidates: { id: string }[] }[];
+        oldArchiveBatches: BoardLedger["batches"];
+        missingLegacyRecords: string[];
     };
     assert.deepEqual(preview.hosts.map(({ hostId }) => hostId).sort(), [
         localHostId,
         controlHost,
         remoteName,
     ]);
+    assert.equal(preview.oldArchiveBatches[0]?.items[0]?.id, controlId);
+    desktop.receive({
+        type: "codex-app-server-connection-changed",
+        hostId: controlHost,
+        state: "disconnected",
+    });
+    const offline = (await service.request("/api/task-migration/preview")) as typeof preview;
+    const host = offline.hosts.find(({ hostId }) => hostId === controlHost);
+    assert.equal(host?.available, false);
+    assert.deepEqual(host?.candidates, []);
+    assert.deepEqual(offline.oldArchiveBatches, []);
+    assert.equal(offline.missingLegacyRecords.includes(controlId), false);
+    assert.equal(records[controlId]?.note, "Retained on disk");
 });
 
 test("a paired Remote Control host can edit, archive and restore its own task without SSH", async (context) => {
@@ -2114,6 +2152,44 @@ function archiveClick(
     };
 }
 
+test("archive receipts from disconnected hosts are hidden until the hosts return", async (context) => {
+    const { desktop, ledgers, native, service } = fixture(context);
+    native.hosts.push(remoteName);
+    native.archive = () => assert.fail("A receipt replay must not archive another session");
+    const archived = {
+        status: "archived" as const,
+        title: "Original receipt",
+        version: 1,
+        inputVersion: 0,
+        sectionVersion: null,
+        updatedAt: 1,
+    };
+    const local = { ...archived, id: first };
+    const remote = { ...archived, id: encodeCardId(remoteName, first) };
+    const mixed = { id: crypto.randomUUID(), items: [local, remote], createdAt: 1, finishedAt: 2 };
+    const single = { ...mixed, id: crypto.randomUUID(), items: [remote], single: true as const };
+    const saved = { ...emptyLedger(), batches: [mixed, single] };
+    ledgers.set('["account","user"]', saved);
+    await service.refresh();
+    const list = () => service.request("/api/archive-batches");
+    const check = (id: string) => service.request("/api/archive-batches/check", { id });
+    const replay = () => service.request("/api/archive", { ...remote, attemptId: single.id });
+    assert.deepEqual(await list(), { batches: [mixed, single] });
+    const setConnection = (state: "connected" | "disconnected") =>
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    setConnection("disconnected");
+    const visible = { ...mixed, items: [local] };
+    assert.deepEqual(await list(), { batches: [visible] });
+    assert.deepEqual(await check(mixed.id), { batch: visible });
+    await assert.rejects(check(single.id), /离线/);
+    await assert.rejects(replay(), /离线/);
+    assert.deepEqual(ledgers.get('["account","user"]'), saved);
+    setConnection("connected");
+    await service.refresh();
+    assert.deepEqual(await list(), { batches: [mixed, single] });
+    assert.deepEqual(await replay(), { item: remote });
+});
+
 for (const mode of ["host", "compat"] as const) {
     test(`an interrupted ${mode} archive preflight permits a new click after returning to the account`, async (context) => {
         const { native, service, settings, ledgers } = fixture(context);
@@ -3080,7 +3156,7 @@ test("a restore that might have been sent across an account switch is recovered 
 });
 
 test("archive migration is read-only in preview and continues once for a reconnected owning host", async (testContext) => {
-    const { native, service, desktop, records } = fixture(testContext);
+    const { native, service, desktop, records, ledgers } = fixture(testContext);
     const local = localHostId;
     const remote = hostId(remoteName);
     assert.ok(remote);
@@ -3119,6 +3195,11 @@ test("archive migration is read-only in preview and continues once for a reconne
         inputKey: "[2]",
         confirmedInputKey: "[1]",
     };
+    const offlineId = encodeCardId(remote, second);
+    const completed = {
+        [offlineId]: { from: "section-0", to: "section-1", before: "archived-in-old-section" },
+    };
+    ledgers.set('["account","user"]', { ...emptyLedger(), archiveMoves: completed });
     const moves: string[] = [];
     native.move = ({ hostId: destination, to }) => {
         const target = to === "section-1" ? 1 : 0;
@@ -3135,13 +3216,18 @@ test("archive migration is read-only in preview and continues once for a reconne
     connectivity("disconnected");
     const preview = (await service.request("/api/archive-migration/preview")) as {
         token: string;
-        hosts: { available: boolean }[];
+        hosts: { hostId: string; available: boolean }[];
+        completed: unknown[];
     };
     assert.deepEqual(moves, []);
     assert.deepEqual(
         preview.hosts.map(({ available }) => available),
         [true, false],
     );
+    const offline = preview.hosts.find(({ hostId }) => hostId === remote);
+    assert.deepEqual(Object.keys(offline ?? {}).sort(), ["available", "error", "hostId"]);
+    assert.deepEqual(preview.completed, []);
+    assert.deepEqual(ledgers.get('["account","user"]')?.archiveMoves, completed);
     await service.request("/api/archive-migration/apply", { confirm: preview.token });
     await service.refresh();
     assert.deepEqual(moves, [local]);

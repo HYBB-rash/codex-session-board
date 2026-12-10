@@ -813,15 +813,23 @@ test("a bound migration retains history without exposing cards before the remote
     const priorCalls = nativeCalls.length;
     await assert.rejects(service.request("/api/open", { id: offlineId }), /找不到该会话/);
     const { batches } = runtime.migration.forAccount(storedAccount)?.ledger ?? assert.fail();
-    assert.deepEqual(await service.request("/api/archive-batches"), { batches });
     const remoteBatch = batches.find(({ items }) => items.some(({ id }) => id === offlineId));
     assert.ok(remoteBatch);
-    assert.deepEqual(await service.request("/api/archive-batches/check", { id: remoteBatch.id }), {
-        batch: remoteBatch,
+    assert.deepEqual(await service.request("/api/archive-batches"), {
+        batches: batches.filter(({ id }) => id !== remoteBatch.id),
     });
+    await assert.rejects(
+        service.request("/api/archive-batches/check", { id: remoteBatch.id }),
+        /离线/,
+    );
     assert.equal(nativeCalls.length, priorCalls);
     hosts.push(installedOffline);
     await service.refresh();
+    assert.deepEqual(await service.request("/api/archive-batches"), { batches });
+    assert.deepEqual(await service.request("/api/archive-batches/check", { id: remoteBatch.id }), {
+        batch: remoteBatch,
+    });
+    assert.deepEqual(runtime.migration.forAccount(storedAccount)?.ledger.batches, batches);
     assert.match(service.snapshot().health.remoteConnections[0]?.error ?? "", /fixture offline/);
     const offline = service.snapshot().sessions.find(({ id }) => id === offlineId);
     assertOfflineCard(offline);
