@@ -8,7 +8,7 @@ import {
 import type { CloudReplies, CloudRequest } from "../../extensions/desktop/cloud.js";
 import type { CloudProjectTargets } from "../../extensions/desktop/cloud-project-actions.js";
 import { accountKey, type ThreadId } from "../../extensions/desktop/identity.js";
-import { boardDesktopRequest } from "../../extensions/desktop/main.js";
+import { boardDesktopAccount, boardDesktopRequest } from "../../extensions/desktop/main.js";
 import { readSettings } from "../../extensions/settings.js";
 import { isRecord, object } from "../../object.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./authority/cloud-write-journal.js";
@@ -86,12 +86,7 @@ export function createCloudHost(
     }
 
     async function checkedOwner(scope: string, execute: Execute) {
-        const context = await boardDesktopRequest(execute, { kind: "context" });
-        if (!isRecord(context)) throw new Error("App 工作区不可用");
-        const { accountId, userId } = context;
-        if (typeof accountId !== "string" || typeof userId !== "string")
-            throw new Error("App 工作区不可用");
-        const owner = { accountId, userId };
+        const owner = await boardDesktopAccount(execute, "App 工作区不可用");
         if (cloudWorkspaceScope(accountKey(owner)) !== scope) throw new Error("App 工作区已变更");
         return owner;
     }

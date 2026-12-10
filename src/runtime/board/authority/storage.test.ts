@@ -5,7 +5,31 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { observeCloudRecord } from "../../../extensions/lifecycle.js";
 import { readSettings } from "../../../extensions/settings.js";
-import { boardStorageChannels, cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
+import {
+    boardStorageChannels,
+    boardStorageForWindow,
+    cloudWorkspaceScope,
+    saveCloudWorkspace,
+} from "./storage.js";
+
+test("a new ordinary storage channel requires the current Codex account by default", async () => {
+    const key = JSON.stringify(["account", "user"]);
+    const channel = "codex-enhancer:additional-storage";
+    const calls: unknown[] = [];
+    const channels = new Map([[channel, (input: unknown) => calls.push(input)]]);
+    const access = boardStorageForWindow(channels, async () =>
+        assert.fail("Unexpected cloud access"),
+    );
+    const run = access.get(channel);
+    assert(run);
+    await assert.rejects(
+        run(async () => ({ accountId: "other", userId: "user" }), key),
+        /账号已变更/,
+    );
+    assert.deepEqual(calls, []);
+    await run(async () => ({ accountId: "account", userId: "user" }), key);
+    assert.deepEqual(calls, [key]);
+});
 
 test("a new board starts with the host ledger on either desktop surface", (t) => {
     const root = mkdtempSync(join(tmpdir(), "new-session-board-"));

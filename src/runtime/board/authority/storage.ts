@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ArchiveSettlement } from "../../../extensions/archive.js";
 import { accountKey, cloudThreadId, isUuid } from "../../../extensions/desktop/identity.js";
-import { boardDesktopRequest } from "../../../extensions/desktop/main.js";
+import { boardDesktopAccount } from "../../../extensions/desktop/main.js";
 import type { BoardLedger, LedgerWrite } from "../../../extensions/ledger.js";
 import type { ProjectJournal } from "../../../extensions/project-management-types.js";
 import {
@@ -45,20 +45,6 @@ function readJson(filePath: string): unknown {
 
 export const cloudWorkspaceScope = (account: string) =>
     createHash("sha256").update(account).digest("hex");
-
-export const cloudRecordsChannel = "codex-enhancer:cloud-board-records";
-export const boardLedgerChannel = "codex-enhancer:board-ledger";
-
-export async function verifyLedgerAccount(
-    account: unknown,
-    execute: (script: string) => Promise<unknown>,
-) {
-    const value = await boardDesktopRequest(execute, { kind: "context" });
-    const { accountId, userId } = object<"accountId" | "userId">(value) ?? {};
-    if (typeof accountId !== "string" || typeof userId !== "string")
-        throw new Error("Codex 账号不可用");
-    if (accountKey({ accountId, userId }) !== account) throw new Error("Codex 账号已变更");
-}
 
 function cloudWorkspaceFile(directory: string, scope: string) {
     if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
@@ -231,6 +217,34 @@ export function boardStorageChannels(
         "cloud-board-records": cloudRecord,
     };
     return new Map(Object.entries(channels).map(([name, run]) => [`codex-enhancer:${name}`, run]));
+}
+
+type Execute = (script: string) => Promise<unknown>;
+
+export function boardStorageForWindow(
+    storage: ReturnType<typeof boardStorageChannels>,
+    cloudRecords: (
+        input: unknown,
+        execute: Execute,
+        store: (input: unknown) => unknown,
+    ) => Promise<unknown>,
+) {
+    return new Map(
+        [...storage].map(([channel, store]) => [
+            channel,
+            async (execute: Execute, first: unknown, second?: unknown) => {
+                if (channel === "codex-enhancer:cloud-board-records")
+                    return cloudRecords(first, execute, store);
+                if (channel !== "codex-enhancer:board-ledger-settlement") {
+                    const owner = await boardDesktopAccount(execute, "Codex 账号不可用");
+                    const account =
+                        typeof first === "string" ? first : object<"account">(first)?.account;
+                    if (accountKey(owner) !== account) throw new Error("Codex 账号已变更");
+                }
+                return store(first, second);
+            },
+        ]),
+    );
 }
 
 if (require.main === module) {

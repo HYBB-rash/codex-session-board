@@ -6,10 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { errorText } from "../../error-text.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
 import {
-    boardLedgerChannel,
     boardStorageChannels,
-    cloudRecordsChannel,
-    verifyLedgerAccount,
+    boardStorageForWindow,
 } from "../../runtime/board/authority/storage.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
 import {
@@ -57,13 +55,14 @@ export function officialBoardChannels(
     events?: { confirmation(revision: number): void; recordsChanged(): void },
 ) {
     const storage = boardStorageChannels(directory, "official", events?.recordsChanged);
+    const cloud = createCloudHost(
+        directory,
+        (account) => storage.get("codex-enhancer:board-config")?.(account),
+        events?.confirmation,
+    );
     return {
-        storage,
-        cloud: createCloudHost(
-            directory,
-            (account) => storage.get("codex-enhancer:board-config")?.(account),
-            events?.confirmation,
-        ),
+        storage: boardStorageForWindow(storage, cloud.records),
+        cloud,
         pages: new Set<OfficialPage>(),
     };
 }
@@ -135,17 +134,15 @@ export async function invokeOfficialBoard(
     const execute = (script: string) =>
         evaluate(
             connection,
-            `(() => {
+            `(async () => {
                 if (!(${ownsBridge(binding)})) throw new Error("Codex 看板已重新连接，请重试");
-                return (${script});
+                const value = await (${script});
+                if (!(${ownsBridge(binding)})) throw new Error("Codex 看板已重新连接，请重试");
+                return value;
             })()`,
             30000,
         );
-    if (run) {
-        if (channel === cloudRecordsChannel) return cloud.records(args[0], execute, run);
-        if (channel === boardLedgerChannel) await verifyLedgerAccount(args[0], execute);
-        return run(args[0], args[1]);
-    }
+    if (run) return run(execute, args[0], args[1]);
     switch (channel) {
         case "codex-enhancer:ui-items":
             return { items: [item], autoOpen: false };

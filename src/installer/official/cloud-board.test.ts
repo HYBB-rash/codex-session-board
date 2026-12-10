@@ -76,6 +76,76 @@ test("the official ledger accepts ordinary reads and writes only for the current
     assert.deepEqual(await request(channel, key, update), { committed: true, ledger: update.next });
 });
 
+test("the official session record requires the native account for both request shapes", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-codex-record-owner-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(directory);
+    const channel = "codex-enhancer:board-records";
+    const key = accountKey(account);
+    const other = { ...account, userId: "another-user" };
+    const original = { note: "Current note", version: 1, inputVersion: 0 };
+    const update = { account: key, id: boardId, expected: 0, record: original };
+    native.push(account);
+    await request(channel, update);
+    native.push(other, other);
+    await assert.rejects(request(channel, key), /账号已变更/);
+    await assert.rejects(
+        request(channel, {
+            ...update,
+            expected: 1,
+            record: { ...original, note: "Old window", version: 2 },
+        }),
+        /账号已变更/,
+    );
+    native.push(account);
+    assert.deepEqual(await request(channel, key), {
+        records: { [boardId]: original },
+        legacyCachedCards: [],
+    });
+});
+
+for (const [channel, initial, replacement] of [
+    ["task-cache", [{ id: boardId }], []],
+    ["todo-cache", [{ id: boardId }], []],
+    ...(process.platform === "linux"
+        ? [
+              [
+                  "board-project-journal",
+                  { revision: 1, bindings: [], intents: [] },
+                  { revision: 2, bindings: [], intents: [] },
+              ],
+          ]
+        : []),
+] as const) {
+    test(`the official ${channel} belongs to the current Codex account`, async (t) => {
+        const directory = mkdtempSync(join(tmpdir(), "official-codex-storage-owner-"));
+        t.after(() => rmSync(directory, { recursive: true, force: true }));
+        const { native, request } = fixture(directory);
+        const storage = `codex-enhancer:${channel}`;
+        const key = accountKey(account);
+        const other = { ...account, userId: "another-user" };
+        native.push(account);
+        await request(storage, key, initial);
+        native.push(other, other);
+        await assert.rejects(request(storage, key), /账号已变更/);
+        await assert.rejects(request(storage, key, replacement), /账号已变更/);
+        native.push(account);
+        assert.deepEqual(await request(storage, key), initial);
+    });
+}
+
+test("the official settings require an available current Codex account", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-codex-config-owner-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(join(directory, "session-board"));
+    const channel = "codex-enhancer:board-config";
+    const key = accountKey(account);
+    native.push(null, { ...account, userId: "another-user" }, account);
+    await assert.rejects(request(channel, key), /账号不可用/);
+    await assert.rejects(request(channel, key), /账号已变更/);
+    assert.equal(((await request(channel, key)) as { taskState: string }).taskState, "host");
+});
+
 test("a retired Codex visit can release only its original archive or restore reservation", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-codex-ledger-settlement-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));

@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { ComposerDraft } from "../../composer/contract.js";
+import { object } from "../../object.js";
 import { type CloudDirectoryCheckpoint, isCloudProjectId } from "../cloud-directory.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import { type CloudCommand, parseCloudRequest } from "./cloud.js";
@@ -322,4 +323,13 @@ export function boardDesktopRequest(
         );
     }
     return send();
+}
+
+export async function boardDesktopAccount(
+    execute: (script: string) => Promise<unknown>,
+    unavailable: string,
+): Promise<DesktopAccount> {
+    const value = await boardDesktopRequest(execute, { kind: "context" });
+    const { accountId, userId } = object<"accountId" | "userId">(value) ?? {};
+    return parseAccount(accountId, userId, unavailable);
 }

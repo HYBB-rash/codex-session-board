@@ -7,19 +7,14 @@ import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js
 import { runningVersion } from "../installer/release/store.js";
 import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
-import {
-    boardLedgerChannel,
-    boardStorageChannels,
-    cloudRecordsChannel,
-    verifyLedgerAccount,
-} from "./board/authority/storage.js";
+import { boardStorageChannels, boardStorageForWindow } from "./board/authority/storage.js";
 import { createBoardBroker } from "./board/broker.js";
 import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
 } from "./board/cloud-confirmation.js";
 import { createCloudHost } from "./board/cloud-host.js";
-import { boardFrame, handleBoard, trustedAppFrame } from "./ipc/guard.js";
+import { executeInBoardFrame, handleBoard, trustedAppFrame } from "./ipc/guard.js";
 import {
     createSidebarRegistry,
     isRecord,
@@ -267,16 +262,10 @@ function registerIpc(
         );
         publishBoardEvent("codex-enhancer:cloud-workspace", setting);
     });
-    for (const [channel, handle] of storage)
-        handleBoard(ipcMain, channel, async (event, first, second) => {
-            const execute = (script: string) => event.sender.executeJavaScript(script);
-            if (channel === cloudRecordsChannel) return cloud.records(first, execute, handle);
-            if (channel === boardLedgerChannel) {
-                await verifyLedgerAccount(first, execute);
-                if (!boardFrame(event)) throw new Error("enhancer IPC rejected");
-            }
-            return handle(first, second);
-        });
+    for (const [channel, run] of boardStorageForWindow(storage, cloud.records))
+        handleBoard(ipcMain, channel, (event, first, second) =>
+            run((script) => executeInBoardFrame(event, script), first, second),
+        );
     ipcMain.on("codex-enhancer:proof", (event, payload: unknown) => {
         captureProof(event, payload, BrowserWindow);
     });

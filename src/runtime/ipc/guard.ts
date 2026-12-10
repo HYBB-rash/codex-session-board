@@ -1,4 +1,5 @@
-import type { IpcMain, IpcMainInvokeEvent } from "electron";
+import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron";
+import { whileActive } from "../requests.js";
 
 export interface FrameIdentity {
     url: string;
@@ -21,6 +22,35 @@ export function trustedAppFrame(frame: FrameIdentity | null | undefined): boolea
 export function boardFrame(event: { senderFrame?: FrameIdentity | null }): boolean {
     const frame = event.senderFrame;
     return frame?.parent === null && frame.url.split("?", 1)[0] === "app://-/index.html";
+}
+
+const boardDocuments = new WeakMap<WebContents, AbortController>();
+
+function boardDocument(sender: WebContents): AbortSignal {
+    const current = boardDocuments.get(sender);
+    if (current) return current.signal;
+    const lifetime = new AbortController();
+    function retire() {
+        sender.off("did-navigate", retire);
+        sender.off("render-process-gone", retire);
+        sender.off("destroyed", retire);
+        boardDocuments.delete(sender);
+        lifetime.abort(new Error("enhancer IPC rejected"));
+    }
+    sender.on("did-navigate", retire);
+    sender.on("render-process-gone", retire);
+    sender.on("destroyed", retire);
+    boardDocuments.set(sender, lifetime);
+    return lifetime.signal;
+}
+
+export async function executeInBoardFrame(event: IpcMainInvokeEvent, script: string) {
+    const frame = event.senderFrame;
+    if (!frame || !boardFrame(event)) throw new Error("enhancer IPC rejected");
+    const { sender } = event;
+    const value = await whileActive(boardDocument(sender), () => sender.executeJavaScript(script));
+    if (event.senderFrame !== frame || !boardFrame(event)) throw new Error("enhancer IPC rejected");
+    return value;
 }
 
 export function handleBoard(
