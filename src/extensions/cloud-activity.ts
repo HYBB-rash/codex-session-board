@@ -51,6 +51,7 @@ export function cloudTerminalMessage(phase?: Phase): string | undefined {
     } catch {
         return;
     }
+    return undefined;
 }
 
 function validEarlierReply(replyAt: number | null, terminalAt: number) {
