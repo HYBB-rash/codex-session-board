@@ -22,7 +22,7 @@ Host and cloud commits follow separate [ownership boundaries](../product-princip
 
 The [migration decoder](../../src/migration/session-placement.ts) reads historical placement. Migration builds candidates from native sections and verifiable historical data. The host’s confirmed execution evidence takes precedence. Old execution and decision fields in the compatibility ledger cannot establish host facts. Cloud commits check the workspace, conversation key, and revision, then derive the phase while holding the write lock. A legacy manual placement without a confirmed phase requires the user to resume automatic management and trigger an immediate fact check. [Cloud commit](../../src/runtime/board/storage.ts) · [Workspace check](../../src/runtime/board/cloud-host.ts)
 
-Codex checks the host's active directory for edit eligibility and the ledger revision for concurrency. Cloud rejections feed fresh execution evidence into recovery. The journal preserves uncertain submissions for readback. [Native concurrency contract](../product-principles.md#archive) · [Host edits](../../src/extensions/service.ts) · [Cloud regression](../../src/runtime/board/cloud-board.test.ts)
+Codex checks the host's active directory before editing. Cloud edits require an App detail read that still applies to the workspace and session at submit. Rejections can trigger recovery. The journal preserves uncertain submissions for readback. [Native concurrency contract](../product-principles.md#archive) · [Host edits](../../src/extensions/service.ts) · [Cloud regression](../../src/runtime/board/cloud-board.test.ts)
 
 ## Legacy title jobs
 
