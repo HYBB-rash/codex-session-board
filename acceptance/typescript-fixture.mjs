@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
     existsSync,
     linkSync,
@@ -63,13 +64,22 @@ function observation(phase, clock) {
     return { status: statuses[phase], turn };
 }
 
-function taskFiles(method, { path, command, dataBase64 }, directory) {
+function taskFiles(method, { path, command, cwd, dataBase64 }, directory) {
     const ownedPath = (value) => {
         assert.ok(value?.startsWith(`${directory}/`));
         return value;
     };
     switch (method) {
         case "command/exec":
+            if (command[3] === "enhancer-ledger-publication") {
+                try {
+                    execFileSync("/bin/sh", command.slice(1), { cwd: ownedPath(cwd) });
+                    return { exitCode: 0 };
+                } catch (error) {
+                    if (!Number.isSafeInteger(error.status)) throw error;
+                    return { exitCode: error.status };
+                }
+            }
             if (command[0] === "/bin/sh") mkdirSync(ownedPath(command[4]), { recursive: true });
             else {
                 assert.equal(command[0], "/bin/ln");
