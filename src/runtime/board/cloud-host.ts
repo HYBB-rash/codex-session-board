@@ -13,7 +13,7 @@ import { readSettings } from "../../extensions/settings.js";
 import { isRecord, object } from "../../object.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./authority/cloud-write-journal.js";
 import { cloudWorkspaceScope, saveCloudWorkspace } from "./authority/storage.js";
-import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
+import { type CloudCatalogRefresh, createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import type { CloudConfirmation } from "./cloud-confirmation.js";
 
@@ -91,6 +91,28 @@ export function createCloudHost(
 
     function requireEnabled(account: string, scope: string) {
         if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
+    }
+
+    function projectDirectory(scope: string, result: CloudCatalogRefresh) {
+        const { resume: _resume, ...catalog } = result.catalog;
+        if (catalog.complete && !catalog.conflicts.length) {
+            try {
+                catalogue.saveSnapshot(scope, {
+                    checkedAt: result.checkedAt,
+                    conversations: catalog.conversations,
+                    projects: catalog.projects,
+                });
+            } catch {}
+        }
+        return {
+            ...result,
+            catalog: {
+                ...catalog,
+                conversations: catalog.conversations.map(
+                    catalogue.includeArchiveConfirmation(scope),
+                ),
+            },
+        };
     }
 
     async function desktop(
@@ -212,26 +234,26 @@ export function createCloudHost(
                         command.action === "directory" ? command.checkpoint : undefined,
                     ) as Promise<CloudReplies[Request["action"]]>,
             };
-            current();
-            const result = await refresh.read(scope, force, app, owner, current);
-            await checkedOwner(scope, execute);
-            current();
-            const { resume: _resume, ...catalog } = result.catalog;
-            return {
-                ...result,
-                catalog: {
-                    ...catalog,
-                    conversations: catalog.conversations.map(
-                        catalogue.includeArchiveConfirmation(scope),
-                    ),
+            return refresh.read(
+                scope,
+                force,
+                app,
+                owner,
+                current,
+                async (result, assertCurrent) => {
+                    await checkedOwner(scope, execute);
+                    assertCurrent();
+                    return projectDirectory(scope, result);
                 },
-            };
+            );
         },
-        async catalogue(scope: unknown, input: unknown, execute: Execute) {
+        async catalogue(args: readonly unknown[], execute: Execute) {
+            const [scope] = args;
+            if (args.length > 1) throw new Error("云端目录缓存对窗口只读");
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
             const account = accountKey(await checkedOwner(scope, execute));
-            if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
-            return catalogue.snapshot(scope, input);
+            requireEnabled(account, scope);
+            return catalogue.snapshot(scope);
         },
         async setWorkspace(input: unknown, execute: Execute) {
             if (!isRecord(input)) throw new Error("云端工作区设置无效");

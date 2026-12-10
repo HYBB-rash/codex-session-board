@@ -23,7 +23,7 @@ export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "pro
 type CatalogueState = CloudCatalogueSnapshot & { confirmedAt: Record<string, number> };
 
 type CatalogueWrite =
-    | { kind: "snapshot"; input: unknown }
+    | { kind: "snapshot"; input: CloudCatalogueSnapshot }
     | { kind: "confirm"; id: ThreadId; value: unknown; change: CloudChange }
     | {
           kind: "observe";
@@ -203,8 +203,9 @@ function catalogueStorage(directory: string) {
                         break;
                     case "snapshot": {
                         const next = catalogue(update.input);
-                        if (next.checkedAt >= (cached?.checkedAt ?? 0))
-                            atomicWrite(file, mergeSavedCatalogue(next, cached));
+                        if (next.checkedAt < (cached?.checkedAt ?? 0)) break;
+                        const merged = mergeSavedCatalogue(next, cached);
+                        if (!isDeepStrictEqual(merged, cached)) atomicWrite(file, merged);
                         break;
                     }
                 }
@@ -232,15 +233,14 @@ export function cloudCatalogueStore(directory: string) {
                 return retainCloudArchiveConfirmation(row, stamps.get(row.id));
             };
         },
-        snapshot(scope: string, input?: unknown): CloudCatalogueSnapshot | null {
-            if (input !== undefined) {
-                write(scope, { kind: "snapshot", input });
-                return null;
-            }
+        snapshot(scope: string): CloudCatalogueSnapshot | null {
             const cached = load(fileFor(scope));
             if (!cached) return null;
             const { checkedAt, conversations, projects } = cached;
             return { checkedAt, conversations, projects };
+        },
+        saveSnapshot(scope: string, input: CloudCatalogueSnapshot) {
+            write(scope, { kind: "snapshot", input });
         },
         confirm(scope: string, id: ThreadId, value: unknown, change: CloudChange) {
             return write(scope, { kind: "confirm", id, value, change }) ?? undefined;

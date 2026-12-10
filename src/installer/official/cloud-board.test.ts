@@ -3,23 +3,29 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { accountKey } from "../../extensions/desktop/identity.js";
+import { accountKey, isThreadId } from "../../extensions/desktop/identity.js";
 import type { PendingCloudWrite } from "../../runtime/board/authority/cloud-write-journal.js";
 import { cloudWorkspaceScope } from "../../runtime/board/authority/storage.js";
 import type { CloudCatalogRefresh } from "../../runtime/board/cloud-catalog-refresh.js";
+import { cloudCatalogueStore } from "../../runtime/board/cloud-catalog-store.js";
 import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
 import type { CdpConnection } from "./attach.js";
 import { invokeOfficialBoard, officialBoardChannels } from "./board.js";
 
 const account = { accountId: "cloud-workspace", userId: "user" };
 const scope = cloudWorkspaceScope(accountKey(account));
-const boardId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const boardId = thread("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 const desktop = "codex-enhancer:board-desktop";
 const workspace = "codex-enhancer:cloud-workspace";
 const records = "codex-enhancer:cloud-board-records";
 const pending = "codex-enhancer:cloud-pending-writes";
 const catalogue = "codex-enhancer:cloud-catalogue";
 const readDirectory = "codex-enhancer:cloud-directory";
+
+function thread(id: string) {
+    assert(isThreadId(id));
+    return id;
+}
 
 function deferred<Value>() {
     let resolve!: (value: Value) => void;
@@ -190,6 +196,7 @@ test("a retired Codex visit can release only its original archive or restore res
 });
 
 test("official windows share both catalogue reads and a recent result, while manual refresh reads again", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1000 });
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-shared-directory-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const channels = officialBoardChannels(directory);
@@ -206,7 +213,7 @@ test("official windows share both catalogue reads and a recent result, while man
     const forwarded = second.request(readDirectory, scope, false);
     await t.waitFor(() => assert.equal(second.calls(), 1));
     pass.resolve(rows);
-    const result = await scanning;
+    const result = (await scanning) as CloudCatalogRefresh;
     assert.deepEqual(await forwarded, result);
     assert.equal(first.calls(), 5);
     assert.equal(second.calls(), 2);
@@ -214,9 +221,11 @@ test("official windows share both catalogue reads and a recent result, while man
     second.native.push(account, account);
     assert.deepEqual(await second.request(readDirectory, scope, false), result);
     assert.equal(second.calls(), 4);
+    t.mock.timers.tick(5000);
     second.native.push(account, rows, { ...rows, rateLimited: true }, account);
     const limited = (await second.request(readDirectory, scope, true)) as CloudCatalogRefresh;
     assert.equal(limited.catalog.complete, false);
+    assert.equal(cloudCatalogueStore(directory).snapshot(scope)?.checkedAt, 1000);
     assert.equal(second.calls(), 8);
     first.native.push(account, account);
     const skipped = (await first.request(readDirectory, scope, true)) as CloudCatalogRefresh;
@@ -686,7 +695,8 @@ test("cloud confirmation notifications contain a revision and only the current w
     });
 });
 
-test("the official bridge restores cloud catalogue metadata only for the enabled App workspace", async (t) => {
+test("only an App directory scan can save the enabled workspace catalogue", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1000 });
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-catalogue-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const first = fixture(directory);
@@ -705,24 +715,58 @@ test("the official bridge restores cloud catalogue metadata only for the enabled
             },
         ],
     };
-    first.native.push(account, account);
+    first.native.push(account);
     await first.request(workspace, { accountScope: scope, enabled: true });
-    await first.request(catalogue, scope, {
-        ...saved,
+    first.native.push(account);
+    await assert.rejects(first.request(catalogue, scope, saved), /只读/);
+    assert.equal(await first.request(catalogue, scope), null);
+
+    const appDirectory = {
+        projects: [],
         conversations: [
             { ...saved.conversations[0], activity: { phase: "private" }, running: true },
         ],
-    });
+        conflicts: [],
+        issues: [],
+    };
+    first.native.push(account, appDirectory, appDirectory, account);
+    await first.request(readDirectory, scope, true);
 
     const reopened = fixture(directory);
-    reopened.native.push(account, account);
-    await reopened.request(catalogue, scope, { ...saved, checkedAt: 999, conversations: [] });
+    reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), saved);
-    reopened.native.push({ ...account, userId: "other-user" });
+    t.mock.timers.tick(1000);
+    const other = { ...account, userId: "other-user" };
+    reopened.native.push(account, appDirectory, appDirectory, other, account);
+    await assert.rejects(reopened.request(readDirectory, scope, true), /App 工作区已变更/);
+    assert.deepEqual(await reopened.request(catalogue, scope), saved);
+    reopened.native.push(other);
     await assert.rejects(reopened.request(catalogue, scope), /App 工作区已变更/);
     reopened.native.push(account, account);
     await reopened.request(workspace, { accountScope: scope, enabled: false });
     await assert.rejects(reopened.request(catalogue, scope), /已停用/);
+});
+
+test("a catalogue cannot be saved after its workspace was disabled and re-enabled", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "official-cloud-catalogue-retired-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const channels = officialBoardChannels(directory);
+    const first = fixture(directory, channels);
+    const second = fixture(directory, channels);
+    const nativeDirectory = { projects: [], conversations: [], conflicts: [], issues: [] };
+    const verify = deferred<typeof account>();
+    const setting = { accountScope: scope, enabled: true };
+    first.native.push(account);
+    await first.request(workspace, setting);
+    first.native.push(account, nativeDirectory, nativeDirectory, verify.promise);
+    const old = first.request(readDirectory, scope, true);
+    await t.waitFor(() => assert.equal(first.calls(), 5));
+    second.native.push(account, account, account);
+    await second.request(workspace, { ...setting, enabled: false });
+    await second.request(workspace, setting);
+    verify.resolve(account);
+    await assert.rejects(old, /工作区设置已变更/);
+    assert.equal(await second.request(catalogue, scope), null);
 });
 
 test("a cloud archive confirmation survives reopening before the first catalogue scan", async (t) => {
@@ -778,8 +822,8 @@ test("a cloud archive confirmation survives reopening before the first catalogue
         projects: [],
         conversations: [{ ...archived, archiveConfirmedAt: 1 }],
     };
-    reopened.native.push(account, account, { status: "confirmed", row: active }, account);
-    await reopened.request(catalogue, scope, incoming);
+    cloudCatalogueStore(directory).saveSnapshot(scope, incoming);
+    reopened.native.push(account, { status: "confirmed", row: active }, account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...incoming,
         conversations: [confirmed],
@@ -817,16 +861,16 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     };
     const work = {
         ...chat,
-        id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        id: thread("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
         title: "Work",
         origin: "tpp",
         archived: true,
     };
     const saved = { checkedAt: 1000, projects: [], conversations: [chat, work] };
     const { native, request } = fixture(directory);
-    native.push(account, account);
+    cloudCatalogueStore(directory).saveSnapshot(scope, saved);
+    native.push(account);
     await request(workspace, { accountScope: scope, enabled: true });
-    await request(catalogue, scope, saved);
     const renamed = { ...chat, title: "Renamed" };
     const archived = { ...renamed, archived: true };
     const confirmed = { ...archived, archiveConfirmedAt: 2000 };
@@ -853,10 +897,14 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
         ...saved,
         conversations: [confirmed, restored],
     });
-    const extra = { ...chat, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", title: "More history" };
+    const extra = {
+        ...chat,
+        id: thread("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+        title: "More history",
+    };
     const earlierRead = { ...saved, checkedAt: 1001, conversations: [chat, work, extra] };
-    reopened.native.push(account, account);
-    await reopened.request(catalogue, scope, earlierRead);
+    cloudCatalogueStore(directory).saveSnapshot(scope, earlierRead);
+    reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...earlierRead,
         conversations: [confirmed, restored, extra],
@@ -866,8 +914,8 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
         checkedAt: Date.now() + 1,
         conversations: [{ ...archived, title: "Newer App title" }, restored],
     };
-    reopened.native.push(account, account);
-    await reopened.request(catalogue, scope, currentRead);
+    cloudCatalogueStore(directory).saveSnapshot(scope, currentRead);
+    reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...currentRead,
         conversations: [{ ...confirmed, title: "Newer App title" }, restored],
@@ -904,9 +952,9 @@ test("another window can confirm a pending cloud archive and immediately restore
     const first = fixture(directory, channels);
     const other = fixture(directory, channels);
     const dispatch = deferred<{ status: "pending" }>();
-    first.native.push(account, account, dispatch.promise);
+    cloudCatalogueStore(directory).saveSnapshot(scope, saved);
+    first.native.push(account, dispatch.promise);
     await first.request(workspace, { accountScope: scope, enabled: true });
-    await first.request(catalogue, scope, saved);
     const archive = first.request(desktop, write);
     other.native.push(account);
     const [pendingWrite] = (await other.request(pending, scope)) as PendingCloudWrite[];
@@ -967,9 +1015,9 @@ test("an observed App change survives reopening without accepting a delayed olde
     const read = { ...account, kind: "cloud", action: "read", id: boardId };
     const observe = { ...read, observe: true };
     const { native, request } = fixture(directory);
-    native.push(account, account, archived, account);
+    cloudCatalogueStore(directory).saveSnapshot(scope, saved);
+    native.push(account, archived, account);
     await request(workspace, { accountScope: scope, enabled: true });
-    await request(catalogue, scope, saved);
     assert.deepEqual(await request(desktop, read), archived);
     assert.deepEqual(await request(catalogue, scope), saved);
 
@@ -994,9 +1042,9 @@ test("an observed App change survives reopening without accepting a delayed olde
     await request(desktop, observe);
     finishStale(archived);
     await stale;
-    reopened.native.push(account, account);
     const olderDirectory = { ...saved, checkedAt: 1001 };
-    await reopened.request(catalogue, scope, olderDirectory);
+    cloudCatalogueStore(directory).saveSnapshot(scope, olderDirectory);
+    reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...olderDirectory,
         conversations: [restored],
@@ -1018,9 +1066,9 @@ test("cloud catalogue replies retain their time through summary reads and can be
     const snapshot = { checkedAt: 1000, projects: [], conversations: [row] };
     const observe = { ...account, kind: "cloud", action: "read", id: boardId, observe: true };
     const { native, request } = fixture(directory);
-    native.push(account, account, { ...row, activity: { replyAt: 18, turnId: "private" } });
+    cloudCatalogueStore(directory).saveSnapshot(scope, snapshot);
+    native.push(account, { ...row, activity: { replyAt: 18, turnId: "private" } });
     await request(workspace, { accountScope: scope, enabled: true });
-    await request(catalogue, scope, snapshot);
     await request(desktop, observe);
     const reopened = fixture(directory);
     reopened.native.push(account);
@@ -1031,8 +1079,8 @@ test("cloud catalogue replies retain their time through summary reads and can be
 
     const current = { ...row, updatedAt: 50, title: "Renamed" };
     const next = { ...snapshot, checkedAt: Date.now() + 1, conversations: [current] };
-    reopened.native.push(account, { ...current, activity: null }, account);
-    await reopened.request(catalogue, scope, next);
+    cloudCatalogueStore(directory).saveSnapshot(scope, next);
+    reopened.native.push({ ...current, activity: null }, account);
     await reopened.request(desktop, observe);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...next,

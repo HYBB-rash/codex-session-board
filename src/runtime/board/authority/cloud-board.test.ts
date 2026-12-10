@@ -21,6 +21,7 @@ import type { CardRecord } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import { groupSessionColumns } from "../../../ui/sorting.js";
+import { createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "../cloud-catalog-store.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { createTaskSidebarBoard } from "../task-sidebar.js";
@@ -240,11 +241,8 @@ test("saved cloud projects remain visible during startup and require App confirm
             requests.push("prefetch");
             return [current];
         },
-        catalogueCache: {
-            async load() {
-                return { checkedAt: 500, conversations: [], projects: [existing, removed] };
-            },
-            async save() {},
+        async readCatalogue() {
+            return { checkedAt: 500, conversations: [], projects: [existing, removed] };
         },
     });
     const base = { accountScope: owner.accountScope, states: {}, sessions: [] };
@@ -304,10 +302,7 @@ test("a cold board can open a project draft before history returns", async () =>
             commands.push("projects");
             return [early];
         },
-        catalogueCache: {
-            load: async () => null,
-            async save() {},
-        },
+        readCatalogue: async () => null,
     });
     const base = { accountScope: owner.accountScope, states: {}, sessions: [] };
     try {
@@ -800,7 +795,6 @@ for (const delay of [60000, 120001]) {
         let clock = 1000000;
         let directoryReads = 0;
         const changed = { ...chat, title: "Saved during the pause" };
-        const scanStarts: number[] = [];
         const desktop = createDesktopConnection({
             bootstrap: () => null,
             async send() {},
@@ -837,12 +831,6 @@ for (const delay of [60000, 120001]) {
                 owner: () => owner,
                 load: async () => ({}),
                 async save() {},
-                catalogueCache: {
-                    load: async () => null,
-                    async save(_scope, snapshot) {
-                        scanStarts.push(snapshot.checkedAt);
-                    },
-                },
             },
             () => clock,
         );
@@ -866,7 +854,6 @@ for (const delay of [60000, 120001]) {
         clock += delay;
         const settled = await board.snapshot(base, true);
         assert.equal(directoryReads, delay > 120000 ? 4 : 3);
-        assert.deepEqual(scanStarts, [delay > 120000 ? clock : 1000000]);
         assert.equal(settled.sessions[0]?.title, changed.title);
         assert.equal(settled.archivedSessions[0]?.threadId, archive.id);
         assert("cloudIssues" in settled);
@@ -939,15 +926,12 @@ test("direct editing and opening saved cloud cards use an exact App read during 
         async save({ id, record }) {
             stored = { ...stored, [id]: record };
         },
-        catalogueCache: {
-            async load() {
-                return {
-                    checkedAt: 500,
-                    conversations: [chat, work],
-                    projects: [{ id: "g-p-current", title: "Current project" }],
-                };
-            },
-            async save() {},
+        async readCatalogue() {
+            return {
+                checkedAt: 500,
+                conversations: [chat, work],
+                projects: [{ id: "g-p-current", title: "Current project" }],
+            };
         },
     });
     const base = {
@@ -1062,11 +1046,8 @@ test("a newer cross-window archive prevents editing after a delayed cache lookup
         async readConfirmation() {
             return { revision: 1, row: archived };
         },
-        catalogueCache: {
-            async load() {
-                return { checkedAt: 500, conversations: [chat], projects: [] };
-            },
-            async save() {},
+        async readCatalogue() {
+            return { checkedAt: 500, conversations: [chat], projects: [] };
         },
     });
     const base = {
@@ -1180,11 +1161,8 @@ for (const { source, archive } of cachedArchiveCases) {
             async save() {
                 assert.fail("changing archive state does not rewrite the board record");
             },
-            catalogueCache: {
-                async load() {
-                    return { checkedAt: 100, conversations: [before, unknown], projects: [] };
-                },
-                async save() {},
+            async readCatalogue() {
+                return { checkedAt: 100, conversations: [before, unknown], projects: [] };
             },
         });
         const base = {
@@ -1308,6 +1286,10 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
                 : { ...catalogue, conversations: rows };
         },
     });
+    const refresh = createCloudCatalogRefresh(
+        (scope) => cache.get(scope) ?? null,
+        () => clock,
+    );
     const ports = {
         owner: () => currentOwner,
         load: async () => records,
@@ -1315,13 +1297,15 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
             assert.equal(expected, records[id]?.version);
             records[id] = record;
         },
-        catalogueCache: {
-            async load(scope: string) {
-                return cache.get(scope) ?? null;
-            },
-            async save(scope: string, snapshot: CloudCatalogueSnapshot) {
-                cache.set(scope, snapshot);
-            },
+        async readDirectory(scope: string, force: boolean) {
+            const result = await refresh.read(scope, force, desktop, currentOwner, () => {});
+            const { complete, conflicts, conversations, projects } = result.catalog;
+            if (complete && !conflicts.length)
+                cache.set(scope, { checkedAt: result.checkedAt, conversations, projects });
+            return result;
+        },
+        async readCatalogue(scope: string) {
+            return cache.get(scope) ?? null;
         },
     };
     const base = {
@@ -1648,7 +1632,7 @@ test("known cloud reply times sort a reopened column even when a fresh directory
         owner: () => owner,
         load: async () => records,
         async save() {},
-        catalogueCache: { load: () => cache, async save() {} },
+        readCatalogue: () => cache,
     });
     const base = {
         accountScope: owner.accountScope,
@@ -1877,10 +1861,7 @@ test("cached unfinished cloud cards recheck before the first page and catalogue 
             async save({ id, record }) {
                 records[id] = record;
             },
-            catalogueCache: {
-                load: async () => ({ checkedAt: 900000, conversations: rows, projects: [] }),
-                async save() {},
-            },
+            readCatalogue: async () => ({ checkedAt: 900000, conversations: rows, projects: [] }),
         },
         () => 1000000,
     );
@@ -3744,11 +3725,8 @@ test("saved Chat and Work accept placement and priority before the catalogue loa
             assert.equal(update.expected, records[update.id]?.version);
             records[update.id] = update.record;
         },
-        catalogueCache: {
-            async load() {
-                return { checkedAt: 500, conversations, projects: [] };
-            },
-            async save() {},
+        async readCatalogue() {
+            return { checkedAt: 500, conversations, projects: [] };
         },
     });
     const base = {

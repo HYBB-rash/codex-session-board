@@ -364,32 +364,37 @@ export function createCloudCatalogRefresh(
             app: Pick<DesktopConnection, "cloud">,
             owner: DesktopAccount,
             assertWorkspace: () => void,
+            accept?: (
+                result: CloudCatalogRefresh,
+                assertCurrent: () => void,
+            ) => Promise<CloudCatalogRefresh>,
         ): Promise<CloudCatalogRefresh> {
             const { state, current } = workspace(scope, assertWorkspace);
+            const deliver = (result: CloudCatalogRefresh) => {
+                current();
+                return accept ? accept(result, current) : result;
+            };
             if (state.pending) {
                 try {
                     const result = await state.pending;
-                    current();
-                    return result;
+                    return deliver(result);
                 } catch {
                     current();
                 }
             }
             if (state.cooldown.paused())
-                return {
+                return deliver({
                     catalog: paused(),
                     checkedAt: clock(),
                     pausedUntil: state.cooldown.until(),
-                };
+                });
             const recent = fresh(state.recent);
-            if (!force && recent) return remembered(scope, recent);
+            if (!force && recent) return deliver(remembered(scope, recent));
             delete state.recent;
             state.pending ??= scan(state, app, owner, current).finally(() => {
                 delete state.pending;
             });
-            const result = await state.pending;
-            current();
-            return result;
+            return deliver(await state.pending);
         },
         invalidate(scope: string) {
             const state = workspaces.get(scope);

@@ -362,16 +362,11 @@ function desktopBoard(
             ipcRenderer.invoke(cloudConfirmationChannel, scope, revision) as Promise<
                 CloudConfirmation | undefined
             >,
-        catalogueCache: {
-            load: (scope) =>
-                ipcRenderer.invoke(
-                    "codex-enhancer:cloud-catalogue",
-                    scope,
-                ) as Promise<CloudCatalogueSnapshot | null>,
-            async save(scope, snapshot) {
-                await ipcRenderer.invoke("codex-enhancer:cloud-catalogue", scope, snapshot);
-            },
-        },
+        readCatalogue: (scope) =>
+            ipcRenderer.invoke(
+                "codex-enhancer:cloud-catalogue",
+                scope,
+            ) as Promise<CloudCatalogueSnapshot | null>,
         load: (account) =>
             ipcRenderer.invoke("codex-enhancer:cloud-board-records", account) as ReturnType<
                 CloudBoardPorts["load"]

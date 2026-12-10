@@ -117,10 +117,7 @@ export interface CloudBoardPorts {
     readDirectory?(scope: string, force: boolean): Promise<CloudCatalogRefresh>;
     readProjects?(owner: DesktopAccount): Promise<CloudProject[]>;
     readConfirmation?(scope: string, revision: number): Promise<CloudConfirmation | undefined>;
-    catalogueCache?: {
-        load(scope: string): Promise<CloudCatalogueSnapshot | null>;
-        save(scope: string, snapshot: CloudCatalogueSnapshot): Promise<void>;
-    };
+    readCatalogue?(scope: string): Promise<CloudCatalogueSnapshot | null>;
     load(scope: string): Promise<Record<string, CardRecord>>;
     save(update: RecordWrite): Promise<void>;
 }
@@ -680,9 +677,9 @@ export function createCloudBoard(
     }
 
     function restoreCatalogue(active: Visit) {
-        if (active.cacheRead || !ports.catalogueCache) return;
-        active.cacheRead = ports.catalogueCache
-            .load(active.owner.accountScope)
+        if (active.cacheRead || !ports.readCatalogue) return;
+        active.cacheRead = ports
+            .readCatalogue(active.owner.accountScope)
             .then((cached) => {
                 if (!cached || current() !== active) return;
                 restoreReplyTimes(active, cached.conversations);
@@ -692,20 +689,6 @@ export function createCloudBoard(
                 }
                 publish();
             })
-            .catch(() => {});
-    }
-
-    async function saveConfirmedCatalogue(
-        active: Visit,
-        catalog: CloudDirectory,
-        checkedAt: number,
-    ) {
-        active.catalogComplete = true;
-        if (catalog.conflicts.length) return;
-        delete active.cached;
-        const { conversations, projects } = catalog;
-        await ports.catalogueCache
-            ?.save(active.owner.accountScope, { checkedAt, conversations, projects })
             .catch(() => {});
     }
 
@@ -755,11 +738,11 @@ export function createCloudBoard(
                 delete expected.recent;
                 delete expected.recentProjects;
                 delete expected.error;
-                if (catalog.complete) {
-                    delete expected.archivedHistory;
-                    delete expected.activeNextOffset;
-                    await saveConfirmedCatalogue(expected, next, checkedAt);
-                }
+                if (!catalog.complete) return;
+                delete expected.archivedHistory;
+                delete expected.activeNextOffset;
+                expected.catalogComplete = true;
+                if (!next.conflicts.length) delete expected.cached;
             })
             .catch((error: unknown) => {
                 if (current() === expected && !noteCatalogueLimit(expected, error))
