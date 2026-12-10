@@ -160,7 +160,7 @@ MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--s
 
 ## 设置与迁移
 
-在 `state/session-board/config.json` 可为兼容模式设置 `mode`（`four`、`five` 或 `legacy`）。现有界面默认显示四个生命周期列和未归列区。旧 `syncTitles` 开关默认关闭，仅保留作兼容。卡片标题右侧的「归档会话」执行单条 Codex 归档，顶部「已归档会话」用于查找、查看和恢复由看板归档的会话。旧配置中的定时间隔不生效。
+增强入口首次创建 `state/session-board/` 时启用宿主账本。已有目录沿用原配置，即使其中没有 `config.json`。兼容模式仍可在 `config.json` 中设置 `mode`（`four`、`five` 或 `legacy`）。卡片标题右侧的「归档会话」执行单条 Codex 归档，顶部「已归档会话」用于查找、查看和恢复已确认的归档会话。
 
 macOS 官方窗口默认显示任务分区切换、项目范围、宽版看板入口和「近期结果」。可分别用 `taskSidebar: false` 和 `recentResults: false` 关闭任务侧栏和近期结果。已有状态和备注沿用原有存储，切换到主机共享任务状态时按[主机任务迁移流程](scripts/host-task-migration.md)核对后启用。
 
