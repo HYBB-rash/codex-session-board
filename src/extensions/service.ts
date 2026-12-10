@@ -74,6 +74,7 @@ import {
     createLedgerTransactions,
     emptyLedger,
     expiredLedgerReceipt,
+    isExpiredLedgerReceipt,
     type LedgerReceipt,
     type LedgerWrite,
 } from "./ledger.js";
@@ -2918,19 +2919,28 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function rejectExpiredArchive(owner: BoardAccountContext, rejection: ArchiveRejection) {
+        return reconcileAccountLedger(owner, (latest) =>
+            settleArchiveRejection(latest, rejection),
+        ).catch(reportFailure("board-archive-rejection-failed"));
+    }
+
+    function reconcileAccountLedger(
+        owner: BoardAccountContext,
+        settle: (latest: BoardLedger) => BoardLedger,
+    ) {
         const account = accountKey(owner);
         return enqueueLedger(async () => {
             let expected = await ports.loadLedger(account);
             for (let attempt = 0; attempt < 3; attempt++) {
-                const next = settleArchiveRejection(expected, rejection);
+                const next = settle(expected);
                 if (next === expected) break;
                 const receipt = await ports.writeLedger(account, { expected, next });
                 if (receipt.committed) break;
-                if (attempt === 2) throw new Error("归档回执未提交，账本仍在变更");
+                if (attempt === 2) throw new Error("操作回执未提交，账本仍在变更");
                 expected = receipt.ledger;
             }
             await reloadCurrentLedger(account);
-        }).catch(reportFailure("board-archive-rejection-failed"));
+        });
     }
 
     function sortColumn(requested: SortPreference & { state: string }) {
@@ -3180,16 +3190,36 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    function archiveRestoreIntent(id: string, intent: ArchiveRestore | undefined) {
+    function replaceRestoreIntent(
+        ledger: BoardLedger,
+        id: string,
+        expected: ArchiveRestore | undefined,
+        intent: ArchiveRestore | undefined,
+    ): BoardLedger {
+        if (!sameJsonValue(ledger.archiveRestores?.[id], expected)) return ledger;
+        const next = { ...ledger.archiveRestores };
+        if (intent) next[id] = intent;
+        else delete next[id];
+        return { ...ledger, archiveRestores: next };
+    }
+
+    function archiveRestoreIntent(
+        owner: BoardAccountContext,
+        id: string,
+        expected: ArchiveRestore | undefined,
+        intent: ArchiveRestore | undefined,
+    ) {
+        requireAccountVisit(owner);
         return ledger.replace((old) => {
-            const next = { ...old.archiveRestores };
-            if (intent) next[id] = intent;
-            else delete next[id];
-            return { ...old, archiveRestores: next };
+            const next = replaceRestoreIntent(old, id, expected, intent);
+            if (next === old) throw restoreRefused("恢复登记已变更，请刷新后重试");
+            return next;
         });
     }
 
-    function restoreState(card: Card, receipt: ArchiveItem, context: SidebarContext): BoardState {
+    function restoreState(card: Card, context: SidebarContext): BoardState | null {
+        const receipt = archive.confirmedItem(card.id);
+        if (!receipt) return null;
         const state = receipt.state ?? card.state;
         if (!state || !Object.hasOwn(visibleStates(runtime.settings.mode), state)) return "review";
         if (hostTasks()) return state;
@@ -3207,30 +3237,65 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return active;
     }
 
-    async function unarchiveOnce(
+    async function readRestored(
+        owner: BoardAccountContext,
         connection: HostConnection,
         threadId: ThreadId,
-        id: string,
-        intent: ArchiveRestore,
     ) {
-        const existing = (await activeArchiveDirectory(connection)).get(threadId);
-        if (existing) return { thread: existing, place: intent.sent === true };
-        if (intent.sent) throw new Error("宿主尚未确认恢复，重新连接后可以再次核对");
-        if (!(await isArchived(id))) throw new Error("宿主未确认此会话仍在归档中");
-        await verifyHostRevision(connection, threadId, runtime.records[id]);
-        await archiveRestoreIntent(id, { ...intent, sent: true });
-        let failure: { error: unknown } | undefined;
+        const active = await listedThread(connection, false, threadId);
+        await verifyConnection(connection, owner);
+        return active;
+    }
+
+    async function sendRestore(
+        owner: BoardAccountContext,
+        connection: HostConnection,
+        { id, threadId }: Card,
+        previous: ArchiveRestore | undefined,
+        reservation: ArchiveRestore & { attemptId: string },
+    ): Promise<{ error: unknown } | undefined> {
+        let committed = false;
+        let dispatched = false;
         try {
+            await archiveRestoreIntent(owner, id, previous, reservation);
+            committed = true;
+            await requireArchivedThread(connection, owner, threadId);
+            requireAccountVisit(owner);
+            desktop.assertCurrent(connection);
+            requireRestoreAccess(id, connection);
+            dispatched = true;
             await desktop.writeThread(connection, "thread/unarchive", { threadId });
         } catch (error) {
-            if (definiteArchiveFailure(error)) {
-                await archiveRestoreIntent(id, intent);
-                throw restoreRefused(errorText(error));
-            }
-            failure = { error };
+            if (dispatched && !definiteArchiveFailure(error)) return { error };
+            if (committed || isExpiredLedgerReceipt(error))
+                await reconcileAccountLedger(owner, (old) =>
+                    replaceRestoreIntent(old, id, reservation, previous),
+                ).catch(reportFailure("board-restore-rejection-failed"));
+            requireAccountVisit(owner);
+            if (dispatched) throw restoreRefused(errorText(error));
+            throw error;
         }
-        const restored = (await activeArchiveDirectory(connection)).get(threadId);
-        if (restored) return { thread: restored, place: true };
+        return undefined;
+    }
+
+    async function unarchiveOnce(
+        owner: BoardAccountContext,
+        connection: HostConnection,
+        card: Card,
+        previous: ArchiveRestore | undefined,
+    ) {
+        const { id, threadId } = card;
+        const existing = await readRestored(owner, connection, threadId);
+        if (existing)
+            return { thread: existing, reservation: previous?.sent ? previous : undefined };
+        if (previous?.sent) throw new Error("宿主尚未确认恢复，重新连接后可以再次核对");
+        await requireArchivedThread(connection, owner, threadId);
+        await verifyHostRevision(connection, threadId, runtime.records[id]);
+        const state = previous ? previous.state : restoreState(card, owner);
+        const reservation = { state, sent: true as const, attemptId: crypto.randomUUID() };
+        const failure = await sendRestore(owner, connection, card, previous, reservation);
+        const restored = await readRestored(owner, connection, threadId);
+        if (restored) return { thread: restored, reservation };
         if (failure) throw failure.error;
         throw new Error("宿主尚未确认会话回到活动目录");
     }
@@ -3241,55 +3306,63 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         thread: Thread,
         state: ArchiveRestore["state"],
     ) {
-        if (state && !hostTasks())
-            return thread.section?.name === labels[state]
-                ? thread
-                : moveCard(state, connection, context, thread);
-        return thread;
+        if (!state || hostTasks() || thread.section?.name === labels[state]) return thread;
+        requireRestoreAccess(encodeCardId(connection.hostId, thread.id), connection);
+        return moveCard(state, connection, context, thread);
     }
 
-    async function restoreArchived(id: string) {
-        if (runtime.restoring.has(id)) throw new Error("会话正在恢复");
+    async function restoreArchived(id: string, owner: BoardAccountContext) {
+        const key = JSON.stringify([accountKey(owner), id]);
+        if (runtime.restoring.has(key)) throw new Error("会话正在恢复");
         try {
-            return await withInFlight(runtime.restoring, id, () => restoreArchivedOnce(id));
+            return await withInFlight(runtime.restoring, key, () => restoreArchivedOnce(id, owner));
         } finally {
             publishSnapshot();
         }
     }
 
-    function currentRestoreIntent(card: Card, context: SidebarContext): ArchiveRestore {
-        const pending = runtime.ledger.archiveRestores?.[card.id];
-        if (pending) return pending;
-        if (!card.archived) throw restoreRefused("当前目录未确认此会话已归档");
-        const receipt = archive.confirmedItem(card.id);
-        return { state: receipt ? restoreState(card, receipt, context) : null };
-    }
-
-    async function restoreArchivedOnce(id: string) {
-        const context = await freshContext();
+    function requireRestoreAccess(id: string, source?: HostConnection) {
         const { card, connection } = target(id);
         if (
             connection.hostId !== card.hostId ||
+            (source &&
+                (connection.hostId !== source.hostId || connection.epoch !== source.epoch)) ||
             !canWrite(runtime.settings, card.threadId) ||
             (hostTasks() && !canEditHostTasks(runtime.hosts.get(card.hostId), card.threadId))
         )
             throw restoreRefused("此会话当前只读，无法恢复");
-        const intent = currentRestoreIntent(card, context);
-        const { thread: restored, place } = await unarchiveOnce(
+        return { card, connection };
+    }
+
+    async function restoreArchivedOnce(id: string, owner: BoardAccountContext) {
+        requireAccountVisit(owner);
+        const { card, connection } = requireRestoreAccess(id);
+        const previous = runtime.ledger.archiveRestores?.[id];
+        if (!previous && !card.archived) throw restoreRefused("当前目录未确认此会话已归档");
+        const { thread: restored, reservation } = await unarchiveOnce(
+            owner,
             connection,
-            card.threadId,
-            id,
-            intent,
+            card,
+            previous,
         );
-        await freshContext(context);
+        const context = await freshContext(owner);
+        requireAccountVisit(owner);
+        desktop.assertCurrent(connection);
         publishRestoredThread(card.hostId, restored);
-        if (!place) return { restored: true };
+        if (!reservation) return { restored: true };
         try {
-            const placed = await placeRestoredThread(connection, context, restored, intent.state);
+            const placed = await placeRestoredThread(
+                connection,
+                context,
+                restored,
+                reservation.state,
+            );
+            requireAccountVisit(owner);
             publishThread(card.hostId, placed);
-            await archiveRestoreIntent(id, undefined);
+            await archiveRestoreIntent(owner, id, reservation, undefined);
             return { restored: true };
         } catch (error) {
+            requireAccountVisit(owner);
             return {
                 restored: true,
                 message: `会话已恢复，当前位置 ${restored.section?.name ?? "未归列"}。${errorText(error)}`,
@@ -3303,7 +3376,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         scope?: string,
         boardRoute?: string,
     ) {
-        await freshContext();
+        const owner = await freshContext();
         if (scope !== undefined && scope !== requiredScope()) throw new Error("Codex 账号已变更");
         const args = body as
             | (Partial<ArchiveTarget> & { attemptId?: string; batchId?: unknown })
@@ -3328,7 +3401,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             case "/api/archive-read":
                 return readArchived(args.id);
             case "/api/archive-restore":
-                return restoreArchived(args.id);
+                return restoreArchived(args.id, owner);
         }
         throw new Error("归档请求不完整");
     }

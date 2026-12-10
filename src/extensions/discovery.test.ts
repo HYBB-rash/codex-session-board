@@ -78,7 +78,7 @@ interface NativeFixture {
     archive?: (id: ThreadId, host: string) => void | Promise<void>;
     beforeLedgerWrite?: (ledger: BoardLedger) => Promise<void>;
     preserveBoardOnArchive?: Parameters<typeof createBoardService>[1]["preserveBoardOnArchive"];
-    unarchive?: (id: ThreadId, host: string) => void;
+    unarchive?: (id: ThreadId, host: string) => void | Promise<void>;
     move?: (command: Extract<DesktopCommand, { kind: "move" }>) => void;
     list(host: string, args: ListArgs): ThreadList | Promise<ThreadList>;
     loaded?: (host: string, args: ListArgs) => { data: ThreadId[]; nextCursor: string | null };
@@ -119,7 +119,7 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
             return {};
         case "thread/unarchive":
             assert.ok(native.unarchive);
-            native.unarchive(params.threadId, host);
+            await native.unarchive(params.threadId, host);
             return {};
         case "project/list":
             return { data: native.projects?.(host) ?? [], nextCursor: null };
@@ -2936,8 +2936,12 @@ test("restore resumes after a lost receipt and a fresh board service without res
     archivedThreads.delete(second);
     const restarted = fixture(context);
     Object.assign(restarted.native, native);
-    for (const [account, ledger] of ledgers)
-        restarted.ledgers.set(account, structuredClone(ledger));
+    for (const [account, ledger] of ledgers) {
+        const saved = structuredClone(ledger);
+        const reservation = saved.archiveRestores?.[second];
+        if (reservation) delete reservation.attemptId;
+        restarted.ledgers.set(account, saved);
+    }
     await restarted.service.refresh();
     assert.deepEqual(await restarted.service.request("/api/archive-restore", { id: second }), {
         restored: true,
@@ -2945,6 +2949,128 @@ test("restore resumes after a lost receipt and a fresh board service without res
     assert.equal(restoredWrites, 1);
     assert.equal(moves, 1);
     assert.ok([...restarted.ledgers.values()].every((ledger) => !ledger.archiveRestores?.[second]));
+});
+
+for (const boundary of ["preflight", "reservation"] as const) {
+    test(`restore cannot send after an account switch during ${boundary}`, async (context) => {
+        const board = fixture(context);
+        const { native, service, ledgers } = board;
+        const { archivedThreads } = archiveFixture(native);
+        const writes = context.mock.fn((id: ThreadId) => {
+            archivedThreads.delete(id);
+        });
+        native.unarchive = writes;
+        await service.refresh();
+        const held = deferred<void>();
+        const release = deferred<void>();
+        const pause = async () => {
+            held.resolve();
+            await release.promise;
+        };
+        if (boundary === "preflight") {
+            const list = native.list;
+            native.list = async (host, input) => {
+                if (!input.archived) {
+                    native.list = list;
+                    await pause();
+                }
+                return list(host, input);
+            };
+        } else {
+            native.beforeLedgerWrite = async (ledger) => {
+                if (!ledger.archiveRestores?.[first]?.sent) return;
+                delete native.beforeLedgerWrite;
+                await pause();
+            };
+        }
+        const restore = () => service.request("/api/archive-restore", { id: first });
+        const stopped = assert.rejects(restore(), /账号已变更/);
+        await held.promise;
+        try {
+            await switchAwayAndBack(board);
+        } finally {
+            release.resolve();
+        }
+        await stopped;
+        assert.equal(writes.mock.callCount(), 0);
+        assert.ok(archivedThreads.has(first));
+        assert.ok([...ledgers.values()].every((ledger) => !ledger.archiveRestores?.[first]));
+        assert.deepEqual(await restore(), { restored: true });
+        assert.equal(writes.mock.callCount(), 1);
+    });
+}
+
+test("a definite restore rejection after leaving the account releases only its own reservation", async (context) => {
+    const { native, service, ledgers } = fixture(context);
+    const { archivedThreads } = archiveFixture(native);
+    await service.refresh();
+    const sent = deferred<void>();
+    const release = deferred<void>();
+    native.unarchive = async () => {
+        sent.resolve();
+        await release.promise;
+        throw Object.assign(new Error("restore was refused"), { code: -32600 });
+    };
+    const restore = () => service.request("/api/archive-restore", { id: first });
+    const refused = assert.rejects(restore(), /账号已变更/);
+    await sent.promise;
+    try {
+        native.accountId = "other-account";
+        await service.refresh();
+        await service.request("/api/column-sort", {
+            state: "review",
+            version: 0,
+            field: "created_at",
+            direction: "asc",
+        });
+    } finally {
+        release.resolve();
+    }
+    await refused;
+    const other = ledgers.get(JSON.stringify(["other-account", "user"]));
+    assert.equal(other?.archiveRestores, undefined);
+    assert.equal(Object.values(other?.columnSorts ?? {})[0]?.version, 1);
+    native.accountId = "account";
+    native.unarchive = (id) => {
+        archivedThreads.delete(id);
+    };
+    await service.refresh();
+    assert.deepEqual(await restore(), { restored: true });
+});
+
+test("a restore that might have been sent across an account switch is recovered by readback", async (context) => {
+    const board = fixture(context);
+    const { native, service, ledgers } = board;
+    const { archivedThreads } = archiveFixture(native);
+    await service.refresh();
+    const sent = deferred<void>();
+    const release = deferred<void>();
+    const unarchive = context.mock.fn(async () => {
+        sent.resolve();
+        await release.promise;
+        throw new Error("restore reply lost");
+    });
+    native.unarchive = unarchive;
+    const restore = () => service.request("/api/archive-restore", { id: first });
+    const interrupted = assert.rejects(restore(), /账号已变更/);
+    await sent.promise;
+    try {
+        await switchAwayAndBack(board);
+    } finally {
+        release.resolve();
+    }
+    await interrupted;
+    await assert.rejects(restore(), /尚未确认恢复/);
+    assert.equal(unarchive.mock.callCount(), 1);
+    const [saved] = ledgers.values();
+    assert.equal(saved?.archiveRestores?.[first]?.sent, true);
+    assert.ok(saved?.archiveRestores?.[first]?.attemptId);
+
+    archivedThreads.delete(first);
+    await service.refresh();
+    assert.deepEqual(await restore(), { restored: true });
+    assert.equal(unarchive.mock.callCount(), 1);
+    assert.ok([...ledgers.values()].every((ledger) => !ledger.archiveRestores?.[first]));
 });
 
 test("archive migration is read-only in preview and continues once for a reconnected owning host", async (testContext) => {

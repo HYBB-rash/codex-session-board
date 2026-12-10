@@ -48,10 +48,10 @@ export interface ArchiveMove {
     rolledBack?: true;
 }
 
-export interface ArchiveRestore {
-    state: BoardState | null;
-    sent?: true;
-}
+export type ArchiveRestore = { state: BoardState | null } & (
+    | { sent?: undefined; attemptId?: undefined }
+    | { sent: true; attemptId?: string }
+);
 
 interface ArchivePorts {
     ledger: ReturnType<typeof createLedgerTransactions>;
