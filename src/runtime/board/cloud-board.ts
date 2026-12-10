@@ -55,6 +55,7 @@ import {
     canDeferLifecycle,
     cloudInterruptionNeedsRecovery,
     decideCloudWrite,
+    laterCloudTurn,
     lifecycleState,
     observeCloudRecord,
     wasCloudRunning,
@@ -88,42 +89,20 @@ import type { PendingCloudWrite } from "./cloud-write-journal.js";
 type Owner = DesktopAccount & { accountScope: string };
 type CloudInterruption = { turnId: string; at: number | null };
 
-function resolvesInterruption(
-    pending: CloudInterruption,
-    { phase, promptAt }: CloudActivity,
-    now: number,
-) {
-    if (!phase || phase.at === null || phase.at > now) return false;
+function resolvesInterruption(pending: CloudInterruption, activity: CloudActivity) {
+    const { phase } = activity;
+    if (!phase) return false;
     if (phase.turnId === pending.turnId)
-        return phase.terminal && (pending.at === null || phase.at >= pending.at);
-    const startedAt = phase.terminal ? cloudTime(promptAt) : phase.at;
-    return startedAt !== null && startedAt <= phase.at && startedAt > (pending.at ?? 0);
+        return (
+            phase.terminal && (pending.at === null || (phase.at !== null && phase.at >= pending.at))
+        );
+    return laterCloudTurn(activity, pending.turnId, pending.at ?? 0);
 }
 
-function lastKnownPhaseAt(before: CardRecord, previous: CloudConversation) {
-    const exactAt =
-        previous.activity?.turnId === before.inputKey ? previous.activity?.phase?.at : null;
-    return Math.max(before.cloudPhaseAt ?? 0, exactAt ?? 0);
-}
-
-function loadedTurnIsCurrent(
-    { phase, promptAt }: LoadedCloudActivity,
-    before: CardRecord | undefined,
-    previous: CloudConversation,
-    previousReply: number | null | undefined,
-    since: number,
-) {
-    if (phase.terminal && before?.inputKey === phase.turnId)
-        return phase.key === before.phaseKey || phase.at > lastKnownPhaseAt(before, previous);
-    const startedAt = phase.terminal ? cloudTime(promptAt) : phase.at;
-    if (startedAt === null || startedAt > phase.at) return false;
-    if (startedAt < since && !(phase.terminal && wasCloudRunning(before) && before.inputKey))
-        return false;
-    if (phase.terminal && previousReply != null && startedAt <= previousReply) return false;
-    if (!before?.inputKey || before.phaseKey === phase.key) return true;
-    if (phaseIsFromTurn(before.phaseKey, phase.turnId)) return false;
-    const after = lastKnownPhaseAt(before, previous);
-    return after > 0 && startedAt > after;
+function loadedTurnIsCurrent(activity: LoadedCloudActivity, before: CardRecord | undefined) {
+    const previous = before?.execution?.turnId ?? before?.inputKey;
+    if (!previous || previous === activity.turnId) return true;
+    return laterCloudTurn(activity, previous, before?.execution?.at ?? before?.cloudPhaseAt ?? 0);
 }
 
 interface CloudBoardPorts {
@@ -883,12 +862,10 @@ export function createCloudBoard(
     ) {
         assertVisit(active);
         const { phase } = activity;
-        if (phase.at > clock() / 1000) return false;
         const target = loadedObservationTarget(active, id);
         if (!target) return false;
         const { previous, available } = target;
         const previousReply = active.replyTimes.get(id) ?? cloudReplyTime(previous);
-        if (previousReply != null && previousReply > phase.at) return false;
         const row = { ...previous, activity };
         const accepted = await recordObservation(
             active,
@@ -897,7 +874,7 @@ export function createCloudBoard(
             available,
             (before) =>
                 (!requireNewTurn || before?.inputKey !== phase.turnId) &&
-                loadedTurnIsCurrent(activity, before, previous, previousReply, since),
+                loadedTurnIsCurrent(activity, before),
         );
         assertVisit(active);
         if (!accepted || !available()) return false;
@@ -956,16 +933,15 @@ export function createCloudBoard(
         const before = (await ports.load(account))[id];
         assertVisit(active);
         if (!available() || accept?.(before) === false) return false;
-        const now = clock() / 1000;
-        if (!observationCanCommit(active, row.id, row.activity, before, now)) return false;
-        const next = observeCloudRecord(before, row.activity, since, now);
+        if (!observationCanCommit(active, row.id, row.activity, before)) return false;
+        const next = observeCloudRecord(before, row.activity, since);
         if (next)
             await ports.save({
                 account,
                 id,
                 expected: before?.version ?? 0,
                 record: next,
-                lifecycle: { kind: "observe", activity: row.activity, since, at: now },
+                lifecycle: { kind: "observe", activity: row.activity, since },
             });
         assertVisit(active);
         if (!available()) return false;
@@ -985,7 +961,7 @@ export function createCloudBoard(
             pending &&
             phase &&
             phase.key === record?.execution?.key &&
-            resolvesInterruption(pending, activity, clock() / 1000)
+            resolvesInterruption(pending, activity)
         )
             active.recovering.delete(id);
     }
@@ -995,14 +971,13 @@ export function createCloudBoard(
         id: ThreadId,
         activity: CloudActivity,
         before: CardRecord | undefined,
-        now: number,
     ) {
         const pending = active.recovering.get(id);
         const { turnId, unattributedInterruptionAt: at } = activity;
-        if (at === undefined) return !pending || resolvesInterruption(pending, activity, now);
+        if (at === undefined) return !pending || resolvesInterruption(pending, activity);
         if (turnId === null || (pending?.at != null && (at === null || at < pending.at)))
             return false;
-        if (cloudInterruptionNeedsRecovery(before, activity, active.since, now))
+        if (cloudInterruptionNeedsRecovery(before, activity, active.since))
             active.recovering.set(id, { turnId, at });
         return false;
     }

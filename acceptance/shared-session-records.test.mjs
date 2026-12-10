@@ -24,8 +24,8 @@ const execution = {
 };
 
 const activity = { turnId: "turn", replyAt: null, phase: execution };
-const lifecycle = { kind: "observe", activity, since: 0, at: 20 };
-const initial = observeCloudRecord(undefined, activity, 0, 20);
+const lifecycle = { kind: "observe", activity, since: 0 };
+const initial = observeCloudRecord(undefined, activity, 0);
 assert(initial);
 
 if (process.argv[2] === "--commit") {

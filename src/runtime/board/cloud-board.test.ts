@@ -2625,7 +2625,10 @@ test("loaded Chat and Work phases update their cards during App limits without r
     assert.deepEqual(await display(), finished);
     assert.deepEqual(
         keys.map((key) => [records[key]?.inputKey, records[key]?.cloudPhaseAt]),
-        rows.map(() => [quickTurn, 1007]),
+        [
+            [quickTurn, 1007],
+            [nextTurn, 1005],
+        ],
     );
     assert.deepEqual(reads, Array.from({ length: 7 }, () => rows.map(({ id }) => id)).flat());
     assert.equal(pendingReads, initialPendingReads);

@@ -5,6 +5,7 @@ import type { ArchiveTextMessage, ArchiveTranscript } from "./archive-transcript
 export type CloudActivity = {
     turnId: string | null;
     promptAt?: number;
+    ancestors?: readonly string[];
     replyAt: number | null;
 } & (
     | { phase: Phase | null; unattributedInterruptionAt?: never }
@@ -34,6 +35,22 @@ export function isLoadedCloudActivity(
     if (!terminal) return phase.state === "in_progress";
     if (phase.state === "review") return phase.at === activity.replyAt;
     return phase.state === "blocked" && validEarlierReply(activity.replyAt, phase.at);
+}
+
+export function cloudTerminalMessage(phase?: Phase): string | undefined {
+    if (!phase?.terminal) return;
+    try {
+        const key: unknown = JSON.parse(phase.key);
+        if (
+            Array.isArray(key) &&
+            Array.isArray(key[2]) &&
+            key[2][0] === "message" &&
+            typeof key[2][1] === "string"
+        )
+            return key[2][1];
+    } catch {
+        return;
+    }
 }
 
 function validEarlierReply(replyAt: number | null, terminalAt: number) {
@@ -173,7 +190,7 @@ function terminalStatus(entry: Message) {
     if (stopped?.reason === "server_error" && typeof entry.id === "string" && entry.id)
         return "failed";
     if (stopped) return "interrupted";
-    return finalReply(entry) ? "completed" : null;
+    return typeof entry.id === "string" && entry.id && finalReply(entry) ? "completed" : null;
 }
 
 function latestTerminal(messages: Message[], promptIndex: number) {
@@ -190,7 +207,7 @@ function promptOnBranch(messages: Message[], firstTurnOnly?: true) {
 }
 
 function observedCloudPhase(
-    activity: Pick<CloudActivity, "promptAt" | "replyAt"> & { turnId: string },
+    activity: Pick<CloudActivity, "promptAt" | "ancestors" | "replyAt"> & { turnId: string },
     terminal: ReturnType<typeof latestTerminal>,
     running: boolean,
 ): CloudActivity {
@@ -208,7 +225,11 @@ function observedCloudPhase(
         ? {
               ...decision,
               turnId,
-              key: JSON.stringify([turnId, decision.state, status === "failed" ? [status] : []]),
+              key: JSON.stringify([
+                  turnId,
+                  decision.state,
+                  terminal ? ["message", terminal.entry.id] : [],
+              ]),
               at,
               terminal: !running,
           }
@@ -229,8 +250,11 @@ export function cloudActivity(
     const prompt = messages[promptIndex];
     if (typeof prompt?.id !== "string" || !prompt.id) return { turnId: null, phase: null, replyAt };
     const promptAt = cloudTime(prompt.create_time);
+    const ancestors = messages
+        .slice(promptIndex + 1)
+        .flatMap(({ id }) => (typeof id === "string" && id ? [id] : []));
     return observedCloudPhase(
-        { turnId: prompt.id, ...(promptAt !== null && { promptAt }), replyAt },
+        { turnId: prompt.id, ...(promptAt !== null && { promptAt }), ancestors, replyAt },
         running ? undefined : latestTerminal(messages, promptIndex),
         running,
     );

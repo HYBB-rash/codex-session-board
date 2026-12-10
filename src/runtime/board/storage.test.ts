@@ -95,12 +95,12 @@ test("cloud storage derives execution at the current revision and rejects a raw 
             reason: "running",
         },
     } as const;
-    const record = observeCloudRecord(undefined, activity, 0, 20);
+    const record = observeCloudRecord(undefined, activity, 0);
     assert(record);
     const write = { account, id, expected: 0, record };
     assert.throws(() => records(write), /生命周期/);
     assert.throws(() => records({ ...write, lifecycle: { kind: "observe" } }), /生命周期/);
-    const lifecycle = { kind: "observe", activity, since: 0, at: 20 };
+    const lifecycle = { kind: "observe", activity, since: 0 };
     assert.throws(
         () => records({ ...write, lifecycle, record: { ...record, execution: undefined } }),
         /生命周期/,

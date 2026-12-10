@@ -104,6 +104,7 @@ test("an interruption without a verified cause yields no phase even after a reas
     assert.deepEqual(status, {
         turnId: "prompt",
         promptAt: 30,
+        ancestors: [],
         phase: null,
         replyAt: null,
         unattributedInterruptionAt: 40,
@@ -171,6 +172,7 @@ test("tool failures and hidden response records do not terminate an otherwise un
     assert.deepEqual(cloudActivity(detail, false), {
         turnId: "user",
         promptAt: 30,
+        ancestors: [],
         phase: null,
         replyAt: null,
     });
