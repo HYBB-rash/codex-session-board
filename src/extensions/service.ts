@@ -45,6 +45,7 @@ import {
     isCurrentConnection,
     isDefiniteNativeWriteFailure,
     isRemoteControl,
+    isSshHost,
     isThreadId,
     type LogicalSectionId,
     localHostId,
@@ -520,6 +521,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         restoring: new Set<string>(),
         projectAliases: [] as ProjectRouteAlias[],
         taskAliases: [] as ProjectRouteAlias[],
+        localTaskRoutes: new Set<HostId>(),
     };
     const projectRegistries = createProjectRegistries(
         desktop,
@@ -620,13 +622,31 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         if (!thread) return null;
         if (archived || runtime.settings.taskState !== "host") return lifecycleState(record);
-        const status = thread.status.type;
-        if (unconfirmedHostPhase(status, record.execution, runtime.historyReads.get(id)))
-            return null;
+        const peer =
+            id === thread.id ? sharedTaskExecution(thread.id, record.execution?.turnId) : undefined;
+        const status = (peer?.thread ?? thread).status.type;
+        const observed = runtime.historyReads.get(peer?.id ?? id);
+        if (unconfirmedHostPhase(status, record.execution, observed)) return null;
         const historical =
             status === "idle" ||
             (status === "notLoaded" && thread.updatedAt < runtime.observationSince);
         return lifecycleState(record, historical);
+    }
+
+    function sharedTaskExecution(threadId: ThreadId, turnId?: string) {
+        const peers = [...runtime.localTaskRoutes].flatMap((route) => {
+            const host = runtime.hosts.get(route);
+            const thread = host?.active.get(threadId);
+            return thread && !host?.taskError && confirmedThreads(host)?.has(threadId)
+                ? [{ thread, id: encodeCardId(route, threadId) }]
+                : [];
+        });
+        return (
+            peers.find(({ thread }) => ["active", "systemError"].includes(thread.status.type)) ??
+            (turnId
+                ? peers.find(({ id }) => runtime.historyReads.get(id)?.turnId === turnId)
+                : undefined)
+        );
     }
 
     function taskDeferred(record: CardRecord, position: Placement): string | null {
@@ -689,12 +709,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return runtime.projectAliases.find(({ control }) => control === host)?.ssh ?? host;
     }
 
-    function sessionAliases() {
-        return hostTasks() ? runtime.taskAliases : runtime.projectAliases;
-    }
-
-    function canonicalSessionHost(host: HostId): HostId {
-        return sessionAliases().find(({ control }) => control === host)?.ssh ?? host;
+    function canonicalSessionHost(host: HostId, thread?: ThreadId): HostId {
+        const aliases = hostTasks() ? runtime.taskAliases : runtime.projectAliases;
+        const route = aliases.find(({ control }) => control === host)?.ssh ?? host;
+        if (!thread || !runtime.localTaskRoutes.has(route)) return route;
+        const local = runtime.hosts.get(localHostId);
+        return confirmedThreads(local)?.has(thread) || confirmedThreads(local, true)?.has(thread)
+            ? localHostId
+            : route;
     }
 
     function isLive(host?: HostSnapshot): boolean {
@@ -874,7 +896,29 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             runtime.projectAliases = [];
             runtime.taskAliases = [];
         }
+        await refreshLocalTaskRoutes(account);
         return hosts.filter((host) => canonicalProjectHost(host) === host);
+    }
+
+    async function refreshLocalTaskRoutes(account: string) {
+        const local = runtime.hosts.get(localHostId);
+        const anchor =
+            runtime.settings.taskState === "host" &&
+            isLive(local) &&
+            !local?.taskError &&
+            local?.tasks?.store;
+        const verified = anchor
+            ? await Promise.all(
+                  [...runtime.hosts].map(async ([route, host]) => {
+                      const candidate = host.tasks?.store;
+                      if (!candidate || !isSshHost(route) || !isLive(host) || host.taskError)
+                          return;
+                      return (await taskStore.sharesLedger(anchor, candidate)) ? route : undefined;
+                  }),
+              )
+            : [];
+        requireAccount(account);
+        runtime.localTaskRoutes = new Set(verified.filter((route) => route !== undefined));
     }
 
     async function loadAccount(account: string, shared: boolean): Promise<void> {
@@ -890,6 +934,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.hosts.clear();
         runtime.projectAliases = [];
         runtime.taskAliases = [];
+        runtime.localTaskRoutes.clear();
         sideChats.clear();
         runtime.runtimeDirty.clear();
         runtime.historyReads.clear();
@@ -954,13 +999,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             )
                 runtime.taskCache.delete(id);
         });
-        for (const { priorityRevision: _revision, ...card } of hostCards(
-            hostId,
-            hostId,
-            host,
-            context,
-        )) {
-            if (card.presence === "present" && confirmed(card))
+        for (const { priorityRevision: _revision, ...card } of hostCards(hostId, host, context)) {
+            if (card.hostId === hostId && card.presence === "present" && confirmed(card))
                 runtime.taskCache.set(card.id, {
                     ...card,
                     sideChatActivity: emptySideChatActivity,
@@ -1604,7 +1644,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         thread: Thread,
         { live, archived, writable }: { live: boolean; archived: boolean; writable: boolean },
     ) {
-        const archiveReason = archiveBlocked(thread, live, writable && !archived);
+        const peer = hostId === localHostId ? sharedTaskExecution(thread.id) : undefined;
+        const archiveReason = archiveBlocked(peer?.thread ?? thread, live, writable && !archived);
         const baseline = runtime.historyReads.get(id);
         return {
             canArchive: archiveReason === undefined,
@@ -1875,7 +1916,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 discovered.has(card.id) ||
                 hiddenOfflineCard(card.hostId) ||
                 hostManagementError(card.hostId) ||
-                canonicalSessionHost(card.hostId) !== card.hostId
+                canonicalSessionHost(card.hostId, card.threadId) !== card.hostId
             )
                 continue;
             discovered.set(card.id, {
@@ -1892,7 +1933,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     !discovered.has(encodeCardId(hostId, threadId)) &&
                     !hiddenOfflineCard(hostId) &&
                     !hostManagementError(hostId) &&
-                    canonicalSessionHost(hostId) === hostId,
+                    canonicalSessionHost(hostId, threadId) === hostId,
             )
             .map((card) => cachedLegacyCard(card, states));
         const hidden = todos.hiddenThreads();
@@ -1905,12 +1946,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function discoveredCards(context: SidebarContext) {
         const cards = new Map<string, Card>();
-        const sorted = [...runtime.hosts].sort(
-            ([left], [right]) => Number(isRemoteControl(left)) - Number(isRemoteControl(right)),
-        );
+        const rank = (route: HostId) =>
+            route === localHostId ? 0 : 1 + Number(canonicalSessionHost(route) !== route);
+        const sorted = [...runtime.hosts].sort(([left], [right]) => rank(left) - rank(right));
         for (const [route, host] of sorted) {
-            const id = canonicalSessionHost(route);
-            for (const card of hostCards(id, route, host, context)) {
+            for (const card of hostCards(route, host, context)) {
                 if (!cards.has(card.id) || (!cards.get(card.id)?.canOpen && card.canOpen))
                     cards.set(card.id, card);
             }
@@ -1918,17 +1958,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return cards;
     }
 
-    function* hostCards(
-        hostId: HostId,
-        route: HostId,
-        host: HostSnapshot,
-        context: SidebarContext,
-    ) {
+    function* hostCards(route: HostId, host: HostSnapshot, context: SidebarContext) {
         const connected = isLive(host);
         if (!connected && hiddenOfflineCard(route)) return;
         const project = (thread: Thread, archived: boolean) => {
             const directory = archived ? currentArchives(host) : host.currentActive;
             const present = connected && directory?.has(thread.id) === true;
+            const hostId = canonicalSessionHost(route, thread.id);
             return buildCard(hostId, thread, context, present, archived, route);
         };
         for (const thread of host.active.values()) yield project(thread, false);
@@ -1984,15 +2020,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function captureCardRoute(card: Card): HostConnection {
-        if (!projectManagementEnabled()) return desktop.capture(card.hostId);
-        const routes = [
-            card.hostId,
-            ...sessionAliases()
-                .filter(({ ssh }) => ssh === card.hostId)
-                .map(({ control }) => control),
-        ];
+        const routes = new Set([card.hostId, ...runtime.hosts.keys()]);
         for (const route of routes)
-            if (confirmedThreads(runtime.hosts.get(route), card.archived)?.has(card.threadId))
+            if (
+                canonicalSessionHost(route, card.threadId) === card.hostId &&
+                confirmedThreads(runtime.hosts.get(route), card.archived)?.has(card.threadId)
+            )
                 return desktop.capture(route);
         throw new Error("会话目前只显示缓存，请重新发现");
     }
@@ -2226,6 +2259,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 lifecycle,
             );
             rememberRecord(account, id, confirmed, true);
+            if (hostId !== localHostId && canonicalSessionHost(hostId, threadId) === localHostId)
+                rememberRecord(account, encodeCardId(localHostId, threadId), confirmed, true);
         } catch (error) {
             if (isTaskConflict(error)) {
                 const tasks = runtime.hosts.get(hostId)?.tasks;
@@ -3548,7 +3583,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function validateSessionPriority(host: HostId, id: ThreadId) {
         const snapshot = runtime.hosts.get(host);
         if (
-            canonicalSessionHost(host) !== host ||
+            canonicalSessionHost(host, id) !== host ||
             !confirmedThreads(snapshot)?.has(id) ||
             (hostTasks() && !canEditHostTasks(snapshot, id)) ||
             activeRecoveryReason(host, id)
@@ -3656,7 +3691,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 !mainReplyThread(thread)
             )
                 return;
-            const id = canonicalSessionHost(route);
+            const id = canonicalSessionHost(route, threadId);
             const card = buildCard(id, thread, context, isLive(host), false, route);
             if (card.readOnly || todos.hiddenThreads().has(card.id)) return;
             const phaseKey = runtime.records[card.id]?.phaseKey;

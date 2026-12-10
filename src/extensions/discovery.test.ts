@@ -80,7 +80,7 @@ interface NativeFixture {
     list(host: string, args: ListArgs): ThreadList | Promise<ThreadList>;
     loaded?: (host: string, args: ListArgs) => { data: ThreadId[]; nextCursor: string | null };
     sideChatLinks?: (host: string) => SideChatLinks;
-    history?: (id: ThreadId) => Turn[];
+    history?: (id: ThreadId, host: string) => Turn[];
     historyPage?: (args: ListArgs) => { data: Turn[]; nextCursor: string | null };
     read?: (host: string, id: ThreadId) => Thread | Promise<Thread>;
     open?: (command: Extract<DesktopCommand, { kind: "open" }>) => void;
@@ -99,7 +99,7 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
         case "thread/turns/list":
             return (
                 native.historyPage?.(params) ?? {
-                    data: native.history?.(params.threadId) ?? [],
+                    data: native.history?.(params.threadId, host) ?? [],
                     nextCursor: null,
                 }
             );
@@ -432,22 +432,24 @@ test("the host ledger rejects a direct lifecycle write and accepts ordinary reco
     assert.deepEqual(await store.read(target, first, 1), record);
 });
 
-test("host tasks share confirmed status across aliases and isolate equal IDs on other hosts", async (testContext) => {
-    const { native, service, settings, desktop } = fixture(testContext);
+test("independent boards share host writes and isolate equal IDs on other hosts", async (testContext) => {
+    const { native, service, settings } = fixture(testContext);
+    const remoteBoard = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
     await Promise.all(["one", "other"].map((name) => mkdir(join(directory, name))));
-    native.hosts.push(remoteName, independentHost);
+    native.hosts.push(independentHost);
     native.list = (_host, { archived }) => ({
         data: archived ? [] : [row(first, { status: { type: "idle" } })],
         nextCursor: null,
     });
     native.history = () => [];
     native.read = () => row(first, { status: { type: "idle" } });
+    Object.assign(remoteBoard.native, native, { hosts: [remoteName] });
     settings.taskState = "host";
-    await service.refresh();
-    const [local, remote] = ["local", remoteName].map((id) =>
-        service.snapshot().sessions.find(({ hostId }) => hostId === id),
-    );
+    remoteBoard.settings.taskState = "host";
+    await Promise.all([service.refresh(), remoteBoard.service.refresh()]);
+    const local = service.snapshot().sessions.find(({ hostId }) => hostId === localHostId);
+    const [remote] = remoteBoard.service.snapshot().sessions;
     assert.ok(local && remote && !local.readOnly && !remote.readOnly);
     const edit = ({ id, version, inputVersion, sectionVersion }: typeof local, reason: string) => ({
         id,
@@ -460,31 +462,132 @@ test("host tasks share confirmed status across aliases and isolate equal IDs on 
     });
     const contested = await Promise.allSettled([
         service.update(edit(local, "local edit")),
-        service.update(edit(remote, "remote edit")),
+        remoteBoard.service.update(edit(remote, "remote edit")),
     ]);
     assert.deepEqual(contested.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
-    await service.refresh();
+    await Promise.all([service.refresh(), remoteBoard.service.refresh()]);
     const after = service.snapshot().sessions;
     const independent = after.find(({ hostId }) => hostId === independentHost);
     assert.equal(independent?.state, "review");
     assert.equal(independent?.version, 0);
-    const updated = after.filter(({ hostId }) => hostId !== independentHost);
+    const updated = [
+        ...after.filter(({ hostId }) => hostId !== independentHost),
+        ...remoteBoard.service.snapshot().sessions,
+    ];
     assert.equal(updated.length, 2);
     assert.ok(updated.every(({ state }) => state === "deferred"));
     assert.equal(updated[0]?.deferReason, updated[1]?.deferReason);
-    desktop.receive({
+    remoteBoard.desktop.receive({
         type: "codex-app-server-connection-changed",
         hostId: remoteName,
         state: "disconnected",
     });
-    await service.refresh();
-    const offline = service.snapshot().sessions.find(({ hostId }) => hostId === remoteName);
+    await remoteBoard.service.refresh();
+    const offline = remoteBoard.service
+        .snapshot()
+        .sessions.find(({ hostId }) => hostId === remoteName);
     assert.equal(offline, undefined);
-    await assert.rejects(service.update(edit(remote, "offline edit")), /找不到该会话/);
+    await assert.rejects(remoteBoard.service.update(edit(remote, "offline edit")), /找不到该会话/);
     assert.equal(
         service.snapshot().sessions.find(({ hostId }) => hostId === "local")?.readOnly,
         false,
     );
+});
+
+test("local and SSH share one writable card only when both can read the same ledger", async (context) => {
+    const { native, service, settings, desktop } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    const scope = createHash("sha256")
+        .update(JSON.stringify(["account", "user"]))
+        .digest("hex");
+    const marker = crypto.randomUUID();
+    for (const path of ["one", "other"]) {
+        const ledger = join(directory, path, `enhancer-tasks-v1-${scope}`);
+        await mkdir(ledger, { recursive: true });
+        await writeFile(join(ledger, "identity"), marker);
+    }
+    native.hosts = [remoteName, independentHost, localHostId];
+    const thread = row(first, { status: { type: "idle" } });
+    const onlyOnSsh = row(second, { status: { type: "idle" } });
+    native.list = (host, { archived }) => ({
+        data: archived ? [] : host === remoteName ? [thread, onlyOnSsh] : [thread],
+        nextCursor: null,
+    });
+    native.history = () => [];
+    native.read = (_host, id) => (id === second ? onlyOnSsh : thread);
+    settings.taskState = "host";
+    await service.refresh();
+    const cards = () => service.snapshot().sessions.filter(({ threadId }) => threadId === first);
+    assert.deepEqual(
+        cards()
+            .map(({ hostId }) => hostId)
+            .sort(),
+        [localHostId, independentHost],
+    );
+    const local = cards().find(({ hostId }) => hostId === localHostId);
+    assert(local && !local.readOnly);
+    const sshOnlyCard = service.snapshot().sessions.find(({ threadId }) => threadId === second);
+    assert(sshOnlyCard && sshOnlyCard.hostId === remoteName && !sshOnlyCard.readOnly);
+    const sshOnlyEdit = await service.update({
+        id: sshOnlyCard.id,
+        version: sshOnlyCard.version,
+        inputVersion: sshOnlyCard.inputVersion,
+        sectionVersion: sshOnlyCard.sectionVersion,
+        intent: "save-note",
+        note: "SSH directory only",
+    });
+    assert.equal(sshOnlyEdit.session.note, "SSH directory only");
+    for (const path of ["one", "other"]) {
+        assert(
+            !(await readdir(join(directory, path, `enhancer-tasks-v1-${scope}`))).some((name) =>
+                name.startsWith(".route-"),
+            ),
+        );
+    }
+    const { id, version, inputVersion, sectionVersion } = local;
+    const { session } = await service.update({
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "save-note",
+        note: "shared note",
+    });
+    assert.equal(session.note, "shared note");
+    assert.equal(cards().find(({ hostId }) => hostId === independentHost)?.note, "");
+    for (const state of ["disconnected", "connected"]) {
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+        await service.refresh();
+        assert.deepEqual(
+            cards()
+                .map(({ hostId }) => hostId)
+                .sort(),
+            [localHostId, independentHost],
+        );
+    }
+    const sshHost = hostId(remoteName);
+    assert(sshHost);
+    const turn: Turn = {
+        id: "ssh-only-turn",
+        status: "inProgress",
+        itemsView: "summary",
+        startedAt: Date.now() / 1000,
+        items: [{ id: "ssh-only-input", type: "userMessage" }],
+    };
+    const runningThread = row(first, { status: { type: "active" } });
+    const read = (host: string) => (host === remoteName ? runningThread : thread);
+    native.read = read;
+    native.list = (host, { archived }) => ({
+        data: archived ? [] : [read(host)],
+        nextCursor: null,
+    });
+    native.history = (_id, host) => (host === remoteName ? [turn] : []);
+    service.notice(sshHost, first);
+    await service.refresh();
+    const running = cards().find(({ hostId }) => hostId === localHostId);
+    assert.equal(running?.state, "in_progress");
+    assert.equal(running.canArchive, false);
+    assert.equal(running.canDefer, false);
 });
 
 for (const evidence of ["shared", "different", "unavailable"] as const) {

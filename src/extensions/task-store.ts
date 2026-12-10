@@ -253,6 +253,21 @@ export function createTaskStore(desktop: DesktopConnection) {
         return names;
     }
 
+    async function sharesLedger(left: HostStoreTarget, right: HostStoreTarget): Promise<boolean> {
+        if (left.scope !== right.scope || left.id !== right.id) return false;
+        const token = crypto.randomUUID();
+        const name = `.route-${token}`;
+        const path = `${left.directory}/${name}`;
+        try {
+            await files.write(left.connection, path, token);
+            return (await journal.read(right, name)) === token;
+        } catch {
+            return false;
+        } finally {
+            await files.remove(left.connection, path).catch(() => undefined);
+        }
+    }
+
     async function heads(current: Target) {
         const names = new Set(await verifiedNames(current));
         const claims = new Map<string, ArchiveClaim>();
@@ -326,6 +341,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         write,
         archiveClaim,
         settleArchiveClaim,
+        sharesLedger,
         readIdentity: journal.readIdentity,
     };
 }
