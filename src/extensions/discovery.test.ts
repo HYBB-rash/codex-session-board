@@ -2085,7 +2085,7 @@ test("manual archive blocks waiting and stale turns and allows an explicit retry
     assert.deepEqual(writes, [second]);
     assert.deepEqual(
         service.snapshot().archivedSessions.map(({ id }) => id),
-        [second],
+        [first, second],
     );
 });
 
@@ -2121,10 +2121,12 @@ test("an unconfirmed archive stays in the board until late native readback and n
     const history = service.snapshot().archivedSessions;
     assert.deepEqual(
         history.map(({ id }) => id),
-        [second],
+        [first, second],
     );
-    assert.equal(history[0]?.archivedAt, undefined);
-    assert.ok(history[0]?.checkedAt);
+    const confirmed = history.find(({ id }) => id === second);
+    assert.equal(confirmed?.archivedAt, undefined);
+    assert.ok(confirmed?.checkedAt);
+    assert.equal(history.find(({ id }) => id === first)?.checkedAt, undefined);
     assert.equal(writes, 1);
 });
 
@@ -2219,7 +2221,7 @@ test("host-owned archive claims permit a fresh archive of the same restored sess
     assert.deepEqual(writes, [second, second]);
     assert.deepEqual(
         service.snapshot().archivedSessions.map(({ id }) => id),
-        [second],
+        [first, second],
     );
 });
 
@@ -2717,6 +2719,53 @@ test("the open path checks the exact host directory after an external archive", 
     ]);
     assert.equal(opened.mock.callCount(), 0);
     assert.deepEqual(writes, []);
+});
+
+test("externally archived Codex history can be read and restored without changing placement", async (context) => {
+    const { native, service, ledgers } = fixture(context);
+    const { archivedThreads, writes } = archiveFixture(native);
+    const read = native.read;
+    assert(read);
+    const message = {
+        id: "user-first",
+        type: "userMessage",
+        content: [{ type: "text", text: "Original message" }],
+    };
+    native.read = async (host, id) => ({
+        ...(await read(host, id)),
+        turns: [{ id: "past-turn", status: "completed", items: [message] }],
+    });
+    native.move = () => assert.fail("restoring an external archive changed placement");
+    const unarchive = context.mock.fn((id: ThreadId) => {
+        archivedThreads.delete(id);
+        throw new Error("lost native restore receipt");
+    });
+    native.unarchive = unarchive;
+    native.open = context.mock.fn();
+    native.closePage = context.mock.fn();
+    await service.refresh();
+    const history = service.snapshot().archivedSessions.find(({ id }) => id === first);
+    assert(history?.canOpen && history.canRestore);
+    assert.equal(history.archivedAt, undefined);
+    assert.deepEqual(await service.request("/api/archive-read", { id: first }), {
+        turns: [
+            {
+                id: "past-turn",
+                status: "completed",
+                messages: [{ id: message.id, role: message.type, text: "Original message" }],
+            },
+        ],
+    });
+    archivedThreads.delete(first);
+    await assert.rejects(service.request("/api/archive-read", { id: first }), /仍在归档中/);
+    archivedThreads.add(first);
+    assert.deepEqual(await service.request("/api/archive-restore", { id: first }), {
+        restored: true,
+    });
+    assert.equal(unarchive.mock.callCount(), 1);
+    assert.deepEqual(writes, []);
+    assert.ok([...ledgers.values()].every((ledger) => !ledger.archiveRestores?.[first]));
+    assert.deepEqual(await service.request("/api/open", { id: first }), { ok: true });
 });
 
 test("discovery pages interactive sources across all providers and keeps the newest duplicate", async (testContext) => {

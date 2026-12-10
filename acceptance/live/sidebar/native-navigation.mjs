@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { mark, modelSeen, seedIdentity, until } from "./native-composer-cdp.mjs";
 
 const page = "[data-codex-enhancer-wide-board]";
@@ -76,9 +79,13 @@ async function archiveCurrent(client, thread) {
     await verifyArchiveReadAccess(client, thread);
 }
 
-async function verifyArchiveReadAccess(client, id) {
+async function boardRequest() {
     const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
-    const { request } = await connectBoard("state/session-board");
+    return (await connectBoard("state/session-board")).request;
+}
+
+async function verifyArchiveReadAccess(client, id, request = undefined) {
+    request ??= await boardRequest();
     await until(async () => {
         const { archivedSessions } = await request("/api/sessions");
         return archivedSessions.some((card) => card.id === id && card.canOpen);
@@ -98,6 +105,82 @@ async function verifyArchiveReadAccess(client, id) {
         transcriptRead: true,
         routePreserved: true,
     });
+}
+
+async function archiveInAnotherProcess(beforeArchive) {
+    const binary = resolve(process.env.CODEX_ENHANCER_SOURCE, "resources", "codex");
+    const peer = spawn(binary, ["app-server", "--listen", "stdio://"], {
+        env: { ...process.env, CODEX_HOME: resolve("state/codex-home") },
+        stdio: ["pipe", "pipe", "inherit"],
+    });
+    const stopped = new Promise((done) => peer.once("close", done));
+    const write = (message) => peer.stdin.write(`${JSON.stringify(message)}\n`);
+    const lines = createInterface({ input: peer.stdout });
+    const messages = lines[Symbol.asyncIterator]();
+    const notifications = [];
+    let sequence = 0;
+    async function receive(matches) {
+        for (;;) {
+            const line = await messages.next();
+            assert(!line.done, "peer App Server exited before responding");
+            const response = JSON.parse(line.value);
+            if (matches(response)) return response;
+            if (response.method) notifications.push(response);
+        }
+    }
+    async function request(method, params) {
+        const id = ++sequence;
+        write({ id, method, params });
+        const response = await receive((message) => message.id === id);
+        assert.equal(response.error, undefined, method);
+        return response.result;
+    }
+    const timeout = setTimeout(() => peer.kill(), 45000);
+    try {
+        await request("initialize", {
+            clientInfo: { name: "native-archive-acceptance", version: "1.0" },
+        });
+        write({ method: "initialized" });
+        const { thread } = await request("thread/start", { cwd: process.cwd() });
+        const { turn } = await request("turn/start", {
+            threadId: thread.id,
+            input: [{ type: "text", text: "Isolated conversation from another App Server" }],
+        });
+        const finished = (message) =>
+            message.method === "turn/completed" && message.params.turn.id === turn.id;
+        const completion = notifications.find(finished) ?? (await receive(finished));
+        assert.equal(completion.params.turn.status, "completed");
+        await beforeArchive(thread.id);
+        await request("thread/archive", { threadId: thread.id });
+        return thread.id;
+    } finally {
+        clearTimeout(timeout);
+        lines.close();
+        peer.kill();
+        await stopped;
+    }
+}
+
+async function verifyExternalArchive(client) {
+    const request = await boardRequest();
+    const listedActive = async (id) => {
+        const { sessions } = await request("/api/sessions");
+        return sessions.some((row) => row.id === id && !row.archived);
+    };
+    const id = await archiveInAnotherProcess(async (id) => {
+        await until(async () => {
+            await seedIdentity(client);
+            const { sessions } = await request("/api/refresh", {});
+            return sessions.some((row) => row.id === id && !row.archived);
+        }, "active session before external archive");
+    });
+    await seedIdentity(client);
+    const staleCard = await listedActive(id);
+    await assert.rejects(request("/api/open", { id }), /恢复后可继续对话/);
+    await verifyArchiveReadAccess(client, id, request);
+    assert.deepEqual(await request("/api/archive-restore", { id }), { restored: true });
+    assert(await listedActive(id));
+    mark("external-archive-history-and-restore", { id, staleCard, restored: true });
 }
 
 async function sendBoardDraft(client) {
@@ -217,4 +300,5 @@ export async function navigationLifecycle(client, thread, nextThread) {
     await archiveCurrent(client, thread);
     await sendBoardDraft(client);
     await leaveByNativeNavigation(client, nextThread);
+    if (process.env.HOST_TASKS_LIVE === "1") await verifyExternalArchive(client);
 }

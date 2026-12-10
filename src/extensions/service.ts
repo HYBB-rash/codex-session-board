@@ -1856,8 +1856,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             todoHandoffs: todos.handoffs(),
             archivedSessions: boardSessions.flatMap((card) => {
                 const receipt = card.archived ? history.get(card.id) : undefined;
-                if (!receipt) return [];
-                const { archivedAt, checkedAt } = receipt;
+                if (!card.archived || (!receipt && !card.canOpen)) return [];
+                const { archivedAt, checkedAt } = receipt ?? {};
                 return [{ ...card, archivedAt, checkedAt }];
             }),
             health: {
@@ -2922,16 +2922,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return verified;
     }
 
-    function archivedReceipt(card: Card) {
-        const receipt = card.archived && archive.confirmedItem(card.id);
-        if (!receipt) throw new Error("当前目录未确认该插件归档");
-        return receipt;
-    }
-
     async function readArchived(id: string) {
         const { card, connection } = target(id);
-        archivedReceipt(card);
+        if (!card.archived) throw new Error("当前目录未确认此会话已归档");
         const context = await freshContext();
+        if (!(await listedThread(connection, true, card.threadId)))
+            throw new Error("宿主未确认此会话仍在归档中");
         const thread = await desktop.read(connection, card.threadId, true);
         await verifyConnection(connection, context);
         return {
@@ -3013,9 +3009,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         connection: HostConnection,
         context: SidebarContext,
         thread: Thread,
-        state: BoardState,
+        state: ArchiveRestore["state"],
     ) {
-        if (!hostTasks())
+        if (state && !hostTasks())
             return thread.section?.name === labels[state]
                 ? thread
                 : moveCard(state, connection, context, thread);
@@ -3031,6 +3027,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
+    function currentRestoreIntent(card: Card, context: SidebarContext): ArchiveRestore {
+        const pending = runtime.ledger.archiveRestores?.[card.id];
+        if (pending) return pending;
+        if (!card.archived) throw restoreRefused("当前目录未确认此会话已归档");
+        const receipt = archive.confirmedItem(card.id);
+        return { state: receipt ? restoreState(card, receipt, context) : null };
+    }
+
     async function restoreArchivedOnce(id: string) {
         const context = await freshContext();
         const { card, connection } = target(id);
@@ -3040,9 +3044,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (hostTasks() && !canEditHostTasks(runtime.hosts.get(card.hostId), card.threadId))
         )
             throw restoreRefused("此会话当前只读，无法恢复");
-        const intent = runtime.ledger.archiveRestores?.[id] ?? {
-            state: restoreState(card, archivedReceipt(card), context),
-        };
+        const intent = currentRestoreIntent(card, context);
         const { thread: restored, place } = await unarchiveOnce(
             connection,
             card.threadId,

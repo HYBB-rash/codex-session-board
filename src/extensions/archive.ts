@@ -45,7 +45,7 @@ export interface ArchiveMove {
 }
 
 export interface ArchiveRestore {
-    state: BoardState;
+    state: BoardState | null;
     sent?: true;
 }
 
