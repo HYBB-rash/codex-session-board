@@ -11,8 +11,8 @@ import {
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
-import { createPriorities } from "../priority.js";
 import type { Priority, PriorityEdit } from "../priority-types.js";
+import { createPriorities } from "../session-authority/priority.js";
 import { createTodoService } from "./service.js";
 import { newRunOperation, type TodoInput, type TodoRecord } from "./types.js";
 

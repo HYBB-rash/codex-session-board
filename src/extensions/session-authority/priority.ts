@@ -1,18 +1,19 @@
-import { serialQueue } from "../runtime/requests.js";
+import { serialQueue } from "../../runtime/requests.js";
 import {
     type DesktopConnection,
     type HostConnection,
     type HostId,
     isCurrentConnection,
     type SidebarContext,
-} from "./desktop/connection.js";
-import { isUuid } from "./desktop/identity.js";
+} from "../desktop/connection.js";
+import { isUuid } from "../desktop/identity.js";
 import {
     isPriority,
     type Priority,
     type PriorityEdit,
     type PriorityFields,
-} from "./priority-types.js";
+} from "../priority-types.js";
+import { type TodoRecord, todoEditable } from "../todo/types.js";
 import {
     cacheHostTarget,
     createHostStore,
@@ -20,8 +21,7 @@ import {
     journalFileName,
     journalVersions,
 } from "./task-store.js";
-import type { TodoStoreTarget } from "./todo/store.js";
-import { type TodoRecord, todoEditable } from "./todo/types.js";
+import type { TodoStoreTarget } from "./todo-store.js";
 
 type Kind = PriorityEdit["kind"];
 type Key = `${Kind}.${string}`;

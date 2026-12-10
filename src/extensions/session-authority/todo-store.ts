@@ -1,14 +1,14 @@
 import type { DesktopConnection } from "../desktop/connection.js";
 import { uuidPattern } from "../desktop/identity.js";
 import { base64Bytes, sha256Hex } from "../encoding.js";
+import type { TodoAttachment, TodoAttachmentInput, TodoRecord } from "../todo/types.js";
+import { todoAttachmentLimit } from "../todo/types.js";
 import {
     cacheHostTarget,
     createHostStore,
     type HostStoreTarget,
     journalVersions,
-} from "../task-store.js";
-import type { TodoAttachment, TodoAttachmentInput, TodoRecord } from "./types.js";
-import { todoAttachmentLimit } from "./types.js";
+} from "./task-store.js";
 
 export type TodoStore = ReturnType<typeof createTodoStore>;
 export type TodoStoreTarget = HostStoreTarget;

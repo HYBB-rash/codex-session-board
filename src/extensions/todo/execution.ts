@@ -5,6 +5,7 @@ import {
     type SidebarContext,
     type Thread,
 } from "../desktop/connection.js";
+import type { TodoStore, TodoStoreTarget } from "../session-authority/ports/todo.js";
 import {
     readTodoRunOptions,
     rememberUnverifiedSpeed,
@@ -12,7 +13,6 @@ import {
     type TodoRunOptions,
     todoSpeedName,
 } from "./selection.js";
-import type { TodoStore, TodoStoreTarget } from "./store.js";
 import {
     type ComposerDocument,
     type TodoRecord,

@@ -3,7 +3,11 @@ import { dirname, posix, resolve } from "node:path";
 import ts from "typescript";
 
 const hostOwners = /^src\/(?:extensions\/(?!desktop\/)|runtime\/board\/authority\/|migration\/)/;
-const hostInternals = /^src\/extensions\/(?:lifecycle|task-store|records)(?:\.[cm]?[jt]sx?)?$/;
+const hostInternals = /^src\/extensions\/(?:lifecycle|records)(?:\.[cm]?[jt]sx?)?$/;
+const hostAuthority = /^src\/extensions\/session-authority(?:\/|$)/;
+const hostAssembly = "src/extensions/service.ts";
+const hostTodoPort = /^src\/extensions\/session-authority\/ports\/todo(?:\.[cm]?[jt]sx?)?$/;
+const todoRole = /^src\/extensions\/todo\//;
 const boardAuthority = /^src\/runtime\/board\/authority(?:\/|$)/;
 const boardPorts = /^src\/runtime\/board\/authority\/ports(?:\/|$)/;
 const boardAssemblyPort = /^src\/runtime\/board\/authority\/ports\/host(?:\.[cm]?[jt]sx?)?$/;
@@ -13,6 +17,12 @@ function restricted(path, target) {
     if (boardAssemblyPort.test(target))
         return !boardAssembly.has(path) && !boardAuthority.test(path);
     if (boardAuthority.test(target) && !boardPorts.test(target)) return !boardAuthority.test(path);
+    if (hostAuthority.test(target))
+        return (
+            !hostAuthority.test(path) &&
+            path !== hostAssembly &&
+            !(hostTodoPort.test(target) && todoRole.test(path))
+        );
     return hostInternals.test(target) && !hostOwners.test(path);
 }
 

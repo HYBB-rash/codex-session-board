@@ -20,7 +20,10 @@ test("new UI, transport and platform modules cannot import session authority", (
         );
         assert.equal(sessionBoundary(`src/${path}`, `import('${from}/records.js')`).length, 1);
         assert.equal(
-            sessionBoundary(`src/${path}`, `export * from '${from}/task-store.js'`).length,
+            sessionBoundary(
+                `src/${path}`,
+                `export * from '${from}/session-authority/task-store.js'`,
+            ).length,
             1,
         );
         assert.equal(
@@ -45,7 +48,7 @@ test("ordinary board modules cannot read or reexport session authority", () => {
     const imports = [
         "import { observeCloudRecord } from '../../extensions/lifecycle.js'",
         "export * from '../../extensions/records.js'",
-        "import('../../extensions/task-store.js')",
+        "import('../../extensions/session-authority/task-store.js')",
     ];
     assert.equal(sessionBoundary(path, imports.join("\n")).length, imports.length);
     assert.deepEqual(
@@ -91,6 +94,36 @@ test("ordinary modules use window ports and cannot import cloud authority files"
     );
     assert.deepEqual(
         sessionBoundary("src/runtime/board/authority/ports/host.ts", "import '../storage.js'"),
+        [],
+    );
+});
+
+test("an extension cannot reach the host journals through its directory membership", () => {
+    const path = "src/extensions/new-presentation.ts";
+    const imports = [
+        "import './session-authority/task-store.js'",
+        "export * from './session-authority/priority.js'",
+        "import('./session-authority/todo-store.js')",
+        "import './session-authority/ports/todo.js'",
+        "import './session-authority/new-internal.js'",
+    ];
+    assert.equal(sessionBoundary(path, imports.join("\n")).length, imports.length);
+    assert.equal(
+        sessionBoundary(
+            "src/extensions/todo/new.ts",
+            "export * from '../session-authority/task-store.js'",
+        ).length,
+        1,
+    );
+    assert.deepEqual(
+        sessionBoundary(
+            "src/extensions/todo/new.ts",
+            "import { createTodoStore } from '../session-authority/ports/todo.js'",
+        ),
+        [],
+    );
+    assert.deepEqual(
+        sessionBoundary("src/extensions/service.ts", "import './session-authority/task-store.js'"),
         [],
     );
 });

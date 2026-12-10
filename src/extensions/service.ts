@@ -105,7 +105,6 @@ import {
     visibleStates,
 } from "./placement.js";
 import { previewReply } from "./preview.js";
-import { createPriorities } from "./priority.js";
 import type { PriorityEdit, PriorityFields } from "./priority-types.js";
 import {
     type ProjectIdentityEvidence,
@@ -123,6 +122,13 @@ import {
 import { createProjectRegistries } from "./project-registry.js";
 import type { CardRecord, RecordChange, RecordWrite } from "./records.js";
 import { createReplySort } from "./reply-sort.js";
+import type { TodoStoreTarget } from "./session-authority/ports/todo.js";
+import { createPriorities } from "./session-authority/priority.js";
+import {
+    type ArchiveClaim,
+    createTaskStore,
+    isTaskConflict,
+} from "./session-authority/task-store.js";
 import { readSessionIntent, type SessionIntent } from "./session-intent.js";
 import { type BoardSettings, defaults, withCloudWorkspace } from "./settings.js";
 import {
@@ -130,9 +136,7 @@ import {
     emptySideChatActivity,
     type SideChatActivity,
 } from "./side-chat.js";
-import { type ArchiveClaim, createTaskStore, isTaskConflict } from "./task-store.js";
 import { type CachedTodo, createTodoService, type TodoCard } from "./todo/service.js";
-import type { TodoStoreTarget } from "./todo/store.js";
 import {
     type TodoDeleteRequest,
     type TodoOpenRequest,

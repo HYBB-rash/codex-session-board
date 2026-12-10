@@ -12,6 +12,7 @@ import {
 } from "../desktop/connection.js";
 import { encodeCardId, isUuid, uuidPattern } from "../desktop/identity.js";
 import type { PriorityFields } from "../priority-types.js";
+import { createTodoStore, type TodoStoreTarget } from "../session-authority/ports/todo.js";
 import {
     mismatchActual,
     prepareTodoExecution,
@@ -24,7 +25,6 @@ import {
 import { createFirstTurnObservations } from "./first-turn-observation.js";
 import { checkRunVersion, runBasis, submittedRecord } from "./run-claim.js";
 import { readTodoRunOptions } from "./selection.js";
-import { createTodoStore, type TodoStoreTarget } from "./store.js";
 import {
     cardSelection,
     type TodoComposerBinding,

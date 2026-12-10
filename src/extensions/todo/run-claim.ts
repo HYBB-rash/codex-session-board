@@ -1,5 +1,5 @@
 import { isUuid } from "../desktop/identity.js";
-import type { TodoStore, TodoStoreTarget } from "./store.js";
+import type { TodoStore, TodoStoreTarget } from "../session-authority/ports/todo.js";
 import {
     sameSelection,
     savedSelection,

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type DesktopConnection, localHostId } from "../desktop/connection.js";
+import type { TodoStore, TodoStoreTarget } from "../session-authority/ports/todo.js";
 import { mismatchActual, prepareTodoExecution, startTodoThread } from "./execution.js";
-import type { TodoStore, TodoStoreTarget } from "./store.js";
 import type { TodoRecord, TodoSettings } from "./types.js";
 
 const current = { connection: { hostId: localHostId, epoch: "first" } } as TodoStoreTarget;

@@ -25,8 +25,8 @@ import type { CardRevision } from "./placement.js";
 import type { ManagedProjects, ProjectJournal } from "./project-management-types.js";
 import type { CardRecord } from "./records.js";
 import { createBoardService } from "./service.js";
+import { createTaskStore } from "./session-authority/task-store.js";
 import { defaults, readSettings } from "./settings.js";
-import { createTaskStore } from "./task-store.js";
 
 const remoteName = "remote-ssh-discovered:fixture";
 const independentHost = "remote-ssh-discovered:independent";

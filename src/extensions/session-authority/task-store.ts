@@ -1,15 +1,15 @@
-import { readCardRecord } from "../migration/session-placement.js";
-import { sameJsonValue } from "../object.js";
-import { emptyRecord, isExecutionPhase } from "./activity.js";
+import { readCardRecord } from "../../migration/session-placement.js";
+import { sameJsonValue } from "../../object.js";
+import { emptyRecord, isExecutionPhase } from "../activity.js";
 import type {
     DesktopConnection,
     HostConnection,
     HostId,
     SidebarContext,
-} from "./desktop/connection.js";
-import { isUuid, uuidPattern } from "./desktop/identity.js";
-import { decideHostWrite, type HostLifecycleWrite, sameLifecycle } from "./lifecycle.js";
-import type { CardRecord } from "./records.js";
+} from "../desktop/connection.js";
+import { isUuid, uuidPattern } from "../desktop/identity.js";
+import { decideHostWrite, type HostLifecycleWrite, sameLifecycle } from "../lifecycle.js";
+import type { CardRecord } from "../records.js";
 
 const revisionName = /^([0-9a-f-]{36})\.(\d+)\.json$/;
 const claimName = /^([0-9a-f-]{36})\.(\d+)\.archive$/;
