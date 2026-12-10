@@ -7,22 +7,25 @@ import {
     cloudConversation,
     cloudHistoryWindow,
     cloudProjectKey,
-} from "../../extensions/cloud-directory.js";
-import { type CloudChange, confirmCloudMutation } from "../../extensions/desktop/cloud-mutation.js";
+} from "../../../extensions/cloud-directory.js";
+import {
+    type CloudChange,
+    confirmCloudMutation,
+} from "../../../extensions/desktop/cloud-mutation.js";
 import {
     createDesktopConnection,
     nativeRequestTimeoutMs,
-} from "../../extensions/desktop/connection.js";
-import { isThreadId, type ThreadId } from "../../extensions/desktop/identity.js";
-import type { CardRecord } from "../../extensions/records.js";
-import type { BoardService, RecoveringSession } from "../../extensions/service.js";
-import { type BoardSession, sessionRevision } from "../../ui/session.js";
-import { groupSessionColumns } from "../../ui/sorting.js";
+} from "../../../extensions/desktop/connection.js";
+import { isThreadId, type ThreadId } from "../../../extensions/desktop/identity.js";
+import type { CardRecord } from "../../../extensions/records.js";
+import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
+import { type BoardSession, sessionRevision } from "../../../ui/session.js";
+import { groupSessionColumns } from "../../../ui/sorting.js";
+import type { CloudCatalogueSnapshot } from "../cloud-catalog-store.js";
+import type { CloudConfirmation } from "../cloud-confirmation.js";
+import { createTaskSidebarBoard } from "../task-sidebar.js";
 import { createCloudBoard, withCloudBoard } from "./cloud-board.js";
-import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
-import type { CloudConfirmation } from "./cloud-confirmation.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
-import { createTaskSidebarBoard } from "./task-sidebar.js";
 
 function deferredCatalog() {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };

@@ -3,16 +3,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { cloudConversation } from "../../extensions/cloud-directory.js";
+import { cloudConversation } from "../../../extensions/cloud-directory.js";
 import {
     type CloudWrite,
     cloudWriteRetryDelayMs,
     confirmCloudMutation,
     parseCloudWrite,
-} from "../../extensions/desktop/cloud-mutation.js";
-import { accountKey, isThreadId } from "../../extensions/desktop/identity.js";
+} from "../../../extensions/desktop/cloud-mutation.js";
+import { accountKey, isThreadId } from "../../../extensions/desktop/identity.js";
+import { cloudWorkspaceScope } from "../storage.js";
 import { cloudWriteJournal } from "./cloud-write-journal.js";
-import { cloudWorkspaceScope } from "./storage.js";
 
 test("lost cloud writes persist, suppress redispatch, and settle only the matching receipt", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "cloud-write-journal-"));

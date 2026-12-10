@@ -7,14 +7,14 @@ import {
     cloudWriteRetryDelayMs,
     concurrentCloudWrite,
     sameCloudWriteTarget,
-} from "../../extensions/desktop/cloud-mutation.js";
+} from "../../../extensions/desktop/cloud-mutation.js";
 import {
     accountKey,
     type DesktopAccount,
     isThreadId,
     type ThreadId,
-} from "../../extensions/desktop/identity.js";
-import { createCardCache } from "../../extensions/records.js";
+} from "../../../extensions/desktop/identity.js";
+import { createCardCache } from "../../../extensions/records.js";
 
 export type PendingCloudWrite = {
     id: ThreadId;

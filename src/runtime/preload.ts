@@ -25,7 +25,6 @@ import {
 } from "../extensions/desktop/main-conversation.js";
 import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
-import type { CardRecord } from "../extensions/records.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
 import type { CachedTodo } from "../extensions/todo/service.js";
@@ -35,8 +34,13 @@ import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import type { DesktopResults } from "../ui/archive/pilot";
 import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { createSessionChanges, type SessionChanges } from "../ui/session-changes";
+import {
+    type CloudBoardPorts,
+    createCloudBoard,
+    withCloudBoard,
+} from "./board/authority/cloud-board.js";
+import type { PendingCloudWrite } from "./board/authority/cloud-write-journal.js";
 import type { BoardRelayRequest } from "./board/broker.js";
-import { createCloudBoard, withCloudBoard } from "./board/cloud-board.js";
 import type { CloudCatalogRefresh } from "./board/cloud-catalog-refresh.js";
 import type { CloudCatalogueSnapshot } from "./board/cloud-catalog-store.js";
 import {
@@ -44,7 +48,6 @@ import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
 } from "./board/cloud-confirmation.js";
-import type { PendingCloudWrite } from "./board/cloud-write-journal.js";
 import { createNativeSends } from "./board/native-send.js";
 import { bindBoardNavigation } from "./board/navigation.js";
 import { createTaskSidebarBoard, type TaskSidebarBoard } from "./board/task-sidebar.js";
@@ -370,8 +373,8 @@ function desktopBoard(
             },
         },
         load: (account) =>
-            ipcRenderer.invoke("codex-enhancer:cloud-board-records", account) as Promise<
-                Record<string, CardRecord>
+            ipcRenderer.invoke("codex-enhancer:cloud-board-records", account) as ReturnType<
+                CloudBoardPorts["load"]
             >,
         save: (update) => ipcRenderer.invoke("codex-enhancer:cloud-board-records", update),
     });

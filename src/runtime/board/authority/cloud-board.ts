@@ -1,11 +1,11 @@
-import { errorText } from "../../error-text.js";
-import { emptyRecord, phaseIsFromTurn } from "../../extensions/activity.js";
+import { errorText } from "../../../error-text.js";
+import { emptyRecord, phaseIsFromTurn } from "../../../extensions/activity.js";
 import {
     type CloudActivity,
     type CloudTurnHint,
     cloudTime,
     type LoadedCloudActivity,
-} from "../../extensions/cloud-activity.js";
+} from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -17,12 +17,12 @@ import {
     retainCloudArchiveConfirmation,
     retainCloudReplyTime,
     sameCloudTime,
-} from "../../extensions/cloud-directory.js";
-import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
+} from "../../../extensions/cloud-directory.js";
+import { isCloudRateLimited } from "../../../extensions/cloud-rate-limit.js";
 import type {
     CloudDraftTarget,
     SubmittedCloudDraft,
-} from "../../extensions/desktop/cloud-composer.js";
+} from "../../../extensions/desktop/cloud-composer.js";
 import {
     type CloudChange,
     type CloudWriteResult,
@@ -36,11 +36,11 @@ import {
     readCloudArchiveTurn,
     sameCloudWriteTarget,
     writableCloudOrigin,
-} from "../../extensions/desktop/cloud-mutation.js";
+} from "../../../extensions/desktop/cloud-mutation.js";
 import {
     type DesktopConnection,
     nativeRequestTimeoutMs,
-} from "../../extensions/desktop/connection.js";
+} from "../../../extensions/desktop/connection.js";
 import {
     accountKey,
     encodeCloudCardId as cardId,
@@ -49,8 +49,8 @@ import {
     isThreadId,
     cloudCardPrefix as prefix,
     type ThreadId,
-} from "../../extensions/desktop/identity.js";
-import { cloudSessionLinkUrl } from "../../extensions/desktop/session-link.js";
+} from "../../../extensions/desktop/identity.js";
+import { cloudSessionLinkUrl } from "../../../extensions/desktop/session-link.js";
 import {
     type CloudLifecycleWrite,
     canDeferLifecycle,
@@ -60,31 +60,31 @@ import {
     lifecycleState,
     observeCloudRecord,
     wasCloudRunning,
-} from "../../extensions/lifecycle.js";
-import { cachedCardPresence } from "../../extensions/placement.js";
-import { type CloudPriorityEdit, isPriority } from "../../extensions/priority-types.js";
-import type { CardRecord, RecordWrite } from "../../extensions/records.js";
-import type { BoardService, RecoveringSession } from "../../extensions/service.js";
-import { readSessionIntent, type SessionIntent } from "../../extensions/session-intent.js";
-import type { ConversationOpenAttempt, ConversationTarget } from "../../navigation/contract.js";
-import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../ui/controller.js";
-import { type BoardSession, cloudSourceLabels, type sessionRevision } from "../../ui/session.js";
-import { whileActive, withTimeout } from "../requests.js";
+} from "../../../extensions/lifecycle.js";
+import { cachedCardPresence } from "../../../extensions/placement.js";
+import { type CloudPriorityEdit, isPriority } from "../../../extensions/priority-types.js";
+import type { CardRecord, RecordWrite } from "../../../extensions/records.js";
+import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
+import { readSessionIntent, type SessionIntent } from "../../../extensions/session-intent.js";
+import type { ConversationOpenAttempt, ConversationTarget } from "../../../navigation/contract.js";
+import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../../ui/controller.js";
+import { type BoardSession, cloudSourceLabels, type sessionRevision } from "../../../ui/session.js";
+import { whileActive, withTimeout } from "../../requests.js";
 import {
     type CloudCatalogResume,
     cloudCatalogResumeExpiry,
     reconcileCloudCatalog,
     retainConfirmedCloudCatalog,
-} from "./cloud-catalog.js";
-import type { CloudCatalogRefresh } from "./cloud-catalog-refresh.js";
-import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
-import type { CloudConfirmation } from "./cloud-confirmation.js";
-import { cloudHeadIntervalMs, createCloudObservation } from "./cloud-observation.js";
+} from "../cloud-catalog.js";
+import type { CloudCatalogRefresh } from "../cloud-catalog-refresh.js";
+import type { CloudCatalogueSnapshot } from "../cloud-catalog-store.js";
+import type { CloudConfirmation } from "../cloud-confirmation.js";
+import { cloudHeadIntervalMs, createCloudObservation } from "../cloud-observation.js";
 import {
     type CloudReadCooldown,
     cloudReadRateLimitMessage,
     createCloudReadCooldown,
-} from "./cloud-read-cooldown.js";
+} from "../cloud-read-cooldown.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
@@ -106,7 +106,7 @@ function loadedTurnIsCurrent(activity: LoadedCloudActivity, before: CardRecord |
     return laterCloudTurn(activity, previous, before?.execution?.at ?? before?.cloudPhaseAt ?? 0);
 }
 
-interface CloudBoardPorts {
+export interface CloudBoardPorts {
     owner(): Owner | undefined;
     publishGeneration?(generation?: string): void;
     published?(): void;

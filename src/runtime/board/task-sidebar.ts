@@ -1,7 +1,7 @@
 import type { BoardService } from "../../extensions/service.js";
 import { isRecord } from "../../object.js";
 import type { BoardSnapshot } from "../../ui/controller.js";
-import type { CloudBoard } from "./cloud-board.js";
+import type { CloudBoard } from "./authority/cloud-board.js";
 
 type BaseSnapshot = ReturnType<BoardService["snapshot"]>;
 type TaskSidebarSnapshot = Omit<BaseSnapshot, "sessions" | "archivedSessions"> &
