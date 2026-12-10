@@ -10,7 +10,7 @@
 
 ## 云端目录与写入确认
 
-宿主核对原工作区访问仍有效后，保存完整扫描结果。窗口可读取缓存，并维护各自的展示投影。合并保留扫描期间确认的更新，目录缺页时无法从未列出推断删除。窗口确认自身工作区后可共享同一会话的后台读取。写入使共享读取失效，用户操作需要的详情单独读取。App 的详情、历史、项目或目录读取遇到限流后，同一工作区的这些读取共用一个恢复时间。结果不明的写入先逐条读回再重试，App 可能已应用变更。[工作区读写](../../src/runtime/board/cloud-host.ts) · [云端观察](../../src/runtime/board/cloud-observation.ts) · [写入台账](../../src/runtime/board/authority/cloud-write-journal.ts)
+宿主核对原工作区访问仍有效后，保存完整扫描结果。窗口可读取缓存，并维护各自的展示投影。合并保留扫描期间确认的更新，目录缺页时无法从未列出推断删除。窗口确认自身工作区后可共享同一会话的后台读取。写入使共享读取失效，用户操作需要的详情单独读取。App 的详情、历史、项目或目录读取遇到限流后，同一工作区的这些读取共用一个恢复时间。结果不明的写入先逐条读回再重试，App 可能已应用变更。[工作区读写](../../src/runtime/board/authority/cloud-host.ts) · [云端观察](../../src/runtime/board/cloud-observation.ts) · [写入台账](../../src/runtime/board/authority/cloud-write-journal.ts)
 
 启动时首次读取活动历史首页失败，后续看板刷新可以按活动历史的既有间隔重试首页。首页和完整目录独立推进，共用工作区的限流状态。完整目录先返回时，迟到的首页不会覆盖它。[启动读取](../../src/runtime/board/authority/cloud-board.ts)
 
@@ -38,7 +38,7 @@ App 界面的结束标记也可能出现在失败或状态切换时。已观察�
 
 近期结果采用写入回执，归档列表则可能仍在分页。回执指向的条目尚未列出时，看板向当前 App 工作区按会话 ID 核对，沿用同一卡片和备注。迟到的旧目录不能覆盖这次读回。[归档定位](../../src/runtime/board/authority/cloud-board.ts) · [界面回归](../../acceptance/board-interaction.test.mjs)
 
-App 归档列表仅提供归档标记时，主进程记录从看板发起的归档得到确认的时间。即使首次完整目录尚未读完，重开后也能读回确认时间。确认恢复后清除先前的确认时间。历史按工作区和会话关联回执，归档时间未知的云端条目按 App 的更新时间排序。[归档回执](../../src/runtime/board/cloud-catalog-store.ts) · [归档历史](../../src/ui/archive/ArchiveHistory.vue)
+App 归档列表仅提供归档标记时，主进程记录从看板发起的归档得到确认的时间。即使首次完整目录尚未读完，重开后也能读回确认时间。确认恢复后清除先前的确认时间。历史按工作区和会话关联回执，归档时间未知的云端条目按 App 的更新时间排序。[归档回执](../../src/runtime/board/authority/cloud-catalog-store.ts) · [归档历史](../../src/ui/archive/ArchiveHistory.vue)
 
 App 的归档会话路由仍可能提供可编辑输入框。三种来源从看板打开归档时共用历史阅读器。Chat 和 Work 通过 App 的同一份详情核对归档标记和会话文本。Codex 的会话正文与目录分开读取，返回正文前再次核对当前目录，处理读取期间发生的归档或恢复。阅读结束后恢复历史列表位置和焦点。[App 归档读取](../../src/extensions/desktop/cloud.ts) · [Codex 读取](../../src/extensions/service.ts) · [历史阅读器](../../src/ui/archive/ArchiveHistory.vue)
 
