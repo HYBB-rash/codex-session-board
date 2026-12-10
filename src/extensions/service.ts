@@ -2128,7 +2128,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ? editHostRecord(edit, resolved, intent, from)
             : { record: legacyNoteRecord(edit, resolved), lifecycle: undefined };
         const change = shared ? undefined : { kind: "manual" as const, state };
-        if (!sameJsonValue(current, record))
+        if (change || !sameJsonValue(current, record))
             await commitRecord(context, card.id, current.version, record, {
                 change,
                 source: connection,
@@ -2989,6 +2989,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!args?.id) throw new Error("缺少归档批次或会话 ID");
         switch (path) {
             case "/api/archive-batches/check":
+                desktop.knownHosts();
                 return { batch: await archive.check(args.id) };
             case "/api/archive":
                 if (args.batchId === undefined && args.attemptId && args.updatedAt !== undefined)
