@@ -16,6 +16,6 @@ When the host accepts navigation, the page can still be loading or on a temporar
 
 The cloud catalog identifies the conversation. A fresh App detail read authorizes opening and supplies the project route. Rate limiting delays that check. A first send just confirmed by the App can reuse the receipt from the current workspace visit. [Cloud board navigation](../../src/runtime/board/cloud-board.ts)
 
-Codex `thread/read` confirms identity. The host directory and archive receipts determine eligibility. Once the read completes, navigation rechecks eligibility and ownership of the connection. [Host navigation](../../src/extensions/service.ts)
+Codex `thread/read` can return archived records. Opening requires an ID-scoped check of the host's active directory and a current connection at dispatch. The host's archive directory also authorizes reading and restoring external archives. Restore preserves native placement when prior placement lacks evidence. [Host navigation and archive](../../src/extensions/service.ts)
 
 The App may acknowledge navigation before the cloud conversation appears. The overlay waits for the target to render in the main view, then watches turn status on that page so a previous conversation or a side chat cannot stand in for the target. [Window host](../../src/runtime/host.ts) · [Transition regression](../../acceptance/verify-host-mount.mjs)
