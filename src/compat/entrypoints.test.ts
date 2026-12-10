@@ -206,6 +206,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
         sessions: example.sessions.map((card) => ({
             ...card,
             state: "to_archive",
+            sectionVersion: "current-position",
             projectAssignmentRevision: "live-confirmation",
             sideChatActivity: liveSideChat,
         })),
@@ -229,6 +230,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
             state: string;
             readOnly: boolean;
             canOpen: boolean;
+            sectionVersion: string | null;
             sideChatActivity: object;
         }[];
         archivedSessions: { canRestore: boolean; sideChatActivity: object }[];
@@ -239,6 +241,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     assert.equal(stale.sessions[0]?.readOnly, true);
     assert.equal(stale.sessions[0]?.canOpen, false);
     assert.equal(stale.sessions[0]?.state, "review");
+    assert.equal(stale.sessions[0]?.sectionVersion, null);
     assert.ok(stale.sessions[0] && !Object.hasOwn(stale.sessions[0], "projectAssignmentRevision"));
     assert.deepEqual(stale.sessions[0]?.sideChatActivity, { items: [] });
     assert.equal(Object.hasOwn(stale.health, "sideChatCoverage"), false);

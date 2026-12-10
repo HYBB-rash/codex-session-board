@@ -14,10 +14,7 @@ export function matchesSession(left: BoardSession, right?: BoardSession) {
 }
 
 export function matchesSessionEdit(left: BoardSession, right: BoardSession) {
-    return (
-        matchesSession(left, right) &&
-        (left.source !== "cloud" || left.sectionVersion === right.sectionVersion)
-    );
+    return matchesSession(left, right) && left.sectionVersion === right.sectionVersion;
 }
 
 type SessionPatch = Partial<

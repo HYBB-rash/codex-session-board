@@ -270,6 +270,7 @@ function threadProjectFields(host: HostId, id: unknown): Pick<Card, "projectId" 
 
 const offlineCardAccess = {
     ...cachedCardAccess,
+    sectionVersion: null,
     archiveReason: "主机离线或会话目录暂不可核对",
     ...cachedCardPresence,
 };
@@ -290,12 +291,20 @@ const newHostSnapshot = (previous?: HostSnapshot): HostSnapshot => ({
     projects: previous?.projects ?? new Map(),
     ...(previous?.tasks && { tasks: previous.tasks }),
 });
-function sectionScopeSuffix(scope: string): string {
-    return `,${JSON.stringify(scope)}]`;
+function sectionScopeSuffix(id: string, { epoch }: HostConnection, account: string): string {
+    return `,${JSON.stringify(id)},${JSON.stringify(epoch)},${JSON.stringify(account)}]`;
 }
 
-function scopedSectionVersion(position: Placement, scope: string): string {
-    return position.version.slice(0, -1) + sectionScopeSuffix(scope);
+function scopedSectionVersion(
+    position: Placement,
+    id: string,
+    account: string,
+    connection: HostConnection | undefined,
+    live: boolean,
+): string | null {
+    return live && connection
+        ? position.version.slice(0, -1) + sectionScopeSuffix(id, connection, account)
+        : null;
 }
 
 function hostEditEvidence(status: Thread["status"], turn: Turn | undefined): EditEvidence {
@@ -624,7 +633,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             sectionId: null,
             version: JSON.stringify([
                 host?.tasks?.store.id ?? null,
-                host?.connection?.epoch ?? null,
                 runtime.records[id]?.version ?? 0,
             ]),
             managed: true,
@@ -707,10 +715,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     );
     const archive = createArchive({
         ledger,
-        nativeVersion: nativeSectionVersion,
-        verify: verifyArchiveEligibility,
         isArchived,
-        archive: archiveThread,
     });
 
     function hostLabel(host: HostId): string {
@@ -1036,6 +1041,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (card.hostId === hostId && card.presence === "present" && confirmed(card))
                 runtime.taskCache.set(card.id, {
                     ...card,
+                    sectionVersion: null,
                     sideChatActivity: emptySideChatActivity,
                 });
         }
@@ -1654,7 +1660,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             updatedAt: thread.updatedAt,
             state,
             sideChatActivity: activity,
-            sectionVersion: scopedSectionVersion(position, requiredScope()),
+            sectionVersion: scopedSectionVersion(
+                position,
+                id,
+                requiredScope(),
+                runtime.hosts.get(route)?.connection,
+                live,
+            ),
             ...access,
             ...(state === "deferred" ? { deferReason: taskDeferred(record, position) } : {}),
             remote: hostId !== "local",
@@ -1797,7 +1809,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             updatedAt,
             state,
             sideChatActivity: emptySideChatActivity,
-            sectionVersion: null,
             remote: true,
             ...offlineCardAccess,
             archived,
@@ -2113,8 +2124,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return runtime.accountScope;
     }
 
-    function nativeSectionVersion(version: string | null): string {
-        const suffix = sectionScopeSuffix(requiredScope());
+    function nativeSectionVersion(
+        id: string,
+        version: string | null,
+        connection: HostConnection,
+    ): string {
+        const suffix = sectionScopeSuffix(id, connection, requiredScope());
         if (version?.endsWith(suffix)) return `${version.slice(0, -suffix.length)}]`;
         throw new Error("卡片位置或输入已更新，请刷新后重试");
     }
@@ -2194,7 +2209,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function resolveEdit(edit: Edit) {
         const { card, connection } = activeTarget(edit.id);
         requireEditableCard(card);
-        const submittedSection = nativeSectionVersion(edit.sectionVersion);
+        const submittedSection = nativeSectionVersion(card.id, edit.sectionVersion, connection);
         const context = await freshContext();
         const current = runtime.records[edit.id] ?? emptyRecord;
         const lifecycle =
@@ -2877,16 +2892,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         });
     }
 
-    function archivableTarget(id: string) {
-        const targetSession = target(id);
-        const { card } = targetSession;
+    function archivableTarget(id: string, source: HostConnection) {
+        const { card, connection } = target(id);
+        if (connection.hostId !== source.hostId || connection.epoch !== source.epoch)
+            throw new ArchivePreconditionError("归档核对期间连接已变更");
         if (!card.canArchive || runtime.editing.has(id))
             throw new ArchivePreconditionError(card.archiveReason ?? "卡片正在更新，请稍后重试");
-        return targetSession;
+        return card;
     }
 
-    async function verifyArchiveEligibility({ id }: ArchiveItem) {
-        const { card, connection } = archivableTarget(id);
+    async function verifyArchiveEligibility({ id }: ArchiveItem, connection: HostConnection) {
+        const card = archivableTarget(id, connection);
         await requireArchivablePresence(connection, await freshContext(), card.threadId);
     }
 
@@ -2900,8 +2916,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (presence !== "active") throw new ArchivePreconditionError("宿主尚未确认此会话可归档");
     }
 
-    async function verifyArchive(item: ArchiveItem) {
-        const { card, connection } = archivableTarget(item.id);
+    async function verifyArchive(item: ArchiveItem, connection: HostConnection) {
+        const card = archivableTarget(item.id, connection);
         const context = await freshContext();
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
         requireAccount(accountKey(context));
@@ -2921,7 +2937,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (taskPlacement(context, card.hostId, after).version !== position.version)
             throw new ArchivePreconditionError("归档核对期间会话位置已变更");
         await requireArchivablePresence(connection, context, card.threadId);
-        return { connection, context };
+        return context;
     }
 
     function verifyArchiveInput(item: ArchiveItem, before: Thread, latest: Turn | undefined) {
@@ -2950,16 +2966,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function archiveThread(
         item: ArchiveItem,
+        connection: HostConnection,
         beforeWrite?: (target: { hostId: HostId; threadId: ThreadId }) => void,
     ): Promise<void> {
         let releaseClaim: (() => Promise<void>) | undefined;
         let submitStarted = false;
         try {
-            const { connection, card } = target(item.id);
+            const card = archivableTarget(item.id, connection);
             releaseClaim = await claimThreadArchive(connection, card.threadId);
-            const { connection: verified, context } = await verifyArchive(item);
-            if (verified.epoch !== connection.epoch)
-                throw new ArchivePreconditionError("归档核对期间连接已变更");
+            const context = await verifyArchive(item, connection);
             requireAccount(accountKey(context));
             desktop.assertCurrent(connection);
             beforeWrite?.({ hostId: connection.hostId, threadId: card.threadId });
@@ -3231,21 +3246,27 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function submitArchive(args: ArchiveTarget, attemptId: string, boardRoute?: string) {
         const previous = archive.batches().find(({ id }) => id === attemptId);
         if (previous?.single && previous.items[0]?.id === args.id) return previous.items[0];
-        const candidate = { ...args, sectionVersion: args.sectionVersion ?? null };
-        const { card } = target(candidate.id);
+        const { card, connection } = target(args.id);
+        const sectionVersion = nativeSectionVersion(
+            card.id,
+            args.sectionVersion ?? null,
+            connection,
+        );
         if (card.archivePending || card.archiveRestorePending)
             throw new Error("会话已有操作待核对，请稍后再试");
         let releaseRoute: (() => void) | undefined;
         try {
             return await archive.single(
-                { ...candidate, state: card.state, title: card.title },
+                { ...args, sectionVersion, state: card.state, title: card.title },
+                {
+                    verify: (item) => verifyArchiveEligibility(item, connection),
+                    write: (item) =>
+                        archiveThread(item, connection, (target) => {
+                            if (boardRoute !== undefined)
+                                releaseRoute = ports.preserveBoardOnArchive?.(boardRoute, target);
+                        }),
+                },
                 attemptId,
-                boardRoute === undefined
-                    ? undefined
-                    : (item) =>
-                          archiveThread(item, (target) => {
-                              releaseRoute = ports.preserveBoardOnArchive?.(boardRoute, target);
-                          }),
             );
         } finally {
             releaseRoute?.();

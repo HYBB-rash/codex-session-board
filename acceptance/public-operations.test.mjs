@@ -262,7 +262,18 @@ test("MCP App and the web page read each other's saved board state", async (cont
     assert.equal(mcpSaved.note, "MCP 保存的备注");
     board.reopen();
     await board.service.refresh();
-    assert.deepEqual(await sessionFromHTTP(), mcpSaved);
+    const { sectionVersion: currentGrant, ...reopened } = await sessionFromHTTP();
+    const { sectionVersion: previousGrant, ...savedRecord } = mcpSaved;
+    assert.notEqual(currentGrant, previousGrant);
+    assert.deepEqual(reopened, savedRecord);
+    const [stale] = await mcp.call([
+        call("board_update", {
+            ...board.edit("save-note", "旧表单"),
+            sectionVersion: previousGrant,
+        }),
+    ]);
+    assertRejected(stale);
+    assert.deepEqual(await sessionFromHTTP(), { ...savedRecord, sectionVersion: currentGrant });
 });
 
 test("the MCP resource bundles its SDK and styles without linked scripts or frames", async () => {

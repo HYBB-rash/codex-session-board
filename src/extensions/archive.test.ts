@@ -22,8 +22,8 @@ function harness(
     let writes = 0;
     const checked: string[] = [];
     const archived = new Set<string>();
-    const create = () =>
-        createArchive({
+    const create = () => {
+        const archive = createArchive({
             ledger: createLedgerTransactions(
                 () => scope,
                 () => ledger,
@@ -31,19 +31,26 @@ function harness(
                     ledger = JSON.parse(JSON.stringify(next)) as BoardLedger;
                 },
             ),
-            nativeVersion: (version) => version ?? "",
-            verify,
             async isArchived(id) {
                 checked.push(id);
                 check(id);
                 return archived.has(id);
             },
-            async archive({ id }) {
+        });
+        const submission = {
+            verify,
+            async write({ id }: ArchiveItem) {
                 if (id === "rejected") throw new ArchivePreconditionError("位置已变更");
                 writes++;
                 await respond();
             },
-        });
+        };
+        return {
+            ...archive,
+            single: (candidate: ArchiveTarget, attemptId?: string) =>
+                archive.single(candidate, submission, attemptId),
+        };
+    };
     return {
         create,
         archived,

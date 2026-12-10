@@ -13,6 +13,7 @@ function offlineCard(row: unknown, requireIdentity = false) {
     const { projectAssignmentRevision: _assignment, ...fields } = card;
     return {
         ...fields,
+        sectionVersion: null,
         state: migratedState(card.state),
         sideChatActivity: emptySideChatActivity,
         ...cachedCardAccess,

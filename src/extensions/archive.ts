@@ -51,10 +51,12 @@ export interface ArchiveRestore {
 
 interface ArchivePorts {
     ledger: ReturnType<typeof createLedgerTransactions>;
-    nativeVersion(version: string | null): string;
-    verify(item: ArchiveItem): Promise<void>;
     isArchived(id: string): Promise<boolean>;
-    archive(item: ArchiveItem): Promise<void>;
+}
+
+interface ArchiveSubmission {
+    verify(item: ArchiveItem): Promise<void>;
+    write(item: ArchiveItem): Promise<void>;
 }
 
 export class ArchivePreconditionError extends Error {}
@@ -113,16 +115,8 @@ export function createArchive(ports: ArchivePorts) {
             const previous = old.batches.find((entry) => entry.id === id);
             if (previous && !previous.single) throw new Error("归档操作编号已使用");
             const registered = previous?.items[0];
-            const { sectionVersion } = candidate;
-            const target = {
-                ...candidate,
-                sectionVersion:
-                    registered?.sectionVersion === sectionVersion
-                        ? sectionVersion
-                        : ports.nativeVersion(sectionVersion),
-            };
             if (previous) {
-                if (previous.items.length !== 1 || !sameArchiveTarget(target, registered))
+                if (previous.items.length !== 1 || !sameArchiveTarget(candidate, registered))
                     throw new Error("归档批次名单已固定");
                 return { next: old, result: previous };
             }
@@ -130,7 +124,7 @@ export function createArchive(ports: ArchivePorts) {
                 id,
                 createdAt: Date.now() / 1000,
                 finishedAt: null,
-                items: [{ ...target, status: "awaiting" }],
+                items: [{ ...candidate, status: "awaiting" }],
                 single: true,
             };
             return { next: { ...old, batches: [batch, ...old.batches] }, result: batch };
@@ -215,8 +209,8 @@ export function createArchive(ports: ArchivePorts) {
 
     async function single(
         candidate: ArchiveTarget,
+        submission: ArchiveSubmission,
         attemptId: string = crypto.randomUUID(),
-        write = ports.archive,
     ): Promise<ArchiveItem> {
         const requireScope = captureScope();
         const existing = batches().find(({ id }) => id === attemptId);
@@ -234,7 +228,7 @@ export function createArchive(ports: ArchivePorts) {
             if (batch.finishedAt !== null || submitted.has(item.id) || pendingItem(item.id))
                 throw new Error("这条会话已有归档记录，请先核对");
             result = await withInFlight(submitted, item.id, () =>
-                submitItem(attemptId, item, write),
+                submitItem(attemptId, item, submission),
             );
         }
         requireScope();
@@ -249,11 +243,11 @@ export function createArchive(ports: ArchivePorts) {
     async function submitItem(
         batch: string,
         item: ArchiveItem,
-        write: ArchivePorts["archive"],
+        { verify, write }: ArchiveSubmission,
     ): Promise<ArchiveItem> {
         const requireScope = captureScope();
         try {
-            await ports.verify(item);
+            await verify(item);
         } catch (error) {
             requireScope();
             return rejectItem(batch, item, "awaiting", error);

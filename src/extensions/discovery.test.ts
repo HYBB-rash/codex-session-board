@@ -76,6 +76,7 @@ interface NativeFixture {
     remoteHostNames?: SidebarContext["remoteHostNames"];
     sections?: SidebarContext["sections"];
     archive?: (id: ThreadId, host: string) => void | Promise<void>;
+    beforeLedgerWrite?: (ledger: BoardLedger) => Promise<void>;
     preserveBoardOnArchive?: Parameters<typeof createBoardService>[1]["preserveBoardOnArchive"];
     unarchive?: (id: ThreadId, host: string) => void;
     move?: (command: Extract<DesktopCommand, { kind: "move" }>) => void;
@@ -201,6 +202,7 @@ function fixture(testContext: TestContext, maxPages = 3) {
         loadLedger: async (account) => ledgers.get(account) ?? emptyLedger(),
         writeLedger: async (account, { next: ledger }) => {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");
+            await native.beforeLedgerWrite?.(ledger);
             ledgers.set(account, ledger);
             return { committed: true, ledger };
         },
@@ -1647,14 +1649,92 @@ test("a replacement service rejects stale note and archive requests", async (con
         /卡片位置或输入已更新/,
     );
     assert.equal(current.canArchive, true);
-    assert.match(
-        JSON.stringify(await reader.service.request("/api/archive", archiveClick(previous))),
-        /卡片状态、位置或输入已更新/,
+    await assert.rejects(
+        reader.service.request("/api/archive", archiveClick(previous)),
+        /卡片位置或输入已更新/,
     );
+    assert.equal(reader.ledgers.size, 0);
     assert.deepEqual(archived, []);
     assert.equal(reader.service.snapshot().sessions[0]?.note, "original");
     await reader.service.request("/api/state", noteEdit(current, "current"));
     assert.equal(reader.service.snapshot().sessions[0]?.note, "current");
+});
+
+function reconnectLocal(desktop: ReturnType<typeof createDesktopConnection>) {
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: "local", state });
+}
+
+for (const operation of ["note", "archive"] as const) {
+    test(`compatibility ${operation} rejects an old form after reconnect`, async (context) => {
+        const { desktop, ledgers, native, service } = fixture(context);
+        const { writes, sectionVersion } = archiveFixture(native);
+        function session() {
+            const card = service.snapshot().sessions.find(({ id }) => id === second);
+            assert(card);
+            return card;
+        }
+        function request(card: ReturnType<typeof session>, note: string) {
+            const { id, version, inputVersion, sectionVersion } = card;
+            return operation === "archive"
+                ? service.request("/api/archive", archiveClick(card))
+                : service.request("/api/state", {
+                      id,
+                      version,
+                      inputVersion,
+                      sectionVersion,
+                      intent: "save-note",
+                      note,
+                  });
+        }
+        await service.refresh();
+        const old = session();
+        reconnectLocal(desktop);
+        await service.refresh();
+        assert.equal(session().version, old.version);
+        await assert.rejects(request(old, "stale"), /卡片位置或输入已更新/);
+        assert.equal(ledgers.size, 0);
+        assert.deepEqual(writes, []);
+        assert.equal(session().note, "");
+        if (operation === "note") {
+            await request(session(), "current");
+            assert.equal(session().note, "current");
+        } else {
+            const current = archiveClick(session());
+            const result = await service.request("/api/archive", current);
+            assert.partialDeepStrictEqual(result, { item: { status: "archived", sectionVersion } });
+            reconnectLocal(desktop);
+            await service.refresh();
+            assert.deepEqual(await service.request("/api/archive", current), result);
+            assert.deepEqual(writes, [second]);
+        }
+    });
+}
+
+test("an archive registered during reconnect cannot dispatch on a replacement connection", async (context) => {
+    const { desktop, native, service } = fixture(context);
+    const { writes } = archiveFixture(native);
+    const started = deferred<void>();
+    const release = deferred<void>();
+    native.beforeLedgerWrite = async () => {
+        started.resolve();
+        await release.promise;
+    };
+    await service.refresh();
+    const card = service.snapshot().sessions.find(({ id }) => id === second);
+    assert(card);
+    const archived = service.request("/api/archive", archiveClick(card));
+    try {
+        await started.promise;
+        reconnectLocal(desktop);
+        await service.refresh();
+    } finally {
+        release.resolve();
+    }
+    const result = (await archived) as { item: { status: string; message?: string } };
+    assert.equal(result.item.status, "rejected");
+    assert.match(result.item.message ?? "", /归档核对期间连接已变更/);
+    assert.deepEqual(writes, []);
 });
 
 test("a saved deferral waits for turn readback at startup and after reconnect", {
