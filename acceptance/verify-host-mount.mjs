@@ -746,6 +746,36 @@ const fixture = `<!doctype html>
       throw new Error("the window opened two conversation overlays");
     if (document.querySelector(page) !== covered || covered.querySelectorAll(scrim).length !== 1)
       throw new Error("a collapse or re-open detached the active conversation overlay");
+    const modeBuild = Object.assign(document.createElement("script"), {
+      type: "module",
+      src: "/assets/348410.72fffc68ce.js",
+    });
+    document.head.append(modeBuild);
+    const modeSurface = document.createElement("div");
+    modeSurface.setAttribute("data-sidebar-navigation-root", "true");
+    modeSurface.innerHTML =
+      '<nav><button id="fixture-mode" data-size="lg" data-optically-align="start" aria-haspopup="menu" aria-controls="fixture-mode-menu">Mode</button>' +
+      '<button id="fixture-section" aria-haspopup="menu">Sections</button></nav>';
+    const modeMenu = document.createElement("div");
+    modeMenu.id = "fixture-mode-menu";
+    modeMenu.setAttribute("role", "menu");
+    modeMenu.innerHTML = '<button role="menuitem">Codex</button>';
+    document.body.append(modeSurface, modeMenu);
+    const modeControl = modeSurface.querySelector("#fixture-mode");
+    const pointer = () => new PointerEvent("pointerdown", {bubbles: true, cancelable: true});
+    const key = (value) => new KeyboardEvent("keydown", {key: value, bubbles: true, cancelable: true});
+    if (modeControl.dispatchEvent(pointer()) || modeControl.dispatchEvent(key("Enter")) ||
+        modeMenu.firstElementChild.dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true})))
+      throw new Error("the native mode menu can take over while a conversation is open");
+    if (!modeControl.dispatchEvent(key("Tab")) ||
+        !modeSurface.querySelector("#fixture-section").dispatchEvent(pointer()))
+      throw new Error("mode protection blocks unrelated native input");
+    const alternateMode = modeControl.cloneNode(true);
+    alternateMode.removeAttribute("id");
+    modeControl.after(alternateMode);
+    if (!modeControl.dispatchEvent(pointer()))
+      throw new Error("an ambiguous native menu was treated as the mode control");
+    alternateMode.remove();
     const surface = conversation.getBoundingClientRect();
     const leftOfNativePane = surface.left + 24;
     const hit = document.elementFromPoint(leftOfNativePane, surface.top + surface.height / 2);
@@ -753,6 +783,11 @@ const fixture = `<!doctype html>
         !conversation.contains(hit) || !isClickable(threadInput))
       throw new Error("the wide conversation is clipped at the native sidebar boundary");
     covered.querySelector(scrim).click();
+    if (!modeControl.dispatchEvent(pointer()) || !modeControl.dispatchEvent(key("Enter")))
+      throw new Error("the native mode menu is still locked after closing the conversation");
+    modeSurface.remove();
+    modeMenu.remove();
+    modeBuild.remove();
     if (getComputedStyle(nativePane).clipPath === "none")
       throw new Error("closing the floating conversation removed the native pane's clipping");
     content.removeAttribute("data-thread-find-target");

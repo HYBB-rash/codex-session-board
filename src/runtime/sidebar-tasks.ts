@@ -21,6 +21,16 @@ function rendererBuild() {
     return matches[0] ?? "legacy";
 }
 
+export function nativeModeControl(): HTMLButtonElement | undefined {
+    if (rendererBuild() !== "26.1201.41126") return;
+    const selector =
+        '[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]';
+    const controls = [...document.querySelectorAll<HTMLButtonElement>(selector)].filter((control) =>
+        control.checkVisibility({ visibilityProperty: true }),
+    );
+    return controls.length === 1 ? controls[0] : undefined;
+}
+
 function visibleScrolls(checked: boolean) {
     const selector = checked ? `aside nav ${sidebarScroll}` : sidebarScroll;
     return [...document.querySelectorAll<HTMLElement>(selector)].filter(

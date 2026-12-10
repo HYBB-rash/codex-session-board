@@ -21,7 +21,12 @@ import { conversationActions, createShellIcon, labelShellButton } from "./conver
 import { bindWorkspaceNavigation } from "./navigation-access.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
 import { afterDelay, whileActive } from "./requests.js";
-import { sidebarScroll, sidebarScrollMarker, taskSidebarSurface } from "./sidebar-tasks.js";
+import {
+    nativeModeControl,
+    sidebarScroll,
+    sidebarScrollMarker,
+    taskSidebarSurface,
+} from "./sidebar-tasks.js";
 
 export interface UiHost {
     stop(): void;
@@ -1113,6 +1118,23 @@ function handleClick(host: HostState, event: MouseEvent): void {
     closePage(host, "target-changed");
 }
 
+function blockNativeModeActivation(host: HostState, event: Event): void {
+    if (!host.page?.conversation) return;
+    if (
+        event instanceof KeyboardEvent &&
+        !["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)
+    )
+        return;
+    const control = nativeModeControl();
+    if (!control) return;
+    const menuId = control.getAttribute("aria-controls");
+    const menu = menuId ? document.getElementById(menuId) : null;
+    const path = event.composedPath();
+    if (!path.includes(control) && !(menu?.matches('[role="menu"]') && path.includes(menu))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+}
+
 function reportMissing(host: HostState): void {
     if (host.sawMount) {
         host.sawMount = false;
@@ -1277,6 +1299,11 @@ export function startUiHost(options: UiHostOptions): UiHost {
             capture: true,
             signal,
         });
+        for (const type of ["pointerdown", "click", "keydown"] as const)
+            window.addEventListener(type, (event) => blockNativeModeActivation(host, event), {
+                capture: true,
+                signal,
+            });
         for (const capture of [false, true]) {
             const dismiss = (event: KeyboardEvent) => dismissOnEscape(host, event, capture);
             window.addEventListener("keydown", dismiss, { capture, signal });
