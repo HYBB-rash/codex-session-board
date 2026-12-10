@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { observeCloudRecord } from "../../extensions/lifecycle.js";
-import { readSettings } from "../../extensions/settings.js";
+import { observeCloudRecord } from "../../../extensions/lifecycle.js";
+import { readSettings } from "../../../extensions/settings.js";
 import { boardStorageChannels, cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
 test("a new board starts with the host ledger on either desktop surface", (t) => {

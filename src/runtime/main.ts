@@ -7,13 +7,13 @@ import { inPlaceRuntime, logs, outputDir, stateDir } from "../installer/paths.js
 import { runningVersion } from "../installer/release/store.js";
 import { processLog } from "../installer/system-files.js";
 import type { ExtensionApi, ExtensionModule } from "./api.js";
+import { boardStorageChannels, cloudRecordsChannel } from "./board/authority/storage.js";
 import { createBoardBroker } from "./board/broker.js";
 import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
 } from "./board/cloud-confirmation.js";
 import { createCloudHost } from "./board/cloud-host.js";
-import { boardStorageChannels, cloudRecordsChannel } from "./board/storage.js";
 import { handleBoard, trustedAppFrame } from "./ipc/guard.js";
 import {
     createSidebarRegistry,

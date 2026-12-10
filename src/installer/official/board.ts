@@ -5,13 +5,16 @@ import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { errorText } from "../../error-text.js";
 import { boardSidebarItem } from "../../extensions/sidebar-item.js";
+import {
+    boardStorageChannels,
+    cloudRecordsChannel,
+} from "../../runtime/board/authority/storage.js";
 import { createBoardRelay } from "../../runtime/board/broker.js";
 import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
 } from "../../runtime/board/cloud-confirmation.js";
 import { createCloudHost } from "../../runtime/board/cloud-host.js";
-import { boardStorageChannels, cloudRecordsChannel } from "../../runtime/board/storage.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";

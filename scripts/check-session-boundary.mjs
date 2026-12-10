@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, posix, resolve } from "node:path";
 import ts from "typescript";
 
-const owners = /^src\/(?:extensions\/(?!desktop\/)|runtime\/(?:board\/|preload\.ts$)|migration\/)/;
+const owners = /^src\/(?:extensions\/(?!desktop\/)|runtime\/board\/authority\/|migration\/)/;
 const internals = /^src\/extensions\/(?:lifecycle|task-store|records)(?:\.[cm]?[jt]sx?)?$/;
 
 function sourceFiles(directory) {

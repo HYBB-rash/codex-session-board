@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { observeCloudRecord } from "../dist/extensions/lifecycle.js";
-import { boardStorageChannels } from "../dist/runtime/board/storage.js";
+import { boardStorageChannels } from "../dist/runtime/board/authority/storage.js";
 
 const channel = "cloud-board-records";
 const scope = "a".repeat(64);

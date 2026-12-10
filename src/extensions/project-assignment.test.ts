@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { boardStorageChannels } from "../runtime/board/storage.js";
+import { boardStorageChannels } from "../runtime/board/authority/storage.js";
 import {
     createDesktopConnection,
     type DesktopConnection,

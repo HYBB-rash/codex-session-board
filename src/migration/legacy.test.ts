@@ -24,7 +24,7 @@ import {
 } from "../extensions/desktop/connection.js";
 import { createBoardLedgers, createBoardRecords } from "../extensions/records.js";
 import { type BoardService, createBoardService } from "../extensions/service.js";
-import { boardStorageChannels } from "../runtime/board/storage.js";
+import { boardStorageChannels } from "../runtime/board/authority/storage.js";
 import {
     migrateLegacyBoard,
     readLegacyMigration,

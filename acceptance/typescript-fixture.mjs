@@ -14,7 +14,7 @@ import { createDesktopConnection } from "../dist/extensions/desktop/connection.j
 import { createBoardRecords } from "../dist/extensions/records.js";
 import { createBoardService } from "../dist/extensions/service.js";
 import { defaults } from "../dist/extensions/settings.js";
-import { boardStorageChannels } from "../dist/runtime/board/storage.js";
+import { boardStorageChannels } from "../dist/runtime/board/authority/storage.js";
 
 const threadId = "00000000-0000-4000-8000-000000000001";
 const host = "local";

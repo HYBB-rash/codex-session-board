@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { accountKey } from "../../extensions/desktop/identity.js";
 import type { PendingCloudWrite } from "../../runtime/board/authority/cloud-write-journal.js";
+import { cloudWorkspaceScope } from "../../runtime/board/authority/storage.js";
 import type { CloudCatalogRefresh } from "../../runtime/board/cloud-catalog-refresh.js";
 import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
-import { cloudWorkspaceScope } from "../../runtime/board/storage.js";
 import type { CdpConnection } from "./attach.js";
 import { invokeOfficialBoard, officialBoardChannels } from "./board.js";
 

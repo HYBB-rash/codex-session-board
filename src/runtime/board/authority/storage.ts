@@ -2,25 +2,25 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { cloudThreadId } from "../../extensions/desktop/identity.js";
-import type { BoardLedger, LedgerWrite } from "../../extensions/ledger.js";
-import type { ProjectJournal } from "../../extensions/project-management-types.js";
+import { cloudThreadId } from "../../../extensions/desktop/identity.js";
+import type { BoardLedger, LedgerWrite } from "../../../extensions/ledger.js";
+import type { ProjectJournal } from "../../../extensions/project-management-types.js";
 import {
     createBoardLedgers,
     createBoardRecords,
     createCardCache,
     createProjectJournals,
     type RecordWrite,
-} from "../../extensions/records.js";
-import { type BoardSettings, withCloudWorkspace } from "../../extensions/settings.js";
+} from "../../../extensions/records.js";
+import { type BoardSettings, withCloudWorkspace } from "../../../extensions/settings.js";
 import {
     allowErrno,
     atomicWrite,
     withTemporaryDirectorySync,
     writePrivateFile,
-} from "../../installer/system-files.js";
-import { createLegacyBoardRuntime } from "../../migration/runtime.js";
-import { isRecord } from "../../object.js";
+} from "../../../installer/system-files.js";
+import { createLegacyBoardRuntime } from "../../../migration/runtime.js";
+import { isRecord } from "../../../object.js";
 
 function isFields<T extends object>(value: unknown): value is T {
     return isRecord(value);

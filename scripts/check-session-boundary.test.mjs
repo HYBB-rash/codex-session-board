@@ -39,3 +39,27 @@ test("new UI, transport and platform modules cannot import session authority", (
         1,
     );
 });
+
+test("ordinary board modules cannot read or reexport session authority", () => {
+    const path = "src/runtime/board/new-adapter.ts";
+    const imports = [
+        "import { observeCloudRecord } from '../../extensions/lifecycle.js'",
+        "export * from '../../extensions/records.js'",
+        "import('../../extensions/task-store.js')",
+    ];
+    assert.equal(sessionBoundary(path, imports.join("\n")).length, imports.length);
+    assert.deepEqual(
+        sessionBoundary(
+            "src/runtime/board/authority/new-owner.ts",
+            "import { decideCloudWrite } from '../../../extensions/lifecycle.js'",
+        ),
+        [],
+    );
+    assert.deepEqual(
+        sessionBoundary(
+            path,
+            "import { readSessionIntent } from '../../extensions/session-intent.js'",
+        ),
+        [],
+    );
+});

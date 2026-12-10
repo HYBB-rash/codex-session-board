@@ -11,8 +11,8 @@ import {
     parseCloudWrite,
 } from "../../../extensions/desktop/cloud-mutation.js";
 import { accountKey, isThreadId } from "../../../extensions/desktop/identity.js";
-import { cloudWorkspaceScope } from "../storage.js";
 import { cloudWriteJournal } from "./cloud-write-journal.js";
+import { cloudWorkspaceScope } from "./storage.js";
 
 test("lost cloud writes persist, suppress redispatch, and settle only the matching receipt", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "cloud-write-journal-"));

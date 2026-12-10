@@ -12,10 +12,10 @@ import { boardDesktopRequest } from "../../extensions/desktop/main.js";
 import { readSettings } from "../../extensions/settings.js";
 import { isRecord, object } from "../../object.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./authority/cloud-write-journal.js";
+import { cloudWorkspaceScope, saveCloudWorkspace } from "./authority/storage.js";
 import { createCloudCatalogRefresh } from "./cloud-catalog-refresh.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import type { CloudConfirmation } from "./cloud-confirmation.js";
-import { cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
 type Execute = (script: string) => Promise<unknown>;
 

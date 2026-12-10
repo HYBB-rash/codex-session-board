@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { boardStorageChannels } from "./board/storage.js";
+import { boardStorageChannels } from "./board/authority/storage.js";
 import { boardFrame, trustedAppFrame } from "./ipc/guard.js";
 import { createSidebarRegistry, parseUiPayload } from "./registry.js";
 
