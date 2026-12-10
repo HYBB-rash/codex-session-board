@@ -776,6 +776,13 @@ const fixture = `<!doctype html>
     if (!modeControl.dispatchEvent(pointer()))
       throw new Error("an ambiguous native menu was treated as the mode control");
     alternateMode.remove();
+    modeBuild.src = "/assets/348410.e9ea667b94.js";
+    if (modeControl.dispatchEvent(pointer()))
+      throw new Error("the second native renderer did not lock its mode control");
+    modeBuild.src = "/assets/unknown.js";
+    if (!modeControl.dispatchEvent(pointer()))
+      throw new Error("the unknown native renderer was treated as verified");
+    modeBuild.src = "/assets/348410.72fffc68ce.js";
     const surface = conversation.getBoundingClientRect();
     const leftOfNativePane = surface.left + 24;
     const hit = document.elementFromPoint(leftOfNativePane, surface.top + surface.height / 2);
