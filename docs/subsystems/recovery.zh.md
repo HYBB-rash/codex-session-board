@@ -26,4 +26,4 @@
 
 ## 云端轮次核对
 
-云端目录摘要和轮次读回有不同的证据范围。中断待核对的信号随工作区访问保留，避免目录刷新覆盖已读回的疑点。账本只保留最后确认的执行阶段，后续读回须核对同一轮次或证明有更新的执行。[云端回归](../../src/runtime/board/authority/cloud-board.test.ts)
+云端生命周期提交消耗宿主回执，回执绑定发起文档、工作区和会话。目录刷新保留待核对的中断。账本保留最后确认的阶段，直到原生读回核对同轮或证明有更新的执行。[回执归属](../../src/runtime/board/authority/cloud-record-evidence.ts) · [云端回归](../../src/runtime/board/authority/cloud-board.test.ts)

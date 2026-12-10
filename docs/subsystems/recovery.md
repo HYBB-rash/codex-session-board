@@ -26,4 +26,4 @@ On the same host, ledger directory access and individual task readback are separ
 
 ## Cloud turn verification
 
-Cloud directory summaries and turn readbacks offer different evidence. A pending interruption check stays with the workspace visit so a directory refresh cannot erase it. The ledger retains the last confirmed phase. A later read must confirm the same turn or establish newer execution. [Cloud regression](../../src/runtime/board/authority/cloud-board.test.ts)
+Cloud lifecycle commits consume a host receipt bound to the originating document, workspace and conversation. Directory refreshes preserve unresolved interruptions. The ledger retains the last confirmed phase until native readback verifies the same or a newer turn. [Receipt ownership](../../src/runtime/board/authority/cloud-record-evidence.ts) · [Cloud regression](../../src/runtime/board/authority/cloud-board.test.ts)
