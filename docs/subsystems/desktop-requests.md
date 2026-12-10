@@ -8,7 +8,7 @@ Another window may use the same request ID, and another host may have the same s
 
 ## Connection retirement and applied writes
 
-Reconnect can reuse the host ID, and preload reentry can reuse the document. Each generation releases its own waits and listeners so callbacks cannot publish into a newer context. A write already handed to the host can still finish. Follow [recovery](recovery.md) to read back after timeout or teardown. [Connection generation](../../src/extensions/desktop/connection.ts) · [Same-document reentry regression](../../acceptance/verify-preload-reentry.cjs)
+Reconnect can reuse the host ID, and preload reentry can reuse the document. Each generation releases its own waits and listeners so callbacks cannot publish into a newer context. The official window sends host requests through the native bridge, so teardown can release file watches after the board service exits. A dispatched write can still finish. Follow [recovery](recovery.md) for readback after timeout or teardown. [Connection generation](../../src/extensions/desktop/connection.ts) · [Official window bridge](../../src/ui/entry/official/inject.ts)
 
 A replacement service can attach after the last connection notification, and the native bootstrap may omit the host catalogue. In that case, a read-only App Server reply restores local discovery. Management still verifies the directory, turn and ledger. Explicit disconnects await native notification. [Official entry acceptance](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
 

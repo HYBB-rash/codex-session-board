@@ -8,7 +8,7 @@
 
 ## 连接退役与实际写入
 
-连接重建可沿用主机 ID，preload 重入可沿用文档。各代分别释放自己的等待和监听，避免旧回调发布到新上下文。已经交给宿主的写入仍可完成，超时或释放后按[恢复规则](recovery.zh.md)读回。[连接代次](../../src/extensions/desktop/connection.ts) · [同文档重入回归](../../acceptance/verify-preload-reentry.cjs)
+连接重建可沿用主机 ID，preload 重入可沿用文档。各代分别释放自己的等待和监听，避免旧回调发布到新上下文。正式窗口通过原生桥接直接发出宿主请求，所以退役时可在看板服务退出后解除原生文件监听。已经交给宿主的写入仍可完成，超时或释放后按[恢复规则](recovery.zh.md)读回。[连接代次](../../src/extensions/desktop/connection.ts) · [正式窗口桥接](../../src/ui/entry/official/inject.ts)
 
 替代服务接回同一窗口时，原生启动资料可能省略主机目录，已有连接也可能没有新通知。此时只通过本机 App Server 的只读回执恢复连接发现，后续管理仍核对目录、轮次和账本。明确断开的连接继续等待原生通知。[正式入口实测](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
 
