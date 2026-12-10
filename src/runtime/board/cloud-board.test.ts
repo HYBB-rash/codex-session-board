@@ -376,6 +376,9 @@ test("archive history reads older pages without waiting for the catalogue and pr
                     assert.equal(command.offset, 100);
                     if (archivedReads.length === 2) throw new Error("later page unavailable");
                     return { rows: [work, older], nextOffset: null };
+                case "read":
+                    assert.equal(command.id, chat.id);
+                    return { ...chat, archived: false };
                 case "open":
                     assert.equal(command.projectId, project.id);
                     opened.push(command.id);
@@ -1283,6 +1286,12 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
                 if (limited) throw new Error("429 Too many requests");
                 return { rows: rows.filter(({ archived }) => !archived), nextOffset: null };
             }
+            if (command.action === "read") {
+                assert.equal(limited, false);
+                const row = rows.find(({ id }) => id === command.id);
+                assert(row);
+                return row;
+            }
             if (command.action === "open") {
                 assert.equal(command.boardRoute, "board");
                 opens.push({ id: command.id, projectId: command.projectId });
@@ -1335,8 +1344,8 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
     assert.equal(work.priorityRevision, undefined);
     await assert.rejects(reopened.archiveTranscript(chat.id), /限流/);
     await assert.rejects(reopened.open(chat.id, "board"), /恢复后可继续对话/);
-    await reopened.open(work.id, "board");
-    assert.deepEqual(opens, [{ id: oldWork.id, projectId: null }]);
+    await assert.rejects(reopened.open(work.id, "board"), /限流/);
+    assert.deepEqual(opens, []);
     const refused = await reopened.changeConversation(
         chat.id,
         { kind: "archive", archived: false, updatedAt: chat.updatedAt },
@@ -1366,13 +1375,86 @@ test("rate-limited Chat and Work keep cached notes, placement and cloud changes 
     assert(live?.canOpen && live.canRename);
     assert.equal(live.title, "Current title");
     assert.deepEqual(current.archivedSessions, []);
+    await reopened.open(live.id, "board");
+    assert.deepEqual(opens, [{ id: oldWork.id, projectId: null }]);
     await assert.rejects(reopened.open(chat.id, "board"), /没有此云端会话/);
     assert.deepEqual(cache.get(owner.accountScope)?.conversations, rows);
     currentOwner = { ...owner, accountId: "another workspace", accountScope: "b".repeat(64) };
     await assert.rejects(reopened.open(work.id, "board"), /没有此云端会话/);
 });
 
-test("live cloud cards with confirmed project routes open without catalogue or detail waits", async () => {
+for (const origin of [null, "tpp"] as const) {
+    test(`${origin === null ? "Chat" : "Work"} rejects an active card archived after the catalogue read`, async () => {
+        const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+        const listed = cloudConversation({
+            id: "00000000-0000-4000-8000-000000000132",
+            conversation_origin: origin,
+            is_archived: false,
+            gizmo_id: "g-p-old",
+        });
+        const archived = { ...listed, archived: true };
+        const restored = { ...listed, projectId: "g-p-current" };
+        let current = archived;
+        const opens: (string | null)[] = [];
+        const desktop = createDesktopConnection({
+            bootstrap: () => null,
+            async send() {},
+            async sidebar(command) {
+                assert.equal(command.kind, "cloud");
+                switch (command.action) {
+                    case "history":
+                        return { rows: [listed], nextOffset: null };
+                    case "directory":
+                        return { conversations: [listed], projects: [], issues: [], conflicts: [] };
+                    case "read":
+                        assert.equal(command.id, listed.id);
+                        return current;
+                    case "archive-transcript":
+                        return { row: current, transcript: { turns: [] } };
+                    case "change":
+                        assert.equal(command.change.kind, "archive");
+                        assert.equal(command.change.archived, false);
+                        current = restored;
+                        return { status: "confirmed", row: current };
+                    case "open":
+                        opens.push(command.projectId);
+                        return null;
+                    default:
+                        assert.fail("unexpected App command");
+                }
+            },
+        });
+        const board = createCloudBoard(desktop, {
+            owner: () => owner,
+            load: async () => ({}),
+            async save() {},
+        });
+        const base = {
+            accountScope: owner.accountScope,
+            states: {},
+            sessions: [] as BoardSession[],
+            archivedSessions: [] as BoardSession[],
+        };
+        const [stale] = (await board.snapshot(base, true)).sessions;
+        assert(stale?.canOpen);
+        await assert.rejects(board.open(stale.id, "board"), /恢复后可继续对话/);
+        assert.deepEqual(opens, []);
+        const after = await board.snapshot(base, false);
+        assert.deepEqual(after.sessions, []);
+        assert.equal(after.archivedSessions[0]?.id, stale.id);
+        assert.deepEqual(await board.archiveTranscript(stale.id), { turns: [] });
+        const restore = await board.changeConversation(
+            stale.id,
+            { kind: "archive", archived: false, updatedAt: 0 },
+            "board",
+        );
+        assert.equal(restore.status, "confirmed");
+        await board.open(stale.id, "board");
+        assert.deepEqual(opens, [restored.projectId]);
+    });
+}
+
+test("live cloud cards open after an exact read without waiting for the project catalogue", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const work = cloudConversation({
         id: "00000000-0000-4000-8000-00000000013e",
@@ -1433,7 +1515,11 @@ test("live cloud cards with confirmed project routes open without catalogue or d
             }
             if (command.action === "read") {
                 details.push(command.id);
-                throw new Error("429 Too many requests");
+                if (command.id === work.id) throw new Error("429 Too many requests");
+                if (command.id === chat.id) return chat;
+                const [projectless] = history(false).rows;
+                assert(projectless?.id === command.id);
+                return projectless;
             }
             assert.equal(command.action, "open");
             opens.push(command.projectId);
@@ -1464,10 +1550,10 @@ test("live cloud cards with confirmed project routes open without catalogue or d
         await assert.rejects(board.open(projectlessWork.id, "board"), /恢复后可继续对话/);
         await board.open(chatCard.id, "board");
         await assert.rejects(board.open(projectWork.id, "board"), /恢复后可继续对话/);
-        assert.deepEqual(details, []);
-        await board.open(workCard.id, "board");
-        assert.deepEqual(details, [work.id]);
-        assert.deepEqual(opens, [null, chat.projectId, null]);
+        assert.deepEqual(details, [projectlessChat.threadId, chat.id]);
+        await assert.rejects(board.open(workCard.id, "board"), /限流/);
+        assert.deepEqual(details, [projectlessChat.threadId, chat.id, work.id]);
+        assert.deepEqual(opens, [null, chat.projectId]);
     } finally {
         finishDirectory({ conversations: [], projects: [], issues: [], conflicts: [] });
         await scanning;
@@ -1491,6 +1577,7 @@ test("a cloud card open can time out during App navigation and retry independent
             if (command.action === "history") return { rows: [row], nextOffset: null };
             if (command.action === "directory")
                 return { conversations: [row], issues: [], projects: [], conflicts: [] };
+            if (command.action === "read") return row;
             assert.equal(command.action, "open");
             attempts.push(command.openAttempt);
             return attempts.length === 1 ? new Promise(() => {}) : null;
@@ -1622,6 +1709,7 @@ for (const failure of ["pagination", "unread conflict"] as const) {
             finishJournal = resolve;
         });
         let incomplete = true;
+        let detailReadable = failure === "pagination";
         const opened: (string | null)[] = [];
         const desktop = createDesktopConnection({
             bootstrap: () => null,
@@ -1641,7 +1729,7 @@ for (const failure of ["pagination", "unread conflict"] as const) {
                         };
                     case "read":
                         assert.equal(command.id, chat.id);
-                        if (projectId) return chat;
+                        if (detailReadable) return chat;
                         throw new Error("temporarily unavailable");
                     case "open":
                         assert.equal(command.id, chat.id);
@@ -1683,6 +1771,11 @@ for (const failure of ["pagination", "unread conflict"] as const) {
             ]);
             assert.equal(merged.sessions.length, 2);
             assert(merged.sessions.some(({ id }) => id === first.id));
+            if (!detailReadable) {
+                await assert.rejects(board.open(first.id), /temporarily unavailable/);
+                assert.deepEqual(opened, []);
+                detailReadable = true;
+            }
             await board.open(first.id);
             assert.deepEqual(opened, [projectId]);
             incomplete = false;
@@ -3732,6 +3825,7 @@ for (const { change, archived } of lostWriteCases) {
         } else assert.deepEqual(await result, { status: "pending" });
         assert.equal(routeProtected, false);
         assert(journal);
+        if (archiving) await assert.rejects(board.open(card.id), /归档待核对/);
         assert.deepEqual(await board.changeConversation(card.id, change, "fixture"), {
             status: "pending",
         });

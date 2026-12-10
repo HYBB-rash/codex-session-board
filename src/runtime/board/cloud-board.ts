@@ -1054,11 +1054,13 @@ export function createCloudBoard(
         assertVisit(active);
         if (await observeAccessInterruption(active, exact, available))
             throw new Error(cloudInterruptionPending);
-        if (cached && available() && cachedOnlyConversations(active).includes(row)) {
+        const current = available();
+        const cachedTarget = cached && cachedOnlyConversations(active).includes(row);
+        if (current && (cachedTarget || (exact.archived && !row.archived))) {
             acceptExactRow(active, exact);
             publish();
         }
-        return exact;
+        return { exact, current };
     }
 
     async function observeAccessInterruption(
@@ -1107,22 +1109,32 @@ export function createCloudBoard(
         if (active.submittedDrafts.has(row.id))
             throw new Error("请等 App 同步新会话后再修改云端信息");
         const exact =
-            intent === "save-note" || verified ? row : await readAccessTarget(active, row, false);
+            intent === "save-note" || verified
+                ? row
+                : (await readAccessTarget(active, row, false)).exact;
         assertEditableRow(exact);
         return exact;
     }
 
     async function conversationForOpen(active: Visit, row: CloudConversation, cached: boolean) {
-        if (active.cooldown.paused() || active.submittedDrafts.has(row.id)) return row;
-        if (!cached && (row.projectId !== null || row.historyHasNoGizmo || active.catalog))
-            return row;
+        if (active.submittedDrafts.has(row.id)) return row;
+        if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
         try {
-            return await readAccessTarget(active, row, cached);
+            const { exact, current } = await readAccessTarget(active, row, cached);
+            if (!current) throw new Error("云端会话在核对期间已变更，请重试");
+            return exact;
         } catch (error) {
             assertVisit(active);
-            if (!noteCatalogueLimit(active, error)) throw error;
-            return row;
+            if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
+            throw error;
         }
+    }
+
+    function requireOpenTarget(active: Visit, row: CloudConversation) {
+        if (row.archived) throw new Error("请在已归档会话中查看，恢复后可继续对话。");
+        const change = active.writing.get(row.id) ?? active.unsettled.get(row.id)?.change;
+        if (change?.kind === "archive" && change.archived)
+            throw new Error("云端会话归档待核对，请刷新后重试");
     }
 
     function blockingWrite(active: Visit, id: ThreadId, change: CloudChange) {
@@ -1617,13 +1629,13 @@ export function createCloudBoard(
             attempt?: ConversationOpenAttempt,
         ): Promise<ConversationTarget> {
             const { active, row, cached } = target(id, true);
-            const archived = () => new Error("请在已归档会话中查看，恢复后可继续对话。");
             const navigate = async (): Promise<ConversationTarget> => {
-                if (row.archived) throw archived();
+                requireOpenTarget(active, row);
                 const latest = await conversationForOpen(active, row, cached);
                 attempt?.signal.throwIfAborted();
                 assertVisit(active);
-                if (latest.archived || target(id, true).row.archived) throw archived();
+                requireOpenTarget(active, latest);
+                requireOpenTarget(active, target(id, true).row);
                 const { projectId } = latest;
                 await desktop.cloud(
                     {
