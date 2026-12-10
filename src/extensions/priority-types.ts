@@ -3,7 +3,7 @@ export const priorityLevels = ["high", "medium", "low"] as const;
 export type Priority = (typeof priorityLevels)[number] | null;
 
 export interface PriorityRevision {
-    storeId: string;
+    editScope: string;
     recordKey: string;
     version: number;
 }

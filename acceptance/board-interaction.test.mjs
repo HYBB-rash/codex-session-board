@@ -2590,7 +2590,7 @@ async function isolatedWebCheck(context, scenario, ...args) {
 }
 
 function priorityFixtureCards(host) {
-    const revision = (kind) => ({ storeId: "priority-store", recordKey: kind, version: 0 });
+    const revision = (kind) => ({ editScope: "priority-edit-scope", recordKey: kind, version: 0 });
     host.card.priorityRevision = revision("session");
     host.todo.priorityRevision = revision("todo");
     host.sessions.push({ ...host.card, id: "locked-session", priorityRevision: undefined });
@@ -2706,6 +2706,7 @@ async function checkPriorityRetry(root, { record, kind, trigger, highest, first,
         retry.body.operation === first.body.operation &&
             retry.body.kind === kind &&
             retry.body.id === (record.threadId ?? record.id) &&
+            retry.body.editScope === record.priorityRevision.editScope &&
             retry.body.version === 0 &&
             retry.body.value === "high",
         "retry changed the operation or target",

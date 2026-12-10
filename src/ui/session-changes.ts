@@ -36,7 +36,7 @@ type Entry = { scope: BoardSnapshot["accountScope"] } & (
 
 export function matchesPriority(card: PriorityFields, edit: BoardPriorityEdit) {
     const revision = card.priorityRevision;
-    return revision?.storeId === edit.storeId && revision.recordKey === edit.recordKey;
+    return revision?.editScope === edit.editScope && revision.recordKey === edit.recordKey;
 }
 
 export function priorityConfirmed(snapshot: BoardSnapshot, edit: BoardPriorityEdit, scope: string) {
@@ -154,7 +154,7 @@ export function createSessionChanges(
                         entry.scope === scope &&
                         ("card" in entry
                             ? matchesPriority(entry.card, edit)
-                            : entry.priority.storeId === edit.storeId &&
+                            : entry.priority.editScope === edit.editScope &&
                               entry.priority.recordKey === edit.recordKey),
                 )
             )

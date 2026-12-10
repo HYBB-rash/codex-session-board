@@ -36,6 +36,7 @@ const unavailable = "任务优先级暂不可修改，请刷新看板";
 const conflict = "优先级已在另一端更新，请刷新后重试";
 const kinds = ["todo", "session"] as const;
 const keyOf = (kind: Kind, id: string): Key => `${kind}.${id}`;
+const editScope = ({ id, connection }: HostStoreTarget) => JSON.stringify([id, connection.epoch]);
 
 function decode(row: Partial<StoredPriority> | null, version: number): StoredPriority {
     if (row?.version !== version || !isPriority(row.value) || !isUuid(row.operation))
@@ -73,7 +74,8 @@ function accepts(edit: Partial<PriorityEdit> | undefined): edit is PriorityEdit 
             Number.isSafeInteger(edit.version) &&
             (edit.version ?? -1) >= 0 &&
             (edit.version ?? Infinity) < Number.MAX_SAFE_INTEGER &&
-            [edit.id, edit.storeId, edit.operation].every(isUuid),
+            typeof edit.editScope === "string" &&
+            [edit.id, edit.operation].every(isUuid),
     );
 }
 
@@ -179,7 +181,7 @@ export function createPriorities(
                 online.has(host) &&
                 isCurrentConnection(desktop, observed.target.connection) && {
                     priorityRevision: {
-                        storeId: observed.target.id,
+                        editScope: editScope(observed.target),
                         recordKey: key,
                         version: row?.version ?? 0,
                     },
@@ -229,7 +231,7 @@ export function createPriorities(
             const { records } = await readTodos(connection, account, owner);
             const key = editableKey(records, edit);
             const target = await targetFor(connection, account, owner);
-            if (!key || target.id !== edit.storeId || key !== edit.recordKey)
+            if (!key || editScope(target) !== edit.editScope || key !== edit.recordKey)
                 throw new Error(unavailable);
             await save(target, key, edit, () => verify("before-save"));
             await verify("after-save");

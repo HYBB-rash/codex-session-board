@@ -247,7 +247,7 @@ function activeCloudActions(
     return {
         ...(archiveTurn && { cloudArchiveTurn: archiveTurn }),
         sessionLink: { url: cloudSessionLinkUrl(row.id) },
-        priorityRevision: { storeId: generation, recordKey: id, version },
+        priorityRevision: { editScope: generation, recordKey: id, version },
     };
 }
 
@@ -1601,7 +1601,7 @@ export function createCloudBoard(
             if (input.accountScope !== account) throw new Error("当前没有可修改优先级的云端会话");
             if (
                 input.kind !== "cloud" ||
-                input.storeId !== active.generation ||
+                input.editScope !== active.generation ||
                 input.recordKey !== id ||
                 !isPriority(input.value)
             )

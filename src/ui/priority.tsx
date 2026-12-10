@@ -51,7 +51,7 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
         const previous = attempted;
         const retry =
             previous?.value === value &&
-            previous.storeId === edit.storeId &&
+            previous.editScope === edit.editScope &&
             previous.version === edit.version &&
             previous.recordKey === edit.recordKey;
         attempted = { ...edit, operation: retry ? previous.operation : crypto.randomUUID() };

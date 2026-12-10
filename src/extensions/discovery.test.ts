@@ -3112,6 +3112,63 @@ test("priority rejects the still-visible revision of an externally archived card
     assert(!files.some((path) => path.endsWith(`/session.${card.id}.1.json`)));
 });
 
+test("a replacement service rejects a priority edit from the previous connection", async (context) => {
+    const writer = fixture(context);
+    const directory = await taskFilesFixture(context, writer.native);
+    await mkdir(join(directory, "one"));
+    archiveFixture(writer.native);
+    const reader = fixture(context);
+    Object.assign(reader.native, writer.native);
+    writer.settings.taskState = reader.settings.taskState = "host";
+
+    function editBasis(service: typeof writer.service) {
+        const { sessions, accountScope } = service.snapshot();
+        const card = sessions.find(({ id }) => id === second);
+        assert(card?.priorityRevision && accountScope);
+        return {
+            ...card.priorityRevision,
+            accountScope,
+            id: card.id,
+            hostId: card.hostId,
+            kind: "session",
+        };
+    }
+
+    await writer.service.refresh();
+    await writer.service.request("/api/priority", {
+        ...editBasis(writer.service),
+        value: "medium",
+        operation: crypto.randomUUID(),
+    });
+    const previous = editBasis(writer.service);
+    await reader.service.refresh();
+    const current = editBasis(reader.service);
+    assert.equal(current.version, previous.version);
+    assert.equal(current.recordKey, previous.recordKey);
+    const card = () => reader.service.snapshot().sessions.find(({ id }) => id === second);
+    assert.equal(card()?.priority, "medium");
+    await assert.rejects(
+        reader.service.request("/api/priority", {
+            ...previous,
+            value: "high",
+            operation: crypto.randomUUID(),
+        }),
+        /优先级暂不可修改/,
+    );
+    assert.equal(card()?.priority, "medium");
+    await reader.service.request("/api/priority", {
+        ...current,
+        value: "low",
+        operation: crypto.randomUUID(),
+    });
+    assert.equal(card()?.priority, "low");
+
+    reader.settings.writableThreadIds = [first];
+    await reader.service.refresh();
+    assert.equal(card()?.priority, "low");
+    assert.equal(card()?.priorityRevision, undefined);
+});
+
 test("externally archived Codex history can be read and restored without changing placement", async (context) => {
     const { native, service, ledgers } = fixture(context);
     const { archivedThreads, writes } = archiveFixture(native);

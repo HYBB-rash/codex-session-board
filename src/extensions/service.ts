@@ -1615,7 +1615,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const cachedPriority = runtime.taskCache.get(id)?.priority;
         return {
             ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
-            ...(priorities.fields(hostId, "session", thread.id, live && !archived && taskRoute) ??
+            ...(priorities.fields(
+                hostId,
+                "session",
+                thread.id,
+                live && !archived && taskRoute && canEditSessionPriority(hostId, thread.id),
+            ) ??
                 (cachedPriority && { priority: cachedPriority })),
             cwd: thread.cwd,
             ...threadProjectFields(hostId, thread.projectId),
@@ -3766,17 +3771,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function validateSessionPriority(host: HostId, id: ThreadId) {
+        if (!canEditSessionPriority(host, id)) throw new Error("会话目前不可修改，请刷新看板");
+    }
+
+    function canEditSessionPriority(host: HostId, id: ThreadId) {
         const snapshot = runtime.hosts.get(host);
-        if (
-            canonicalSessionHost(host, id) !== host ||
-            !confirmedThreads(snapshot)?.has(id) ||
-            !canWrite(runtime.settings, id) ||
-            (hostTasks() && !canEditHostTasks(snapshot, id)) ||
-            activeRecoveryReason(host, id) ||
-            archiveProgress(encodeCardId(host, id), { hostId: host, threadId: id, archived: false })
-                .archivePending
-        )
-            throw new Error("会话目前不可修改，请刷新看板");
+        return (
+            canonicalSessionHost(host, id) === host &&
+            confirmedThreads(snapshot)?.has(id) === true &&
+            canWrite(runtime.settings, id) &&
+            (!hostTasks() || canEditHostTasks(snapshot, id)) &&
+            !activeRecoveryReason(host, id) &&
+            !archiveProgress(encodeCardId(host, id), {
+                hostId: host,
+                threadId: id,
+                archived: false,
+            }).archivePending
+        );
     }
 
     async function refreshAfterCurrent(proofStage: string) {
