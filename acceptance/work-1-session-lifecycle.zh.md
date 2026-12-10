@@ -73,7 +73,13 @@
 | 原生停止 | 点击停止，核对成功回执和后续账本。归因不足时保持原确认 | `native-stop-without-attribution` 确认进入恢复区并保留进行中，未写入待审阅 |
 | 记录损坏、普通操作与卸载 | 故意损坏隔离账本一条新版本，恢复后读取备注，核对相邻会话及归档可用 | `native-host-recovery`、`archive-retains-wide-board` 和卸载断言通过 |
 
-本机原始附件位于 `state/acceptance/work-1-lifecycle-20261210/`。`native-evidence.json` 含事件与实际账本版本。`native.log` 的 SHA-256 为 `cefd978fda2e2b03bed386911149a38d7a8277af0557273655e7ef83b8efa958`。本轮证明窗口与增强层重挂载后的读回。Desktop 和 App Server 整体退出时的外部轮次与归档另有[进程重启实测](session-architecture-20261210.zh.md#desktop-完整退出期间的外部变化)。同轮审批和输入跨进程重启的序列仍待实测。
+本机原始附件位于 `state/acceptance/work-1-lifecycle-20261210/`。`native-evidence.json` 含事件与实际账本版本。`native.log` 的 SHA-256 为 `cefd978fda2e2b03bed386911149a38d7a8277af0557273655e7ef83b8efa958`。本轮证明窗口与增强层重挂载后的读回。Desktop 和 App Server 整体退出时的外部轮次与归档另有[进程重启实测](session-architecture-20261210.zh.md#desktop-完整退出期间的外部变化)。
+
+### 原生等待期间的进程重启
+
+在隔离的 `26.1201.41126` 上运行 `0.7.4` Linux 包。分别触发命令审批和 Plan 输入，确认原生会话已进入对应等待，关闭 Desktop 并确认两个 App Server 进程均退出。新进程的 `thread/turns/list` 找到同一轮次，状态均为 `interrupted`，没有完成时间或错误。`thread/resume` 返回空闲会话，再读原轮次仍为 `interrupted`。该构建未延续停机前的等待请求。
+
+两个场景均保留上次确认的「已阻塞」，看板将会话置于恢复区并拒绝普通打开。通过原生接口开始不同轮次，读到实际完成后恢复为「待审阅」，普通打开成功。审批的账本版本从 4 变为 5，输入从 2 变为 3。日志 `approval-retest.log`、`input-retest.log` 和复验夹具 `suite-waits/` 位于 `/tmp/enhancer-cold-restart.FC0mdh/`。
 
 ## 检查与合入
 
