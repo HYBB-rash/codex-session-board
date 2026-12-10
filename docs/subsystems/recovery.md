@@ -6,7 +6,7 @@ English | [中文](recovery.zh.md)
 
 <a id="ledger-writes"></a>
 
-Drafts, sorting, and restores can each commit a whole account ledger. The shared queue reads the latest ledger when work begins and expires queued work when the originating account visit ends. If an already dispatched write finishes after returning to the same account, the board reloads the authoritative ledger for the current visit. The shared file arbitrates cross-process contention, while the target host arbitrates versions in its task journal. [Queue tradeoff](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md) · [Cross-process regression](../../acceptance/shared-ledger.test.mjs)
+Drafts, sorting, and restores can each commit a whole account ledger. The shared queue reads the latest ledger when work begins and expires queued work when the originating account visit ends. If an already dispatched write finishes after returning to the same account, the board reloads the authoritative ledger for the current visit. The installation locks account and project journals separately. The target host arbitrates task revisions. [Queue tradeoff](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md) · [Ledger contention](../../acceptance/shared-ledger.test.mjs) · [Project contention](../../acceptance/shared-session-records.test.mjs)
 
 ## Archive and readback
 
