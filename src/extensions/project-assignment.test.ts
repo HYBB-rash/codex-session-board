@@ -77,6 +77,7 @@ function transportFixture(
     thread.cwd = localDraft?.workingDirectory ?? cwd;
     const writes: string[] = [];
     const readIds: (ThreadId | undefined)[] = [];
+    let externallyArchived = false;
     const rootChecked = deferred<void>();
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: [localHostId, remote] }),
@@ -122,7 +123,11 @@ function transportFixture(
         const page = (data: unknown[]) => ({ data, nextCursor: null });
         switch (method) {
             case "thread/list":
-                return page(host === threadHost && !archived ? [structuredClone(thread)] : []);
+                return page(
+                    host === threadHost && Boolean(archived) === externallyArchived
+                        ? [structuredClone(thread)]
+                        : [],
+                );
             case "thread/loaded/list":
                 return page([]);
             case "project/list":
@@ -145,7 +150,15 @@ function transportFixture(
                 return assert.fail(`Unexpected fixture call ${method}`);
         }
     }
-    return { desktop, writes, readIds, rootChecked: rootChecked.promise };
+    return {
+        desktop,
+        writes,
+        readIds,
+        rootChecked: rootChecked.promise,
+        archiveExternally() {
+            externallyArchived = true;
+        },
+    };
 }
 
 function assignmentFixture(
@@ -285,6 +298,24 @@ test("project assignment verifies a lost native acknowledgment and rejects the w
     } finally {
         Reflect.set(globalThis, "window", original);
     }
+});
+
+test("project assignment rechecks activity before sending a native write", async (context) => {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    const transport = transportFixture();
+    const { service, writes } = assignmentFixture(transport);
+    await service.refresh();
+    const id = encodeCardId(remote, threadId);
+    const target = service.snapshot().projectCatalog.items.find(({ hostId }) => hostId === remote);
+    assert(target);
+    transport.archiveExternally();
+    await assert.rejects(
+        service.request("/api/project/assign", { id, projectId: target.id, confirmed: true }),
+        /已归档/,
+    );
+    assert.deepEqual(writes, []);
 });
 
 test("local new sessions repair only the bound draft with no existing assignment", async (context) => {

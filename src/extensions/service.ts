@@ -2126,9 +2126,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return withInFlight(runtime.editing, edit.id, () => updateCard(edit));
     }
 
-    async function resolveEdit(edit: Edit) {
-        const { card, connection } = target(edit.id);
+    function requireEditableCard(card: Card) {
         if (card.readOnly) throw new Error("此会话目前只读");
+    }
+
+    async function resolveEdit(edit: Edit) {
+        const { card, connection } = activeTarget(edit.id);
+        requireEditableCard(card);
         const submittedSection = nativeSectionVersion(edit.sectionVersion);
         const context = await freshContext();
         const current = runtime.records[edit.id] ?? emptyRecord;
@@ -2138,7 +2142,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 : undefined;
         const { thread: before, latest } =
             lifecycle ?? (await inspectThread(connection, card.threadId));
-        await verifyConnection(connection, context);
+        requireEditableCard(await verifyActiveTarget(edit.id, connection, context));
         const from = taskPlacement(context, card.hostId, before);
         const evidence = lifecycle?.phase ?? "unverified";
         const input = newInputRevision(current, latest);
@@ -2385,10 +2389,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { after, fresh, confirmed, failure };
     }
 
-    function activeOpenTarget(id: string) {
+    function activeTarget(id: string) {
         const selected = target(id);
         const { card } = selected;
-        if (card.archived) throw archivedOpenError();
+        if (card.archived) throw archivedSessionError();
         if (card.archivePending) throw new Error("会话归档待核对，请刷新后重试");
         return selected;
     }
@@ -2399,13 +2403,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         boardRoute?: string,
         dispatch?: (target: LocalConversationTarget) => Promise<void>,
     ) {
-        const { card, connection } = activeOpenTarget(id);
+        const { card, connection } = activeTarget(id);
         const context = await freshContext();
         await desktop.read(connection, card.threadId, false);
-        await requireActiveThread(connection, context, card.threadId);
-        const { connection: current } = activeOpenTarget(id);
-        if (current.hostId !== connection.hostId || current.epoch !== connection.epoch)
-            throw new Error("会话打开期间连接已变更，请重试");
+        await verifyActiveTarget(id, connection, context);
         const destination = {
             accountId: context.accountId,
             userId: context.userId,
@@ -2426,6 +2427,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return destination;
     }
 
+    async function verifyActiveTarget(
+        id: string,
+        connection: HostConnection,
+        context: SidebarContext,
+    ) {
+        await requireActiveThread(connection, context, cardThread(id).threadId);
+        const current = activeTarget(id);
+        if (
+            current.connection.hostId !== connection.hostId ||
+            current.connection.epoch !== connection.epoch
+        )
+            throw new Error("会话核对期间连接已变更，请重试");
+        return current.card;
+    }
+
     async function requireActiveThread(
         connection: HostConnection,
         context: SidebarContext,
@@ -2436,13 +2452,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await verifyConnection(connection, context);
         if (archived) {
             queueArchiveRead();
-            throw archivedOpenError();
+            throw archivedSessionError();
         }
         if (!active) throw new Error("宿主尚未确认此会话仍在活动目录，请刷新后重试");
     }
 
-    function archivedOpenError() {
-        return new Error("请在已归档会话中查看，恢复后可继续对话。");
+    function archivedSessionError() {
+        return new Error("请在已归档会话中查看，恢复后可继续对话或编辑。");
     }
 
     async function preview(id: string) {
@@ -2619,6 +2635,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await freshContext(owner);
         const latest = await desktop.read(connection, threadId, false);
         if (latest.projectId !== null || latest.cwd !== before.cwd) return;
+        await requireActiveThread(connection, owner, threadId);
         await confirmProject(owner, connection, hostId, latest, project.id);
     }
 
@@ -2702,7 +2719,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function assign(id: string, projectId: string): Promise<{ ok: true }> {
-        const { card, connection } = target(id);
+        const { card, connection } = activeTarget(id);
         const { hostId, project } = findProject(projectId);
         validateProjectAssignment(card, hostId, project);
         const context = await freshContext();
@@ -2712,8 +2729,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (before.projectId !== null && before.projectId !== project.id)
         )
             throw new Error("项目归属已变更，请刷新后重试");
-        await freshContext(context);
-        requireRecovered(card);
+        validateProjectAssignment(
+            await verifyActiveTarget(id, connection, context),
+            hostId,
+            project,
+        );
         await confirmProject(context, connection, hostId, before, project.id);
         return { ok: true };
     }
@@ -3614,10 +3634,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (!isThreadId(id)) throw new Error("会话目前不可修改，请刷新看板");
             validateSessionPriority(host, id);
         }
-        const result = await priorities.edit(body, connection, owner, async () => {
-            await verifyConnection(connection, owner);
-            if (edit?.kind === "session" && isThreadId(edit.id))
+        const result = await priorities.edit(body, connection, owner, async (stage) => {
+            if (stage === "before-save" && edit?.kind === "session" && isThreadId(edit.id)) {
+                await requireActiveThread(connection, owner, edit.id);
                 validateSessionPriority(host, edit.id);
+            } else await verifyConnection(connection, owner);
         });
         await refreshAfterCurrent("board-priority-refresh-failed");
         return result;
@@ -3628,8 +3649,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (
             canonicalSessionHost(host, id) !== host ||
             !confirmedThreads(snapshot)?.has(id) ||
+            !canWrite(runtime.settings, id) ||
             (hostTasks() && !canEditHostTasks(snapshot, id)) ||
-            activeRecoveryReason(host, id)
+            activeRecoveryReason(host, id) ||
+            archiveProgress(encodeCardId(host, id), { hostId: host, threadId: id, archived: false })
+                .archivePending
         )
             throw new Error("会话目前不可修改，请刷新看板");
     }

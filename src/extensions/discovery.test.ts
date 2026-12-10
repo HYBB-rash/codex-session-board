@@ -2721,6 +2721,61 @@ test("the open path checks the exact host directory after an external archive", 
     assert.deepEqual(writes, []);
 });
 
+for (const mode of ["compatibility", "host"] as const) {
+    test(`${mode} notes do not write a card archived since discovery`, async (context) => {
+        const { native, records, service, settings } = fixture(context);
+        const directory = await taskFilesFixture(context, native);
+        await mkdir(join(directory, "one"));
+        if (mode === "host") settings.taskState = "host";
+        const { archivedThreads } = archiveFixture(native);
+        await service.refresh();
+        const card = service.snapshot().sessions.find(({ id }) => id === second);
+        assert(card && !card.readOnly);
+        archivedThreads.add(second);
+        const { id, version, inputVersion, sectionVersion } = card;
+        await assert.rejects(
+            service.update({
+                id,
+                version,
+                inputVersion,
+                sectionVersion,
+                intent: "save-note",
+                note: "stale",
+            }),
+            /已归档/,
+        );
+        assert.equal(records[id]?.version, undefined);
+        const files = await readdir(directory, { recursive: true });
+        assert(!files.some((path) => path.endsWith(`/${id}.${version + 1}.json`)));
+    });
+}
+
+test("priority rejects the still-visible revision of an externally archived card", async (context) => {
+    const { native, service } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    const { archivedThreads } = archiveFixture(native);
+    await service.refresh();
+    const snapshot = service.snapshot();
+    const card = snapshot.sessions.find(({ id }) => id === second);
+    assert(card?.priorityRevision);
+    archivedThreads.add(second);
+    await assert.rejects(
+        service.request("/api/priority", {
+            ...card.priorityRevision,
+            accountScope: snapshot.accountScope,
+            id: card.id,
+            hostId: card.hostId,
+            kind: "session",
+            operation: crypto.randomUUID(),
+            value: "high",
+        }),
+        /已归档/,
+    );
+    const files = await readdir(directory, { recursive: true });
+    assert(!files.some((path) => path.endsWith(`/session.${card.id}.1.json`)));
+});
+
 test("externally archived Codex history can be read and restored without changing placement", async (context) => {
     const { native, service, ledgers } = fixture(context);
     const { archivedThreads, writes } = archiveFixture(native);

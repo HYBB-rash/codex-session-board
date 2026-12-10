@@ -150,9 +150,9 @@ async function archiveInAnotherProcess(beforeArchive) {
             message.method === "turn/completed" && message.params.turn.id === turn.id;
         const completion = notifications.find(finished) ?? (await receive(finished));
         assert.equal(completion.params.turn.status, "completed");
-        await beforeArchive(thread.id);
+        const before = await beforeArchive(thread.id);
         await request("thread/archive", { threadId: thread.id });
-        return thread.id;
+        return { id: thread.id, before };
     } finally {
         clearTimeout(timeout);
         lines.close();
@@ -165,22 +165,40 @@ async function verifyExternalArchive(client) {
     const request = await boardRequest();
     const listedActive = async (id) => {
         const { sessions } = await request("/api/sessions");
-        return sessions.some((row) => row.id === id && !row.archived);
+        return sessions.find((row) => row.id === id && !row.archived);
     };
-    const id = await archiveInAnotherProcess(async (id) => {
-        await until(async () => {
+    const { id, before } = await archiveInAnotherProcess((id) =>
+        until(async () => {
             await seedIdentity(client);
             const { sessions } = await request("/api/refresh", {});
-            return sessions.some((row) => row.id === id && !row.archived);
-        }, "active session before external archive");
-    });
+            return sessions.find((row) => row.id === id && !row.archived && !row.readOnly);
+        }, "writable session before external archive"),
+    );
     await seedIdentity(client);
-    const staleCard = await listedActive(id);
+    const staleCard = Boolean(await listedActive(id));
     await assert.rejects(request("/api/open", { id }), /恢复后可继续对话/);
+    const { version, inputVersion, sectionVersion } = before;
+    await assert.rejects(
+        request("/api/state", {
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "save-note",
+            note: "archived note must be refused",
+        }),
+        /已归档/,
+    );
     await verifyArchiveReadAccess(client, id, request);
     assert.deepEqual(await request("/api/archive-restore", { id }), { restored: true });
-    assert(await listedActive(id));
-    mark("external-archive-history-and-restore", { id, staleCard, restored: true });
+    const after = await until(() => listedActive(id), "restored session");
+    assert.equal(after.note, before.note);
+    mark("external-archive-history-and-restore", {
+        id,
+        staleCard,
+        restored: true,
+        archivedNoteRejected: true,
+    });
 }
 
 async function sendBoardDraft(client) {

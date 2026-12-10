@@ -193,7 +193,12 @@ export function createPriorities(
                 Object.assign(observed, ownership(trackedTodos(host, observed.todoStoreId)));
     }
 
-    async function save(target: HostStoreTarget, key: Key, edit: PriorityEdit) {
+    async function save(
+        target: HostStoreTarget,
+        key: Key,
+        edit: PriorityEdit,
+        verify: () => Promise<void>,
+    ) {
         const { version, operation, value } = edit;
         const next = version + 1;
         const names = await journal.fileNames(target);
@@ -204,6 +209,7 @@ export function createPriorities(
             journalVersions(names, `${kind}.`).get(key.slice(kind.length + 1))?.sequence ?? 0;
         if (!alreadyPublished && latest !== version) throw new Error(conflict);
         const record = alreadyPublished ? undefined : { version: next, operation, value };
+        await verify();
         const actual = await journal.revision(target, key, next, record);
         if (actual.operation !== operation || actual.value !== value) throw new Error(conflict);
     }
@@ -212,7 +218,7 @@ export function createPriorities(
         input: object | undefined,
         connection: HostConnection,
         owner: SidebarContext,
-        verify: () => Promise<void>,
+        verify: (stage: "before-save" | "after-save") => Promise<void>,
     ) {
         return enqueue(async () => {
             const edit = input as Partial<PriorityEdit> | undefined;
@@ -225,9 +231,8 @@ export function createPriorities(
             const target = await targetFor(connection, account, owner);
             if (!key || target.id !== edit.storeId || key !== edit.recordKey)
                 throw new Error(unavailable);
-            await verify();
-            await save(target, key, edit);
-            await verify();
+            await save(target, key, edit, () => verify("before-save"));
+            await verify("after-save");
             return { ok: true };
         });
     }
