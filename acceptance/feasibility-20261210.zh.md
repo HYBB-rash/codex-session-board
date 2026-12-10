@@ -62,13 +62,13 @@ Chat 和 Work 均有候选原生路径，但现行生命周期账本只在一个
 
 **原版独立启动已有窄范围实测，三模式观察寿命缺实现与联动证据。** Fedora 用户入口经同一 CLI 的 `official desktop open-original` 或 `start`。`linuxOfficialCommand` 以 `flock` 串行化入口，`launchLinux` 检查单实例锁和进程归属。增强端必须核对 RPM 文件，再绑定该进程的回环调试端口。无 URI 的原版入口遇到增强实例会拒绝。带 URI 的原版入口可把链接转发给已有实例，需单独验证回调不会扩大注入范围。旧原地补丁路径直接改变启动归档，不能拿它证明独立原版。推荐先验证 Fedora 官方包加用户入口，其他安装形态按平台单列。[入口](../src/installer/official/linux-command.ts) · [启动](../src/installer/official/linux-launch.ts) · [旧原地安装](../src/installer/in-place/index.ts)
 
-`runOfficialBoard` 按进程身份监督窗口，按页面 ID 去重接入，退出时关闭 relay。`desktopBoard` 在 preload 一代内创建 Codex 和云端对象，`observeDesktop` 用窗口 AbortSignal 释放事件与定时器。部分云端首发或可见轮次观察挂在侧栏和看板挂载中，目录及后台观察也会由快照触发。保留服务对象不能证明三个模式下仍有同等观察覆盖。下一步验证观察的订阅所有权与 UI 挂载解绑，仅由增强窗口或其受控进程生命周期管理。每次启用时从目录、事实和未结操作核对启动间隙，E4 只证明已存在的侧栏和宽看板挂载行为。建议直接延续该运行时所有者，另验独立启动和增强窗口多代附件清理，无需常驻观察。[服务监督](../src/installer/official/board.ts#L333) · [窗口观察与挂载](../src/runtime/preload.ts#L310) · [云端快照](../src/runtime/board/cloud-board.ts#L1361)
+`runOfficialBoard` 按进程身份监督窗口，按页面 ID 去重接入，退出时关闭 relay。`desktopBoard` 在 preload 一代内创建 Codex 和云端对象，`observeDesktop` 用窗口 AbortSignal 释放事件与定时器。部分云端首发或可见轮次观察挂在侧栏和看板挂载中，目录及后台观察也会由快照触发。保留服务对象不能证明三个模式下仍有同等观察覆盖。下一步验证观察的订阅所有权与 UI 挂载解绑，仅由增强窗口或其受控进程生命周期管理。每次启用时从目录、事实和未结操作核对启动间隙，E4 只证明已存在的侧栏和宽看板挂载行为。建议直接延续该运行时所有者，另验独立启动和增强窗口多代附件清理，无需常驻观察。[服务监督](../src/installer/official/board.ts#L333) · [窗口观察与挂载](../src/runtime/preload.ts#L310) · [云端快照](../src/runtime/board/authority/cloud-board.ts#L1361)
 
 ## F2 原生 UI、浮窗与新建
 
 **本机导航和浮窗可复用，三模式下的事件仲裁与云端首发需要适配。** 已有侧栏挂载面、原生分区显隐、当前会话观察和独立导航契约。`host.ts` 维护浮窗、专注、原位动画、背景 `inert` 和焦点归还。E4 实测草稿输入节点保留、首发晋升后同一浮层继续存在、主动原生导航可销毁旧看板。该主动导航行为与新契约的浮窗期间模式锁需要在入口仲裁。现有 Escape 判断会检查弹层，仍需验证模式菜单、拉手、失焦、全局快捷键和未保存编辑的优先级。E7 在 `app.asar` 的 `.vite/build/early-bootstrap-404-158f2bf973d85478.js` 中定位 `switchToMode1/2/3`，并在 `webview.asar` 的 `webview/assets/async/710843.7bdff36723.js` 找到能力判断和 `sidebarSectionToggle` 标记。命令和分区标记仅提供候选，尚未实证左上角菜单和产品指定旧选择器的组件绑定。应在登录后的目标构建逐一确认，再接拉手和菜单动作，释放时恢复原生节点与规则。[窗口所有权](../src/runtime/host.ts#L672) · [浮窗动画](../src/runtime/host.ts#L746) · [Escape](../src/runtime/host.ts#L872) · [侧栏适配](../src/runtime/sidebar-tasks.ts)
 
-Codex 保留原生草稿、发送与主会话身份观察。E6 中 `thread/start` 分配 ID 时活动目录未出现该空线程，首条用户消息之后同 ID 出现。Chat 走原生 Chat 草稿，Work 走其来源及原生项目路径，两者当前可从已分配正式 ID 的提交观察先渲染卡片，首次执行事实可后到。E3 覆盖 Chat 和 Work 草稿入口与项目继承，真实登录下成功、失败、刷新及重复发现均待分别实测。建议将首次可见资格绑定到已确认用户消息和所属真实 Session，目录、当前路由及重复提交按同一规范键合并，首个可信事实可以直接是阻塞或终态。[云端草稿观察](../src/extensions/desktop/cloud-composer.ts#L112) · [后续确认](../src/runtime/board/cloud-board.ts#L1323) · [本机导航](../src/runtime/board/navigation.ts)
+Codex 保留原生草稿、发送与主会话身份观察。E6 中 `thread/start` 分配 ID 时活动目录未出现该空线程，首条用户消息之后同 ID 出现。Chat 走原生 Chat 草稿，Work 走其来源及原生项目路径，两者当前可从已分配正式 ID 的提交观察先渲染卡片，首次执行事实可后到。E3 覆盖 Chat 和 Work 草稿入口与项目继承，真实登录下成功、失败、刷新及重复发现均待分别实测。建议将首次可见资格绑定到已确认用户消息和所属真实 Session，目录、当前路由及重复提交按同一规范键合并，首个可信事实可以直接是阻塞或终态。[云端草稿观察](../src/extensions/desktop/cloud-composer.ts#L112) · [后续确认](../src/runtime/board/authority/cloud-board.ts#L1323) · [本机导航](../src/runtime/board/navigation.ts)
 
 ## F3 会话发现和生命周期事实
 
@@ -94,7 +94,7 @@ Chat 与 Work 都使用 App 工作区、偏移分页、两轮目录核对、单�
 | Chat | 窗口 → App Chat 工作区目录与原生变更 → Enhancer 的 `cloud-records.json`。同安装广播确认。 | 以同账号的两个设备独立发起同版本条件写，验证经过权限校验的共享记录、跨账号隔离和重开读回。 |
 | Work | 窗口 → App Work 来源、工作区与项目权限 → 同一安装存储机制。 | 用独立 Work 测试工作区，分别验证会话归属、项目迁移、成员权限或账号切换和两个设备条件写。 |
 
-宿主台账由 `createHostStore` 先写临时文件，再用 `/bin/ln` 竞争同一版本名，读回操作 UUID 判胜。E2 覆盖别名同源与同 ID 异源，E3 证明安装侧文件账本的两个进程能裁定同版本。两个证据覆盖不同边界。现有 `write` 每次创建新的操作 UUID，业务重试仍需绑定原意图，发送后先 readback，不能用新 UUID 重放未知副作用。建议保留属主存储 ID、规范会话键、操作 ID 和预期版本，先核对读路径是否归一，再接入写入。同版本冲突拒绝后应读回并请用户重新确认。当时按跨设备权威门槛建议另行验证共享记录。现行安装实例内边界见[管理归属](../docs/product-principles.zh.md#session-ownership)。[主机事务](../src/extensions/task-store.ts#L128) · [写入与读回](../src/extensions/task-store.ts#L235) · [Codex 提交分派](../src/extensions/service.ts#L2005) · [安装云端账本](../src/runtime/board/storage.ts#L81)
+宿主台账由 `createHostStore` 先写临时文件，再用 `/bin/ln` 竞争同一版本名，读回操作 UUID 判胜。E2 覆盖别名同源与同 ID 异源，E3 证明安装侧文件账本的两个进程能裁定同版本。两个证据覆盖不同边界。现有 `write` 每次创建新的操作 UUID，业务重试仍需绑定原意图，发送后先 readback，不能用新 UUID 重放未知副作用。建议保留属主存储 ID、规范会话键、操作 ID 和预期版本，先核对读路径是否归一，再接入写入。同版本冲突拒绝后应读回并请用户重新确认。当时按跨设备权威门槛建议另行验证共享记录。现行安装实例内边界见[管理归属](../docs/product-principles.zh.md#session-ownership)。[主机事务](../src/extensions/task-store.ts#L128) · [写入与读回](../src/extensions/task-store.ts#L235) · [Codex 提交分派](../src/extensions/service.ts#L2005) · [安装云端账本](../src/runtime/board/authority/storage.ts#L81)
 
 ## F5 标题投影与乐观反馈
 
@@ -104,7 +104,7 @@ Chat、Work 的 `confirmCloudMutation` 会核对 `previousTitle`，原生请求�
 
 调查比较了原生条件写、独立显示字段和增强窗口内视觉投影。工作 0 已确认[运行时视觉投影](../docs/product-principles.zh.md#visual-projection)，条件改名的探针只保留为历史证据。
 
-乐观反馈复用界面版本与按尝试 ID 的对账、`cloud-write-journal` 和已有标题读回。权威提交明确失败后只校正仍属于该意图的 UI，按最新读回显示并提示。丢回执先查当前记录，更新版本、用户决定或 Agent 事实到达即淘汰旧意图。当时曾建议把标题写入失败与权威提交失败分开处理。现行运行时投影不依赖标题写入。主动补偿只能在源端证明版本、所有权和原意图仍成立时发出，避免修补操作收到成功却覆盖新事实。[编辑对账](../src/ui/edit/edits.ts) · [云端写入台账](../src/runtime/board/cloud-write-journal.ts) · [标题回归](../src/extensions/title-sync.test.ts)
+乐观反馈复用界面版本与按尝试 ID 的对账、`cloud-write-journal` 和已有标题读回。权威提交明确失败后只校正仍属于该意图的 UI，按最新读回显示并提示。丢回执先查当前记录，更新版本、用户决定或 Agent 事实到达即淘汰旧意图。当时曾建议把标题写入失败与权威提交失败分开处理。现行运行时投影不依赖标题写入。主动补偿只能在源端证明版本、所有权和原意图仍成立时发出，避免修补操作收到成功却覆盖新事实。[编辑对账](../src/ui/edit/edits.ts) · [云端写入台账](../src/runtime/board/authority/cloud-write-journal.ts) · [标题回归](../src/extensions/title-sync.test.ts)
 
 ## F6 归档与恢复
 
@@ -112,13 +112,13 @@ Chat、Work 的 `confirmCloudMutation` 会核对 `previousTitle`，原生请求�
 
 Chat 与 Work 的 App 归档通过原生请求更新 `is_archived`，近期结果与历史分页分别核对。E2–E3 有两类来源的操作夹具、丢回执、外部归档变化及回到原列表行的覆盖。归档前会看最后一轮及时间，仍未证实发送时原生服务能以同一条件防止新轮次并发。当前归档卡的 `readOnly` 是界面字段。历史打开调用普通 `openConversation`，适配契约未传递可执行的只读能力。Codex、Chat、Work 应先以原生写入闸门证明鼠标、键盘、命令、菜单、粘贴或附件、重试、分支、归档等动作无副作用。单纯隐藏 Composer、覆盖 CSS 或背景 `inert` 只能限制界面交互。[云端请求核验](../src/extensions/desktop/cloud-mutation.ts#L143) · [历史打开调用](../src/ui/controller.ts#L554) · [公开导航契约](../src/navigation/contract.ts)
 
-归档资格在调查时待决，现按[归档契约](../docs/product-principles.zh.md#archive)验收。调查基线的 Codex 会拒绝运行、等待或有更新的轮次，云端规则侧重真实运行和最新轮次，与手动所在列分开。应区别真实等待、已失败且停转、主动停止已确认、状态暂不可确认。建议沿用当前保守证据边界做隔离实验，涉及允许哪些已阻塞情况由用户定案。恢复时保留归档前有效状态，只让更新且有证据的事实或决定覆盖。原生和记录之间任一写入结果未知，需先读回，避免重发归档或假恢复。[Codex 动作前置](../src/extensions/service.ts#L2596) · [云端资格与卡片](../src/runtime/board/cloud-board.ts#L199) · [恢复时序](../docs/subsystems/recovery.zh.md#恢复与验证)
+归档资格在调查时待决，现按[归档契约](../docs/product-principles.zh.md#archive)验收。调查基线的 Codex 会拒绝运行、等待或有更新的轮次，云端规则侧重真实运行和最新轮次，与手动所在列分开。应区别真实等待、已失败且停转、主动停止已确认、状态暂不可确认。建议沿用当前保守证据边界做隔离实验，涉及允许哪些已阻塞情况由用户定案。恢复时保留归档前有效状态，只让更新且有证据的事实或决定覆盖。原生和记录之间任一写入结果未知，需先读回，避免重发归档或假恢复。[Codex 动作前置](../src/extensions/service.ts#L2596) · [云端资格与卡片](../src/runtime/board/authority/cloud-board.ts#L199) · [恢复时序](../docs/subsystems/recovery.zh.md#恢复与验证)
 
 ## F7 掉线、故障隔离与恢复
 
 **调查基线的缓存可见策略与离线契约冲突。** Codex 桌面连接报文更新代次，老请求会退役。宿主扫描失败后可沿用缓存卡片，兼容入口也会返回 `board-offline.json` 中的会话。E2 仍有意覆盖远端缓存掉线保留。编辑草稿目前有浏览器持久化路径，离线后停止接受写入仍不足以阻止未确认状态草稿跨代复现。建议所有展示、打开、保存和草稿恢复入口共用所属连接代次和按会话确认的资格。断线时只显示归属客户端的离线标志，清除当前可操作状态，保留此前权威与审计所需记录。若已有浮窗，建议在掉线时立即撤销写权限并收起会话内容，返回仍可用的看板位置。只有证明当前窗口能关闭所有写入口且允许离线保留所示内容时，再讨论其他处理。[本机缓存快照](../src/extensions/service.ts#L1560) · [后续离线修复](session-architecture-20261210.zh.md#codex-离线呈现) · [编辑草稿](../src/ui/edit/drafts.ts)
 
-以下是基线调查拟定的故障区分，现行恢复资格见[产品原则](../docs/product-principles.zh.md#connectivity-and-recovery)。权威已确认而标题失败，维持正常展示。客户端在线且身份已确认，但单条状态未知，进入可发现的恢复区，展示最后已证实的时间和历史状态，按会话读回。已证实能力退化时暂停受影响来源、账号或宿主的正常管理。Chat 与 Work 现有工作区共享限流、目录恢复探针及逐会话刷新有复用价值，但缓存可见和限流时写备注的资格需要重审。重连以新代次重新读取，旧回执不得解锁，新代次单条核对即可独立释放。恢复区无可靠原生只读前，暂停该打开能力。验证通过后，再以目标身份和当前代次原地解除闸门。[限流恢复调度](../src/runtime/board/cloud-catalog-refresh.ts) · [限流下的云端可操作性](../src/runtime/board/cloud-board.ts#L383)
+以下是基线调查拟定的故障区分，现行恢复资格见[产品原则](../docs/product-principles.zh.md#connectivity-and-recovery)。权威已确认而标题失败，维持正常展示。客户端在线且身份已确认，但单条状态未知，进入可发现的恢复区，展示最后已证实的时间和历史状态，按会话读回。已证实能力退化时暂停受影响来源、账号或宿主的正常管理。Chat 与 Work 现有工作区共享限流、目录恢复探针及逐会话刷新有复用价值，但缓存可见和限流时写备注的资格需要重审。重连以新代次重新读取，旧回执不得解锁，新代次单条核对即可独立释放。恢复区无可靠原生只读前，暂停该打开能力。验证通过后，再以目标身份和当前代次原地解除闸门。[限流恢复调度](../src/runtime/board/cloud-catalog-refresh.ts) · [限流下的云端可操作性](../src/runtime/board/authority/cloud-board.ts#L383)
 
 重试依据应随失败性质变化。明确拒绝和冲突先提示和核对。未知提交只做确认，按接口语义判断可否重发。限流复用服务宣告的时窗及当前工作区的成功探针。暂态错误优先合并同会话读回并记录积压、恢复延迟和读请求量，再确定退避与人工触发上限。长时间失证降低频率，不用重试次数替代因果判断。
 
@@ -133,7 +133,7 @@ Chat 与 Work 的 App 归档通过原生请求更新 `is_archived`，近期结�
 | 3. 生命周期和统一 UI | 复用 sidebar、navigation、动画和 Composer。抽屉和侧栏的挂载与数据观察分别管理。只有真实会话进入管理。将恢复资格和归档正交处理。 | 官方原版无增强注入；增强的三模式与抽屉循环观察注册数稳定；运行不被视图关闭打断。鼠标与键盘均受浮窗和未保存编辑约束，Escape 按层返回。成功首发只晋升一次。 |
 | 4. 经批准的投影、归档、故障恢复 | 用已验证条件或视觉机制投影，读回未结动作。实现在线资格、恢复区和原生只读。 | 本文场景表在受控真实范围运行。模拟断开、外部归档、迟到回执、重启与失败隔离后，所有可写路径统一受守卫。恢复成功原地解锁，丢回执不重复操作。 |
 
-需要淘汰的是原生分区作为正式状态所有者、旧 `unknown` / `to_archive` 活跃语义、离线活跃卡和离线状态编辑，以及待处理原因必填。历史兼容保留在迁移或读取边界，由类型限制新写入。运行中与未解阻塞不得通过普通拖放被推迟，归档意图和状态证据各自可查。现有独立 TODO、项目筛选、排序、优先级、预览和其他用户现有能力应纳入回归，保持其产品语义。冻结的历史验收只证明旧合同，通过新验收须另外绑定目标规则与真实候选。[历史放置类型](../src/extensions/placement.ts) · [Codex 的待处理原因](../src/extensions/service.ts#L369) · [云端的待处理原因](../src/runtime/board/cloud-board.ts#L470) · [候选验收](release-gate.md)
+需要淘汰的是原生分区作为正式状态所有者、旧 `unknown` / `to_archive` 活跃语义、离线活跃卡和离线状态编辑，以及待处理原因必填。历史兼容保留在迁移或读取边界，由类型限制新写入。运行中与未解阻塞不得通过普通拖放被推迟，归档意图和状态证据各自可查。现有独立 TODO、项目筛选、排序、优先级、预览和其他用户现有能力应纳入回归，保持其产品语义。冻结的历史验收只证明旧合同，通过新验收须另外绑定目标规则与真实候选。[历史放置类型](../src/extensions/placement.ts) · [Codex 的待处理原因](../src/extensions/service.ts#L369) · [云端的待处理原因](../src/runtime/board/authority/cloud-board.ts#L470) · [候选验收](release-gate.md)
 
 ## 当时列为待决的产品取舍
 

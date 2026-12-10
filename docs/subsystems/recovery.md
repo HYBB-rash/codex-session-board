@@ -24,4 +24,4 @@ On the same host, ledger directory access and individual task readback are separ
 
 ## Cloud turn verification
 
-Cloud directory summaries and turn readbacks offer different evidence. A pending interruption check stays with the workspace visit so a directory refresh cannot erase it. The ledger retains the last confirmed phase. A later read must confirm the same turn or establish newer execution. [Cloud regression](../../src/runtime/board/cloud-board.test.ts)
+Cloud directory summaries and turn readbacks offer different evidence. A pending interruption check stays with the workspace visit so a directory refresh cannot erase it. The ledger retains the last confirmed phase. A later read must confirm the same turn or establish newer execution. [Cloud regression](../../src/runtime/board/authority/cloud-board.test.ts)

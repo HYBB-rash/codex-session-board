@@ -54,8 +54,8 @@
 | 新旧轮次交错、逆序设备时钟、跨页查找、重开补读和重复恢复 | [宿主序列](../src/extensions/discovery.test.ts)中的 `a reopened host checks the native turn order and keeps repeated recovery idempotent`，以及 `a late host phase cannot undo a manual deferral made on that turn` |
 | 旧连接晚回执、人工与扫描竞争、恢复自动管理立即读回、无证据不改状态 | [宿主序列](../src/extensions/discovery.test.ts)中的 `resume automatic checks the current turn even when a scan is waiting, and rejects a retired connection`，[连接请求](../src/extensions/desktop/connection.test.ts)与[同文档重启](verify-preload-reentry.cjs) |
 | 正常结束、明确失败、无归因中断 | [宿主终态](../src/extensions/discovery.test.ts)、[云端终态](../src/extensions/cloud-activity.test.ts)及[云端恢复](../src/runtime/board/cloud-observation.test.ts)。确认用户主动停止的生产路径缺少完整归因，单列待验 |
-| 云端分支先后、人工时间偏差、陈旧详情、恢复并发、归档读回 | [云端因果序列](../src/runtime/board/cloud-observation.test.ts)、[Chat 与 Work 的同一板流程](../src/runtime/board/cloud-board.test.ts)、[归档写入](../src/extensions/desktop/cloud-mutation.test.ts) |
-| 旧记录兼容、隔离备注更新、拒绝直接阶段写入和版本竞争 | [迁移](../src/migration/legacy.test.ts)、[宿主写入](../src/extensions/discovery.test.ts)、[安装内存储](../src/runtime/board/storage.test.ts)与[两个进程竞争](shared-session-records.test.mjs) |
+| 云端分支先后、人工时间偏差、陈旧详情、恢复并发、归档读回 | [云端因果序列](../src/runtime/board/cloud-observation.test.ts)、[Chat 与 Work 的同一板流程](../src/runtime/board/authority/cloud-board.test.ts)、[归档写入](../src/extensions/desktop/cloud-mutation.test.ts) |
+| 旧记录兼容、隔离备注更新、拒绝直接阶段写入和版本竞争 | [迁移](../src/migration/legacy.test.ts)、[宿主写入](../src/extensions/discovery.test.ts)、[安装内存储](../src/runtime/board/authority/storage.test.ts)与[两个进程竞争](shared-session-records.test.mjs) |
 
 ## 隔离客户端证据
 

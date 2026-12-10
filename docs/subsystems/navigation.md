@@ -14,7 +14,7 @@ The native composer can request focus when its layout changes size. The host sus
 
 When the host accepts navigation, the page can still be loading or on a temporary draft route. Confirm the current session identity independently before treating it as displayed. Sending the first message can produce a final session in the same overlay. Archive protects the native return to home caused by that write to the current session. Other navigation hands control back to the host page. [Route adapter](../../src/extensions/desktop/conversation-route.ts) · [Public contract](../../src/navigation/contract.ts)
 
-The cloud catalog identifies the conversation. A fresh App detail read authorizes opening and supplies the project route. Rate limiting delays that check. A first send just confirmed by the App can reuse the receipt from the current workspace visit. [Cloud board navigation](../../src/runtime/board/cloud-board.ts)
+The cloud catalog identifies the conversation. A fresh App detail read authorizes opening and supplies the project route. Rate limiting delays that check. A first send just confirmed by the App can reuse the receipt from the current workspace visit. [Cloud board navigation](../../src/runtime/board/authority/cloud-board.ts)
 
 Codex `thread/read` can return archived records. Opening requires an ID-scoped check of the host's active directory and a current connection at dispatch. The host's archive directory also authorizes reading and restoring external archives. Restore preserves native placement when prior placement lacks evidence. [Host navigation and archive](../../src/extensions/service.ts)
 

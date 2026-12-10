@@ -10,19 +10,19 @@
 
 ## 生命周期归属
 
-宿主与云端账本共用[生命周期决策](../../src/extensions/lifecycle.ts)。各自在版本校验边界按当前记录重算生命周期字段。人工搁置保留决策当时已确认的阶段，新执行必须相对该阶段证明先后。人工操作时间用于记录操作，客户端观察时间用于调度。
+账本共用[生命周期决策](../../src/extensions/lifecycle.ts)。运行时适配器使用服务契约，[权威模块](../../src/runtime/board/authority)负责运行时决策和存储。提交按当前版本推导生命周期。人工搁置保留当时已确认的阶段，直至查证更新的执行阶段。人工操作时间用于记录操作，观察时间用于调度。
 
 Codex flags 描述阶段类型。通知触发当前连接读回状态与原生倒序轮次，相邻确认值相同才去重。跨轮接管需要原生历史包含先前确认的轮次。读回冲突或顺序无法核对时保留旧记录，进入恢复。
 
-已识别的早期会话可以在没有可信终态时显示为待审阅。此归类属于展示，不产生完成记录。宿主当前状态与账本阶段矛盾时，需要重新核对轮次才能恢复归列。云端试点只对本轮目录确认的历史会话使用保守归类。[宿主阶段核对](../../src/extensions/service.ts) · [云端目录投影](../../src/runtime/board/cloud-board.ts)
+已识别的早期会话可以在没有可信终态时显示为待审阅。此归类属于展示，不产生完成记录。宿主当前状态与账本阶段矛盾时，需要重新核对轮次才能恢复归列。云端试点只对本轮目录确认的历史会话使用保守归类。[宿主阶段核对](../../src/extensions/service.ts) · [云端目录投影](../../src/runtime/board/authority/cloud-board.ts)
 
 Codex 宿主把无归因中断留在恢复区，直到查明同一轮次的中断原因。[停止归因验收](../../acceptance/session-architecture-20261210.zh.md#原生中断归因)
 
-宿主账本和云端账本按[产品管理归属](../product-principles.zh.md#session-ownership)分别提交。宿主发布命令重新核对已绑定的账本，防止发布前的账本替换令客户端预检失效。首次创建看板目录时随目录发布宿主模式配置。已有目录继续用原配置，切换前须在各所属主机核对迁移。[宿主提交](../../src/extensions/task-store.ts) · [安装内提交](../../src/extensions/records.ts) · [配置初始化](../../src/runtime/board/storage.ts)
+宿主账本和云端账本按[产品管理归属](../product-principles.zh.md#session-ownership)分别提交。宿主发布命令重新核对已绑定的账本，防止发布前的账本替换令客户端预检失效。首次创建看板目录时随目录发布宿主模式配置。已有目录继续用原配置，切换前须在各所属主机核对迁移。[宿主提交](../../src/extensions/task-store.ts) · [安装内提交](../../src/extensions/records.ts) · [配置初始化](../../src/runtime/board/authority/storage.ts)
 
-历史落位经[迁移解码](../../src/migration/session-placement.ts)读入。迁移根据原生分区和可核对的历史资料构造候选。宿主已确认的执行事实优先，兼容账本的旧执行和决定字段不作为宿主事实。云端提交核对工作区、会话键和版本，并在写锁内派生阶段。旧记录只有人工落位且无法确定操作时的阶段时，由用户主动恢复自动管理并立即核对事实。[云端提交](../../src/runtime/board/storage.ts) · [访问校验](../../src/runtime/board/cloud-host.ts)
+历史落位经[迁移解码](../../src/migration/session-placement.ts)读入。迁移根据原生分区和可核对的历史资料构造候选。宿主已确认的执行事实优先，兼容账本的旧执行和决定字段不作为宿主事实。云端提交核对工作区、会话键和版本，并在写锁内派生阶段。旧记录只有人工落位且无法确定操作时的阶段时，由用户主动恢复自动管理并立即核对事实。[云端提交](../../src/runtime/board/authority/storage.ts) · [访问校验](../../src/runtime/board/cloud-host.ts)
 
-Codex 以宿主活动目录核对编辑和归档资格，因为外部归档后普通详情仍可读。云端表单核对 App 详情，提交时该详情必须仍适用于当前工作区和会话。拒绝回执可触发恢复，账本保留未确认提交的读回依据。[原生并发契约](../product-principles.zh.md#archive) · [宿主校验](../../src/extensions/service.ts) · [云端回归](../../src/runtime/board/cloud-board.test.ts)
+Codex 以宿主活动目录核对编辑和归档资格，因为外部归档后普通详情仍可读。云端表单核对 App 详情，提交时该详情必须仍适用于当前工作区和会话。拒绝回执可触发恢复，账本保留未确认提交的读回依据。[原生并发契约](../product-principles.zh.md#archive) · [宿主校验](../../src/extensions/service.ts) · [云端回归](../../src/runtime/board/authority/cloud-board.test.ts)
 
 ## 遗留标题任务
 
