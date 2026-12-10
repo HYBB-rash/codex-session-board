@@ -20,7 +20,7 @@ The task sidebar follows the main conversation actually displayed in its window.
 
 Credentials establish the service instance. A port can be reused, and the same instance can switch accounts. Recheck the originating account for both live replies and offline fallback to prevent old-account results from reaching the new account. [Compatibility service](../../src/compat/README.md) · [Account-switch regression](../../src/compat/entrypoints.test.ts)
 
-A client can reuse an old Codex form after service replacement or switching away from an account and back. Card edit and archive confirmations bind to the connection generation and a single account visit. Account storage keeps its stable identity across visits. [Stale form regression](../../src/extensions/discovery.test.ts)
+Card edit and archive confirmations retain their originating connection generation and account visit. Window storage checks the native account. Replacing the document cancels unfinished checks. Storage identity remains stable across account visits. [Stale form regression](../../src/extensions/discovery.test.ts) · [Window storage](../../src/runtime/board/authority/storage.ts)
 
 A saved priority survives reconnection and account switches. Its edit scope ends when the host connection, Codex account visit, or cloud workspace visit changes. The board uses that scope for pending changes and retries. [Host priority](../../src/extensions/priority.ts) · [Board projection](../../src/ui/session-changes.ts)
 

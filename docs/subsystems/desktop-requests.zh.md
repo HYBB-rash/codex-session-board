@@ -20,7 +20,7 @@
 
 凭证约束的是服务实例。端口可以复用，同一实例也可以切换账号。实时回执与断线回退都必须按最初请求重新核对账号，否则旧账号的结果可能进入新账号。[兼容服务](../../src/compat/README.zh.md) · [账号切换回归](../../src/compat/entrypoints.test.ts)
 
-服务替换或切换账号再切回后，客户端仍可能提交 Codex 旧表单。卡片编辑与归档确认绑定连接代次和单次账号访问，换回原账号时仍使用该账号原有的存储标识。[旧表单回归](../../src/extensions/discovery.test.ts)
+卡片编辑与归档确认绑定原连接代次和原账号访问。窗口读写存储前核对原生账号，文档替换时取消未完成的核对。换回原账号仍使用该账号原有的存储标识。[旧表单回归](../../src/extensions/discovery.test.ts) · [窗口存储](../../src/runtime/board/authority/storage.ts)
 
 已保存的优先级可在重连和账号切换后读回。宿主连接、Codex 账号访问或云端工作区访问换代时，原编辑资格随即失效。看板按此资格处理待确认的操作和重试。[宿主优先级](../../src/extensions/priority.ts) · [看板投影](../../src/ui/session-changes.ts)
 
