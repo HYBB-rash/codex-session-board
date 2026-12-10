@@ -249,6 +249,18 @@ export function laterCloudTurn(activity: CloudActivity, previousTurn: string, pr
     );
 }
 
+export type CloudInterruption = { turnId: string; at: number | null };
+
+export function resolvesCloudInterruption(pending: CloudInterruption, activity: CloudActivity) {
+    const { phase } = activity;
+    if (!phase) return false;
+    if (phase.turnId === pending.turnId)
+        return (
+            phase.terminal && (pending.at === null || (phase.at !== null && phase.at >= pending.at))
+        );
+    return laterCloudTurn(activity, pending.turnId, pending.at ?? 0);
+}
+
 function supersededPhase(before: CardRecord, activity: CloudActivity) {
     const previous = before.execution?.turnId ?? before.inputKey;
     if (!previous || activity.turnId === previous) return false;

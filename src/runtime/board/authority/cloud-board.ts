@@ -52,6 +52,7 @@ import {
 } from "../../../extensions/desktop/identity.js";
 import { cloudSessionLinkUrl } from "../../../extensions/desktop/session-link.js";
 import {
+    type CloudInterruption,
     type CloudLifecycleWrite,
     canDeferLifecycle,
     cloudInterruptionNeedsRecovery,
@@ -59,6 +60,7 @@ import {
     laterCloudTurn,
     lifecycleState,
     observeCloudRecord,
+    resolvesCloudInterruption,
     wasCloudRunning,
 } from "../../../extensions/lifecycle.js";
 import { cachedCardPresence } from "../../../extensions/placement.js";
@@ -88,17 +90,6 @@ import {
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
-type CloudInterruption = { turnId: string; at: number | null };
-
-function resolvesInterruption(pending: CloudInterruption, activity: CloudActivity) {
-    const { phase } = activity;
-    if (!phase) return false;
-    if (phase.turnId === pending.turnId)
-        return (
-            phase.terminal && (pending.at === null || (phase.at !== null && phase.at >= pending.at))
-        );
-    return laterCloudTurn(activity, pending.turnId, pending.at ?? 0);
-}
 
 function loadedTurnIsCurrent(activity: LoadedCloudActivity, before: CardRecord | undefined) {
     const previous = before?.execution?.turnId ?? before?.inputKey;
@@ -961,7 +952,7 @@ export function createCloudBoard(
             pending &&
             phase &&
             phase.key === record?.execution?.key &&
-            resolvesInterruption(pending, activity)
+            resolvesCloudInterruption(pending, activity)
         )
             active.recovering.delete(id);
     }
@@ -974,7 +965,7 @@ export function createCloudBoard(
     ) {
         const pending = active.recovering.get(id);
         const { turnId, unattributedInterruptionAt: at } = activity;
-        if (at === undefined) return !pending || resolvesInterruption(pending, activity);
+        if (at === undefined) return !pending || resolvesCloudInterruption(pending, activity);
         if (turnId === null || (pending?.at != null && (at === null || at < pending.at)))
             return false;
         if (cloudInterruptionNeedsRecovery(before, activity, active.since))
@@ -1617,6 +1608,7 @@ export function createCloudBoard(
                 account,
                 id,
                 expected: previous.version,
+                evidence: verified.exact.recordEvidence?.id,
                 record: { ...previous, version: previous.version + 1, priority: input.value },
             });
             assertVisit(active);
@@ -1688,7 +1680,7 @@ export function createCloudBoard(
                 expected: previous.version,
                 record,
                 ...(lifecycle && { lifecycle }),
-                ...(lifecycle && exact.recordEvidence && { evidence: exact.recordEvidence.id }),
+                evidence: exact.recordEvidence?.id,
             });
             assertVisit(active);
             const saved = projectCard(

@@ -15,19 +15,20 @@ const scope = "a".repeat(64);
 const key = (suffix) =>
     JSON.stringify(["chatgpt", scope, `00000000-0000-4000-8000-00000000000${suffix}`]);
 const run = promisify(execFile);
-const execution = {
-    key: '["turn","in_progress",[]]',
-    turnId: "turn",
-    at: 10,
-    state: "in_progress",
-    terminal: false,
-    reason: "Running",
-};
-
-const activity = { turnId: "turn", replyAt: null, phase: execution };
-const lifecycle = { kind: "observe", activity, since: 0 };
-const initial = observeCloudRecord(undefined, activity, 0);
-assert(initial);
+function observation(turnId) {
+    const phase = {
+        key: JSON.stringify([turnId, "in_progress", []]),
+        turnId,
+        at: 10,
+        state: "in_progress",
+        terminal: false,
+        reason: "Running",
+    };
+    const activity = { turnId, replyAt: null, phase };
+    const record = observeCloudRecord(undefined, activity, 0);
+    assert(record);
+    return { record, lifecycle: { kind: "observe", activity, since: 0 } };
+}
 
 function projectJournal(name) {
     return {
@@ -48,11 +49,10 @@ function projectJournal(name) {
 }
 
 if (process.argv[2] === "--commit") {
-    const [, , , directory, id, note] = process.argv;
-    const record = { ...initial, note };
+    const [, , , directory, id, turnId] = process.argv;
     const write = boardStorageChannels(directory, "official").get(`codex-enhancer:${channel}`);
     try {
-        write({ account: scope, id, expected: 0, record, lifecycle });
+        write({ account: scope, id, expected: 0, ...observation(turnId) });
         process.stdout.write("committed");
     } catch (error) {
         process.stdout.write(error.message);
@@ -70,8 +70,8 @@ if (process.argv[2] === "--commit") {
     test("session commits arbitrate across processes and preserve unrelated execution records", async (context) => {
         const directory = await mkdtemp(join(tmpdir(), "enhancer-session-commit-"));
         context.after(() => rm(directory, { recursive: true, force: true }));
-        const commit = async (id, note) =>
-            (await run(process.execPath, [import.meta.filename, "--commit", directory, id, note]))
+        const commit = async (id, turnId) =>
+            (await run(process.execPath, [import.meta.filename, "--commit", directory, id, turnId]))
                 .stdout;
         const lock = new DatabaseSync(join(directory, "cloud-records.json.lock.sqlite"));
         try {
@@ -95,11 +95,8 @@ if (process.argv[2] === "--commit") {
         assert.equal(storage.has("codex-enhancer:board-title-result"), false);
         const read = storage.get(`codex-enhancer:${channel}`);
         assert.deepEqual(read(scope), {
-            [key(1)]: {
-                ...initial,
-                note: outcome[0] === "committed" ? "first" : "second",
-            },
-            [key(2)]: { ...initial, note: "keep" },
+            [key(1)]: observation(outcome[0] === "committed" ? "first" : "second").record,
+            [key(2)]: observation("keep").record,
         });
     });
 

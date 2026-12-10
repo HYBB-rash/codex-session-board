@@ -239,15 +239,15 @@ export function createCloudHost(
             store: (input: unknown) => unknown,
             document?: object,
         ) {
-            const update = object<"account" | "id" | "lifecycle">(input);
+            const update = object<"account" | "id">(input);
             const scope = typeof input === "string" ? input : update?.account;
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
             const owner = await checkedOwner(scope, execute);
             requireEnabled(accountKey(owner), scope);
             if (document) observations.visit(scope, document);
-            if (update?.lifecycle === undefined) return store(input);
-            const id = typeof update.id === "string" && cloudThreadId(scope, update.id);
-            if (!document || !id) throw new Error("云端会话缺少当前原生轮次证据");
+            if (typeof input === "string") return store(input);
+            const id = typeof update?.id === "string" && cloudThreadId(scope, update.id);
+            if (!document || !update || !id) throw new Error("云端会话缺少当前原生轮次证据");
             if (pendingWrite(scope, id)?.change.kind === "archive")
                 throw new Error("云端会话归档待核对，请刷新后重试");
             return observations.commit(scope, id, document, update, store);

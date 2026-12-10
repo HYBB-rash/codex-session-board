@@ -7,6 +7,10 @@ import {
 } from "../../../extensions/desktop/cloud-mutation.js";
 import { nativeRequestTimeoutMs } from "../../../extensions/desktop/connection.js";
 import type { ThreadId } from "../../../extensions/desktop/identity.js";
+import {
+    type CloudInterruption,
+    resolvesCloudInterruption,
+} from "../../../extensions/lifecycle.js";
 import { object, sameJsonValue } from "../../../object.js";
 
 type Evidence = {
@@ -15,7 +19,12 @@ type Evidence = {
     activity: CloudActivity | null;
     running?: boolean;
 };
-type ThreadRead = { sequence: number; inactive?: true; evidence?: Evidence };
+type ThreadRead = {
+    sequence: number;
+    inactive?: true;
+    interruption?: CloudInterruption;
+    evidence?: Evidence;
+};
 type Workspace = Map<ThreadId, ThreadRead>;
 type Visit = { workspace: Workspace; since: number };
 
@@ -25,6 +34,30 @@ function matchesDetail(
     running: boolean,
 ) {
     return previous?.running === running && sameJsonValue(previous.activity, activity);
+}
+
+function hasSettledExecution(thread: ThreadRead, activity?: CloudActivity | null) {
+    if (!activity) return !thread.interruption;
+    const at = activity.unattributedInterruptionAt;
+    if (at !== undefined && activity.turnId !== null) {
+        const prior = thread.interruption;
+        if (!prior || prior.at === null || (at !== null && at >= prior.at))
+            thread.interruption = { turnId: activity.turnId, at };
+        return false;
+    }
+    if (!thread.interruption) return true;
+    if (!resolvesCloudInterruption(thread.interruption, activity)) return false;
+    delete thread.interruption;
+    return true;
+}
+
+function acceptsDetail(thread: ThreadRead, row: CloudConversation) {
+    if (row.archived || !writableCloudOrigin(row.origin)) {
+        thread.inactive = true;
+        return false;
+    }
+    delete thread.inactive;
+    return hasSettledExecution(thread, row.activity);
 }
 
 export function createCloudRecordEvidence() {
@@ -75,12 +108,10 @@ export function createCloudRecordEvidence() {
             detail(row: CloudConversation, issue?: true) {
                 if (row.id !== id || !current()) return row;
                 thread.sequence = started;
-                if (row.archived || !writableCloudOrigin(row.origin)) {
-                    thread.inactive = true;
+                if (!acceptsDetail(thread, row)) {
                     delete thread.evidence;
                     return row;
                 }
-                delete thread.inactive;
                 const activity = row.activity ?? null;
                 const running = cloudConversationRunning(row);
                 if (issue) return { ...row, recordEvidence: grant(activity, running) };
@@ -88,7 +119,13 @@ export function createCloudRecordEvidence() {
                 return row;
             },
             loaded(activity: CloudActivity | null) {
-                if (!activity?.phase || !current() || thread.inactive) return activity;
+                if (
+                    !activity?.phase ||
+                    !current() ||
+                    thread.inactive ||
+                    !hasSettledExecution(thread, activity)
+                )
+                    return activity;
                 return { ...activity, recordEvidence: grant(activity) };
             },
         };
@@ -121,12 +158,19 @@ export function createCloudRecordEvidence() {
         visit,
         begin,
         commit,
-        invalidate: (scope: string, id: ThreadId) => workspaces.get(scope)?.delete(id),
+        invalidate(scope: string, id: ThreadId) {
+            const workspace = workspaces.get(scope);
+            const thread = workspace?.get(id);
+            if (!thread) return;
+            const { evidence: _retired, ...known } = thread;
+            workspace?.set(id, known);
+        },
         retire: (scope: string) => workspaces.delete(scope),
     };
 }
 
 function verifiedLifecycle(input: unknown, { activity, running, token }: Evidence) {
+    if (input === undefined && running !== undefined) return undefined;
     const request = object<"kind" | "intent" | "reason">(input);
     if (request?.kind === "observe" && activity)
         return { kind: "observe", activity, since: token.since };

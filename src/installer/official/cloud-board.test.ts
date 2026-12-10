@@ -572,7 +572,13 @@ test("the official bridge checks the workspace before enabling cloud reads or st
     native.push(other);
     await assert.rejects(request(records, write), /工作区已变更/);
     native.push(account);
-    await request(records, write);
+    await assert.rejects(request(records, write), /原生.*证据/);
+    const detail = { ...account, kind: "cloud", action: "read", id: boardId, evidence: true };
+    const row = { id: boardId, title: "Current", origin: null, archived: false };
+    native.push(row, account);
+    const proof = ((await request(desktop, detail)) as CloudConversation).recordEvidence;
+    assert(proof);
+    await request(records, { ...write, evidence: proof.id });
     const reopened = fixture(directory);
     reopened.native.push(other);
     await assert.rejects(reopened.request(records, scope), /工作区已变更/);
@@ -586,6 +592,61 @@ test("the official bridge checks the workspace before enabling cloud reads or st
         /停用/,
     );
 });
+
+for (const unavailable of ["archived", "interrupted"] as const) {
+    test(`a ${unavailable} cloud conversation cannot commit metadata with an old detail`, async (t) => {
+        const directory = mkdtempSync(join(tmpdir(), "official-cloud-metadata-evidence-"));
+        t.after(() => rmSync(directory, { recursive: true, force: true }));
+        const { native, request } = fixture(directory);
+        const row = { id: boardId, title: "Current", origin: null, archived: false };
+        const detail = { ...account, kind: "cloud", action: "read", id: boardId, evidence: true };
+        const read = async (value: unknown) => {
+            native.push(value);
+            return ((await request(desktop, detail)) as CloudConversation).recordEvidence;
+        };
+        native.push(account);
+        await request(workspace, enableCloud);
+        const old = await read(row);
+        assert(old);
+        const blocked =
+            unavailable === "archived"
+                ? { ...row, archived: true }
+                : {
+                      ...row,
+                      activity: {
+                          turnId: boardId,
+                          replyAt: null,
+                          phase: null,
+                          unattributedInterruptionAt: 100,
+                      },
+                  };
+        assert.equal(await read(blocked), undefined);
+        const write = {
+            account: scope,
+            id: encodeCloudCardId(scope, boardId),
+            expected: 0,
+            record: { note: "Saved", priority: "high", version: 1, inputVersion: 0 },
+        };
+        native.push(account);
+        await assert.rejects(request(records, { ...write, evidence: old.id }), /原生.*证据/);
+        if (unavailable === "interrupted") assert.equal(await read(row), undefined);
+        const completed = {
+            ...runningObservation,
+            replyAt: 101,
+            phase: {
+                ...runningObservation.phase,
+                state: "review",
+                terminal: true,
+                at: 101,
+            },
+        };
+        const active = await read({ ...row, activity: completed });
+        assert(active);
+        native.push(account, account);
+        await request(records, { ...write, evidence: active.id });
+        assert.deepEqual(await request(records, scope), { [write.id]: write.record });
+    });
+}
 
 test("the official bridge journals uncertain cloud writes and rejects writes after disable", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-board-"));
