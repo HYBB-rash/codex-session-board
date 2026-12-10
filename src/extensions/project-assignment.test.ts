@@ -85,6 +85,7 @@ function transportFixture(
     let externallyArchived = false;
     let projectAtPreflight: string | undefined;
     let currentProject = project;
+    let accountId = "account";
     const rootChecked = deferred<void>();
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: [localHostId, remote] }),
@@ -102,7 +103,7 @@ function transportFixture(
             }
             if (command.kind === "side-chat-links") return { kind: "available", links: [] };
             assert.equal(command.kind, "context");
-            return { accountId: "account", userId: "user", sections: [] };
+            return { accountId, userId: "user", sections: [] };
         },
         async send(payload) {
             const packet = payload as Packet;
@@ -168,6 +169,9 @@ function transportFixture(
         writes,
         readIds,
         rootChecked: rootChecked.promise,
+        setAccount(id: string) {
+            accountId = id;
+        },
         archiveExternally() {
             externallyArchived = true;
         },
@@ -342,6 +346,26 @@ test("project assignment rejects a confirmation from a retired connection", asyn
             state,
         });
     await service.refresh();
+    await assert.rejects(service.request("/api/project/assign", previous), /项目分配确认已失效/);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(await service.request("/api/project/assign", assignmentRequest(service)), {
+        ok: true,
+    });
+    assert.deepEqual(writes, [project.id]);
+});
+
+test("project assignment rejects a confirmation from a previous visit to the same account", async (context) => {
+    const original = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", globalThis);
+    context.after(() => Reflect.set(globalThis, "window", original));
+    const transport = transportFixture();
+    const { service, writes } = assignmentFixture(transport);
+    await service.refresh();
+    const previous = assignmentRequest(service);
+    for (const account of ["other-account", "account"]) {
+        transport.setAccount(account);
+        await service.refresh();
+    }
     await assert.rejects(service.request("/api/project/assign", previous), /项目分配确认已失效/);
     assert.deepEqual(writes, []);
     assert.deepEqual(await service.request("/api/project/assign", assignmentRequest(service)), {

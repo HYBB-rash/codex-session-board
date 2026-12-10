@@ -3399,6 +3399,38 @@ test("a replacement service rejects a priority edit from the previous connection
     assert.equal(card()?.priorityRevision, undefined);
 });
 
+test("priority edits from the previous account visit cannot reuse an unchanged record version", async (context) => {
+    const board = fixture(context);
+    const { native, service } = board;
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    archiveFixture(native);
+    await service.refresh();
+    const card = () => service.snapshot().sessions.find(({ id }) => id === second);
+    const previous = card();
+    assert(previous?.priorityRevision);
+    await switchAwayAndBack(board);
+    const current = card();
+    assert(current?.priorityRevision);
+    assert.equal(current.priorityRevision.version, previous.priorityRevision.version);
+    assert.equal(current.priorityRevision.recordKey, previous.priorityRevision.recordKey);
+    const request = {
+        accountScope: previous.accountScope,
+        id: previous.id,
+        hostId: previous.hostId,
+        kind: "session",
+        value: "high",
+        operation: crypto.randomUUID(),
+    };
+    await assert.rejects(
+        service.request("/api/priority", { ...request, ...previous.priorityRevision }),
+        /优先级暂不可修改/,
+    );
+    assert.equal(card()?.priority, undefined);
+    await service.request("/api/priority", { ...request, ...current.priorityRevision });
+    assert.equal(card()?.priority, "high");
+});
+
 test("externally archived Codex history can be read and restored without changing placement", async (context) => {
     const { native, service, ledgers } = fixture(context);
     const { archivedThreads, writes } = archiveFixture(native);

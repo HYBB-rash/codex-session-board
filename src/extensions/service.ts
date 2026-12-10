@@ -410,12 +410,13 @@ function projectMatchesDirectory({ roots }: HostProject, cwd: string) {
 
 function projectAssignmentRevision(
     { epoch }: HostConnection,
-    { accountScope, id, version, inputVersion, cwd }: Card,
+    { id, version, inputVersion, cwd }: Card,
+    visit: string,
 ) {
-    return JSON.stringify([accountScope, epoch, id, version, inputVersion, cwd]);
+    return JSON.stringify([visit, epoch, id, version, inputVersion, cwd]);
 }
 
-function withProjectAssignment(card: Card, host?: HostSnapshot): Card {
+function withProjectAssignment(card: Card, visit: string, host?: HostSnapshot): Card {
     if (
         !host?.connection ||
         !host.projectRead ||
@@ -427,7 +428,10 @@ function withProjectAssignment(card: Card, host?: HostSnapshot): Card {
         ![...host.projects.values()].some((project) => projectMatchesDirectory(project, card.cwd))
     )
         return card;
-    return { ...card, projectAssignmentRevision: projectAssignmentRevision(host.connection, card) };
+    return {
+        ...card,
+        projectAssignmentRevision: projectAssignmentRevision(host.connection, card, visit),
+    };
 }
 
 function failedHostScan(
@@ -906,6 +910,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 }),
         };
         runtime.context = bindAccountVisit(context, visit ?? crypto.randomUUID());
+        priorities.activate(requiredScope(), activeVisit());
         ports.authority(account);
         if (switched) publishSnapshot();
         return runtime.context;
@@ -992,7 +997,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.ledger = ledger;
         runtime.accountScope = accountScope;
         todos.activate(accountScope, todoCache ?? []);
-        priorities.activate(accountScope);
     }
 
     function todoPriority(
@@ -1687,7 +1691,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ...archiveCardFields(id, hostId, thread, { live, archived, writable }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
-        return withProjectAssignment(card, runtime.hosts.get(hostId));
+        return withProjectAssignment(card, activeVisit(), runtime.hosts.get(hostId));
     }
 
     function cardDetails(
@@ -2836,7 +2840,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function assign(id: string, projectId: string, revision: unknown): Promise<{ ok: true }> {
         const { card, connection } = activeTarget(id);
-        if (revision !== projectAssignmentRevision(connection, card))
+        if (revision !== projectAssignmentRevision(connection, card, activeVisit()))
             throw new Error("项目分配确认已失效，请刷新后重新确认");
         const { hostId, project } = findProject(projectId);
         validateProjectAssignment(card, hostId, project);
@@ -2848,7 +2852,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (before.cwd !== card.cwd) throw new Error("项目归属已变更，请刷新后重试");
         const current = activeTarget(id);
         if (
-            revision !== projectAssignmentRevision(current.connection, current.card) ||
+            revision !==
+                projectAssignmentRevision(current.connection, current.card, activeVisit()) ||
             (before.projectId === null && revision !== current.card.projectAssignmentRevision)
         )
             throw new Error("项目分配确认已失效，请刷新后重新确认");
@@ -3872,12 +3877,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (!isThreadId(id)) throw new Error("会话目前不可修改，请刷新看板");
             validateSessionPriority(host, id);
         }
-        const result = await priorities.edit(body, connection, owner, async (stage) => {
-            if (stage === "before-save" && edit?.kind === "session" && isThreadId(edit.id)) {
-                await requireActiveThread(connection, owner, edit.id);
-                validateSessionPriority(host, edit.id);
-            } else await verifyConnection(connection, owner);
-        });
+        const result = await priorities.edit(
+            body,
+            connection,
+            owner,
+            async (stage) => {
+                if (stage === "before-save" && edit?.kind === "session" && isThreadId(edit.id)) {
+                    await requireActiveThread(connection, owner, edit.id);
+                    validateSessionPriority(host, edit.id);
+                } else await verifyConnection(connection, owner);
+            },
+            () => requireAccountVisit(owner),
+        );
         await refreshAfterCurrent("board-priority-refresh-failed");
         return result;
     }

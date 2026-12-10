@@ -387,12 +387,19 @@ async function priorityWindow(
         () => {},
     );
     const connection = desktop.capture(target.hostId);
-    priorities.activate(scope);
+    priorities.activate(scope, "first-account-visit");
     await priorities.refresh(scope, owner, await service.refresh(owner, [target.hostId]));
     return {
         fields: (kind: PriorityEdit["kind"], id: string) =>
             priorities.fields(target.hostId, kind, id, true),
-        edit: (body: PriorityEdit) => priorities.edit(body, connection, owner, async () => {}),
+        edit: (body: PriorityEdit) =>
+            priorities.edit(
+                body,
+                connection,
+                owner,
+                async () => {},
+                () => {},
+            ),
     };
 }
 

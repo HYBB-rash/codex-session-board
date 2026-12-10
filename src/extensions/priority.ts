@@ -36,7 +36,8 @@ const unavailable = "任务优先级暂不可修改，请刷新看板";
 const conflict = "优先级已在另一端更新，请刷新后重试";
 const kinds = ["todo", "session"] as const;
 const keyOf = (kind: Kind, id: string): Key => `${kind}.${id}`;
-const editScope = ({ id, connection }: HostStoreTarget) => JSON.stringify([id, connection.epoch]);
+const editScope = ({ id, connection }: HostStoreTarget, visit: string) =>
+    JSON.stringify([id, connection.epoch, visit]);
 
 function decode(row: Partial<StoredPriority> | null, version: number): StoredPriority {
     if (row?.version !== version || !isPriority(row.value) || !isUuid(row.operation))
@@ -101,11 +102,11 @@ export function createPriorities(
     const hosts = new Map<HostId, HostPriorities>();
     let online = new Set<HostId>();
     const enqueue = serialQueue();
-    let scope: string | undefined;
+    let scope: { account: string; visit: string } | undefined;
 
-    function activate(account: string) {
-        if (scope === account) return;
-        scope = account;
+    function activate(account: string, visit: string) {
+        if (scope?.visit === visit) return;
+        scope = { account, visit };
         hosts.clear();
         online.clear();
     }
@@ -143,15 +144,16 @@ export function createPriorities(
     }
 
     function refresh(account: string, owner: SidebarContext, reads: Map<HostId, TodoRead>) {
+        const expected = scope;
         return enqueue(async () => {
-            if (scope !== account) return;
+            if (expected?.account !== account || scope !== expected) return;
             const confirmed = new Set<HostId>();
             await Promise.all(
                 [...reads].map(async ([host, result]) => {
                     try {
                         const target = await targetFor(result.current.connection, account, owner);
                         const observed = await load(target, result);
-                        if (scope !== account) return;
+                        if (scope !== expected) return;
                         hosts.set(host, observed);
                         confirmed.add(host);
                     } catch (error) {
@@ -159,7 +161,7 @@ export function createPriorities(
                     }
                 }),
             );
-            if (scope === account) online = confirmed;
+            if (scope === expected) online = confirmed;
         });
     }
 
@@ -173,15 +175,17 @@ export function createPriorities(
         if (!observed) return;
         const key = kind === "todo" ? keyOf(kind, id) : sessionKey(observed, id);
         const row = observed.values.get(key ?? keyOf("session", id));
+        const visit = scope?.visit;
         if (!key && !row?.value) return;
         return {
             ...(row?.value && { priority: row.value }),
             ...(key &&
                 editable &&
+                visit &&
                 online.has(host) &&
                 isCurrentConnection(desktop, observed.target.connection) && {
                     priorityRevision: {
-                        editScope: editScope(observed.target),
+                        editScope: editScope(observed.target, visit),
                         recordKey: key,
                         version: row?.version ?? 0,
                     },
@@ -200,6 +204,7 @@ export function createPriorities(
         key: Key,
         edit: PriorityEdit,
         verify: () => Promise<void>,
+        beforeCommit: () => void,
     ) {
         const { version, operation, value } = edit;
         const next = version + 1;
@@ -212,7 +217,7 @@ export function createPriorities(
         if (!alreadyPublished && latest !== version) throw new Error(conflict);
         const record = alreadyPublished ? undefined : { version: next, operation, value };
         await verify();
-        const actual = await journal.revision(target, key, next, record);
+        const actual = await journal.revision(target, key, next, record, beforeCommit);
         if (actual.operation !== operation || actual.value !== value) throw new Error(conflict);
     }
 
@@ -221,19 +226,30 @@ export function createPriorities(
         connection: HostConnection,
         owner: SidebarContext,
         verify: (stage: "before-save" | "after-save") => Promise<void>,
+        beforeCommit: () => void,
     ) {
+        const expected = scope;
         return enqueue(async () => {
             const edit = input as Partial<PriorityEdit> | undefined;
             if (!accepts(edit)) throw new Error("优先级请求无效");
             const account = edit.accountScope;
-            if (account !== scope || edit.hostId !== connection.hostId)
+            if (
+                !expected ||
+                scope !== expected ||
+                account !== expected.account ||
+                edit.hostId !== connection.hostId
+            )
                 throw new Error(unavailable);
             const { records } = await readTodos(connection, account, owner);
             const key = editableKey(records, edit);
             const target = await targetFor(connection, account, owner);
-            if (!key || editScope(target) !== edit.editScope || key !== edit.recordKey)
+            if (
+                !key ||
+                editScope(target, expected.visit) !== edit.editScope ||
+                key !== edit.recordKey
+            )
                 throw new Error(unavailable);
-            await save(target, key, edit, () => verify("before-save"));
+            await save(target, key, edit, () => verify("before-save"), beforeCommit);
             await verify("after-save");
             return { ok: true };
         });
