@@ -191,7 +191,7 @@ type TaskReadFailure = { version: number; retryAt: number };
 
 interface HistoryRead {
     sequence: number;
-    epoch: number;
+    epoch: HostConnection["epoch"];
     error?: string;
     turnId?: string | null;
     inputKey?: string | null;
@@ -513,7 +513,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         editing: new Set<string>(),
         settings: defaults,
         observationSince: Date.now() / 1000,
-        runtimeDirty: new Map<HostId, { epoch: number; ids: Set<ThreadId> }>(),
+        runtimeDirty: new Map<HostId, { epoch: HostConnection["epoch"]; ids: Set<ThreadId> }>(),
         historyReads: new Map<string, HistoryRead>(),
         replySort: createReplySort(desktop),
         historySequence: 0,

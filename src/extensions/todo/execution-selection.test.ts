@@ -5,7 +5,7 @@ import { mismatchActual, prepareTodoExecution, startTodoThread } from "./executi
 import type { TodoStore, TodoStoreTarget } from "./store.js";
 import type { TodoRecord, TodoSettings } from "./types.js";
 
-const current = { connection: { hostId: localHostId, epoch: 1 } } as TodoStoreTarget;
+const current = { connection: { hostId: localHostId, epoch: "first" } } as TodoStoreTarget;
 const checkout = "/worktrees/todo/checkout";
 const thread = { id: "aabbccdd-0000-4000-9000-000000000000", cwd: checkout, projectId: "project" };
 const store = { readAttachments: async () => [] } as unknown as TodoStore;

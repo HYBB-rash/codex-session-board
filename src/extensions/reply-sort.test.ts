@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { encodeCardId, type HostId, type Thread, type ThreadId } from "./desktop/connection.js";
 import { createReplySort } from "./reply-sort.js";
 
-const local = { hostId: "local" as HostId, epoch: 1 };
-const remote = { hostId: "ssh:macbook" as HostId, epoch: 1 };
+const local = { hostId: "local" as HostId, epoch: "initial" };
+const remote = { hostId: "ssh:macbook" as HostId, epoch: "initial" };
 const thread = { id: "d3bb318f-5237-45cf-bfb0-93b5bebdc057" as ThreadId, updatedAt: 100 };
 const localId = encodeCardId(local.hostId, thread.id);
 const remoteId = encodeCardId(remote.hostId, thread.id);
@@ -28,7 +28,7 @@ function page(completedAt: number) {
 function fixture() {
     let clock = 1000;
     let completedAt = 100;
-    let remoteEpoch = 1;
+    let remoteEpoch = remote.epoch;
     let failure = false;
     const calls: HostId[] = [];
     const sort = createReplySort(
@@ -56,7 +56,10 @@ function fixture() {
         set: (time: number) => {
             completedAt = time;
         },
-        reconnect: () => ({ ...remote, epoch: ++remoteEpoch }),
+        reconnect: () => {
+            remoteEpoch = crypto.randomUUID();
+            return { ...remote, epoch: remoteEpoch };
+        },
         fail: (value: boolean) => {
             failure = value;
         },

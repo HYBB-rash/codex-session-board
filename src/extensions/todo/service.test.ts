@@ -151,7 +151,7 @@ function fixture(options?: FixtureOptions) {
         },
         capture(host: HostId) {
             assert.equal(host, target.hostId);
-            return { hostId: host, epoch: 0 };
+            return { hostId: host, epoch: "initial" };
         },
         assertCurrent() {},
         dataHome: async () => "/codex",
@@ -400,13 +400,13 @@ test("a cached TODO exposes the epoch of its current online host without changin
     const state = fixture();
     const { service, request } = await saveDraft(state, input);
     const card = () => service.cards()[0];
-    assert.equal(card()?.connectionEpoch, 0);
+    assert.equal(card()?.connectionEpoch, "initial");
     await service.refresh(owner, []);
     assert.equal(card()?.offline, true);
     assert.equal(card()?.connectionEpoch, undefined);
-    state.desktop.capture = (hostId) => ({ hostId, epoch: 7 });
+    state.desktop.capture = (hostId) => ({ hostId, epoch: "reconnected" });
     await service.refresh(owner, [request.hostId]);
-    assert.equal(card()?.connectionEpoch, 7);
+    assert.equal(card()?.connectionEpoch, "reconnected");
     assert.equal(card()?.revision, request.revision);
 });
 
@@ -936,7 +936,7 @@ test("an unconfirmed TODO save reconciles its original operation without republi
     state.desktop.taskFiles.read = read;
     const saved = await draft.status(operation);
     assert.equal(saved?.id, draft.binding.id);
-    assert.deepEqual(service.cards(), [{ ...saved, offline: false, connectionEpoch: 0 }]);
+    assert.deepEqual(service.cards(), [{ ...saved, offline: false, connectionEpoch: "initial" }]);
     assert.equal([...state.files.keys()].filter((path) => path.endsWith(".json")).length, 1);
 });
 

@@ -43,7 +43,7 @@ import {
 } from "./types.js";
 
 export type TodoCard = NonNullable<ReturnType<typeof toCache>>["card"] &
-    PriorityFields & { offline?: boolean; connectionEpoch?: number | undefined };
+    PriorityFields & { offline?: boolean; connectionEpoch?: HostConnection["epoch"] | undefined };
 
 export interface CachedTodo {
     card: TodoCard;
@@ -176,7 +176,7 @@ export function createTodoService(desktop: DesktopConnection, ports: TodoPorts) 
     const store = createTodoStore(desktop);
     const records = new Map<string, TodoRecord>();
     const cached = new Map<string, CachedTodo>();
-    const online = new Map<HostId, number>();
+    const online = new Map<HostId, HostConnection["epoch"]>();
     const running = new Set<string>();
     const recovering = new Set<string>();
     const observations = createFirstTurnObservations();

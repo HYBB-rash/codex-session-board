@@ -1751,7 +1751,7 @@ function isolatedWebHost() {
         sequence: 4,
         accountScope: "f".repeat(64),
         storeId: "fixture-store",
-        connectionEpoch: 1,
+        connectionEpoch: "initial",
         selection: { model: null, serviceTier: null },
         effort: "high",
         attachmentCount: 0,
@@ -3669,7 +3669,7 @@ async function todoSettingsReadback(host) {
     refresh();
     await until(() => !control("speed").disabled && !control("run").disabled, "reconnect failed");
     requireInBrowser(control("speed").textContent.includes("标准"), "reconnect discarded draft");
-    host.todo.connectionEpoch++;
+    host.todo.connectionEpoch = "reconnected";
     host.runOptions.models[0].speeds = [{ id: "priority", name: "快速" }];
     refresh();
     await until(

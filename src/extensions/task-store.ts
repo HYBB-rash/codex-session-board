@@ -100,7 +100,10 @@ export function cacheHostTarget<Current>(
     open: (connection: HostConnection, scope: string, owner: SidebarContext) => Promise<Current>,
     release?: (connection: HostConnection, target: Current) => Promise<unknown>,
 ) {
-    const targets = new Map<HostId, { epoch: number; scope: string; ready: Promise<Current> }>();
+    const targets = new Map<
+        HostId,
+        { epoch: HostConnection["epoch"]; scope: string; ready: Promise<Current> }
+    >();
     return (connection: HostConnection, scope: string, owner: SidebarContext) => {
         const { hostId, epoch } = connection;
         const previous = targets.get(hostId);

@@ -92,7 +92,7 @@ export interface Turn {
 
 export interface HostConnection {
     hostId: HostId;
-    epoch: number;
+    epoch: string;
 }
 
 export interface SidebarSection<SectionId extends string, ReplicaId extends string> {
@@ -279,9 +279,9 @@ function matchesNativeError(error: unknown, code: number, message: string) {
     return error.code === code && error.message === message;
 }
 
-function hostState(epoch: number, connected: boolean, catalog: boolean) {
+function hostState(connected: boolean, catalog: boolean) {
     const projectWrites = new Map<ProjectWriteProbe["method"], Promise<boolean>>();
-    return { epoch, connected, catalog, projectWrites };
+    return { epoch: crypto.randomUUID(), connected, catalog, projectWrites };
 }
 
 export function createDesktopConnection(transport: DesktopTransport, signal?: AbortSignal) {
@@ -312,7 +312,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         if (!Array.isArray(bootstrap?.catalogHostIds)) return false;
         const catalog = new Set(bootstrap.catalogHostIds.map(hostId).filter((key) => key !== null));
         for (const key of catalog) {
-            if (!hosts.has(key)) hosts.set(key, hostState(0, true, true));
+            if (!hosts.has(key)) hosts.set(key, hostState(true, true));
         }
         for (const [key, state] of hosts) {
             const present = catalog.has(key);
@@ -359,7 +359,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         if (previous?.connected === connected && previous.catalog === present) return;
         for (const [watchId, connection] of watches)
             if (connection.hostId === key) watches.delete(watchId);
-        hosts.set(key, hostState((previous?.epoch ?? 0) + 1, connected, present));
+        hosts.set(key, hostState(connected, present));
         requests.cancel("Codex 连接已变更", (host) => host === key);
     }
 

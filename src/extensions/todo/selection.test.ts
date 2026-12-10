@@ -8,7 +8,7 @@ import {
     selectionIssue,
 } from "./selection.js";
 
-const connection = { hostId: localHostId, epoch: 4 };
+const connection = { hostId: localHostId, epoch: "initial" };
 const root = "/source";
 const tree = "/worktrees/checkout";
 const directoryConfigs = new Map([

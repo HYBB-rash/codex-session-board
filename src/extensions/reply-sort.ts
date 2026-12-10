@@ -12,7 +12,7 @@ const recheckMs = 10000;
 const retryMs = 3500;
 
 interface Entry {
-    epoch: number;
+    epoch: HostConnection["epoch"];
     due: number;
     pending: boolean;
     time: number | null | undefined;

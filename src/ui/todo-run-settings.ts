@@ -21,7 +21,7 @@ type Field = keyof TodoSelection;
 
 interface CardState {
     version: TodoRunVersion;
-    connectionEpoch: number | undefined;
+    connectionEpoch: TodoCard["connectionEpoch"];
     selection: TodoSelection;
     edited?: boolean;
     optionRead?: { result?: TodoRunOptions };

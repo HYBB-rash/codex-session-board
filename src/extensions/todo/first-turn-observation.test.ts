@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { localHostId } from "../desktop/connection.js";
 import { createFirstTurnObservations } from "./first-turn-observation.js";
 
-const local = { hostId: localHostId, epoch: 3 };
+const local = { hostId: localHostId, epoch: "initial" };
 const threadId = crypto.randomUUID();
 const turnId = crypto.randomUUID();
 const threadSettings = { model: "sol", serviceTier: "default" };
@@ -50,7 +50,7 @@ test("an absent, unconfirmed, late, conflicting, or other-turn event supplies no
 test("replacement connections, accounts and competing first sends discard observations", () => {
     const observations = createFirstTurnObservations();
     const old = observations.begin(local, threadId);
-    observations.notice({ ...local, epoch: 4 }, "thread/settings/updated", settings);
+    observations.notice({ ...local, epoch: "reconnected" }, "thread/settings/updated", settings);
     observations.notice(local, "turn/started", started);
     assert.equal(old.finish(turnId), undefined);
     const account = observations.begin(local, threadId);

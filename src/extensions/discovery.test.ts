@@ -19,6 +19,7 @@ import {
 } from "./desktop/connection.js";
 import type { DesktopCommand, DesktopRequest } from "./desktop/world.js";
 import { type BoardLedger, emptyLedger } from "./ledger.js";
+import type { CardRevision } from "./placement.js";
 import type { ManagedProjects, ProjectJournal } from "./project-management-types.js";
 import type { CardRecord } from "./records.js";
 import { createBoardService } from "./service.js";
@@ -1603,6 +1604,57 @@ test("a reopened host checks the native turn order and keeps repeated recovery i
     await reader.service.refresh();
     await reader.service.refresh();
     assert.equal(reader.service.snapshot().sessions[0]?.version, confirmed?.version);
+});
+
+test("a replacement service rejects stale note and archive requests", async (context) => {
+    const writer = fixture(context);
+    const directory = await taskFilesFixture(context, writer.native);
+    await mkdir(join(directory, "one"));
+    const reader = fixture(context);
+    const thread = row(first, { status: { type: "idle" } });
+    writer.native.list = (_host, { archived }) => ({
+        data: archived ? [] : [thread],
+        nextCursor: null,
+    });
+    writer.native.read = () => thread;
+    writer.native.history = () => [];
+    const archived: ThreadId[] = [];
+    writer.native.archive = (id) => void archived.push(id);
+    Object.assign(reader.native, writer.native);
+    writer.settings.taskState = reader.settings.taskState = "host";
+
+    function noteEdit(
+        { id, version, inputVersion, sectionVersion }: CardRevision & { id: string },
+        note: string,
+    ) {
+        return { id, version, inputVersion, sectionVersion, intent: "save-note", note };
+    }
+
+    await writer.service.refresh();
+    const [original] = writer.service.snapshot().sessions;
+    assert.ok(original);
+    await writer.service.request("/api/state", noteEdit(original, "original"));
+    const [previous] = writer.service.snapshot().sessions;
+    assert.ok(previous);
+    await reader.service.refresh();
+    const [current] = reader.service.snapshot().sessions;
+    assert.ok(current);
+    assert.equal(current.version, previous.version);
+    assert.equal(current.inputVersion, previous.inputVersion);
+    assert.equal(current.note, "original");
+    await assert.rejects(
+        reader.service.request("/api/state", noteEdit(previous, "stale")),
+        /卡片位置或输入已更新/,
+    );
+    assert.equal(current.canArchive, true);
+    assert.match(
+        JSON.stringify(await reader.service.request("/api/archive", archiveClick(previous))),
+        /卡片状态、位置或输入已更新/,
+    );
+    assert.deepEqual(archived, []);
+    assert.equal(reader.service.snapshot().sessions[0]?.note, "original");
+    await reader.service.request("/api/state", noteEdit(current, "current"));
+    assert.equal(reader.service.snapshot().sessions[0]?.note, "current");
 });
 
 test("a saved deferral waits for turn readback at startup and after reconnect", {
