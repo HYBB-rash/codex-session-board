@@ -6,6 +6,8 @@
 
 同一个会话 ID 可属于不同 Codex 台账。项目归属只能找到配对候选。宿主任务模式须从 Remote Control 读到 SSH 所属账本的同一标识，才合并会话路由。缺少证据时，暂停该候选路由的任务管理，SSH 资格独立判断。打开和远端项目写入各自核对权限。[账本核对](../../src/extensions/task-store.ts) · [产品能力边界](../product-principles.zh.md#connectivity-and-recovery)
 
+本机与 SSH 可以指向同一处账本目录，也可能各自持有带相同标识的副本。宿主任务模式要求 SSH 读回本机写入的临时随机探针，证明当前连接共享同一账本。两条路由都发现的会话采用本机身份，只有 SSH 发现的会话仍由 SSH 管理。归并后的会话继续接收已核实 SSH 路由提供的执行事实。[共享账本证明](../../src/extensions/task-store.ts) · [合并与隔离回归](../../src/extensions/discovery.test.ts)
+
 ## 云端目录与写入确认
 
 App 工作区的缓存与目录分页可能落后于单条详情和写入回执。合并结果时要保留读取期间确认的更新，目录缺页时无法从未列出推断删除。窗口共享读取或协调写入前须先确认自身工作区。各窗口的后台观察可共用同一会话仍在进行的详情读取。写入使共享的读取失效，用户操作需要的详情则单独读取。App 的详情、历史、项目或目录读取遇到限流后，同一工作区的这些读取共用一个恢复时间。其他窗口稍后遇到暂停时沿用已有时间。写入待核对时先逐条读回，避免旧目录或重试覆盖用户在 App 中已完成的变更。[工作区读写](../../src/runtime/board/cloud-host.ts) · [云端观察](../../src/runtime/board/cloud-observation.ts) · [写入台账](../../src/runtime/board/cloud-write-journal.ts)
