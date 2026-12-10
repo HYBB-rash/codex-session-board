@@ -996,9 +996,10 @@ test("direct editing and opening saved cloud cards use an exact App read during 
             { kind: "archive", archived: false, updatedAt: liveChat.updatedAt },
             "board",
         );
-        assert.deepEqual(requests.slice(0, 5), [
+        assert.deepEqual(requests.slice(0, 6), [
             `read:${work.id}`,
             `archive-transcript:${chat.id}`,
+            `read:${work.id}`,
             `read:${work.id}`,
             `change:${work.id}:rename`,
             `change:${chat.id}:archive`,
@@ -3012,7 +3013,7 @@ test("recent cloud cards accept writes and retain exact receipts across a stale 
             ["Renamed"],
         );
         assert.equal(current.archivedSessions[0]?.id, workCard.id);
-        assert.deepEqual(reads, [chat.id]);
+        assert.deepEqual(reads, [chat.id, chat.id]);
         finishRestore();
         assert.equal((await restored).status, "confirmed");
         const final = await board.snapshot(base, false);
@@ -3292,7 +3293,106 @@ for (const origin of [null, "tpp"] as const) {
     });
 }
 
-test("a newer cloud observation retires a held edit read before commit", async () => {
+const inaccessibleCloudRows = [
+    {
+        reason: "archive",
+        update: { archived: true },
+        error: /无法编辑此云端会话/,
+    },
+    {
+        reason: "interruption",
+        update: {
+            activity: {
+                turnId: "00000000-0000-4000-8000-000000000098",
+                phase: null,
+                replyAt: null,
+                unattributedInterruptionAt: 1001,
+            },
+        },
+        error: /中断原因尚未确认/,
+    },
+] satisfies { reason: string; update: Partial<CloudConversation>; error: RegExp }[];
+
+for (const origin of [null, "tpp"] as const) {
+    for (const operation of ["note", "priority"] as const) {
+        for (const { reason, update, error } of inaccessibleCloudRows) {
+            test(`${origin === null ? "Chat" : "Work"} ${operation} rejects a stale card after ${reason}`, async () => {
+                const owner = {
+                    accountId: "workspace",
+                    userId: "user",
+                    accountScope: "a".repeat(64),
+                };
+                const listed = cloudConversation({
+                    id: "00000000-0000-4000-8000-000000000098",
+                    conversation_origin: origin,
+                    title: "Original",
+                    is_archived: false,
+                });
+                let saved = 0;
+                const desktop = createDesktopConnection({
+                    bootstrap: () => null,
+                    async send() {},
+                    async sidebar(command) {
+                        if (command.kind === "context") return { ...owner, sections: [] };
+                        assert.equal(command.kind, "cloud");
+                        if (command.action === "history")
+                            return { rows: [listed], nextOffset: null };
+                        if (command.action === "directory")
+                            return {
+                                conversations: [listed],
+                                projects: [],
+                                issues: [],
+                                conflicts: [],
+                            };
+                        assert.equal(command.action, "read");
+                        return { ...listed, ...update };
+                    },
+                });
+                const board = createCloudBoard(
+                    desktop,
+                    {
+                        owner: () => owner,
+                        load: async () => ({}),
+                        async save() {
+                            saved++;
+                        },
+                    },
+                    () => 1000000,
+                );
+                const base = {
+                    accountScope: owner.accountScope,
+                    states: {},
+                    sessions: [] as BoardSession[],
+                    archivedSessions: [] as BoardSession[],
+                    recoveringSessions: [] as RecoveringSession[],
+                };
+                const [card] = (await board.snapshot(base, true)).sessions;
+                assert(card?.priorityRevision && !card.readOnly);
+                const write =
+                    operation === "note"
+                        ? board.edit(base, {
+                              ...sessionRevision(card),
+                              intent: "save-note",
+                              note: "Stale",
+                          })
+                        : board.priority(card.id, {
+                              ...card.priorityRevision,
+                              kind: "cloud",
+                              accountScope: owner.accountScope,
+                              value: "high",
+                          });
+                await assert.rejects(write, error);
+                assert.equal(saved, 0);
+                const after = await board.snapshot(base, false);
+                assert.deepEqual(after.sessions, []);
+                if (reason === "archive") assert.equal(after.archivedSessions[0]?.id, card.id);
+                else assert.equal(after.recoveringSessions[0]?.id, card.id);
+            });
+        }
+    }
+}
+
+test("a newer cloud observation retires held placement, note and priority reads before commit", async () => {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const idle = completedCloudRow(
         cloudConversation({
@@ -3301,6 +3401,7 @@ test("a newer cloud observation retires a held edit read before commit", async (
         }),
     );
     let row = idle;
+    let reads = 0;
     let readStarted!: () => void;
     let release!: (value: CloudConversation) => void;
     const started = new Promise<void>((resolve) => {
@@ -3319,7 +3420,7 @@ test("a newer cloud observation retires a held edit read before commit", async (
             if (command.action === "directory")
                 return { conversations: [row], projects: [], issues: [], conflicts: [] };
             assert.equal(command.action, "read");
-            readStarted();
+            if (++reads === 3) readStarted();
             return read;
         },
     });
@@ -3337,9 +3438,19 @@ test("a newer cloud observation retires a held edit read before commit", async (
         sessions: [] as BoardSession[],
     };
     const [card] = (await board.snapshot(base, true)).sessions;
-    assert(card);
-    const edit = board.edit(base, { ...sessionRevision(card), intent: "defer" });
-    const rejected = assert.rejects(edit, /核对期间已变更/);
+    assert(card?.priorityRevision);
+    const revision = sessionRevision(card);
+    const writes = [
+        board.edit(base, { ...revision, intent: "defer" }),
+        board.edit(base, { ...revision, intent: "save-note", note: "Stale" }),
+        board.priority(card.id, {
+            ...card.priorityRevision,
+            accountScope: owner.accountScope,
+            kind: "cloud",
+            value: "high",
+        }),
+    ];
+    const rejected = Promise.all(writes.map((write) => assert.rejects(write, /核对期间已变更/)));
     await started;
     row = { ...idle, activity: null, running: true };
     try {
@@ -3825,7 +3936,23 @@ for (const { change, archived } of lostWriteCases) {
         } else assert.deepEqual(await result, { status: "pending" });
         assert.equal(routeProtected, false);
         assert(journal);
-        if (archiving) await assert.rejects(board.open(card.id), /归档待核对/);
+        if (archiving) {
+            assert(card.priorityRevision);
+            await assert.rejects(board.open(card.id), /归档待核对/);
+            await assert.rejects(
+                board.edit(base, { ...sessionRevision(card), intent: "save-note", note: "Stale" }),
+                /归档待核对/,
+            );
+            await assert.rejects(
+                board.priority(card.id, {
+                    ...card.priorityRevision,
+                    accountScope: owner.accountScope,
+                    kind: "cloud",
+                    value: "high",
+                }),
+                /归档待核对/,
+            );
+        }
         assert.deepEqual(await board.changeConversation(card.id, change, "fixture"), {
             status: "pending",
         });

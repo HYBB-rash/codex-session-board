@@ -1049,18 +1049,25 @@ export function createCloudBoard(
     }
 
     async function readAccessTarget(active: Visit, row: CloudConversation, cached: boolean) {
-        const { available } = prepareObservation(active, row.id);
-        const exact = await desktop.cloud({ action: "read", id: row.id }, active.owner);
+        if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
+        let { available } = prepareObservation(active, row.id);
+        const exact = await desktop
+            .cloud({ action: "read", id: row.id }, active.owner)
+            .catch((error: unknown) => {
+                assertVisit(active);
+                if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
+                throw error;
+            });
         assertVisit(active);
         if (await observeAccessInterruption(active, exact, available))
             throw new Error(cloudInterruptionPending);
-        const current = available();
         const cachedTarget = cached && cachedOnlyConversations(active).includes(row);
-        if (current && (cachedTarget || (exact.archived && !row.archived))) {
+        if (available() && (cachedTarget || (exact.archived && !row.archived))) {
             acceptExactRow(active, exact);
+            available = prepareObservation(active, row.id).available;
             publish();
         }
-        return { exact, current };
+        return { exact, available };
     }
 
     async function observeAccessInterruption(
@@ -1076,62 +1083,53 @@ export function createCloudBoard(
         return recovering;
     }
 
-    async function editableTarget(id: string) {
+    function editableTarget(id: string) {
         const selected = target(id, true);
-        if (!selected.cached) return { ...selected, verified: false };
         const { active, row } = selected;
-        if (row.archived || !canVerifySavedCloudCard(active, row))
+        if (selected.cached && !canVerifySavedCloudCard(active, row))
             throw new Error("当前无法编辑此云端会话，请刷新后重试");
-        try {
-            await readAccessTarget(active, row, true);
-        } catch (error) {
-            assertVisit(active);
-            if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
-            throw error;
-        }
-        const confirmed = target(id);
-        if (confirmed.row.archived || !writableCloudOrigin(confirmed.row.origin))
-            throw new Error("当前无法编辑此云端会话，请刷新后重试");
-        return { ...confirmed, verified: true };
+        assertEditableRow(active, row);
+        return selected;
     }
 
-    function assertEditableRow(row: CloudConversation) {
+    function assertEditableRow(active: Visit, row: CloudConversation) {
         if (row.archived || !writableCloudOrigin(row.origin))
-            throw new Error("当前没有可编辑的云端会话");
-    }
-
-    async function verifyPlacementTarget(
-        active: Visit,
-        row: CloudConversation,
-        verified: boolean,
-        intent: SessionIntent,
-    ) {
+            throw new Error("当前无法编辑此云端会话，请刷新后重试");
         if (active.submittedDrafts.has(row.id))
             throw new Error("请等 App 同步新会话后再修改云端信息");
-        const exact =
-            intent === "save-note" || verified
-                ? row
-                : (await readAccessTarget(active, row, false)).exact;
-        assertEditableRow(exact);
-        return exact;
+        requireArchiveSettled(active, row);
+    }
+
+    async function verifyEditableTarget(
+        id: string,
+        { active, row, cached }: ReturnType<typeof editableTarget>,
+    ) {
+        const { exact, available } = await readAccessTarget(active, row, cached);
+        assertEditableRow(active, exact);
+        function requireCurrent() {
+            assertVisit(active);
+            const { row } = target(id);
+            assertEditableRow(active, row);
+            if (!available()) throw new Error("云端会话在核对期间已变更，请刷新");
+            return row;
+        }
+        requireCurrent();
+        return { exact, requireCurrent };
     }
 
     async function conversationForOpen(active: Visit, row: CloudConversation, cached: boolean) {
         if (active.submittedDrafts.has(row.id)) return row;
-        if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
-        try {
-            const { exact, current } = await readAccessTarget(active, row, cached);
-            if (!current) throw new Error("云端会话在核对期间已变更，请重试");
-            return exact;
-        } catch (error) {
-            assertVisit(active);
-            if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
-            throw error;
-        }
+        const { exact, available } = await readAccessTarget(active, row, cached);
+        if (!available()) throw new Error("云端会话在核对期间已变更，请重试");
+        return exact;
     }
 
     function requireOpenTarget(active: Visit, row: CloudConversation) {
         if (row.archived) throw new Error("请在已归档会话中查看，恢复后可继续对话。");
+        requireArchiveSettled(active, row);
+    }
+
+    function requireArchiveSettled(active: Visit, row: CloudConversation) {
         const change = active.writing.get(row.id) ?? active.unsettled.get(row.id)?.change;
         if (change?.kind === "archive" && change.archived)
             throw new Error("云端会话归档待核对，请刷新后重试");
@@ -1597,10 +1595,10 @@ export function createCloudBoard(
             assertVisit(active);
         },
         async priority(id: string, input: Partial<CloudPriorityEdit>) {
-            const { active, row } = await editableTarget(id);
+            const selected = editableTarget(id);
+            const { active } = selected;
             const account = active.owner.accountScope;
-            if (row.archived || !writableCloudOrigin(row.origin) || input.accountScope !== account)
-                throw new Error("当前没有可修改优先级的云端会话");
+            if (input.accountScope !== account) throw new Error("当前没有可修改优先级的云端会话");
             if (
                 input.kind !== "cloud" ||
                 input.storeId !== active.generation ||
@@ -1610,10 +1608,13 @@ export function createCloudBoard(
                 throw new Error("云端优先级参数无效");
             const records = await ports.load(account);
             const previous = records[id] ?? { note: "", version: 0, inputVersion: 0 };
-            if ((previous.priority ?? null) === input.value) return { ok: true };
-            if (previous.version !== input.version) throw new Error("卡片已更新，请刷新后重试");
+            const unchanged = (previous.priority ?? null) === input.value;
+            if (!unchanged && previous.version !== input.version)
+                throw new Error("卡片已更新，请刷新后重试");
+            const verified = await verifyEditableTarget(id, selected);
             await confirmAccount(active);
-            assertEditableRow(target(id).row);
+            verified.requireCurrent();
+            if (unchanged) return { ok: true };
             await ports.save({
                 account,
                 id,
@@ -1659,24 +1660,21 @@ export function createCloudBoard(
             );
         },
         async verifyEdit(id: string) {
-            const { row } = await editableTarget(id);
-            assertEditableRow(row);
+            await verifyEditableTarget(id, editableTarget(id));
         },
         async edit(base: Snapshot, input: object, writes = false) {
             const edit = { ...input, intent: readSessionIntent(input) } as CloudEdit;
             const { id } = edit;
             if (typeof id !== "string") throw new Error("当前没有可编辑的云端会话");
-            const { active, row: live, cached, verified } = await editableTarget(id);
-            const { available } = prepareObservation(active, live.id);
-            const row = retainCloudReplyTime(live, active.replyTimes.get(live.id));
+            const selected = editableTarget(id);
+            const { active, row } = selected;
             const account = active.owner.accountScope;
             if (base.accountScope !== account) throw new Error("当前没有可编辑的云端会话");
-            assertEditableRow(row);
             const records = await ports.load(account);
             const projects = visibleCloudProjects(active);
             const previous = projectCard(active, row, projects, base.states, records[id]);
             assertCloudRevision(edit, previous);
-            const exact = await verifyPlacementTarget(active, row, verified, edit.intent);
+            const { exact, requireCurrent } = await verifyEditableTarget(id, selected);
             const { record, lifecycle } = editedRecord(
                 edit,
                 previous,
@@ -1685,8 +1683,7 @@ export function createCloudBoard(
                 records[id],
             );
             await confirmAccount(active);
-            if (!available()) throw new Error("云端会话在核对期间已变更，请刷新");
-            assertEditableRow(target(id).row);
+            const current = requireCurrent();
             await ports.save({
                 account,
                 id,
@@ -1695,22 +1692,18 @@ export function createCloudBoard(
                 ...(lifecycle && { lifecycle }),
             });
             assertVisit(active);
-            const canWrite = writes && (!cached || canVerifySavedCloudCard(active, row));
             const saved = projectCard(
                 active,
-                row,
-                projects,
+                retainCloudReplyTime(current, active.replyTimes.get(current.id)),
+                visibleCloudProjects(active),
                 base.states,
                 record,
                 undefined,
-                canWrite,
+                writes,
                 false,
-                !cached && historicalCloudRow(active.since, row),
+                historicalCloudRow(active.since, current),
             );
-            return {
-                ok: true,
-                session: cached ? projectCachedCard(saved, row, active, writes) : saved,
-            };
+            return { ok: true, session: saved };
         },
     };
 }
