@@ -102,6 +102,20 @@ export function atomicWrite(target: string, value: unknown): void {
     replacePrivateJson(target, value);
 }
 
+export function withRecordLock<T>(file: string, update: () => T): T {
+    fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    const lock = `${file}.lock.sqlite`;
+    allowErrno(() => fs.closeSync(fs.openSync(lock, "wx", 0o600)), "EEXIST");
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const database = new sqlite.DatabaseSync(lock);
+    try {
+        database.exec("PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE");
+        return update();
+    } finally {
+        database.close();
+    }
+}
+
 export function replacePrivateJson(target: string, value: unknown): void {
     const file = `${target}.${randomUUID()}.tmp`;
     try {

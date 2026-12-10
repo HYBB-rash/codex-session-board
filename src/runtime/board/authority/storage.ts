@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -23,6 +22,7 @@ import {
 } from "../../../installer/system-files.js";
 import { createLegacyBoardRuntime } from "../../../migration/runtime.js";
 import { isRecord, object } from "../../../object.js";
+import { runBoardStorageWrite } from "./storage-worker.js";
 
 function isFields<T extends object>(value: unknown): value is T {
     return isRecord(value);
@@ -120,20 +120,7 @@ export function boardStorageChannels(
     const importedCards = (account: string) => legacy.forAccount(account)?.board.cards;
 
     function withSqlite(channel: string, args: unknown[], run: () => unknown): unknown {
-        if (process.getBuiltinModule("node:sqlite")) return run();
-        return JSON.parse(
-            execFileSync(
-                process.execPath,
-                ["--experimental-sqlite", __filename, directory, surface],
-                {
-                    input: JSON.stringify([channel, args]),
-                    encoding: "utf8",
-                    maxBuffer: Infinity,
-                    windowsHide: true,
-                    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-                },
-            ),
-        ) as unknown;
+        return runBoardStorageWrite([__filename, directory, surface], [channel, args], run);
     }
 
     function ledger(account: string, value?: unknown): unknown {

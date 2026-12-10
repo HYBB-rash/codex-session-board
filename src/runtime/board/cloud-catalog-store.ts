@@ -13,13 +13,26 @@ import {
 } from "../../extensions/cloud-directory.js";
 import { type CloudChange, matchesCloudChange } from "../../extensions/desktop/cloud-mutation.js";
 import type { ThreadId } from "../../extensions/desktop/identity.js";
-import { allowErrno, atomicWrite } from "../../installer/system-files.js";
+import { allowErrno, atomicWrite, withRecordLock } from "../../installer/system-files.js";
 import { object } from "../../object.js";
+import { runBoardStorageWrite } from "./authority/storage-worker.js";
 
 export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "projects"> & {
     checkedAt: number;
 };
 type CatalogueState = CloudCatalogueSnapshot & { confirmedAt: Record<string, number> };
+
+type CatalogueWrite =
+    | { kind: "snapshot"; input: unknown }
+    | { kind: "confirm"; id: ThreadId; value: unknown; change: CloudChange }
+    | {
+          kind: "observe";
+          id: ThreadId;
+          value: unknown;
+          checkedAt: number;
+          stamp: number | undefined;
+          previous: string | undefined;
+      };
 
 function cachedConversation(value: unknown, persisted = false) {
     const row = object<keyof CloudConversation>(value);
@@ -108,7 +121,49 @@ function mergeSavedCatalogue(
     return { ...next, conversations: [...rows.values()], confirmedAt };
 }
 
-export function cloudCatalogueStore(directory: string) {
+function saveConfirmation(
+    file: string,
+    catalogue: CatalogueState | null,
+    { id, value, change }: Extract<CatalogueWrite, { kind: "confirm" }>,
+) {
+    const row = cachedConversation(value);
+    if (row.id !== id || !matchesCloudChange(change, row)) return null;
+    const archivedByBoard = change.kind === "archive" && change.archived;
+    const cached =
+        catalogue ??
+        (archivedByBoard
+            ? { checkedAt: 0, conversations: [], projects: [], confirmedAt: {} }
+            : null);
+    if (!cached) return row;
+    const previous = cached.conversations.find((row) => row.id === id);
+    const verifiedAt = Date.now();
+    if ((cached.confirmedAt[id] ?? 0) > verifiedAt) return null;
+    const confirmed = retainCloudArchiveConfirmation(
+        retainCloudReplyTime(row, cloudReplyTime(previous)),
+        previous?.archiveConfirmedAt ?? (archivedByBoard ? verifiedAt / 1000 : undefined),
+    );
+    saveRow(file, cached, confirmed, verifiedAt);
+    return confirmed;
+}
+
+function saveObservation(
+    file: string,
+    cached: CatalogueState | null,
+    { id, value, checkedAt, stamp, previous }: Extract<CatalogueWrite, { kind: "observe" }>,
+) {
+    if (!cached || cached.checkedAt !== checkedAt || cached.confirmedAt[id] !== stamp) return;
+    const current = cached.conversations.find((row) => row.id === id);
+    if (JSON.stringify(current) !== previous) return;
+    const row = retainCloudArchiveConfirmation(
+        retainCloudReplyTime(cachedConversation(value), cloudReplyTime(current)),
+        current?.archiveConfirmedAt,
+    );
+    if (row.id !== id || isDeepStrictEqual(row, current)) return;
+    const verifiedAt = Date.now();
+    if ((stamp ?? 0) <= verifiedAt) saveRow(file, cached, row, verifiedAt);
+}
+
+function catalogueStorage(directory: string) {
     function fileFor(scope: string) {
         if (!/^[\da-f]{64}$/.test(scope)) throw new Error("无效的云端工作区");
         return join(directory, "cloud-catalogues", `${scope}.json`);
@@ -135,6 +190,34 @@ export function cloudCatalogueStore(directory: string) {
         }
     }
 
+    function write(scope: string, update: CatalogueWrite) {
+        const file = fileFor(scope);
+        return runBoardStorageWrite([__filename, directory], [scope, update], () =>
+            withRecordLock(file, () => {
+                const cached = load(file);
+                switch (update.kind) {
+                    case "confirm":
+                        return saveConfirmation(file, cached, update);
+                    case "observe":
+                        saveObservation(file, cached, update);
+                        break;
+                    case "snapshot": {
+                        const next = catalogue(update.input);
+                        if (next.checkedAt >= (cached?.checkedAt ?? 0))
+                            atomicWrite(file, mergeSavedCatalogue(next, cached));
+                        break;
+                    }
+                }
+                return null;
+            }),
+        );
+    }
+
+    return { fileFor, load, write };
+}
+
+export function cloudCatalogueStore(directory: string) {
+    const { fileFor, load, write } = catalogueStorage(directory);
     return {
         includeArchiveConfirmation(scope: string) {
             let stamps: Map<ThreadId, number | undefined> | undefined;
@@ -150,60 +233,35 @@ export function cloudCatalogueStore(directory: string) {
             };
         },
         snapshot(scope: string, input?: unknown): CloudCatalogueSnapshot | null {
-            const file = fileFor(scope);
-            const cached = load(file);
-            if (input === undefined) {
-                if (!cached) return null;
-                const { checkedAt, conversations, projects } = cached;
-                return { checkedAt, conversations, projects };
+            if (input !== undefined) {
+                write(scope, { kind: "snapshot", input });
+                return null;
             }
-            const next = catalogue(input);
-            if (next.checkedAt < (cached?.checkedAt ?? 0)) return null;
-            atomicWrite(file, mergeSavedCatalogue(next, cached));
-            return null;
+            const cached = load(fileFor(scope));
+            if (!cached) return null;
+            const { checkedAt, conversations, projects } = cached;
+            return { checkedAt, conversations, projects };
         },
         confirm(scope: string, id: ThreadId, value: unknown, change: CloudChange) {
-            const row = cachedConversation(value);
-            if (row.id !== id || !matchesCloudChange(change, row)) return;
-            const file = fileFor(scope);
-            const archivedByBoard = change.kind === "archive" && change.archived;
-            const cached =
-                load(file) ??
-                (archivedByBoard
-                    ? { checkedAt: 0, conversations: [], projects: [], confirmedAt: {} }
-                    : null);
-            if (!cached) return row;
-            const previous = cached.conversations.find((row) => row.id === id);
-            const verifiedAt = Date.now();
-            if ((cached.confirmedAt[id] ?? 0) > verifiedAt) return;
-            const confirmed = retainCloudArchiveConfirmation(
-                retainCloudReplyTime(row, cloudReplyTime(previous)),
-                previous?.archiveConfirmedAt ?? (archivedByBoard ? verifiedAt / 1000 : undefined),
-            );
-            saveRow(file, cached, confirmed, verifiedAt);
-            return confirmed;
+            return write(scope, { kind: "confirm", id, value, change }) ?? undefined;
         },
         observe(scope: string, id: ThreadId) {
-            const file = fileFor(scope);
-            const snapshot = load(file);
+            const snapshot = load(fileFor(scope));
             if (!snapshot) return;
             const { checkedAt, confirmedAt } = snapshot;
             const stamp = confirmedAt[id];
-            const previous = snapshot.conversations.find((row) => row.id === id);
+            const previous = JSON.stringify(snapshot.conversations.find((row) => row.id === id));
             return (value: unknown) => {
-                const cached = load(file);
-                if (!cached || cached.checkedAt !== checkedAt || cached.confirmedAt[id] !== stamp)
-                    return;
-                const current = cached.conversations.find((row) => row.id === id);
-                if (!isDeepStrictEqual(previous, current)) return;
-                const row = retainCloudArchiveConfirmation(
-                    retainCloudReplyTime(cachedConversation(value), cloudReplyTime(previous)),
-                    previous?.archiveConfirmedAt,
-                );
-                if (row.id !== id || isDeepStrictEqual(row, previous)) return;
-                const verifiedAt = Date.now();
-                if ((stamp ?? 0) <= verifiedAt) saveRow(file, cached, row, verifiedAt);
+                write(scope, { kind: "observe", id, value, checkedAt, stamp, previous });
             };
         },
     };
+}
+
+if (require.main === module) {
+    const directory = process.argv[2];
+    if (!directory || !process.getBuiltinModule("node:sqlite"))
+        throw new Error("Invalid cloud catalogue storage worker");
+    const [scope, update] = JSON.parse(readFileSync(0, "utf8")) as [string, CatalogueWrite];
+    process.stdout.write(JSON.stringify(catalogueStorage(directory).write(scope, update)));
 }

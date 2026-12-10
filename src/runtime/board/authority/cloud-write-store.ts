@@ -1,10 +1,11 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { CloudChange } from "../../../extensions/desktop/cloud-mutation.js";
 import type { ThreadId } from "../../../extensions/desktop/identity.js";
-import { createCardCache, withRecordLock } from "../../../extensions/records.js";
+import { createCardCache } from "../../../extensions/records.js";
+import { withRecordLock } from "../../../installer/system-files.js";
+import { runBoardStorageWrite } from "./storage-worker.js";
 
 export type PendingCloudWrite = {
     id: ThreadId;
@@ -28,35 +29,20 @@ export function cloudWriteStore(directory: string) {
     const file = join(directory, "cloud-writes.json");
     const records = createCardCache<JournalWrite>(file);
 
-    function replace(...args: Replacement): boolean {
-        if (!process.getBuiltinModule("node:sqlite")) {
-            const result = execFileSync(
-                process.execPath,
-                ["--experimental-sqlite", __filename, directory],
-                {
-                    input: JSON.stringify(args),
-                    encoding: "utf8",
-                    windowsHide: true,
-                    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-                },
-            );
-            return result === "true";
-        }
-        const [scope, id, expected, next] = args;
-        return withRecordLock(file, () => {
-            const rows = records.read(scope);
-            const index = rows.findIndex((row) => row.id === id);
-            if (!isDeepStrictEqual(rows[index] ?? null, expected)) return false;
-            if (index === -1) {
-                if (next) rows.push(next);
-            } else if (next) {
-                rows[index] = next;
-            } else {
-                rows.splice(index, 1);
-            }
-            records.save(scope, rows);
-            return true;
-        });
+    function replace(...args: Replacement) {
+        return runBoardStorageWrite([__filename, directory], args, () =>
+            withRecordLock(file, () => {
+                const [scope, id, expected, next] = args;
+                const rows = records.read(scope);
+                const index = rows.findIndex((row) => row.id === id);
+                if (!isDeepStrictEqual(rows[index] ?? null, expected)) return false;
+                const position = index === -1 ? rows.length : index;
+                const replacement = next ? [next] : [];
+                rows.splice(position, 1, ...replacement);
+                records.save(scope, rows);
+                return true;
+            }),
+        );
     }
 
     return { read: records.read, replace };
@@ -67,5 +53,5 @@ if (require.main === module) {
     if (!directory || !process.getBuiltinModule("node:sqlite"))
         throw new Error("Invalid cloud write storage worker");
     const args = JSON.parse(readFileSync(0, "utf8")) as Replacement;
-    process.stdout.write(String(cloudWriteStore(directory).replace(...args)));
+    process.stdout.write(JSON.stringify(cloudWriteStore(directory).replace(...args)));
 }

@@ -1,7 +1,6 @@
-import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { allowErrno, atomicWrite } from "../installer/system-files.js";
+import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-files.js";
 import { readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase, type Phase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
@@ -196,20 +195,6 @@ function applyLedgerWrite({ expected, next }: LedgerWrite, current: BoardLedger)
         columnSorts: writesSorts ? newSorts : columnSorts,
         ...(replyColumns && { recentReplyColumns: replyColumns }),
     };
-}
-
-export function withRecordLock<T>(file: string, update: () => T): T {
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    const lock = `${file}.lock.sqlite`;
-    allowErrno(() => closeSync(openSync(lock, "wx", 0o600)), "EEXIST");
-    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
-    const database = new sqlite.DatabaseSync(lock);
-    try {
-        database.exec("PRAGMA busy_timeout = 1000; BEGIN IMMEDIATE");
-        return update();
-    } finally {
-        database.close();
-    }
 }
 
 export function createBoardLedgers(file: string) {
