@@ -663,11 +663,13 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             archived: boolean,
             cursor: string | null,
             limit: number,
+            threadId?: ThreadId,
         ): Promise<Page<Thread>> {
             return page(connection, "thread/list", {
                 cursor,
                 limit,
                 archived,
+                ...(threadId && { includedThreadIds: [threadId] }),
                 sortKey: "updated_at",
                 sortDirection: "desc",
                 sourceKinds: interactiveSources,

@@ -1092,23 +1092,35 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function listedThreads(
-        connection: HostConnection,
-        archived: boolean,
-        rows = new Map<ThreadId, Thread>(),
-    ) {
-        const pages = cursorPages(
-            (cursor) => desktop.list(connection, archived, cursor, runtime.settings.pageSize),
+    function threadPages(connection: HostConnection, archived: boolean, threadId?: ThreadId) {
+        return cursorPages(
+            (cursor) =>
+                desktop.list(connection, archived, cursor, runtime.settings.pageSize, threadId),
             "Codex 返回了重复的分页游标",
             {
                 pages: () => runtime.settings.maxPages,
                 exhausted: () => `会话列表达到分页上限（${runtime.settings.maxPages} 页）`,
             },
         );
-        for await (const { data } of pages)
+    }
+
+    async function listedThreads(
+        connection: HostConnection,
+        archived: boolean,
+        rows = new Map<ThreadId, Thread>(),
+    ) {
+        for await (const { data } of threadPages(connection, archived))
             for (const thread of data)
                 if (interactiveThread(thread) && !rows.has(thread.id)) rows.set(thread.id, thread);
         return rows;
+    }
+
+    async function listedThread(connection: HostConnection, archived: boolean, id: ThreadId) {
+        for await (const { data } of threadPages(connection, archived, id)) {
+            const thread = data.find((row) => row.id === id && interactiveThread(row));
+            if (thread) return thread;
+        }
+        return undefined;
     }
 
     async function refreshHost(
@@ -2376,7 +2388,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function activeOpenTarget(id: string) {
         const selected = target(id);
         const { card } = selected;
-        if (card.archived) throw new Error("请在已归档会话中查看，恢复后可继续对话。");
+        if (card.archived) throw archivedOpenError();
         if (card.archivePending) throw new Error("会话归档待核对，请刷新后重试");
         return selected;
     }
@@ -2390,7 +2402,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { card, connection } = activeOpenTarget(id);
         const context = await freshContext();
         await desktop.read(connection, card.threadId, false);
-        await verifyConnection(connection, context);
+        await requireActiveThread(connection, context, card.threadId);
         const { connection: current } = activeOpenTarget(id);
         if (current.hostId !== connection.hostId || current.epoch !== connection.epoch)
             throw new Error("会话打开期间连接已变更，请重试");
@@ -2412,6 +2424,25 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
         requireAccount(accountKey(context));
         return destination;
+    }
+
+    async function requireActiveThread(
+        connection: HostConnection,
+        context: SidebarContext,
+        id: ThreadId,
+    ) {
+        const active = await listedThread(connection, false, id);
+        const archived = !active && (await listedThread(connection, true, id));
+        await verifyConnection(connection, context);
+        if (archived) {
+            queueArchiveRead();
+            throw archivedOpenError();
+        }
+        if (!active) throw new Error("宿主尚未确认此会话仍在活动目录，请刷新后重试");
+    }
+
+    function archivedOpenError() {
+        return new Error("请在已归档会话中查看，恢复后可继续对话。");
     }
 
     async function preview(id: string) {

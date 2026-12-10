@@ -64,6 +64,7 @@ interface ListArgs {
     modelProviders: string[];
     sourceKinds: string[];
     threadId: ThreadId;
+    includedThreadIds?: ThreadId[];
 }
 
 type ThreadList = { data: Thread[]; nextCursor: string | null };
@@ -2689,6 +2690,33 @@ test("a host archive confirmed during open verification invalidates the navigati
         await opening;
     }
     assert.equal(opened.mock.callCount(), 0);
+});
+
+test("the open path checks the exact host directory after an external archive", async (context) => {
+    const { native, service } = fixture(context);
+    const { archivedThreads, writes } = archiveFixture(native);
+    const opened = context.mock.fn();
+    native.open = opened;
+    native.closePage = context.mock.fn();
+    const indexedReads: [string, boolean, ThreadId[]][] = [];
+    const list = native.list;
+    native.list = async (host, input) => {
+        const page = await list(host, input);
+        const included = input.includedThreadIds;
+        if (!included) return page;
+        indexedReads.push([host, input.archived, included]);
+        return { ...page, data: page.data.filter(({ id }) => included.includes(id)) };
+    };
+    await service.refresh();
+    assert(service.snapshot().sessions.some(({ id, archived }) => id === second && !archived));
+    archivedThreads.add(second);
+    await assert.rejects(service.request("/api/open", { id: second }), /恢复后可继续对话/);
+    assert.deepEqual(indexedReads, [
+        [localHostId, false, [second]],
+        [localHostId, true, [second]],
+    ]);
+    assert.equal(opened.mock.callCount(), 0);
+    assert.deepEqual(writes, []);
 });
 
 test("discovery pages interactive sources across all providers and keeps the newest duplicate", async (testContext) => {
