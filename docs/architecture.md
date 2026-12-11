@@ -17,3 +17,5 @@ Native mount points and editor bindings depend on the actual desktop build. Stat
 ## Board state boundary
 
 The [session board](subsystems/session-board.md) reconciles data from Codex hosts and App workspaces. The [product ownership rules](product-principles.md#session-ownership) distinguish the owning Codex host from the installation-local management record for Chat and Work. The [edit](subsystems/board-edits.md) and [recovery](subsystems/recovery.md) contracts describe ordering constraints across these sources and the board's persistent state. See [source navigation](../src/README.md) for entry points and [acceptance](../acceptance/README.md) for native results.
+
+Codex host lifecycle observation verifies termination separately from interruption attribution. Current turn identity, native ordering, and readback can establish a terminal fact even when a termination time or attribution is missing. Such a turn remains Blocked and uses the shared deferral and archive eligibility. Recovery is reserved for an unverifiable current fact, and a manual decision remains in force until a verified new execution phase takes control.

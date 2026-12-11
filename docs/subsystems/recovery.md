@@ -22,7 +22,7 @@ Native unarchive and board placement are separate commits. Persist the placement
 
 ## Host session recovery
 
-On the same host, ledger directory access and individual task readback are separate checks. After restart or reconnect, the current connection verifies each saved phase against native turns before enabling management. The catalog can become ready while it is still checking an older placement. An individual read failure suspends management and retains the last confirmed summary. Failures are scoped to the ledger and revision for backoff. Manual refresh, a newer revision, or a new connection can verify the task again. [Product recovery contract](../product-principles.md#connectivity-and-recovery) · [Host eligibility](../../src/extensions/service.ts) · [Recovery regression](../../src/extensions/discovery.test.ts)
+On the same host, ledger access and task readback are separate checks. After restart or reconnect, the current connection verifies saved phases against native turns before enabling management. Turn identity and ordering can confirm a terminal Blocked phase without a termination time or attribution. Suspend management only when the current fact is unverifiable. [Product recovery contract](../product-principles.md#connectivity-and-recovery) · [Host eligibility](../../src/extensions/service.ts) · [Recovery regression](../../src/extensions/discovery.test.ts)
 
 ## Cloud turn verification
 

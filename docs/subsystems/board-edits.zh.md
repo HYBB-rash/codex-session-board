@@ -16,7 +16,7 @@ Codex flags 描述阶段类型。通知触发当前连接读回状态与原生�
 
 已识别的早期会话可以在没有可信终态时显示为待审阅。此归类属于展示，不产生完成记录。宿主当前状态与账本阶段矛盾时，需要重新核对轮次才能恢复归列。云端试点只对本轮目录确认的历史会话使用保守归类。[宿主阶段核对](../../src/extensions/service.ts) · [云端目录投影](../../src/runtime/board/authority/cloud-board.ts)
 
-Codex 宿主把无归因中断留在恢复区，直到查明同一轮次的中断原因。[停止归因验收](../../acceptance/session-architecture-20261210.zh.md#原生中断归因)
+Codex 宿主依据当前轮次身份、原生顺序和当前读回确认终止事实。确认轮次已经终止但缺少 `completedAt` 或中断发起者归因时，阶段进入已阻塞，仍可搁置或归档。只有无法可靠核实当前执行事实时才进入恢复区。重复或迟到的同一终态观察不能撤销人工搁置，新轮次确认后重新接管。[阶段核对](../../src/extensions/activity.ts) · [生命周期验收](../../acceptance/work-1-session-lifecycle.zh.md#原生等待期间的进程重启)
 
 宿主账本和云端账本按[产品管理归属](../product-principles.zh.md#session-ownership)分别提交。宿主发布命令重新核对已绑定的账本，防止发布前的账本替换令客户端预检失效。首次创建看板目录时随目录发布宿主模式配置。已有目录继续用原配置，切换前须在各所属主机核对迁移。[宿主提交](../../src/extensions/session-authority/task-store.ts) · [安装内提交](../../src/extensions/records.ts) · [配置初始化](../../src/runtime/board/authority/storage.ts)
 

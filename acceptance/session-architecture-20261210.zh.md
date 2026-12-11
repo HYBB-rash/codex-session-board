@@ -509,3 +509,11 @@ Linux Desktop `26.1201.41126` 隔离副本使用候选 `0.6.34`、临时资料�
 `0.7.39` 通过构建、类型检查、Lint、608 项 Node 测试（另有 3 项跳过）、68 项包内集成、窗口宿主夹具和 23 项发布门槛单测。Linux 与 macOS 归档摘要通过。断网 Fedora 中的正式 Desktop `26.1201.41126` 复验原生归档、恢复、MCP 重连和双入口隔离。同一归档的隔离副本通过导航、窗口重挂载与完整卸载。原生「停止」获 App Server 确认后，宿主凭证仍缺少发起者归因，保留进行中摘要并进入恢复。Chat 与 Work 写入及过期凭证的结果来自解包后的 App 桥接夹具。原始回执位于 `/tmp/enhancer-session-shared-role.q52ZFz/`。
 
 冻结模型仍有 239／275 条四列边不符。冻结口径允许直接设置列、要求持久标题前缀，并把无归因中断判为已阻塞。发布门槛为 10 条通过、9 条失败、12 条待验。候选清单仍列 55 项待验，Linux 与 macOS 两种安装方式共四个组合均缺完整候选回执。真实 Chat、Work、跨设备 SSH／Remote Control、能归因的原生主动停止及 macOS 运行仍待相应宿主证据。
+
+## 2026 年 12 月 11 日工作 1 终态资格续验
+
+`ae35455e` 针对 Codex 本机生命周期修正了终止事实与中断归因的边界。`idle` 读回的 `interrupted`、缺少 `completedAt` 且没有发起者归因时，当前轮次身份、原生顺序和两次状态读回可以确认终止，阶段进入已阻塞。终态已阻塞可以搁置和归档，等待批准或输入的已阻塞仍拒绝两项操作。`Phase.terminal` 继续是搁置资格的事实来源，人工决定保留在执行事实之上，重复和迟到观察不会推进版本，新轮次确认后重新接管。
+
+对应回归位于 [宿主生命周期回归](../src/extensions/discovery.test.ts)，包括 `a confirmed interruption without an attributed cause becomes terminally blocked`、`a terminal failure can be deferred and archived`、`a terminal unattributed interruption can be deferred and archived`、两个等待操作拒绝用例，以及人工搁置和新轮次接管用例。`npm test` 通过 612 项，跳过 3 项。`npm run typecheck` 和 `npm run lint` 通过。
+
+本轮同步更新了[产品原则](../docs/product-principles.zh.md)、[架构概览](../docs/architecture.zh.md)、[编辑边界](../docs/subsystems/board-edits.zh.md)、[恢复边界](../docs/subsystems/recovery.zh.md)和[工作 1 报告](work-1-session-lifecycle.zh.md)。现场脚本已改为检查停止后进入已阻塞，以及失败和无归因终态的搁置、归档资格。当前执行环境没有完成新的真实 Desktop 回执，既有 `/tmp/enhancer-cold-restart.FC0mdh/` 仍只作为此前 `0.7.4` 候选的重启证据。冻结模型的 239／275 条边不匹配保持为历史基线，未在本轮修改。

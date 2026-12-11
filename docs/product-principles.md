@@ -24,27 +24,24 @@ This document and its Chinese translation are the project’s sole product defin
 
 ## 3. A single lifecycle state
 
-A session under active management has exactly one of four lifecycle states, derived from agent execution facts and user intent. Read status and independent manual labels are separate.
+A managed session has one lifecycle state derived from execution facts. Deferral and archiving use current eligibility.
 
-| State | Meaning and criteria |
-| --- | --- |
-| In progress | Reliable evidence shows that the agent is executing. |
-| Blocked | Reliable evidence shows that the agent cannot continue because it is waiting for approval or input, encountered a failure, or faces a similar interruption. |
-| To review | The run ended normally or a user-initiated stop was confirmed. The user needs to decide what happens next. Use this conservative classification when first admitting a historical session whose records are inconclusive, without claiming that execution finished. |
-| To do | The user chose to defer a session that has stopped executing and has no unresolved execution blocker. A reason is optional. |
+| Fact | State | Deferrable | Archivable |
+|---|---|---|---|
+|Executing|In progress|No|No|
+|Waiting for approval or input|Blocked|No|No|
+|Terminal failure or interruption with unknown cause|Blocked|Yes|Yes|
+|Normal completion or confirmed user stop|To review|Yes|Yes|
+|Execution fact cannot be verified|Recovery area|No|No|
 
-- Do not add active lifecycle states such as "Needs classification", "Unknown", or "Done". Insufficient historical evidence, unconfirmed synchronization, and recovery concern the available evidence or eligibility for management.
-- Users can affect state through permitted operations. Dragging or labeling a card cannot override confirmed execution facts. Ordinary manual operations cannot defer or archive a session while the agent is running or waiting for approval or input. They also cannot move a running session directly to To review or Blocked. Confirm that it has stopped before allowing manual disposition. A manual label, submitted approval, or submitted reply alone does not establish that a blocked session has resumed execution.
-- Normal completion and a confirmed user stop lead to To review. An execution failure leads to Blocked. Confirmed resumption leads to In progress. Leave the cause unresolved if the evidence cannot distinguish it.
-- Opening, viewing, or closing a session does not complete its review or change its lifecycle state automatically. An unread operation notification is independent of the session's read status.
-- Automatic management is a decision mechanism. A permitted manual choice supersedes earlier events. A later, verified execution phase can drive state again. Late, duplicate, or stale events cannot override a newer valid decision. When the user reenables automatic management, immediately check the facts. Keep the state if those facts cannot be verified.
+- The recovery area concerns evidence, not lifecycle. Do not add states such as “Unknown” or “Done”.
+- Turn identity, ordering, and readback can confirm termination without `completedAt` or attribution. Only unverifiable facts enter recovery. Deferral preserves execution facts. Running or waiting sessions cannot be deferred or archived. Late duplicates cannot undo a manual decision, and a newly confirmed phase can take control again.
 
 <a id="visual-projection"></a>
 
 ## 4. Visual projection and state consistency
 
 - Show the authoritative lifecycle state through runtime visuals in the enhanced UI. The user owns the full session title. State changes never persist changes to that title or derive state from it.
-- Users may freely edit, rename, or delete native sections. Native sections cannot serve as the authoritative state source or a required dependency of state management. Remove the old native section picker from the UI launched through Enhancer. The official standalone launch keeps its own UI.
 - Optimistic UI feedback is allowed. Present an admissible change immediately and retain unconfirmed intent, causality, versions, and recovery information internally. Confirmation depends on reliable acknowledgments, readback, and appropriate retries. After a definite failure and exhaustion of the retry policy, verify the current state, correct the optimistic display, and explain the failure in a lightweight toast.
 - Rollback, compensation, delayed acknowledgments, and retries must preserve newer authoritative records, user operations, agent execution facts, and user title text. If a fact has already occurred and its projection fails, preserve the fact. Validate the boundaries of compensation and surface conflicts instead of silently discarding them.
 - Concurrent Enhancer ledger submissions use conditional validation against the authoritative record. The first valid submission succeeds. A stale submission must reread and reconcile with the current record. A conflict requires renewed user confirmation and cannot be resolved through last-write-wins. Retries must not repeat the underlying operation. Unrelated operations should continue normally.

@@ -10,13 +10,13 @@ Whether the background scan or form save sees new input first, it must advance t
 
 ## Lifecycle ownership
 
-The ledgers share [lifecycle decisions](../../src/extensions/lifecycle.ts). Runtime adapters use the service contract. [Board authority](../../src/runtime/board/authority) owns runtime policy and storage. Commits derive lifecycle fields from the current revision. Deferral retains the confirmed phase until evidence establishes a later phase. User-operation time records the action. Observation time schedules reads.
+The ledgers share [lifecycle decisions](../../src/extensions/lifecycle.ts). Runtime adapters use the service contract. [Board authority](../../src/runtime/board/authority) owns policy and storage. Commits derive lifecycle from the current revision. Deferral retains the confirmed phase until a later phase is verified.
 
 Codex flags identify phase kinds. Notifications trigger status and newest-first turn readback on the current connection. Deduplication compares consecutive confirmations. A different turn needs native history containing the prior turn. Conflicting reads or unknown order trigger recovery with the saved state.
 
-Recognized historical sessions may appear in Review before a reliable terminal result is available. This placement is a display choice and creates no completion record. When the current host status conflicts with the recorded phase, placement waits for renewed verification of the turn. The cloud pilot uses the historical fallback for sessions confirmed by the current directory. [Host phase verification](../../src/extensions/service.ts) · [Cloud directory projection](../../src/runtime/board/authority/cloud-board.ts)
+Recognized historical sessions may appear in Review before a reliable terminal result is available. This placement creates no completion record. When current status conflicts with the recorded phase, placement waits for renewed turn verification. [Host phase verification](../../src/extensions/service.ts) · [Cloud directory projection](../../src/runtime/board/authority/cloud-board.ts)
 
-Interrupted Codex host sessions stay in recovery until the turn’s cause is confirmed. [Stop attribution](../../acceptance/session-architecture-20261210.zh.md#原生中断归因)
+Codex confirms termination from turn identity, native ordering, and readback. A terminal turn stays Blocked and remains deferrable and archivable without `completedAt` or attribution. Recovery is only for unverifiable facts. Late duplicates cannot undo deferral. [Phase evidence](../../src/extensions/activity.ts) · [Lifecycle acceptance](../../acceptance/work-1-session-lifecycle.zh.md#原生等待期间的进程重启)
 
 Host and cloud commits follow separate [ownership boundaries](../product-principles.md#session-ownership). The host rechecks ledger identity during publication because replacement can invalidate preflight. New directories publish host mode with their configuration. Existing directories keep their settings until migration is verified on each owning host. [Host commit](../../src/extensions/session-authority/task-store.ts) · [Installation-local commit](../../src/extensions/records.ts) · [Configuration initialization](../../src/runtime/board/authority/storage.ts)
 

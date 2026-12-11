@@ -17,3 +17,5 @@
 ## 看板状态的边界
 
 [会话看板](subsystems/session-board.zh.md)协调 Codex 宿主与 App 工作区的数据。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Chat / Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
+
+Codex 本机生命周期观察把终止事实与中断归因分开核对。当前轮次身份、原生顺序和读回能够确认终止时，缺少终止时间或归因仍进入已阻塞，并沿用统一的搁置与归档资格。只有事实无法核实时才进入恢复区，人工决定保留到经核实的新执行阶段接管。
