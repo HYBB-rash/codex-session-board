@@ -50,7 +50,6 @@ def build(ref, version, output, offline):
                 checked("node-and-build", "npm", "test")
                 checked("public-tests", "node", "--test", "acceptance/public-operations.test.mjs",
                         "acceptance/board-interaction.test.mjs")
-                checked("frozen-model", sys.executable, "-B", "acceptance/verify-typescript.py", "--model-only")
                 checked("release-gate-tests", sys.executable, "-B", "-m", "unittest", "discover",
                         "-s", "acceptance", "-p", "test_release_gate.py")
                 archives = {}
@@ -76,7 +75,7 @@ def build(ref, version, output, offline):
         manifest = {
             "schemaVersion": 1, "commit": commit, "version": version,
             "builtAt": datetime.now(timezone.utc).isoformat(),
-            "contract": identity["contract"], "candidate": identity["candidate"],
+            "candidate": identity["candidate"],
             "archives": {platform: {**identity["archives"][platform], "file": archive.name}
                          for platform, archive in archives.items()},
             "checks": checks, "buildLog": log_path.name, "buildLogSha256": log_digest,

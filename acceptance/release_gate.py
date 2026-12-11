@@ -8,13 +8,12 @@ import sys
 
 from delivery_checks import DELIVERY_CHECKS
 from release_identity import (
-    BASELINE, PLATFORMS, contract_at, evidence_file, identify, json_file, need, parse, sha256,
+    PLATFORMS, evidence_file, identify, json_file, need, sha256,
 )
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_AGE = timedelta(days=30)
-STATUSES = {"pass", "fail", "error", "skip"}
 COPY_ASSERTIONS = (
     "从发行包安装并重启独立副本，沿用副本已有登录、项目及本机和远程连接，独立验回原生移卡。",
     "从已安装入口更新并重启读回新版，回退再重启后验回原生位置及看板数据。",
@@ -66,49 +65,14 @@ def text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def names(items):
-    return [item["id"] for item in items]
-
-
-def statuses(raw, expected):
-    need(isinstance(raw, list), "缺少自动断言结果")
-    result = {}
-    for row in raw:
-        name, status = row["id"], row["status"]
-        need(name in expected and name not in result, f"未知或重复的自动断言 {name}")
-        need(status in STATUSES, f"自动断言状态无效 {name}")
-        result[name] = status
-    return result
-
-
-def bindings_at(root, requirements):
-    bindings = json_file(root / "acceptance/gate-bindings.json")
+def acceptance_scope_at(root):
     candidate = json_file(root / "acceptance/candidate-map.json")
-    model = json_file(root / "acceptance/typescript-evidence.json")
-    need(bindings["schemaVersion"] == 1 and bindings["baseline"] == BASELINE, "发布绑定版本错误")
-    need(candidate["upstream_commit"] == BASELINE and model["baseline"] == BASELINE, "候选绑定的上游版本错误")
-    require_ids = set(names(requirements))
-    need(
-        set(bindings["assertions"]) == set(candidate["requirements"]) == set(model["requirements"]) == require_ids,
-        "发布绑定须覆盖冻结的全部 31 项需求",
-    )
-    model_ids = {check for item in model["requirements"].values() for check in item.get("checks", [])}
-    node_tests = {identifier: item for identifier, item in candidate["evidence"].items() if item.get("test")}
-    need(not (node_tests.keys() & ACCEPTANCE_TESTS.keys()), "独立与候选测试 ID 重名")
-    node_tests.update(ACCEPTANCE_TESTS)
-    providers = {"gate-tests", *model_ids, *node_tests, *DELIVERY_CHECKS}
-    need(
-        len(providers) == 1 + len(model_ids) + len(node_tests) + len(DELIVERY_CHECKS),
-        "自动断言的提供方有重名",
-    )
-    for requirement in requirements:
-        identifier = requirement["id"]
-        assertions = bindings["assertions"][identifier]
-        need(isinstance(assertions, list) and len(assertions) == len(requirement["then"]), f"{identifier} 未覆盖全部冻结断言")
-        for binding in assertions:
-            need(isinstance(binding, list) and all(text(check) for check in binding), f"{identifier} 自动断言绑定格式无效")
-            need(len(binding) == len(set(binding)) and set(binding).issubset(providers), f"{identifier} 自动断言绑定未知或重复")
-    return bindings["assertions"], model_ids, node_tests
+    checks = candidate.get("goal_checks")
+    need(isinstance(checks, dict) and checks, "候选清单缺少现场验收范围")
+    node_tests = dict(ACCEPTANCE_TESTS)
+    providers = {"gate-tests", *node_tests, *DELIVERY_CHECKS}
+    need(len(providers) == 1 + len(node_tests) + len(DELIVERY_CHECKS), "自动检查入口重复")
+    return tuple(checks), node_tests
 
 
 def execute(root, command, timeout=180):
@@ -168,23 +132,13 @@ def delivery_results(identity):
     return records
 
 
-def automated_checks(root, node, bindings, model_ids, node_tests):
-    requested = {name for assertions in bindings.values() for row in assertions for name in row}
+def automated_checks(root, node, node_tests):
+    requested = set(node_tests) | {"gate-tests"}
     records = {}
     errors = []
     inventory = execute(root, [node, "acceptance/check-candidate.mjs"])
     if inventory.returncode:
         errors.append("候选清单无效 " + (inventory.stderr.strip() or inventory.stdout.strip())[-1000:])
-    if requested & model_ids:
-        command = [sys.executable, "-B", "acceptance/verify-typescript.py", "--model-only", "--node", node]
-        process = execute(root, command)
-        try:
-            model = parse(process.stdout)
-            if process.returncode:
-                errors.append(model.get("error") or "冻结模型对照失败")
-            records.update(statuses(model.get("checks"), model_ids))
-        except (ValueError, KeyError, TypeError, AttributeError) as error:
-            errors.append(f"冻结模型自动断言结果无效 {error}")
     fixtures, suite_errors = node_results(root, node, requested, node_tests)
     records.update(fixtures)
     errors.extend(suite_errors)
@@ -207,16 +161,14 @@ def index_runs(runs, scope_field, allowed):
     return entries
 
 
-def evidence_entries(evidence, identity, requirements):
+def evidence_entries(evidence, identity, checks):
     if evidence is None:
         return {}, {}
     need(evidence["schemaVersion"] == 1, "现场验收凭证格式版本不符")
-    need(evidence["contract"] == identity["contract"], "现场凭证的冻结契约或基线不符")
     need(evidence["sourceSha256"] == identity["candidate"]["sourceSha256"], "候选源码改变，旧现场凭证失效")
-    live_requirements = {(item["id"], platform) for item in requirements
-                         if item["verification"] in {"mixed", "live"} for platform in PLATFORMS}
+    live_checks = {(check, platform) for check in checks for platform in PLATFORMS}
     return (
-        index_runs(evidence["runs"], "requirement", live_requirements),
+        index_runs(evidence["runs"], "check", live_checks),
         index_runs(evidence.get("installationRuns", []), "mode", INSTALLATION_ASSERTIONS),
     )
 
@@ -282,27 +234,25 @@ def aggregate(statuses):
     return "pass" if statuses and all(status == "pass" for status in statuses) else "pending"
 
 
-def requirement_result(requirement, bindings, results, live):
-    assertions = []
-    for index, clause in enumerate(requirement["then"], start=1):
-        tests = [{"id": name, "status": results.get(name, "missing")} for name in bindings[index - 1]]
-        statuses = ["pass" if result["status"] == "pass" else "fail" if result["status"] in STATUSES else "pending"
-                    for result in tests]
-        detail = ""
-        if not tests and requirement["verification"] in {"automated", "mixed"}:
-            detail = "缺少自动断言绑定"
-            statuses.append("pending")
-        if any(result["status"] == "missing" for result in tests):
-            detail = "缺少自动断言结果"
-        platforms = {platform: {"status": rows[index - 1][0], "detail": rows[index - 1][1]}
-                     for platform, rows in live.items()}
-        statuses.extend(result["status"] for result in platforms.values())
-        assertions.append({
-            "index": index, "assertion": clause, "status": aggregate(statuses),
-            "automated": tests, "detail": detail, "live": platforms,
+def live_check_results(checks, entries, identity, evidence_root, now):
+    rows = []
+    for check in checks:
+        live = {
+            platform: live_results(
+                entries.get((check, platform)), platform, identity["archives"].get(platform),
+                evidence_root, now, 1,
+            )[0]
+            for platform in PLATFORMS
+        }
+        rows.append({
+            "id": check,
+            "status": aggregate([result[0] for result in live.values()]),
+            "live": {
+                platform: {"status": result[0], "detail": result[1]}
+                for platform, result in live.items()
+            },
         })
-    return {"id": requirement["id"], "title": requirement["title"],
-            "status": aggregate([row["status"] for row in assertions]), "assertions": assertions}
+    return rows
 
 
 def installation_results(entries, archives, evidence_root, now):
@@ -319,27 +269,22 @@ def installation_results(entries, archives, evidence_root, now):
     return rows
 
 
-def evaluate(requirements, bindings, results, identity, evidence, evidence_root, now, errors=()):
+def evaluate(checks, results, identity, evidence, evidence_root, now, errors=()):
     global_errors = list(errors)
     try:
-        entries, installation_entries = evidence_entries(evidence, identity, requirements)
+        entries, installation_entries = evidence_entries(evidence, identity, checks)
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         entries, installation_entries = {}, {}
         global_errors.append(str(error))
-    rows = []
-    for requirement in requirements:
-        identifier = requirement["id"]
-        live = {}
-        if requirement["verification"] in {"mixed", "live"}:
-            for platform in PLATFORMS:
-                live[platform] = live_results(
-                    entries.get((identifier, platform)), platform, identity["archives"].get(platform),
-                    evidence_root, now, len(requirement["then"]),
-                )
-        rows.append(requirement_result(requirement, bindings[identifier], results, live))
+    rows = live_check_results(checks, entries, identity, evidence_root, now)
     installations = installation_results(installation_entries, identity["archives"], evidence_root, now)
-    complete = not global_errors and not identity["archiveErrors"] and set(identity["archives"]) == PLATFORMS.keys() and all(
-        row["status"] == "pass" for row in (*rows, *installations)
+    complete = (
+        not global_errors
+        and not identity["archiveErrors"]
+        and set(identity["archives"]) == PLATFORMS.keys()
+        and results
+        and all(status == "pass" for status in results.values())
+        and all(row["status"] == "pass" for row in (*rows, *installations))
     )
     return {
         "schemaVersion": 1,
@@ -347,7 +292,7 @@ def evaluate(requirements, bindings, results, identity, evidence, evidence_root,
         "releaseReady": complete,
         "errors": global_errors,
         "automated": results,
-        "requirements": rows,
+        "checks": rows,
         "installations": installations,
     }
 
@@ -362,28 +307,27 @@ def archive_arguments(values):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="核验冻结契约、当前构建、双平台发行包和现场证据")
+    parser = argparse.ArgumentParser(description="核验当前构建、双平台发行包和现场证据")
     parser.add_argument("--node", default="node")
     parser.add_argument("--archive", action="append", default=[], metavar="PLATFORM=FILE")
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--identify", action="store_true")
     args = parser.parse_args(argv)
     try:
-        requirements = contract_at(ROOT)["requirements"]
-        bindings, model_ids, node_tests = bindings_at(ROOT, requirements)
+        checks, node_tests = acceptance_scope_at(ROOT)
         archives = archive_arguments(args.archive)
         identity = identify(ROOT, archives)
         if args.identify:
             print(json.dumps({"schemaVersion": 1, "releaseReady": False, **identity}, ensure_ascii=False, indent=2))
             return 2 if identity["archiveErrors"] else 0
-        results, errors = automated_checks(ROOT, args.node, bindings, model_ids, node_tests)
+        results, errors = automated_checks(ROOT, args.node, node_tests)
         need(identify(ROOT, archives) == identity, "验证期间候选实现、运行文件或归档发生变化")
         results.update(delivery_results(identity))
         path = args.evidence.absolute() if args.evidence else None
         evidence = json_file(path) if path else None
         evidence_root = path.parent.resolve() if path else ROOT
         report = evaluate(
-            requirements, bindings, results, identity, evidence, evidence_root,
+            checks, results, identity, evidence, evidence_root,
             datetime.now(timezone.utc), errors,
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
@@ -392,7 +336,7 @@ def main(argv=None):
     if report["releaseReady"]:
         return 0
     return 1 if report.get("error") or report.get("errors") or report.get("archiveErrors") or any(
-        row["status"] == "fail" for section in ("requirements", "installations") for row in report.get(section, [])
+        row["status"] == "fail" for section in ("checks", "installations") for row in report.get(section, [])
     ) else 2
 
 

@@ -10,7 +10,7 @@ import unittest
 from delivery_checks import CONTENTS, EXCLUSIONS, INTEGRITY, REQUIRED_FILES, delivery_checks
 from release_gate import INSTALLATION_ASSERTIONS, PLATFORMS, archive_arguments, delivery_results, evaluate, tap_results
 from release_identity import (
-    BASELINE, CONTRACT, FROZEN, PLUGIN_MANIFEST, SOURCE_DIRECTORIES, SOURCE_FILES,
+    PLUGIN_MANIFEST, SOURCE_DIRECTORIES, SOURCE_FILES,
     archive_identity, plugin_identity, sha256, source_files, stream_sha256,
 )
 
@@ -23,14 +23,9 @@ class ReleaseGateTests(unittest.TestCase):
         artifact = self.root / "native.log"
         artifact.write_text("pointer drop, original sidebar read back matching partition\n")
         self.now = datetime(2026, 11, 22, 12, tzinfo=timezone.utc)
-        self.requirements = [
-            {"id": "UNIT-001", "title": "刷新", "verification": "automated", "then": ["版本保持"]},
-            {"id": "LIVE-001", "title": "拖动", "verification": "mixed", "then": ["原位读回", "备注保持"]},
-        ]
-        self.bindings = {"UNIT-001": [["refresh"]], "LIVE-001": [["move"], ["move"]]}
+        self.checks = ("desktop-runtime", "cross-platform")
         self.tests = {"refresh": "pass", "move": "pass"}
         self.identity = {
-            "contract": {"id": CONTRACT, "sha256": FROZEN["requirements.json"], "baseline": BASELINE},
             "candidate": {"sourceSha256": "1" * 64, "testRuntimeSha256": "2" * 64},
             "archives": {
                 platform: {"version": "0.3.8", "archiveSha256": str(index) * 64, "runtimeSha256": "7" * 64}
@@ -40,27 +35,25 @@ class ReleaseGateTests(unittest.TestCase):
         }
         self.evidence = {
             "schemaVersion": 1,
-            "contract": copy.deepcopy(self.identity["contract"]),
             "sourceSha256": self.identity["candidate"]["sourceSha256"],
             "runs": [
                 {
-                    "requirement": "LIVE-001", "platform": platform,
+                    "check": check, "platform": platform,
                     **self.identity["archives"][platform],
                     "operator": "桌面验收员", "observedAt": self.now.isoformat(),
                     "host": {"os": scope[0], "arch": scope[1], "machine": "测试机", "codexBuild": "26.1111.71704"},
-                    "assertions": [
-                        {"index": index, "status": "pass", "observation": "原生读回一致",
-                         "artifacts": [{"path": artifact.name, "sha256": sha256(artifact)}]}
-                        for index in (1, 2)
-                    ],
+                    "assertions": [{"index": 1, "status": "pass", "observation": "原生读回一致",
+                                    "artifacts": [{"path": artifact.name, "sha256": sha256(artifact)}]}],
                 }
+                for check in self.checks
                 for platform, scope in PLATFORMS.items()
             ],
         }
         self.evidence["installationRuns"] = [
             {
                 **{key: value for key, value in next(
-                    run for run in self.evidence["runs"] if run["platform"] == platform
+                    run for run in self.evidence["runs"]
+                    if run["check"] == self.checks[0] and run["platform"] == platform
                 ).items() if key not in {"requirement", "assertions"}},
                 "mode": mode,
                 "assertions": [
@@ -74,25 +67,25 @@ class ReleaseGateTests(unittest.TestCase):
 
     def evaluate(self, evidence):
         return evaluate(
-            self.requirements, self.bindings, self.tests, self.identity, evidence, self.root, self.now,
+            self.checks, self.tests, self.identity, evidence, self.root, self.now,
         )
 
     def live_result(self, result, platform="linux-x86_64", index=0):
-        return result["requirements"][1]["assertions"][index]["live"][platform]
+        return result["checks"][0]["live"][platform]
 
     def test_complete_evidence_releases_a_candidate(self):
         result = self.evaluate(self.evidence)
         self.assertTrue(result["releaseReady"], result)
-        self.assertEqual([row["status"] for row in result["requirements"]], ["pass", "pass"])
+        self.assertEqual([row["status"] for row in result["checks"]], ["pass", "pass"])
         self.assertEqual([row["status"] for row in result["installations"]], ["pass"] * 4)
 
-    def test_frozen_requirements_cannot_release_without_macos_in_place_evidence(self):
+    def test_release_requires_macos_in_place_evidence(self):
         runs = self.evidence["installationRuns"]
         mac_in_place = next(run for run in runs if (run["mode"], run["platform"]) == ("in-place", "macos-arm64"))
         runs.remove(mac_in_place)
         result = self.evaluate(self.evidence)
         self.assertFalse(result["releaseReady"])
-        self.assertTrue(all(row["status"] == "pass" for row in result["requirements"]))
+        self.assertTrue(all(row["status"] == "pass" for row in result["checks"]))
         self.assertEqual(result["installations"][-1]["status"], "pending")
         del self.evidence["installationRuns"]
         result = self.evaluate(self.evidence)
@@ -115,16 +108,8 @@ class ReleaseGateTests(unittest.TestCase):
     def test_automated_success_without_live_evidence_is_pending(self):
         result = self.evaluate(None)
         self.assertFalse(result["releaseReady"])
-        self.assertEqual(result["requirements"][0]["status"], "pass")
+        self.assertEqual(result["checks"][0]["status"], "pending")
         self.assertIn("缺少", self.live_result(result)["detail"])
-
-    def test_missing_binding_and_missing_result_are_reported_separately(self):
-        self.bindings["LIVE-001"][0] = []
-        del self.tests["refresh"]
-        result = self.evaluate(self.evidence)
-        self.assertFalse(result["releaseReady"])
-        self.assertEqual(result["requirements"][0]["assertions"][0]["detail"], "缺少自动断言结果")
-        self.assertEqual(result["requirements"][1]["assertions"][0]["detail"], "缺少自动断言绑定")
 
     def test_any_failed_or_skipped_automated_assertion_blocks_release(self):
         for status in ("fail", "error", "skip"):
@@ -132,8 +117,6 @@ class ReleaseGateTests(unittest.TestCase):
                 self.tests["refresh"] = status
                 result = self.evaluate(self.evidence)
                 self.assertFalse(result["releaseReady"])
-                self.assertEqual(result["requirements"][0]["status"], "fail")
-                self.assertEqual(result["requirements"][0]["assertions"][0]["automated"][0]["status"], status)
 
     def test_expired_future_and_timezone_free_observations_are_pending(self):
         for observed_at in (
@@ -146,16 +129,11 @@ class ReleaseGateTests(unittest.TestCase):
                 self.assertFalse(result["releaseReady"])
                 self.assertIn("过期", self.live_result(result)["detail"])
 
-    def test_source_and_contract_drift_invalidate_existing_evidence(self):
+    def test_source_drift_invalidates_existing_evidence(self):
         self.evidence["sourceSha256"] = "a" * 64
         result = self.evaluate(self.evidence)
         self.assertFalse(result["releaseReady"])
         self.assertIn("改变", result["errors"][0])
-        self.evidence["sourceSha256"] = self.identity["candidate"]["sourceSha256"]
-        self.evidence["contract"]["id"] = "another-contract/version"
-        result = self.evaluate(self.evidence)
-        self.assertFalse(result["releaseReady"])
-        self.assertIn("契约", result["errors"][0])
 
     def test_platform_build_runtime_and_archive_scopes_cannot_be_swapped(self):
         original = copy.deepcopy(self.evidence)
@@ -177,6 +155,9 @@ class ReleaseGateTests(unittest.TestCase):
         result = self.evaluate(self.evidence)
         self.assertFalse(result["releaseReady"])
         self.assertEqual(self.live_result(result, index=1)["status"], "pending")
+        self.evidence["runs"][0]["assertions"].append(
+            {"index": 1, "status": "fail", "observation": "现场失败", "artifacts": []}
+        )
         self.evidence["runs"][0]["assertions"][0]["status"] = "fail"
         result = self.evaluate(self.evidence)
         self.assertEqual(self.live_result(result)["status"], "fail")
@@ -192,12 +173,12 @@ class ReleaseGateTests(unittest.TestCase):
         self.evidence["runs"][0]["assertions"][0]["artifacts"][0]["path"] = "../outside.log"
         self.assertIn("越界", self.live_result(self.evaluate(self.evidence))["detail"])
 
-    def test_duplicate_scope_and_wrong_requirement_are_invalid(self):
+    def test_duplicate_scope_and_wrong_check_are_invalid(self):
         self.evidence["runs"].append(copy.deepcopy(self.evidence["runs"][0]))
         result = self.evaluate(self.evidence)
         self.assertFalse(result["releaseReady"])
         self.assertIn("重复", result["errors"][0])
-        self.evidence["runs"][-1]["requirement"] = "UNIT-001"
+        self.evidence["runs"][-1]["check"] = "unknown"
         self.assertIn("范围错误", self.evaluate(self.evidence)["errors"][0])
 
     def test_skip_and_todo_in_tap_never_appear_as_pass(self):

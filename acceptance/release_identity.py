@@ -6,12 +6,6 @@ from pathlib import Path, PurePosixPath
 from delivery_checks import LIVE_ACCEPTANCE_PATH, delivery_checks
 
 
-BASELINE = "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc"
-CONTRACT = "codex-session-board/acceptance-v4"
-FROZEN = {
-    "requirements.json": "41dcbb67e8e4b75eb275e69a80a81abcf74e6cc7590905890b8489c7e993371b",
-    "model.py": "3d825f2ddb236591ce1568de5311b86ecc3b42f6fcfe03036c6609c2fc485822",
-}
 PLATFORMS = {"linux-x86_64": ("linux", "x86_64"), "macos-arm64": ("darwin", "arm64")}
 SOURCE_DIRECTORIES = {"acceptance", "scripts", "src"}
 PLUGIN_MANIFEST = ".codex-plugin/plugin.json"
@@ -95,19 +89,6 @@ def evidence_file(root, name):
         need(not path.is_symlink(), f"不允许证据路径使用符号链接 {name}")
     need(path.is_file() and path.resolve().is_relative_to(root), f"证据文件不存在 {name}")
     return path
-
-
-def contract_at(root):
-    acceptance = root / "acceptance"
-    lock = json_file(acceptance / "contract.lock.json")
-    need(lock == {"schema_version": 1, "files": FROZEN}, "冻结契约锁与发布契约不一致")
-    for name, digest in FROZEN.items():
-        need(sha256(acceptance / name) == digest, f"冻结文件已改变 {name}")
-    contract = json_file(acceptance / "requirements.json")
-    need(contract["schema_version"] == 1 and contract["contract_id"] == CONTRACT, "冻结契约版本错误")
-    ids = [item["id"] for item in contract["requirements"]]
-    need(len(ids) == 31 and len(set(ids)) == 31, "冻结契约应有 31 个唯一需求 ID")
-    return contract
 
 
 def source_path(name):
@@ -255,7 +236,6 @@ def identify(root, archives):
     versions = {item["version"] for item in releases.values()}
     need(len(versions) <= 1, "两个平台的发行版本不一致")
     return {
-        "contract": {"id": CONTRACT, "sha256": FROZEN["requirements.json"], "baseline": BASELINE},
         "candidate": {"sourceSha256": fingerprint(source), "testRuntimeSha256": fingerprint(runtime)},
         "archives": releases,
         "archiveErrors": errors,

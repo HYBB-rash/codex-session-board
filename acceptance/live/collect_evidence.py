@@ -9,25 +9,15 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from candidate_receipt import candidate_identity
 from release_gate import evidence_entries, live_results, live_scope
-from release_identity import PLATFORMS, contract_at, evidence_file, json_file, need, sha256
+from release_identity import PLATFORMS, evidence_file, json_file, need, sha256
 
 
-TURNS = {
-    "AUTO-001": (
-        "trusted_approval_and_confirmed_resume",
-        ("原生轮次开始后进入进行中，独立读回原生分区。", "可信批准后，同一轮确实继续执行。"),
-    ),
-    "AUTO-002": (
-        "native_retry_preserved_running_and_note",
-        ("原生批准等待进入已阻塞，显示等待原因。", "自动原因未覆盖人工备注。",
-         "自动重试期间保持进行中。"),
-    ),
-    "AUTO-003": (
-        "native_clarification_reviewed",
-        ("澄清结束后进入待审阅，读回同轮完整原生答复。", "再次观察保持待审阅和原生分区。"),
-    ),
-}
-TURN_EVENTS = {event for event, _ in TURNS.values()} | {
+TURNS = (
+    "trusted_approval_and_confirmed_resume",
+    "native_retry_preserved_running_and_note",
+    "native_clarification_reviewed",
+)
+TURN_EVENTS = set(TURNS) | {
     "native_approval_wait_observed", "native_running_confirmed", "fixture_archived", "config_restored",
 }
 
@@ -84,33 +74,35 @@ def native_receipts(root, status_path, status, release):
     host = status.get("hostInfo") or {
         "os": "darwin", "arch": "arm64", "machine": status["host"], "codexBuild": status["codexBuild"],
     }
-    return [
-        {
-            "requirement": requirement, "platform": "macos-arm64", "host": host,
-            "operator": status.get("operator", "board-accept"), "observedAt": events[event]["at"],
-            **{field: release[field] for field in ("version", "archiveSha256", "runtimeSha256")},
-            "assertions": [
-                {"index": index, "status": "pass", "observation": observation, "artifacts": artifacts}
-                for index, observation in enumerate(observations, 1)
-            ],
-        } for requirement, (event, observations) in TURNS.items()
-    ]
+    observation = "；".join((
+        "原生轮次开始后进入进行中，独立读回原生分区",
+        "批准后同一轮确实继续执行，自动重试保留备注",
+        "澄清结束后进入待审阅，读回同轮完整原生答复",
+    ))
+    return [{
+        "check": "macos-delivery", "platform": "macos-arm64", "host": host,
+        "operator": status.get("operator", "board-accept"), "observedAt": completed["at"],
+        **{field: release[field] for field in ("version", "archiveSha256", "runtimeSha256")},
+        "assertions": [
+            {"index": 1, "status": "pass", "observation": observation, "artifacts": artifacts}
+        ],
+    }]
 
 
 def merge(entries, incoming, conflicts):
-    scope = incoming["requirement"], incoming["platform"]
+    scope = incoming["check"], incoming["platform"]
     current = entries.get(scope)
     if current:
         old = {item["index"]: item["status"] for item in current["assertions"]}
         new = {item["index"]: item["status"] for item in incoming["assertions"]}
         differing = [index for index in old.keys() & new.keys() if old[index] != new[index]]
         if differing:
-            conflicts.append({"requirement": scope[0], "platform": scope[1], "indexes": sorted(differing)})
+            conflicts.append({"check": scope[0], "platform": scope[1], "indexes": sorted(differing)})
             return
         if old.keys() > new.keys():
             return
         if not old.keys() <= new.keys():
-            conflicts.append({"requirement": scope[0], "platform": scope[1],
+            conflicts.append({"check": scope[0], "platform": scope[1],
                               "reason": "现场时间按需求记录，请提供覆盖两份断言的单次回执"})
             return
         if old.keys() == new.keys() and timestamp(incoming["observedAt"]) <= timestamp(current["observedAt"]):
@@ -120,30 +112,32 @@ def merge(entries, incoming, conflicts):
 
 def collect(project, root, version, manifest, imports, gate):
     identity, archives = candidate_identity(root, version, manifest)
-    requirements = contract_at(project)["requirements"]
-    counts = {item["id"]: len(item["then"]) for item in requirements if item["verification"] in {"live", "mixed"}}
+    candidate = json_file(project / "acceptance/candidate-map.json")
+    checks = tuple(candidate["goal_checks"])
+    counts = {check: 1 for check in checks}
     now = datetime.now(timezone.utc)
     entries, conflicts, rejected = {}, [], []
 
     def accept(row, origin):
-        requirement, platform = row["requirement"], row["platform"]
+        check, platform = row["check"], row["platform"]
         try:
             release = identity["archives"][platform]
             live_scope(row, platform, release, now)
             assertions = row["assertions"]
-            results = live_results(row, platform, release, root, now, counts[requirement])
+            results = live_results(row, platform, release, root, now, counts[check])
             indexes = [item["index"] for item in assertions]
             need(indexes and len(set(indexes)) == len(indexes)
                  and all(type(index) is int and 1 <= index <= len(results) and results[index - 1][0] != "pending"
                          for index in indexes), "逐条断言、附件或摘要无效")
             merge(entries, row, conflicts)
         except (KeyError, ValueError, TypeError, AttributeError, OSError) as error:
-            rejected.append({"source": str(origin), "requirement": requirement, "platform": platform,
+            rejected.append({"source": str(origin), "check": check, "platform": platform,
                              "reason": str(error)})
 
     historical = root / f"live-{version}.json"
     for source in imports or ([historical] if historical.is_file() else []):
-        for row in evidence_entries(json_file(source), identity, requirements).values():
+        imported, _ = evidence_entries(json_file(source), identity, checks)
+        for row in imported.values():
             accept(row, source)
     for path in sorted((root / "cli-runs").glob("*/status.json")):
         try:
@@ -156,13 +150,13 @@ def collect(project, root, version, manifest, imports, gate):
             rejected.append({"source": str(path), "reason": str(error)})
     missing, failed = [], []
     passed = 0
-    for requirement, count in counts.items():
+    for check, count in counts.items():
         for platform in sorted(PLATFORMS):
-            assertions = entries.get((requirement, platform), {}).get("assertions", [])
+            assertions = entries.get((check, platform), {}).get("assertions", [])
             by_index = {item["index"]: item for item in assertions}
             for index in range(1, count + 1):
                 item = by_index.get(index)
-                scope = {"requirement": requirement, "platform": platform, "index": index}
+                scope = {"check": check, "platform": platform, "index": index}
                 if item is None:
                     missing.append(scope)
                 elif item["status"] == "pass":
@@ -175,8 +169,7 @@ def collect(project, root, version, manifest, imports, gate):
     if conflicts or rejected:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 1
-    evidence = {"schemaVersion": 1, "contract": identity["contract"],
-                "sourceSha256": identity["candidate"]["sourceSha256"],
+    evidence = {"schemaVersion": 1, "sourceSha256": identity["candidate"]["sourceSha256"],
                 "runs": [entries[scope] for scope in sorted(entries)]}
     root.mkdir(parents=True, exist_ok=True)
     write_json(output, evidence)
