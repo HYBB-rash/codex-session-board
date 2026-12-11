@@ -495,6 +495,7 @@ function runtimeArchiveBlock(status: Thread["status"], latest?: Turn): string | 
     if (status.type === "active") return "会话正在执行";
     if (status.type === "systemError") return "宿主尚未确认会话已终止";
     if (status.type === "idle" || status.type === "notLoaded") {
+        if (latest?.status === "completed") return;
         if (latest && !runtimePhase(status, latest)?.terminal) return "宿主尚未确认会话已终止";
         return;
     }
@@ -3024,8 +3025,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function verifyArchiveInput(item: ArchiveItem, before: Thread, latest: Turn | undefined) {
-        const blocked = runtimeArchiveBlock(before.status, latest);
-        if (blocked) throw new ArchivePreconditionError(blocked);
         if (item.turnId !== undefined && item.turnId !== (latest?.id ?? null))
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
         if (item.inputKey !== undefined && item.inputKey !== turnInput(latest))
@@ -3036,6 +3035,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (latest?.startedAt ?? 0) > item.updatedAt
         )
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
+        const blocked = runtimeArchiveBlock(before.status, latest);
+        if (blocked) throw new ArchivePreconditionError(blocked);
     }
 
     async function verifyHostRevision(

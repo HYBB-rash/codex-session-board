@@ -77,6 +77,7 @@ export function unattributedInterruption(turn: Turn | undefined): boolean {
 export function runtimePhase(status: Thread["status"], turn: Turn | undefined): Phase | null {
     if (!turn?.id) return null;
     const terminal = status.type === "idle" || status.type === "notLoaded";
+    if (terminal && turn.status === "completed" && !validTime(turn.completedAt)) return null;
     const decision = runtimeState(status, turn);
     if (!decision) return null;
     const flags = status.type === "active" ? [...new Set(status.activeFlags)].sort() : [];

@@ -45,15 +45,14 @@ test("runtime evidence only produces supported lifecycle decisions", () => {
                 id: "round-one",
                 status: "interrupted",
                 startedAt: 1001,
-                completedAt: 1010,
                 items: [],
             },
-        ),
-        null,
+        )?.state,
+        "blocked",
     );
 });
 
-test("terminal observations require a verified completion time", () => {
+test("completed observations require a verified completion time", () => {
     const turn = { id: "round-one", status: "completed" as const, items: [] };
     for (const status of [{ type: "idle" as const }, { type: "notLoaded" as const }]) {
         for (const completedAt of [undefined, 0, NaN, Infinity]) {
