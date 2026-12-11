@@ -1233,7 +1233,7 @@ test("host history starts in review without declaring that a turn completed", as
     assert.match(service.snapshot().sessions[0]?.reason ?? "", /审阅/);
 });
 
-test("an interruption needs a known cause before it can replace the running phase", async (context) => {
+test("a confirmed interruption without an attributed cause becomes terminally blocked", async (context) => {
     const { native, service, settings } = fixture(context);
     const directory = await taskFilesFixture(context, native);
     await mkdir(join(directory, "one"));
@@ -1241,52 +1241,46 @@ test("an interruption needs a known cause before it can replace the running phas
     const startedAt = Date.now() / 1000;
     const thread = row(first, { status: { type: "active" }, updatedAt: startedAt });
     let turn: Turn = { id: "target-turn", status: "inProgress", startedAt, items: [] };
-    const unknown = row(second, { status: { type: "idle" }, updatedAt: startedAt });
-    native.read = (_host, id) => (id === first ? thread : unknown);
+    native.read = () => thread;
     native.list = (_host, { archived }) => ({
-        data: archived ? [] : [thread, unknown],
+        data: archived ? [] : [thread],
         nextCursor: null,
     });
-    native.history = (id) =>
-        id === first
-            ? [turn]
-            : [
-                  {
-                      id: "other-interruption",
-                      status: "interrupted",
-                      completedAt: startedAt,
-                      items: [],
-                  },
-              ];
+    native.history = () => [turn];
     await service.refresh();
     const running = service.snapshot().sessions[0];
     assert.equal(running?.state, "in_progress");
-    assert.equal(service.snapshot().recoveringSessions[0]?.id, second);
-    const files = (await readdir(directory, { recursive: true })).filter((file) =>
-        file.endsWith(".json"),
-    );
     thread.status = { type: "idle" };
-    turn = { ...turn, status: "interrupted", completedAt: Date.now() / 1000 };
+    turn = { ...turn, status: "interrupted", error: null };
     service.notice(localHostId, first);
     await service.refresh();
-    assert.equal(service.snapshot().sessions.length, 0);
-    assert.equal(service.snapshot().recoveringSessions[0]?.lastState, "in_progress");
-    assert.deepEqual(
-        (await readdir(directory, { recursive: true })).filter((file) => file.endsWith(".json")),
-        files,
-    );
-    await assert.rejects(service.request("/api/open", { id: first }), /恢复/);
+    const blocked = service.snapshot().sessions[0];
+    assert.equal(blocked?.state, "blocked");
+    assert.equal(blocked?.version, (running?.version ?? 0) + 1);
+    assert.ok(blocked?.canDefer);
+    assert.ok(blocked?.canArchive);
 
-    turn = { ...turn, error: { message: "The host reported an error" } };
+    assert(blocked);
+    const deferred = await service.update({
+        id: blocked.id,
+        version: blocked.version,
+        inputVersion: blocked.inputVersion,
+        sectionVersion: blocked.sectionVersion,
+        intent: "defer",
+    });
+    assert.equal(deferred.session.state, "deferred");
+    const deferredVersion = deferred.session.version;
+
     service.notice(localHostId, first);
     await service.refresh();
-    assert.equal(service.snapshot().recoveringSessions[0]?.lastState, "in_progress");
-    turn = { ...turn, error: { message: "The host reported an error", codexErrorInfo: "other" } };
+    assert.equal(service.snapshot().sessions[0]?.state, "deferred");
+    assert.equal(service.snapshot().sessions[0]?.version, deferredVersion);
+
+    turn = { ...turn, error: { message: "late attribution", codexErrorInfo: "other" } };
     service.notice(localHostId, first);
     await service.refresh();
-    const failed = service.snapshot().sessions[0];
-    assert.equal(failed?.state, "blocked");
-    assert.equal(failed?.version, (running?.version ?? 0) + 1);
+    assert.equal(service.snapshot().sessions[0]?.state, "deferred");
+    assert.equal(service.snapshot().sessions[0]?.version, deferredVersion);
 });
 
 test("host deferral requires evidence that execution stopped", async (testContext) => {
