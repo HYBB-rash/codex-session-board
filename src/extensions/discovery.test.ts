@@ -3600,6 +3600,8 @@ test("opening rejects invalid, undiscovered and mismatched threads and uses the 
         reads.push(host);
         return row(threadId);
     };
+    const beforeOpen = service.snapshot().sessions.find(({ id: cardId }) => cardId === id);
+    assert(beforeOpen);
     assert.deepEqual(await service.request("/api/open", { id }), { ok: true });
     assert.deepEqual(reads, [remote, remote]);
     const command = {
@@ -3611,6 +3613,23 @@ test("opening rejects invalid, undiscovered and mismatched threads and uses the 
     };
     assert.deepEqual(dispatched, [command]);
     assert.equal(closePage.mock.callCount(), 1);
+    const afterOpen = service.snapshot().sessions.find(({ id: cardId }) => cardId === id);
+    assert.deepEqual(
+        afterOpen && {
+            state: afterOpen.state,
+            version: afterOpen.version,
+            inputVersion: afterOpen.inputVersion,
+            sectionVersion: afterOpen.sectionVersion,
+            manual: afterOpen.manual,
+        },
+        {
+            state: beforeOpen.state,
+            version: beforeOpen.version,
+            inputVersion: beforeOpen.inputVersion,
+            sectionVersion: beforeOpen.sectionVersion,
+            manual: beforeOpen.manual,
+        },
+    );
     assert.deepEqual(await service.openBesideBoard(id), {
         accountId: "account",
         userId: "user",
@@ -3634,6 +3653,8 @@ test("Codex archive history can be read while normal navigation waits for restor
     assert(active);
     await service.request("/api/archive", archiveClick(active));
     assert(service.snapshot().archivedSessions.some(({ id, canOpen }) => id === second && canOpen));
+    const beforeRead = service.snapshot().archivedSessions.find(({ id }) => id === second);
+    assert(beforeRead);
 
     const results = await Promise.allSettled([
         service.request("/api/open", { id: second }),
@@ -3647,6 +3668,23 @@ test("Codex archive history can be read while normal navigation waits for restor
     assert.equal(closed.mock.callCount(), 0);
     assert.deepEqual(await service.request("/api/archive-read", { id: second }), { turns: [] });
     assert.equal(opened.mock.callCount(), 0);
+    const afterRead = service.snapshot().archivedSessions.find(({ id }) => id === second);
+    assert.deepEqual(
+        afterRead && {
+            state: afterRead.state,
+            version: afterRead.version,
+            inputVersion: afterRead.inputVersion,
+            sectionVersion: afterRead.sectionVersion,
+            manual: afterRead.manual,
+        },
+        {
+            state: beforeRead.state,
+            version: beforeRead.version,
+            inputVersion: beforeRead.inputVersion,
+            sectionVersion: beforeRead.sectionVersion,
+            manual: beforeRead.manual,
+        },
+    );
 
     assert.partialDeepStrictEqual(await service.request("/api/archive-restore", { id: second }), {
         restored: true,
