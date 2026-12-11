@@ -1338,6 +1338,54 @@ for (const [kind, status] of [
     });
 }
 
+test("a completed turn without completedAt enters review and remains manageable", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const { writes } = archiveFixture(native);
+    const thread = row(second, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+    const turn: Turn = {
+        id: "completed-without-time",
+        status: "completed",
+        startedAt: Date.now() / 1000,
+        items: [],
+    };
+    const list = native.list;
+    native.list = async (host, args) => {
+        const result = await list(host, args);
+        return {
+            ...result,
+            data: result.data.map((candidate) => (candidate.id === second ? thread : candidate)),
+        };
+    };
+    native.read = (_host, id) => (id === second ? thread : row(id));
+    native.history = (id) => (id === second ? [turn] : []);
+    service.notice(localHostId, second);
+    await service.refresh();
+
+    const review = service.snapshot().sessions.find(({ id }) => id === second);
+    assert(review);
+    assert.equal(review?.state, "review");
+    assert.equal(review?.canDefer, true);
+    assert.equal(review?.canArchive, true);
+    const deferred = await service.update({
+        id: review.id,
+        version: review.version,
+        inputVersion: review.inputVersion,
+        sectionVersion: review.sectionVersion,
+        intent: "defer",
+    });
+    assert.equal(deferred.session.state, "deferred");
+    const current = service.snapshot().sessions.find(({ id }) => id === second);
+    assert(current);
+    const archived = (await service.request("/api/archive", archiveClick(current))) as {
+        item: { status: string };
+    };
+    assert.equal(archived.item.status, "archived");
+    assert.deepEqual(writes, [second]);
+});
+
 for (const flag of ["waitingOnApproval", "waitingOnUserInput"] as const) {
     test(`waiting on ${flag} rejects both lifecycle operations`, async (context) => {
         const { native, service, settings } = fixture(context);

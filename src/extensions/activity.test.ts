@@ -52,12 +52,18 @@ test("runtime evidence only produces supported lifecycle decisions", () => {
     );
 });
 
-test("completed observations require a verified completion time", () => {
-    const turn = { id: "round-one", status: "completed" as const, items: [] };
+test("completed observations remain review without a completion time", () => {
+    const turn = {
+        id: "round-one",
+        status: "completed" as const,
+        startedAt: 1001,
+        items: [],
+    };
     for (const status of [{ type: "idle" as const }, { type: "notLoaded" as const }]) {
         for (const completedAt of [undefined, 0, NaN, Infinity]) {
             const current = completedAt === undefined ? turn : { ...turn, completedAt };
-            assert.equal(runtimePhase(status, current), null);
+            assert.equal(runtimePhase(status, current)?.state, "review");
+            assert.equal(runtimePhase(status, current)?.terminal, true);
         }
         assert.equal(runtimePhase(status, { ...turn, completedAt: 1010 })?.state, "review");
     }
