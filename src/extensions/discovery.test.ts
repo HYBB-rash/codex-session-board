@@ -1283,6 +1283,95 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     assert.equal(service.snapshot().sessions[0]?.version, deferredVersion);
 });
 
+for (const [kind, status] of [
+    ["failure", "failed"],
+    ["unattributed interruption", "interrupted"],
+] as const) {
+    test(`a terminal ${kind} can be deferred and archived`, async (context) => {
+        const { native, service, settings } = fixture(context);
+        const directory = await taskFilesFixture(context, native);
+        await mkdir(join(directory, "one"));
+        settings.taskState = "host";
+        const { writes } = archiveFixture(native);
+        const thread = row(second, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+        const list = native.list;
+        const turn: Turn = {
+            id: `${kind}-turn`,
+            status,
+            items: [],
+        };
+        native.list = async (host, args) => {
+            const result = await list(host, args);
+            return {
+                ...result,
+                data: result.data.map((candidate) =>
+                    candidate.id === second ? thread : candidate,
+                ),
+            };
+        };
+        native.read = (_host, id) => (id === second ? thread : row(id));
+        native.history = (id) => (id === second ? [turn] : []);
+        service.notice(localHostId, second);
+        await service.refresh();
+
+        const initial = service.snapshot().sessions.find(({ id }) => id === second);
+        assert(initial);
+        assert.equal(initial.state, "blocked");
+        assert.equal(initial.canDefer, true);
+        assert.equal(initial.canArchive, true);
+        const deferred = await service.update({
+            id: initial.id,
+            version: initial.version,
+            inputVersion: initial.inputVersion,
+            sectionVersion: initial.sectionVersion,
+            intent: "defer",
+        });
+        assert.equal(deferred.session.state, "deferred");
+
+        const current = service.snapshot().sessions.find(({ id }) => id === second);
+        assert(current);
+        const archived = (await service.request("/api/archive", archiveClick(current))) as {
+            item: { status: string };
+        };
+        assert.equal(archived.item.status, "archived");
+        assert.deepEqual(writes, [second]);
+    });
+}
+
+for (const flag of ["waitingOnApproval", "waitingOnUserInput"] as const) {
+    test(`waiting on ${flag} rejects both lifecycle operations`, async (context) => {
+        const { native, service, settings } = fixture(context);
+        const directory = await taskFilesFixture(context, native);
+        await mkdir(join(directory, "one"));
+        settings.taskState = "host";
+        const thread = row(first, { status: { type: "active", activeFlags: [flag] } });
+        const turn: Turn = { id: `${flag}-turn`, status: "inProgress", items: [] };
+        native.list = (_host, { archived }) => ({
+            data: archived ? [] : [thread],
+            nextCursor: null,
+        });
+        native.read = () => thread;
+        native.history = () => [turn];
+        await service.refresh();
+
+        const card = service.snapshot().sessions[0];
+        assert(card);
+        assert.equal(card.state, "blocked");
+        assert.equal(card.canDefer, false);
+        assert.equal(card.canArchive, false);
+        await assert.rejects(
+            service.update({
+                id: card.id,
+                version: card.version,
+                inputVersion: card.inputVersion,
+                sectionVersion: card.sectionVersion,
+                intent: "defer",
+            }),
+            /执行尚未结束/,
+        );
+    });
+}
+
 test("host deferral requires evidence that execution stopped", async (testContext) => {
     const { native, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);

@@ -4,14 +4,7 @@ import { readLegacyTaskCandidates } from "../migration/session-placement.js";
 import type { LocalConversationTarget } from "../navigation/contract.js";
 import { sameJsonValue } from "../object.js";
 import { afterDelay, serialQueue, whileActive, withInFlight } from "../runtime/requests.js";
-import {
-    emptyRecord,
-    finalAnswer,
-    type Phase,
-    runtimePhase,
-    turnInput,
-    unattributedInterruption,
-} from "./activity.js";
+import { emptyRecord, finalAnswer, type Phase, runtimePhase, turnInput } from "./activity.js";
 import {
     type ArchiveBatch,
     type ArchiveItem,
@@ -205,7 +198,6 @@ interface HistoryRead {
     error?: string;
     turnId?: string | null;
     inputKey?: string | null;
-    unattributedInterruption?: true;
     phaseUncertain?: boolean;
 }
 
@@ -338,7 +330,7 @@ function unconfirmedHostPhase(
     execution: Phase | undefined,
     observed: HistoryRead | undefined,
 ) {
-    if (observed?.phaseUncertain || observed?.unattributedInterruption) return true;
+    if (observed?.phaseUncertain) return true;
     if (execution && observed?.turnId !== execution.turnId) return true;
     if (status === "active" || status === "systemError") return !execution || execution.terminal;
     return status === "idle" && execution !== undefined && !execution.terminal;
@@ -498,11 +490,14 @@ function canWrite(settings: BoardSettings, threadId: ThreadId): boolean {
 
 function runtimeArchiveBlock(status: Thread["status"], latest?: Turn): string | undefined {
     if (latest?.status === "inProgress") return "最新轮次正在执行";
-    if (unattributedInterruption(latest)) return "尚未核对最新轮次的中断原因";
     if (status.activeFlags?.includes("waitingOnApproval")) return "会话正在等待批准";
     if (status.activeFlags?.includes("waitingOnUserInput")) return "会话正在等待输入";
     if (status.type === "active") return "会话正在执行";
-    if (["idle", "notLoaded", "systemError"].includes(status.type)) return;
+    if (status.type === "systemError") return "宿主尚未确认会话已终止";
+    if (status.type === "idle" || status.type === "notLoaded") {
+        if (latest && !runtimePhase(status, latest)?.terminal) return "宿主尚未确认会话已终止";
+        return;
+    }
     return "宿主当前无法确认会话执行状态";
 }
 
@@ -1649,7 +1644,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             epoch,
             turnId: latest?.id ?? null,
             inputKey: turnInput(latest),
-            ...(unattributedInterruption(latest) && { unattributedInterruption: true }),
             ...(phaseUncertain && { phaseUncertain: true }),
         });
     }
@@ -1669,7 +1663,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ? hostLifecycleState(hostId, thread, record, id, archived)
             : legacyTaskState(context, thread, position);
         const taskRoute = route === hostId;
-        const { writable, ...access } = cardAccess(hostId, thread.id, taskRoute, state);
+        const { writable, ...access } = cardAccess(hostId, thread.id, taskRoute, state, record);
         const activity =
             live && taskRoute ? sideChats.activity(hostId, thread.id) : emptySideChatActivity;
         const cachedPriority = runtime.taskCache.get(id)?.priority;
@@ -1704,7 +1698,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             presence: live ? "present" : "cachedUnknown",
             catalogCurrent: live,
             followUp: needsInputConfirmation(record),
-            ...archiveCardFields(id, hostId, thread, { live, archived, writable }),
+            ...archiveCardFields(id, hostId, thread, record, { live, archived, writable }),
             ...cardObservation(runtime.historyReads, id, record, position),
         };
         return withProjectAssignment(card, activeVisit(), runtime.hosts.get(hostId));
@@ -1738,6 +1732,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         threadId: ThreadId,
         taskRoute: boolean,
         state: BoardState | null,
+        record: CardRecord,
     ) {
         const host = runtime.hosts.get(hostId);
         const shared = hostTasks();
@@ -1745,7 +1740,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const confirmed = host?.tasks?.confirmedAt;
         return {
             writable: ready && canWrite(runtime.settings, threadId),
-            canDefer: ready && shared && canDeferLifecycle(state),
+            canDefer: ready && shared && canDeferLifecycle(record.execution ?? state),
             ...(shared && { lifecycleManaged: true as const }),
             ...(confirmed !== undefined && { taskStateConfirmedAt: confirmed }),
         };
@@ -1755,10 +1750,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: string,
         hostId: HostId,
         thread: Thread,
+        record: CardRecord,
         { live, archived, writable }: { live: boolean; archived: boolean; writable: boolean },
     ) {
         const peer = hostId === localHostId ? sharedTaskExecution(thread.id) : undefined;
-        const archiveReason = archiveBlocked(peer?.thread ?? thread, live, writable && !archived);
+        const archiveReason = archiveBlocked(
+            peer?.thread ?? thread,
+            record,
+            live,
+            writable && !archived,
+        );
         const baseline = currentHistoryRead(hostId, id);
         return {
             canArchive: archiveReason === undefined,
@@ -1772,9 +1773,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function archiveBlocked(thread: Thread, live: boolean, editable: boolean) {
+    function archiveBlocked(thread: Thread, record: CardRecord, live: boolean, editable: boolean) {
         if (!live) return offlineCardAccess.archiveReason;
         if (!editable) return "此会话当前只读";
+        if (record.execution && !record.execution.terminal) return "宿主尚未确认会话已终止";
         return runtimeArchiveBlock(thread.status);
     }
 

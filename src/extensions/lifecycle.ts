@@ -40,8 +40,9 @@ export type LifecycleState = Phase["state"] | "deferred";
 
 export function lifecycleState(record: CardRecord, historical = false): LifecycleState | null {
     const execution = record.execution?.state;
+    if (record.decision === "defer" && (!record.execution || record.execution.terminal))
+        return "deferred";
     if (execution === "in_progress" || execution === "blocked") return execution;
-    if (record.decision === "defer") return "deferred";
     if (execution) return execution;
     switch (record.legacyPlacement) {
         case "deferred":
@@ -67,8 +68,10 @@ export function executionRecord(record: CardRecord, execution: Phase): CardRecor
     return { ...previous, execution, manual: false };
 }
 
-export function canDeferLifecycle(state: BoardState | null): boolean {
-    return state !== "in_progress" && state !== "blocked";
+export function canDeferLifecycle(value: Phase | BoardState | null): boolean {
+    if (value === null) return false;
+    if (typeof value === "object") return value.terminal;
+    return value === "review" || value === "deferred";
 }
 
 export type EditEvidence = Phase | "idle" | "busy" | "unverified";
@@ -85,9 +88,13 @@ export function applySessionIntent(
     const current = typeof evidence === "object" ? evidence : null;
     const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
     if (intent === "resume-automatic") return evidence === "idle" ? resumeIdle(base) : base;
-    if (evidence === "busy" || !canDeferLifecycle(current?.state ?? lifecycleState(record)))
+    if (
+        evidence === "busy" ||
+        (record.execution !== undefined && !record.execution.terminal) ||
+        (current !== null && !canDeferLifecycle(current))
+    )
         throw new Error("执行尚未结束，不能更改会话状态");
-    if (evidence !== "idle" && current?.state !== "review")
+    if (evidence !== "idle" && !current?.terminal)
         throw new Error("尚未确认本轮已结束，请刷新后重试");
     const deferral = reason?.trim() || record.deferred?.reason;
     return {

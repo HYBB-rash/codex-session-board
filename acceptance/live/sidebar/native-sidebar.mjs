@@ -623,12 +623,38 @@ async function verifyNativeStop(client) {
     }, "native interruption was accepted");
     const pending = await until(async () => {
         const snapshot = await request("/api/refresh", {});
-        if (snapshot.sessions.some((card) => card.id === id)) return;
-        return snapshot.recoveringSessions.find((card) => card.id === id);
-    }, "unattributed native interruption in recovery");
-    assert.equal(pending.lastState, running.state);
-    await assert.rejects(request("/api/open", { id }), /正在恢复/);
-    mark("native-stop-without-attribution", { id, lastState: pending.lastState, recovering: true });
+        return snapshot.sessions.find((card) => card.id === id && card.state === "blocked");
+    }, "unattributed native interruption becomes Blocked");
+    assert.equal(pending.canDefer, true);
+    assert.equal(pending.canArchive, true);
+    const deferred = await request("/api/state", {
+        id: pending.id,
+        version: pending.version,
+        inputVersion: pending.inputVersion,
+        sectionVersion: pending.sectionVersion,
+        intent: "defer",
+    });
+    assert.equal(deferred.session.state, "deferred");
+    const current = (await request("/api/refresh", {})).sessions.find((card) => card.id === id);
+    assert(current?.canArchive);
+    const archived = await request("/api/archive", {
+        id: current.id,
+        updatedAt: current.updatedAt,
+        version: current.version,
+        inputVersion: current.inputVersion,
+        sectionVersion: current.sectionVersion,
+        turnId: current.archiveTurnId,
+        inputKey: current.archiveInputKey,
+        attemptId: crypto.randomUUID(),
+    });
+    assert.equal(archived.item.status, "archived");
+    mark("native-stop-without-attribution", {
+        id,
+        previousState: running.state,
+        state: pending.state,
+        deferred: deferred.session.state,
+        archived: archived.item.status,
+    });
 }
 
 async function run(client) {

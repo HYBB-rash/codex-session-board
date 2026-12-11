@@ -65,7 +65,7 @@ export function runtimeState(
     if (turn.status === "failed")
         return { state: "blocked", reason: "本轮请求失败，需要处理后重试。" };
     if (turn.status === "interrupted")
-        return { state: "blocked", reason: "本轮执行已中断，需要检查后继续。" };
+        return { state: "blocked", reason: "本轮执行已中断，原因尚未核实。" };
     return null;
 }
 
@@ -77,7 +77,6 @@ export function unattributedInterruption(turn: Turn | undefined): boolean {
 export function runtimePhase(status: Thread["status"], turn: Turn | undefined): Phase | null {
     if (!turn?.id) return null;
     const terminal = status.type === "idle" || status.type === "notLoaded";
-    if (terminal && (!validTime(turn.completedAt) || unattributedInterruption(turn))) return null;
     const decision = runtimeState(status, turn);
     if (!decision) return null;
     const flags = status.type === "active" ? [...new Set(status.activeFlags)].sort() : [];

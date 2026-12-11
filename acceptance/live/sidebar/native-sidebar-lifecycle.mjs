@@ -101,6 +101,19 @@ function latestNativeTurn(client, threadId) {
     );
 }
 
+function archiveRequest(request, card) {
+    return request("/api/archive", {
+        id: card.id,
+        updatedAt: card.updatedAt,
+        version: card.version,
+        inputVersion: card.inputVersion,
+        sectionVersion: card.sectionVersion,
+        turnId: card.archiveTurnId,
+        inputKey: card.archiveInputKey,
+        attemptId: crypto.randomUUID(),
+    });
+}
+
 export async function verifyNativeWaiting(client, mode, start) {
     const id = await start(`Isolated ${mode} setup`);
     await until(
@@ -262,11 +275,26 @@ export async function verifyNativeFailure(client, start) {
             (row) => row.id === id && row.state === "blocked" && /失败|异常/.test(row.reason ?? ""),
         );
     }, "native provider failure reaches Blocked");
-    assert.equal(failed.canDefer, false);
+    assert.equal(failed.canDefer, true);
+    assert.equal(failed.canArchive, true);
+    const deferred = await request("/api/state", {
+        id: failed.id,
+        version: failed.version,
+        inputVersion: failed.inputVersion,
+        sectionVersion: failed.sectionVersion,
+        intent: "defer",
+    });
+    assert.equal(deferred.session.state, "deferred");
+    const current = (await request("/api/refresh", {})).sessions.find((row) => row.id === id);
+    assert(current?.canArchive);
+    const archived = await archiveRequest(request, current);
+    assert.equal(archived.item.status, "archived");
     mark("native-lifecycle-failure", {
         id,
         state: failed.state,
         version: failed.version,
         reason: failed.reason,
+        deferred: deferred.session.state,
+        archived: archived.item.status,
     });
 }
