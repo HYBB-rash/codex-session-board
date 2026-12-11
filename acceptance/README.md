@@ -1,7 +1,7 @@
-# TypeScript 候选验收记录
+# 候选验收记录
 
-目标行为统一按[产品原则](../docs/product-principles.zh.md)验收。冻结模型、候选清单和历史回执按各自基线解读，旧标题写入与直接移列断言只用于旧基线对照。
-[会话生命周期架构验收](session-architecture-20261210.zh.md)记录 A1–A10 的改造、反向用例、冻结模型冲突与现场范围。
+目标行为统一按[产品原则](../docs/product-principles.zh.md)验收。当前门槛直接运行生产代码测试、交付物检查和真实环境证据，不加载独立参考模型。
+[会话生命周期架构验收](session-architecture-20261210.zh.md)和其他版本记录保留当时的实现、结果与缺口，只用于历史追溯。
 [工作 1 会话生命周期验收](work-1-session-lifecycle.zh.md)记录转换表、正式写入边界、回归索引和本机隔离实测。
 
 [12 月 2 日架构审查回执索引](architecture-receipt-20261202.zh.md)列出受验提交、原始回执路径、命令对应日志和干净打包补验。维护规则的独立查找场景见[走查记录](maintenance-review-20261202.zh.md)。
@@ -14,7 +14,7 @@
 
 2026 年 12 月 2 日，Linux 候选 `caef4751` 从原生编辑器保存 TODO，再从卡片运行。本机与 Linux SSH 的普通模式均从默认快速切到标准，保留 `low`；计划模式分别在本机和远端原生工作树采用快速，保留 `high` 和 `medium`。四次均在目标主机查到一轮、一条匹配客户端消息 ID 的用户消息。原始回执文件为 `candidate-caef4751-four-modes.json`，按次保存项目、最终目录、建会话设置及宿主首轮记录。本机使用回环模型服务，SSH 连接同机另一 Unix 账号。自动回归见 [TODO 启动与恢复测试](../src/extensions/todo/service.test.ts)和[卡片浏览器验收](board-interaction.test.mjs)。
 
-`candidate-map.json` 按固定上游提交绑定 31 条需求、22 个共享操作和 7 条 CLI 命令。`fixture` 表示已有覆盖该项的隔离夹具，`partial` 表示已有证据但仍有待核验断言，`pending` 表示尚无绑定的候选证据。共享操作执行 HTTP 与 MCP 的合成回执对照，各操作仍需核对表中记录的业务断言。
+`candidate-map.json` 登记共享操作、CLI 入口、交付目标和现场证据。`fixture` 表示已有覆盖该项的隔离夹具，`partial` 表示已有证据但仍有待核验断言，`pending` 表示尚无绑定的候选证据。共享操作执行 HTTP 与 MCP 的合成回执对照，各操作仍需核对表中记录的业务断言。
 
 ```sh
 npm run build
@@ -23,7 +23,18 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
   dist/installer/paths.test.js dist/installer/release/store.test.js dist/runtime/registry.test.js
 ```
 
-清单检查核对冻结文件、构建产物中的操作登记哈希、清单完整性、证据路径和测试名，并打印待核验项。真实宿主证据要从受测候选安装件复验并记录。Fedora 的原生移卡证据适用于记录中的检查点。
+清单检查核对操作登记哈希、清单完整性、证据路径和测试名，并打印待核验项。真实宿主证据要从受测候选安装件复验并记录。Fedora 的原生移卡证据适用于记录中的检查点。
+
+## 旧模型断言的处理
+
+| 旧断言范围 | 处理结果 |
+| --- | --- |
+| 状态名称、运行阶段、终态时间和无归因中断 | 迁移到 `src/extensions/activity.test.ts`、`cloud-activity.test.ts` 和 `discovery.test.ts`。现行规则要求终态证据完整，无归因中断保留待核对。 |
+| 用户输入 ID 的排序、助手输出变化和未加载输入 | 迁移到 `src/extensions/activity.test.ts`，由 `turnInput` 的生产实现直接验证。 |
+| 人工选择、后续阶段、版本冲突和重启恢复 | 已由 `public-operations.test.mjs`、`shared-ledger.test.mjs`、`discovery.test.ts` 和 `title-sync.test.ts` 覆盖。 |
+| 查看、重启和恢复不产生额外写入 | 由公开入口、账本并发和服务重开回归直接检查持久文件及写入次数。 |
+| 持久标题前缀、标题重试队列和直接原生移列 | 与现行产品原则冲突，随旧模型删除。现行标题保留完整正文，生命周期写入使用受保护意图和真实读回。 |
+| 40 个抽象状态、13 个事件、520 条边及其锁 | 仅服务旧参考模型，连同独立适配器、夹具、证据和契约锁删除，不建立新的影子模型。 |
 
 `live/` 存放工作区的真机验收工具。用 `python3 -B acceptance/live/board-accept.py --help` 查看 Mac 副本验收入口，运行记录和日志写入 `state/acceptance/cli-runs/`。
 

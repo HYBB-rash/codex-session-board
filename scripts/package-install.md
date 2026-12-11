@@ -61,12 +61,12 @@ RPM 更新覆盖 Loader 时，已登记的用户服务会提示复查。卸载�
 
 ## 随包复验
 
-在解压目录复跑随包测试和冻结契约时，无需安装构建依赖。模型对照需要 Python 3。
+在解压目录复跑随包测试、候选清单和门槛单测时，无需安装构建依赖。
 
 ```bash
 npm test
-python3 -B acceptance/verify-typescript.py --model-only
 node acceptance/check-candidate.mjs --open
+python3 -B -m unittest discover -s acceptance -p test_release_gate.py
 ```
 
-逐项清单列出仍需真实宿主取证的验收。
+候选清单列出仍需真实宿主取证的验收。

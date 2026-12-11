@@ -195,10 +195,10 @@ npm ci
 npm run typecheck
 npm test
 npm run lint
-python3 acceptance/verify-typescript.py --model-only
 node acceptance/check-candidate.mjs --open
+python3 -B -m unittest discover -s acceptance -p test_release_gate.py
 bash scripts/package.sh 0.3.23 state/acceptance/packages linux-x86_64
 bash scripts/package.sh 0.3.23 state/acceptance/packages macos-arm64
 ```
 
-查看 [Fedora 原生移卡检查点](acceptance/session-board-native-checkpoint.md)、[冻结模型对照](acceptance/typescript-model.md)、[逐项验收清单](acceptance/candidate-map.json)和[统一发布门槛](acceptance/release-gate.md)。
+查看 [Fedora 原生移卡检查点](acceptance/session-board-native-checkpoint.md)、[逐项验收清单](acceptance/candidate-map.json)和[统一发布门槛](acceptance/release-gate.md)。

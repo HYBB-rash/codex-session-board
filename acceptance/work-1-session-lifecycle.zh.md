@@ -1,5 +1,7 @@
 # 工作 1 会话生命周期验收
 
+本页是历史验收记录。文中保留当时的模型对照命令、结果和缺口，不参与当前发布判定。
+
 工作 1 仍待整体验收。代码与本机 Codex 证据已合入 `main`。原生主动停止的归因、真实账号中的 Chat 与 Work 写入，以及本报告列出的恢复范围仍待验证。
 
 任务依据为 [工作 1](https://app.notion.com/p/431af2b8b4e081d282cad92dc32ce4dd)、[基础能力收敛](https://app.notion.com/p/431af2b8b4e0819dbf73f205d95e4f5e)和[产品原则](../docs/product-principles.zh.md)。开发 worktree 从本机 `a7890745` 建立。该提交包含工作 0 分支的 `aaea22cd`，以 `git merge-base --is-ancestor` 核对。请求中的提交字段为 `aaea22cdddaf05b3834b7106c1b40ad678c27a40\`，保留原样。合入过程中保留了并行的路由归属、账本读回和独立重连验收变更。
