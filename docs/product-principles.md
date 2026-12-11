@@ -34,8 +34,10 @@ A managed session has one lifecycle state derived from execution facts. Deferral
 |Normal completion or confirmed user stop|To review|Yes|Yes|
 |Execution fact cannot be verified|Recovery area|No|No|
 
+- Deferred is the fourth lifecycle state. It can only be produced by a valid user deferral intent. Opening, reading, or closing a session does not change lifecycle state.
 - The recovery area concerns evidence, not lifecycle. Do not add states such as “Unknown” or “Done”.
 - Turn identity, ordering, and readback can confirm termination without `completedAt` or attribution. Only unverifiable facts enter recovery. Deferral preserves execution facts. Running or waiting sessions cannot be deferred or archived. Late duplicates cannot undo a manual decision, and a newly confirmed phase can take control again.
+- When active automatic management is restored, immediately verify the latest execution facts before clearing a manual decision.
 
 <a id="visual-projection"></a>
 

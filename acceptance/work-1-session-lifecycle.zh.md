@@ -1,8 +1,8 @@
 # 工作 1 会话生命周期验收
 
-**截至 2026 年 12 月 11 日，Codex 本机生命周期的实现与自动化回归已收口，但工作 1 仍为部分完成。候选 `0.7.49` 的代码提交为 `ae35455e` 和 `15509858`，主线收口提交为 `e04edf40`。本轮重新尝试真实 Desktop 仍未进入生命周期操作，且发现 `completed` 缺少 `completedAt` 时的实现与产品契约不一致。**
+**截至 2026 年 12 月 11 日，Codex 本机生命周期的实现与自动化回归已收口，但工作 1 仍为部分完成。候选 `0.7.50` 的代码提交为 `ae35455e`、`15509858` 和 `dea5464d`，主线验收提交为 `0b778fa3`。本轮真实 Desktop 仍未进入生命周期操作，原生现场证据尚未覆盖当前候选。**
 
-任务依据为[工作 1](https://app.notion.com/p/431af2b8b4e081d282cad92dc32ce4dd)、[产品原则](../docs/product-principles.zh.md)、[会话生命周期架构验收](session-architecture-20261210.zh.md)和[验收入口](README.md)。本轮基于 `/home/herman/Projects/codex-enhance-demo` 的 `main` 工作树，实际基线为 `e04edf4010a3d65122481d901fb4e4705b0ccb96`。
+任务依据为[工作 1](https://app.notion.com/p/431af2b8b4e081d282cad92dc32ce4dd)、[产品原则](../docs/product-principles.zh.md)、[会话生命周期架构验收](session-architecture-20261210.zh.md)和[验收入口](README.md)。本轮基于 `/home/herman/Projects/codex-enhance-demo` 的 `main` 工作树，代码基线为 `dea5464d`，验收上下文基线为后续文档提交。
 
 ## 最新转换与资格规则
 
@@ -20,7 +20,7 @@
 
 ## 实现与正式写入边界
 
-- `src/extensions/activity.ts` 当前允许缺少 `completedAt` 的 `failed` 和 `interrupted` 终态形成阶段，但仍拒绝缺少有效 `completedAt` 的 `completed`。该限制与本报告下文的契约核查冲突，暂不能视为已收口。
+- `src/extensions/activity.ts` 现在允许已确认的 `completed`、`failed` 和 `interrupted` 终态在缺少 `completedAt` 时形成阶段。`completed` 形成待审阅阶段，`failed` 和 `interrupted` 形成已阻塞阶段。
 - `src/extensions/lifecycle.ts` 使用 `Phase.terminal` 判断搁置资格。终态已阻塞可以搁置，等待中的已阻塞不能搁置。生命周期状态在终态执行事实存在时才接受人工搁置决定，执行事实保留在 `record.execution` 中。
 - `src/extensions/service.ts` 不再把无归因本身当作事实不确定。`phaseUncertain` 仍会触发恢复。归档资格和搁置资格沿用当前执行阶段及终态标记，界面、公开入口与宿主账本提交共用该边界。
 - `src/extensions/session-authority/task-store.ts` 继续拒绝直接写入生命周期字段。正式观察和人工意图仍通过 `decideHostWrite` 后进入宿主账本版本校验、归属校验和读回确认。
@@ -30,9 +30,9 @@
 
 | 检查 | 结果 | 证据 |
 | --- | --- | --- |
-| `npm test` | 通过 615 项，跳过 3 项，失败 0 项 | `/tmp/work1-final-test.log` |
-| `npm run typecheck` | 通过 | `/tmp/work1-typecheck-final.log` |
-| `npm run lint` | 通过，保留仓库既有复杂度警告 | `/tmp/work1-lint-final.log` |
+| `npm test` | 通过 616 项，跳过 3 项，失败 0 项 | `/tmp/work1-completedAt-fix-test.log` |
+| `npm run typecheck` | 通过 | `/tmp/work1-completedAt-fix-typecheck.log` |
+| `npm run lint` | 通过，保留仓库既有复杂度警告 | `/tmp/work1-completedAt-fix-lint.log` |
 | `node --check` 原生验收脚本 | 通过 | `acceptance/live/sidebar/native-sidebar*.mjs` |
 | 冻结模型对照 | 不适用。主线已退役独立冻结模型验证体系 | 主线退役提交 `f38c3e73`、`d4914cf4`、`26593506` |
 
@@ -52,7 +52,7 @@
 
 已有的等待、窗口重载和完整进程重启证据仍可供本轮复用。`/tmp/enhancer-cold-restart.FC0mdh/` 记录了 Desktop `26.1201.41126` 在等待批准和等待输入期间退出后，原轮次读为 `interrupted`，增强层保留上次已阻塞记录，并在新轮次完成后恢复管理资格。该证据来自此前 `0.7.4` 候选，证明重启恢复时序，不能作为 `0.7.49` 本轮终态资格的现场回执。
 
-本轮先按原脚本检查网络隔离，`unshare -n true` 返回 `Operation not permitted`，因此无法创建脚本要求的仅回环网络命名空间。随后在临时隔离目录 `/tmp/work1-live-yemWTg` 中去掉仅用于环境门禁的 loopback 断言，保留真实 Desktop 副本、App Server、Xvfb、原生 CDP 和回环模型。副本启动回执确认 `action: unchanged`、Codex `26.1201.41126`、Enhancer `0.7.49`，并写入 `logs/runtime.jsonl`。Desktop 首屏停在个性化引导，`native-sidebar.mjs` 的 `shell` 等待超时。运行日志中的失败窗口为 `{"url":"/index.html","text":"嗨！…选择您的工作类型…"}`，运行时日志随后重复记录 `Codex desktop application context is unavailable`，最终没有生成 `native-stop-without-attribution`、`native-lifecycle-failure` 或其他生命周期回执。原始证据为 `/tmp/work1-live-yemWTg/run-verified.log`、`/tmp/work1-live-yemWTg/home/runtime/logs/runtime.jsonl` 和 `/tmp/work1-live-yemWTg/home/runtime/logs/desktop.log`。
+本轮先按原脚本检查网络隔离，`unshare -n true` 返回 `Operation not permitted`，因此无法创建脚本要求的仅回环网络命名空间。随后在临时隔离目录 `/tmp/work1-live-yemWTg` 中去掉仅用于环境门禁的 loopback 断言，保留真实 Desktop 副本、App Server、Xvfb、原生 CDP 和回环模型。该尝试针对 `0.7.49` runtime，副本启动回执确认 `action: unchanged`、Codex `26.1201.41126`，并写入 `logs/runtime.jsonl`。Desktop 首屏停在个性化引导，`native-sidebar.mjs` 的 `shell` 等待超时。运行日志中的失败窗口为 `{"url":"/index.html","text":"嗨！…选择您的工作类型…"}`，运行时日志随后重复记录 `Codex desktop application context is unavailable`，最终没有生成 `native-stop-without-attribution`、`native-lifecycle-failure` 或其他生命周期回执。原始证据为 `/tmp/work1-live-yemWTg/run-verified.log`、`/tmp/work1-live-yemWTg/home/runtime/logs/runtime.jsonl` 和 `/tmp/work1-live-yemWTg/home/runtime/logs/desktop.log`。`0.7.50` 尚未取得新的现场回执。
 
 该失败已区分为两个独立环境条件。当前执行器不能创建真实网络命名空间。复制的 Desktop 虽然加载了 Enhancer 并监听看板端口，但没有可用的官方 AppScope，App Server 还记录了 `Sign in to ChatGPT to start a durable thread`。完成现场验收需要一台能创建仅回环网络命名空间的 Linux 来宾，使用同一 Desktop 构建和候选运行时，并提供可启动本机 App Server 的已初始化隔离 Desktop 资料。登录或初始化完成后，`native-composer-cdp.mjs` 的 `seedIdentity` 才能在原生 shell 取得 AppScope。
 
@@ -93,17 +93,17 @@
 | 等待批准或等待输入期间搁置和归档被拒绝 | 两种 `activeFlags` 均读到 `blocked`，且两项资格为 `false`，写入被拒绝 | `src/extensions/discovery.test.ts:1341-1373`、`native-sidebar-lifecycle.mjs:183-227` | 自动化通过，现场未覆盖 | 是 |
 | 等待期间完整退出 Desktop 和 App Server，重启后核对中断事实并恢复管理资格 | 历史 `0.7.4` 证据记载等待批准和输入时退出后读为 `interrupted`，新轮次完成后恢复。该目录 `/tmp/enhancer-cold-restart.FC0mdh/` 当前为空，无法重新读取原始账本。`0.7.49` 未取得新回执 | `acceptance/session-architecture-20261210.zh.md:257-267`、`native-cold-restart.mjs`。本轮无新日志 | 历史通过，当前候选未覆盖 | 是 |
 | 终止型阻塞搁置后重复观察和重启不撤销人工决定，新轮次可接管 | 自动化确认重复终态不推进版本，旧阶段不覆盖人工搁置，新轮次进入 `in_progress` | `src/extensions/discovery.test.ts:1236-1284、1401-1457、1687-1736` | 自动化通过，现场未覆盖 | 是 |
-| 正常结束进入待审阅 | 有 `completedAt` 的 `completed` 进入 `review`。缺失时间戳时当前代码返回 `null`，见下节 | `src/extensions/activity.ts:77-98`、`src/extensions/activity.test.ts:55-64` | 未通过契约核查 | 是 |
+| 正常结束进入待审阅 | 有或没有 `completedAt` 的可靠 `completed` 读回均进入 `review`，并可继续搁置和归档 | `src/extensions/activity.ts:77-97`、`src/extensions/activity.test.ts:55-68`、`src/extensions/discovery.test.ts:1341-1388` | 自动化通过，现场未覆盖 | 是 |
 
 ## 产品契约一致性核查
 
-- 待处理的持久状态和用户意图已有可靠实现。`src/extensions/placement.ts:3-13` 定义 `deferred`，`src/extensions/session-intent.ts:3-18` 只接受 `defer`、`resume-automatic` 和 `save-note`，`src/extensions/lifecycle.ts:41-107` 仅在终止事实存在时产生人工搁置。`discovery.test.ts:1290-1338`、`1401-1457` 和 `1687-1736` 覆盖终态搁置、迟到事件和新轮次接管。产品原则表格没有明确把待处理称为第四种生命周期状态，也没有明确写出它必须来自有效用户搁置意图。建议在单一生命周期状态章节补充这两句。
-- 打开、阅读和关闭不直接写生命周期。`src/runtime/board/task-sidebar.ts:73-85` 将 `open` 与 `/api/state` 分开，`src/ui/controller.ts:215-237` 只发送导航请求，`src/extensions/service.ts:3401-3404` 的 `/api/archive-read` 只读归档内容。现有代码边界可靠，但没有一条专门的回归把打开、阅读、关闭前后的 `version`、`execution` 和 `decision` 做等值断言。产品原则应补充该不变量，并新增一条服务回归。
-- 主动恢复自动管理会立即核对最新执行事实。`src/extensions/service.ts:2249-2265` 在 `resume-automatic` 前调用 `inspectLifecycle`，该函数先读线程、轮次顺序并再次读线程，随后才构造写入。`src/extensions/discovery.test.ts:1537-1591` 覆盖扫描等待、连接代次失效、无新事实保持待处理和新轮次重新接管。该语义虽未在精简后的产品原则中明写，但代码和回归已完整表达，建议补回原则文本。
+- 待处理的持久状态和用户意图已有可靠实现。`src/extensions/placement.ts:3-13` 定义 `deferred`，`src/extensions/session-intent.ts:3-18` 只接受 `defer`、`resume-automatic` 和 `save-note`，`src/extensions/lifecycle.ts:41-107` 仅在终止事实存在时产生人工搁置。`discovery.test.ts:1290-1338`、`1401-1457` 和 `1687-1736` 覆盖终态搁置、迟到事件和新轮次接管。中英文产品原则已补充待处理是第四种生命周期状态，并且只能由有效用户搁置意图产生。
+- 打开、阅读和关闭不直接写生命周期。`src/runtime/board/task-sidebar.ts:73-85` 将 `open` 与 `/api/state` 分开，`src/ui/controller.ts:215-237` 只发送导航请求，`src/extensions/service.ts:3401-3404` 的 `/api/archive-read` 只读归档内容。代码边界可靠，专门的版本、执行事实和决定等值回归仍待补充。中英文产品原则已补充该不变量。
+- 主动恢复自动管理会立即核对最新执行事实。`src/extensions/service.ts:2249-2265` 在 `resume-automatic` 前调用 `inspectLifecycle`，该函数先读线程、轮次顺序并再次读线程，随后才构造写入。`src/extensions/discovery.test.ts:1537-1591` 覆盖扫描等待、连接代次失效、无新事实保持待处理和新轮次重新接管。中英文产品原则已补回该语义。
 
-## `completedAt` 终态限制核查
+## `completedAt` 终态核查与修正
 
-`src/extensions/desktop/connection.ts:76-82` 将 `Turn.completedAt` 定义为可选的 `number | null`。这表示原生读回模型允许终态缺少时间戳，当前执行器没有取得一条可独立核对的真实 `completed` 无时间戳回执。直接反例为：
+`src/extensions/desktop/connection.ts:76-82` 将 `Turn.completedAt` 定义为可选的 `number | null`。这表示原生读回模型允许终态缺少时间戳，当前执行器没有取得一条可独立核对的真实 `completed` 无时间戳回执。此前的直接反例为：
 
 ```ts
 runtimePhase(
@@ -112,12 +112,12 @@ runtimePhase(
 ) === null;
 ```
 
-该反例在当前 `dist` 上实际输出 `null`。限制来自 `src/extensions/activity.ts:80`，回归 `src/extensions/activity.test.ts:55-64` 还把缺少、零值、`NaN` 和无穷大的 `completedAt` 都断言为无阶段。它保护了旧的“完成必须有时间”假设，却没有被当前产品原则支持，也与本报告第 23 行关于 `completed`、`failed` 和 `interrupted` 均可缺少 `completedAt` 的描述冲突。
+该反例在修复前的 `dist` 上输出 `null`。`dea5464d` 移除了 `runtimePhase` 对 `completedAt` 的硬拒绝。现在缺少、零值、`NaN` 和无穷大的 `completedAt` 都仍形成 `terminal=true` 的 `review` 阶段，阶段时间在不可用时保留为 `null`。新增服务回归还确认该会话可以搁置并归档。
 
-依据当前产品语义，轮次身份、原生顺序和读回能够确认 `completed` 时，应形成 `terminal=true` 的 `review` 阶段。缺少时间时可使用 `startedAt` 作为阶段时间，或保留 `at=null`，但不应进入恢复区。正常结束应进入待审阅，原因未知且已确认终止的 `interrupted` 应进入已阻塞。建议移除 `runtimePhase` 对 `completedAt` 的硬拒绝，并把回归改为缺少时间仍返回 `review`，再补一条服务级搁置和归档资格回归。当前实现、产品原则和验收报告在这一点上不一致，因此不能按已完成判定。
+当前实现、产品原则和验收报告已在 `completedAt` 规则上对齐。真实 Desktop 仍未取得无时间戳的 `completed` 现场样本，原生协议层的实际回读仍待现场补证。
 
 ## 验收结论
 
-当前状态为**部分完成**。代码和自动化回归已覆盖终止型阻塞、等待拒绝、人工搁置、重复观察和新轮次接管。当前主线 `e04edf4010a3d65122481d901fb4e4705b0ccb96`、Enhancer `0.7.49`、Desktop `26.1201.41126` 的自动检查为 `npm test` 615 通过、3 跳过、0 失败，`npm run typecheck` 通过，`npm run lint` 退出码 0 并保留仓库既有 258 条复杂度警告，侧栏脚本 `node --check` 通过。
+当前状态为**部分完成**。代码和自动化回归已覆盖终止型阻塞、正常完成、等待拒绝、人工搁置、重复观察和新轮次接管。当前代码提交 `dea5464d`、Enhancer `0.7.50`、Desktop `26.1201.41126` 的自动检查为 `npm test` 616 通过、3 跳过、0 失败，`npm run typecheck` 和 `npm run build` 通过，`npm run lint` 退出码 0 并保留仓库既有 258 条复杂度警告，侧栏脚本 `node --check` 通过。
 
-现场证据仍缺少原生停止、原生失败归档和 `0.7.49` 完整进程重启三组回执。另有 `completedAt` 限制与产品契约冲突，以及产品原则对待处理、打开阅读关闭不变和恢复前即时核对的文字缺口。以上问题均影响工作 1 的正式完成条件。补齐可用 AppScope 的隔离 Desktop、重新取得同一候选的原生回执，并修正或正式豁免 `completedAt` 限制后，才能标记为已完成。
+现场证据仍缺少当前候选的原生停止、原生失败归档和完整进程重启三组回执。打开、阅读和关闭不改变生命周期的代码边界已经存在，专门的版本和执行事实等值回归仍未补齐。补齐可用 AppScope 的隔离 Desktop、重新取得 `0.7.50` 的原生回执，并补上打开阅读关闭回归后，才能标记为已完成。
