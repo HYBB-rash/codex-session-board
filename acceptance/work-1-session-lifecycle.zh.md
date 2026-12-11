@@ -1,8 +1,8 @@
 # 工作 1 会话生命周期验收
 
-**截至 2026 年 12 月 11 日，Codex 本机生命周期的实现与自动化回归已收口，但工作 1 仍为部分完成。候选 `0.7.51` 的代码提交为 `ae35455e`、`15509858`、`dea5464d` 和 `e66ad537`，主线验收提交为 `247677fd`。本轮真实 Desktop 仍未进入生命周期操作，原生现场证据尚未覆盖当前候选。**
+**截至 2026 年 12 月 12 日，Codex 本机生命周期的实现与自动化回归已收口，工作 1 仍为部分完成。候选 `0.7.51` 的代码基线为 `e66ad537`，产品契约提交为 `247677fd`，验收上下文提交为 `d067ff18`。Desktop `26.1201.41126` 已在用户与网络命名空间中完成停止、等待、重启和账本读回实测。异常失败场景暴露出原生 `systemError` 已有失败终态却仍不可搁置和归档，故尚未达到正式完成条件。**
 
-任务依据为[工作 1](https://app.notion.com/p/431af2b8b4e081d282cad92dc32ce4dd)、[产品原则](../docs/product-principles.zh.md)、[会话生命周期架构验收](session-architecture-20261210.zh.md)和[验收入口](README.md)。本轮基于 `/home/herman/Projects/codex-enhance-demo` 的 `main` 工作树，代码基线为 `e66ad537`，验收上下文基线为 `247677fd`。
+任务依据为[工作 1](https://app.notion.com/p/431af2b8b4e081d282cad92dc32ce4dd)、[产品原则](../docs/product-principles.zh.md)、[会话生命周期架构验收](session-architecture-20261210.zh.md)和[验收入口](README.md)。本轮基于 `/home/herman/Projects/codex-enhance-demo` 的 `main` 工作树，代码基线为 `e66ad537`，Enhancer 版本为 `0.7.51`，Desktop 构建为 `26.1201.41126`。
 
 ## 最新转换与资格规则
 
@@ -50,22 +50,32 @@
 
 ## 隔离客户端证据
 
-已有的等待、窗口重载和完整进程重启证据仍可供本轮复用。`/tmp/enhancer-cold-restart.FC0mdh/` 记录了 Desktop `26.1201.41126` 在等待批准和等待输入期间退出后，原轮次读为 `interrupted`，增强层保留上次已阻塞记录，并在新轮次完成后恢复管理资格。该证据来自此前 `0.7.4` 候选，证明重启恢复时序，不能作为 `0.7.49` 本轮终态资格的现场回执。
+本轮通过 `unshare -Urn` 建立用户与网络命名空间，仅启用回环接口，并用临时 Desktop 副本、Xvfb、App Server、CDP 和回环模型运行现有脚本。Electron 在该命名空间内需要临时 `--no-sandbox` 启动参数。该参数只用于验收环境，没有写入产品脚本。正式运行参数为 `bash /tmp/run-native-sidebar-userns.sh 26.1201.41126 0 1 1`，冷启动参数为同一脚本并设置 `COLD_RESTART_LIVE=1`。原始日志保存在 `/tmp/work1-live-0.7.51-userns-lifecycle.log`、`/tmp/work1-live-0.7.51-userns-failure-observed.log`、`/tmp/work1-live-0.7.51-userns-cold-restart-3.log`，运行时日志在 `/tmp/test-home/runtime/logs/runtime.jsonl` 和 `/tmp/test-home/runtime/logs/desktop.log`。
 
-本轮先按原脚本检查网络隔离，`unshare -n true` 返回 `Operation not permitted`，因此无法创建脚本要求的仅回环网络命名空间。随后在临时隔离目录 `/tmp/work1-live-yemWTg` 中去掉仅用于环境门禁的 loopback 断言，保留真实 Desktop 副本、App Server、Xvfb、原生 CDP 和回环模型。该尝试针对 `0.7.49` runtime，副本启动回执确认 `action: unchanged`、Codex `26.1201.41126`，并写入 `logs/runtime.jsonl`。Desktop 首屏停在个性化引导，`native-sidebar.mjs` 的 `shell` 等待超时。运行日志中的失败窗口为 `{"url":"/index.html","text":"嗨！…选择您的工作类型…"}`，运行时日志随后重复记录 `Codex desktop application context is unavailable`，最终没有生成 `native-stop-without-attribution`、`native-lifecycle-failure` 或其他生命周期回执。原始证据为 `/tmp/work1-live-yemWTg/run-verified.log`、`/tmp/work1-live-yemWTg/home/runtime/logs/runtime.jsonl` 和 `/tmp/work1-live-yemWTg/home/runtime/logs/desktop.log`。`0.7.51` 尚未取得新的现场回执。
+### 当前候选的原生停止与等待
 
-该失败已区分为两个独立环境条件。当前执行器不能创建真实网络命名空间。复制的 Desktop 虽然加载了 Enhancer 并监听看板端口，但没有可用的官方 AppScope，App Server 还记录了 `Sign in to ChatGPT to start a durable thread`。完成现场验收需要一台能创建仅回环网络命名空间的 Linux 来宾，使用同一 Desktop 构建和候选运行时，并提供可启动本机 App Server 的已初始化隔离 Desktop 资料。登录或初始化完成后，`native-composer-cdp.mjs` 的 `seedIdentity` 才能在原生 shell 取得 AppScope。
+`native-stop-without-attribution` 读回 `previousState: "in_progress"`、`state: "blocked"`、`deferred: "deferred"`、`archived: "archived"`。同一场景实际经过原生 Stop、`thread/interrupt` 成功、侧栏状态读回、账本搁置和归档，说明缺少发起者归因时仍能确认终止并正常管理。
+
+审批等待场景的同一轮次读回为 `in_progress` 版本 3、`blocked` 版本 4、`in_progress` 版本 5、`blocked` 版本 6、`in_progress` 版本 7、`review` 版本 8，重载后仍为 `review` 版本 8。输入等待场景读回为 `in_progress` 版本 1、`blocked` 版本 2、`in_progress` 版本 3、`blocked` 版本 4、`in_progress` 版本 5、`review` 版本 6，重载后仍为 `review` 版本 6。两个等待阶段的 `blocked` 卡片均拒绝搁置和归档，版本单调递增且每次读回保持同一 `turnId`。这些读回来自 `native-lifecycle-phase`、`native-lifecycle-waits` 和 `native-lifecycle-reload` 标记。
+
+### 异常失败的可复现边界
+
+回环模型返回 HTTP 500 后，原生读回为 `state: "blocked"`、原因「执行遇到系统异常，需要处理后继续。」、`turnStatus: "failed"`、有效 `turnCompletedAt`，但 `canDefer: false`、`canArchive: false`。原始标记为 `native-lifecycle-failure-unconfirmed`，会话 ID 为 `01a2664c-6e6f-7963-9edf-ad5f949cdefd`，轮次 ID 为 `01a2664c-6f6b-7683-b7ef-4b08b637b196`。此时原生没有活动轮次，补发 `turn/interrupt` 返回 `no active turn to interrupt`，`thread/resume` 也没有把 `systemError` 转为可管理终态。该反例说明“失败轮次已经结束”与“宿主确认可搁置”之间仍缺少一条可执行的确认路径，故异常失败条件现场未通过。
 
 ### 原生等待期间的进程重启
 
-此前在隔离的 `26.1201.41126` 上分别触发命令审批和 Plan 输入，确认原生会话进入等待后关闭 Desktop，并确认两个 App Server 进程均退出。新进程的 `thread/turns/list` 找到同一轮次，状态为 `interrupted`，没有完成时间或错误。`thread/resume` 返回空闲会话，再读原轮次仍为 `interrupted`。该构建未延续停机前的等待请求。两个场景保留上次确认的「已阻塞」，看板进入恢复区并拒绝普通打开。通过原生接口开始不同轮次，读到实际完成后恢复为「待审阅」，普通打开成功。审批账本版本从 4 变为 5，输入从 2 变为 3。日志 `approval-retest.log`、`input-retest.log` 和复验夹具 `suite-waits/` 位于 `/tmp/enhancer-cold-restart.FC0mdh/`。
+当前候选的完整冷启动复验如下。
+
+`native-cold-restart.mjs` 在同一 Desktop 构建和候选运行时下完成了完整退出与重启。读回标记包括 `cold-restart-old-processes-stopped`、`cold-restart-peer-changes`、`cold-restart-new-app-server`、`cold-restart-first-snapshot` 和 `cold-restart-recovered`。重启后的首次快照显示旧搁置会话仍保留 `lastState: "deferred"`，外部归档会话不再出现在活动列表。离线期间生成的新轮次接管为 `review` 版本 3，未变化的搁置保持版本 2，归档会话可通过归档读回和恢复继续管理。该场景证明完整退出 Desktop 与 App Server 后能核对中断事实、恢复管理资格，并保留人工决定。
+
+本轮仍保留此前 `0.7.49` 首屏停在个性化引导的历史失败日志 `/tmp/work1-live-yemWTg`，它不再代表当前候选。当前候选的现场运行已经进入真实原生 shell 和生命周期分支。隔离环境仍有 DBus、FUSE 和登录观察告警，未影响本轮本机 fixture、App Server、原生 CDP 和看板读回。
 
 ## 验收结论
 
 ### 已通过
 
 - 自动化验证了缺少 `completedAt` 且无中断归因时，只要轮次身份、顺序和当前读回可靠，即进入已阻塞。
-- 异常失败和原因未知的终止型阻塞均能搁置和归档，且归档请求继续经过原生读回和宿主资格核对。
+- 自动化夹具验证异常失败和原因未知的终止型阻塞均能搁置和归档。当前候选的真实 Desktop 反例显示 `systemError + failed` 尚未达到这条资格边界。
 - 执行中、等待批准和等待输入时，搁置和归档均被拒绝。
 - 搁置后重复读取同一终态不撤销人工决定，也不推进无意义版本。新执行轮次可以重新接管，迟到的旧阶段不能覆盖新事实。
 - 账本身份、记录版本、连接代次和统一 `decideHostWrite` 持久化边界保持有效。
@@ -74,8 +84,8 @@
 ### 未通过或待补证
 
 - 冻结模型验证体系已由最新 `main` 退役。本报告保留旧候选的 239／275 条边不匹配作为历史记录，不再把它作为当前发布门槛。
-- 当前候选尚未取得真实 Desktop 对原生停止、无归因 `interrupted + idle`、搁置后归档以及异常失败归档的隔离回执。
-- 能可靠确认用户主动停止并进入待审阅的原生发起者归因仍未在增强层获得现场证据。
+- 当前候选的真实 Desktop 已取得原生停止、无归因 `interrupted + idle`、等待拒绝和完整冷启动回执。异常失败场景读到 `turnStatus: failed` 与有效 `turnCompletedAt`，但 `canDefer=false`、`canArchive=false`，这是影响工作 1 的实现或协议确认缺陷。
+- 原生 Stop 的现场回执确认了无归因中断进入已阻塞。带有可靠用户发起者归因并进入待审阅的现场样本仍未覆盖。
 
 ### 不在本轮覆盖
 
@@ -87,13 +97,13 @@
 
 | 验收条件 | 实际观察 | 源码、测试和原始证据 | 状态 | 是否影响工作 1 |
 | --- | --- | --- | --- | --- |
-| 原生点击停止后确认轮次终止。缺少发起者归因时进入已阻塞 | 自动化夹具确认 `idle + interrupted` 且 `error` 无 `codexErrorInfo` 时进入 `blocked`，并允许后续人工操作。真实 Desktop 未进入原生停止操作 | `src/extensions/activity.ts:61-69`、`src/extensions/discovery.test.ts:1236-1284`。原生补证未生成 | 部分通过 | 是 |
-| 终止型阻塞可搁置、归档 | `failed` 和无归因 `interrupted` 均在夹具中读到 `canDefer=true`、`canArchive=true`，搁置后归档写入成功。真实 Desktop 未执行 | `src/extensions/discovery.test.ts:1286-1338`、`acceptance/live/sidebar/native-sidebar-lifecycle.mjs:265-300` | 自动化通过，现场未覆盖 | 是 |
-| 模型请求异常失败且确认终止后可搁置、归档 | 回环模型失败夹具已实现完整操作顺序。当前现场停在 native shell，未发出模型请求 | `acceptance/live/sidebar/native-sidebar-lifecycle.mjs:265-300`。`run-verified.log` | 自动化通过，现场未覆盖 | 是 |
-| 等待批准或等待输入期间搁置和归档被拒绝 | 两种 `activeFlags` 均读到 `blocked`，且两项资格为 `false`，写入被拒绝 | `src/extensions/discovery.test.ts:1341-1373`、`native-sidebar-lifecycle.mjs:183-227` | 自动化通过，现场未覆盖 | 是 |
-| 等待期间完整退出 Desktop 和 App Server，重启后核对中断事实并恢复管理资格 | 历史 `0.7.4` 证据记载等待批准和输入时退出后读为 `interrupted`，新轮次完成后恢复。该目录 `/tmp/enhancer-cold-restart.FC0mdh/` 当前为空，无法重新读取原始账本。`0.7.51` 未取得新回执 | `acceptance/session-architecture-20261210.zh.md:257-267`、`native-cold-restart.mjs`。本轮无新日志 | 历史通过，当前候选未覆盖 | 是 |
-| 终止型阻塞搁置后重复观察和重启不撤销人工决定，新轮次可接管 | 自动化确认重复终态不推进版本，旧阶段不覆盖人工搁置，新轮次进入 `in_progress` | `src/extensions/discovery.test.ts:1236-1284、1401-1457、1687-1736` | 自动化通过，现场未覆盖 | 是 |
-| 正常结束进入待审阅 | 有或没有 `completedAt` 的可靠 `completed` 读回均进入 `review`，并可继续搁置和归档 | `src/extensions/activity.ts:77-97`、`src/extensions/activity.test.ts:55-68`、`src/extensions/discovery.test.ts:1341-1388` | 自动化通过，现场未覆盖 | 是 |
+| 原生点击停止后确认轮次终止。缺少发起者归因时进入已阻塞 | 当前候选真实 Desktop 读到 `in_progress` 后经原生 Stop 和成功 `thread/interrupt` 进入 `blocked`，随后搁置并归档成功 | `acceptance/live/sidebar/native-sidebar.mjs`、`/tmp/work1-live-0.7.51-userns-lifecycle.log` 的 `native-stop-without-attribution`；`src/extensions/activity.ts:61-69`、`src/extensions/discovery.test.ts:1236-1284` | 通过 | 否 |
+| 终止型阻塞可搁置、归档 | 无归因中断的真实 Desktop 场景已读到 `deferred` 和 `archived`。异常失败的自动化夹具通过，但真实 `systemError + failed` 仍不可搁置和归档 | `native-stop-without-attribution` 同上；`src/extensions/discovery.test.ts:1286-1338`、`acceptance/live/sidebar/native-sidebar-lifecycle.mjs:265-300`；`native-lifecycle-failure-unconfirmed` | 部分通过 | 是 |
+| 模型请求异常失败且确认终止后可搁置、归档 | 回环模型 HTTP 500 后读到 `blocked`、`turnStatus: failed`、有效 `turnCompletedAt`，但 `canDefer=false`、`canArchive=false`。`turn/interrupt` 返回 `no active turn to interrupt`，`thread/resume` 后仍未获得管理资格 | `/tmp/work1-live-0.7.51-userns-failure-observed.log` 的 `native-lifecycle-failure-unconfirmed`；`src/extensions/service.ts:324-336, 496-500` | 未通过 | 是 |
+| 等待批准或等待输入期间搁置和归档被拒绝 | 当前候选真实 Desktop 的审批和输入等待读回均为 `blocked`，两项资格均为 `false`，继续执行后恢复为 `review` | `/tmp/work1-live-0.7.51-userns-lifecycle.log` 的 `native-lifecycle-waits`、`native-lifecycle-reload`；`src/extensions/discovery.test.ts:1341-1373` | 通过 | 否 |
+| 等待期间完整退出 Desktop 和 App Server，重启后核对中断事实并恢复管理资格 | 当前候选完整退出和重启后读到旧搁置 `lastState: deferred`，离线新轮次接管为 `review` 版本 3，未变化搁置保持版本 2，外部归档不重新出现在活动列表 | `/tmp/work1-live-0.7.51-userns-cold-restart-3.log` 的 `cold-restart-old-processes-stopped`、`cold-restart-new-app-server`、`cold-restart-first-snapshot`、`cold-restart-recovered`；`acceptance/live/sidebar/native-cold-restart.mjs` | 通过 | 否 |
+| 终止型阻塞搁置后重复观察和重启不撤销人工决定，新轮次可接管 | 当前候选停止场景搁置后归档，审批和输入场景在同一轮次保持版本和 `turnId` 单调，新轮次重新进入 `in_progress`。冷启动场景保留旧搁置并由新轮次接管 | `/tmp/work1-live-0.7.51-userns-lifecycle.log`、`/tmp/work1-live-0.7.51-userns-cold-restart-3.log`；`src/extensions/discovery.test.ts:1236-1284、1401-1457、1687-1736` | 通过 | 否 |
+| 正常结束进入待审阅 | 当前候选审批和输入等待完成后均读回 `review`。缺少 `completedAt` 的原生样本仍未取得，但代码和服务回归已覆盖 | `/tmp/work1-live-0.7.51-userns-lifecycle.log` 的 `native-lifecycle-reload`；`src/extensions/activity.ts:77-97`、`src/extensions/activity.test.ts:55-68`、`src/extensions/discovery.test.ts:1341-1388` | 通过，原生无时间戳未覆盖 | 否 |
 
 ## 产品契约一致性核查
 
@@ -120,4 +130,4 @@ runtimePhase(
 
 当前状态为**部分完成**。代码和自动化回归已覆盖终止型阻塞、正常完成、等待拒绝、人工搁置、重复观察、新轮次接管以及打开阅读关闭的生命周期保持。当前代码提交 `e66ad537`、Enhancer `0.7.51`、Desktop `26.1201.41126` 的自动检查为 `npm test` 616 通过、3 跳过、0 失败，`npm run typecheck` 和 `npm run build` 通过，`npm run lint` 退出码 0 并保留仓库既有 259 条复杂度警告，侧栏脚本 `node --check` 通过。
 
-现场证据仍缺少当前候选的原生停止、原生失败归档和完整进程重启三组回执。补齐可用 AppScope 的隔离 Desktop，并重新取得 `0.7.51` 的原生回执后，才能标记为已完成。
+当前候选的原生停止、等待拒绝和完整进程重启已经取得回执。剩余阻塞是异常失败的终止确认路径。当前原生 `systemError` 对已失败且有 `completedAt` 的轮次仍不给予搁置和归档资格，且没有可用的原生终止确认请求。需要先明确协议或实现如何把这类失败读回提升为可管理终态，再补一条真实 Desktop 的搁置与归档回执，工作 1 才能标记为已完成。
