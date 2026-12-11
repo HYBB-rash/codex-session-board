@@ -12,7 +12,7 @@
 
 卡片可用性、原生会话跳转、链接和优先级修改共用当前连接的目录查询。看板先列活跃卡片，随后跳过已列过同一 ID 的归档卡片。Remote Control 可以提供已确认的读取路由，SSH 链接和任务修改仍须各自核对权限。
 
-[`turnInput`](activity.ts)要求已加载并排序的用户消息 ID 及其轮次，避免普通刷新使编辑过期。核对[冻结模型适配器](../../acceptance/typescript-adapter.mjs)的 `input_ids_ignore_order_and_assistant_updates`。
+[`turnInput`](activity.ts)要求已加载并排序的用户消息 ID 及其轮次，避免普通刷新使编辑过期。对应行为由生产模块测试覆盖，包括顺序变化、助手输出和未完成读取。
 
 写入、归档认领、重放及恢复见[看板记录与恢复](../../docs/subsystems/recovery.zh.md)，旧库投影见[迁移模块](../migration/README.zh.md)。重连后，归档结果和迁移预览可再次读回账本保留的回执。
 

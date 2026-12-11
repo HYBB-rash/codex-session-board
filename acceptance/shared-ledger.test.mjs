@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { createBoardFixture } from "./typescript-fixture.mjs";
+import { createBoardFixture } from "./board-fixture.mjs";
 
 if (process.argv[2] === "--ledger-writer") {
     const [, , , directory, surface, userId] = process.argv;

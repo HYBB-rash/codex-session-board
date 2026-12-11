@@ -10,7 +10,7 @@ import { connectBoard } from "../dist/compat/client.js";
 import { createMcpHandler } from "../dist/compat/mcp.js";
 import { startBoardServer } from "../dist/compat/server.js";
 import { labels } from "../dist/extensions/placement.js";
-import { createBoardFixture } from "./typescript-fixture.mjs";
+import { createBoardFixture } from "./board-fixture.mjs";
 
 const require = createRequire(import.meta.url);
 globalThis.window = { setTimeout, clearTimeout };

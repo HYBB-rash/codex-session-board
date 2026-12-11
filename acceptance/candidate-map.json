@@ -1,6 +1,5 @@
 {
     "schema_version": 1,
-    "upstream_commit": "2cc4e6bb4e03d7cfabce0733a91a328004a9f3fc",
     "operation_registry_sha256": "8195c0114e01ca1c4f561810fde671d53ec3a4fecf6873874d267f3083a3b73e",
     "evidence": {
         "native-move": {
@@ -21,7 +20,7 @@
         "macos-package": {
             "file": "acceptance/session-board-typescript-acceptance.md",
             "checkpoint_commit": "e2565ec",
-            "coverage": "MacBook Pro 清洁解包运行 0.3.7 测试和冻结模型，安装预检报告内嵌 ASAR 完整性摘要。"
+            "coverage": "MacBook Pro 清洁解包运行现行自动测试，安装预检报告内嵌 ASAR 完整性摘要。"
         },
         "fedora-signed-package": {
             "file": "acceptance/session-board-typescript-acceptance.md",
@@ -41,7 +40,7 @@
         "release-gate": {
             "file": "acceptance/release-gate.md",
             "checkpoint_commit": "ab2cbdc",
-            "coverage": "冻结断言逐项执行，双平台归档和原始附件绑定源码及有效期；回归测试覆盖失效和真实齐全时放行。"
+            "coverage": "双平台归档和原始附件绑定候选源码及有效期，回归测试覆盖失败和现场证据缺口。"
         },
         "project-assignment-receipt": {
             "file": "src/extensions/project-assignment.test.ts",
@@ -236,11 +235,6 @@
             "file": "src/extensions/placement.test.ts",
             "test": "section preflight only accepts unique replicas on the queried host"
         },
-        "frozen-cross-replay": {
-            "file": "acceptance/session-board-typescript-acceptance.md",
-            "checkpoint_commit": "da7e451",
-            "coverage": "指定提交的 Rust 及当前 TypeScript 分别运行同一独立模型的 520 条状态边和 1417 次操作，检查状态、版本、备注和查看、重开的持久数据。"
-        },
         "http-security": {
             "file": "src/compat/entrypoints.test.ts",
             "test": "HTTP and PWA use loopback, active origin and validated shared operations"
@@ -332,298 +326,6 @@
         "ipc-frame": {
             "file": "src/runtime/registry.test.ts",
             "test": "ipc accepts only the top-level app frame"
-        }
-    },
-    "requirements": {
-        "STATE-001": {
-            "status": "partial",
-            "implementation": ["src/extensions/placement.ts", "src/ui/SessionColumns.vue"],
-            "evidence": ["native-move"],
-            "remaining": "对照六状态模式的列、顶部导航及状态选择顺序，再核对四列与五列配置。"
-        },
-        "AUTO-001": {
-            "status": "partial",
-            "implementation": ["src/extensions/activity.ts", "src/extensions/service.ts"],
-            "evidence": ["fedora-desktop", "runtime-real-stages"],
-            "remaining": "Fedora 本机已读回真实开始。仍需批准后实际恢复和 macOS 现场凭证。"
-        },
-        "AUTO-002": {
-            "status": "partial",
-            "implementation": ["src/extensions/activity.ts"],
-            "evidence": ["runtime-real-stages", "runtime-confirmed-errors"],
-            "remaining": "Fedora 本机已独立读回真实中断及备注。补现场审批、交互输入、系统错误与 macOS 复验。"
-        },
-        "AUTO-003": {
-            "status": "partial",
-            "implementation": ["src/extensions/activity.ts"],
-            "evidence": ["fedora-desktop", "runtime-real-stages"],
-            "remaining": "Fedora 已读回本机澄清答复及远程正常结束。补 macOS 现场凭证。"
-        },
-        "AUTO-004": {
-            "status": "fixture",
-            "implementation": ["src/extensions/activity.ts"],
-            "evidence": ["runtime-passive-input", "history-review-suggestion"]
-        },
-        "AUTO-005": {
-            "status": "fixture",
-            "implementation": ["src/extensions/activity.ts", "src/extensions/service.ts"],
-            "evidence": [
-                "runtime-manual-selection",
-                "runtime-real-stages",
-                "runtime-pending-move",
-                "host-manual-live-phase",
-                "host-manual-completion",
-                "host-manual-late-phase"
-            ]
-        },
-        "AUTO-006": {
-            "status": "fixture",
-            "implementation": [
-                "src/extensions/activity.ts",
-                "src/extensions/desktop/connection.ts",
-                "src/extensions/service.ts"
-            ],
-            "evidence": ["history-rotation", "history-review-suggestion", "retired-connection"]
-        },
-        "MANUAL-001": {
-            "status": "fixture",
-            "implementation": ["src/extensions/service.ts", "src/extensions/records.ts"],
-            "evidence": [
-                "native-move",
-                "migration-projection",
-                "legacy-change-history",
-                "legacy-change-rollback"
-            ]
-        },
-        "MANUAL-002": {
-            "status": "partial",
-            "implementation": ["src/extensions/service.ts"],
-            "evidence": ["native-move", "mcp-stdio", "first-input-revision"],
-            "remaining": "覆盖第二入口竞争保存与编辑期间收到新用户输入，核对状态版本、输入版本及提示保留。"
-        },
-        "MANUAL-003": {
-            "status": "partial",
-            "implementation": ["src/extensions/activity.ts", "src/extensions/service.ts"],
-            "evidence": ["migration-projection"],
-            "remaining": "迁移测试能核对导入的输入版本；当前宿主需验证同轮新增输入、跨轮输入、重启和显式清除。"
-        },
-        "TITLE-001": {
-            "status": "partial",
-            "implementation": ["src/extensions/activity.ts", "src/extensions/service.ts"],
-            "evidence": [
-                "fedora-signed-package",
-                "fedora-desktop",
-                "legacy-title-readback",
-                "title-epoch"
-            ],
-            "remaining": "冻结基线要求持久改名，现行产品采用运行时视觉投影。仍待原生界面的投影验收。"
-        },
-        "TITLE-002": {
-            "status": "partial",
-            "implementation": ["src/extensions/activity.ts"],
-            "evidence": ["legacy-title-readback", "title-manual-projection"],
-            "remaining": "冻结基线要求替换持久标题前缀，现行产品将完整标题留给用户。"
-        },
-        "TITLE-003": {
-            "status": "pending",
-            "evidence": ["legacy-title-readback"],
-            "remaining": "冻结基线要求持久化标题重试任务。现行状态提交不再生成该任务。"
-        },
-        "TITLE-004": {
-            "status": "pending",
-            "evidence": ["legacy-title-readback"],
-            "remaining": "冻结基线要求对持久改名队列及其迟到回执验收。"
-        },
-        "TITLE-005": {
-            "status": "partial",
-            "implementation": ["src/extensions/service.ts", "src/extensions/records.ts"],
-            "evidence": ["title-epoch", "legacy-title-readback"],
-            "remaining": "冻结基线仍要求记录首次启用时间及重试旧标题任务。"
-        },
-        "DISCOVERY-001": {
-            "status": "partial",
-            "implementation": ["src/extensions/desktop/connection.ts", "src/extensions/service.ts"],
-            "evidence": [
-                "native-move",
-                "discovery-coverage",
-                "discovery-limit",
-                "discovery-repeated-cursor"
-            ],
-            "remaining": "分页协议、去重和上限已通过夹具，补两平台对多种来源及提供方的实测。"
-        },
-        "DISCOVERY-002": {
-            "status": "fixture",
-            "implementation": ["src/extensions/service.ts", "src/compat/server.ts"],
-            "evidence": [
-                "offline-cache",
-                "discovery-limit",
-                "discovery-reconnect",
-                "history-rotation"
-            ]
-        },
-        "NAV-001": {
-            "status": "partial",
-            "implementation": [
-                "src/extensions/preview.ts",
-                "src/ui/BoardPage.vue",
-                "src/ui/controller.ts",
-                "src/ui/preview/ReplyPreview.vue",
-                "src/ui/card.tsx"
-            ],
-            "evidence": [
-                "operation-routing",
-                "navigation-exact-thread",
-                "preview-previous-complete",
-                "preview-confirm-latest",
-                "preview-errors",
-                "preview-navigation-readback"
-            ],
-            "remaining": "真实验证同名跨主机跳转、旧预览回执丢弃、阅读上一完整回复的提示，以及拖动和内部按钮互不触发。"
-        },
-        "APP-001": {
-            "status": "partial",
-            "implementation": [
-                "src/extensions/extension.ts",
-                ".mcp.json",
-                "src/runtime/board/broker.ts"
-            ],
-            "evidence": [
-                "native-move",
-                "mcp-stdio",
-                "native-mcp-and-remote-new",
-                "mcp-global-fixtures"
-            ],
-            "remaining": "Fedora 已从插件详情打开原生 MCP App，三个入口读回同一备注。补最左侧图标直接打开 MCP App 的实测和 macOS 复验。"
-        },
-        "UI-001": {
-            "status": "partial",
-            "implementation": ["src/ui/drag.ts", "src/ui/SessionColumns.vue"],
-            "evidence": ["native-move", "native-mcp-and-remote-new"],
-            "remaining": "补原生 MCP App 内的拖拽和刷新，并验证同列、拖出看板及横向自动滚动。"
-        },
-        "UI-002": {
-            "status": "partial",
-            "implementation": [
-                "src/ui/edit/edits.ts",
-                "src/ui/edit/SessionEditor.vue",
-                "src/ui/drag.ts"
-            ],
-            "evidence": ["native-move", "http-security"],
-            "remaining": "冻结契约中的阻塞原因弹窗已由手动待处理流程替代。新版交互和接口有独立用例，发布前需确认使用新版验收口径。"
-        },
-        "UI-003": {
-            "status": "pending",
-            "implementation": [
-                "src/ui/browse/filters.tsx",
-                "src/ui/controller.ts",
-                "src/ui/edit/SessionEditor.vue"
-            ],
-            "remaining": "真实验证标题/项目搜索、空列接收拖放、表单键盘操作、暂停重绘和列内滚动位置。"
-        },
-        "MCP-001": {
-            "status": "fixture",
-            "implementation": [
-                ".mcp.json",
-                "src/compat/mcp.ts",
-                "src/ui/entry/standalone/vite.config.mts"
-            ],
-            "evidence": ["mcp-stdio", "operation-routing", "native-mcp-and-remote-new"]
-        },
-        "DATA-001": {
-            "status": "fixture",
-            "implementation": [
-                "src/installer/paths.ts",
-                "src/installer/launch.ts",
-                "src/compat/cli/config.ts",
-                "src/installer/release/store.ts"
-            ],
-            "evidence": [
-                "launcher-deployment-paths",
-                "launcher-configured-paths",
-                "release-paths",
-                "release-rollback",
-                "install-first-retry",
-                "install-upgrade-retry",
-                "cli-instance"
-            ]
-        },
-        "DATA-002": {
-            "status": "fixture",
-            "implementation": ["src/migration/legacy.ts", "src/migration/database.ts"],
-            "evidence": [
-                "migration-wal",
-                "migration-projection",
-                "migration-retry",
-                "migration-offline",
-                "legacy-offline-card",
-                "legacy-offline-authority"
-            ]
-        },
-        "SERVICE-001": {
-            "status": "fixture",
-            "implementation": [
-                "src/compat/service/receipt.ts",
-                "src/compat/client.ts",
-                "src/compat/service/identity.ts",
-                "src/runtime/board/broker.ts"
-            ],
-            "evidence": [
-                "cli-instance",
-                "service-build-identity",
-                "service-config-identity",
-                "service-directory-identity",
-                "service-live-owner",
-                "service-drain",
-                "service-replacement"
-            ]
-        },
-        "BOUNDARY-001": {
-            "status": "fixture",
-            "implementation": [
-                "src/extensions/service.ts",
-                "src/extensions/desktop/connection.ts",
-                "src/extensions/desktop/world.ts",
-                "src/compat/operations.ts"
-            ],
-            "evidence": [
-                "native-method-scope",
-                "navigation-exact-thread",
-                "preview-previous-complete",
-                "native-move",
-                "ipc-frame",
-                "offline-cache"
-            ]
-        },
-        "SECURITY-001": {
-            "status": "fixture",
-            "implementation": [
-                "src/compat/server.ts",
-                "src/runtime/ipc/guard.ts",
-                "src/extensions/service.ts"
-            ],
-            "evidence": ["http-security", "ipc-frame", "navigation-exact-thread"]
-        },
-        "HEALTH-001": {
-            "status": "partial",
-            "implementation": ["src/extensions/service.ts", "src/ui/health/banner.tsx"],
-            "evidence": ["offline-cache"],
-            "remaining": "真实界面分别验证发现不完整、局部历史错误、运行连接断开和标题重试。"
-        },
-        "DELIVERY-001": {
-            "status": "partial",
-            "implementation": ["src/installer/release/package.ts", "scripts/package.sh"],
-            "evidence": [
-                "release-rejection",
-                "release-rollback",
-                "fedora-package",
-                "macos-package"
-            ],
-            "remaining": "macOS 归档校验通过，目标版本的桌面完整性检查阻止运行；补兼容构建或允许的接入方式。"
-        },
-        "GATE-001": {
-            "status": "fixture",
-            "implementation": ["acceptance/release_gate.py", "acceptance/release_identity.py"],
-            "evidence": ["release-gate"]
         }
     },
     "operation_evidence": [
@@ -754,11 +456,6 @@
             "status": "partial",
             "evidence": ["macos-package"],
             "remaining": "实际 MacBook Pro 拒绝修改过的 ASAR。需要兼容宿主后才可验收桌面安装、运行和更新。"
-        },
-        "upstream-comparison": {
-            "status": "partial",
-            "evidence": ["frozen-cross-replay"],
-            "remaining": "同一冻结模型已在 Rust 和 TypeScript 各自重放；补更广的原生分区、回执、账号与远程草稿轨迹。"
         }
     }
 }

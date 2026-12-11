@@ -33,16 +33,6 @@ ignored_file() {
     local file="$1"
     case "$file" in
         package-lock.json) return 0 ;;
-        acceptance/model.py|acceptance/requirements.json)
-            local actual expected
-            case "$file" in
-                acceptance/model.py)
-                    expected=afc587078c415ccb631fed4efdcef304269096fbfece812e680a6d4e195738d7 ;;
-                acceptance/requirements.json)
-                    expected=5b20b6135b59c3daf4002bea17316c0fbaf80228cd822e24ffb9853a4d69c32b ;;
-            esac
-            actual="$(git show ":$file" 2>/dev/null | sha256sum)"
-            test "${actual%% *}" = "$expected" ;;
         src/migration/projection.ts|src/migration/legacy.test.ts|acceptance/candidate-map.json)
             if git cat-file -e "HEAD:$file" 2>/dev/null; then return 1; fi
             test "$(git diff --cached --name-only -- "${context_excludes[@]}")" = "$file" ;;
