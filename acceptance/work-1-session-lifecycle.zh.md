@@ -30,9 +30,9 @@
 
 | 检查 | 结果 | 证据 |
 | --- | --- | --- |
-| `npm test` | 通过 615 项，跳过 3 项，失败 0 项 | `/tmp/work1-session-lifecycle-test.log` |
-| `npm run typecheck` | 通过 | `/tmp/work1-typecheck.log` |
-| `npm run lint` | 通过，保留仓库既有复杂度警告 | `/tmp/work1-lint.log` |
+| `npm test` | 通过 615 项，跳过 3 项，失败 0 项 | `/tmp/work1-final-test.log` |
+| `npm run typecheck` | 通过 | `/tmp/work1-typecheck-final.log` |
+| `npm run lint` | 通过，保留仓库既有复杂度警告 | `/tmp/work1-lint-final.log` |
 | `node --check` 原生验收脚本 | 通过 | `acceptance/live/sidebar/native-sidebar*.mjs` |
 | 冻结模型对照 | 不适用。主线已退役独立冻结模型验证体系 | 主线退役提交 `f38c3e73`、`d4914cf4`、`26593506` |
 
