@@ -1,6 +1,6 @@
 # 工作 1 会话生命周期验收
 
-**截至 2026 年 12 月 11 日，Codex 本机生命周期的实现与自动化回归已收口。候选 `0.7.48` 的代码提交为 `ae35455e`，文档与验收记录仍需随本报告单独提交。真实 Desktop 的本轮中断、失败和完整重启复验尚未在当前执行环境取得新回执，因此工作 1 暂不标记为已完成。**
+**截至 2026 年 12 月 11 日，Codex 本机生命周期的实现与自动化回归已收口。候选 `0.7.49` 的代码提交为 `ae35455e` 和 `15509858`，文档与验收记录仍需随本报告单独提交。真实 Desktop 的本轮中断、失败和完整重启复验尚未在当前执行环境取得新回执，因此工作 1 暂不标记为已完成。**
 
 任务依据为[工作 1](https://app.notion.com/p/431af2b8b4e081d282cad92dc32ce4dd)、[产品原则](../docs/product-principles.zh.md)、[会话生命周期架构验收](session-architecture-20261210.zh.md)和[验收入口](README.md)。本轮 worktree 为 `/home/herman/.codex/worktrees/work-1-lifecycle-closeout/codex-enhance-demo`，分支为 `codex/work-1-lifecycle-closeout`。
 
@@ -30,11 +30,11 @@
 
 | 检查 | 结果 | 证据 |
 | --- | --- | --- |
-| `npm test` | 通过 612 项，跳过 3 项，失败 0 项 | `/tmp/work1-session-lifecycle-test.log` |
+| `npm test` | 通过 615 项，跳过 3 项，失败 0 项 | `/tmp/work1-session-lifecycle-test.log` |
 | `npm run typecheck` | 通过 | `/tmp/work1-typecheck.log` |
 | `npm run lint` | 通过，保留仓库既有复杂度警告 | `/tmp/work1-lint.log` |
 | `node --check` 原生验收脚本 | 通过 | `acceptance/live/sidebar/native-sidebar*.mjs` |
-| `python3 -B acceptance/verify-typescript.py --model-only` | 未通过，冻结四列模型仍有 239／275 条边不匹配 | `/tmp/work1-model.log` |
+| 冻结模型对照 | 不适用。主线已退役独立冻结模型验证体系 | 主线退役提交 `f38c3e73`、`d4914cf4`、`26593506` |
 
 新增和保留的关键回归包括：
 
@@ -50,7 +50,7 @@
 
 ## 隔离客户端证据
 
-已有的等待、窗口重载和完整进程重启证据仍可供本轮复用。`/tmp/enhancer-cold-restart.FC0mdh/` 记录了 Desktop `26.1201.41126` 在等待批准和等待输入期间退出后，原轮次读为 `interrupted`，增强层保留上次已阻塞记录，并在新轮次完成后恢复管理资格。该证据来自此前 `0.7.4` 候选，证明重启恢复时序，不能作为 `0.7.48` 本轮终态资格的现场回执。
+已有的等待、窗口重载和完整进程重启证据仍可供本轮复用。`/tmp/enhancer-cold-restart.FC0mdh/` 记录了 Desktop `26.1201.41126` 在等待批准和等待输入期间退出后，原轮次读为 `interrupted`，增强层保留上次已阻塞记录，并在新轮次完成后恢复管理资格。该证据来自此前 `0.7.4` 候选，证明重启恢复时序，不能作为 `0.7.49` 本轮终态资格的现场回执。
 
 本轮尝试使用 Desktop `26.1201.41126`、独立 `/tmp/test-home`、Xvfb 和当前候选 `dist` 运行 `run-native-sidebar.sh`。执行环境不允许创建真实网络命名空间，且复制的 Desktop 无法提供 `Codex desktop application context`，脚本停在 `native shell`，没有生成可核对的 `native-stop-without-attribution` 或 `native-lifecycle-failure` 回执。该失败已保留在当前终端日志中，不能替代现场证据。
 
@@ -71,7 +71,7 @@
 
 ### 未通过或待补证
 
-- 当前冻结模型对照仍未通过，239／275 条四列边不匹配。冻结模型继续表达旧的直接列操作和旧的终态前提，本轮未修改冻结模型。
+- 冻结模型验证体系已由最新 `main` 退役。本报告保留旧候选的 239／275 条边不匹配作为历史记录，不再把它作为当前发布门槛。
 - 当前候选尚未取得真实 Desktop 对原生停止、无归因 `interrupted + idle`、搁置后归档以及异常失败归档的隔离回执。
 - 能可靠确认用户主动停止并进入待审阅的原生发起者归因仍未在增强层获得现场证据。
 
@@ -79,6 +79,6 @@
 
 - Chat、Work 的真实账号现场写入与归因验收。
 - SSH、Remote Control 的跨路由权威归属与条件提交。
-- 旧冻结模型退役。
+- 旧冻结模型退役已由并行主线提交处理，本轮不重复建设参考模型。
 
-在补齐当前候选的真实 Desktop 中断、失败和完整重启回执，并确认回执与 `0.7.48` 对应后，才能把工作 1 标记为已完成。
+在补齐当前候选的真实 Desktop 中断、失败和完整重启回执，并确认回执与 `0.7.49` 对应后，才能把工作 1 标记为已完成。
