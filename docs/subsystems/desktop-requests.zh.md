@@ -4,7 +4,7 @@
 
 ## 两层回执归属
 
-同一请求号可能被其他窗口使用，同一会话 ID 也可能出现在其他主机。窗口转发收到错窗口回执时，保留原请求等待实际接收方。主机层收到错主机回执时，以当前调用失败结束。两处都忽略会掩盖宿主错投，两处都取走请求则可能让其他窗口提前结束。[窗口回归](../../src/runtime/requests.test.ts) · [宿主回归](../../src/extensions/desktop/connection.test.ts)
+请求号可在不同窗口重复。错窗口回执不取走等待，实际接收方仍能回复。错主机回执让本次请求失败，以暴露宿主错投。[窗口回归](../../src/runtime/requests.test.ts) · [宿主回归](../../src/extensions/desktop/connection.test.ts)
 
 ## 连接退役与实际写入
 
@@ -14,7 +14,7 @@
 
 同一主机 ID 可以换代，文档内也能替换 [官方桥接](../../src/ui/entry/official/inject.ts)。每个[连接代次](../../src/extensions/desktop/connection.ts)只释放自己的资源。已发出的写入可能完成，超时或退役后按[恢复规则](recovery.zh.md)读回。
 
-官方 RPM 的 `26.1209` 构建复用[当前窗口的 App Server 客户端](../../src/runtime/window-rpc.ts)和就绪主机。原写入可能已生效，失败后不能通过旧通道重发。旧版缺少启动资料时可用只读请求重新发现本机连接。明确断开的连接继续等待原生通知。[正式入口实测](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
+官方 RPM 的 `26.1209` 构建把请求绑定到发现时的[原生客户端](../../src/runtime/window-rpc.ts)。同一主机 ID 更换客户端也要换代，发送前和接收回执时都核对归属。只有最新发起的发现可以更新其间未换代的主机。禁止通过旧通道重发写入。旧版缺少启动资料时可用只读请求重新发现本机连接。明确断开的连接继续等待原生通知。[正式入口实测](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
 
 任务侧栏跟随本窗口实际显示的主会话。导航受理可能早于页面显示。Chat 和 Work 沿用[看板的客户端数据](session-board.zh.md#client-data)，缺少对应卡片时不按 ID 补查。侧栏只提示待核对数量，恢复区保留在看板。[主会话观察](../../src/extensions/desktop/main-conversation.ts)
 

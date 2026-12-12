@@ -4,7 +4,7 @@ English | [中文](desktop-requests.zh.md)
 
 ## Two layers of receipt ownership
 
-Another window may use the same request ID, and another host may have the same session ID. Window forwarding leaves a foreign-window reply pending for the actual recipient. A foreign-host reply fails the current host call. Ignoring both would hide a routing error. Consuming both could end another window's request. [Window regression](../../src/runtime/requests.test.ts) · [Host regression](../../src/extensions/desktop/connection.test.ts)
+Request IDs can repeat across windows. Ignore replies from other windows so the target can still reply. A mismatched host fails the request to expose misrouting. [Window regression](../../src/runtime/requests.test.ts) · [Host regression](../../src/extensions/desktop/connection.test.ts)
 
 ## Connection retirement and applied writes
 
@@ -14,7 +14,7 @@ The [window owner](../../src/runtime/board/file-watches.ts) retains unconfirmed 
 
 Host IDs survive reconnection. The [official bridge](../../src/ui/entry/official/inject.ts) can change within a document. Each [generation](../../src/extensions/desktop/connection.ts) releases its own resources. Dispatched writes can finish. Use [readback](recovery.md) after timeout or retirement.
 
-Official `26.1209` RPM builds use the [window’s App Server client](../../src/runtime/window-rpc.ts) and ready hosts. Never replay failed writes over legacy IPC. Older builds missing startup metadata can rediscover local connections through read-only probes. Explicit disconnects await native notification. [Official entry acceptance](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
+Official `26.1209` RPM builds bind calls to the [native client](../../src/runtime/window-rpc.ts) seen during discovery. Replacing the client changes the epoch even under the same host ID. Verify ownership before sending and before accepting a reply. Only the latest discovery can update hosts unchanged since it began. Never replay writes over legacy IPC. Older builds may probe missing startup metadata with reads. Explicit disconnects await native notification. [Official entry acceptance](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
 
 The sidebar follows the main conversation displayed in its window. Navigation can be accepted before display. Chat and Work use [the board’s client data](session-board.md#client-data) without fetching missing cards by ID. The sidebar shows the pending count and the board hosts recovery. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
 
