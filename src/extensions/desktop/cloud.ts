@@ -28,7 +28,8 @@ import {
     confirmCloudMutation,
     parseCloudWrite,
 } from "./cloud-mutation.js";
-import { type CloudProjectTargets, readCloudProjectTargets } from "./cloud-project-actions.js";
+import { nativeProjectOnly } from "./cloud-native-actions.js";
+import type { CloudProjectTargets } from "./cloud-project-actions.js";
 import { cloudConversationPath, isCloudDraftId } from "./conversation-route.js";
 import { type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -350,15 +351,8 @@ async function dispatchCloudChange(
     const read = readCloudConversation(command, resolve, current);
     const result = await confirmCloudMutation(change, {
         read,
-        async send(mutation, before) {
-            if (mutation.kind === "project") {
-                const targets = await readCloudProjectTargets(scope, resolve, before, current);
-                const allowed =
-                    mutation.projectId === null
-                        ? targets.canRemove
-                        : targets.projects.some(({ id }) => id === mutation.projectId);
-                if (!allowed) throw new Error("App 当前不允许将此会话移到所选位置");
-            }
+        async send(mutation) {
+            if (mutation.kind === "project") throw new Error(nativeProjectOnly);
             assertRequestCurrent();
             const rename = mutation.kind === "rename";
             return dispatch.call(
@@ -424,13 +418,9 @@ export async function cloudWorld(
     if (command.action === "read") return readCloudConversation(command, resolve, current)();
     if (command.action === "archive-transcript")
         return readArchivedTranscript(command, resolve, current);
-    if (command.action === "project-targets")
-        return readCloudProjectTargets(
-            scope,
-            resolve,
-            await readCloudConversation(command, resolve, current)(),
-            current,
-        );
+    if (command.action === "project-targets") throw new Error(nativeProjectOnly);
+    if (command.action === "change" && command.change.kind === "project")
+        return { status: "rejected", message: nativeProjectOnly };
     if (command.action === "change") return cloudChange(command, scope, resolve, current);
     const route = entry<(id: string, input: { gizmoId?: string }) => string>(
         resolve(['"/c/:conversationId"', '"/g/:gizmoId/c/:conversationId"', "mv:function"]),
