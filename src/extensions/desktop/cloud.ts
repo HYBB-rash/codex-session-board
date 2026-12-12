@@ -20,6 +20,7 @@ import {
     uniqueCloudProjects,
 } from "../cloud-directory.js";
 import { isCloudRateLimited } from "../cloud-rate-limit.js";
+import type { CloudClientProbe } from "./cloud-client-probe.js";
 import { type CloudDraftRequest, parseCloudDraft, requireCloudPage } from "./cloud-composer.js";
 import {
     type CloudWrite,
@@ -34,6 +35,7 @@ import type { DesktopScope } from "./world.js";
 
 export type CloudRequest =
     | { action: "directory"; checkpoint?: CloudDirectoryCheckpoint }
+    | { action: "client-probe" }
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number; observe?: true }
     | { action: "read"; id: ThreadId; observe?: true; evidence?: true }
@@ -55,6 +57,7 @@ export type CloudCommand = DesktopAccount & { kind: "cloud" } & CloudRequest;
 
 export interface CloudReplies {
     directory: CloudDirectoryScan;
+    "client-probe": CloudClientProbe;
     projects: CloudProject[];
     history: CloudHistoryWindow;
     read: CloudConversation;
@@ -117,6 +120,7 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     const { action, id, projectId, boardRoute, openAttempt, draftId } = value;
     switch (action) {
         case "directory":
+        case "client-probe":
         case "projects":
             return { action };
         case "history":
@@ -394,7 +398,10 @@ function cloudMutationBody(change: CloudWrite["change"]) {
 }
 
 export async function cloudWorld(
-    command: Exclude<CloudCommand, { action: "new" | "loaded-activity" | "submitted-activity" }>,
+    command: Exclude<
+        CloudCommand,
+        { action: "new" | "loaded-activity" | "submitted-activity" | "client-probe" }
+    >,
     scope: DesktopScope,
     resolve: (markers: string[]) => Record<string, unknown>,
     current: () => void,

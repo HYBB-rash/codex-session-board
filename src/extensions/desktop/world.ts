@@ -12,6 +12,7 @@ import type {
 } from "../project-management-types.js";
 import type { TodoComposerBinding } from "../todo/types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
+import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
 import {
     waitForLoadedCloudActivity,
@@ -78,6 +79,7 @@ function requireNativeComposer() {
 }
 
 export interface DesktopScope {
+    queryClient?: QueryClient;
     get<T>(atom: DesktopAtom<T>, key?: string): T;
     watch?(observer: (reader: Pick<DesktopScope, "get">) => void): () => void;
     set: unknown;
@@ -416,16 +418,22 @@ async function updateRegistryProject(
     return true;
 }
 
+function nativeServices(modules: DesktopModules): {
+    appServices?: NativeProjectServices & { localThreadCatalog?: ClientCatalog };
+} {
+    return exported(
+        modules,
+        ["appServices:()=>", "setAppServices:function", "setAppHost:function"],
+        false,
+    );
+}
+
 async function nativeProjectRegistry(
     command: NativeProjectRegistryRequest & DesktopAccount,
     modules: DesktopModules,
     scope: DesktopScope,
 ): Promise<NativeProjectRegistry | NativeProjectValue | null> {
-    const registry: { appServices?: NativeProjectServices } = exported(
-        modules,
-        ["appServices:()=>", "setAppServices:function", "setAppHost:function"],
-        false,
-    );
+    const registry = nativeServices(modules);
     if (!registry.appServices?.projectCatalog)
         throw new Error("当前 Codex 版本的原生项目目录不可用");
     const services = registry.appServices;
@@ -954,7 +962,7 @@ async function desktopCloudCommand(
     account: DesktopAccount,
 ) {
     const atoms = desktopAccountAtoms(modules);
-    if (command.action === "change" && !scope.watch)
+    if ((command.action === "change" || command.action === "client-probe") && !scope.watch)
         throw new Error("此 App 构建无法观察工作区切换");
     const lifetime = new AbortController();
     let retired = false;
@@ -988,6 +996,14 @@ async function desktopCloudCommand(
             current();
             return lifetime.signal.aborted ? null : activity;
         }
+        if (command.action === "client-probe")
+            return await probeCloudClient(
+                scope,
+                nativeServices(modules).appServices?.localThreadCatalog,
+                account,
+                current,
+                () => desktopRouter().state?.location?.pathname,
+            );
         if (command.action === "new") {
             await openCloudComposer(
                 command,
