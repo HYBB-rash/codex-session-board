@@ -1280,3 +1280,35 @@ test("a client summary neither authorizes an edit nor leaves its previous detail
     await request(desktop, { ...account, kind: "cloud", action: "client-directory" });
     await assert.rejects(request(records, executionWrite(proof)), /原生.*证据/);
 });
+
+test("a window's directory receipt can observe a client turn but cannot edit the note", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "client-observation-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(directory);
+    const observation = {
+        id: boardId,
+        title: "Work",
+        origin: "tpp",
+        archived: false,
+        activity: runningObservation,
+    };
+    native.push(account, { coverage: "local", conversations: [observation] }, account, account);
+    await request(workspace, enableCloud);
+    const data = (await request(desktop, {
+        ...account,
+        kind: "cloud",
+        action: "client-directory",
+    })) as { conversations: CloudConversation[] };
+    const proof = data.conversations[0]?.recordEvidence;
+    assert(proof);
+    const update = executionWrite(proof);
+    await assert.rejects(
+        request(records, {
+            ...update,
+            lifecycle: undefined,
+            record: { ...update.record, note: "unexpected" },
+        }),
+        /原生.*证据/,
+    );
+    await request(records, update);
+});

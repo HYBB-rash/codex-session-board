@@ -358,7 +358,6 @@ function desktopBoard(
         archiveResultTargets: (scope) =>
             recent?.cloudArchiveTargets(scope).filter(isThreadId) ?? [],
         observeArchive: (scope, id, archived) => recent?.observeCloudArchive(scope, id, archived),
-        readClientDirectory: (owner) => desktop.cloud({ action: "client-directory" }, owner),
         readConfirmation: (scope, revision) =>
             ipcRenderer.invoke(cloudConfirmationChannel, scope, revision) as Promise<
                 CloudConfirmation | undefined

@@ -144,3 +144,44 @@ test("a retired visit cannot publish a delayed client directory", async () => {
     await assert.rejects(pending, /工作区已变更/);
     assert.deepEqual(await snapshot(), base);
 });
+
+test("the desktop window uses only the client directory for passive refresh, sorting and archive discovery", async () => {
+    const { createCloudBoard } = await import("./ports/window.js");
+    const calls: string[] = [];
+    const records: Record<string, CardRecord> = {};
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {
+            assert.fail();
+        },
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            calls.push(command.action);
+            assert.equal(command.action, "client-directory");
+            return {
+                coverage: "local",
+                conversations: [
+                    { ...complete, recordEvidence: { id: "receipt", since: 1, at: 20 } },
+                ],
+                projects: [],
+                conflicts: [],
+                issues: [],
+            };
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => records,
+        save: async (update) => {
+            assert.equal(update.evidence, "receipt");
+            records[update.id] = update.record;
+        },
+    });
+    const ready = await board.snapshot(base, true, true);
+    const card = ready.sessions[0];
+    assert(card);
+    board.setReplyTargets(owner.accountScope, [card.id]);
+    await board.observeInBackground();
+    await board.archivedPage(owner.accountScope);
+    assert.deepEqual(calls, ["client-directory", "client-directory", "client-directory"]);
+});

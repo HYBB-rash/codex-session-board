@@ -175,12 +175,14 @@ export function createCloudHost(
                     case "client-directory": {
                         const directory = (await send()) as CloudReplies["client-directory"];
                         current();
-                        observations.inspectDirectory(scope, sender, directory.conversations);
+                        const rows = observations.inspectDirectory(
+                            scope,
+                            sender,
+                            directory.conversations,
+                        );
                         return {
                             ...directory,
-                            conversations: directory.conversations.map(
-                                catalogue.includeArchiveConfirmation(scope),
-                            ),
+                            conversations: rows.map(catalogue.includeArchiveConfirmation(scope)),
                         };
                     }
                     case "history": {

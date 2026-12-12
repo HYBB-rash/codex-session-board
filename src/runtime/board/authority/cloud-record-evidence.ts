@@ -159,7 +159,7 @@ export function createCloudRecordEvidence() {
         document: object | undefined,
         rows: CloudConversation[],
     ) {
-        if (!document) return;
+        if (!document) return rows;
         const owner = visit(scope, document);
         const byId = new Map(rows.map((row) => [row.id, row]));
         for (const [id, thread] of owner.workspace) {
@@ -173,6 +173,17 @@ export function createCloudRecordEvidence() {
             )
                 delete thread.evidence;
         }
+        let issued = 0;
+        return rows.map((row) => {
+            if (!row.activity?.phase || row.archived || !writableCloudOrigin(row.origin))
+                return row;
+            if (owner.workspace.get(row.id)?.evidence?.running !== undefined) return row;
+            if (issued >= 96) return row;
+            const observed = begin(scope, row.id, document).loaded(row.activity);
+            if (!observed?.recordEvidence) return row;
+            issued++;
+            return { ...row, recordEvidence: observed.recordEvidence };
+        });
     }
 
     return {

@@ -693,10 +693,9 @@ export function createCloudBoard(
         available: () => boolean,
     ) {
         try {
-            const exact = await desktop.cloud(
-                { action: "read", id: row.id, evidence: true },
-                active.owner,
-            );
+            const exact = row.recordEvidence
+                ? row
+                : await desktop.cloud({ action: "read", id: row.id, evidence: true }, active.owner);
             if (!available() || !sameJsonValue(exact.activity, row.activity) || exact.archived)
                 return;
             await recordObservation(active, exact, active.since, available);
@@ -724,6 +723,7 @@ export function createCloudBoard(
             if (!observableClientRow(row)) continue;
             const record = saved[cardId(scope, row.id)];
             if (!observationCanCommit(active, row.id, row.activity, record)) continue;
+            settleInterruption(active, row.id, row.activity, record);
             if (!row.activity.phase || !observeCloudRecord(record, row.activity, active.since))
                 continue;
             await confirmClientTurn(active, row, available);
@@ -766,7 +766,12 @@ export function createCloudBoard(
                 if (!available()) return;
                 client.unavailable = retainMissing(directory, previous);
                 forgetListedDrafts(active, directory.conversations);
-                active.catalog = directory;
+                active.catalog = {
+                    ...directory,
+                    conversations: directory.conversations.map(
+                        ({ recordEvidence: _proof, ...row }) => row,
+                    ),
+                };
                 delete active.error;
                 await recordClientTurns(active, directory.conversations, available);
             })
