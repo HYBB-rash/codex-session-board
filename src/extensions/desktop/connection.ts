@@ -297,14 +297,37 @@ function hostState(connected: boolean, catalog: boolean) {
 export function createDesktopConnection(transport: DesktopTransport, signal?: AbortSignal) {
     const hosts = new Map<HostId, ReturnType<typeof hostState>>();
     const requests = pendingRequests<string, unknown, HostId>();
-    const watches = new Map<string, HostConnection>();
+    const watches = new Map<
+        string,
+        { connection: HostConnection; path: string; suspended?: Promise<unknown> }
+    >();
+
+    function suspendWatches() {
+        for (const [watchId, watch] of watches) {
+            watch.suspended ??= request(watch.connection, "fs/unwatch", { watchId }).catch(
+                () => undefined,
+            );
+        }
+    }
+
+    function resumeWatches() {
+        for (const [watchId, watch] of watches) {
+            const { suspended, connection, path } = watch;
+            if (!suspended) continue;
+            void suspended
+                .then(() => {
+                    if (watches.get(watchId) !== watch || suspended !== watch.suspended) return;
+                    delete watch.suspended;
+                    return request(connection, "fs/watch", { path, watchId });
+                })
+                .catch(() => undefined);
+        }
+    }
+
     signal?.addEventListener(
         "abort",
         () => {
-            for (const [watchId, connection] of watches) {
-                if (isCurrentConnection({ assertCurrent: currentHost }, connection))
-                    void request(connection, "fs/unwatch", { watchId }).catch(() => undefined);
-            }
+            suspendWatches();
             watches.clear();
             hosts.clear();
             requests.cancel("看板已关闭");
@@ -368,7 +391,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         const previous = hosts.get(key);
         const present = catalog ?? previous?.catalog ?? false;
         if (previous?.connected === connected && previous.catalog === present) return;
-        for (const [watchId, connection] of watches)
+        for (const [watchId, { connection }] of watches)
             if (connection.hostId === key) watches.delete(watchId);
         hosts.set(key, hostState(connected, present));
         requests.cancel("Codex 连接已变更", (host) => host === key);
@@ -651,12 +674,14 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         },
         watch(connection: HostConnection, path: string, watchId: string) {
             const ready = request(connection, "fs/watch", { path, watchId });
-            if (signal) watches.set(watchId, connection);
+            if (signal) watches.set(watchId, { connection, path });
             return ready;
         },
         unwatch(connection: HostConnection, watchId: string) {
+            currentHost(connection);
+            const watch = watches.get(watchId);
             watches.delete(watchId);
-            return request(connection, "fs/unwatch", { watchId });
+            return watch?.suspended ?? request(connection, "fs/unwatch", { watchId });
         },
     };
 
@@ -683,11 +708,13 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
     }
 
     return {
+        suspendWatches,
         async discoverHosts(): Promise<HostId[]> {
             const rpc = transport.windowRpc?.();
             if (rpc) await refreshWindowHosts(rpc);
             else if (!synchronizeCatalog() && !hosts.has(localHostId))
                 await confirmLocalConnection();
+            resumeWatches();
             return managedHosts();
         },
         knownHosts(): HostId[] {

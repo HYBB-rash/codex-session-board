@@ -335,6 +335,7 @@ function desktopBoard(
         },
         signal,
     );
+    window.addEventListener("beforeunload", desktop.suspendWatches, { capture: true, signal });
     let mountedBoard: { layout: NavigationLayout; owner?: string } | undefined;
     let cloudPanel: HTMLElement | undefined;
     let recent: DesktopResults | undefined;

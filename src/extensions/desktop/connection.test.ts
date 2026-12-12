@@ -444,3 +444,65 @@ test("a rejected native RPC is never retried through the old desktop channel", a
         /native reply lost/,
     );
 });
+
+test("a cancelled unload restores only the same document's current watches", async () => {
+    const lifetime = new AbortController();
+    const calls: string[] = [];
+    const desktop = createDesktopConnection(
+        {
+            bootstrap: () => ({ catalogHostIds: [localHostId] }),
+            async send(frame) {
+                const { hostId, request } = frame as {
+                    hostId: string;
+                    request: { id: string; method: string; params: { watchId: string } };
+                };
+                calls.push(`${request.method} ${request.params.watchId}`);
+                desktop.receive({ type: "mcp-response", hostId, message: { id: request.id } });
+            },
+            sidebar: () => assert.fail(),
+        },
+        lifetime.signal,
+    );
+    await desktop.discoverHosts();
+    const connection = desktop.capture(localHostId);
+    await desktop.taskFiles.watch(connection, "/tmp/task", "one");
+    desktop.suspendWatches();
+    desktop.suspendWatches();
+    await desktop.discoverHosts();
+    await desktop.discoverHosts();
+    desktop.assertCurrent(connection);
+    lifetime.abort();
+    assert.deepEqual(calls, ["fs/watch one", "fs/unwatch one", "fs/watch one", "fs/unwatch one"]);
+});
+
+test("a late unwatch cannot remove the replacement connection's subscription", async () => {
+    const lifetime = new AbortController();
+    const calls: string[] = [];
+    const desktop = createDesktopConnection(
+        {
+            bootstrap: assert.fail,
+            send: () => assert.fail(),
+            sidebar: () => assert.fail(),
+            windowRpc: () => async (request) => {
+                if (!request) return [localHostId];
+                calls.push(request.method);
+                return {};
+            },
+        },
+        lifetime.signal,
+    );
+    await desktop.discoverHosts();
+    const old = desktop.capture(localHostId);
+    await desktop.taskFiles.watch(old, "/tmp/task", "same");
+    desktop.suspendWatches();
+    desktop.receive({
+        type: "codex-app-server-connection-changed",
+        hostId: localHostId,
+        state: "disconnected",
+    });
+    await desktop.discoverHosts();
+    await desktop.taskFiles.watch(desktop.capture(localHostId), "/tmp/task", "same");
+    assert.throws(() => desktop.taskFiles.unwatch(old, "same"), /连接已变更/);
+    lifetime.abort();
+    assert.deepEqual(calls, ["fs/watch", "fs/unwatch", "fs/watch", "fs/unwatch"]);
+});

@@ -53,7 +53,9 @@ if ! dbus-run-session -- bash -c '
     launch=$(node dist/bin/codex-enhancer.js launch --ozone-platform=x11 \
         --remote-debugging-port="$APP_CDP_PORT" --remote-debugging-address=127.0.0.1)
     printf "%s\n" "$launch"
-    if [[ ${COLD_RESTART_LIVE:-0} == 1 ]]; then
+    if [[ ${RUNTIME_LIVE:-0} == 1 ]]; then
+        node native-runtime.mjs
+    elif [[ ${COLD_RESTART_LIVE:-0} == 1 ]]; then
         node native-cold-restart.mjs
     else
         node native-sidebar.mjs
