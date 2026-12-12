@@ -136,7 +136,10 @@ export function cloudMutationAccessError(change: CloudChange, row: CloudConversa
     return undefined;
 }
 
-function rejection(change: CloudChange, row: CloudConversation): string | undefined {
+export function validateCloudChange(
+    change: CloudChange,
+    row: CloudConversation,
+): string | undefined {
     const accessError = cloudMutationAccessError(change, row);
     if (accessError) return accessError;
     if (change.kind === "rename" && row.title !== change.previousTitle)
@@ -176,7 +179,7 @@ export async function confirmCloudMutation(
     const before = await ports.read();
     ports.current();
     if (matchesCloudChange(change, before)) return { status: "confirmed", row: before };
-    const message = rejection(change, before);
+    const message = validateCloudChange(change, before);
     if (message) return { status: "rejected", row: before, message };
     try {
         await ports.send(change, before);
