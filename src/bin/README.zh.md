@@ -8,6 +8,8 @@
 
 Fedora CLI 的路由登记定义命令是否要求 `--in-place` 以及参数数量。官方启动器的用法提示取自同一份子命令登记，只有调用看板服务的子命令才加载该服务。
 
+`official probe` 连接启动器登记的窗口，汇总 Chat 和 Work 本地目录与查询缓存。Linux 使用当前命令的探针和已安装启动器的回执。读到本地末页仍无法确认云端覆盖范围。[隔离验证](../../acceptance/cloud-client-probe-20261212.zh.md)
+
 ## 复用或停止服务
 
 跨窗口、宿主与账号的边界见[桌面请求契约](../../docs/subsystems/desktop-requests.zh.md#instance-account)。

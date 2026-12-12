@@ -8,6 +8,8 @@ English | [中文](README.zh.md)
 
 The Fedora CLI routes declare which commands require `--in-place` and how many arguments they accept. Official launcher routes supply the subcommand names shown in usage and load the board service only for commands that call it.
 
+`official probe` summarizes the Chat and Work catalog and query cache in a registered window. Linux uses the invoking probe and the installed launcher’s receipt. The last local page leaves cloud coverage unknown. [Isolated checks](../../acceptance/cloud-client-probe-20261212.zh.md)
+
 ## Reuse or stop a service
 
 For window, host and account boundaries, see the [desktop request contract](../../docs/subsystems/desktop-requests.md#instance-account).
