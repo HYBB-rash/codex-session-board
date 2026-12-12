@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { type CloudConversation, cloudConversation } from "../../../extensions/cloud-directory.js";
 import type { ClientDirectory } from "../../../extensions/desktop/cloud-client-data.js";
 import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
+import { encodeCloudCardId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
 import type { RecoveringSession } from "../../../extensions/service.js";
 import type { BoardSession } from "../../../ui/session.js";
@@ -57,7 +58,10 @@ const complete = cloudConversation(
     },
     true,
 );
-function fixture(readConfirmation = async (): Promise<CloudConfirmation | undefined> => undefined) {
+function fixture(
+    readConfirmation = async (): Promise<CloudConfirmation | undefined> => undefined,
+    checkSave?: (id: string) => void,
+) {
     const records: Record<string, CardRecord> = {};
     let directory: ClientDirectory = {
         coverage: "local",
@@ -86,6 +90,7 @@ function fixture(readConfirmation = async (): Promise<CloudConfirmation | undefi
         readConfirmation,
         load: async () => records,
         save: async ({ record, id }) => {
+            checkSave?.(id);
             records[id] = record;
         },
         readClientDirectory: async () => structuredClone(directory),
@@ -139,9 +144,8 @@ test("client-only sessions recover without historical placement and lose edit ac
     assert.equal(records[card.id]?.execution?.state, "review");
 });
 
-test("after client reconnect a verified Chat session returns while Work waits for current evidence", async () => {
-    const { snapshot, board, records, rows, offline } = fixture();
-    const chat = {
+function completeChat() {
+    return {
         ...complete,
         id: cloudConversation({
             id: crypto.randomUUID(),
@@ -152,6 +156,78 @@ test("after client reconnect a verified Chat session returns while Work waits fo
         title: "Chat",
         origin: null,
     };
+}
+
+function nextClientTurn() {
+    return cloudConversation(
+        {
+            conversation_id: thread,
+            conversation_origin: "tpp",
+            is_archived: false,
+            async_status: 3,
+            update_time: 30,
+            current_node: "next",
+            mapping: {
+                next: {
+                    parent: null,
+                    message: { id: crypto.randomUUID(), author: { role: "user" }, create_time: 30 },
+                },
+            },
+        },
+        true,
+    );
+}
+
+for (const resume of ["manual", "reconnect", "new turn", "timer"]) {
+    test(`client turn retries slow down independently and allow ${resume} recovery`, async (context) => {
+        context.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+        const id = encodeCloudCardId(owner.accountScope, complete.id);
+        let failures = 0;
+        let unavailable = true;
+        const { board, rows, offline, snapshot } = fixture(undefined, (target) => {
+            if (target !== id || !unavailable) return;
+            failures++;
+            throw new Error("one record unavailable");
+        });
+        const chat = completeChat();
+        rows(complete, chat);
+        for (let poll = 0; poll < 8; poll++) await board.observeInBackground();
+        const waiting = await board.snapshot(base, false, true);
+        assert.deepEqual(
+            waiting.sessions.map((card) => card.cloudSource),
+            ["chat"],
+        );
+        assert.equal(waiting.recoveringSessions[0]?.id, id);
+        assert.equal(failures, 2);
+        assert.ok((waiting.recoveringSessions[0]?.retryAt ?? 0) > Date.now() / 1000);
+        unavailable = false;
+        if (resume === "timer") {
+            context.mock.timers.tick(60_000);
+            await board.observeInBackground();
+        }
+        if (resume === "new turn") {
+            rows(nextClientTurn(), chat);
+            await board.observeInBackground();
+        }
+        if (resume === "reconnect") {
+            offline();
+            await board.observeInBackground();
+            rows(complete, chat);
+            await board.observeInBackground();
+        }
+        const ready =
+            resume === "manual" ? await snapshot() : await board.snapshot(base, false, true);
+        assert.deepEqual(ready.recoveringSessions, []);
+        assert.equal(
+            ready.sessions.find((card) => card.id === id)?.state,
+            resume === "new turn" ? "in_progress" : "review",
+        );
+    });
+}
+
+test("after client reconnect a verified Chat session returns while Work waits for current evidence", async () => {
+    const { snapshot, board, records, rows, offline } = fixture();
+    const chat = completeChat();
     rows(complete, chat);
     const before = await snapshot();
     const work = before.sessions.find((item) => item.cloudSource === "work");

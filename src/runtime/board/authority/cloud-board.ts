@@ -127,7 +127,9 @@ interface CatalogRead {
     newerRows: Map<ThreadId, CloudConversation>;
 }
 type UnsettledWrite = { change: CloudChange; retryAt: number };
+type ClientTurnRetry = { phaseKey: string; version: number; retryAt: number };
 interface Visit {
+    turnRetries: Map<ThreadId, ClientTurnRetry>;
     client?: { offline: boolean; checkedAt: number; unavailable: Set<ThreadId> };
     owner: Owner;
     since: number;
@@ -363,6 +365,7 @@ function projectSnapshot<T extends Snapshot>(
         const reason = recoveryReason(active, row, record);
         if (!reason) return false;
         const confirmedAt = record.manual ? record.selectedAt : record.execution?.at;
+        const retryAt = active.turnRetries.get(row.id)?.retryAt;
         const project = projects.find((project) => project.id === row.projectId);
         const summary: RecoveringSession = {
             id,
@@ -374,6 +377,7 @@ function projectSnapshot<T extends Snapshot>(
             ...(project && { cloudProject: project.title }),
             lastState: lifecycleState(record),
             reason,
+            ...(retryAt && retryAt > now && { retryAt: retryAt / 1000 }),
             ...(confirmedAt != null && { confirmedAt }),
         };
         recoveringSessions.push(summary);
@@ -576,6 +580,7 @@ export function createCloudBoard(
             }),
             since,
             cooldown,
+            turnRetries: new Map(),
             generation: crypto.randomUUID(),
             writing: new Map(),
             unsettled: new Map(),
@@ -700,12 +705,26 @@ export function createCloudBoard(
                 ? row
                 : await desktop.cloud({ action: "read", id: row.id, evidence: true }, active.owner);
             if (!available() || !sameJsonValue(exact.activity, row.activity) || exact.archived)
-                return;
-            await recordObservation(active, exact, active.since, available);
+                return false;
+            return await recordObservation(active, exact, active.since, available);
         } catch {
             assertVisit(active);
-            active.client?.unavailable.add(row.id);
+            return false;
         }
+    }
+
+    function clientTurnCheck(
+        phaseKey: string,
+        record: CardRecord | undefined,
+        previous: ClientTurnRetry | undefined,
+        manual: boolean,
+    ) {
+        const version = record?.version ?? 0;
+        const repeated = previous?.phaseKey === phaseKey && previous.version === version;
+        if (!manual && repeated && previous.retryAt > clock())
+            return { waiting: true, retry: previous };
+        const retryAt = repeated ? clock() + cloudWriteRetryDelayMs : 0;
+        return { waiting: false, retry: { phaseKey, version, retryAt } };
     }
 
     function observableClientRow(
@@ -714,22 +733,34 @@ export function createCloudBoard(
         return !row.archived && Boolean(row.activity) && writableCloudOrigin(row.origin);
     }
 
+    function pendingClientPhase(active: Visit, row: CloudConversation, record?: CardRecord) {
+        if (!observableClientRow(row)) return;
+        if (!observationCanCommit(active, row.id, row.activity, record)) return;
+        settleInterruption(active, row.id, row.activity, record);
+        if (!row.activity.phase || !observeCloudRecord(record, row.activity, active.since)) return;
+        return row.activity.phase.key;
+    }
+
     async function recordClientTurns(
         active: Visit,
         rows: CloudConversation[],
         available: () => boolean,
+        manual: boolean,
     ) {
         const scope = active.owner.accountScope;
         const saved = await ports.load(scope);
+        const previous = active.turnRetries;
+        active.turnRetries = new Map();
         for (const row of rows) {
             if (!available()) return;
-            if (!observableClientRow(row)) continue;
             const record = saved[cardId(scope, row.id)];
-            if (!observationCanCommit(active, row.id, row.activity, record)) continue;
-            settleInterruption(active, row.id, row.activity, record);
-            if (!row.activity.phase || !observeCloudRecord(record, row.activity, active.since))
-                continue;
-            await confirmClientTurn(active, row, available);
+            const phase = pendingClientPhase(active, row, record);
+            if (!phase) continue;
+            const check = clientTurnCheck(phase, record, previous.get(row.id), manual);
+            if (!check.waiting && (await confirmClientTurn(active, row, available))) continue;
+            if (!available()) return;
+            active.turnRetries.set(row.id, check.retry);
+            active.client?.unavailable.add(row.id);
         }
     }
 
@@ -779,7 +810,7 @@ export function createCloudBoard(
         publish();
     }
 
-    function refreshClient(active: Visit) {
+    function refreshClient(active: Visit, manual = false) {
         if (active.catalogRead) return active.catalogRead.result;
         const read = ports.readClientDirectory;
         const client = active.client;
@@ -787,6 +818,7 @@ export function createCloudBoard(
         const newerRows = new Map<ThreadId, CloudConversation>();
         const previous = active.catalog;
         const unavailable = client.unavailable;
+        const retries = active.turnRetries;
         const before = active.error;
         const available = () => current() === active && !active.writing.size && !newerRows.size;
         const result = read(active.owner)
@@ -806,7 +838,7 @@ export function createCloudBoard(
                     client.offline = false;
                     ports.publishGeneration?.(active.generation);
                 }
-                await recordClientTurns(active, directory.conversations, available);
+                await recordClientTurns(active, directory.conversations, available, manual);
             })
             .catch((error: unknown) => {
                 if (!available()) return;
@@ -822,6 +854,7 @@ export function createCloudBoard(
                     current() === active &&
                     (before !== active.error ||
                         !sameJsonValue(previous, active.catalog) ||
+                        !sameJsonValue([...retries], [...active.turnRetries]) ||
                         !sameJsonValue([...unavailable], [...client.unavailable]))
                 )
                     publish();
@@ -1595,7 +1628,7 @@ export function createCloudBoard(
         force: boolean,
         writes: boolean,
     ) {
-        if (force) await refreshClient(active);
+        if (force) await refreshClient(active, true);
         else if (!client.checkedAt) void refreshClient(active);
         const live = current();
         if (client.offline && live?.client === client)
