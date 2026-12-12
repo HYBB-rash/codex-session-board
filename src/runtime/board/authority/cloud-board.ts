@@ -275,7 +275,9 @@ function clientActions(
     return {
         ...actions,
         canChangeCloudProject: false,
-        canOpen: !row.archived || row.transcriptLoaded === true,
+        canRestore: actions.canRestore && !client.unavailable.has(row.id),
+        canOpen:
+            !row.archived || (row.transcriptLoaded === true && !client.unavailable.has(row.id)),
         canArchive: actions.canArchive && Boolean(confirmedCloudArchiveTurn(row)),
     };
 }
@@ -734,12 +736,28 @@ export function createCloudBoard(
         const live = new Set(directory.conversations.map((row) => row.id));
         const unavailable = new Set(directory.conflicts);
         for (const old of previous?.conversations ?? []) {
-            if (live.has(old.id) || old.archived) continue;
+            if (live.has(old.id)) continue;
+            if (old.archived) {
+                if (old.archiveConfirmedAt !== undefined) {
+                    const { transcriptLoaded: _loaded, ...summary } = old;
+                    directory.conversations.push(summary);
+                    unavailable.add(old.id);
+                }
+                continue;
+            }
             unavailable.add(old.id);
             const { activity: _activity, ...summary } = old;
             directory.conversations.push(summary);
         }
         return unavailable;
+    }
+
+    function adoptClientRows(directory: ClientDirectory, previous?: CloudDirectory) {
+        const prior = new Map(previous?.conversations.map((row) => [row.id, row]));
+        return directory.conversations.map(({ recordEvidence: _proof, ...row }) => {
+            const before = prior.get(row.id);
+            return before && sameJsonValue(before, row) ? before : row;
+        });
     }
 
     function refreshClient(active: Visit) {
@@ -768,9 +786,7 @@ export function createCloudBoard(
                 forgetListedDrafts(active, directory.conversations);
                 active.catalog = {
                     ...directory,
-                    conversations: directory.conversations.map(
-                        ({ recordEvidence: _proof, ...row }) => row,
-                    ),
+                    conversations: adoptClientRows(directory, previous),
                 };
                 delete active.error;
                 await recordClientTurns(active, directory.conversations, available);
@@ -1191,6 +1207,7 @@ export function createCloudBoard(
             !live && allowCached ? cachedOnlyConversations(active).find(matches) : undefined;
         const row = live ?? cached;
         if (!row) throw new Error("当前工作区没有此云端会话");
+        if (active.client?.unavailable.has(row.id)) throw new Error("等待客户端重新确认会话信息");
         const reason = recoveryReason(active, row);
         if (reason) throw new Error(reason);
         return { active, row, cached: cached !== undefined };
@@ -1603,7 +1620,13 @@ export function createCloudBoard(
             if (!active || typeof revision !== "number" || !Number.isSafeInteger(revision)) return;
             if (active.client?.offline) return;
             const event = await ports.readConfirmation?.(active.owner.accountScope, revision);
-            if (current() !== active || !event || event.revision !== revision) return;
+            if (
+                current() !== active ||
+                active.client?.offline ||
+                !event ||
+                event.revision !== revision
+            )
+                return;
             const { id } = event.row;
             if (active.writing.has(id)) {
                 if ((active.deferredConfirmations.get(id)?.revision ?? 0) < revision)

@@ -6,6 +6,7 @@ import {
     type CloudWrite,
     type CloudWriteResult,
     matchesCloudChange,
+    rejectedByApp,
     validateCloudChange,
 } from "./cloud-mutation.js";
 import type { DesktopAccount, ThreadId } from "./identity.js";
@@ -119,7 +120,7 @@ export async function changeWithClient(
             ? { status: "confirmed", row }
             : { status: "pending" };
     } catch (error) {
-        if (handedOff) return { status: "pending" };
+        if (handedOff && !rejectedByApp(error)) return { status: "pending" };
         return { status: "rejected", message: errorText(error) };
     }
 }

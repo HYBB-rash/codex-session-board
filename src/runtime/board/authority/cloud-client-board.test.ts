@@ -185,3 +185,21 @@ test("the desktop window uses only the client directory for passive refresh, sor
     await board.archivedPage(owner.accountScope);
     assert.deepEqual(calls, ["client-directory", "client-directory", "client-directory"]);
 });
+
+test("an archive receipt survives a missing client page without permitting unverified restore or transcript reads", async () => {
+    const { rows, snapshot, board, calls } = fixture();
+    rows({ ...summary, archived: true, archiveConfirmedAt: 120, transcriptLoaded: true });
+    const loaded = (await snapshot()).archivedSessions[0];
+    assert(loaded?.canRestore && loaded.canOpen);
+    rows();
+    const receipt = (await snapshot()).archivedSessions[0];
+    assert.equal(receipt?.archiveConfirmedAt, 120);
+    assert.equal(receipt.canRestore, false);
+    assert.equal(receipt.canOpen, false);
+    await assert.rejects(board.archiveTranscript(receipt.id), /重新确认/);
+    assert.deepEqual(calls, []);
+    rows(summary);
+    const restored = await snapshot();
+    assert.deepEqual(restored.archivedSessions, []);
+    assert.equal(restored.recoveringSessions[0]?.id, receipt.id);
+});

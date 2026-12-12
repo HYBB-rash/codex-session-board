@@ -167,7 +167,7 @@ function archiveRejection(
     return undefined;
 }
 
-function rejectedByApp(error: unknown) {
+export function rejectedByApp(error: unknown) {
     const status = object<"status">(error)?.status;
     return typeof status === "number" && [400, 401, 403, 404, 409, 422, 429].includes(status);
 }

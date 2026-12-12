@@ -67,6 +67,8 @@ test("user actions use the native client and require an explicit archive receipt
                     assert.equal(target.optimistic, false);
                     assert.equal(target.conversationId, row.id);
                     calls.push("archive");
+                    if (result === "rejected")
+                        throw Object.assign(new Error("denied"), { status: 403 });
                     return { promise: Promise.resolve(result) };
                 },
                 async iG() {
@@ -87,6 +89,8 @@ test("user actions use the native client and require an explicit archive receipt
     assert.equal((await mutate({ ...archive, turn: { ...turn, endedAt: 21 } })).status, "rejected");
     assert.deepEqual(calls, []);
     assert.equal((await mutate({ ...archive, turn })).status, "rejected");
+    result = "rejected";
+    assert.equal((await mutate({ ...archive, turn })).status, "rejected");
     result = "archived";
     const archived = await mutate({ ...archive, turn });
     assert.equal(archived.status, "confirmed");
@@ -96,5 +100,5 @@ test("user actions use the native client and require an explicit archive receipt
         (await mutate({ kind: "rename", title: "New", previousTitle: "Work" })).status,
         "pending",
     );
-    assert.deepEqual(calls, ["archive", "archive", "restore", "rename"]);
+    assert.deepEqual(calls, ["archive", "archive", "archive", "restore", "rename"]);
 });
