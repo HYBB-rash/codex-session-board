@@ -559,6 +559,7 @@ function desktopBoard(
                     cloud.owns(id)
                         ? cloud.open(id, owner, attempt)
                         : board.openBesideBoard(id, async (target) => {
+                              attempt.signal.throwIfAborted();
                               if ((await layout.navigation.open(target)) !== "opened")
                                   throw new Error("原看板已关闭或 Codex 已转到其他页面");
                           }),

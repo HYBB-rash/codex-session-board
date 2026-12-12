@@ -2398,6 +2398,61 @@ test("an archive registered during reconnect cannot dispatch on a replacement co
     assert.deepEqual(writes, []);
 });
 
+for (const result of ["same turn", "unavailable", "new connection", "new account"] as const) {
+    test(`a board open during background verification checks the original turn: ${result}`, {
+        timeout: 5000,
+    }, async (context) => {
+        const { native, service, settings, desktop } = fixture(context);
+        const directory = await taskFilesFixture(context, native);
+        await mkdir(join(directory, "one"));
+        settings.taskState = "host";
+        const session = row(first, { status: { type: "active" } });
+        native.list = (_host, { archived }) => ({
+            data: archived ? [] : [session],
+            nextCursor: null,
+        });
+        native.read = () => session;
+        native.history = () => [{ id: "current", status: "inProgress", startedAt: 1, items: [] }];
+        await service.refresh();
+        const card = service.snapshot().sessions[0];
+        assert.equal(card?.state, "in_progress");
+        const entered = deferred<void>();
+        const release = deferred<void>();
+        const opened: string[] = [];
+        native.read = async () => {
+            entered.resolve();
+            await release.promise;
+            if (result === "unavailable") throw new Error("unavailable");
+            return session;
+        };
+        const scan = service.refresh();
+        await entered.promise;
+        const opening = service.openBesideBoard(first, async ({ threadId }) => {
+            opened.push(threadId);
+        });
+        assert.deepEqual(opened, []);
+        if (result === "new account") native.accountId = "other";
+        if (result === "new connection") {
+            for (const state of ["disconnected", "connected"])
+                desktop.receive({
+                    type: "codex-app-server-connection-changed",
+                    hostId: localHostId,
+                    state,
+                });
+        }
+        release.resolve();
+        if (result === "same turn") {
+            await opening;
+            assert.deepEqual(opened, [first]);
+            assert.equal(service.snapshot().sessions[0]?.version, card.version);
+        } else {
+            await assert.rejects(opening);
+            assert.deepEqual(opened, []);
+        }
+        await scan;
+    });
+}
+
 test("a saved deferral waits for turn readback at startup and after reconnect", {
     timeout: 12000,
 }, async (context) => {

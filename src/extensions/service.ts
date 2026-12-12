@@ -1554,6 +1554,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (errors) host.historyError = `${errors} 个会话的历史暂不可读`;
     }
 
+    const rechecking = new Map<string, Promise<void>>();
+
     async function observeThread(
         connection: HostConnection,
         thread: Thread,
@@ -1565,8 +1567,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (historyTimeout === undefined) notice(connection.hostId, thread.id);
             return;
         }
-        await withInFlight(runtime.editing, id, async () => {
-            const current = runtime.records[id] ?? emptyRecord;
+        const previous = currentHistoryRead(connection.hostId, id);
+        const current = runtime.records[id] ?? emptyRecord;
+        const check = withInFlight(runtime.editing, id, async () => {
             const read = await readObservedTurn(connection, thread.id, id, historyTimeout);
             const verified = await verifyHostObservation(
                 connection,
@@ -1594,6 +1597,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 lifecycle,
             });
         });
+        if (
+            !previous?.turnId ||
+            previous.phaseUncertain ||
+            previous.turnId !== current.execution?.turnId
+        )
+            return check;
+        const verified = check.then(() => {
+            requireAccountVisit(context);
+            desktop.assertCurrent(connection);
+        });
+        rechecking.set(id, verified);
+        try {
+            await verified;
+        } finally {
+            rechecking.delete(id);
+        }
     }
 
     async function verifyHostObservation(
@@ -2640,10 +2659,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         boardRoute?: string,
         dispatch?: (target: LocalConversationTarget) => Promise<void>,
     ) {
+        const checking = rechecking.get(id);
+        if (checking) await checking;
         const { card, connection } = activeTarget(id);
         const context = await freshContext();
         await desktop.read(connection, card.threadId, false);
-        await verifyActiveTarget(id, connection, context);
+        await requireActiveThread(connection, context, card.threadId);
+        const pending = rechecking.get(id);
+        if (pending) await pending;
+        requireAccountVisit(context);
+        confirmActiveRoute(id, connection);
         const destination = {
             accountId: context.accountId,
             userId: context.userId,
@@ -2670,6 +2695,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
     ) {
         await requireActiveThread(connection, context, cardThread(id).threadId);
+        return confirmActiveRoute(id, connection);
+    }
+
+    function confirmActiveRoute(id: string, connection: HostConnection) {
         const current = activeTarget(id);
         if (
             current.connection.hostId !== connection.hostId ||
