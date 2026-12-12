@@ -515,11 +515,10 @@ test("local and SSH share one writable card only when both can read the same led
     const scope = createHash("sha256")
         .update(JSON.stringify(["account", "user"]))
         .digest("hex");
-    const marker = crypto.randomUUID();
     for (const path of ["one", "other"]) {
         const ledger = join(directory, path, `enhancer-tasks-v1-${scope}`);
         await mkdir(ledger, { recursive: true });
-        await writeFile(join(ledger, "identity"), marker);
+        await writeFile(join(ledger, "identity"), crypto.randomUUID());
     }
     native.hosts = [remoteName, independentHost, localHostId];
     const thread = row(first, { status: { type: "idle" } });
@@ -605,7 +604,73 @@ test("local and SSH share one writable card only when both can read the same led
     assert.equal(running.canDefer, false);
 });
 
-for (const evidence of ["shared", "different", "unavailable"] as const) {
+test("a copied SSH marker pauses management before observation and cannot contaminate the local record", async (context) => {
+    const { native, service, settings, desktop } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    native.hosts = [localHostId, remoteName];
+    settings.taskState = "host";
+    let copied = false;
+    native.dataHome = (host) => join(directory, host === remoteName && copied ? "other" : "one");
+    const thread = (host: string) =>
+        row(first, { status: { type: copied && host === remoteName ? "active" : "idle" } });
+    native.list = (host, { archived }) => ({
+        data: archived ? [] : [thread(host)],
+        nextCursor: null,
+    });
+    native.read = (host) => thread(host);
+    native.history = (_id, host) =>
+        !copied || host !== remoteName
+            ? []
+            : [
+                  {
+                      id: "copied",
+                      status: "inProgress",
+                      itemsView: "summary",
+                      items: [],
+                      startedAt: Date.now() / 1000,
+                  },
+              ];
+    await service.refresh();
+    const scope = service.snapshot().accountScope;
+    const ledger = `enhancer-tasks-v1-${scope}`;
+    const copy = join(directory, "other", ledger);
+    await mkdir(copy, { recursive: true });
+    await writeFile(
+        join(copy, "identity"),
+        await readFile(join(directory, "one", ledger, "identity")),
+    );
+    copied = true;
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    await service.refresh();
+    const id = encodeCardId(remoteName, first);
+    assert.deepEqual(await readdir(copy), ["identity"]);
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    assert.equal(service.snapshot().sessions[0]?.state, "review");
+    assert.equal(service.snapshot().sessions[0]?.readOnly, false);
+    await assert.rejects(
+        service.update({
+            id,
+            version: 0,
+            inputVersion: 0,
+            sectionVersion: null,
+            intent: "save-note",
+            note: "copy",
+        }),
+        /核对/,
+    );
+    copied = false;
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions.length, 0);
+    assert.deepEqual(
+        service.snapshot().sessions.map((card) => card.id),
+        [first],
+    );
+});
+
+for (const evidence of ["shared", "copy", "different", "unavailable"] as const) {
     test(`Remote Control task pairing uses the actual ledger identity, ${evidence}`, async (context) => {
         const { native, service, settings } = fixture(context);
         const directory = await taskFilesFixture(context, native);
@@ -624,22 +689,32 @@ for (const evidence of ["shared", "different", "unavailable"] as const) {
         const files = native.files;
         assert(files);
         let identityReads = 0;
+        const probes: string[] = [];
         native.files = async (method, params, host) => {
-            if (host === controlHost) {
-                const path = (params as { path?: string }).path;
-                assert.equal(method, "fs/readFile");
-                assert.ok(path?.endsWith("/identity"));
-                identityReads++;
-                if (evidence === "unavailable") throw new Error("Ledger read is unavailable");
-                if (evidence === "different")
-                    return { dataBase64: Buffer.from(crypto.randomUUID()).toString("base64") };
+            if (host !== controlHost) return files(method, params, host);
+            const path = (params as { path?: string }).path;
+            assert.equal(method, "fs/readFile");
+            if (path?.includes("/.route-")) {
+                probes.push(path);
+                if (evidence === "copy")
+                    return {
+                        dataBase64: Buffer.from(path.split(".route-")[1] ?? "").toString("base64"),
+                    };
+                return files(method, params, host);
             }
+            assert.ok(path?.endsWith("/identity"));
+            identityReads++;
+            if (evidence === "unavailable") throw new Error("Ledger read is unavailable");
+            if (evidence === "different")
+                return { dataBase64: Buffer.from(crypto.randomUUID()).toString("base64") };
             return files(method, params, host);
         };
 
         await service.refresh();
         const { sessions, recoveringSessions } = service.snapshot();
-        assert.equal(identityReads, 1);
+        assert.ok(identityReads > 0);
+        assert.equal(probes.length, evidence === "copy" || evidence === "shared" ? 1 : 0);
+        for (const path of probes) await assert.rejects(readFile(path), { code: "ENOENT" });
         const [card] = sessions;
         assert.equal(sessions.length, 1);
         assert(card && card.hostId === remoteName && !card.readOnly);
@@ -659,6 +734,63 @@ for (const evidence of ["shared", "different", "unavailable"] as const) {
         assert.equal(service.snapshot().sessions[0]?.note, "SSH remains available");
     });
 }
+
+test("only live peers with a fresh proof can project the same Remote Control session", async (context) => {
+    const { native, service, settings, desktop } = fixture(context);
+    await taskFilesFixture(context, native);
+    settings.taskState = "host";
+    native.hosts = [controlHost, remoteName, localHostId];
+    const session = row(first, { status: { type: "idle" } });
+    native.list = (host, { archived }) => ({
+        data: archived ? [] : host === controlHost ? [session, row(second)] : [session],
+        nextCursor: null,
+    });
+    native.read = () => session;
+    const files = native.files;
+    assert(files);
+    let readable = true;
+    const probes = new Set<string>();
+    native.files = async (method, params, host) => {
+        const path = (params as { path?: string }).path;
+        if (host === controlHost && path?.includes("/.route-")) {
+            assert.equal(method, "fs/readFile");
+            assert.ok(!probes.has(path));
+            probes.add(path);
+            if (!readable) throw new Error("No shared file");
+        }
+        return files(method, params, host);
+    };
+    const pending = () =>
+        service
+            .snapshot()
+            .recoveringSessions.map((card) => card.id)
+            .sort();
+    const controlOnly = encodeCardId(controlHost, second);
+    const unverified = [encodeCardId(controlHost, first), controlOnly].sort();
+    await service.refresh();
+    assert.deepEqual(
+        service.snapshot().sessions.map((card) => card.id),
+        [first],
+    );
+    assert.deepEqual(pending(), [controlOnly]);
+    readable = false;
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({
+            type: "codex-app-server-connection-changed",
+            hostId: controlHost,
+            state,
+        });
+    await service.refresh();
+    assert.deepEqual(pending(), unverified);
+    readable = true;
+    native.hosts = [localHostId, controlHost];
+    await service.refresh();
+    assert.deepEqual(pending(), [controlOnly]);
+    native.hosts = [controlHost];
+    await service.refresh();
+    assert.deepEqual(pending(), unverified);
+    assert.ok(probes.size >= 3);
+});
 
 test("host writes stop when the ledger identity changes on a live route", async (context) => {
     const { native, service, settings, desktop } = fixture(context);
@@ -926,7 +1058,8 @@ test("Remote Control remains visible in migration previews without import permis
 
 async function controlFixture(context: TestContext, projects: boolean) {
     const { native, service, settings, ledgers } = fixture(context);
-    await taskFilesFixture(context, native);
+    const directory = await taskFilesFixture(context, native);
+    native.dataHome = (host) => join(directory, host === controlHost ? "other" : "one");
     const files = native.files;
     assert(files);
     const writes: string[] = [];

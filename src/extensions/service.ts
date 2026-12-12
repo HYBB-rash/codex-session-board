@@ -191,6 +191,7 @@ interface HostSnapshot {
         failures: Map<ThreadId, TaskReadFailure>;
     };
     taskError?: string;
+    taskPeers?: HostConnection[];
 }
 
 type TaskReadFailure = { version: number; retryAt: number };
@@ -574,8 +575,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         openingDrafts: new Map<string, { projectId: string; result: Promise<DraftResult> }>(),
         restoring: new Set<string>(),
         projectAliases: [] as ProjectRouteAlias[],
-        taskAliases: [] as ProjectRouteAlias[],
-        localTaskRoutes: new Set<HostId>(),
     };
     const projectRegistries = createProjectRegistries(
         desktop,
@@ -688,8 +687,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function sharedTaskExecution(threadId: ThreadId, turnId?: string) {
-        const peers = [...runtime.localTaskRoutes].flatMap((route) => {
-            const host = runtime.hosts.get(route);
+        const peers = [...runtime.hosts].flatMap(([route, host]) => {
+            if (!isSshHost(route) || canonicalSessionHost(route, threadId) !== localHostId)
+                return [];
             const thread = host?.active.get(threadId);
             return thread && !host?.taskError && confirmedThreads(host)?.has(threadId)
                 ? [{ thread, hostId: route, id: encodeCardId(route, threadId) }]
@@ -768,13 +768,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function canonicalSessionHost(host: HostId, thread?: ThreadId): HostId {
-        const aliases = hostTasks() ? runtime.taskAliases : runtime.projectAliases;
-        const route = aliases.find(({ control }) => control === host)?.ssh ?? host;
-        if (!thread || !runtime.localTaskRoutes.has(route)) return route;
-        const local = runtime.hosts.get(localHostId);
-        return confirmedThreads(local)?.has(thread) || confirmedThreads(local, true)?.has(thread)
-            ? localHostId
-            : route;
+        if (!hostTasks()) return canonicalProjectHost(host);
+        const source = runtime.hosts.get(host);
+        if (!thread || !source?.taskPeers || !isLive(source)) return host;
+        for (const peer of source.taskPeers) {
+            const target = runtime.hosts.get(peer.hostId);
+            if (target?.taskError || target?.connection?.epoch !== peer.epoch) continue;
+            if (
+                confirmedThreads(target)?.has(thread) ||
+                confirmedThreads(target, true)?.has(thread)
+            )
+                return peer.hostId;
+        }
+        return host;
     }
 
     function isLive(host?: HostSnapshot): boolean {
@@ -944,35 +950,66 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function refreshBoardHosts(context: SidebarContext, account: string) {
         const hosts = await desktop.discoverHosts();
         await Promise.all(hosts.map((host) => refreshHost(host, context)));
-        if (projectManagementEnabled()) {
-            await refreshProjectDiscovery(context, account);
-        } else {
-            runtime.projectAliases = [];
-            runtime.taskAliases = [];
-        }
-        await refreshLocalTaskRoutes(account);
-        return hosts.filter(supportsTaskWrites);
+        if (hostTasks())
+            await Promise.all(hosts.filter(isSshHost).map((host) => finishSshTasks(host, context)));
+        if (projectManagementEnabled()) await refreshProjectDiscovery(context, account);
+        else runtime.projectAliases = [];
+        if (runtime.settings.taskState === "host") await refreshTaskRoutes(context);
+        requireAccount(account);
+        return hosts.filter(
+            (host) => supportsTaskWrites(host) && !runtime.hosts.get(host)?.taskError,
+        );
     }
 
-    async function refreshLocalTaskRoutes(account: string) {
-        const local = runtime.hosts.get(localHostId);
-        const anchor =
-            runtime.settings.taskState === "host" &&
-            isLive(local) &&
-            !local?.taskError &&
-            local?.tasks?.store;
-        const verified = anchor
-            ? await Promise.all(
-                  [...runtime.hosts].map(async ([route, host]) => {
-                      const candidate = host.tasks?.store;
-                      if (!candidate || !isSshHost(route) || !isLive(host) || host.taskError)
-                          return;
-                      return (await taskStore.sharesLedger(anchor, candidate)) ? route : undefined;
-                  }),
-              )
-            : [];
-        requireAccount(account);
-        runtime.localTaskRoutes = new Set(verified.filter((route) => route !== undefined));
+    async function finishSshTasks(route: HostId, context: SidebarContext) {
+        const host = runtime.hosts.get(route);
+        const connection = host?.connection;
+        if (!host || !connection || !isLive(host) || host.error) return;
+        try {
+            await finishHostTasks(connection, host, context);
+        } catch (error) {
+            host.taskError = errorText(error);
+        }
+    }
+
+    async function refreshTaskRoutes(context: SidebarContext) {
+        const live = [...runtime.hosts].filter(([, host]) => isLive(host));
+        const stores = live.flatMap(([, host]) => {
+            const store = host.tasks?.store;
+            return !host.taskError &&
+                store?.connection.epoch === host.connection?.epoch &&
+                store?.scope === requiredScope()
+                ? [store]
+                : [];
+        });
+        if (!stores.length) return;
+        stores.sort(
+            (a, b) =>
+                Number(b.connection.hostId === localHostId) -
+                Number(a.connection.hostId === localHostId),
+        );
+        await Promise.all(
+            live.map(async ([route, host]) => {
+                if (!isRemoteControl(route) || !host.connection) return;
+                try {
+                    const control = await taskStore.existingTarget(
+                        host.connection,
+                        requiredScope(),
+                        context,
+                    );
+                    const matches = await Promise.all(
+                        stores.map(async (store) =>
+                            (await taskStore.sharesLedger(store, control))
+                                ? [store.connection]
+                                : [],
+                        ),
+                    );
+                    host.taskPeers = matches.flat();
+                } catch {
+                    host.taskError = "远程控制未能读回宿主账本";
+                }
+            }),
+        );
     }
 
     async function loadAccount(account: string, shared: boolean): Promise<void> {
@@ -987,8 +1024,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (account !== accountKey(await desktop.context())) throw new Error("Codex 账号已变更");
         runtime.hosts.clear();
         runtime.projectAliases = [];
-        runtime.taskAliases = [];
-        runtime.localTaskRoutes.clear();
         sideChats.clear();
         runtime.runtimeDirty.clear();
         runtime.historyReads.clear();
@@ -1128,6 +1163,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
+    async function verifySshRoute(
+        host: HostSnapshot,
+        store: Awaited<ReturnType<typeof taskStore.target>>,
+    ) {
+        const local = runtime.hosts.get(localHostId);
+        const anchor = local?.tasks?.store;
+        if (anchor?.id !== store.id) return;
+        if (!isLive(local) || local?.taskError || !(await taskStore.sharesLedger(anchor, store)))
+            throw new Error("SSH 账本标识与本机相同，共享记录尚未核实");
+        desktop.assertCurrent(anchor.connection);
+        if (runtime.settings.taskState === "host") host.taskPeers = [anchor.connection];
+    }
+
     async function refreshTasks(
         connection: HostConnection,
         host: HostSnapshot,
@@ -1138,6 +1186,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const store = await taskStore.target(connection, requiredScope(), context);
             const { versions, claims } = await taskStore.heads(store);
             requireAccount(account);
+            if (isSshHost(connection.hostId)) await verifySshRoute(host, store);
             if (host.tasks && host.tasks.store.id !== store.id)
                 for (const id of Object.keys(runtime.records))
                     if (cardThread(id).hostId === connection.hostId) delete runtime.records[id];
@@ -1145,6 +1194,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             requireAccount(account);
             desktop.assertCurrent(connection);
             host.tasks = { store, confirmedAt: Date.now() / 1000, claims, failures };
+            delete host.taskError;
         } catch (error) {
             host.taskError = errorText(error);
         }
@@ -1201,14 +1251,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const lastRead = next.scanComplete ? Date.now() / 1000 : last.lastRead;
             if (lastRead !== undefined) next.lastRead = lastRead;
             runtime.hosts.set(hostId, next);
-            if (!supportsTaskWrites(hostId)) {
-                next.taskError = "远程控制尚未核实宿主账本，仅可查看";
-                await Promise.all([
-                    refreshProjects(connection, next),
-                    refreshArchives(connection, next),
-                    readHistory(connection, next, context, []),
-                ]);
-            } else await refreshHostDetails(connection, next, context);
+            await refreshHostDetails(connection, next, context);
         } catch (error) {
             const available = runtime.hosts.get(hostId) ?? last;
             runtime.hosts.set(hostId, failedHostScan(desktop, available, error));
@@ -1222,33 +1265,33 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host: HostSnapshot,
         context: SidebarContext,
     ) {
+        if (!supportsTaskWrites(connection.hostId))
+            host.taskError = "远程控制尚未核实宿主账本，仅可查看";
+        else if (hostTasks() && isSshHost(connection.hostId)) host.taskError = "SSH 宿主账本待核对";
         await refreshArchives(connection, host);
-        await prepareHostTasks(connection, host, context);
-        await Promise.all([
-            finishArchiveRefresh(connection, host).then(() => sideChats.refresh(connection)),
-            refreshProjects(connection, host),
-            observeHostTasks(connection, host, context),
-        ]);
+        const projects = refreshProjects(connection, host);
+        if (!host.taskError)
+            await Promise.all([projects, finishHostTasks(connection, host, context)]);
+        else if (isRemoteControl(connection.hostId))
+            await Promise.all([projects, readHistory(connection, host, context, [])]);
+        else await projects;
     }
 
-    async function prepareHostTasks(
+    async function finishHostTasks(
         connection: HostConnection,
         host: HostSnapshot,
         context: SidebarContext,
     ) {
         if (hostTasks()) await refreshTasks(connection, host, context);
+        if (host.taskError) return readHistory(connection, host, context, []);
         if (runtime.ledger.archiveMigrationEnabled)
             await migrateArchiveHost(connection, host, context);
-    }
-
-    function observeHostTasks(
-        connection: HostConnection,
-        host: HostSnapshot,
-        context: SidebarContext,
-    ) {
-        return !host.taskError && runtime.settings.taskState !== "migration"
-            ? observeHost(connection, host, context)
-            : readHistory(connection, host, context, []);
+        await Promise.all([
+            finishArchiveRefresh(connection, host).then(() => sideChats.refresh(connection)),
+            runtime.settings.taskState !== "migration"
+                ? observeHost(connection, host, context)
+                : readHistory(connection, host, context, []),
+        ]);
     }
 
     async function readActive(connection: HostConnection, host: HostSnapshot): Promise<void> {
@@ -1313,37 +1356,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await freshContext(context);
         const journal = await readProjectJournal(account);
         const aliases = projectRouteAliases(await projectEvidence(context), journal.aliases ?? []);
-        const taskAliases = hostTasks()
-            ? await Promise.all(aliases.map((alias) => verifyTaskAlias(alias, context)))
-            : [];
         await freshContext(context);
         runtime.projectAliases = aliases;
-        runtime.taskAliases = taskAliases.filter((alias) => alias !== undefined);
         if (JSON.stringify(journal.aliases ?? []) !== JSON.stringify(aliases)) {
             await writeProjectJournal(account, aliasedProjectJournal(journal, aliases)).catch(
                 reportFailure("board-project-alias"),
             );
         }
         void projectManagement.observe().catch(reportFailure("board-project-sync"));
-    }
-
-    async function verifyTaskAlias(alias: ProjectRouteAlias, context: SidebarContext) {
-        const control = runtime.hosts.get(alias.control);
-        const connection = control?.connection;
-        if (!control || !connection || !isLive(control)) return;
-        const ssh = runtime.hosts.get(alias.ssh);
-        const store = ssh?.tasks?.store;
-        const scope = requiredScope();
-        try {
-            if (ssh?.taskError || store?.scope !== scope)
-                throw new Error("SSH 路由的宿主账本尚未核对");
-            const identity = await taskStore.readIdentity(connection, scope, context);
-            if (identity !== store.id) throw new Error("远程控制路由读到了不同的宿主账本");
-            return alias;
-        } catch (error) {
-            control.taskError = errorText(error);
-            return undefined;
-        }
     }
 
     function aliasedProjectJournal(
@@ -2042,7 +2062,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function discoveredCards(context: SidebarContext) {
         const cards = new Map<string, Card>();
         const rank = (route: HostId) =>
-            route === localHostId ? 0 : 1 + Number(canonicalSessionHost(route) !== route);
+            route === localHostId ? 0 : 1 + Number(isRemoteControl(route));
         const sorted = [...runtime.hosts].sort(([left], [right]) => rank(left) - rank(right));
         for (const [route, host] of sorted) {
             for (const card of hostCards(route, host, context)) {

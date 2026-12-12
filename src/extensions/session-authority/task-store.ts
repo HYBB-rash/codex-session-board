@@ -349,11 +349,16 @@ export function createHostStore<Stored, Observed>(
         return { ...target, id: storeIdentity(id) };
     }
 
-    async function readIdentity(connection: HostConnection, scope: string, owner: SidebarContext) {
-        return storeIdentity(await read(await locate(connection, scope, owner), "identity"));
+    async function existingTarget(
+        connection: HostConnection,
+        scope: string,
+        owner: SidebarContext,
+    ) {
+        const { home: _home, ...target } = await locate(connection, scope, owner);
+        return { ...target, id: storeIdentity(await read(target, "identity")) };
     }
 
-    return { open, publish, fileNames, read, revision, readIdentity };
+    return { open, publish, fileNames, read, revision, existingTarget };
 }
 
 export function createTaskStore(desktop: DesktopConnection) {
@@ -388,11 +393,15 @@ export function createTaskStore(desktop: DesktopConnection) {
     async function sharesLedger(left: HostStoreTarget, right: HostStoreTarget): Promise<boolean> {
         if (left.scope !== right.scope || left.id !== right.id) return false;
         const token = crypto.randomUUID();
-        const name = `.route-${token}`;
+        const name = `.route-${crypto.randomUUID()}`;
         const path = `${left.directory}/${name}`;
         try {
             await files.write(left.connection, path, token);
-            return (await journal.read(right, name)) === token;
+            return (
+                (await journal.read(right, name)) === token &&
+                (await journal.read(right, "identity")) === right.id &&
+                (await journal.read(left, "identity")) === left.id
+            );
         } catch {
             return false;
         } finally {
@@ -521,6 +530,6 @@ export function createTaskStore(desktop: DesktopConnection) {
         archiveClaim,
         settleArchiveClaim,
         sharesLedger,
-        readIdentity: journal.readIdentity,
+        existingTarget: journal.existingTarget,
     };
 }
