@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readClientData } from "./cloud-client-data.js";
+import { isThreadId } from "./identity.js";
+
+const account = { accountId: "account", userId: "user" };
+const hostId = "chatgpt:account:user";
+const id = "00000000-0000-4000-8000-000000000001";
+const archiveId = "00000000-0000-4000-8000-000000000002";
+const row = {
+    threadId: id,
+    hostId,
+    sourceKind: "chatgpt",
+    displayTitle: "Work",
+    conversationOrigin: "tpp",
+    projectId: "g-p-one",
+    sourceUpdatedAt: 20,
+};
+const detail = {
+    conversation_id: id,
+    conversation_origin: "tpp",
+    is_archived: false,
+    gizmo_id: "g-p-one",
+    update_time: 20,
+    current_node: "reply",
+    mapping: {
+        prompt: {
+            parent: null,
+            message: { id: archiveId, author: { role: "user" }, create_time: 16 },
+        },
+        reply: {
+            parent: "prompt",
+            message: {
+                id: "reply",
+                author: { role: "assistant" },
+                status: "finished_successfully",
+                end_turn: true,
+                update_time: 20,
+                content: { content_type: "text", parts: ["private reply"] },
+            },
+        },
+    },
+};
+function query(queryKey: unknown[], data: unknown, state = {}) {
+    return {
+        queryKey,
+        state: { status: "success", fetchStatus: "idle", isInvalidated: false, data, ...state },
+    };
+}
+function fixture(queries: unknown[], online = true) {
+    return readClientData(
+        {
+            readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+            readPage: async (input) => {
+                assert(online);
+                assert.equal(input.sourceHistory, false);
+                return { entries: [row], nextCursor: null };
+            },
+        },
+        { getQueryCache: () => ({ getAll: () => queries }) },
+        account,
+        () => {},
+        () => online,
+    );
+}
+
+const key = ["chatgpt-conversation", id];
+test("client data joins only current local identities and keeps message content in the window", async () => {
+    const items = ["g-p-one", "g-p-other"].map((id) => ({
+        gizmo: { gizmo: { id, display: { name: id } } },
+    }));
+    const data = await fixture([
+        query(key, detail),
+        query(["chatgpt-projects", 20, "v2"], { pages: [{ items }] }),
+        query(["chatgpt-conversation", archiveId], { ...detail, conversation_id: archiveId }),
+    ]);
+    assert(isThreadId(id));
+    assert.equal(data.read(id).activity?.phase?.state, "review");
+    assert.equal(data.directory.conversations.length, 1);
+    assert.equal(data.directory.coverage, "local");
+    assert.deepEqual(data.directory.projects, [{ id: "g-p-one", title: "g-p-one" }]);
+    assert(!JSON.stringify(data.directory).includes("private reply"));
+});
+
+test("a stale query or different account, project or revision never supplies a phase", async () => {
+    assert(isThreadId(id));
+    for (const invalid of [
+        query(key, detail, { status: "error" }),
+        query(key, detail, { isInvalidated: true }),
+        query(key, detail, { fetchStatus: "fetching" }),
+        ...[
+            { update_time: 18 },
+            { workspace_id: "other" },
+            { conversation_id: archiveId },
+            { gizmo_id: null },
+            { conversation_origin: null },
+            { is_archived: true },
+            { is_temporary_chat: true },
+        ].map((fields) => query(key, { ...detail, ...fields })),
+    ]) {
+        const { read } = await fixture([invalid]);
+        assert.equal(read(id).activity, undefined);
+    }
+    const offline = await fixture([query(key, detail)], false);
+    assert.equal(offline.directory.coverage, "offline");
+    assert.deepEqual(offline.directory.conversations, []);
+});
+
+test("only a matching archive page and detail allow reading the transcript", async () => {
+    assert(isThreadId(archiveId) && isThreadId(id));
+    const page = (owner: string, thread: string = archiveId) =>
+        query(["chatgpt-archived-conversations", 20, true, owner], {
+            pages: [{ page: { items: [{ ...detail, id: thread, is_archived: true }] } }],
+        });
+    const archived = query(["chatgpt-conversation", archiveId], {
+        ...detail,
+        conversation_id: archiveId,
+        is_archived: true,
+    });
+    const wrong = await fixture([page("other"), archived]);
+    assert.throws(() => wrong.transcript(archiveId));
+    const data = await fixture([
+        page(account.accountId),
+        archived,
+        page(account.accountId, id),
+        query(key, detail),
+    ]);
+    assert.deepEqual(data.directory.conflicts, [id]);
+    assert.throws(() => data.read(id));
+    assert.equal(
+        data.transcript(archiveId).transcript.turns[0]?.messages[0]?.text,
+        "private reply",
+    );
+});
