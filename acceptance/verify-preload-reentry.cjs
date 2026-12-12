@@ -7,14 +7,18 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const profile = process.argv[2];
+const disconnect = process.argv[3] === "--disconnect";
 if (!profile || readdirSync(profile).length)
     throw new Error("Pass an empty temporary directory for Electron user data");
 app.setPath("userData", resolve(profile));
 app.disableHardwareAcceleration();
-const timeout = setTimeout(() => {
-    console.error("Preload acceptance timed out");
-    app.exit(1);
-}, 20000);
+const timeout = setTimeout(
+    () => {
+        console.error("Preload acceptance timed out");
+        app.exit(1);
+    },
+    disconnect ? 45000 : 20000,
+);
 
 app.whenReady()
     .then(async () => {
@@ -30,8 +34,12 @@ app.whenReady()
         );
         const window = new BrowserWindow({
             show: false,
+            ...(disconnect && { width: 1440, height: 900 }),
             webPreferences: {
-                preload: resolve(__dirname, "preload-reentry-fixture.cjs"),
+                preload: resolve(
+                    __dirname,
+                    disconnect ? "preload-disconnect-fixture.cjs" : "preload-reentry-fixture.cjs",
+                ),
                 sandbox: true,
                 contextIsolation: true,
                 backgroundThrottling: false,
