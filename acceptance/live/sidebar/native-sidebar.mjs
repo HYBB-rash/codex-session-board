@@ -659,24 +659,34 @@ async function verifyNativeStop(client) {
     });
 }
 
+async function runInteractions(client, first) {
+    const { verifyInteractions, verifyEdits } = await import("./native-interactions.mjs");
+    const controls = {
+        start: (message) => startOrdinary(client, message),
+        async enter() {
+            await seedIdentity(client);
+            await liveSections(client);
+            await view(client, "enhancer");
+        },
+        click: (element) => clickControl(client, element),
+        pressEscape: () => key(client, "Escape", 27),
+        visibleThread: () => visibleThread(client),
+    };
+    if (process.env.UI3_LIVE === "edit")
+        return verifyEdits(client, first, {
+            ...controls,
+            assignModeShortcut,
+            modeShortcut,
+            modeControl,
+        });
+    return verifyInteractions(client, first, controls);
+}
+
 async function run(client) {
     await shell(client);
     await board(client);
     const first = await sendOrdinary(client, "sidebar acceptance ordinary first thread");
-    if (process.env.UI3_LIVE === "1") {
-        const { verifyInteractions } = await import("./native-interactions.mjs");
-        return verifyInteractions(client, first, {
-            start: (message) => startOrdinary(client, message),
-            async enter() {
-                await seedIdentity(client);
-                await liveSections(client);
-                await view(client, "enhancer");
-            },
-            click: (element) => clickControl(client, element),
-            pressEscape: () => key(client, "Escape", 27),
-            visibleThread: () => visibleThread(client),
-        });
-    }
+    if (["1", "edit"].includes(process.env.UI3_LIVE)) return runInteractions(client, first);
     await client.button("New chat");
     await until(
         async () => (await visibleThread(client)) !== first,

@@ -184,6 +184,97 @@ async function sessionReader(id) {
         }, `native session ${state}`);
 }
 
+async function editNote(client, id, click, text) {
+    const adjust = `${root}?.querySelector('.card[data-id="${id}"] [data-action="adjust"]:enabled')`;
+    await until(() => client.evaluate(`Boolean(${adjust})`), "editable card");
+    await click(adjust);
+    const note = control("note");
+    await until(
+        () => client.evaluate(`${control("editor")}.open && ${root}.activeElement === ${note}`),
+        "board editor focused",
+    );
+    await client.send("Input.insertText", { text });
+    const editing = () => client.evaluate(`[${control("editor")}?.open, ${note}?.value]`);
+    assert.deepEqual(await editing(), [true, text]);
+    await click(control("board-collapse"));
+    assert.deepEqual(await editing(), [true, text], "outside click must keep the unsaved note");
+    await client.evaluate(`${note}.focus()`);
+    return editing;
+}
+
+async function pressModeShortcut(client, { modeShortcut }) {
+    await modeShortcut(client);
+    await client.evaluate(
+        "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
+    );
+}
+
+async function verifyModeLock(client, controls, id, mode) {
+    const title = `${root}?.querySelector('.card[data-id="${id}"] .card-title')`;
+    await until(() => client.evaluate(`Boolean(${title})`), "session title");
+    await clickCard(client, title, controls.click);
+    for (const focused of [false, true]) {
+        if (focused) await controls.click(action("toggle"));
+        await pressModeShortcut(client, controls);
+        assert.deepEqual(
+            await client.evaluate(
+                `[${controls.modeControl}?.ariaLabel, ${board}?.inert, !!${action("scrim")}]`,
+            ),
+            [mode, focused, true],
+        );
+        mark("mode-locked", { id, mode, focused });
+    }
+    await controls.pressEscape();
+    assert.ok(await client.evaluate(`!${board}.inert && !!${action("scrim")}`));
+    await controls.pressEscape();
+    await until(() => client.evaluate(`!${action("scrim")}`), "back at the board");
+}
+
+export async function verifyEdits(client, id, controls) {
+    const { click, pressEscape, modeControl, modeShortcut } = controls;
+    await controls.enter();
+    const read = await sessionReader(id);
+    const original = await read("review");
+    const mode = await controls.assignModeShortcut(client);
+    await click(expand);
+    await verifyModeLock(client, controls, id, mode);
+    let editingMode;
+    for (const finish of ["cancel", "escape", "save"]) {
+        const text = `unsaved before ${finish}`;
+        const editing = await editNote(client, id, click, text);
+        if (finish === "save") {
+            await pressModeShortcut(client, controls);
+            assert.deepEqual(await editing(), [true, text]);
+            editingMode = await client.evaluate(`${modeControl}.ariaLabel`);
+            mark("shortcut-with-unsaved-note", { id, mode, editingMode });
+        }
+        if (finish === "escape") await pressEscape();
+        else await click(control(finish));
+        await until(
+            () => client.evaluate(`${control("editor")}?.open === false`),
+            "closed only the editor",
+        );
+        const saved = finish === "save";
+        const current = saved
+            ? await until(async () => {
+                  const row = await read("review");
+                  return row.note === text && row;
+              }, "saved note read back")
+            : await read("review");
+        assert.equal(current.note, saved ? text : original.note);
+        assert.equal(current.version, original.version + Number(saved));
+        mark("board-edit", { id, finish, version: current.version });
+    }
+    assert.equal(editingMode, mode, "unsaved edit allowed a mode switch");
+    await click(control("board-collapse"));
+    await until(() => client.evaluate(`!${board}`), "closed board after saving");
+    await modeShortcut(client);
+    await until(
+        () => client.evaluate(`${modeControl}.ariaLabel !== ${JSON.stringify(mode)}`),
+        "shortcut restored",
+    );
+}
+
 export async function verifyInteractions(client, id, controls) {
     const prompt = "continue the same turn across session overlays";
     const reply = "the original turn finished after closing the overlays";
