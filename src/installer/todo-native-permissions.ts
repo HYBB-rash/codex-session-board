@@ -10,14 +10,12 @@ function permissionHook(source: string) {
     return { context: context[0], thread, host };
 }
 
-function withDraftPermission(source: string) {
+function withDraftPermission(source: string, selection: RegExp) {
     const { context, thread, host } = permissionHook(source);
     const subscription =
         `todoPermission=(0,todoPermissionReact.useSyncExternalStore)(` +
         `${bridge}?.subscribePermission??(()=>()=>{}),()=>${bridge}?.permission(${thread},${host})),`;
-    const mode = source.match(
-        /,([\w$]+)=([\w$]+)\?\?([\w$]+);\("auto"===\2\|\|"granular"===\2\)&&\(\1=[\w$]+\)/,
-    );
+    const mode = source.match(selection);
     const index = mode?.index ?? -1;
     const modePrefix = `,${mode?.[2]}=`;
     const modeStart = source.lastIndexOf(modePrefix, index) + modePrefix.length;
@@ -59,6 +57,22 @@ function withDraftUpdates(source: string) {
 }
 
 export function patchTodoPermissions(source: string) {
+    return patchPermissions(
+        source,
+        "zd8w",
+        /,([\w$]+)=([\w$]+)\?\?([\w$]+);\("auto"===\2\|\|"granular"===\2\)&&\(\1=[\w$]+\)/,
+    );
+}
+
+export function patchPermissions261209(source: string) {
+    return patchPermissions(
+        source,
+        "AApV",
+        /,(\w+)=(\w+)\?\?\w+;\(0,\w+\.E\)\(\2,"auto","granular"\)&&\(\1=\w+\)/,
+    );
+}
+
+function patchPermissions(source: string, react: string, selection: RegExp) {
     const start = source.indexOf("iS3i(e,");
     const end = source.indexOf("ek:", start);
     if (start === -1 || end === -1) throw new Error("TODO permission module changed");
@@ -66,10 +80,13 @@ export function patchTodoPermissions(source: string) {
     const scope = module.match(/^iS3i\(e,\w+,(\w+)\)\{/);
     const requireName = scope?.[1];
     if (!scope || !requireName) throw new Error("TODO permission module loader changed");
-    const patched = withDraftUpdates(withDraftProfile(withDraftPermission(module)));
+    const patched = withDraftUpdates(withDraftProfile(withDraftPermission(module, selection)));
     return (
         source.slice(0, start) +
-        patched.replace(scope[0], `${scope[0]}const todoPermissionReact=${requireName}("zd8w");`) +
+        patched.replace(
+            scope[0],
+            `${scope[0]}const todoPermissionReact=${requireName}("${react}");`,
+        ) +
         source.slice(end)
     );
 }
