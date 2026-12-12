@@ -12,6 +12,28 @@
 
 ## 原生界面的生命周期
 
+[窗口运行时](../src/runtime/preload.ts)是当前原生文档内会话管理服务的唯一所有者。不同窗口的登录、原生连接与已加载数据可能不同，不能把一个窗口的访问资格交给另一个窗口。实例的[转发器](../src/runtime/board/broker.ts)只选择一个窗口接收公开请求。图中实线表示持有，虚线表示调用。
+
+```mermaid
+flowchart TD
+    E[Electron main / official service] --> R[Board relay + storage]
+    E --> W[Window watch IDs]
+    D[DesktopRuntime] --> S[BoardService + CloudBoard]
+    D --> C[DesktopConnection + native sends]
+    D --> P[Observation timer + IPC]
+    D --> U[UiHost]
+    R -.-> D
+    C -.-> W
+    P -.-> S
+    U --> T[Task sidebar]
+    U --> B[Board]
+    B --> O[Overlay + focus]
+    T -.-> S
+    B -.-> S
+```
+
+UI 在模式切换获准后调用 `unmountUi()` 或 `mountUi()`。前者释放[界面宿主](../src/runtime/host.ts)、侧栏主会话订阅、看板定时器与浮窗导航。后者复用原服务。暂时缺少原生挂载点沿用[侧栏重挂规则](subsystems/sidebar.zh.md)。`stop()` 只用于退出、替换或初始化失败。即使没有界面，`pagehide` 仍会退役运行时。下一代按[连接归属](subsystems/desktop-requests.zh.md)和[恢复契约](subsystems/recovery.zh.md)重新核对。原生 Agent 由 Codex 持有。参见[打包重入回归](../acceptance/preload-reentry-fixture.cjs)。
+
 原生挂载点和编辑器绑定依赖实际桌面构建。静态分析只能确定候选，需在目标构建的窗口中复验放置、导航、提交和卸载。[侧栏](subsystems/sidebar.zh.md) · [导航](subsystems/navigation.zh.md) · [Composer](subsystems/composer.zh.md)
 
 ## 看板状态的边界

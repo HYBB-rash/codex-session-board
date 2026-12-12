@@ -12,6 +12,28 @@ The official-window launcher uses a loopback debugging endpoint owned by Chromiu
 
 ## Native UI lifecycle
 
+The [window runtime](../src/runtime/preload.ts) alone owns session management for the current native document. Sign-in, connections and loaded data can differ across windows, so one window cannot grant another its access. The [instance relay](../src/runtime/board/broker.ts) selects one window for public requests. Solid arrows show ownership. Dotted arrows show calls.
+
+```mermaid
+flowchart TD
+    E[Electron main / official service] --> R[Board relay + storage]
+    E --> W[Window watch IDs]
+    D[DesktopRuntime] --> S[BoardService + CloudBoard]
+    D --> C[DesktopConnection + native sends]
+    D --> P[Observation timer + IPC]
+    D --> U[UiHost]
+    R -.-> D
+    C -.-> W
+    P -.-> S
+    U --> T[Task sidebar]
+    U --> B[Board]
+    B --> O[Overlay + focus]
+    T -.-> S
+    B -.-> S
+```
+
+After accepting a mode change, UI code can call `unmountUi()` or `mountUi()`. Unmounting releases the [UI host](../src/runtime/host.ts), sidebar conversation subscription, board timers and overlay navigation. Remounting reuses the services. A temporarily missing native slot follows the [sidebar reattachment rules](subsystems/sidebar.md). Reserve `stop()` for exit, replacement or failed initialization. Even without UI, `pagehide` retires the runtime. The next generation rechecks [connection ownership](subsystems/desktop-requests.md) and [session recovery](subsystems/recovery.md). Codex owns the executing Agent. See the [bundled reentry regression](../acceptance/preload-reentry-fixture.cjs).
+
 Native mount points and editor bindings depend on the actual desktop build. Static analysis identifies candidates. Placement, navigation, submission, and teardown need verification in a window running the target build. [Sidebar](subsystems/sidebar.md) · [Navigation](subsystems/navigation.md) · [Composer](subsystems/composer.md)
 
 ## Board state boundary
