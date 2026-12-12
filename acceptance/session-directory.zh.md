@@ -27,3 +27,33 @@ bash acceptance/live/run-cross-route.sh
 ```
 
 [工作 4B](work-4b-recovery.zh.md)可按快照的 `accountScope` 和卡片 `id` 比对身份。已核实的本机和 SSH 同时列出同一会话时用本机 ID，仅 SSH 列出时用 SSH 的路由键。前后两个路由键不能作为两个会话计数。目录收录不授予写入资格。
+
+## Chat 与 Work 的当前客户端
+
+[窗口数据边界](../docs/subsystems/session-board.zh.md#client-data)和[登录窗口历史证据](cloud-client-probe-20261212.zh.md)仍适用。本次 `bash acceptance/live/cloud-probe.sh` 在同版本隔离桌面窗口中读到原生本机分页服务，合成账号没有挂接 Chat / Work 来源。注入客户端目录和查询缓存后，读取期间未见新增 `chatgpt-` 查询的 `fetch` 事件。没有访问日用账号，不能据此推断云端历史完整或线上分页必然重复。
+
+[六项模拟回归](session-directory.test.mjs)通过正式的窗口看板入口和客户端读取代码验证以下边界。
+
+- 两条 Codex 会话分别与 Chat 和 Work 使用相同原始 ID。两次颠倒页序均得到四个不同身份。项目缓存重复列出一条，另含目录未收录的条目，均不增加卡片。
+- 暂停账号 A 的第二页，换工作区、换用户、返回 A 并读完新目录，最后释放旧页。新目录保留当前标题和身份，旧访问没有写入。
+- 空草稿和未获服务端 ID 的回调均不发布会话。模拟正式 ID 回执后只见一个身份。重复回执和目录摘要均未触发进行中。客户端详情确认执行后两次刷新仍是一张进行中卡片，内存账本只保存一次。真实首发失败时原生客户端是否会先分配正式 ID 尚未验证。
+
+### 单独复现的漏项
+
+[重叠页用例](verify-directory-overlap.mjs)在同一版本上运行。对照组通过，另外三项失败。该命令保留目标断言，单独运行会返回非零退出码。
+
+| 模拟输入 | 本次结果 |
+| --- | --- |
+| 两页不重复 | 收录三个身份 |
+| 冷启动，页边界重复同一条 Work | 三个身份均未收录 |
+| 已有两个身份，刷新时重排并跨页重复一条 Chat | 只保留原有两个身份，新增的一条没有出现 |
+| 同一客户端 ID 出现两种来源标记 | 另外两条无冲突身份也未出现 |
+
+[本机目录读取](../src/extensions/desktop/cloud-client-catalog.ts)遇到同一 `threadId` 再次出现即中止整批读取。当前[云端卡片键](../src/extensions/desktop/identity.ts)包含工作区范围和会话 ID，未按 Chat 与 Work 的来源标记另分键。冲突用例只要求保住其余无冲突身份，未将相同 ID 认定为同源证明。工作 3 验收后需区分内容相同的重复记录和身份冲突，继续核对分页版本、账号和访问代次。
+
+```sh
+node --test acceptance/session-directory.test.mjs
+node --test acceptance/verify-directory-overlap.mjs
+```
+
+4B 可复用[目录夹具](session-directory.mjs)中的 `clientDirectory` 提供分页、延迟返回和账号切换。`activeIdentities(snapshot, scope)` 核对账号范围，合并未归档的普通卡片和恢复项，遇到重复或同时出现在归档历史的身份会报错。返回集合只适用于该快照，不能据此判断管理资格。重叠页下的身份完整性仍不可靠。
