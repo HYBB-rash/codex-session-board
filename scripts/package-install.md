@@ -8,6 +8,8 @@
 node dist/bin/codex-enhancer.js install
 ```
 
+Fedora x86_64 使用 OpenAI 官方 `chatgpt` RPM。用 `node dist/bin/codex-enhancer.js detect` 核对 `/usr/lib/chatgpt` 和 RPM 版本。旧社区版原地安装须先用原安装器执行 `uninstall --in-place`。更换双入口时重新执行 `install`，已有的自定义 ChatGPT 入口会保留。官方 RPM 的新构建暂不支持原生 TODO 编辑器。
+
 原入口打开原版，增强入口加载看板。切换前请完全退出当前 Codex。macOS 启动器会从当前解压目录读取运行时，请保留该目录。使用过 Fedora 原地安装时，请按下文的卸载步骤清理旧登记，再运行上述安装命令。
 
 ## 独立副本
@@ -38,7 +40,7 @@ macOS 副本卸载会恢复官方签名与完整应用包。签名备份缺失�
 
 ## Fedora 原地安装
 
-原地模式支持通过预检的 Fedora x86_64 Codex RPM。确认系统提供 `/usr/bin/node` 22 或更新版本，完全退出原 Codex，再从解压目录执行安装。
+原地模式支持通过预检的 Fedora x86_64 官方 `chatgpt` RPM。确认系统提供 `/usr/bin/node` 22 或更新版本，完全退出原 Codex，再从解压目录执行安装。
 
 ```bash
 sudo /usr/bin/node dist/bin/codex-enhancer.js install --in-place

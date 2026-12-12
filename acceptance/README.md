@@ -57,7 +57,7 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 ## Fedora RPM 兼容性
 
-适配新的 Codex RPM 时，先用打包后的看板运行本机会话验收，通过后再安装到日用客户端。准备一个与目标宿主同版本的 Fedora Podman 测试镜像，镜像需要有非 root 用户 `tester`、Codex RPM 的运行依赖、Xvfb、D-Bus、Node.js 22、`curl`、`jq` 和原地安装所用的系统工具。
+以 OpenAI 官方仓库 `openai-chatgpt` 的 `chatgpt` x86_64 RPM 为构建来源。用 `rpm -Kv` 核对签名和载荷，用 `rpm -qp --dump` 与解包文件逐项比对[登记指纹](../src/installer/official-rpm.ts)。社区重打包及 DEB 缓存不能作为 RPM 验收依据。适配后先用打包的看板运行本机会话验收，再安装到日用客户端。测试镜像须信任经核对的 OpenAI RPM 公钥。准备一个与目标宿主同版本的 Fedora Podman 测试镜像，镜像需要有非 root 用户 `tester`、Codex RPM 的运行依赖、Xvfb、D-Bus、Node.js 22、`curl`、`jq` 和原地安装所用的系统工具。
 
 将目标 RPM、看板归档及同名 `.sha256` 放在同一目录。以下命令使用当前工作区的验收脚本，在断网容器及全新的临时用户目录中安装并启动指定版本。
 
@@ -74,6 +74,10 @@ podman run --rm --pull=never --network=none --user 0:0 \
 脚本给隔离窗口提供合成账号上下文和本机连接通知。会话列表由候选包的 preload 向实际 RPM 的 App Server 请求，通过看板的 `/api/sessions` 核对结果。脚本核对运行中的两个版本，并要求本机会话扫描完成、有当次启动后的成功时间且无读取错误。空白配置返回零条会话可以通过。窗口虽能打开但请求超时、只读到离线快照或一直未能读取都会以非零状态退出。真实登录、远程会话和写入操作仍由相应现场用例验证。
 
 ## Fedora 双入口
+
+2026 年 12 月 12 日，使用本机 `rpm -V chatgpt` 核验的 `26.1209.21633-1` 和官方签名与载荷校验通过的 `26.1209.22210-1`。两版未修改的程序在独立用户、进程和回环网络命名空间中启动，使用临时身份与 Xvfb。验收脚本提供启动回执，正式窗口桥接均读回 `connected` 和 `scanComplete`。未覆盖日用账号、KDE 图标点击或管理员原地安装。
+
+[隔离副本](live/sidebar/run-native-sidebar.sh) 使用回环模型和参数 `<Desktop 版本> 1 1`，两版均有完整通过记录，覆盖侧栏、会话读写、新建、归档与恢复、多窗口重载及卸载还原。曾在恢复后打开会话或归档时超时，补充恢复后读回，仍有一次打开浮窗超时，重跑通过。原生 TODO 编辑器仍缺适配，不能据此判定完整发布通过。
 
 使用同一份已核验的候选包和测试用户安装双入口。分别先开原版、先开增强版，重试同一入口和另一入口，并同时点击两个图标。确认原版窗口没有 Enhancer，增强版窗口可以打开看板和原生 TODO。核对协议回调、KDE Wayland 任务栏固定及窗口归属。
 

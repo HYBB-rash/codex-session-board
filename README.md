@@ -8,7 +8,11 @@
 
 从源码安装时，用 Node.js 22 或更新版本运行 `npm ci --include=dev`，再运行 `npm run install`。原入口打开原版，增强入口加载看板。两者共用 Codex 的登录、项目、会话和远程连接。切换前请完全退出当前 Codex。
 
-Fedora x86_64 已适配 RPM 的 Codex `26.1201.41126`。安装入口不需要管理员权限，运行时放在 `${XDG_DATA_HOME:-~/.local/share}/codex-enhancer/official`。如果以前使用了原地安装，请退出 Codex，按[原地卸载说明](#fedora-原地安装)恢复原版并清理旧登记，再安装增强入口。首次安装会在新目录为空时接续旧原地看板数据。独立副本继续使用它自己的数据目录。
+Fedora x86_64 使用 OpenAI 官方仓库 `openai-chatgpt` 的 `chatgpt` RPM。当前登记 `26.1209.21633-1` 和 `26.1209.22210-1`。用 `rpm -q chatgpt` 查看安装版本，用 `npm run enhancer -- detect` 核对程序目录 `/usr/lib/chatgpt` 和包名。新构建的原生 TODO 编辑器尚未适配。
+
+从社区版双入口迁移时，重新运行 `npm run install`，让安装器更新启动器并移除旧的受管桌面入口。自定义 `chatgpt.desktop` 和旧看板数据会保留。若旧版修改过社区包的启动归档，须先用旧安装器执行 `uninstall --in-place`。回退目标也须支持官方 RPM。
+
+安装入口不需要管理员权限，运行时放在 `${XDG_DATA_HOME:-~/.local/share}/codex-enhancer/official`。如果以前使用了原地安装，请退出 Codex，按[原地卸载说明](#fedora-原地安装)恢复原版并清理旧登记，再安装增强入口。首次安装会在新目录为空时接续旧原地看板数据。独立副本继续使用它自己的数据目录。
 
 解压已校验的候选包后，也可以直接运行 `node dist/bin/codex-enhancer.js install`。Linux 增强版更新、回退和卸载通过候选包或安装目录里的 CLI 执行。
 
@@ -22,7 +26,7 @@ node dist/bin/codex-enhancer.js official uninstall-launcher
 
 ### 独立副本
 
-在 Linux x86_64 上试用当前工作区时，先用 Node.js 22 或更新版本运行 `npm ci` 安装依赖，再执行 `npm run install -- --copy`。命令打包、校验并启动独立副本，默认安装在 `~/.local/share/codex-enhancer/preview/`，也会遵循 `XDG_DATA_HOME`。更新前请完全退出测试副本，再执行同一条命令。副本的桌面配置和看板数据独立保存，日用 Codex 继续通过原图标打开。
+在 Linux x86_64 上试用当前工作区时，先用 Node.js 22 或更新版本运行 `npm ci` 安装依赖，再执行 `npm run install -- --copy`。命令打包、校验并启动独立副本，默认安装在 `~/.local/share/codex-enhancer/preview-rpm/`，也会遵循 `XDG_DATA_HOME`。更新前请完全退出测试副本，再执行同一条命令。旧 `preview/` 目录保留，官方副本的桌面配置和看板数据独立保存，日用 Codex 继续通过原图标打开。
 
 如果日用 Codex 将登录缓存写在 `CODEX_HOME/auth.json`，且副本还没有自己的缓存，该命令会让副本引用同一份登录缓存。日用 `CODEX_HOME` 默认为 `~/.codex`。两个窗口使用同一份登录凭据，账号退出或切换可能影响另一个窗口。
 
@@ -52,7 +56,7 @@ node dist/bin/codex-enhancer.js launch
 
 安装器把客户端复制到本目录的 `state/`，只给副本的启动入口加 Loader。登录后，从侧栏打开「会话看板」。通过 Codex 的远程连接设置连接主机。旧兼容模式的状态列使用同名的原生侧栏分区，缺少时可在原生侧栏登记。远程项目尚未在该桌面登记目录时，「新建会话」和「新建 TODO」会打开 Codex 的项目登记对话框。确认登记后，回到看板选同一主机和项目即可打开 TODO 输入页。
 
-安装前可用 `CODEX_ENHANCER_SOURCE` 指定 Codex 客户端所在目录，启动时可用 `CODEX_CLI_PATH` 指定客户端使用的 Codex 命令路径。Linux 副本默认使用客户端随包命令，在 `XDG_RUNTIME_DIR` 下使用独立的桌面 socket。用 `CODEX_ENHANCER_BRIDGE_SOCKET` 可指定该副本的 socket 路径。相对命令和 socket 路径以调用启动器的目录为准。
+独立验收时可用 `CODEX_ENHANCER_SOURCE` 指定已校验的官方客户端解包目录，启动时可用 `CODEX_CLI_PATH` 指定客户端使用的 Codex 命令路径。Linux 副本默认使用客户端随包命令，在 `XDG_RUNTIME_DIR` 下使用独立的桌面 socket。用 `CODEX_ENHANCER_BRIDGE_SOCKET` 可指定该副本的 socket 路径。相对命令和 socket 路径以调用启动器的目录为准。
 
 ### macOS 已知限制
 
@@ -118,7 +122,7 @@ macOS 副本卸载会恢复官方签名与完整的应用包。安装器保存�
 
 从本地源码部署时，在项目根目录用普通用户执行 `npm ci --include=dev` 安装依赖，再执行 `npm run install -- --in-place`。命令会打包当前工作区、校验归档，并在首次安装或更新系统文件时调用 `sudo`。首次安装或更新原生补丁前请完全退出 Codex，部署成功后从原图标启动。
 
-原地模式要求 Fedora x86_64、由 RPM 管理的 `/opt/codex-desktop`，以及 `/usr/bin/node` 22 或更新版本。当前源码支持指纹匹配的 Codex `26.1111.71704`、`26.1120.50957`、`26.1123.101703` 和 `26.1201.41126` RPM 构建。安装器还使用 Fedora 的 `rpm`、`flock`、`getfattr` 及桌面用户服务。选择与客户端构建兼容且带原地安装协议的 Linux 候选，校验 `.sha256` 后解压。退出原 Codex 的所有进程，再在解压目录执行。
+原地模式要求 Fedora x86_64、官方 `chatgpt` RPM 管理的 `/usr/lib/chatgpt` 和 `/usr/bin/node` 22 或更新版本。构建清单见[官方 RPM 校验](src/installer/official-rpm.ts)。安装器还使用 Fedora 的 `rpm`、`flock`、`getfattr` 及桌面用户服务。选择与客户端构建兼容且带原地安装协议的 Linux 候选，校验 `.sha256` 后解压。退出原 Codex 的所有进程，再在解压目录执行。
 
 适配新的 Codex RPM 时，先运行 [Fedora RPM 本机会话验收](acceptance/README.md#fedora-rpm-兼容性)。
 
@@ -129,7 +133,7 @@ sudo /usr/bin/node dist/bin/codex-enhancer.js install --in-place
 
 从原 Codex 图标启动，沿用该窗口已有的登录、项目和远程连接。系统归档备份、看板运行时和当前版本指针保存在 `/var/lib/codex-enhancer/`，归系统管理员所有。每个用户的看板数据保存在 `$XDG_STATE_HOME/codex-enhancer/in-place/`，缺省为 `~/.local/state/codex-enhancer/in-place/`。原地网页使用 `http://127.0.0.1:18768/`，公共 CLI 和 MCP 可用 `--state-dir` 指向原地数据目录。Fedora 44 已在隔离 RPM 环境验证沿用专用测试登录、项目和双端连接，完成原生移卡、原生 MCP App 和卸载复验。现场覆盖见[验收记录](acceptance/session-board-typescript-acceptance.md)。
 
-校验新版归档后，用新版解压目录里的 CLI 执行 `update`。对于指纹匹配的 Codex `26.1120.50957`、`26.1123.101703` 和 `26.1201.41126`，首次安装和更新都会接入 TODO 原生补丁，并保留原始归档备份。更新中断后，完全退出 Codex，再运行同一条更新命令。`rollback` 切换看板运行时版本，重新启动 Codex 后生效。完全退出 Codex 后执行 `uninstall` 可恢复原始归档。
+校验新版归档后，用新版解压目录里的 CLI 执行 `update`。更新中断后，完全退出 Codex，再运行同一条更新命令。`rollback` 切换看板运行时版本，重新启动 Codex 后生效。完全退出 Codex 后执行 `uninstall` 可恢复原始归档。
 
 Codex RPM 升级后，如果 `status --in-place` 返回 `loader-replaced`，请完全退出 Codex，再用兼容新构建的 CLI 依次执行 `sudo node dist/bin/codex-enhancer.js uninstall --in-place` 和 `sudo node dist/bin/codex-enhancer.js install --in-place`。卸载会保留新版 RPM 的原始归档和用户的看板数据。
 
