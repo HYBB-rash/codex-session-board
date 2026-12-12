@@ -10,6 +10,7 @@ const taskContainer = "data-codex-enhancer-tasks";
 const windowRpcBuilds = new Map([
     ["/assets/348410.f9b642d3b6.js", "26.1209.21633"],
     ["/assets/348410.4632351aa0.js", "26.1209.22210"],
+    ["/assets/348410.676ed1a9f4.js", "26.1209.32027"],
 ]);
 const rendererBuilds = new Map([
     ...windowRpcBuilds,

@@ -25,6 +25,12 @@ const builds = [
         backendSha256: "601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40",
         rendererSha256: "1ef627ecd7080bb367bc83edd5d874430c508c4d20b1983a599d4dff6b7e3723",
     },
+    {
+        version: "26.1209.32027",
+        archiveSha256: "69499c005e77e8efc2ec35df526b9790c0c545407a5aa0ebb895a4ce57bbdd52",
+        backendSha256: "09896056e5ecc23fa753f5bc300cdde6bf0226f5d09aa2fe9f3e7271bfc72d5e",
+        rendererSha256: "9868f2c193e3b8ee5dbf8361bead004c73f531cce24c3963d19b44f330c36a3e",
+    },
 ] as const;
 
 export function requireCompatibleBuild(version: string) {

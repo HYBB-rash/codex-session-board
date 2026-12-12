@@ -94,6 +94,10 @@ test("official RPM identity and renderer hashes stay scoped to the exact build",
     const current = requireCompatibleBuild("26.1209.22210");
     assert.notEqual(current.rendererSha256, installed.rendererSha256);
     assert.notEqual(current.backendSha256, installed.backendSha256);
+    const next = requireCompatibleBuild("26.1209.32027");
+    for (const key of ["archiveSha256", "rendererSha256", "backendSha256"] as const)
+        assert.equal(new Set([installed[key], current[key], next[key]]).size, 3);
+    assert.throws(() => requireCompatibleBuild("26.1209.32028"), /兼容性/);
     assert.throws(() => requireCompatibleBuild("26.1201.41126"), /兼容性/);
 });
 
