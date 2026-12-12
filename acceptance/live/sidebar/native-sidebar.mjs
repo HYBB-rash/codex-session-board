@@ -716,8 +716,13 @@ async function run(client) {
 const target = await until(async () => (await targets())[0], "real Desktop window");
 const client = connect(target);
 try {
-    await run(client);
-    await windowLifecycle(client, target.id);
+    if (process.env.MODE_SELECTION_LIVE === "stock") {
+        const { verifyModes } = await import("./native-modes.mjs");
+        await verifyModes(client, { clickControl, key, startOrdinary, visibleThread, editor });
+    } else {
+        await run(client);
+        await windowLifecycle(client, target.id);
+    }
 } catch (error) {
     mark(
         "failed-window",
