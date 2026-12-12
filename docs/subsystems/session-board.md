@@ -22,7 +22,7 @@ Summary-only sessions use [recovery](../product-principles.md#connectivity-and-r
 
 User-initiated renames, archives and restores use [native actions](../../src/extensions/desktop/cloud-native-actions.ts). The client may go online for those actions. Archive rechecks the terminal turn and accepts explicit native confirmation. Renames and restores require matching local readback. Uncertain outcomes retain their [write intent](../../src/runtime/board/authority/cloud-write-journal.ts). Project moves stay in the native interface because its menu may load permissions.
 
-Archive history uses loaded pages for the current account. Conflicting active and archived entries suspend management. The [read-only viewer](../../src/ui/archive/ArchiveHistory.vue) requires loaded detail matching the archive entry. Codex independently verifies its catalog and transcript. [Isolated checks and remaining sign-in tests](../../acceptance/cloud-client-probe-20261212.zh.md)
+Archive history uses loaded pages for the current account. Conflicting active and archived entries suspend management. The [read-only viewer](../../src/ui/archive/ArchiveHistory.vue) requires loaded detail matching the archive entry. Codex independently verifies its catalog and transcript. [Isolated checks and coverage in a signed-in window](../../acceptance/cloud-client-probe-20261212.zh.md)
 
 <a id="column-sort"></a>
 

@@ -22,7 +22,7 @@
 
 用户明确发起的改名、归档和恢复交由[客户端原生操作](../../src/extensions/desktop/cloud-native-actions.ts)执行。原生动作本身可以联网。归档要再核对终态轮次，原生明确确认后记录结果。改名和恢复需读到相符的本地结果，结果不明时保留[写入意图](../../src/runtime/board/authority/cloud-write-journal.ts)。原生项目菜单可能加载权限，移动项目留在原生界面。
 
-归档历史依赖当前账号已加载的归档页。活动与归档记录冲突时暂停管理。只有与归档记录匹配的已加载详情才提供[只读正文](../../src/ui/archive/ArchiveHistory.vue)。Codex 继续独立核对目录和正文。[隔离验证与真实登录缺口](../../acceptance/cloud-client-probe-20261212.zh.md)
+归档历史依赖当前账号已加载的归档页。活动与归档记录冲突时暂停管理。只有与归档记录匹配的已加载详情才提供[只读正文](../../src/ui/archive/ArchiveHistory.vue)。Codex 继续独立核对目录和正文。[隔离验证与真实登录窗口的覆盖范围](../../acceptance/cloud-client-probe-20261212.zh.md)
 
 <a id="column-sort"></a>
 
