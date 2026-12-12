@@ -112,6 +112,7 @@ export async function linuxOfficialCommand(
     if (action === "open-original") return openOriginal(args);
     if (args.length || management || action === "serve")
         throw new Error("Linux 增强版使用当前用户的 RPM 和默认资料目录，命令参数无效。");
+    if (action === "probe") return common(action, args);
     if (!installedRuntime) return dispatch(action, args);
     if (action === "start") return startEnhanced();
     return common(action, args);

@@ -1,0 +1,37 @@
+#!/usr/bin/bash
+set -euo pipefail
+if [[ ${1:-} != --isolated ]]; then
+    app=$(realpath "${1:-/usr/lib/chatgpt}")
+    profile=$(mktemp -d)
+    trap 'rm -rf -- "$profile"' EXIT
+    env -i PATH="$PATH" LANG=C.UTF-8 HOME="$profile" PROJECT="$PWD" \
+        unshare --map-current-user --keep-caps --net --pid --fork --mount-proc \
+        bash "$0" --isolated "$app" > "$profile/log" 2>&1 || { tail -n 30 "$profile/log" >&2; exit 1; }
+    grep '^{"local":' "$profile/log"
+    exit
+fi
+[[ $$ == 1 && $(ip -o link show | wc -l) == 1 ]]
+if [[ $2 != /usr/lib/chatgpt ]]; then
+    mount --bind "$2" /usr/lib/chatgpt
+fi
+ip link set lo up
+export CODEX_HOME="$HOME/codex" CODEX_ELECTRON_USER_DATA_PATH="$HOME/profile"
+export XDG_RUNTIME_DIR="$HOME/run" XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config"
+mkdir -m 700 "$XDG_RUNTIME_DIR" "$CODEX_HOME"
+printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > "$CODEX_HOME/auth.json"
+cd "$HOME"
+exec xvfb-run -a dbus-run-session -- bash -eu -c '
+    setsid /usr/lib/chatgpt/ChatGPT --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage \
+        --remote-debugging-port=0 --remote-debugging-address=127.0.0.1 \
+        --user-data-dir="$HOME/profile" >app.log 2>&1 &
+    export APP_PID=$!
+    for i in {1..120}; do
+        [[ -s profile/DevToolsActivePort ]] && break
+        kill -0 "$APP_PID"
+        sleep 0.25
+    done
+    APP_CDP_PORT=$(head -1 profile/DevToolsActivePort)
+    export APP_CDP_PORT
+    cd "$PROJECT"
+    node acceptance/live/cloud-probe.mjs
+'

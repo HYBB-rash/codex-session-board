@@ -65,7 +65,7 @@ export function officialReceipt<Value extends { pid: number; startedAt: string }
         });
     return {
         parse: (text: string) => parse(() => text),
-        read: () => parse(() => readFileSync(file, "utf8")),
+        read: (from = directory) => parse(() => readFileSync(path.join(from, name), "utf8")),
         write(value: Value) {
             mkdirSync(directory, { recursive: true, mode: 0o700 });
             writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
@@ -334,8 +334,8 @@ export async function launchOfficial(options: LaunchOptions): Promise<OfficialLa
     return launch;
 }
 
-export async function probeOfficial(expectedPid?: number) {
-    const launch = readLaunch();
+export async function probeOfficial(expectedPid?: number, receiptDirectory?: string) {
+    const launch = readLaunch(receiptDirectory);
     if (!launch) return { launch, running: false, port: null, page: null, pages: [] };
     if (expectedPid !== undefined && launch.pid !== expectedPid)
         throw new Error("看板服务对应的官方 Codex 启动实例已变更");

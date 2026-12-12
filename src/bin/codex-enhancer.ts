@@ -2,6 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
+import { desktopWorldSource } from "../extensions/desktop/world-source.js";
 import { detect, findSystemApp, formatDetection } from "../installer/detect.js";
 import { install } from "../installer/install.js";
 import { launchAndConfirm } from "../installer/launch.js";
@@ -108,6 +109,37 @@ async function officialCheck(): Promise<object> {
     });
 }
 
+async function officialCloudProbe(args: readonly string[]): Promise<object> {
+    if (args.length) throw new Error("official probe 不接受额外参数");
+    const receiptDirectory =
+        process.platform === "linux"
+            ? resolve(
+                  (await import("../installer/official/linux-install.js")).linuxOfficialRoot,
+                  "state/official",
+              )
+            : undefined;
+    const { sidebarContext, withOfficialAttachment, evaluate } = await import(
+        "../installer/official/attach.js"
+    );
+    return withOfficialAttachment(
+        undefined,
+        async ({ connection }) => {
+            const context = await sidebarContext(connection);
+            return evaluate(
+                connection,
+                desktopWorldSource({
+                    kind: "cloud",
+                    action: "client-probe",
+                    accountId: context.accountId,
+                    userId: context.userId,
+                }),
+            );
+        },
+        undefined,
+        receiptDirectory,
+    );
+}
+
 function launcherOptions(rest: readonly string[]) {
     const index = rest.indexOf("--destination");
     const remaining = index < 0 ? rest : [...rest.slice(0, index), ...rest.slice(index + 2)];
@@ -144,6 +176,7 @@ const officialRoutes: Record<string, (args: readonly string[]) => unknown> = {
         return { stopped: { board, app: await stopOfficial() } };
     },
     check: officialCheck,
+    probe: officialCloudProbe,
 };
 const officialUsage = Object.keys(officialRoutes).join("|");
 
