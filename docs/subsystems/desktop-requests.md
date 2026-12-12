@@ -8,7 +8,9 @@ Another window may use the same request ID, and another host may have the same s
 
 ## Connection retirement and applied writes
 
-Reconnect can reuse the host ID, and preload reentry can reuse the document. Each generation releases its own waits and listeners so callbacks cannot publish into a newer context. The official window sends host requests through the native bridge, so teardown can release file watches after the board service exits. A dispatched write can still finish. Follow [recovery](recovery.md) for readback after timeout or teardown. [Connection generation](../../src/extensions/desktop/connection.ts) · [Official window bridge](../../src/ui/entry/official/inject.ts)
+Reload can retain the App Server. The native bridge may already be unavailable at `pagehide`. The [window runtime](../../src/runtime/preload.ts) sends unwatch at `beforeunload`. If navigation is cancelled, subsequent discovery restores watches still owned by this connection. Explicit stop and document retirement clear ownership and cancel waits. Count [native deliveries](../../acceptance/live/sidebar/native-runtime.mjs) to detect leaks beyond renderer state.
+
+Host IDs survive reconnection. The [official bridge](../../src/ui/entry/official/inject.ts) can change within a document. Each [generation](../../src/extensions/desktop/connection.ts) releases its own resources. Dispatched writes can finish. Use [readback](recovery.md) after timeout or retirement.
 
 Official `26.1209` RPM builds use the [window’s App Server client](../../src/runtime/window-rpc.ts) and ready hosts. Never replay failed writes over legacy IPC. Older builds missing startup metadata can rediscover local connections through read-only probes. Explicit disconnects await native notification. [Official entry acceptance](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
 
