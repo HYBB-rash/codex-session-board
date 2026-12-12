@@ -187,8 +187,18 @@ export function toProjectValue({ id, name, roots }: HostProject): ProjectValue {
     return { id, name, roots: roots.map(({ path }) => path) };
 }
 
+export interface WindowRequest {
+    hostId: HostId;
+    method: NativeMethod;
+    params: object;
+    timeoutMs: number;
+}
+
+type WindowRpc = (request?: WindowRequest) => Promise<unknown>;
+
 export interface DesktopTransport {
     bootstrap(): unknown;
+    windowRpc?(): WindowRpc | undefined;
     send(value: object): Promise<unknown>;
     sidebar(command: DesktopRequest): Promise<unknown>;
 }
@@ -308,6 +318,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
 
     function synchronizeCatalog() {
         signal?.throwIfAborted();
+        if (transport.windowRpc?.()) return false;
         const bootstrap = transport.bootstrap() as { catalogHostIds?: string[] } | null;
         if (!Array.isArray(bootstrap?.catalogHostIds)) return false;
         const catalog = new Set(bootstrap.catalogHostIds.map(hostId).filter((key) => key !== null));
@@ -394,6 +405,14 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
     ) {
         const id = crypto.randomUUID();
         return requests.request(id, host, timeoutMs, `Codex ${method} 请求超时`, () => {
+            const rpc = transport.windowRpc?.();
+            if (rpc) {
+                void rpc({ hostId: host, method, params, timeoutMs }).then(
+                    (result) => receiveReply(host, id, { result }),
+                    (error) => requests.reject(id, error),
+                );
+                return;
+            }
             void transport
                 .send({
                     type: "mcp-request",
@@ -652,9 +671,23 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         return hostSidebar(connection, command, () => undefined);
     }
 
+    async function refreshWindowHosts(rpc: WindowRpc) {
+        const ids = await whileActive(signal, () =>
+            withTimeout(rpc(), 2500, "Codex 主机目录读取超时"),
+        );
+        if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))
+            throw new Error("原生主机目录无效");
+        const ready = new Set(ids.map(hostId).filter((key) => key !== null));
+        for (const key of new Set([...hosts.keys(), ...ready]))
+            setConnection(key, ready.has(key), ready.has(key));
+    }
+
     return {
         async discoverHosts(): Promise<HostId[]> {
-            if (!synchronizeCatalog() && !hosts.has(localHostId)) await confirmLocalConnection();
+            const rpc = transport.windowRpc?.();
+            if (rpc) await refreshWindowHosts(rpc);
+            else if (!synchronizeCatalog() && !hosts.has(localHostId))
+                await confirmLocalConnection();
             return managedHosts();
         },
         knownHosts(): HostId[] {

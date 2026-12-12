@@ -559,6 +559,8 @@ async function verifyHostRecovery(client, request, card, unaffected) {
         "native recovery returns task to its column",
     );
     await dom(client, item).click();
+    const refreshed = await request("/api/refresh", {});
+    assert.ok(refreshed.sessions.some((row) => row.id === id && row.canOpen && row.note === note));
     mark("native-host-recovery", { id, unaffected, lastState: recovery.lastState, restored: true });
 }
 

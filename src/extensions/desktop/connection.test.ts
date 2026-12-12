@@ -398,3 +398,49 @@ test("a native side chat link reply fails after connection replacement or its de
     late.resolve({ kind: "available", links: [] });
     next.desktop.assertCurrent(next.connection);
 });
+
+test("window RPC discovers only live hosts and retires reads across reconnection", async () => {
+    let catalog = [localHostId];
+    const pending = delayedSidebarReply();
+    const desktop = createDesktopConnection({
+        bootstrap: assert.fail,
+        send: () => assert.fail(),
+        sidebar: () => assert.fail(),
+        windowRpc: () => async (request) => {
+            if (!request) return catalog;
+            assert.equal(request.hostId, localHostId);
+            assert.equal(request.method, "thread/read");
+            return pending.promise;
+        },
+    });
+    assert.deepEqual(desktop.knownHosts(), []);
+    assert.deepEqual(await desktop.discoverHosts(), catalog);
+    const before = desktop.capture(localHostId);
+    const read = desktop.read(before, thread, false);
+    catalog = [];
+    await desktop.discoverHosts();
+    await assert.rejects(read, /连接已变更/);
+    assert.throws(() => desktop.capture(localHostId), /断开/);
+    catalog = [localHostId];
+    await desktop.discoverHosts();
+    pending.resolve({ thread: { id: thread } });
+    assert.throws(() => desktop.assertCurrent(before), /连接已变更/);
+    assert.equal((await desktop.read(desktop.capture(localHostId), thread, false)).id, thread);
+});
+
+test("a rejected native RPC is never retried through the old desktop channel", async () => {
+    const desktop = createDesktopConnection({
+        bootstrap: assert.fail,
+        send: () => assert.fail(),
+        sidebar: () => assert.fail(),
+        windowRpc: () => async (request) => {
+            if (!request) return [localHostId];
+            throw new Error("native reply lost");
+        },
+    });
+    await desktop.discoverHosts();
+    await assert.rejects(
+        desktop.writeThread(desktop.capture(localHostId), "thread/archive", { threadId: thread }),
+        /native reply lost/,
+    );
+});

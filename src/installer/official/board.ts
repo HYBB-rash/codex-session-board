@@ -227,7 +227,7 @@ async function inject(
     await evaluate(
         connection,
         `(async () => {
-            const bootstrap = await window.electronBridge.getInitialSidebarBootstrap();
+            const bootstrap = await window.electronBridge.getInitialSidebarBootstrap?.();
             if (!(${ownsBridge(binding)})) throw new Error("看板桥接已更换");
             window.__officialBootstrap = bootstrap;
             return true;

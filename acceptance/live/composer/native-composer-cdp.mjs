@@ -249,3 +249,12 @@ async function seedIdentity(client, worktreePicker = false) {
 }
 
 export { connect, mark, model, modelSeen, seedIdentity, targets, until };
+
+export async function openNativeWindow() {
+    if (window.electronBridge.getInitialSidebarBootstrap) {
+        return window.electronBridge.sendMessageFromView({ type: "open-in-new-window", path: "/" });
+    }
+    const script = document.querySelector('script[type=module][src*="/assets/348410."]');
+    const loader = (await import(script.src)).__webpack_require__;
+    await loader("GaA7").appServices.desktopApplication.openInNewWindow({ path: "/" });
+}

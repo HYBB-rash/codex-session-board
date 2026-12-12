@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { connect, mark, seedIdentity, targets, until } from "./native-composer-cdp.mjs";
+import {
+    connect,
+    mark,
+    openNativeWindow,
+    seedIdentity,
+    targets,
+    until,
+} from "./native-composer-cdp.mjs";
 
 const task = "[data-codex-enhancer-tasks]";
 const owner = "data-codex-enhancer-main-watch";
@@ -125,9 +132,7 @@ async function reloadWindow(client) {
 }
 
 async function openWindow(client, excluded) {
-    await client.call(() =>
-        window.electronBridge.sendMessageFromView({ type: "open-in-new-window", path: "/" }),
-    );
+    await client.call(openNativeWindow);
     return await until(
         async () => (await targets()).find(({ id }) => !excluded.includes(id)),
         "another actual Desktop window",

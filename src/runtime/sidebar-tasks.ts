@@ -7,7 +7,12 @@ export const sidebarScrollMarker = "data-app-action-sidebar-scroll";
 export const sidebarScroll = `[${sidebarScrollMarker}]`;
 const taskView = "data-codex-enhancer-task-view";
 const taskContainer = "data-codex-enhancer-tasks";
+const windowRpcBuilds = new Map([
+    ["/assets/348410.f9b642d3b6.js", "26.1209.21633"],
+    ["/assets/348410.4632351aa0.js", "26.1209.22210"],
+]);
 const rendererBuilds = new Map([
+    ...windowRpcBuilds,
     ["/assets/348410.beb5f48e0d.js", "26.1204.51411"],
     ["/assets/348410.72fffc68ce.js", "26.1201.41126"],
     ["/assets/348410.e9ea667b94.js", "26.1123.101703"],
@@ -20,6 +25,11 @@ function rendererBuild() {
         .flatMap(({ pathname }) => rendererBuilds.get(pathname) ?? []);
     if (matches.length > 1) return "ambiguous-renderer";
     return matches[0] ?? "legacy";
+}
+
+export function usesWindowRpc() {
+    const build = rendererBuild();
+    return [...windowRpcBuilds.values()].includes(build);
 }
 
 export function nativeModeControl(): HTMLButtonElement | undefined {

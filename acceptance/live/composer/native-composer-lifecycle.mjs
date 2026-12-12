@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { connect, mark, modelSeen, seedIdentity, targets, until } from "./native-composer-cdp.mjs";
+import {
+    connect,
+    mark,
+    modelSeen,
+    openNativeWindow,
+    seedIdentity,
+    targets,
+    until,
+} from "./native-composer-cdp.mjs";
 import {
     board,
     button,
@@ -144,12 +152,7 @@ async function replaceEditor() {
 }
 
 async function twoWindows(identity) {
-    await call(() =>
-        window.electronBridge.sendMessageFromView({
-            type: "open-in-new-window",
-            path: "/",
-        }),
-    );
+    await call(openNativeWindow);
     const secondTarget = await until(
         async () => (await targets()).find((x) => x.id !== target.id),
         "second actual desktop window",

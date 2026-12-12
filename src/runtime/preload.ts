@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { ipcRenderer } from "electron";
+import { ipcRenderer, webFrame } from "electron";
 import { errorText } from "../error-text.js";
 import type { CloudTurnHint } from "../extensions/cloud-activity.js";
 import {
@@ -14,6 +14,7 @@ import {
     createDesktopConnection,
     type DesktopConnection,
     isThreadId,
+    type WindowRequest,
 } from "../extensions/desktop/connection.js";
 import {
     type MainConversation,
@@ -55,6 +56,13 @@ import { bindTodoComposer } from "./board/todo-composer.js";
 import { nativeComposerAccess } from "./composer-access.js";
 import { startUiHost, type UiHost } from "./host.js";
 import { whileActive } from "./requests.js";
+import { usesWindowRpc } from "./sidebar-tasks.js";
+import { windowRpc } from "./window-rpc.js";
+
+async function nativeRpc(request?: WindowRequest): Promise<unknown> {
+    if (!webFrame) return windowRpc(request);
+    return webFrame.executeJavaScript(`(${windowRpc.toString()})(${JSON.stringify(request)})`);
+}
 
 function proof(stage: string, extra: Record<string, unknown> = {}): void {
     ipcRenderer.send("codex-enhancer:proof", { stage, href: location.href, ...extra });
@@ -323,6 +331,7 @@ function desktopBoard(
     const desktop = createDesktopConnection(
         {
             bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
+            windowRpc: () => (usesWindowRpc() ? nativeRpc : undefined),
             send: (packet) => ipcRenderer.invoke("codex_desktop:message-from-view", packet),
             sidebar: (command) => ipcRenderer.invoke("codex-enhancer:board-desktop", command),
         },

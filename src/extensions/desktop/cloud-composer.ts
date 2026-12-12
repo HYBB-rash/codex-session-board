@@ -58,7 +58,8 @@ export function requireCloudPage(pageId: string, generation: string): Element {
 
 export const nativeNewConversationMarkers = [
     "startNewConversation:",
-    "defaultCloudEnvironment",
+    "prefillComposerMode",
+    "freshDraft",
     "default_new_chats_to_work",
 ];
 
