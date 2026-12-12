@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type CloudConversation, cloudConversation } from "../../../extensions/cloud-directory.js";
+import type { ClientDirectory } from "../../../extensions/desktop/cloud-client-data.js";
+import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
+import type { CardRecord } from "../../../extensions/records.js";
+import type { RecoveringSession } from "../../../extensions/service.js";
+import type { BoardSession } from "../../../ui/session.js";
+import { createCloudBoard } from "./cloud-board.js";
+
+const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
+const base = {
+    accountScope: owner.accountScope,
+    states: { review: "Review", in_progress: "Running", deferred: "Deferred" },
+    sessions: [] as BoardSession[],
+    recoveringSessions: [] as RecoveringSession[],
+    archivedSessions: [] as BoardSession[],
+};
+const thread = "00000000-0000-4000-8000-000000000001";
+const summary = cloudConversation({
+    id: thread,
+    title: "Work",
+    update_time: 20,
+    conversation_origin: "tpp",
+    is_archived: false,
+});
+const complete = cloudConversation(
+    {
+        conversation_id: thread,
+        title: "Work",
+        update_time: 20,
+        conversation_origin: "tpp",
+        is_archived: false,
+        current_node: "reply",
+        mapping: {
+            prompt: {
+                parent: null,
+                message: {
+                    id: "00000000-0000-4000-8000-000000000002",
+                    author: { role: "user" },
+                    create_time: 10,
+                },
+            },
+            reply: {
+                parent: "prompt",
+                message: {
+                    id: "reply",
+                    author: { role: "assistant" },
+                    status: "finished_successfully",
+                    end_turn: true,
+                    content: { parts: ["private"] },
+                    update_time: 20,
+                },
+            },
+        },
+    },
+    true,
+);
+function fixture() {
+    const records: Record<string, CardRecord> = {};
+    let directory: ClientDirectory = {
+        coverage: "local",
+        conversations: [summary],
+        projects: [],
+        conflicts: [],
+        issues: [],
+    };
+    const calls: string[] = [];
+    let enabled = true;
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {
+            assert.fail();
+        },
+        async sidebar(command) {
+            if (command.kind === "context") return owner;
+            assert.equal(command.kind, "cloud");
+            calls.push(command.action);
+            assert.equal(command.action, "read");
+            return directory.conversations.find((row) => row.id === command.id);
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => (enabled ? owner : undefined),
+        load: async () => records,
+        save: async ({ record, id }) => {
+            records[id] = record;
+        },
+        readClientDirectory: async () => structuredClone(directory),
+        readCatalogue: async () => assert.fail("old disk cache"),
+        readDirectory: async () => assert.fail("independent history scan"),
+    });
+    return {
+        board,
+        calls,
+        records,
+        disable() {
+            enabled = false;
+            board.sync();
+        },
+        rows(...conversations: CloudConversation[]) {
+            directory = { ...directory, conversations };
+        },
+        offline() {
+            directory = { ...directory, coverage: "offline", conversations: [] };
+        },
+        snapshot: () => board.snapshot(base, true, true),
+    };
+}
+
+test("client-only sessions recover without historical placement and lose edit access when the detail disappears", async () => {
+    const { snapshot, board, calls, rows, records, offline } = fixture();
+    const cold = await snapshot();
+    assert.deepEqual(cold.sessions, []);
+    assert.equal(cold.recoveringSessions[0]?.title, "Work");
+    assert.deepEqual(calls, []);
+    rows(complete);
+    await board.observeInBackground();
+    const ready = await snapshot();
+    assert.deepEqual(ready.recoveringSessions, []);
+    const card = ready.sessions[0];
+    assert(card);
+    assert.equal(card.state, "review");
+    assert.equal(card.canArchive, true);
+    assert.equal(card.canChangeCloudProject, false);
+    assert.deepEqual(calls, ["read"]);
+    rows(summary);
+    await assert.rejects(board.verifyEdit(card.id), /等待客户端/);
+    const stale = await snapshot();
+    assert.deepEqual(stale.sessions, []);
+    assert.equal(stale.recoveringSessions[0]?.lastState, "review");
+    await assert.rejects(board.open(card.id), /等待客户端/);
+    rows();
+    assert.equal((await snapshot()).recoveringSessions.length, 1);
+    offline();
+    assert.deepEqual((await snapshot()).recoveringSessions, []);
+    assert.equal(records[card.id]?.execution?.state, "review");
+});
+
+test("a retired visit cannot publish a delayed client directory", async () => {
+    const { snapshot, disable } = fixture();
+    const pending = snapshot();
+    disable();
+    await assert.rejects(pending, /工作区已变更/);
+    assert.deepEqual(await snapshot(), base);
+});

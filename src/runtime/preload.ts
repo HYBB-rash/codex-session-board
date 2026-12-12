@@ -37,13 +37,11 @@ import type { BoardConversation, BoardRequest } from "../ui/controller";
 import { createSessionChanges, type SessionChanges } from "../ui/session-changes";
 import {
     type CloudBoardPorts,
-    type CloudCatalogueSnapshot,
     createCloudBoard,
     type PendingCloudWrite,
     withCloudBoard,
 } from "./board/authority/ports/window.js";
 import type { BoardRelayRequest } from "./board/broker.js";
-import type { CloudCatalogRefresh } from "./board/cloud-catalog-refresh.js";
 import {
     type CloudConfirmation,
     cloudConfirmationChannel,
@@ -360,22 +358,11 @@ function desktopBoard(
         archiveResultTargets: (scope) =>
             recent?.cloudArchiveTargets(scope).filter(isThreadId) ?? [],
         observeArchive: (scope, id, archived) => recent?.observeCloudArchive(scope, id, archived),
-        readDirectory: (scope, force) =>
-            ipcRenderer.invoke(
-                "codex-enhancer:cloud-directory",
-                scope,
-                force,
-            ) as Promise<CloudCatalogRefresh>,
-        readProjects: (owner) => desktop.cloud({ action: "projects" }, owner),
+        readClientDirectory: (owner) => desktop.cloud({ action: "client-directory" }, owner),
         readConfirmation: (scope, revision) =>
             ipcRenderer.invoke(cloudConfirmationChannel, scope, revision) as Promise<
                 CloudConfirmation | undefined
             >,
-        readCatalogue: (scope) =>
-            ipcRenderer.invoke(
-                "codex-enhancer:cloud-catalogue",
-                scope,
-            ) as Promise<CloudCatalogueSnapshot | null>,
         load: (account) =>
             ipcRenderer.invoke("codex-enhancer:cloud-board-records", account) as ReturnType<
                 CloudBoardPorts["load"]

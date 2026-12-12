@@ -16,6 +16,7 @@ export interface CloudConversation {
     historyHasNoGizmo?: true;
     origin: string | null;
     archived: boolean;
+    transcriptLoaded?: true;
     archiveConfirmedAt?: number | undefined;
     createdAt: number | null;
     updatedAt: number | null;

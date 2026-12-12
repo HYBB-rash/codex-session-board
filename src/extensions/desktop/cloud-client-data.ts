@@ -148,8 +148,10 @@ function populate(
         if (conflicts.has(id)) continue;
         const match = matchingDetail(row, details.get(id), account);
         if (!match) continue;
-        if (row.archived) transcripts.set(id, match.raw);
-        else rows.set(id, { ...row, activity: match.detail.activity ?? null });
+        if (row.archived) {
+            transcripts.set(id, match.raw);
+            row.transcriptLoaded = true;
+        } else rows.set(id, { ...row, activity: match.detail.activity ?? null });
     }
     directory.conversations = [...rows.values()];
     directory.projects = [...projects].flatMap<CloudProject>(([id, title]) =>
