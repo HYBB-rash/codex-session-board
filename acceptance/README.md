@@ -7,6 +7,7 @@
 [工作 2 跨路径权威核验](cross-route-authority.zh.md)区分本机与 SSH 的隔离实测、路由模拟及未验路径。
 [工作 4A 会话目录独立验证](session-directory.zh.md)记录各来源的身份和首条发送边界。
 [工作 4B 断线与逐条恢复复验](work-4b-recovery.zh.md)记录旧回执的到达顺序、归列读回与空轮次反例。
+[官方模式菜单与会话连续性](native-modes.zh.md)记录隔离窗口的菜单、原生分区及执行中轮次读回。
 
 [12 月 2 日架构审查回执索引](architecture-receipt-20261202.zh.md)列出受验提交、原始回执路径、命令对应日志和干净打包补验。维护规则的独立查找场景见[走查记录](maintenance-review-20261202.zh.md)。
 
