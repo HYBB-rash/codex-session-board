@@ -2268,7 +2268,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function recoveryReason(card: Card) {
-        return card.archived ? undefined : activeRecoveryReason(card.hostId, card.threadId);
+        if (!card.archived) return activeRecoveryReason(card.hostId, card.threadId);
+        return hostTasks() && !card.canOpen ? "归档目录待核对" : undefined;
     }
 
     function requireRecovered(card: Card) {
@@ -4395,7 +4396,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 return;
             const id = canonicalSessionHost(route, threadId);
             const card = buildCard(id, thread, context, isLive(host), false, route);
-            if (card.readOnly || recoveryReason(card) || todos.hiddenThreads().has(card.id)) return;
+            if (
+                card.readOnly ||
+                card.archivePending ||
+                recoveryReason(card) ||
+                todos.hiddenThreads().has(card.id)
+            )
+                return;
             const phaseKey = runtime.records[card.id]?.phaseKey;
             return { card, ...(phaseKey && { phaseKey }) };
         },

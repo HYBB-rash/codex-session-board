@@ -761,10 +761,18 @@ for (const timing of ["before", "after"] as const) {
             await new Promise<void>((resolve) => setImmediate(resolve));
         };
         if (timing === "before") await deliver();
+        const waiting = service.snapshot();
+        assert.deepEqual(
+            waiting.archivedSessions.map((item) => item.id),
+            [],
+        );
+        assert.equal(
+            waiting.sessions.some((item) => item.id === card.id),
+            false,
+        );
+        assert.ok(waiting.recoveringSessions.some((item) => item.id === card.id));
         assert.ok(
-            service
-                .snapshot()
-                .sessions.every((item) => item.readOnly && !item.canOpen && !item.canRestore),
+            waiting.sessions.every((item) => item.readOnly && !item.canOpen && !item.canRestore),
         );
         await assert.rejects(service.request("/api/open", { id: card.id }));
         directory.release();
@@ -785,6 +793,36 @@ for (const timing of ["before", "after"] as const) {
         assert.deepEqual(writes, [`archive:${remoteName}`, `restore:${remoteName}`]);
     });
 }
+
+test("an SSH archive awaiting readback cannot become a native send target on reconnect", async (context) => {
+    const { service, native, desktop, id } = await sshWindow(context, false);
+    const route = hostId(remoteName);
+    assert.ok(route);
+    const [card] = service.snapshot().sessions;
+    assert.ok(card?.canArchive && service.nativeSendTarget(route, first));
+    let writes = 0;
+    native.archive = () => {
+        writes++;
+        throw new Error("lost archive receipt");
+    };
+    await service.request("/api/archive", archiveClick(card));
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    await service.refresh();
+    assert.ok(service.snapshot().sessions[0]?.archivePending);
+    await assert.rejects(service.request("/api/open", { id }), /归档待核对/);
+    assert.equal(service.nativeSendTarget(route, first)?.card.id, undefined);
+    native.list = (_host, { archived }) => ({
+        data: archived ? [row(first)] : [],
+        nextCursor: null,
+    });
+    await service.refresh();
+    assert.deepEqual(
+        service.snapshot().archivedSessions.map((item) => item.id),
+        [id],
+    );
+    assert.equal(writes, 1);
+});
 
 function unavailableTurn(native: NativeFixture) {
     const thread = row(first, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
