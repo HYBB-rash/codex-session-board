@@ -1,5 +1,6 @@
 import { nextTick, shallowReactive, shallowRef, type VNode } from "vue";
 import type { CloudProject } from "../../extensions/cloud-directory.js";
+import type { RecoveringSession } from "../../extensions/service.js";
 import type { BoardSnapshot, CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
 import { type Choice, Selection } from "../shared/selection";
@@ -146,7 +147,11 @@ export function createBoardFilters(
                 : remote;
         const local = state.host === "local" || selectedHost === "local";
         const unavailable = isCloudProjectFilter(state.project)
-            ? Boolean(snapshot.cloudLoading || snapshot.cloudIssues?.length)
+            ? Boolean(
+                  snapshot.cloudLoading ||
+                      snapshot.cloudIssues?.length ||
+                      snapshot.cloudActiveStatus === "incomplete",
+              )
             : projectCatalogUnavailable(local, sourceHost, snapshot, memory !== undefined);
         const retained = missingProject(prior, projectingRemoval, Boolean(unavailable));
         if (retained) return { projects: [...projects, retained], selected: retained };
@@ -187,7 +192,9 @@ export function createBoardFilters(
         view.scope = `${view.hostLabel} · ${projectScope} · ${history}`;
     }
 
-    function matchesProject(session: BoardSession) {
+    function matchesProject(
+        session: Pick<BoardSession, "projectId" | "projectIssue" | "cloudSource">,
+    ) {
         if (state.project === "all") return true;
         if (state.project === cloudDefaultProject)
             return Boolean(session.cloudSource) && session.projectId === null;
@@ -196,7 +203,7 @@ export function createBoardFilters(
     }
 
     function matchesSearch(
-        session: BoardSession,
+        session: Pick<BoardSession, "title" | "projectId" | "cwd" | "hostLabel" | "cloudProject">,
         query: string,
         projects: BoardSnapshot["projectCatalog"]["items"],
     ) {
@@ -213,6 +220,15 @@ export function createBoardFilters(
             .join(" ")
             .toLowerCase()
             .includes(query);
+    }
+
+    function matchesRecovery(session: RecoveringSession) {
+        if (!session.cloudSource) return state.source === "all" || state.source === "codex";
+        if (!includesCloud() || (state.source !== "all" && session.cloudSource !== state.source))
+            return false;
+        return state.search
+            ? matchesSearch(session, state.query.trim().toLowerCase(), [])
+            : matchesProject(session);
     }
 
     function updateSessions({ projectCatalog }: BoardSnapshot) {
@@ -373,6 +389,7 @@ export function createBoardFilters(
 
     return {
         component: BoardFilters,
+        matchesRecovery,
         state,
         view,
         searching,

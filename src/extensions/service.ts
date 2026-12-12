@@ -278,6 +278,9 @@ const offlineCardAccess = {
 };
 export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
     hostId?: Card["hostId"];
+    cloudSource?: "chat" | "work" | "unknown";
+    cloudProject?: string;
+    projectId?: string | null;
     lastState: Card["state"];
     confirmedAt?: number;
     reason: string;

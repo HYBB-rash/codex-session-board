@@ -24,6 +24,7 @@
     </template>
     <template v-else>
         <input v-model="query" type="search" placeholder="搜索标题、主机或项目" aria-label="搜索已归档会话">
+        <p v-if="cloudStatus() === 'incomplete'" class="meta">Chat 和 Work 只显示客户端已加载的归档记录。</p>
         <p v-if="!matches.length">{{ emptyHistoryText }}</p>
         <ul v-else class="archive-entries">
             <li v-for="session in matches" :key="session.id" :data-archive-id="session.id" data-side-chat-host>
@@ -35,6 +36,7 @@
                         {{ archiveDate(session) }}
                         <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
                         <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · 上次确认，云端待核对</span>
+                        <span v-else-if="session.cloudSource && !session.canOpen"> · 客户端尚未加载正文</span>
                         <span v-else-if="!session.canOpen"> · 上次确认，主机暂不可用</span>
                     </div>
                 </div>

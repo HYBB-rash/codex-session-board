@@ -1947,6 +1947,8 @@ function isolatedWebHost() {
                 health,
                 projectCatalog: { loaded: true, items: projects },
                 cloudEnabled: cloud.enabled,
+                recoveringSessions: cloud.recovering,
+                cloudActiveStatus: cloud.coverage,
                 ...(cloud.projects && { cloudProjects: cloud.projects, cloudIssues: cloud.issues }),
                 ...(cloud.loading && { cloudLoading: true, cloudIssues: [] }),
                 todoSupported: true,
@@ -2086,6 +2088,17 @@ async function cloudProjectBrowsing(host) {
     const selected = `project:${projectId}`;
     host.cloud.enabled = true;
     host.cloud.projects = [one, two];
+    host.cloud.recovering = [
+        {
+            id: "recovering-chat",
+            title: "Only in client",
+            cloudSource: "chat",
+            hostLabel: "Chat",
+            cloudProject: one.title,
+            projectId,
+            reason: "等待客户端加载最新一轮",
+        },
+    ];
     for (const [id, cloudSource, project] of [
         ["project-chat", "chat", projectId],
         ["project-work", "work", projectId],
@@ -2124,18 +2137,23 @@ async function cloudProjectBrowsing(host) {
         "cloud project leaked other cards",
     );
     requireInBrowser(card("project-chat"), "project filter lost Chat");
+    requireInBrowser(
+        find("#session-recovery")?.textContent.includes("Only in client"),
+        "project filter lost pending Chat",
+    );
     select("source", "work");
     await until(
         () => !card("project-chat") && card("project-work"),
         "source filter did not intersect project",
     );
+    requireInBrowser(!find("#session-recovery"), "Work filter kept pending Chat");
     select("source", "all");
     const cloudCards = host.sessions.splice(1);
     host.cloud.projects = undefined;
     host.cloud.loading = true;
     find("#refresh").click();
     await until(
-        () => find("main")?.textContent.includes("正在读取 Chat 和 Work 会话"),
+        () => find("main")?.textContent.includes("正在核对客户端已加载的 Chat 和 Work 会话"),
         "initial cloud directory loading was not visible",
     );
     requireInBrowser(
@@ -2145,7 +2163,7 @@ async function cloudProjectBrowsing(host) {
     host.sessions.push(...cloudCards);
     host.cloud.loading = false;
     host.cloud.projects = [two];
-    host.cloud.issues = ["temporary catalogue failure"];
+    host.cloud.coverage = "incomplete";
     find("#refresh").click();
     await until(
         () =>
@@ -2157,7 +2175,7 @@ async function cloudProjectBrowsing(host) {
         card("project-chat") && !card("cloud-default"),
         "partial catalogue widened a retained scope",
     );
-    host.cloud.issues = [];
+    host.cloud.coverage = "complete";
     find("#refresh").click();
     await until(
         () => find("#project-filter").dataset.value === "all" && card("cloud-default"),
@@ -2202,7 +2220,7 @@ async function cloudProjectDraft(host) {
         "cloud project changed the local default",
     );
     requireInBrowser(
-        find("main").textContent.includes("正在读取 Chat 和 Work 会话"),
+        find("main").textContent.includes("正在核对客户端已加载的 Chat 和 Work 会话"),
         "cached project selection waited for the directory",
     );
     chooseOption(source, "chat");
@@ -2254,7 +2272,8 @@ async function earlyCloudDraft(host) {
     const find = (query) => document.querySelector(query);
     const project = () => find("#new-project");
     const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
-    const loading = () => find("main")?.textContent.includes("正在读取 Chat 和 Work 会话");
+    const loading = () =>
+        find("main")?.textContent.includes("正在核对客户端已加载的 Chat 和 Work 会话");
     async function open(mode) {
         const button = await until(
             () => find("#new-session:enabled"),

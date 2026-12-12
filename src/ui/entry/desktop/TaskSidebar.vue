@@ -13,6 +13,9 @@
     <p v-if="scope === 'follow' && followedProject === undefined" class="task-hint" role="status">
         当前会话的项目待确认，暂显示全部。
     </p>
+    <p v-if="cloudRecovering" class="task-hint" role="status">
+        {{ cloudRecovering }} 条 Chat 和 Work 会话待核对，可在看板的恢复区查看。
+    </p>
     <p v-if="message" class="task-hint task-error" role="alert">{{ message }}</p>
     <p
         v-for="host in model.health.unsupportedRemoteHosts"
@@ -146,6 +149,7 @@ const projected = computed(() => {
         projectCatalog: { loaded, items },
     });
 });
+const cloudRecovering = computed(() => model.value?.recoveringSessions?.filter((row) => row.cloudSource).length);
 const groups = computed(() => {
     const snapshot = projected.value;
     if (!snapshot) return [];

@@ -63,10 +63,10 @@
             {{ board?.pluginUpdate.view.message }}
         </div>
         <div v-if="board?.cloudLoading()" class="health muted-caption" role="status">
-            正在读取 Chat 和 Work 会话…
+            正在核对客户端已加载的 Chat 和 Work 会话…
         </div>
         <div v-else-if="board?.cloudIssues()?.length" class="health muted-caption" role="status">
-            云端会话读取待核对 · {{ board.cloudIssues()?.join(" · ") }}
+            Chat 和 Work · {{ board.cloudIssues()?.join(" · ") }}
         </div>
         <div class="toolbar wrap-row">
             <div class="filters wrap-row" id="board-filters">
@@ -106,6 +106,7 @@
             <ul class="cards">
                 <li v-for="session in recoveringSessions" :key="session.id">
                     <strong>{{ session.title }}</strong> · {{ session.hostLabel }}
+                    <span v-if="session.cloudProject"> · {{ session.cloudProject }}</span>
                     <div v-if="session.confirmedAt" class="muted-caption">
                         上次确认 · {{ board?.stateLabel(session.lastState) || "未归列" }} · {{ sessionDate(session.confirmedAt) }}
                     </div>
@@ -165,6 +166,9 @@
                 @change="board?.cloudWorkspace.toggle($event)">
             在此工作区的看板管理 Chat 和 Work
         </label>
+        <p v-if="conversation && board?.cloudWorkspace.enabled()" class="reason">
+            看板只核对客户端已加载的会话。最新一轮尚未确认时，会话保留在恢复区。调整项目请使用客户端原生菜单。
+        </p>
         <p v-if="board?.cloudWorkspace.error()" class="notice" role="alert">
             {{ board.cloudWorkspace.error() }}
         </p>

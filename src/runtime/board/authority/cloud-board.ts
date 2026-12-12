@@ -361,10 +361,14 @@ function projectSnapshot<T extends Snapshot>(
         const reason = recoveryReason(active, row, record);
         if (!reason) return false;
         const confirmedAt = record.manual ? record.selectedAt : record.execution?.at;
+        const project = projects.find((project) => project.id === row.projectId);
         const summary: RecoveringSession = {
             id,
             title: row.title,
             hostLabel: cloudSourceLabels[cloudSource(row.origin)],
+            cloudSource: cloudSource(row.origin),
+            projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
+            ...(project && { cloudProject: project.title }),
             lastState: lifecycleState(record),
             reason,
             ...(confirmedAt != null && { confirmedAt }),

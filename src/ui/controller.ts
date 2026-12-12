@@ -699,7 +699,8 @@ export function startBoardPage(
         pluginUpdate,
         sshSettings: { available: nativeConnections, open: openConnectionSettings },
         archiveHistory: archive.history,
-        recoveringSessions: () => snapshot().recoveringSessions ?? [],
+        recoveringSessions: () =>
+            (snapshot().recoveringSessions ?? []).filter(browse.filters.matchesRecovery),
         stateLabel: (state: string | null) => state && snapshot().states[state],
         cloudIssues: () => snapshot().cloudIssues,
         cloudLoading: () => snapshot().cloudLoading === true,
