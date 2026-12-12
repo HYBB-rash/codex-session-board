@@ -35,6 +35,9 @@ const chunk = "webview/assets/async/chunk.js";
 const variant = "webview/assets/async/variant.js";
 const sidebar = "webview/assets/async/sidebar.js";
 const sidebarSource = `export const __webpack_modules__={
+    route(e,t,n) { if(t.sitePreviewDraft)t.homeDraftClientThreadId=e.get(n.RH,t.key); },
+    copy(e,t,n) { t.homeDraftClientThreadId=e.homeDraftClientThreadId; },
+    automatic(e,t,n) { t.registerSubmitHandler(() => n(e.submitTarget, e.ownMessageTiming)); },
     markers(e,t,n) { t.scroll = "data-app-action-sidebar-scroll"; },
     shell(e,t,n) {
         const markers = n("markers");
@@ -173,4 +176,25 @@ test("manual role locations are tied to the build and exact factory without enab
     );
     write("wrong-digest");
     assert.throws(() => buildIndex(options), /one exact match/);
+});
+
+test("draft slot assignment and automatic submit can move independently of ComposerContent", (context) => {
+    const { index } = createFixture(context);
+    const candidate = { ...index, records: index.records.filter(({ entry }) => entry !== sidebar) };
+    const report = compareBuildIndexes(index, candidate);
+    for (const [capability, role, id] of [
+        ["open-and-ready", "draftIdentity", "route"],
+        ["take-over-submission", "automaticSubmission", "automatic"],
+    ]) {
+        const records = index.records.filter(({ roles }) => roles.includes(role));
+        assert.deepEqual(
+            records.map((item) => item.id),
+            [id],
+        );
+        const match = report.capabilities[capability].buildMatching.find(
+            (item) => item.role === role,
+        );
+        assert.equal(match.comparisons[0].status, "missing");
+    }
+    assert.equal(report.automaticallyEnablesBindings, false);
 });

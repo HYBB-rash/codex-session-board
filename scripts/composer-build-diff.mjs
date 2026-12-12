@@ -50,7 +50,7 @@ const capabilities = {
         ],
     },
     "open-and-ready": {
-        roles: ["startup", "rendererEntry", "composer"],
+        roles: ["startup", "rendererEntry", "composer", "draftIdentity"],
         rerun: ["open editor on the owning route", "ready before interaction", "two windows"],
     },
     "read-and-restore-draft": {
@@ -70,7 +70,7 @@ const capabilities = {
         ],
     },
     "take-over-submission": {
-        roles: ["composer", "annotation"],
+        roles: ["composer", "annotation", "automaticSubmission"],
         rerun: [
             "Enter",
             "primary button",

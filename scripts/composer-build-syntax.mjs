@@ -3,6 +3,8 @@ import { parseSync, Visitor, visitorKeys } from "oxc-parser";
 
 export const capabilityMarkers = {
     composer: ["composer.submitButtonTooltip.send", "submitTarget", "getPersistedText"],
+    draftIdentity: ["sitePreviewDraft", ".homeDraftClientThreadId=", ".get("],
+    automaticSubmission: ["ownMessageTiming", "registerSubmitHandler", "submitTarget"],
     attachmentPicker: ["getAppshot", "executionTargetHostId", "addPickedFiles"],
     annotation: ["artifact-annotation-direct-submit", "submitTarget"],
     model: ["modelSettingsPersistAsDefault"],
