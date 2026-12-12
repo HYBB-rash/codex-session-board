@@ -122,8 +122,7 @@ async function relay(peer, method, params) {
     return result;
 }
 
-async function board(threadId) {
-    const peer = await start();
+function connectBoard(peer) {
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: ["local"] }),
         async sidebar({ kind }) {
@@ -144,6 +143,12 @@ async function board(threadId) {
         authority() {},
         proof() {},
     });
+    return { service, desktop };
+}
+
+async function board(threadId) {
+    const peer = await start();
+    const { service, desktop } = connectBoard(peer);
     await service.refresh();
     const current = () => service.snapshot().sessions.find((card) => card.id === threadId);
     assert.equal(current()?.title, title);
@@ -246,8 +251,63 @@ async function replay(edit) {
     );
 }
 
+async function waitForFirstMessage(desktop, threadId, turnId) {
+    const local = desktop.capture("local");
+    for (let attempt = 0; attempt < 150; attempt++) {
+        const page = await desktop.list(local, false, null, 100);
+        if (page.data.some(({ id }) => id === threadId)) {
+            const thread = await desktop.read(local, threadId, true);
+            assert.equal(thread.id, threadId);
+            const [first] = thread.turns;
+            const messages = first?.items.filter(({ type }) => type === "userMessage");
+            if (messages?.length) {
+                assert.equal(first.id, turnId);
+                assert.equal(first.status, "inProgress");
+                assert.equal(messages.length, 1);
+                return;
+            }
+        }
+        await delay(100);
+    }
+    assert.fail("First message did not reach the local directory");
+}
+
+async function verifyFirstSend() {
+    const peer = await start();
+    const { service, desktop } = connectBoard(peer);
+    const { thread } = await peer.call("thread/start", { cwd: home });
+    const threadId = thread.id;
+    async function refresh(expected) {
+        await service.refresh();
+        const { health, sessions, recoveringSessions, archivedSessions } = service.snapshot();
+        assert.equal(health.scanComplete, true, health.error);
+        assert.deepEqual(
+            [...sessions, ...recoveringSessions].map(({ id }) => id),
+            expected,
+        );
+        assert.deepEqual(archivedSessions, []);
+        return sessions[0];
+    }
+    await refresh([]);
+    await assert.rejects(
+        peer.call("turn/start", { threadId, input: [{ type: "text" }] }),
+        /missing field `text`/,
+    );
+    await refresh([]);
+    const input = [{ type: "text", text: "Isolated directory check" }];
+    const { turn } = await peer.call("turn/start", { threadId, input });
+    await waitForFirstMessage(desktop, threadId, turn.id);
+    const card = await refresh([threadId]);
+    assert.equal(card?.state, "in_progress");
+    assert.equal((await refresh([threadId]))?.version, card.version);
+    console.log(
+        JSON.stringify({ threadId, turnId: turn.id, state: card.state, version: card.version }),
+    );
+}
+
 try {
-    await replay(await compete(await createSession()));
+    if (process.argv[2] === "--directory") await verifyFirstSend();
+    else await replay(await compete(await createSession()));
 } finally {
     for (const peer of processes) peer.kill();
 }

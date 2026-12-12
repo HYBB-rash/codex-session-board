@@ -11,10 +11,10 @@ cp acceptance/live/local-host-commits.mjs "$work/acceptance/live/"
 cp -L "$(command -v node)" "$work/node"
 cd "$work"
 timeout 75 env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
-    unshare -cmnfp --mount-proc --keep-caps /bin/bash -seu <<'ISOLATED'
+    unshare -cmnfp --mount-proc --keep-caps /bin/bash -seu -- "$@" <<'ISOLATED'
 ip link set lo up
 mount -t tmpfs -o mode=0700 tmpfs "$HOME"
 CODEX_HOME=$(mktemp -d "$HOME/enhancer-local.XXXXXXXX")
 export CODEX_HOME
-setpriv --inh-caps=-all --ambient-caps=-all ./node acceptance/live/local-host-commits.mjs
+setpriv --inh-caps=-all --ambient-caps=-all ./node acceptance/live/local-host-commits.mjs "$@"
 ISOLATED
