@@ -1,6 +1,6 @@
 # 会话浮窗与三模式验收矩阵
 
-2026 年 12 月 13 日从本地 `main` 的 `75c0d0f19f9bb8146332b068c62074e2576c1016` 开始。按[交互连续性](../docs/product-principles.zh.md#7-交互连续性)核对。`922865d1` 上仍是原生菜单、旧任务侧栏和展开按钮。下表保留各入口实际可达的范围，三模式联合验收未通过。
+2026 年 12 月 13 日从本地 `main` 的 `75c0d0f19f9bb8146332b068c62074e2576c1016` 开始。按[交互连续性](../docs/product-principles.zh.md#7-交互连续性)核对。`7723e8fd` 上仍是原生菜单、旧任务侧栏和展开按钮。三模式联合验收未通过。
 
 ## 真实窗口
 
@@ -9,8 +9,8 @@ Fedora 45 x86_64，官方 RPM `26.1209.21633-1` 经 `rpm -V chatgpt` 核对。�
 | 界面模式 | 已有现场证据 | 增强入口的三模式复验 |
 | --- | --- | --- |
 | Codex | [原版入口](native-modes.zh.md)鼠标切入，保留会话、输入和执行轮次。增强副本关窗后快捷键可切入 | 未验从 Enhancer 切入及返回 |
-| ChatGPT | 原版入口用 Enter 切回 ChatGPT Work。增强副本在专注中拦截鼠标、Enter、命令菜单和已分配的切换快捷键 | 未验登录后的 Chat 分支和第三项互切 |
-| Enhancer | [旧展开按钮](native-drawer.zh.md)覆盖底层输入、外部点击保留看板。六次关窗回到同一看板与卡片 | 未验新拉手、最后一次 Escape、带编辑切换和重新进入 |
+| ChatGPT | 原版入口用 Enter 切回 ChatGPT Work。增强副本在专注中拦截鼠标、Enter、命令菜单和已分配的切换快捷键 | 失败。Work 显示旧任务侧栏。未验登录后的 Chat 分支和第三项互切 |
+| Enhancer | [旧展开按钮](native-drawer.zh.md)覆盖底层输入、外部点击保留看板。六次关窗回到同一看板与卡片 | 旧看板编辑和最后一层 Escape 失败。新拉手及三模式重入未验 |
 
 | 来源 | 原生导航与草稿 | 执行、断线与恢复 |
 | --- | --- | --- |
@@ -28,14 +28,23 @@ Fedora 45 x86_64，官方 RPM `26.1209.21633-1` 经 `rpm -V chatgpt` 核对。�
 
 独立启用 `MODE_SHORTCUT_LIVE=1`，给原生命令分配 `Ctrl+Alt+Shift+M`，专注时无法切换，关窗后可切换并返回。两场均完成副本卸载和原归档比对。基线有一次归档回首页超时，`0827823e` 有一次第五次打开等待标题栏超时。追踪点击的 18 轮复验和两场最终脚本未复现，原因未定。
 
+### 未保存编辑与抽屉反例
+
+在 `7723e8fd` 上运行 `86d2ba30` 的独立编辑用例。线程 `01a26b87-ef0a-7eb0-bb96-60e5ec9aa92a` 打开浮窗后、进入专注后各按一次已分配的切换快捷键，均保持 ChatGPT Work。两次 Escape 分别退出专注、关闭浮窗。打开备注编辑器后，点击底层收回按钮的位置仍保留编辑框和文字。取消按钮和 Escape 各自只取消本次编辑，原记录保持第 1 版。
+
+第三次编辑时，保存前按同一快捷键已切到 Codex。文字仍在，随后显式保存读回第 2 版。用例按保存前观察到的模式判定失败。[原生命令守卫](../src/extensions/desktop/mode-commands.ts)检查浮窗遮罩，单独打开的备注编辑器在看板的 Shadow DOM 中，没有该遮罩。
+
+同一构建复跑[增强模式](native-modes.zh.md#增强入口的切换前对照)和[抽屉契约](native-drawer.zh.md#重新展开与键盘反例)，均退出 1。Work 仍显示任务分区，未走到六个切换方向。收回看板再展开，横向偏移从 48 像素回到零，帮助区和焦点丢失。没有浮窗时，连续两次 Escape 均未收起看板，第二次后原生轮次 `01a26b88-33f5-7203-92be-380154733ec4` 变为 `interrupted`，出现一次 `turn/interrupt`。仅在隔离副本复验。
+
 ## 模拟回归
 
 - [宿主夹具](verify-host-mount.mjs) `d7ab187f` 使用 Chrome 和合成 Desktop 外壳。浮窗或专注中再次打开会话、操作底层看板开关或触发模式菜单均未生效。内部菜单、输入法组合和按键重复不会多退一层。六轮均保留卡片焦点、纵向偏移 135 像素与原生输入，路由订阅数从一增至二再回到一，收回后归零。
 - [看板回归](board-interaction.test.mjs)核对离线后按账号恢复备注草稿、恢复区隐藏写入口及 Remote Control 只读重试。[路由回归](../src/extensions/desktop/conversation-route.test.ts)覆盖主机身份、Chat 和 Work 草稿映射及迟到导航。上述结果不能证明远程原生输入仍在或所有原生写入口均已封锁。
+- [4B 客户端回归](work-4b-recovery.zh.md#chat-和-work-的恢复边界)确认重连后 Chat 可先恢复，缺详情的 Work 仍在恢复区。主机快照和单条重验的结论仅适用于各自的访问代次。
 
 ## 复验
 
-在独立工作树构建。实测日志在该工作树的 `state/ui3/step3-live.log` 和 `state/ui3/step3-shortcut.log`，首次超时见 `base-native.log` 和 `0827823e-native.log`。以下两次调用各创建独立副本。
+在独立工作树构建。日志位于 `state/ui3/`，六次开合与快捷键见 `step3-live.log` 和 `step3-shortcut.log`，首次超时见 `base-native.log` 和 `0827823e-native.log`。同步窗口连接变更后，`step4c-live.log` 再次通过。编辑、三模式和抽屉的失败记录分别为 `step4c-edit.log`、`ui1-check.log` 和 `ui2-check.log`。
 
 ```bash
 npm run build
@@ -52,10 +61,13 @@ run_interactions() {
         --dir /tmp/test-home --dir /var/tmp --dir /var/cache --setenv PATH /tmp/test-node:/usr/bin:/bin \
         --ro-bind "$(realpath "$(command -v node)")" /tmp/test-node/node --setenv LANG C.UTF-8 \
         --ro-bind /usr/lib/chatgpt /tmp/codex-original --ro-bind "$PWD/dist" /tmp/sidebar-runtime \
-        --ro-bind "$PWD/acceptance/live" /tmp/sidebar-suite --setenv "$1" 1 \
+        --ro-bind "$PWD/acceptance/live" /tmp/sidebar-suite --setenv "$1" "${2:-1}" \
         --chdir /tmp/test-home /usr/bin/bash /tmp/sidebar-suite/sidebar/run-native-sidebar.sh \
         "$(rpm -q --qf '%{VERSION}' chatgpt)" 1 1
 }
 run_interactions UI3_LIVE
 run_interactions MODE_SHORTCUT_LIVE
+run_interactions UI3_LIVE edit
+bash acceptance/live/sidebar/run-enhanced-modes.sh
+bash acceptance/live/sidebar/run-native-drawer.sh --contract
 ```
