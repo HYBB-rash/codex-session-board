@@ -276,6 +276,7 @@ const offlineCardAccess = {
 };
 export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
     hostId?: Card["hostId"];
+    threadId?: ThreadId;
     cloudSource?: "chat" | "work" | "unknown";
     cloudProject?: string;
     projectId?: string | null;
@@ -2059,6 +2060,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     currentHistoryRead(hostId, id)?.retry?.after;
                 recoveringSessions.push({
                     id,
+                    threadId: card.threadId,
                     title,
                     hostId,
                     hostLabel,

@@ -3043,6 +3043,99 @@ test("desktop session and TODO card priority controls support focus, failure and
         checkRevokedPriority,
     ]));
 
+function recoveryHost() {
+    const pending = Promise.withResolvers();
+    const healthy = initialCard();
+    const id = crypto.randomUUID();
+    const waiting = { ...healthy, id, threadId: id, title: "恢复目标" };
+    const snapshot = {
+        states: { review: "待审阅", in_progress: "进行中", deferred: "待处理", blocked: "已阻塞" },
+        health: { connected: true, nativeVerified: true },
+        sessions: [healthy],
+        recoveringSessions: [
+            {
+                id: waiting.id,
+                threadId: waiting.id,
+                retryAt: Date.now() / 1000 + 30,
+                title: waiting.title,
+                hostId: "local",
+                hostLabel: "本机",
+                reason: "会话执行状态待核对",
+                lastState: "blocked",
+                confirmedAt: 200,
+            },
+        ],
+        archivedSessions: [],
+        projectCatalog: { loaded: true, items: [] },
+    };
+    let attempts = 0;
+    const request = async (path) => {
+        if (path === "/api/sessions") return structuredClone(snapshot);
+        if (path === "/api/plugin-update") return { available: false };
+        if (path === "/api/archive-batches") return { batches: [] };
+        requireInBrowser(path === "/api/refresh", "unexpected request during retry");
+        attempts++;
+        if (attempts === 1) return pending.promise;
+        snapshot.recoveringSessions = [];
+        snapshot.sessions.push(waiting);
+        return structuredClone(snapshot);
+    };
+    return { request, pending, id, attempts: () => attempts };
+}
+
+async function retryRecoveryFixture(mount) {
+    const { request, pending, id, attempts } = recoveryHost();
+    const panel = document.querySelector("main");
+    const unmount = mount(panel, request, () => {}, { close() {}, open() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    try {
+        const section = await until(
+            () => root.querySelector("#session-recovery"),
+            "missing recovery",
+        );
+        section.open = true;
+        requireInBrowser(
+            section.textContent.includes(id) && section.textContent.includes("降低重试频率"),
+            "recovery omitted identity or retry schedule",
+        );
+        const button = section.querySelector("button");
+        button.click();
+        await until(
+            () => button.disabled && section.textContent.includes("核对中"),
+            "retry showed no progress",
+        );
+        requireInBrowser(
+            root.querySelector('article.card [data-action="adjust"]:enabled'),
+            "healthy session locked",
+        );
+        button.click();
+        requireInBrowser(attempts() === 1, "repeated click sent another retry");
+        pending.reject(new Error("重新读取失败"));
+        await until(
+            () => !button.disabled && root.querySelector("#feedback")?.textContent.includes("失败"),
+            "retry failure was silent",
+        );
+        requireInBrowser(
+            section.open && section.textContent.includes("上次确认"),
+            "history vanished",
+        );
+        button.click();
+        await until(
+            () =>
+                !root.querySelector("#session-recovery") &&
+                root.querySelector("#column-review").textContent.includes("恢复目标"),
+            "verified session not restored",
+        );
+        requireInBrowser(attempts() === 2, "wrong retry count");
+    } finally {
+        pending.resolve();
+        unmount();
+    }
+}
+
+test("manual recovery shows progress, reports a failure and leaves healthy sessions usable", (context) =>
+    desktopBoardCheck(context, retryRecoveryFixture, [recoveryHost]));
+
 async function cloudArchiveReturnFixture(mount) {
     const archived = ["chat", "work"].map((cloudSource) => ({
         ...initialCard(),

@@ -120,6 +120,7 @@ export function startBoardPage(
     const accepted = shallowRef<BoardSnapshot>();
     const saving = ref<true | string>();
     const creating = ref(false);
+    const refreshing = ref(false);
     const cloudSettingPending = ref(false);
     const cloudSettingError = ref("");
     let generation = 0;
@@ -376,6 +377,7 @@ export function startBoardPage(
     }
 
     function reportReadError(cause: unknown) {
+        if (lifetime.signal.aborted) return;
         readError = errorText(cause);
         render();
     }
@@ -437,15 +439,29 @@ export function startBoardPage(
         }
     }
 
-    async function requestRefresh() {
-        todos.reset();
-        render();
+    function reportRecovery() {
+        if (readError) announce(`重新核对失败。${readError}`, true);
+        else if (snapshot().recoveringSessions?.length)
+            announce("部分会话仍待核对，可在恢复区查看原因。", true);
+        else announce("");
+    }
+
+    async function requestRefresh(recovery = false) {
+        if (refreshing.value) return;
+        refreshing.value = true;
         try {
+            todos.reset();
+            render();
             await request("/api/refresh", {});
             await reload();
+            if (lifetime.signal.aborted) return;
+            if (recovery) reportRecovery();
             await desktopResults?.retryLost();
         } catch (cause) {
-            reportReadError(cause);
+            if (recovery) announce(`重新核对失败。${errorText(cause)}`, true);
+            else reportReadError(cause);
+        } finally {
+            refreshing.value = false;
         }
     }
 
@@ -688,6 +704,7 @@ export function startBoardPage(
     return {
         unmount,
         requestRefresh,
+        refreshing: () => refreshing.value,
         busy,
         dialogClosed,
         newTarget,

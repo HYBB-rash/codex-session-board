@@ -366,6 +366,7 @@ function projectSnapshot<T extends Snapshot>(
         const project = projects.find((project) => project.id === row.projectId);
         const summary: RecoveringSession = {
             id,
+            threadId: row.id,
             title: row.title,
             hostLabel: cloudSourceLabels[cloudSource(row.origin)],
             cloudSource: cloudSource(row.origin),

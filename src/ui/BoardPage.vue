@@ -20,7 +20,7 @@
                 <button v-if="close && !collapse" type="button" class="quiet" @click="close">
                     关闭看板
                 </button>
-                <button id="refresh" class="quiet" type="button" @click="board?.requestRefresh()">刷新</button>
+                <button id="refresh" class="quiet" type="button" :aria-disabled="board?.refreshing()" @click="board?.requestRefresh()">刷新</button>
                 <button
                     id="plugin-update"
                     class="quiet"
@@ -103,17 +103,23 @@
         <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
         <details v-if="recoveringSessions.length" class="unplaced" id="session-recovery">
             <summary>恢复中 · {{ recoveringSessions.length }}</summary>
-            <ul class="cards">
+            <ul class="cards" :aria-busy="board?.refreshing()">
                 <li v-for="session in recoveringSessions" :key="session.id">
                     <strong>{{ session.title }}</strong> · {{ session.hostLabel }}
                     <span v-if="session.cloudProject"> · {{ session.cloudProject }}</span>
+                    <div v-if="session.threadId" class="muted-caption">会话 ID · {{ session.threadId }}</div>
                     <div v-if="session.confirmedAt" class="muted-caption">
                         上次确认 · {{ board?.stateLabel(session.lastState) || "未归列" }} · {{ sessionDate(session.confirmedAt) }}
                     </div>
                     <div class="muted-caption">{{ session.reason }}</div>
+                    <div v-if="session.retryAt && !board?.refreshing()" class="muted-caption">
+                        已降低重试频率，{{ sessionDate(session.retryAt) }} 后自动重试
+                    </div>
                 </li>
             </ul>
-            <button type="button" class="quiet" @click="board?.requestRefresh()">重新核对</button>
+            <button type="button" class="quiet" :disabled="board?.refreshing()" @click="board?.requestRefresh(true)">
+                {{ board?.refreshing() ? "核对中…" : "重新核对" }}
+            </button>
         </details>
         <details class="unplaced" id="unplaced" hidden>
             <summary id="unplaced-summary">未归列会话</summary>

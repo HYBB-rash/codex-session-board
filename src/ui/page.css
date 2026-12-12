@@ -1297,6 +1297,9 @@ button.quiet:hover,
 .note-details.expandable summary {
     cursor: pointer;
 }
+#session-recovery li {
+    overflow-wrap: anywhere;
+}
 .unplaced .cards {
     max-height: min(32dvh, 320px);
     margin-top: 4px;
