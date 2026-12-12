@@ -574,7 +574,13 @@ test("the official bridge checks the workspace before enabling cloud reads or st
     native.push(account);
     await assert.rejects(request(records, write), /原生.*证据/);
     const detail = { ...account, kind: "cloud", action: "read", id: boardId, evidence: true };
-    const row = { id: boardId, title: "Current", origin: null, archived: false };
+    const row = {
+        id: boardId,
+        title: "Current",
+        origin: null,
+        archived: false,
+        activity: runningObservation,
+    };
     native.push(row, account);
     const proof = ((await request(desktop, detail)) as CloudConversation).recordEvidence;
     assert(proof);
@@ -598,7 +604,13 @@ for (const unavailable of ["archived", "interrupted"] as const) {
         const directory = mkdtempSync(join(tmpdir(), "official-cloud-metadata-evidence-"));
         t.after(() => rmSync(directory, { recursive: true, force: true }));
         const { native, request } = fixture(directory);
-        const row = { id: boardId, title: "Current", origin: null, archived: false };
+        const row = {
+            id: boardId,
+            title: "Current",
+            origin: null,
+            archived: false,
+            activity: runningObservation,
+        };
         const detail = { ...account, kind: "cloud", action: "read", id: boardId, evidence: true };
         const read = async (value: unknown) => {
             native.push(value);
@@ -1246,4 +1258,25 @@ test("cloud catalogue replies retain their time through summary reads and can be
         ...next,
         conversations: [{ ...current, recentReplyAt: null }],
     });
+});
+
+test("a client summary neither authorizes an edit nor leaves its previous detail proof valid", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "client-summary-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const { native, request } = fixture(directory);
+    const summary = { id: boardId, title: "Work", origin: "tpp", archived: false };
+    const detail = { ...account, kind: "cloud", action: "read", id: boardId, evidence: true };
+    native.push(
+        account,
+        summary,
+        { ...summary, activity: runningObservation },
+        { coverage: "local", conversations: [summary] },
+        account,
+    );
+    await request(workspace, enableCloud);
+    assert.equal(((await request(desktop, detail)) as CloudConversation).recordEvidence, undefined);
+    const proof = ((await request(desktop, detail)) as CloudConversation).recordEvidence;
+    assert(proof);
+    await request(desktop, { ...account, kind: "cloud", action: "client-directory" });
+    await assert.rejects(request(records, executionWrite(proof)), /原生.*证据/);
 });

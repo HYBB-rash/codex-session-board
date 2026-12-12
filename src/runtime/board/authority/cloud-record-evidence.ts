@@ -57,7 +57,7 @@ function acceptsDetail(thread: ThreadRead, row: CloudConversation) {
         return false;
     }
     delete thread.inactive;
-    return hasSettledExecution(thread, row.activity);
+    return hasSettledExecution(thread, row.activity) && Boolean(row.activity?.phase);
 }
 
 export function createCloudRecordEvidence() {
@@ -154,9 +154,31 @@ export function createCloudRecordEvidence() {
         return result;
     }
 
+    function inspectDirectory(
+        scope: string,
+        document: object | undefined,
+        rows: CloudConversation[],
+    ) {
+        if (!document) return;
+        const owner = visit(scope, document);
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        for (const [id, thread] of owner.workspace) {
+            if (thread.evidence?.visit !== owner) continue;
+            const row = byId.get(id);
+            if (
+                !row ||
+                row.archived ||
+                !row.activity?.phase ||
+                !sameJsonValue(thread.evidence.activity, row.activity)
+            )
+                delete thread.evidence;
+        }
+    }
+
     return {
         visit,
         begin,
+        inspectDirectory,
         commit,
         invalidate(scope: string, id: ThreadId) {
             const workspace = workspaces.get(scope);

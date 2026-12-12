@@ -172,6 +172,17 @@ export function createCloudHost(
                 const verify = () => checkedOwner(scope, execute);
                 current();
                 switch (cloud.action) {
+                    case "client-directory": {
+                        const directory = (await send()) as CloudReplies["client-directory"];
+                        current();
+                        observations.inspectDirectory(scope, sender, directory.conversations);
+                        return {
+                            ...directory,
+                            conversations: directory.conversations.map(
+                                catalogue.includeArchiveConfirmation(scope),
+                            ),
+                        };
+                    }
                     case "history": {
                         const page = await refresh.history(
                             scope,
