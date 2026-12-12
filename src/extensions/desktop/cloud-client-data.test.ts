@@ -132,3 +132,33 @@ test("only a matching archive page and detail allow reading the transcript", asy
         "private reply",
     );
 });
+
+test("desktop reads never evaluate an App fetcher, including on missing details", async () => {
+    const { cloudWorld } = await import("./cloud.js");
+    const commands = [
+        { action: "client-directory" },
+        { action: "directory" },
+        { action: "projects" },
+        { action: "history", archived: true, offset: 0 },
+        { action: "history", archived: false, offset: 0 },
+    ] as const;
+    const ports = [
+        { get: () => assert.fail("query activation"), set: undefined },
+        () => assert.fail("request module"),
+        () => {},
+        async () => assert.fail("navigation"),
+        {
+            readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+            readPage: async () => ({ entries: [row], nextCursor: null }),
+        },
+        () => true,
+    ] as const;
+    const owner = { ...account, kind: "cloud" } as const;
+    for (const command of commands) await cloudWorld({ ...owner, ...command }, ...ports);
+    assert(isThreadId(archiveId));
+    for (const action of ["read", "archive-transcript"] as const)
+        await assert.rejects(
+            cloudWorld({ ...owner, action, id: archiveId }, ...ports),
+            /等待客户端/,
+        );
+});

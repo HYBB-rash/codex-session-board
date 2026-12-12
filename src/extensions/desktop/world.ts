@@ -962,8 +962,7 @@ async function desktopCloudCommand(
     account: DesktopAccount,
 ) {
     const atoms = desktopAccountAtoms(modules);
-    if ((command.action === "change" || command.action === "client-probe") && !scope.watch)
-        throw new Error("此 App 构建无法观察工作区切换");
+    if (!scope.watch) throw new Error("此 App 构建无法观察工作区切换");
     const lifetime = new AbortController();
     let retired = false;
     const detach = scope.watch?.((reader) => {
@@ -1047,6 +1046,7 @@ async function desktopCloudCommand(
                     () => desktopRouter().navigate(path),
                     command.action === "open" ? command.openAttempt : undefined,
                 ),
+            nativeServices(modules).appServices?.localThreadCatalog,
         );
     } finally {
         lifetime.abort();

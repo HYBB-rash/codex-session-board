@@ -84,6 +84,7 @@ export async function reconcileCloudCatalog(
     const initial: CloudDirectoryScan = resume?.first ?? (await scan(resume?.checkpoint));
     const { checkpoint: firstCheckpoint, ...first } = initial;
     current();
+    if ("coverage" in first) return { ...first, complete: false };
     if (first.rateLimited) cooldown.pause();
     const completedFirstPass = canResumeWith(first) ? first : undefined;
     if (cooldown.paused())
