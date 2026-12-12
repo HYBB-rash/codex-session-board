@@ -5,8 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { CloudConversation } from "../../../extensions/cloud-directory.js";
+import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
 import { accountKey, encodeCloudCardId } from "../../../extensions/desktop/identity.js";
+import type { CardRecord } from "../../../extensions/records.js";
+import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import { createBoardAuthority } from "./ports/host.js";
+import { createCloudBoard } from "./ports/window.js";
 import { boardStorageChannels, cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
 const thread = "00000000-0000-4000-8000-000000000001";
@@ -22,6 +26,14 @@ function identity(accountId: string, userId: string) {
 const current = identity("workspace", "user");
 const otherUser = identity("workspace", "other");
 const otherWorkspace = identity("other", "user");
+const views = [
+    ["Chat", null],
+    ["Work", "tpp"],
+] as const;
+const switches = [
+    ["user", otherUser],
+    ["workspace", otherWorkspace],
+] as const;
 
 function installation(t: TestContext) {
     const directory = mkdtempSync(join(tmpdir(), "cloud-ledger-"));
@@ -135,10 +147,14 @@ function detailRow(origin: null | "tpp") {
     return {
         id: thread,
         title: "Same title",
+        projectId: null,
+        createdAt: 10,
+        updatedAt: 20,
         origin,
         archived: false,
         activity: {
             turnId: thread,
+            ancestors: [],
             replyAt: 20,
             phase: {
                 key: "done",
@@ -191,10 +207,7 @@ function accessFixture(t: TestContext, origin: null | "tpp") {
     };
 }
 
-for (const [view, origin] of [
-    ["Chat", null],
-    ["Work", "tpp"],
-] as const) {
+for (const [view, origin] of views) {
     test(`${view} cannot transfer save access to a sibling session, another document or another owner`, async (t) => {
         const { edit, disk, access } = accessFixture(t, origin);
         const before = disk();
@@ -203,7 +216,7 @@ for (const [view, origin] of [
         const siblingKey = encodeCloudCardId(current.scope, sibling);
         await assert.rejects(access({ ...write, id: siblingKey }, current.owner), invalid);
         await assert.rejects(access(write, current.owner, {}), invalid);
-        for (const other of [otherUser, otherWorkspace]) {
+        for (const [, other] of switches) {
             await assert.rejects(access(other.scope, current.owner), /工作区已变更/);
             await assert.rejects(access({ ...write, id: other.id }, current.owner), invalid);
             const foreign = { ...write, account: other.scope, id: other.id };
@@ -217,10 +230,7 @@ for (const [view, origin] of [
         assert.deepEqual(JSON.parse(disk()), expected);
     });
 
-    for (const [name, other] of [
-        ["user", otherUser],
-        ["workspace", otherWorkspace],
-    ] as const) {
+    for (const [name, other] of switches) {
         test(`${view} cannot reuse a save after switching ${name} and back without opening the other board`, async (t) => {
             const { edit, context, disk, access } = accessFixture(t, origin);
             const before = disk();
@@ -365,3 +375,202 @@ test("disabling and re-enabling the workspace retires pending ledger access and 
     assert.equal(disk(), before);
     await access(next, current.owner);
 });
+
+function simulatedDesktop(
+    cloud: ReturnType<typeof createBoardAuthority>["cloud"],
+    document: object,
+    owner: () => Identity["owner"],
+    conversation: () => ReturnType<typeof detailRow>,
+) {
+    return createDesktopConnection({
+        bootstrap: () => null,
+        async send() {
+            assert.fail();
+        },
+        async sidebar(command) {
+            return cloud.desktop(
+                command,
+                async () => {
+                    if (command.kind === "context") return owner();
+                    assert.equal(command.kind, "cloud");
+                    assert.equal(accountKey(command), accountKey(owner()));
+                    const row = conversation();
+                    if (command.action === "read") return row;
+                    assert.equal(command.action, "client-directory");
+                    return {
+                        coverage: "local",
+                        conversations: [row],
+                        projects: [],
+                        conflicts: [],
+                        issues: [],
+                    };
+                },
+                document,
+            );
+        },
+    });
+}
+
+function ledgerView(
+    { storage, cloud }: ReturnType<typeof createBoardAuthority>,
+    origin: null | "tpp",
+    receipt?: () => Promise<void>,
+) {
+    const document = {};
+    const records = storage.get(channel);
+    assert(records);
+    let active = current;
+    let archived = false;
+    const desktop = simulatedDesktop(
+        cloud,
+        document,
+        () => active.owner,
+        () => ({ ...detailRow(origin), archived }),
+    );
+    const access = (input: unknown) =>
+        records(async () => active.owner, input, undefined, document);
+    const board = createCloudBoard(desktop, {
+        owner: () => ({ ...active.owner, accountScope: active.scope }),
+        load: (scope) => access(scope) as Promise<Record<string, CardRecord>>,
+        async save(update) {
+            await access(update);
+            if (update.lifecycle?.kind !== "observe") await receipt?.();
+        },
+    });
+    const base = () => ({
+        accountScope: active.scope,
+        states: { review: "Review", deferred: "Deferred" },
+        sessions: [] as BoardSession[],
+        archivedSessions: [] as BoardSession[],
+    });
+    return {
+        board,
+        edit: (card: BoardSession, fields: object) =>
+            board.edit(base(), { ...sessionRevision(card), ...fields }),
+        async show(identity = current, history = false) {
+            active = identity;
+            archived = history;
+            board.sync();
+            const view = await board.snapshot(base(), true, true);
+            assert.equal(view.sessions.length + view.archivedSessions.length, 1);
+            const card = (history ? view.archivedSessions : view.sessions)[0];
+            assert(card);
+            assert.equal(card.id, active.id);
+            return card;
+        },
+    };
+}
+
+for (const [view, origin] of views) {
+    test(`${view} shares manual state across verified views and archive history but never shares edit access`, async (t) => {
+        const directory = installation(t);
+        saveCloudWorkspace(directory, current.scope, true);
+        const authority = createBoardAuthority(directory, "desktop");
+        const first = ledgerView(authority, origin);
+        const second = ledgerView(authority, origin);
+        const card = await first.show();
+        const deferred = await first.edit(card, {
+            intent: "defer",
+            note: "Review later",
+            deferReason: "Awaiting report",
+        });
+        const peer = await second.show();
+        assert.notEqual(peer.sectionVersion, deferred.session.sectionVersion);
+        assert(peer.priorityRevision);
+        await assert.rejects(
+            second.edit(deferred.session, { intent: "resume-automatic" }),
+            /会话已更新/,
+        );
+        await second.board.priority(peer.id, {
+            ...peer.priorityRevision,
+            kind: "cloud",
+            accountScope: current.scope,
+            value: "high",
+        });
+        const reopened = ledgerView(createBoardAuthority(directory, "official"), origin);
+        for (const same of [
+            await first.show(),
+            await second.show(current, true),
+            await reopened.show(),
+        ]) {
+            assert.equal(same.version, peer.version + 1);
+            assert.equal(same.note, "Review later");
+            assert.equal(same.priority, "high");
+            assert.equal(same.state, "deferred");
+            assert.equal(same.deferReason, "Awaiting report");
+        }
+        const stored = await worker(directory, current.scope);
+        assert(stored && typeof stored === "object");
+        assert.deepEqual(Object.keys(stored), [current.id]);
+    });
+
+    for (const [name, other] of switches) {
+        test(`${view} requires new manual confirmations even when a ${name} switch leaves the revision unchanged`, async (t) => {
+            const directory = installation(t);
+            const file = seedRecords(directory);
+            const window = ledgerView(createBoardAuthority(directory, "desktop"), origin);
+            const original = await window.show();
+            const away = await window.show(other);
+            assert.equal(away.version, original.version);
+            assert.notEqual(away.id, original.id);
+            const returned = await window.show();
+            assert.equal(returned.version, original.version);
+            assert.notEqual(returned.sectionVersion, original.sectionVersion);
+            const before = readFileSync(file, "utf8");
+            await assert.rejects(
+                window.edit(original, { intent: "defer", note: "Stale" }),
+                /会话已更新/,
+            );
+            assert(original.priorityRevision);
+            await assert.rejects(
+                window.board.priority(original.id, {
+                    ...original.priorityRevision,
+                    kind: "cloud",
+                    accountScope: current.scope,
+                    value: "high",
+                }),
+                /优先级参数无效/,
+            );
+            assert.deepEqual(await window.show(), returned);
+            assert.equal(readFileSync(file, "utf8"), before);
+        });
+
+        test(`${view} ignores a committed save receipt after a ${name} switch and return`, async (t) => {
+            const directory = installation(t);
+            const file = seedRecords(directory);
+            const saved = heldReply<void>();
+            const late = heldReply<void>();
+            let first = true;
+            const window = ledgerView(
+                createBoardAuthority(directory, "desktop"),
+                origin,
+                async () => {
+                    if (!first) return;
+                    first = false;
+                    saved.release();
+                    await late.result;
+                },
+            );
+            const original = await window.show();
+            const pending = window.edit(original, { intent: "save-note", note: "First" });
+            await Promise.race([
+                saved.result,
+                pending.then(() => assert.fail("save was not held")),
+            ]);
+            const away = await window.show(other);
+            assert.equal(away.note, other.scope);
+            const returned = await window.show();
+            assert.equal(returned.note, "First");
+            assert.notEqual(returned.sectionVersion, original.sectionVersion);
+            await window.edit(returned, { intent: "save-note", note: "Latest" });
+            const latest = await window.show();
+            assert.equal(latest.note, "Latest");
+            const before = readFileSync(file, "utf8");
+            late.release();
+            await assert.rejects(pending, /工作区已变更/);
+            assert.deepEqual(await window.show(), latest);
+            assert.equal(readFileSync(file, "utf8"), before);
+            assert.equal((await window.show(other)).note, other.scope);
+        });
+    }
+}
