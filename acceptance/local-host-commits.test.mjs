@@ -267,4 +267,55 @@ if (process.argv[2] === "--worker") {
         assert.equal((await save()).session.version, 2);
         assert.equal(operations.length, 2);
     });
+
+    test("a lost receipt cannot be confirmed through a replaced ledger", async (context) => {
+        const { home, directory } = await prepare(context);
+        const service = board(home, async (run) => {
+            assert.equal((await run()).exitCode, 0);
+            await writeFile(join(directory, "identity"), crypto.randomUUID());
+            throw new Error("lost receipt");
+        });
+        await service.refresh();
+        const edit = deferral(service.snapshot().sessions[0], "original");
+        await assert.rejects(service.update(edit), /账本归属已变更/);
+        assert.equal(
+            JSON.parse(await readFile(join(directory, revision(2)), "utf8")).record.note,
+            "original",
+        );
+    });
+
+    test("readback rejects a changed copy of a confirmed revision even with its original operation ID", async (context) => {
+        const { home, directory } = await prepare(context);
+        const service = board(home, (run) => run());
+        await service.refresh();
+        const edit = deferral(service.snapshot().sessions[0], "original");
+        await service.update(edit);
+        const path = join(directory, revision(2));
+        const saved = JSON.parse(await readFile(path, "utf8"));
+        saved.record.note = "substitution";
+        await writeFile(path, JSON.stringify(saved));
+        await assert.rejects(service.update(edit), /同版本/);
+        await service.refresh();
+        assert.equal(service.snapshot().recoveringSessions[0]?.id, thread.id);
+        assert.equal(JSON.parse(await readFile(path, "utf8")).record.note, "substitution");
+    });
+
+    test("a matching operation ID cannot confirm different decision contents", async (context) => {
+        const { home, directory } = await prepare(context);
+        const service = board(home, async (run) => {
+            const result = await run();
+            assert.equal(result.exitCode, 0);
+            const path = join(directory, revision(2));
+            const saved = JSON.parse(await readFile(path, "utf8"));
+            saved.record.note = "changed before receipt";
+            await writeFile(path, JSON.stringify(saved));
+            return result;
+        });
+        await service.refresh();
+        const edit = deferral(service.snapshot().sessions[0], "original");
+        await assert.rejects(service.update(edit), { name: "TaskConflict" });
+        const reader = board(home, (run) => run());
+        await reader.refresh();
+        await assert.rejects(reader.update(edit), { name: "TaskConflict" });
+    });
 }

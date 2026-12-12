@@ -68,11 +68,24 @@ export interface SessionEdit extends CardRevision {
 
 export interface HostEditOperation {
     readonly source: "codex";
+    readonly intent: SessionIntent;
+    readonly note?: string;
+    readonly deferReason?: string;
     readonly scope: string;
     readonly ledger: string;
     readonly thread: ThreadId;
     readonly version: number;
     readonly id: string;
+}
+
+function operationUuid(hash: string) {
+    return [
+        hash.slice(0, 8),
+        hash.slice(8, 12),
+        `8${hash.slice(13, 16)}`,
+        `8${hash.slice(17, 20)}`,
+        hash.slice(20, 32),
+    ].join("-");
 }
 
 export async function localEditOperation(
@@ -104,14 +117,17 @@ export async function localEditOperation(
             edit.deferReason,
         ]),
     );
-    const id = [
-        hash.slice(0, 8),
-        hash.slice(8, 12),
-        `8${hash.slice(13, 16)}`,
-        `8${hash.slice(17, 20)}`,
-        hash.slice(20, 32),
-    ].join("-");
-    return { source, scope, ledger, thread, version, id };
+    return {
+        source,
+        scope,
+        ledger,
+        thread,
+        version,
+        id: operationUuid(hash),
+        intent: edit.intent,
+        ...(edit.note !== undefined && { note: edit.note.trim() }),
+        ...(edit.deferReason?.trim() && { deferReason: edit.deferReason.trim() }),
+    };
 }
 
 function requireOperation(
@@ -130,6 +146,15 @@ function requireOperation(
         !isUuid(operation.id)
     )
         throw taskConflict("目标主机账本归属或操作标识不符，请重新核对");
+}
+
+function requireEditResult(edit: HostEditOperation, record: CardRecord) {
+    if (
+        (edit.note !== undefined && edit.note !== record.note) ||
+        (edit.intent === "defer" && record.decision !== "defer") ||
+        (edit.deferReason !== undefined && edit.deferReason !== record.deferred?.reason)
+    )
+        throw taskConflict("同版本的宿主任务读回与原操作不符，请重新核对");
 }
 
 interface Revision {
@@ -346,10 +371,17 @@ export function createTaskStore(desktop: DesktopConnection) {
         files.unwatch(connection, watchId),
     );
 
+    async function verifyIdentity(current: Target, names?: string[]) {
+        if (
+            (names && !names.includes("identity")) ||
+            (await journal.read(current, "identity")) !== current.id
+        )
+            throw taskConflict("目标主机账本归属已变更，请重新连接后核对");
+    }
+
     async function verifiedNames(current: Target) {
         const names = await journal.fileNames(current);
-        if (!names.includes("identity") || (await journal.read(current, "identity")) !== current.id)
-            throw taskConflict("目标主机账本归属已变更，请重新连接后核对");
+        await verifyIdentity(current, names);
         return names;
     }
 
@@ -381,7 +413,11 @@ export function createTaskStore(desktop: DesktopConnection) {
         return (await journal.revision(current, thread, version)).record;
     }
 
-    async function readOperation(current: Target, operation: HostEditOperation) {
+    async function readOperation(
+        current: Target,
+        operation: HostEditOperation,
+        confirmed?: CardRecord,
+    ) {
         requireOperation(current, operation);
         const { thread, version } = operation;
         const head = journalVersions(await verifiedNames(current)).get(thread)?.sequence ?? 0;
@@ -391,8 +427,10 @@ export function createTaskStore(desktop: DesktopConnection) {
         if (saved.operation !== operation.id)
             throw taskConflict("卡片位置或输入已更新，请刷新后重新确认");
         const record = head === version ? saved.record : await read(current, thread, head);
-        if ((await journal.read(current, "identity")) !== current.id)
-            throw taskConflict("目标主机账本归属已变更，请重新连接后核对");
+        await verifyIdentity(current);
+        if (confirmed?.version === record.version && !sameJsonValue(record, confirmed))
+            throw taskConflict("同版本的宿主任务读回已变更，请重新核对");
+        requireEditResult(operation, saved.record);
         return { committed: saved.record, latest: record };
     }
 
@@ -404,13 +442,18 @@ export function createTaskStore(desktop: DesktopConnection) {
             throw taskConflict();
     }
 
-    async function write(
+    async function confirmEdit(current: Target, expected: CardRecord, actual: CardRecord) {
+        await verifyIdentity(current);
+        if (!sameJsonValue(actual, expected))
+            throw taskConflict("同版本的宿主任务读回已变更，请重新核对");
+    }
+
+    function validateWrite(
         current: Target,
         thread: string,
         record: CardRecord,
         previous?: CardRecord,
         lifecycle?: HostLifecycleWrite,
-        beforeCommit?: () => void,
         edit?: HostEditOperation,
     ) {
         const { version } = record;
@@ -422,12 +465,29 @@ export function createTaskStore(desktop: DesktopConnection) {
         )
             throw new Error("无效的会话生命周期提交");
         if (version !== (previous?.version ?? 0) + 1) throw taskConflict();
-        if (edit) requireOperation(current, edit, thread, version);
+        if (edit) {
+            requireOperation(current, edit, thread, version);
+            requireEditResult(edit, record);
+        }
+    }
+
+    async function write(
+        current: Target,
+        thread: string,
+        record: CardRecord,
+        previous?: CardRecord,
+        lifecycle?: HostLifecycleWrite,
+        beforeCommit?: () => void,
+        edit?: HostEditOperation,
+    ) {
+        validateWrite(current, thread, record, previous, lifecycle, edit);
+        const { version } = record;
         await verify(current, thread, previous);
         const operation = edit?.id ?? crypto.randomUUID();
         const body = { record, operation, confirmedAt: Date.now() / 1000 };
         const observed = await journal.revision(current, thread, version, body, beforeCommit);
         if (observed.operation !== operation) throw taskConflict();
+        if (edit) await confirmEdit(current, record, observed.record);
         return observed.record;
     }
 

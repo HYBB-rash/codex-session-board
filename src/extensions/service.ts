@@ -2217,6 +2217,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { latest, orderedTurns };
     }
 
+    function refreshTaskConflict(
+        target: ReturnType<typeof currentTaskTarget>,
+        thread: ThreadId,
+        version: number,
+    ) {
+        const tasks = runtime.hosts.get(target.connection.hostId)?.tasks;
+        if (tasks?.store === target && version > 0)
+            tasks.failures.set(thread, { version, retryAt: 0 });
+        return refresh().catch(() => undefined);
+    }
+
     const localEdits = new Map<string, ReturnType<typeof updateCard>>();
 
     async function updateSession(input: Edit) {
@@ -2243,7 +2254,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (runtime.editing.has(thread)) throw new Error("该卡片正在保存");
         const save = withInFlight(runtime.editing, thread, async () => {
             await verifyConnection(connection, owner);
-            const receipt = await taskStore.readOperation(target, operation);
+            const receipt = await taskStore.readOperation(
+                target,
+                operation,
+                runtime.records[thread],
+            );
             requireAccountVisit(owner);
             desktop.assertCurrent(connection);
             if (!receipt) return updateCard(edit, operation);
@@ -2257,7 +2272,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             return await save;
         } catch (error) {
-            if (isTaskConflict(error)) void refresh().catch(() => undefined);
+            if (isTaskConflict(error))
+                await refreshTaskConflict(target, thread, runtime.records[thread]?.version ?? 0);
             throw error;
         } finally {
             localEdits.delete(pending);
@@ -2422,16 +2438,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 operation,
             );
             requireAccountVisit(owner);
+            if (operation) desktop.assertCurrent(connection);
             rememberRecord(account, id, confirmed, true);
             if (hostId !== localHostId && canonicalSessionHost(hostId, threadId) === localHostId)
                 rememberRecord(account, encodeCardId(localHostId, threadId), confirmed, true);
         } catch (error) {
-            if (isTaskConflict(error)) {
-                const tasks = runtime.hosts.get(hostId)?.tasks;
-                if (tasks?.store === target)
-                    tasks.failures.set(threadId, { version: record.version - 1, retryAt: 0 });
-                void refresh().catch(() => undefined);
-            }
+            if (!operation && isTaskConflict(error))
+                void refreshTaskConflict(target, threadId, record.version - 1);
             throw error;
         }
         publishSnapshot();
