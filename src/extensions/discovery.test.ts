@@ -786,6 +786,77 @@ for (const timing of ["before", "after"] as const) {
     });
 }
 
+function unavailableTurn(native: NativeFixture) {
+    const thread = row(first, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+    native.list = (_host, args) => ({ data: args.archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    const started = deferred<void>();
+    const release = deferred<void>();
+    let unavailable = true;
+    let reads = 0;
+    native.historyPage = async () => {
+        reads++;
+        started.resolve();
+        await release.promise;
+        if (unavailable) throw new Error("turn unavailable");
+        return {
+            data: [{ id: "new", status: "failed", completedAt: 15, items: [] }],
+            nextCursor: null,
+        };
+    };
+    return {
+        started: started.promise,
+        release: () => release.resolve(),
+        reads: () => reads,
+        recover() {
+            unavailable = false;
+        },
+    };
+}
+
+for (const paired of [false, true]) {
+    test(`an idle SSH session needs a current turn read after reconnect, Remote Control ${paired}`, {
+        timeout: 6000,
+    }, async (context) => {
+        const { native, service, desktop, id, save } = await sshWindow(context, false);
+        await save();
+        if (paired) native.hosts.push(controlHost);
+        await service.refresh();
+        const [prior] = service.snapshot().sessions;
+        assert.ok(prior?.id === id && prior.canOpen && prior.priorityRevision);
+        const route = hostId(remoteName);
+        assert.ok(route);
+        for (const state of ["disconnected", "connected"])
+            for (const hostId of native.hosts)
+                desktop.receive({ type: "codex-app-server-connection-changed", hostId, state });
+        const turn = unavailableTurn(native);
+        const refresh = service.refresh();
+        await turn.started;
+        const pending = service.snapshot();
+        turn.release();
+        await refresh;
+        const failed = service.snapshot();
+        assert.deepEqual(
+            [pending, failed].map((view) => view.sessions.map((card) => card.id)),
+            [[], []],
+        );
+        assert.deepEqual(
+            failed.recoveringSessions.map((item) => [item.id, item.lastState]),
+            [[id, prior.state]],
+        );
+        assert.equal(service.nativeSendTarget(route, first), undefined);
+        await assert.rejects(service.request("/api/open", { id }), /恢复|核对/);
+        turn.recover();
+        await service.request("/api/refresh");
+        const current = service.snapshot();
+        assert.deepEqual(current.recoveringSessions, []);
+        assert.deepEqual(
+            current.sessions.map((item) => [item.id, item.note, item.state]),
+            [[id, "confirmed", "blocked"]],
+        );
+    });
+}
+
 test("an SSH write cannot publish after the peer that proved its journal reconnects", async (context) => {
     const { native, service, desktop, directory, id, save } = await sshWindow(context, true);
     const files = native.files;

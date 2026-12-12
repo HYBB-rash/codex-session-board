@@ -330,8 +330,8 @@ function unconfirmedHostPhase(
     execution: Phase | undefined,
     observed: HistoryRead | undefined,
 ) {
-    if (observed?.phaseUncertain) return true;
-    if (execution && observed?.turnId !== execution.turnId) return true;
+    if (!observed || observed.error || observed.phaseUncertain) return true;
+    if (execution && observed.turnId !== execution.turnId) return true;
     if (status === "active" || status === "systemError") return !execution || execution.terminal;
     return status === "idle" && execution !== undefined && !execution.terminal;
 }
@@ -1485,10 +1485,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 !canWrite(runtime.settings, thread.id)
             )
                 return;
-            const record = runtime.records[encodeCardId(connection.hostId, thread.id)];
+            const id = encodeCardId(connection.hostId, thread.id);
+            const record = runtime.records[id];
+            const initialIdle =
+                hostTasks() &&
+                thread.status.type === "idle" &&
+                !currentHistoryRead(connection.hostId, id);
             const recent =
                 realtime.length + history.length < 12 &&
-                thread.updatedAt >= runtime.observationSince - 3;
+                (initialIdle || thread.updatedAt >= runtime.observationSince - 3);
             const observeNow =
                 dirty.has(thread.id) ||
                 thread.status?.type === "active" ||
@@ -4289,7 +4294,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 return;
             const id = canonicalSessionHost(route, threadId);
             const card = buildCard(id, thread, context, isLive(host), false, route);
-            if (card.readOnly || todos.hiddenThreads().has(card.id)) return;
+            if (card.readOnly || recoveryReason(card) || todos.hiddenThreads().has(card.id)) return;
             const phaseKey = runtime.records[card.id]?.phaseKey;
             return { card, ...(phaseKey && { phaseKey }) };
         },
