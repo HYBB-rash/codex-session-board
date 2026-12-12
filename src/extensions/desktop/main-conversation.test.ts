@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hostId, isThreadId, localHostId } from "./identity.js";
-import { type MainConversation, trackMainConversation } from "./main-conversation.js";
+import {
+    cloudConversationPage,
+    type MainConversation,
+    trackMainConversation,
+} from "./main-conversation.js";
 
 const first = "00000000-0000-4000-8000-000000000001";
 const second = "00000000-0000-4000-8000-000000000002";
@@ -12,6 +16,51 @@ assert(remoteHost);
 const remote = { hostId: remoteHost, threadId: first };
 const other = { hostId: localHostId, threadId: second };
 type Rendered = ReturnType<Parameters<typeof trackMainConversation>[1]>;
+
+function composerMarker(key: string, area = "main", hidden = false) {
+    const page = {};
+    const marker = {
+        getAttribute: () => `chatgpt:${key}`,
+        closest(selector: string) {
+            if (selector.includes("[hidden]")) return hidden ? page : null;
+            if (selector === "[data-app-shell-focus-area]") return { getAttribute: () => area };
+            return page;
+        },
+    };
+    return { marker, page };
+}
+
+test("the visible Work page can retain a local composer ID only while the client assigns it to the route", () => {
+    const draft = `local-chatgpt:${second}`;
+    const { marker, page } = composerMarker(draft);
+    const markers = [
+        composerMarker(first, "right-panel").marker,
+        composerMarker(first, "main", true).marker,
+        marker,
+    ];
+    const surface = { querySelectorAll: () => markers } as unknown as Element;
+    assert.equal(cloudConversationPage(surface, local.threadId), undefined);
+    assert.equal(
+        cloudConversationPage(surface, local.threadId, () => second),
+        undefined,
+    );
+    const resolve = (key: string) => (key === draft ? first : undefined);
+    assert.deepEqual(cloudConversationPage(surface, local.threadId, resolve), {
+        page,
+        thread: { cloud: true, threadId: first, draftId: draft },
+    });
+    markers.push(composerMarker(first).marker);
+    assert.equal(cloudConversationPage(surface, local.threadId, resolve), undefined);
+    markers.splice(2, 1);
+    assert.equal(
+        cloudConversationPage(surface, local.threadId, assert.fail)?.thread.threadId,
+        first,
+    );
+    for (const key of [second, "local-chatgpt:invalid", `other:${first}`]) {
+        markers[2] = composerMarker(key).marker;
+        assert.equal(cloudConversationPage(surface, local.threadId, assert.fail), undefined);
+    }
+});
 
 function fixture() {
     let account: string | undefined = "first";

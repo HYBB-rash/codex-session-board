@@ -145,6 +145,51 @@ test("a retired visit cannot publish a delayed client directory", async () => {
     assert.deepEqual(await snapshot(), base);
 });
 
+test("an older detail cannot replace a newer displayed Work turn when the user leaves its page", async () => {
+    const { rows, board, records } = fixture();
+    const next = "00000000-0000-4000-8000-000000000003";
+    const running = cloudConversation(
+        {
+            conversation_id: thread,
+            conversation_origin: "tpp",
+            is_archived: false,
+            async_status: 3,
+            update_time: 30,
+            current_node: "next",
+            mapping: {
+                first: {
+                    parent: null,
+                    message: { id: complete.activity?.turnId, author: { role: "user" } },
+                },
+                reply: { parent: "first", message: { id: "reply", author: { role: "assistant" } } },
+                next: {
+                    parent: "reply",
+                    message: { id: next, author: { role: "user" }, create_time: 30 },
+                },
+            },
+        },
+        true,
+    );
+    async function observe(row: CloudConversation) {
+        rows(row);
+        await board.observeInBackground();
+        const view = await board.snapshot(base, false);
+        assert.equal(view.sessions.length + view.recoveringSessions.length, 1);
+        return view;
+    }
+    const card = (await observe(complete)).sessions[0];
+    assert(card);
+    assert.equal(card.state, "review");
+    assert.equal((await observe(running)).sessions[0]?.state, "in_progress");
+    const latest = records[card.id];
+    assert.equal(latest?.execution?.turnId, next);
+    const stale = await observe(complete);
+    assert.equal(stale.recoveringSessions[0]?.lastState, "in_progress");
+    assert.equal(records[card.id], latest);
+    assert.equal((await observe(running)).sessions[0]?.state, "in_progress");
+    assert.equal(records[card.id], latest);
+});
+
 test("the desktop window uses only the client directory for passive refresh, sorting and archive discovery", async () => {
     const { createCloudBoard } = await import("./ports/window.js");
     const calls: string[] = [];

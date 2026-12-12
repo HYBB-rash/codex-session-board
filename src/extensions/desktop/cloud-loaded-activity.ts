@@ -1,11 +1,12 @@
 import { type CloudTurnHint, cloudActivity, isLoadedCloudActivity } from "../cloud-activity.js";
+import { isLocalCloudDraftId } from "./conversation-route.js";
 import { isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 const acknowledgementWaitMs = 1250;
 type Atom = { value: unknown };
 
-interface LoadedConversationAtoms {
+export interface LoadedConversationAtoms {
     jS?: Atom;
     Jv?: Atom;
     Od?: Atom;
@@ -20,9 +21,22 @@ export function readLoadedCloudActivity(
     atoms: LoadedConversationAtoms,
     id: ThreadId,
     hint?: CloudTurnHint,
+    draftId?: string,
 ) {
     if (!atoms.jS || scope.get(atoms.jS, id) !== id) return null;
-    return readLoadedBranch(scope, atoms, id, hint);
+    const activity = readLoadedBranch(scope, atoms, id, hint);
+    if (!activity || draftId === undefined) return activity;
+    if (
+        !isLocalCloudDraftId(draftId) ||
+        scope.get(atoms.jS, draftId) !== id ||
+        !atoms.Od ||
+        scope.get(atoms.Od, draftId) !== scope.get(atoms.Od, id)
+    )
+        return null;
+    const displayed = readLoadedBranch(scope, atoms, draftId, hint);
+    return displayed?.phase.key === activity.phase.key && displayed.phase.at === activity.phase.at
+        ? activity
+        : null;
 }
 
 function readLoadedBranch(
@@ -55,9 +69,10 @@ export async function waitForLoadedCloudActivity(
     hint: CloudTurnHint,
     signal: AbortSignal,
     waitForTerminal?: true,
+    draftId?: string,
 ) {
     if (signal.aborted) return null;
-    const read = (reader: Reader) => readLoadedCloudActivity(reader, atoms, id, hint);
+    const read = (reader: Reader) => readLoadedCloudActivity(reader, atoms, id, hint, draftId);
     const activity = read(scope);
     if (activity || !scope.watch || !atoms.jS || scope.get(atoms.jS, id) !== id) return activity;
     const awaitingState = hint.terminal

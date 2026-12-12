@@ -828,6 +828,45 @@ const fixture = `<!doctype html>
         getComputedStyle(rail).visibility !== "hidden")
       throw new Error("Codex returning home during archive closed the full board");
     const cloudThread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const { mainConversationValue, stopMainWatch, watchMainConversation } =
+      requireFrom("./host.js")("../extensions/desktop/main-conversation.js");
+    const taskContainer = expand.parentElement;
+    const retainedDraft = "local-chatgpt:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const projectId = "g-p-" + "a".repeat(32);
+    const projectPath = "/g/" + projectId + "/c/" + cloudThread;
+    const named = projectPath.replace(projectId, projectId + "-example");
+    const cloudPage = { location: { pathname: named, search: "" } };
+    conversation.setAttribute("data-app-shell-active-page", "true");
+    content.setAttribute("data-thread-find-target", "conversation");
+    content.setAttribute("data-app-shell-focus-area", "main");
+    cloudMarker.setAttribute("data-above-composer-conversation-id", "chatgpt:" + retainedDraft);
+    content.append(cloudMarker);
+    let assigned;
+    watchMainConversation(taskContainer, {state: cloudPage}, () => null,
+      key => key === retainedDraft ? assigned : undefined, () => "fixture", () => () => {});
+    const retainedOpening = openWideConversation({
+      async openCard() {
+        await navigateBesideBoard(archiveBoard.getAttribute(workspaceWatch), projectPath, () =>
+          publishRoute({historyAction:"PUSH", location:{pathname:projectPath, search:""}}));
+        publishRoute({historyAction:"REPLACE", ...cloudPage});
+        return {cloud:true, accountId:"account", userId:"user", threadId:cloudThread, projectId};
+      },
+    });
+    await settle();
+    if (!archiveBoard.querySelector(loading) || taskContainer.hasAttribute(mainConversationValue))
+      throw new Error("a retained composer with no verified assignment was treated as ready");
+    assigned = cloudThread;
+    cloudMarker.classList.add("assigned");
+    if (!await retainedOpening || JSON.parse(taskContainer.getAttribute(mainConversationValue))?.threadId !== cloudThread)
+      throw new Error("the assigned Work composer did not open on the named project route");
+    archiveBoard.querySelector(scrim).click();
+    taskContainer.dispatchEvent(new Event(stopMainWatch));
+    if (taskContainer.hasAttribute(mainConversationValue))
+      throw new Error("the retired main page kept its draft mapping");
+    cloudMarker.remove();
+    conversation.removeAttribute("data-app-shell-active-page");
+    content.removeAttribute("data-thread-find-target");
+    content.removeAttribute("data-app-shell-focus-area");
     for (const path of ["/c/" + cloudThread, "/g/g-p-cloud/c/" + cloudThread]) {
       await navigateBesideBoard(archiveBoard.getAttribute(workspaceWatch), path, () =>
         publishRoute({historyAction: "PUSH", location: {pathname: path, search: ""}}));

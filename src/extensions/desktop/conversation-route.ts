@@ -98,12 +98,16 @@ export function canonicalCloudPath(path: string | undefined) {
     return project && match?.[2] ? cloudConversationPath(match[2], project) : path;
 }
 
-export function isCloudDraftId(id: unknown): id is string {
+export function isLocalCloudDraftId(id: unknown): id is `local-chatgpt:${string}` {
     return (
         typeof id === "string" &&
-        (isThreadId(id) ||
-            (id.startsWith(cloudDraftPrefix) && isThreadId(id.slice(cloudDraftPrefix.length))))
+        id.startsWith(cloudDraftPrefix) &&
+        isThreadId(id.slice(cloudDraftPrefix.length))
     );
+}
+
+export function isCloudDraftId(id: unknown): id is string {
+    return isThreadId(id) || isLocalCloudDraftId(id);
 }
 
 function cloudRouteId(path: string | undefined, project: string | null) {

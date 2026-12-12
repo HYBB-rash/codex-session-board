@@ -1,14 +1,20 @@
 import { isRecord } from "../../object.js";
 import { sha256Hex } from "../encoding.js";
 import type { ThreadRef } from "./connection.js";
-import { type ConversationRouter, cloudThreadOnRoute } from "./conversation-route.js";
+import {
+    type ConversationRouter,
+    cloudThreadOnRoute,
+    isLocalCloudDraftId,
+} from "./conversation-route.js";
 import { type HostId, hostId, isThreadId, type ThreadId } from "./identity.js";
 
 export const mainWatchAnchor = "data-codex-enhancer-main-watch";
 export const mainConversationValue = "data-codex-enhancer-main-conversation";
 export const stopMainWatch = "codex-enhancer:main-conversation-stop";
 
-type MainThread = ThreadRef | { cloud: true; threadId: ThreadId };
+type CloudThread = { cloud: true; threadId: ThreadId; draftId?: `local-chatgpt:${string}` };
+type MainThread = ThreadRef | CloudThread;
+type ResolveDraft = (draftId: string) => unknown;
 export type MainConversation = MainThread & { accountScope: string };
 export type WatchMainConversation = (
     listener: (conversation: MainConversation | null) => void,
@@ -26,7 +32,11 @@ function readPublishedConversation(container: HTMLElement): MainConversation | n
     if (!isRecord(value)) return null;
     const { accountScope, hostId: host, threadId, cloud } = value;
     if (typeof accountScope !== "string" || !isThreadId(threadId)) return null;
-    if (cloud === true) return { accountScope, cloud, threadId };
+    if (cloud === true) {
+        const { draftId } = value;
+        if (draftId === undefined) return { accountScope, cloud, threadId };
+        return isLocalCloudDraftId(draftId) ? { accountScope, cloud, threadId, draftId } : null;
+    }
     const targetHost = typeof host === "string" ? hostId(host) : null;
     return targetHost ? { accountScope, hostId: targetHost, threadId } : null;
 }
@@ -74,32 +84,53 @@ function mainConversationLoading(surface: Element | null) {
 function readMainConversation(
     surface: Element | null,
     resolveHost: ResolveHost,
+    resolveDraft: ResolveDraft,
     cloudId?: ThreadId,
 ): RenderedConversation {
     const thread = cloudId
-        ? renderedCloudThread(surface, cloudId)
+        ? (cloudConversationPage(surface, cloudId, resolveDraft)?.thread ?? null)
         : renderedLocalThread(surface, resolveHost);
     return { thread, ready: thread !== null && !mainConversationLoading(surface) };
 }
 
-function cloudConversationPage(surface: Element | null, threadId: string) {
+export function cloudConversationPage(
+    surface: Element | null,
+    threadId: ThreadId,
+    resolveDraft?: ResolveDraft,
+): { page: Element; thread: CloudThread } | undefined {
     const markers = [...(surface?.querySelectorAll(`[${conversationId}]`) ?? [])].filter(
         (marker) =>
             !marker.closest(inactivePage) &&
             marker.closest(activePage) &&
-            marker.closest(`[${focusArea}]`)?.getAttribute(focusArea) === "main" &&
-            marker.getAttribute(conversationId) === `chatgpt:${threadId}`,
+            marker.closest(`[${focusArea}]`)?.getAttribute(focusArea) === "main",
     );
-    return markers.length === 1 ? (markers[0]?.closest(activePage) ?? null) : null;
+    const marker = markers.length === 1 ? markers[0] : undefined;
+    const page = marker?.closest(activePage);
+    const value = marker?.getAttribute(conversationId);
+    if (!page || !value?.startsWith("chatgpt:")) return;
+    const key = value.slice("chatgpt:".length);
+    const thread = { cloud: true as const, threadId };
+    if (key === threadId) return { page, thread };
+    if (!isLocalCloudDraftId(key) || resolveDraft?.(key) !== threadId) return;
+    return { page, thread: { ...thread, draftId: key } };
 }
 
-export function renderedCloudPage(threadId: string) {
+export function renderedCloudConversation(threadId: ThreadId, resolveDraft?: ResolveDraft) {
     const surface = activeMainSurface();
-    return mainConversationLoading(surface) ? null : cloudConversationPage(surface, threadId);
+    if (mainConversationLoading(surface)) return;
+    return cloudConversationPage(surface, threadId, resolveDraft);
 }
 
-function renderedCloudThread(surface: Element | null, threadId: ThreadId): MainThread | null {
-    return cloudConversationPage(surface, threadId) ? { cloud: true, threadId } : null;
+export function renderedCloudPage(threadId: string, container?: HTMLElement) {
+    if (!isThreadId(threadId)) return null;
+    return (
+        renderedCloudConversation(threadId, (draftId) => {
+            const current = container && readPublishedConversation(container);
+            return current && "cloud" in current && current.draftId === draftId
+                ? current.threadId
+                : undefined;
+        })?.page ?? null
+    );
 }
 
 function renderedLocalThread(surface: Element | null, resolveHost: ResolveHost): ThreadRef | null {
@@ -207,6 +238,7 @@ export function watchMainConversation(
     anchor: Element,
     router: ConversationRouter,
     resolveHost: ResolveHost,
+    resolveDraft: ResolveDraft,
     readAccount: () => string | undefined,
     watchAccount: (refresh: () => void) => () => void,
 ) {
@@ -217,6 +249,7 @@ export function watchMainConversation(
             readMainConversation(
                 activeMainSurface(),
                 resolveHost,
+                resolveDraft,
                 cloudThreadOnRoute(router.state?.location?.pathname),
             ),
         (current) => {

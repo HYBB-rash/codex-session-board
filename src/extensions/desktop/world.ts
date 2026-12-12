@@ -15,6 +15,7 @@ import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
 import {
+    type LoadedConversationAtoms,
     readLoadedCloudActivity,
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
@@ -31,7 +32,11 @@ import {
 } from "./conversation-route.js";
 import { accountKey, type DesktopAccount, hostId, isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopCommand } from "./main.js";
-import { mainWatchAnchor, renderedCloudPage, watchMainConversation } from "./main-conversation.js";
+import {
+    mainWatchAnchor,
+    renderedCloudConversation,
+    watchMainConversation,
+} from "./main-conversation.js";
 import { protectNativeModeCommands } from "./mode-commands.js";
 
 export { isThreadId } from "./identity.js";
@@ -768,6 +773,7 @@ function watchMain(modules: DesktopModules, id: string) {
     const anchor = document.querySelector(`[${mainWatchAnchor}="${id}"]`);
     if (!anchor) return false;
     const atoms = desktopAccountAtoms(modules);
+    let serverId: DesktopAtom<unknown> | undefined;
     let owner: DesktopScope | undefined;
     let refresh: (() => void) | undefined;
     let detach: (() => void) | undefined;
@@ -775,6 +781,10 @@ function watchMain(modules: DesktopModules, id: string) {
         anchor,
         desktopRouter(),
         renderedHost,
+        (draftId) => {
+            serverId ??= cloudServerIdAtom(modules);
+            return serverId && owner?.get(serverId, draftId);
+        },
         () => {
             const scope = shellScope();
             if (scope !== owner) {
@@ -902,7 +912,7 @@ export function isNativeDesktopWindow(): boolean {
     );
 }
 
-function cloudActivityAtoms(modules: DesktopModules) {
+function cloudActivityAtoms(modules: DesktopModules): LoadedConversationAtoms {
     return exported(
         modules,
         [
@@ -920,6 +930,14 @@ function cloudActivityAtoms(modules: DesktopModules) {
     );
 }
 
+function visibleCloudConversation(
+    scope: DesktopScope,
+    { jS }: LoadedConversationAtoms,
+    id: ThreadId,
+) {
+    return renderedCloudConversation(id, (key) => jS && scope.get(jS, key));
+}
+
 async function visibleCloudActivity(
     { id, hint, waitForTerminal }: Extract<CloudCommand, { action: "loaded-activity" }>,
     modules: DesktopModules,
@@ -929,9 +947,10 @@ async function visibleCloudActivity(
 ) {
     const router = desktopRouter();
     const path = canonicalCloudPath(router.state?.location?.pathname);
-    const page = renderedCloudPage(id);
-    if (cloudThreadOnRoute(path) !== id || !page) return null;
+    if (cloudThreadOnRoute(path) !== id) return null;
     const native = cloudActivityAtoms(modules);
+    const before = visibleCloudConversation(scope, native, id);
+    if (!before) return null;
     const stopRoute = router.subscribe?.((state) => {
         if (canonicalCloudPath(state.location?.pathname) !== path) lifetime.abort();
     });
@@ -944,11 +963,14 @@ async function visibleCloudActivity(
             hint,
             lifetime.signal,
             waitForTerminal,
+            before.thread.draftId,
         );
         current();
+        const after = visibleCloudConversation(scope, native, id);
         return !lifetime.signal.aborted &&
             canonicalCloudPath(router.state?.location?.pathname) === path &&
-            renderedCloudPage(id) === page
+            after?.page === before.page &&
+            after.thread.draftId === before.thread.draftId
             ? activity
             : null;
     } finally {
@@ -960,8 +982,10 @@ async function visibleCloudActivity(
 function currentClientTurn(modules: DesktopModules, scope: DesktopScope) {
     const id = cloudThreadOnRoute(desktopRouter().state?.location?.pathname);
     if (!id) return;
-    const activity = renderedCloudPage(id)
-        ? readLoadedCloudActivity(scope, cloudActivityAtoms(modules), id)
+    const native = cloudActivityAtoms(modules);
+    const visible = visibleCloudConversation(scope, native, id);
+    const activity = visible
+        ? readLoadedCloudActivity(scope, native, id, undefined, visible.thread.draftId)
         : null;
     return { id, activity };
 }

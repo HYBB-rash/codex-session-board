@@ -252,3 +252,53 @@ test("a displayed later turn supersedes a cached terminal phase only after ackno
     assert.equal(read()?.phase.state, "in_progress");
     assert.equal(read()?.turnId, next);
 });
+
+test("an assigned composer must still agree with the server branch before confirming a visible turn", async () => {
+    const { id, prompt, atoms } = loadedTurn();
+    const draft = `local-chatgpt:${prompt}`;
+    const displayed = structuredClone(atoms);
+    const scope: DesktopScope = {
+        get<T>(atom: { value: T }, key?: string) {
+            if (key === id) return atom.value;
+            assert.equal(key, draft);
+            const name = (Object.keys(atoms) as (keyof typeof atoms)[]).find(
+                (name) => atoms[name] === atom,
+            );
+            assert(name);
+            return displayed[name].value as T;
+        },
+        set: undefined,
+    };
+    const read = () => readLoadedCloudActivity(scope, atoms, id, undefined, draft);
+    const hint = { turnId: prompt, terminal: true };
+    const wait = () =>
+        waitForLoadedCloudActivity(
+            scope,
+            atoms,
+            id,
+            hint,
+            new AbortController().signal,
+            true,
+            draft,
+        );
+    assert.equal(read()?.phase.state, "review");
+    assert.equal((await wait())?.phase.state, "review");
+    displayed.iU.value = prompt;
+    assert.equal(read(), null);
+    displayed.iU.value = null;
+    displayed.H.value = true;
+    assert.equal(read(), null);
+    displayed.H.value = false;
+    displayed.Od.value = "prompt";
+    assert.equal(read(), null);
+    displayed.Od.value = "reply";
+    displayed.Jv.value.reply.message.update_time++;
+    assert.equal(read(), null);
+    displayed.Jv.value.reply.message.update_time--;
+    atoms.iU.value = prompt;
+    assert.equal(read(), null);
+    atoms.iU.value = null;
+    displayed.jS.value = prompt;
+    assert.equal(read(), null);
+    assert.equal(await wait(), null);
+});

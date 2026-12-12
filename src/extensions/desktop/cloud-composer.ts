@@ -5,6 +5,7 @@ import {
     cloudDraftConversation,
     cloudDraftProject,
     isCloudDraftId,
+    isLocalCloudDraftId,
 } from "./conversation-route.js";
 import { isThreadId, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -133,12 +134,7 @@ function readCloudSubmission(publication: string): CloudDraftSubmission | undefi
         const raw = object<"generation" | "id" | "draftId" | "mode" | "projectId">(
             JSON.parse(publication),
         );
-        if (
-            isThreadId(raw?.generation) &&
-            isThreadId(raw?.id) &&
-            isCloudDraftId(raw.draftId) &&
-            !isThreadId(raw.draftId)
-        )
+        if (isThreadId(raw?.generation) && isThreadId(raw?.id) && isLocalCloudDraftId(raw.draftId))
             return {
                 generation: raw.generation,
                 id: raw.id,

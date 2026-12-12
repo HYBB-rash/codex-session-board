@@ -664,7 +664,7 @@ function watchCardRoute(
             if (host.page?.conversation !== conversation || subscribed !== true) return;
             observer.observe(scrim, { attributes: true, attributeFilter: [routeStatus] });
             if ("cloud" in target && scrim.getAttribute(routeStatus) === "current") {
-                const page = renderedCloudPage(target.threadId);
+                const page = renderedCloudPage(target.threadId, host.tasks?.container);
                 if (page) stopCloudTurn = host.options.watchCloudTurn?.(target, page);
             }
             syncCardRoute(host, conversation);
@@ -793,7 +793,7 @@ async function waitForConversation(
     const cloudThreadId = destination && "cloud" in destination ? destination.threadId : undefined;
     while (host.page?.conversation === conversation) {
         const scope = cloudThreadId
-            ? renderedCloudPage(cloudThreadId)
+            ? renderedCloudPage(cloudThreadId, host.tasks?.container)
             : document.querySelector(ACTIVE_MAIN);
         const content = scope && firstVisible(selector, scope);
         const surface = content?.closest(ACTIVE_MAIN);

@@ -16,7 +16,7 @@ import { type CloudDraftRequest, parseCloudDraft } from "./cloud-composer.js";
 import { type CloudWrite, type CloudWriteResult, parseCloudWrite } from "./cloud-mutation.js";
 import { changeWithClient, nativeProjectOnly } from "./cloud-native-actions.js";
 import type { CloudProjectTargets } from "./cloud-project-actions.js";
-import { cloudConversationPath, isCloudDraftId } from "./conversation-route.js";
+import { cloudConversationPath, isLocalCloudDraftId } from "./conversation-route.js";
 import { type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
@@ -145,7 +145,7 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
 }
 
 function parseLoadedDraft(value: unknown) {
-    if (!isCloudDraftId(value) || isThreadId(value)) throw new Error("Invalid App cloud draft ID");
+    if (!isLocalCloudDraftId(value)) throw new Error("Invalid App cloud draft ID");
     return value;
 }
 

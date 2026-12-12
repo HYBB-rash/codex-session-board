@@ -281,7 +281,7 @@ function bindTaskCloudWatch(
             return;
         }
         const target = current;
-        const page = renderedCloudPage(target.threadId);
+        const page = renderedCloudPage(target.threadId, container);
         if (!page) {
             followVisible();
             return;
@@ -290,7 +290,7 @@ function bindTaskCloudWatch(
         const publish = (hint: CloudTurnHint, inspect?: "new" | "running") => {
             if (
                 container.checkVisibility({ visibilityProperty: true }) &&
-                renderedCloudPage(target.threadId) === page
+                renderedCloudPage(target.threadId, container) === page
             )
                 notify(target, hint, inspect);
         };
