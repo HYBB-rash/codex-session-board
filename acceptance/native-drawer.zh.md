@@ -15,6 +15,12 @@ npm run build
 bash acceptance/live/sidebar/run-native-drawer.sh
 ```
 
+## 监听与自动更新
+
+`58f7fd2b` 复用[模式验收的服务检查](live/sidebar/native-mode-service.mjs)，按[主机连接代次](../docs/subsystems/desktop-requests.zh.md)绑定轮次读取。合成账号在首发前就绪。初始、三次展开、三次收回和放行回复后各写入一个独立标记文件，八次均只收到一次原生投递，监听 ID 相同。服务实例、进程、侧栏观察锚点和会话身份不变，始终只有一张目标卡片。未调用手动刷新接口，原轮次 `01a26b89-dbad-7951-bc2a-3ce87fa2b66a` 完成后自动回到待审阅。
+
+本次复用服务检查的 `Enhancer` 参数来核对文件投递，实际操作的是旧任务侧栏。[增强入口三模式用例](live/sidebar/run-enhanced-modes.sh)仍在 ChatGPT Work 首次检查退出，旧分区选择器和任务列表可见，Recents 隐藏。未进入三模式切换步骤。
+
 ## 重新展开与键盘反例
 
 在同版隔离副本上，`65266b84` 的默认鼠标用例通过。以下命令单独核对目标行为，实测退出码为 1。每次使用新会话，回环模型在检查期间暂缓回复。
