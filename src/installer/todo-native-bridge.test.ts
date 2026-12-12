@@ -340,3 +340,32 @@ test("a route with its own draft slot cannot bind the shared home draft", async 
     assert.equal((await bridge.readDraft(binding.id)).source?.rendererSha256, "fixture-sha256");
     assert.equal(bridge.disarm(binding.id), true);
 });
+
+test("a structured approval survives the native snapshot and a changed flag blocks restoration", async () => {
+    const { bridge } = rendererFixture();
+    const granular = {
+        sandbox_approval: false,
+        rules: false,
+        skill_approval: false,
+        request_permissions: true,
+        mcp_elicitations: true,
+    };
+    const permission = { mode: "granular", useOverride: true, approvalPolicy: { granular } };
+    const bound = {
+        ...native,
+        read: () => ({ ...native.read(), settings: { ...input.settings, permission } }),
+        restoreMode() {},
+        restorePermission() {},
+        restoreWorktree() {},
+    };
+    bridge.arm(binding);
+    bridge.bind(binding.id, bound);
+    await new Promise<void>(queueMicrotask);
+    const saved = await bridge.readDraft(binding.id);
+    assert.deepEqual(saved.settings.permission.approvalPolicy, { granular });
+    const changed = structuredClone(saved);
+    changed.settings.permission.approvalPolicy = { granular: { ...granular, rules: true } };
+    await assert.rejects(bridge.restoreDraft(binding.id, saved, changed), /未能恢复审批设置/);
+    assert.equal(bridge.ready(binding.id), false);
+    assert.equal(bridge.disarm(binding.id), true);
+});

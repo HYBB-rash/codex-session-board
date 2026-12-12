@@ -189,3 +189,48 @@ test("a mismatched or missing native service tier stops before dispatch and reta
         );
     }
 });
+
+test("native granular approvals are identical at thread and turn start, invalid policies never fall back", async () => {
+    const granular = {
+        sandbox_approval: false,
+        rules: false,
+        skill_approval: false,
+        request_permissions: true,
+        mcp_elicitations: true,
+    };
+    const run = (approvalPolicy: unknown) =>
+        prepareTodoExecution(
+            desktop("default"),
+            store,
+            current,
+            {
+                ...todo,
+                input: {
+                    ...todo.input,
+                    settings: {
+                        mode: "default",
+                        model: null,
+                        effort: null,
+                        permission: { mode: "granular", useOverride: true, approvalPolicy },
+                    },
+                },
+            } as unknown as TodoRecord,
+            checkout,
+        );
+    const ready = await run({ granular });
+    assert.deepEqual(ready.threadParams.approvalPolicy, { granular });
+    assert.equal(ready.threadParams.sandbox, "workspace-write");
+    assert.equal(ready.threadParams.approvalsReviewer, "user");
+    const turn = ready.turnParams({ model: "sol", serviceTier: "default" });
+    assert.deepEqual(turn.approvalPolicy, { granular });
+    assert.ok("sandboxPolicy" in turn);
+    assert.equal(turn.sandboxPolicy?.type, "workspaceWrite");
+    for (const policy of [
+        null,
+        "never",
+        { granular: { ...granular, rules: 0 } },
+        { granular: { ...granular, unknown: true } },
+        { granular: { rules: false } },
+    ])
+        await assert.rejects(run(policy), /细粒度审批/);
+});

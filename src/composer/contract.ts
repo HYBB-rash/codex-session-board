@@ -24,6 +24,42 @@ export interface ComposerAttachment {
 const maxBytes = 24 * 1024 * 1024;
 export const composerAttachmentLimit = { bytes: maxBytes, base64: Math.ceil(maxBytes / 3) * 4 };
 
+export interface GranularApproval {
+    granular: {
+        sandbox_approval: boolean;
+        rules: boolean;
+        skill_approval: boolean;
+        request_permissions: boolean;
+        mcp_elicitations: boolean;
+    };
+}
+
+export function isGranularApproval(value: unknown): value is GranularApproval {
+    if (
+        !value ||
+        typeof value !== "object" ||
+        !("granular" in value) ||
+        Object.keys(value).length !== 1
+    )
+        return false;
+    const policy = value.granular;
+    const flags = [
+        "sandbox_approval",
+        "rules",
+        "skill_approval",
+        "request_permissions",
+        "mcp_elicitations",
+    ] as const satisfies readonly (keyof GranularApproval["granular"])[];
+    return (
+        !!policy &&
+        typeof policy === "object" &&
+        Object.keys(policy).length === flags.length &&
+        flags.every(
+            (key) => Object.hasOwn(policy, key) && typeof Reflect.get(policy, key) === "boolean",
+        )
+    );
+}
+
 export interface ComposerSettings {
     model: string | null;
     serviceTier?: string | null;
@@ -34,7 +70,7 @@ export interface ComposerSettings {
         mode: string;
         profileId?: string | null;
         useOverride?: boolean;
-        approvalPolicy?: string | null;
+        approvalPolicy?: string | GranularApproval | null;
     };
     worktree: {
         startingState:

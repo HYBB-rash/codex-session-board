@@ -1,3 +1,4 @@
+import { type GranularApproval, isGranularApproval } from "../../composer/contract.js";
 import {
     type DesktopConnection,
     type HostConnection,
@@ -25,7 +26,7 @@ import {
 type FirstInput =
     | { type: "text"; text: string; text_elements: [] }
     | { type: "localImage"; path: string };
-type Approval = "untrusted" | "on-request" | "never";
+type Approval = "untrusted" | "on-request" | "never" | GranularApproval;
 type Sandbox = "read-only" | "workspace-write" | "danger-full-access";
 interface Permissions {
     approvalPolicy?: Approval;
@@ -247,6 +248,15 @@ async function permissions(
         return { permissions: profileId };
     }
     if (!useOverride || mode === "custom" || mode === "server-default") return {};
+    if (mode === "granular") {
+        if (!isGranularApproval(selection.approvalPolicy))
+            throw new Error("无法核对细粒度审批设置，请重新打开 TODO 核对并保存");
+        return {
+            sandbox: "workspace-write",
+            approvalsReviewer: "user",
+            approvalPolicy: selection.approvalPolicy,
+        };
+    }
     if (typeof mode !== "string" || !Object.hasOwn(legacyPermissions, mode))
         throw new Error("所选权限在目标主机不可用");
     const value = legacyPermissions[mode as keyof typeof legacyPermissions];

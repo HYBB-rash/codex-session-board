@@ -21,6 +21,7 @@ import {
 async function restorePermissions(card) {
     const first = await record(card, 1);
     first.input.settings.permission.mode = "full-access";
+    first.input.settings.permission.approvalPolicy = "never";
     await writeFile(`${await todoStore()}/${card}.1.json`, JSON.stringify(first));
     await editTodo(card);
     await ready();

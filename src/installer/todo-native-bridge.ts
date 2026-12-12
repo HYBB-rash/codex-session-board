@@ -2,6 +2,8 @@ import {
     type ComposerDocument,
     type ComposerSessionStatus,
     composerContractVersion,
+    type GranularApproval,
+    isGranularApproval,
     type ComposerAttachment as TodoAttachmentInput,
     type ComposerDraft as TodoInput,
     type ComposerSettings as TodoSettings,
@@ -88,6 +90,7 @@ function createTodoNativeBridge(
     version: number,
     rendererSha256: string | null,
     isolatedDrafts: boolean,
+    granular: typeof isGranularApproval,
 ) {
     const bridgeKey = "__codexEnhancerTodoNative";
     if (Object.hasOwn(window, bridgeKey)) return;
@@ -260,6 +263,28 @@ function createTodoNativeBridge(
         if (restoreModel && (await native.restoreModel(restoreModel, effort)) === false)
             throw new Error("所选模型在目标主机不可用");
         if (input.settings.worktree) await confirmWorktree(session, input.settings.worktree);
+        const expected = input.settings.permission.approvalPolicy;
+        if (granular(expected)) await confirmApproval(session, expected);
+    }
+
+    async function confirmApproval(session: Session, expected: GranularApproval) {
+        const deadline = Date.now() + 1000;
+        while (current(session)) {
+            const permission = session.native?.read().settings.permission;
+            const actual = permission?.approvalPolicy;
+            if (
+                permission?.mode === "granular" &&
+                permission.useOverride &&
+                !permission.profileId &&
+                granular(actual) &&
+                Object.entries(expected.granular).every(
+                    ([key, value]) => Reflect.get(actual.granular, key) === value,
+                )
+            )
+                return;
+            if (Date.now() >= deadline) throw new Error("原生输入栏未能恢复审批设置");
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 25));
+        }
     }
 
     async function confirmWorktree(
@@ -467,12 +492,22 @@ function createTodoNativeBridge(
     }
 
     function permissionSnapshot(permission: TodoSettings["permission"]) {
+        const { approvalPolicy } = permission;
+        if (
+            permission.mode === "granular" &&
+            permission.useOverride &&
+            !permission.profileId &&
+            !granular(approvalPolicy)
+        )
+            throw new Error("无法核对原生细粒度审批设置");
         return {
             mode: permission.mode,
             profileId: permission.profileId ?? null,
             useOverride: permission.useOverride === true,
             approvalPolicy:
-                typeof permission.approvalPolicy === "string" ? permission.approvalPolicy : null,
+                typeof approvalPolicy === "string" || granular(approvalPolicy)
+                    ? approvalPolicy
+                    : null,
         };
     }
 
@@ -784,5 +819,5 @@ function createTodoNativeBridge(
 }
 
 export function todoNativeBootSource(rendererSha256: string | null = null, isolatedDrafts = false) {
-    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)},${composerContractVersion},${JSON.stringify(rendererSha256)},${isolatedDrafts});\n`;
+    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)},${composerContractVersion},${JSON.stringify(rendererSha256)},${isolatedDrafts},${isGranularApproval.toString()});\n`;
 }
