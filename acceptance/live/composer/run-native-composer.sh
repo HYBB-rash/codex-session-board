@@ -4,8 +4,8 @@ if [[ ! -f /run/.containerenv || $EUID != 0 || $(ls /sys/class/net) != lo ]]; th
     printf '%s\n' 'Use an empty Fedora acceptance container with --network=none.' >&2
     exit 2
 fi
-scenario=${1:?Use clean, callbacks, late, replace, settings, worktree, or ordinary}
-case "$scenario" in clean|callbacks|late|replace|settings|worktree|ordinary|run|run-worktree|run-recovery) ;; *) exit 2 ;; esac
+scenario=${1:?Use clean, callbacks, late, replace, settings, worktree, ordinary, return, run, run-worktree or run-recovery}
+case "$scenario" in clean|callbacks|late|replace|settings|worktree|ordinary|return|run|run-worktree|run-recovery) ;; *) exit 2 ;; esac
 if [[ $scenario == worktree || $scenario == run || $scenario == run-worktree ]]; then command -v git >/dev/null; fi
 profile=/home/tester
 runtime="$profile/runtime"

@@ -49,6 +49,7 @@ async function checkTodo() {
     );
     mark("identity-fixture", identity);
     await until(async () => (await fetch(`${web}/api/sessions`)).ok, "real desktop board broker");
+    if (scenario === "return") return sendAfterTodo();
     if (scenario.startsWith("run")) return runSavedTodo(scenario, selectModelAndEffort);
     if (scenario === "late") return pendingSave();
     if (scenario === "replace") return replaceEditor();
@@ -61,6 +62,28 @@ async function checkTodo() {
     await roundTrip();
     await saveFailure();
     await twoWindows(identity);
+}
+
+async function sendAfterTodo() {
+    await newTodo();
+    await focus();
+    const draft = "draft never sent to the ordinary conversation";
+    await type(draft);
+    await pressEnter();
+    await until(() => evaluate(`!${scrim}`), "exit TODO");
+    await boardOpen();
+    const id = await until(() => evaluate(`${ui("[data-todo-id]")}?.dataset.todoId`), "draft card");
+    assert.equal((await record(id, 1)).input.text, draft);
+    assert.equal(modelSeen.length, 0);
+    await evaluate(`document.querySelector('[data-codex-enhancer-item="session-board"]').click()`);
+    await until(() => evaluate(`!${ui("#board")} && !${saveButton}`), "ordinary composer released");
+    await evaluate("window.restoreAcceptanceAccount()");
+    await button("New chat");
+    await until(async () => (await editorText()) === "", "empty ordinary input");
+    await ordinarySend();
+    assert.ok(!modelSeen.some((request) => JSON.stringify(request.input).includes(draft)));
+    assert.equal((await record(id, 1)).input.text, draft);
+    mark("ordinary-after-todo", { id, draftNotSent: true });
 }
 
 async function checkNativeCallbacks() {
