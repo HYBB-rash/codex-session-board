@@ -34,7 +34,9 @@ node --test --test-name-pattern='Remote Control|SSH host|recovery|session placem
 
 [客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts) `3a6927a0` 从两条已确认会话开始。模拟离线后，客户端只报告离线，活动、恢复和归档列表为空，旧卡不能核对编辑资格。重连后 Chat 有客户端详情，Work 只有摘要。Chat 恢复正常，Work 留在恢复区并保留上次确认的状态和时间。详情恢复后两条回到正常列表，账本内容保持不变。
 
-另以 [4A 分页夹具](session-directory.mjs)的隔离副本替换在线信号，分别在 Chat、Work 第二页返回前断线。上述隔离结果可复现。另一个模拟在重连后送达旧访问的首发回调，客户端仍能登记一条恢复项，未证明它能取得管理资格。未使用真实账号或在线数据，分页重叠的缺口见[目录记录](session-directory.zh.md#单独复现的漏项)。
+另以 [4A 分页夹具](session-directory.mjs)的隔离副本替换在线信号，分别在 Chat、Work 第二页返回前断线。上述隔离结果可复现。在 `5c8f34f7` 的模拟中，旧访问的首发回调在重连后仍能登记一条恢复项。未使用真实账号或在线数据，分页重叠的缺口见[目录记录](session-directory.zh.md#单独复现的漏项)。
+
+[工作 3 的访问换代](runtime-isolation.zh.md) `e3eb9e6a` 合入后，4A 夹具副本的两项分页断线和两项旧首发回调均通过。`2197438f` 在版本、账号和会话都未改变时分别复验 Chat 与 Work。断线前的备注请求被拒，优先级编辑凭据已换代，新表单可以保存。另在隔离的 [preload](../src/runtime/preload.ts) 中代入模拟的云端访问和布局，SSH 断线不关闭云端浮窗，云端访问退役时调用关窗，原看板保留。该项只检查窗口调用，未验证登录后的原生输入框。
 
 ## 断线时的窗口与订阅
 

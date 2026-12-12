@@ -18,7 +18,7 @@ Before navigation, Chat and Work recheck the window’s catalog, turn and projec
 
 When a user opens a previously verified Codex session during a background recheck, the [service](../../src/extensions/service.ts) can wait for that session’s result. Reconfirm the account visit, host connection and active listing before navigation. Unmounting the overlay cancels its [navigation attempt](../../src/runtime/preload.ts) while the check continues. Initial recovery and failed reads still block opening. [Timing tests](../../src/extensions/discovery.test.ts)
 
-The [window service](../../src/runtime/preload.ts) binds an overlay to the connection generation that opened it. Disconnecting removes the source card, so closing the overlay returns focus to the board refresh button. The native client retains its mounted editor.
+The [window service](../../src/runtime/preload.ts) binds each overlay to its original Codex connection generation or Chat / Work workspace visit. Disconnecting removes the source card, so closing the overlay returns focus to the board refresh button. The native client retains its mounted editor.
 
 Codex `thread/read` can return archived records. Opening requires an ID-scoped check of the host's active directory and a current connection at dispatch. The host's archive directory also authorizes reading and restoring external archives. Restore preserves native placement when prior placement lacks evidence. [Host navigation and archive](../../src/extensions/service.ts)
 
