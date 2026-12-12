@@ -99,7 +99,7 @@ function fixture() {
             board.sync();
         },
         rows(...conversations: CloudConversation[]) {
-            directory = { ...directory, conversations };
+            directory = { ...directory, coverage: "local", conversations };
         },
         offline() {
             directory = { ...directory, coverage: "offline", conversations: [] };
@@ -135,6 +135,51 @@ test("client-only sessions recover without historical placement and lose edit ac
     offline();
     assert.deepEqual((await snapshot()).recoveringSessions, []);
     assert.equal(records[card.id]?.execution?.state, "review");
+});
+
+test("after client reconnect a verified Chat session returns while Work waits for current evidence", async () => {
+    const { snapshot, board, records, rows, offline } = fixture();
+    const chat = {
+        ...complete,
+        id: cloudConversation({
+            id: crypto.randomUUID(),
+            title: "Chat",
+            update_time: 20,
+            is_archived: false,
+        }).id,
+        title: "Chat",
+        origin: null,
+    };
+    rows(complete, chat);
+    const before = await snapshot();
+    const work = before.sessions.find((item) => item.cloudSource === "work");
+    const ready = before.sessions.find((item) => item.cloudSource === "chat");
+    assert.ok(work?.canArchive && ready?.canArchive);
+    const saved = structuredClone(records);
+    offline();
+    const disconnected = await snapshot();
+    assert.deepEqual(disconnected.sessions, []);
+    assert.deepEqual(disconnected.recoveringSessions, []);
+    assert.deepEqual(disconnected.archivedSessions, []);
+    assert.ok("cloudIssues" in disconnected);
+    assert.deepEqual(disconnected.cloudIssues, ["客户端已离线"]);
+    await assert.rejects(board.verifyEdit(work.id));
+    rows(chat, summary);
+    const partial = await snapshot();
+    assert.deepEqual(
+        partial.sessions.map((item) => item.id),
+        [ready.id],
+    );
+    const [missing] = partial.recoveringSessions;
+    assert.equal(missing?.id, work.id);
+    assert.equal(missing?.lastState, work.state);
+    assert.ok(missing?.confirmedAt);
+    await assert.rejects(board.open(work.id), /等待客户端/);
+    rows(complete, chat);
+    const current = await snapshot();
+    assert.deepEqual(current.recoveringSessions, []);
+    assert.deepEqual(current.sessions.map((item) => item.id).sort(), [work.id, ready.id].sort());
+    assert.deepEqual(records, saved);
 });
 
 test("a retired visit cannot publish a delayed client directory", async () => {
