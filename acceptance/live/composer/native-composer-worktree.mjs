@@ -8,6 +8,7 @@ import {
     boardOpen,
     button,
     editorText,
+    editTodo,
     evaluate,
     focus,
     pressEnter,
@@ -64,11 +65,20 @@ async function openProjectTodo() {
         "board remounted after project creation",
     );
     await boardOpen();
+    await until(() => evaluate(`${ui("#new-todo")}?.disabled===false`), "enabled project TODO");
     await evaluate(`${ui("#new-todo")}.click()`);
-    const projectOption = `[...${ui("#new-project")}?.options ?? []].find(option => option.text === ${JSON.stringify(projectName)})`;
-    await until(() => evaluate(`Boolean(${projectOption})`), "board sees the native Git project");
-    await evaluate(
-        `{ const select = ${ui("#new-project")}; select.value = ${projectOption}.value; }`,
+    await until(
+        () => evaluate(`${ui("#new-project")}?.checkVisibility()`),
+        "visible project picker",
+    );
+    await evaluate(`${ui("#new-project")}.click()`);
+    const option = `[...${board}.querySelectorAll('[role="option"]')].find(x=>x.checkVisibility() && x.textContent.includes(${JSON.stringify(projectName)}))`;
+    await until(() => evaluate(`Boolean(${option})`), "board sees the native Git project");
+    await evaluate(`${option}.click()`);
+    await until(
+        () =>
+            evaluate(`${ui("#new-project")}.textContent.includes(${JSON.stringify(projectName)})`),
+        "chosen project",
     );
     await evaluate(`${ui("#new-target-open")}.click()`);
     await ready();
@@ -106,7 +116,7 @@ async function roundTripWorktree() {
         environmentConfigPath: null,
     });
     mark("native-worktree-saved", initial.input.settings.worktree);
-    await evaluate(`${ui(`[data-todo-id="${card}"] [data-action="todo-edit"]`)}.click()`);
+    await editTodo(card);
     await ready();
     assert.equal(await editorText(), text);
     await focus();

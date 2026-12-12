@@ -4,6 +4,7 @@ import { mark, until } from "./native-composer-cdp.mjs";
 import {
     board,
     boardOpen,
+    editTodo,
     evaluate,
     focus,
     newTodo,
@@ -17,14 +18,11 @@ import {
     ui,
 } from "./native-composer-ui.mjs";
 
-const edit = (card) =>
-    evaluate(`${ui(`[data-todo-id="${card}"] [data-action="todo-edit"]`)}.click()`);
-
 async function restorePermissions(card) {
     const first = await record(card, 1);
     first.input.settings.permission.mode = "full-access";
     await writeFile(`${await todoStore()}/${card}.1.json`, JSON.stringify(first));
-    await edit(card);
+    await editTodo(card);
     await ready();
     assert.ok(await evaluate(`document.body.innerText.includes('Full access')`));
     await focus();
@@ -51,7 +49,7 @@ async function rejectUnavailableWorktree(card, recorded) {
         () => evaluate(`${ui(`[data-todo-id="${card}"]`)}?.textContent.includes('after reopen')`),
         "board displays the latest saved revision",
     );
-    await edit(card);
+    await editTodo(card);
     const message = await until(
         () =>
             evaluate(
@@ -68,7 +66,7 @@ async function rejectUnavailableWorktree(card, recorded) {
     assert.match(message, /草稿可能只恢复了一部分/);
     assert.equal(await evaluate(`Boolean(${saveButton})`), false);
     assert.equal(await readFile(path, "utf8"), savedBytes);
-    await assert.rejects(record(card, 3), { code: "ENOENT" });
+    await assert.rejects(readFile(`${await todoStore()}/${card}.3.json`), { code: "ENOENT" });
     mark("worktree-setting-unavailable", {
         reportedPartialRestore: true,
         savedRevisionUnchanged: true,

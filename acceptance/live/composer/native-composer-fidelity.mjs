@@ -18,6 +18,7 @@ import {
     editor,
     editorHtml,
     editorText,
+    editTodo,
     evaluate,
     first,
     focus,
@@ -109,7 +110,7 @@ async function roundTrip() {
 
 async function selectModelAndEffort() {
     const slider = `[...document.querySelectorAll('[role=slider]')].find(x=>x.checkVisibility())`;
-    await button("6.2 Sol");
+    await button(process.env.APP_BUILD === "26.1209.32027" ? "6.3 Astra" : "6.2 Sol");
     await until(() => evaluate(`Boolean(${slider})`), "native model menu");
     await button("6.1 Sol");
     await until(
@@ -230,14 +231,17 @@ async function savePrimary(text, expected) {
 }
 
 async function reopen(card, text, { initialHtml, image, fileChip }) {
-    await evaluate(`${ui(`[data-todo-id="${card}"] [data-action="todo-edit"]`)}.click()`);
+    await editTodo(card);
     await ready();
     assert.ok((await editorText()).includes(text.split("\n")[0]));
     assert.ok((await editorText()).includes(text.split("\n")[1]));
     assert.ok(await image());
     assert.ok(await fileChip());
     assert.ok(await visiblePlan());
-    assert.ok(await evaluate(`document.body.innerText.includes("6.1 Sol\\nMedium")`));
+    await until(
+        () => call(() => /6\.1 Sol\s+Medium/.test(document.body.innerText)),
+        "visible model and effort after restore",
+    );
     assert.equal(await editorHtml(), initialHtml);
     mark("reopened", {
         documentMatches: true,
@@ -279,22 +283,31 @@ async function saveFailure() {
     await chmod(directory, 0o500);
     try {
         await evaluate(`${saveButton}.click()`);
-        const failure = await until(
-            () =>
-                evaluate(
-                    `document.querySelector('[role=alert]')?.textContent?.includes('输入已保留') ? document.querySelector('[role=alert]').textContent : null`,
-                ),
-            "real storage error badge",
+        const recovery = `[...${board}.querySelectorAll("button.todo-create")].find(button=>button.textContent.includes("恢复草稿")&&button.textContent.includes(${JSON.stringify(failedText)}))`;
+        await until(
+            () => evaluate(`!${scrim} && Boolean(${recovery})`),
+            "failed save retains recoverable draft",
         );
+        await evaluate(`${recovery}.click()`);
+        await ready();
         assert.equal(await editorText(), failedText);
         assert.equal(modelSeen.length, 0);
-        mark("save-failure-stayed-open", { failure, text: failedText });
+        mark("save-failure-recovered", { text: failedText });
     } finally {
         await chmod(directory, 0o700);
     }
     await evaluate(`${saveButton}.click()`);
     await until(() => evaluate(`!${scrim}`), "successful save after retry");
-    mark("retry-saved", true);
+    const card = await until(
+        () =>
+            evaluate(
+                `[...${board}.querySelectorAll('[data-todo-id]')].find(x=>x.textContent.includes(${JSON.stringify(failedText)}))?.dataset.todoId`,
+            ),
+        "retried card",
+    );
+    assert.equal((await record(card, 1)).input.text, failedText);
+    assert.equal(modelSeen.length, 0);
+    mark("retry-saved", { card, modelRequests: 0 });
 }
 try {
     if (process.env.COMPOSER_LIVE_SCENARIO === "ordinary") await ordinarySend();

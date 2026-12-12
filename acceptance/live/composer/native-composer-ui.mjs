@@ -37,6 +37,7 @@ async function ready() {
 }
 async function newTodo() {
     await boardOpen();
+    await until(() => evaluate(`${ui("#new-todo")}?.disabled === false`), "enabled new TODO");
     await evaluate(`${ui("#new-todo")}.click()`);
     await until(() => evaluate(`${ui("#new-target-open")}?.checkVisibility()`), "new TODO picker");
     await evaluate(`${ui("#new-target-open")}.click()`);
@@ -49,7 +50,13 @@ async function todoStore() {
     return `${home}/${folders[0]}`;
 }
 async function record(card, version) {
-    return JSON.parse(await readFile(`${await todoStore()}/${card}.${version}.json`));
+    const path = `${await todoStore()}/${card}.${version}.json`;
+    return until(async () => JSON.parse(await readFile(path)), `published TODO ${card}.${version}`);
+}
+async function editTodo(card) {
+    const edit = ui(`[data-todo-id="${card}"] [data-action="todo-edit"]`);
+    await until(() => evaluate(`${edit}?.disabled === false`), "editable saved TODO");
+    await evaluate(`${edit}.click()`);
 }
 function visiblePlan() {
     return evaluate(
@@ -72,6 +79,7 @@ export {
     editor,
     editorHtml,
     editorText,
+    editTodo,
     evaluate,
     first,
     focus,

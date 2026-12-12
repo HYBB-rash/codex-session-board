@@ -142,7 +142,10 @@ async function replaceEditor() {
     await pressEnter();
     await until(() => evaluate(`!${scrim}`), "replacement editor saved");
     const folder = await todoStore();
-    const names = (await readdir(folder)).filter((name) => name.endsWith(".json"));
+    const names = await until(async () => {
+        const saved = (await readdir(folder)).filter((name) => name.endsWith(".json"));
+        return saved.length && saved;
+    }, "persisted replacement draft");
     assert.equal(names.length, 1);
     const [name] = names;
     const persisted = JSON.parse(await readFile(`${folder}/${name}`));
@@ -207,12 +210,15 @@ async function twoWindows(identity) {
         await until(() => first.evaluate(`!${scrim}`), "first window save closes");
         await until(() => secondWindow.evaluate(`!${scrim}`), "second window save closes");
         const directory = await todoStore();
-        const drafts = await Promise.all(
-            (await readdir(directory))
-                .filter((name) => name.endsWith(".json"))
-                .map((name) => readFile(`${directory}/${name}`, "utf8").then(JSON.parse)),
-        );
-        const rows = drafts.filter((row) => [markerA, markerB].includes(row.input.text));
+        const rows = await until(async () => {
+            const drafts = await Promise.all(
+                (await readdir(directory))
+                    .filter((name) => name.endsWith(".json"))
+                    .map((name) => readFile(`${directory}/${name}`, "utf8").then(JSON.parse)),
+            );
+            const rows = drafts.filter((row) => [markerA, markerB].includes(row.input.text));
+            return rows.length >= 2 && rows;
+        }, "both window records published");
         assert.equal(rows.length, 2);
         assert.equal(new Set(rows.map((row) => row.id)).size, 2);
         assert.deepEqual(new Set(rows.map((row) => row.input.text)), new Set([markerA, markerB]));
