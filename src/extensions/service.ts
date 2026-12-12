@@ -120,7 +120,10 @@ import { createPriorities } from "./session-authority/priority.js";
 import {
     type ArchiveClaim,
     createTaskStore,
+    type SessionEdit as Edit,
+    type HostEditOperation,
     isTaskConflict,
+    localEditOperation,
 } from "./session-authority/task-store.js";
 import { readSessionIntent, type SessionIntent } from "./session-intent.js";
 import { type BoardSettings, defaults, withCloudWorkspace } from "./settings.js";
@@ -209,13 +212,6 @@ function projectSubmission(body: object | undefined): ProjectSubmission {
     )
         throw new Error("项目操作参数无效");
     return input as ProjectSubmission;
-}
-
-interface Edit extends CardRevision {
-    id: string;
-    intent: SessionIntent;
-    note?: string;
-    deferReason?: string;
 }
 
 type CardDraft = Omit<CardRecord, "version">;
@@ -2240,9 +2236,51 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { latest, orderedTurns };
     }
 
-    async function updateSession(edit: Edit) {
+    const localEdits = new Map<string, ReturnType<typeof updateCard>>();
+
+    async function updateSession(input: Edit) {
+        const edit = { ...input, intent: readSessionIntent(input) };
+        if (hostTasks() && isThreadId(edit.id)) return updateLocalSession(edit, edit.id);
         if (runtime.editing.has(edit.id)) throw new Error("该卡片正在保存");
         return withInFlight(runtime.editing, edit.id, () => updateCard(edit));
+    }
+
+    async function updateLocalSession(edit: Edit, thread: ThreadId) {
+        const { card, connection } = activeTarget(thread);
+        requireEditableCard(card);
+        const target = currentTaskTarget(connection, thread);
+        const owner = requiredContext();
+        const operation = await localEditOperation(target, edit);
+        desktop.assertCurrent(connection);
+        const pending = JSON.stringify([
+            requireAccountVisit(owner),
+            connection.epoch,
+            operation.id,
+        ]);
+        const active = localEdits.get(pending);
+        if (active) return active;
+        if (runtime.editing.has(thread)) throw new Error("该卡片正在保存");
+        const save = withInFlight(runtime.editing, thread, async () => {
+            await verifyConnection(connection, owner);
+            const receipt = await taskStore.readOperation(target, operation);
+            requireAccountVisit(owner);
+            desktop.assertCurrent(connection);
+            if (!receipt) return updateCard(edit, operation);
+            await verifyActiveTarget(thread, connection, owner);
+            rememberRecord(accountKey(owner), thread, receipt.latest, true);
+            const current = activeTarget(thread).card;
+            publishSnapshot();
+            return { ok: true as const, session: withSessionLink(current) };
+        });
+        localEdits.set(pending, Promise.resolve(save));
+        try {
+            return await save;
+        } catch (error) {
+            if (isTaskConflict(error)) void refresh().catch(() => undefined);
+            throw error;
+        } finally {
+            localEdits.delete(pending);
+        }
     }
 
     function requireEditableCard(card: Card) {
@@ -2295,8 +2333,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    async function updateCard(edit: Edit) {
-        const intent = readSessionIntent(edit);
+    async function updateCard(edit: Edit, operation?: HostEditOperation) {
+        const { intent } = edit;
         const shared = hostTasks();
         if (!shared && intent !== "save-note") throw new Error("请先迁移到宿主任务管理");
         const resolved = await resolveEdit(edit);
@@ -2311,6 +2349,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 change,
                 source: connection,
                 lifecycle,
+                operation,
             });
         if (typeof evidence === "object" || evidence === "idle") {
             rememberTurnRead(connection, card.id, latest, ++runtime.historySequence);
@@ -2379,6 +2418,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         owner: SidebarContext,
         source?: HostConnection,
         lifecycle?: HostLifecycleWrite,
+        operation?: HostEditOperation,
     ) {
         const { hostId, threadId } = cardThread(id);
         const connection = source ?? desktop.capture(hostId);
@@ -2398,6 +2438,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 runtime.records[id],
                 lifecycle,
                 beforeCommit,
+                operation,
             );
             requireAccountVisit(owner);
             rememberRecord(account, id, confirmed, true);
@@ -2424,7 +2465,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             change,
             source,
             lifecycle,
+            operation,
         }: {
+            operation?: HostEditOperation | undefined;
             change?: RecordChange | undefined;
             source?: HostConnection;
             lifecycle?: HostLifecycleWrite | undefined;
@@ -2434,7 +2477,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (source) desktop.assertCurrent(source);
         const account = accountKey(context);
         const record = { ...draft, version: expected + 1 };
-        if (hostTasks()) return commitHostRecord(id, record, context, source, lifecycle);
+        if (hostTasks()) return commitHostRecord(id, record, context, source, lifecycle, operation);
         await ports.save({ account, id, expected, record, ...(change ? { change } : {}) });
         requireAccountVisit(context);
         rememberRecord(account, id, record);

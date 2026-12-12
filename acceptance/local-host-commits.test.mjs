@@ -80,7 +80,7 @@ async function native(method, params, publish) {
                     () => ({ exitCode: 0 }),
                     (error) => ({ exitCode: error.code, stderr: error.stderr }),
                 );
-            return command.at(-1) === revision(2) ? publish(run) : run();
+            return command.at(-1) === revision(2) ? publish(run, join(cwd, command.at(-2))) : run();
         }
         default:
             assert.fail(method);
@@ -114,12 +114,13 @@ function board(home, publish) {
     });
 }
 
-async function worker(home, note) {
+async function worker(home, note, crash) {
     let published = 0;
     const service = board(home, async (run) => {
-        process.send("ready");
+        process.send({ ready: edit });
         await once(process, "message");
         const result = await run();
+        if (crash && result.exitCode === 0) process.exit(17);
         if (result.exitCode === 0) published++;
         return result;
     });
@@ -127,8 +128,18 @@ async function worker(home, note) {
     const [card] = service.snapshot().sessions;
     assert.equal(card.version, 1);
     assert.equal(card.accountScope, scope);
-    const { id, version, inputVersion, sectionVersion } = card;
-    const edit = {
+    const edit = deferral(card, note);
+    const outcome = await service.request("/api/state", edit).then(
+        () => "committed",
+        (error) => error.name,
+    );
+    await service.refresh();
+    const [current] = service.snapshot().sessions;
+    process.send({ outcome, published, edit, current });
+}
+
+function deferral({ id, version, inputVersion, sectionVersion }, note) {
+    return {
         id,
         version,
         inputVersion,
@@ -137,13 +148,6 @@ async function worker(home, note) {
         note,
         deferReason: note,
     };
-    const outcome = await service.request("/api/state", edit).then(
-        () => "committed",
-        (error) => error.name,
-    );
-    await service.refresh();
-    const [current] = service.snapshot().sessions;
-    process.send({ outcome, published, edit, current });
 }
 
 async function race(context, home) {
@@ -157,7 +161,7 @@ async function race(context, home) {
     const results = children.map(async (child, index) => {
         const messages = [];
         child.on("message", (message) => {
-            if (message === "ready") {
+            if (message.ready) {
                 child.ready = true;
                 if (children.every((peer) => peer.ready))
                     for (const peer of children) peer.send("go");
@@ -171,7 +175,7 @@ async function race(context, home) {
 }
 
 if (process.argv[2] === "--worker") {
-    await worker(process.argv[3], process.argv[4]);
+    await worker(process.argv[3], process.argv[4], process.argv[5] === "crash");
 } else {
     test("two local services race from the same legacy revision and read back one decision", async (context) => {
         const { home, directory, legacy } = await prepare(context);
@@ -196,5 +200,71 @@ if (process.argv[2] === "--worker") {
             assert.equal(current.version, 2);
             assert.equal(current.title, thread.name);
         }
+    });
+
+    test("a crash after publication allows only readback of the original edit across visits", async (context) => {
+        const { home, directory } = await prepare(context);
+        const child = fork(import.meta.filename, ["--worker", home, "original", "crash"], {
+            timeout: 15000,
+        });
+        const exited = once(child, "exit");
+        const [{ ready: edit }] = await once(child, "message");
+        child.send("go");
+        assert.deepEqual(await exited, [17, null]);
+        const saved = await readFile(join(directory, revision(2)), "utf8");
+        const filesAfterCrash = await readdir(directory);
+        let attempts = 0;
+        const service = board(home, (run) => {
+            attempts++;
+            return run();
+        });
+        await service.refresh();
+        const replay = () => service.request("/api/state", edit);
+        const { session } = await replay();
+        assert.equal(session.version, 2);
+        assert.equal(session.note, "original");
+        assert.notEqual(session.sectionVersion, edit.sectionVersion);
+        await assert.rejects(
+            service.request("/api/state", { ...edit, note: "substitution" }),
+            /更新/,
+        );
+        await service.update(deferral(session, "new decision"));
+        const later = await replay();
+        assert.equal(later.session.note, "new decision");
+        assert.equal(later.session.version, 3);
+        assert.equal(attempts, 0);
+        assert.equal(await readFile(join(directory, revision(2)), "utf8"), saved);
+        assert.deepEqual(
+            (await readdir(directory)).sort(),
+            [...filesAfterCrash, revision(3)].sort(),
+        );
+    });
+
+    test("an unsent retry retains its operation and concurrent duplicates share the confirmed result", async (context) => {
+        const { home, directory } = await prepare(context);
+        const operations = [];
+        let published = 0;
+        const service = board(home, async (run, draft) => {
+            operations.push(JSON.parse(await readFile(draft, "utf8")).operation);
+            if (operations.length === 1) throw new Error("request lost");
+            if ((await run()).exitCode === 0) published++;
+            throw new Error("receipt lost");
+        });
+        await service.refresh();
+        const edit = deferral(service.snapshot().sessions[0], "one change");
+        const save = () => service.request("/api/state", { ...edit });
+        await assert.rejects(save(), /request lost/);
+        const results = await Promise.allSettled([save(), save()]);
+        assert.equal(operations.length, 2);
+        assert.equal(operations[0], operations[1]);
+        assert.equal(published, 1);
+        const receipt = JSON.parse(await readFile(join(directory, revision(2)), "utf8"));
+        assert.equal(receipt.operation, operations[0]);
+        assert.deepEqual(
+            results.map((result) => result.value?.session.version),
+            [2, 2],
+        );
+        assert.equal((await save()).session.version, 2);
+        assert.equal(operations.length, 2);
     });
 }

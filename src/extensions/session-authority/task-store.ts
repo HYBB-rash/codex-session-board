@@ -7,9 +7,18 @@ import type {
     HostId,
     SidebarContext,
 } from "../desktop/connection.js";
-import { isUuid, uuidPattern } from "../desktop/identity.js";
+import {
+    isThreadId,
+    isUuid,
+    localHostId,
+    type ThreadId,
+    uuidPattern,
+} from "../desktop/identity.js";
+import { sha256Hex } from "../encoding.js";
 import { decideHostWrite, type HostLifecycleWrite, sameLifecycle } from "../lifecycle.js";
+import type { CardRevision } from "../placement.js";
 import type { CardRecord } from "../records.js";
+import type { SessionIntent } from "../session-intent.js";
 
 const revisionName = /^([0-9a-f-]{36})\.(\d+)\.json$/;
 const claimName = /^([0-9a-f-]{36})\.(\d+)\.archive$/;
@@ -48,6 +57,79 @@ export interface HostStoreTarget extends HostStoreDirectory {
 
 interface Target extends HostStoreTarget {
     watchId: string;
+}
+
+export interface SessionEdit extends CardRevision {
+    id: string;
+    intent: SessionIntent;
+    note?: string;
+    deferReason?: string;
+}
+
+export interface HostEditOperation {
+    readonly source: "codex";
+    readonly scope: string;
+    readonly ledger: string;
+    readonly thread: ThreadId;
+    readonly version: number;
+    readonly id: string;
+}
+
+export async function localEditOperation(
+    target: HostStoreTarget,
+    edit: SessionEdit,
+): Promise<HostEditOperation> {
+    const thread = edit.id;
+    const version = edit.version + 1;
+    if (
+        target.connection.hostId !== localHostId ||
+        !isThreadId(thread) ||
+        !validRevision(thread, version)
+    )
+        throw new Error("本机会话或任务版本无效");
+    const { scope, id: ledger } = target;
+    const source = "codex";
+    const hash = await sha256Hex(
+        JSON.stringify([
+            source,
+            scope,
+            localHostId,
+            ledger,
+            thread,
+            edit.version,
+            edit.inputVersion,
+            edit.sectionVersion,
+            edit.intent,
+            edit.note,
+            edit.deferReason,
+        ]),
+    );
+    const id = [
+        hash.slice(0, 8),
+        hash.slice(8, 12),
+        `8${hash.slice(13, 16)}`,
+        `8${hash.slice(17, 20)}`,
+        hash.slice(20, 32),
+    ].join("-");
+    return { source, scope, ledger, thread, version, id };
+}
+
+function requireOperation(
+    current: Target,
+    operation: HostEditOperation,
+    thread: string = operation.thread,
+    version = operation.version,
+) {
+    if (
+        operation.source !== "codex" ||
+        operation.scope !== current.scope ||
+        operation.ledger !== current.id ||
+        operation.thread !== thread ||
+        operation.version !== version ||
+        !validRevision(operation.thread, operation.version) ||
+        !isUuid(operation.id)
+    )
+        throw taskConflict("目标主机账本归属或操作标识不符，请重新核对");
 }
 
 interface Revision {
@@ -299,6 +381,21 @@ export function createTaskStore(desktop: DesktopConnection) {
         return (await journal.revision(current, thread, version)).record;
     }
 
+    async function readOperation(current: Target, operation: HostEditOperation) {
+        requireOperation(current, operation);
+        const { thread, version } = operation;
+        const head = journalVersions(await verifiedNames(current)).get(thread)?.sequence ?? 0;
+        if (head === version - 1) return;
+        if (head < version) throw taskConflict();
+        const saved = await journal.revision(current, thread, version);
+        if (saved.operation !== operation.id)
+            throw taskConflict("卡片位置或输入已更新，请刷新后重新确认");
+        const record = head === version ? saved.record : await read(current, thread, head);
+        if ((await journal.read(current, "identity")) !== current.id)
+            throw taskConflict("目标主机账本归属已变更，请重新连接后核对");
+        return { committed: saved.record, latest: record };
+    }
+
     async function verify(current: Target, thread: string, previous?: CardRecord) {
         const versions = journalVersions(await verifiedNames(current));
         const head = versions.get(thread)?.sequence ?? 0;
@@ -314,6 +411,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         previous?: CardRecord,
         lifecycle?: HostLifecycleWrite,
         beforeCommit?: () => void,
+        edit?: HostEditOperation,
     ) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
@@ -324,8 +422,9 @@ export function createTaskStore(desktop: DesktopConnection) {
         )
             throw new Error("无效的会话生命周期提交");
         if (version !== (previous?.version ?? 0) + 1) throw taskConflict();
+        if (edit) requireOperation(current, edit, thread, version);
         await verify(current, thread, previous);
-        const operation = crypto.randomUUID();
+        const operation = edit?.id ?? crypto.randomUUID();
         const body = { record, operation, confirmedAt: Date.now() / 1000 };
         const observed = await journal.revision(current, thread, version, body, beforeCommit);
         if (observed.operation !== operation) throw taskConflict();
@@ -356,6 +455,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         target,
         heads,
         read,
+        readOperation,
         verify,
         write,
         archiveClaim,
