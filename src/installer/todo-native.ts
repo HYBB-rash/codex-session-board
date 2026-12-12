@@ -5,6 +5,7 @@ import {
     RPM_101703_ASAR_SHA256,
     SENTINEL,
 } from "./constants.js";
+import { requireCompatibleBuild } from "./official-rpm.js";
 import { todoNativeBootSource } from "./todo-native-bridge.js";
 import {
     composerBinding,
@@ -14,12 +15,18 @@ import {
 import { patchComposer41126 } from "./todo-native-composer-41126.js";
 import { composerAsset101703, patchComposer101703 } from "./todo-native-composer-101703.js";
 import { patchComposer261201 } from "./todo-native-composer-261201.js";
-import { patchTodoPermissions } from "./todo-native-permissions.js";
+import { patchComposer261209 } from "./todo-native-composer-261209.js";
+import { patchPermissions261209, patchTodoPermissions } from "./todo-native-permissions.js";
 import {
     patchAnchors,
     prepareSplitTodoRenderer,
     splitTodoRenderers,
 } from "./todo-native-renderer.js";
+import {
+    patchEnvironment261209,
+    patchMode261209,
+    patchModel261209,
+} from "./todo-native-settings-261209.js";
 
 const bootEntry = "webview/assets/348410.74c471ad5c.js";
 const bridge = "globalThis.__codexEnhancerTodoNative";
@@ -221,14 +228,67 @@ const splitAsyncAssets41126 = [
     ["960832.bdf2e3f37a.js", patchMode],
 ] as const;
 
+function assets261209(build: 21633 | 22210 | 32027, workspace: string): readonly TodoAsyncAsset[] {
+    const latest = build === 32027;
+    return [
+        [
+            latest ? "586229.c7c82fb943.js" : "586229.4add0d99e1.js",
+            patchComposer261209(latest ? 32027 : 21633),
+        ],
+        [workspace, patchEnvironment261209, declareNativeDraft41126],
+        ["103037.175637bec5.js", patchMode261209, patchModel261209],
+        ["113485.bc478bfe7e.js", patchPermissions261209],
+        ["118736.5a369a0434.js", patchPermissions261209],
+        ["119439.6953df47b4.js", patchModel261209],
+        ["160267.d92bbe942a.js", patchPermissions261209],
+        ["194415.cb2bcbcbd7.js", patchMode261209],
+        [build === 21633 ? "453616.dc8ca13b7f.js" : "579485.015c552ac7.js", patchPermissions261209],
+        ["587241.3eb48298d4.js", patchModel261209],
+        ["644320.5b5128c002.js", patchModel261209],
+        ["676662.45b69577a1.js", patchMode261209, patchPermissions261209],
+        ["688167.8c4d21496c.js", patchMode261209],
+        ["834271.5735bcd185.js", patchMode261209],
+        ["952451.a79e2d5966.js", patchPermissions261209],
+        ["962706.9224023523.js", patchMode261209],
+        ["97032.ed50e09d5b.js", patchModel261209],
+        ["984894.93d8b9f089.js", patchMode261209],
+        ["990328.1f86335014.js", patchPermissions261209],
+    ];
+}
+
+const rpmRenderers = (
+    [
+        [21633, "348410.f9b642d3b6.js", "448563.8b5cc75d62.js"],
+        [22210, "348410.4632351aa0.js", "448563.5012a60e1f.js"],
+        [32027, "348410.676ed1a9f4.js", "448563.bcb3a3cdfd.js"],
+    ] as const
+).map(([id, boot, workspace]) => {
+    const { archiveSha256, rendererSha256 } = requireCompatibleBuild(`26.1209.${id}`);
+    return {
+        archiveSha256,
+        rendererSha256,
+        bootEntry: `webview/assets/${boot}`,
+        assets: assets261209(id, workspace),
+    };
+});
+
+export function rpmTodoRenderer(hash: string) {
+    const spec = rpmRenderers.find(({ rendererSha256 }) => rendererSha256 === hash);
+    return spec && { bootEntry: spec.bootEntry, entries: () => todoAsyncEntries(spec.assets) };
+}
+
 const splitBuilds = new Map<
     string,
     {
         build: keyof typeof splitTodoRenderers;
         assets: readonly TodoAsyncAsset[];
         rendererSha256?: string;
+        bootEntry?: string;
     }
 >([
+    ...rpmRenderers.map(
+        ({ archiveSha256, ...renderer }) => [archiveSha256, { ...renderer, build: 41126 }] as const,
+    ),
     [RPM_101703_ASAR_SHA256, { build: 101703, assets: splitAsyncAssets }],
     [RPM_41126_ASAR_SHA256, { build: 41126, assets: splitAsyncAssets41126 }],
     [
@@ -314,7 +374,12 @@ export function patchStartupArchive(
             ? prepareSplitTodoRenderer(
                   archive,
                   layout.build,
-                  todoNativeEntries(layout.assets, config.bootEntry, rendererSha256, true),
+                  todoNativeEntries(
+                      layout.assets,
+                      layout.bootEntry ?? config.bootEntry,
+                      rendererSha256,
+                      true,
+                  ),
                   rendererSha256,
               )
             : undefined;

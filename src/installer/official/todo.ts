@@ -3,7 +3,12 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { type Archive, type EntryTransform, readEntry, sha256File, withArchive } from "../asar.js";
-import { linuxTodoEntries261201, macTodoEntries, macTodoEntries261201 } from "../todo-native.js";
+import {
+    linuxTodoEntries261201,
+    macTodoEntries,
+    macTodoEntries261201,
+    rpmTodoRenderer,
+} from "../todo-native.js";
 import { todoNativeBootSource } from "../todo-native-bridge.js";
 import { patchAnchors, splitTodoRenderers } from "../todo-native-renderer.js";
 import { type CdpConnection, evaluate } from "./attach.js";
@@ -115,6 +120,12 @@ export function todoBootstrapCondition(
     })()`;
 }
 
+function requireRpmBindings(patches: ReturnType<typeof todoModulePatches>) {
+    const variants = { A4AC: 1, Q8aV: 1, nn0H: 1, V7vi: 7, Yq5H: 5, iS3i: 7 };
+    for (const [id, count] of Object.entries(variants))
+        if (patches.get(id)?.size !== count) throw new Error(`Incomplete TODO binding: ${id}`);
+}
+
 export function prepareOfficialTodo(appDir: string) {
     const linux = process.platform === "linux";
     const file = linux
@@ -122,11 +133,14 @@ export function prepareOfficialTodo(appDir: string) {
         : join(appDir, "Contents", "Resources", "webview.asar");
     if (!existsSync(file)) return;
     const hash = sha256File(file);
-    const renderer = linux
-        ? hash === linuxRendererSpec.sha256
-            ? linuxRenderer
-            : undefined
-        : macRenderers[hash];
+    const rpm = linux && rpmTodoRenderer(hash);
+    const renderer = rpm
+        ? { ...linuxRenderer, ...rpm }
+        : linux
+          ? hash === linuxRendererSpec.sha256
+              ? linuxRenderer
+              : undefined
+          : macRenderers[hash];
     if (!renderer) return;
     return withArchive(file, (archive) => {
         const {
@@ -142,6 +156,7 @@ export function prepareOfficialTodo(appDir: string) {
         const patches = readModulePatches(archive, entries());
         if (patches.size !== (linux ? 6 : 5))
             throw new Error("TODO renderer patch set is incomplete");
+        if (rpm) requireRpmBindings(patches);
         const noticePatches = readModulePatches(archive, sessionNotices);
         if (
             noticePatches.size !== sessionNotices.length ||

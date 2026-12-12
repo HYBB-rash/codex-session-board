@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { requireCompatibleBuild } from "../official-rpm.js";
+import { rpmTodoRenderer, supportsTodoNative } from "../todo-native.js";
 import { prepareOfficialTodo, todoBootstrapCondition, todoModulePatches } from "./todo.js";
 
 function chunk(factories: string) {
@@ -47,7 +49,8 @@ test("official TODO replaces known factory variants before registering the bridg
 test("official TODO leaves an unknown renderer unsupported", (context) => {
     const app = mkdtempSync(join(tmpdir(), "official-todo-"));
     context.after(() => rmSync(app, { recursive: true, force: true }));
-    const resources = join(app, "Contents", "Resources");
+    const resources =
+        process.platform === "linux" ? join(app, "resources") : join(app, "Contents", "Resources");
     assert.equal(prepareOfficialTodo(app), undefined);
     mkdirSync(resources, { recursive: true });
     writeFileSync(join(resources, "webview.asar"), "unknown renderer");
@@ -87,4 +90,24 @@ test("a lazy session notice factory uses the same loader without delaying the TO
         return [ready, unknown, i.todo(), i.notice(), window.__officialTodoReceipt];
     })()`);
     assert.deepEqual(Array.from(result), ["mac", -1, 1, 2, "mac"]);
+});
+
+test("signed Linux TODO adapters pin startup, picker and workspace assets per renderer", () => {
+    for (const [build, boot, composer, workspace] of [
+        ["21633", "f9b642d3b6", "4add0d99e1", "8b5cc75d62"],
+        ["22210", "4632351aa0", "4add0d99e1", "5012a60e1f"],
+        ["32027", "676ed1a9f4", "c7c82fb943", "bcb3a3cdfd"],
+    ]) {
+        const { archiveSha256, rendererSha256 } = requireCompatibleBuild(`26.1209.${build}`);
+        assert.ok(supportsTodoNative(archiveSha256));
+        assert.equal(rpmTodoRenderer(archiveSha256), undefined);
+        const plan = rpmTodoRenderer(rendererSha256);
+        assert.ok(plan);
+        assert.equal(plan.bootEntry, `webview/assets/348410.${boot}.js`);
+        const entries = plan.entries();
+        assert.equal(new Set(entries.map(([entry]) => entry)).size, 19);
+        assert.equal(entries[0]?.[0], `webview/assets/async/586229.${composer}.js`);
+        assert.equal(entries[1]?.[0], `webview/assets/async/448563.${workspace}.js`);
+        for (const [, patch] of entries) assert.throws(() => patch(Buffer.from("unknown")), /TODO/);
+    }
 });
