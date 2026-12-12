@@ -111,3 +111,19 @@ test("signed Linux TODO adapters pin startup, picker and workspace assets per re
         for (const [, patch] of entries) assert.throws(() => patch(Buffer.from("unknown")), /TODO/);
     }
 });
+
+test("an unknown lazy factory leaves ordinary behavior intact and disables the TODO claim", () => {
+    const patches = todoModulePatches([
+        [chunk("composer(){return 0}"), chunk("composer(){return 1}")],
+    ]);
+    const condition = todoBootstrapCondition(patches, "linux", ["u", "i"], true);
+    const { bridge, original } = runInNewContext(`(()=>{
+        let i={}; const u={m:i}; const window={addEventListener(){}};
+        ${condition};
+        u.m.composer={composer(){return 2}}.composer;
+        return {bridge:window.__codexEnhancerTodoNative,original:i.composer()};
+    })()`);
+    assert.equal(original, 2);
+    assert.equal(bridge.version, null);
+    assert.throws(() => bridge.arm({ id: "not-armed" }), /绑定已变更/);
+});

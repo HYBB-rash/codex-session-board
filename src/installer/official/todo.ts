@@ -96,10 +96,11 @@ export function todoBootstrapCondition(
         );
         return `[${JSON.stringify(id)}, new Map([${matches.join(",")}])]`;
     });
-    const boot = `${todoNativeBootSource(rendererSha256, lazy)}
+    const boot = `${todoNativeBootSource(rendererSha256, lazy, lazy)}
         window.__officialTodoReceipt = ${JSON.stringify(receipt)};`;
     return `(() => {
         const patches = new Map([${factories.join(",")}]);
+        let validBindings = true;
         const required = new Set(${JSON.stringify([...patches.keys()])});
         ${loader}.m = ${table} = new Proxy(${table}, {
             set(target, key, factory) {
@@ -109,7 +110,7 @@ export function todoBootstrapCondition(
                 const written = Reflect.set(target, key, patched ?? factory);
                 ${
                     lazy
-                        ? ""
+                        ? "if ((!written || !patched) && required.has(key)) validBindings = false;"
                         : `if (written && patched && required.delete(key) && !required.size) { ${boot} }`
                 }
                 return written;
@@ -189,6 +190,18 @@ export async function installOfficialTodo(
     const receiptPrefix = noticePatches.size ? "session-notices-v2:" : "";
     if ((await evaluate<string | undefined>(connection, current))?.startsWith(receiptPrefix))
         return;
+    if (process.platform === "linux") {
+        const ready = await pollOfficial(
+            10000,
+            async () =>
+                (await evaluate(
+                    connection,
+                    'document.readyState === "complete" && location.protocol === "app:"',
+                    1500,
+                ).catch(() => false)) || undefined,
+        );
+        if (!ready) throw new Error("官方窗口尚未完成首次加载，已停用 TODO");
+    }
     const receipt = receiptPrefix + randomUUID();
     await checked(connection, "Debugger.enable");
     try {

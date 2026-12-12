@@ -91,6 +91,7 @@ function createTodoNativeBridge(
     rendererSha256: string | null,
     isolatedDrafts: boolean,
     granular: typeof isGranularApproval,
+    available: () => boolean,
 ) {
     const bridgeKey = "__codexEnhancerTodoNative";
     if (Object.hasOwn(window, bridgeKey)) return;
@@ -185,6 +186,7 @@ function createTodoNativeBridge(
     }
 
     function arm(binding: Binding) {
+        if (!available()) throw new Error("原生 TODO 绑定已变更，请重新打开窗口");
         if (active) throw new Error("原生输入栏的提交权已被接管");
         active = {
             binding,
@@ -565,6 +567,7 @@ function createTodoNativeBridge(
     function save(id: string, editor: HTMLElement) {
         const session = matching(id);
         if (!session || session.saving || session.settled) return;
+        if (!available()) return error(session, "原生 TODO 绑定已变更");
         const native = ownsEditor(session, editor);
         if (!native) {
             error(session, "目标主机或项目已变更");
@@ -784,7 +787,9 @@ function createTodoNativeBridge(
 
     Object.defineProperty(window, bridgeKey, {
         value: Object.freeze({
-            version,
+            get version() {
+                return available() ? version : null;
+            },
             isolatedDrafts,
             expectDraft,
             arm,
@@ -818,6 +823,11 @@ function createTodoNativeBridge(
     });
 }
 
-export function todoNativeBootSource(rendererSha256: string | null = null, isolatedDrafts = false) {
-    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)},${composerContractVersion},${JSON.stringify(rendererSha256)},${isolatedDrafts},${isGranularApproval.toString()});\n`;
+export function todoNativeBootSource(
+    rendererSha256: string | null = null,
+    isolatedDrafts = false,
+    checkBindings = false,
+) {
+    const available = checkBindings ? "()=>validBindings" : "()=>true";
+    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)},${composerContractVersion},${JSON.stringify(rendererSha256)},${isolatedDrafts},${isGranularApproval.toString()},${available});\n`;
 }
