@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -95,6 +95,7 @@ async function runWhileStopped(desktop, sessions) {
         assert.equal(thread.id, changed.id);
         const turn = await completeTurn(changed.id, "Completed while Desktop was stopped");
         assert.notEqual(turn, changed.turn);
+        changed.nextTurn = turn;
         await request("thread/archive", { threadId: archived.id });
         const { data } = await request("thread/list", {
             includedThreadIds: [archived.id],
@@ -131,11 +132,31 @@ async function runWhileStopped(desktop, sessions) {
     await assert.rejects(desktop.request("/api/sessions"));
 }
 
+async function waitForAutomaticReadback({ id, saved, nextTurn }) {
+    const stores = (await readdir("state/codex-home")).filter((name) =>
+        name.startsWith("enhancer-tasks-v1-"),
+    );
+    assert.equal(stores.length, 1);
+    const version = saved.version + 1;
+    const file = `state/codex-home/${stores[0]}/${id}.${version}.json`;
+    const { record } = await until(
+        async () => JSON.parse(await readFile(file, "utf8")),
+        "automatic host revision before any board request",
+        45000,
+    );
+    assert.equal(record.version, version);
+    assert.equal(record.execution.turnId, nextTurn);
+    assert.equal(record.execution.state, "review");
+    assert.equal(record.note, noteFor("new-turn"));
+    mark("cold-restart-automatic-readback", { id, version, nextTurn });
+}
+
 async function confirmAfterRestart(desktop, sessions) {
     const { request } = desktop;
     const changed = sessions["new-turn"];
     const archived = sessions.archive;
     const unchanged = sessions.unchanged;
+    if (process.env.VERIFY_AUTOMATIC_READBACK === "1") await waitForAutomaticReadback(changed);
     const initial = await until(async () => {
         await seedIdentity(desktop.client);
         const snapshot = await request("/api/sessions");
