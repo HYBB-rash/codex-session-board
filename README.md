@@ -8,7 +8,9 @@
 
 从源码安装时，用 Node.js 22 或更新版本运行 `npm ci --include=dev`，再运行 `npm run install`。原入口打开原版，增强入口加载看板。两者共用 Codex 的登录、项目、会话和远程连接。切换前请完全退出当前 Codex。
 
-Fedora x86_64 使用 OpenAI 官方仓库 `openai-chatgpt` 的 `chatgpt` RPM。当前登记 `26.1209.21633-1` 和 `26.1209.22210-1`。用 `rpm -q chatgpt` 查看安装版本，用 `npm run enhancer -- detect` 核对程序目录 `/usr/lib/chatgpt` 和包名。新构建的原生 TODO 编辑器尚未适配。
+Fedora x86_64 使用 OpenAI 官方仓库 `openai-chatgpt` 的 `chatgpt` RPM。增强入口支持 `26.1209.21633-1`、`26.1209.22210-1` 和 `26.1209.32027-1`。用 `rpm -q chatgpt` 查看安装版本，用 `npm run enhancer -- detect` 核对程序目录 `/usr/lib/chatgpt` 和包名。这三个构建都已接入[原生 TODO 编辑器](acceptance/README.md#原生-composer)。
+
+在会话看板点「新建 TODO」，选择主机和项目。主按钮和回车保存草稿。保存失败时，在 TODO 栏点「恢复草稿」取回输入。卡片上的模型和速度选择在点「运行」时生效。运行状态为「待核对」时，看板按首条消息的标识核对结果，避免重复发送。
 
 从社区版双入口迁移时，重新运行 `npm run install`，让安装器更新启动器并移除旧的受管桌面入口。自定义 `chatgpt.desktop` 和旧看板数据会保留。若旧版修改过社区包的启动归档，须先用旧安装器执行 `uninstall --in-place`。回退目标也须支持官方 RPM。
 

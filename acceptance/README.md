@@ -44,6 +44,8 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 ## 原生 Composer
 
+Fedora `26.1209` 的原生 TODO 验收使用[已安装双入口](live/composer/run-installed-composer.sh)和[隔离副本](live/composer/run-native-composer.sh)。前者在空白测试账号中逐条运行 `.desktop` 的 `Exec` 命令，后者可在副本捕获自动提交和标注直发的原生回调。三种[运行场景](live/composer/native-composer-run.mjs)从卡片启动，在同一窗口的 App Server 读回首轮。
+
 [原生窗口验收回执](composer-native-20261208.zh.md)记录两套官方构建的行为复验、独立接入实验和提交索引。
 
 [构建静态分析回执](composer-build-analysis-20261208.zh.md)记录两套官方 DEB 和对应 Fedora RPM 的索引、差异和原文定位。
@@ -79,7 +81,7 @@ podman run --rm --pull=never --network=none --user 0:0 \
 
 2026 年 12 月 12 日，使用本机 `rpm -V chatgpt` 核验的 `26.1209.21633-1` 和官方签名与载荷校验通过的 `26.1209.22210-1`。两版未修改的程序在独立用户、进程和回环网络命名空间中启动，使用临时身份与 Xvfb。验收脚本提供启动回执，正式窗口桥接均读回 `connected` 和 `scanComplete`。未覆盖日用账号、KDE 图标点击或管理员原地安装。
 
-[隔离副本](live/sidebar/run-native-sidebar.sh) 使用回环模型和参数 `<Desktop 版本> 1 1`，两版均有完整通过记录，覆盖侧栏、会话读写、新建、归档与恢复、多窗口重载及卸载还原。曾在恢复后打开会话或归档时超时，补充恢复后读回，仍有一次打开浮窗超时，重跑通过。原生 TODO 编辑器仍缺适配，不能据此判定完整发布通过。
+[隔离副本](live/sidebar/run-native-sidebar.sh) 使用回环模型和参数 `<Desktop 版本> 1 1`，两版均有完整通过记录，覆盖侧栏、会话读写、新建、归档与恢复、多窗口重载及卸载还原。曾在恢复后打开会话或归档时超时，补充恢复后读回，仍有一次打开浮窗超时，重跑通过。当时的两个构建尚未适配原生 TODO 编辑器。
 
 使用同一份已核验的候选包和测试用户安装双入口。分别先开原版、先开增强版，重试同一入口和另一入口，并同时点击两个图标。确认原版窗口没有 Enhancer，增强版窗口可以打开看板和原生 TODO。核对协议回调、KDE Wayland 任务栏固定及窗口归属。
 
