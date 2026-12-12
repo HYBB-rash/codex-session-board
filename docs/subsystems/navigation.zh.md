@@ -14,8 +14,8 @@
 
 宿主接受导航时，页面可能还在加载或仍处于临时草稿路由。展示结果需要当前会话身份的独立确认。首条消息产生的正式会话接续同一浮层。看板归档当前会话时，只保护该写入引起的原生回首页，其他导航仍须交还页面控制权。[路由适配](../../src/extensions/desktop/conversation-route.ts) · [公开契约](../../src/navigation/contract.ts)
 
-Chat 和 Work 跳转前重新核对当前窗口的目录、轮次和项目。路由必须与已验证的身份一致。缺少客户端资料时等待原生页面加载，不主动查云端。[云端看板导航](../../src/extensions/desktop/cloud.ts)
+Chat 和 Work 跳转前重新核对当前窗口的目录、轮次和项目。原生页面会在项目 ID 后补上名称。仅替换名称时，完整项目 ID、会话 ID 和查询参数都未改变，原浮窗继续跟随该页。缺少客户端资料时等待原生页面加载，不主动查云端。[云端看板导航](../../src/extensions/desktop/cloud.ts) · [项目路径回归](../../src/extensions/desktop/conversation-route.test.ts)
 
 Codex 的 `thread/read` 可读到归档记录。普通打开须再按 ID 核对宿主活动目录，并在导航前确认资格和连接仍有效。外部归档经当前宿主目录确认后可从历史读取和恢复。缺少先前归档位置的证据时，恢复沿用原生位置。[宿主导航与归档](../../src/extensions/service.ts)
 
-云端会话的导航回执可能早于页面显示。浮层等到主会话实际显示目标会话后才结束加载，回复状态观察也绑定该会话，避免上一条会话或右侧会话的内容被当成目标。[窗口宿主](../../src/runtime/host.ts) · [切换回归](../../acceptance/verify-host-mount.mjs)
+云端会话的导航回执可能早于页面显示。即使路由已使用正式 ID，主页面的输入框也可能保留本地草稿 ID。[主会话观察](../../src/extensions/desktop/main-conversation.ts)通过客户端映射核对当前主区域的唯一标记。浮窗和侧栏据此识别目标，隐藏页、右侧面板和未确认的映射不能证明页面就绪。轮次仍须按[看板契约](session-board.zh.md#client-data)独立核对。[切换回归](../../acceptance/verify-host-mount.mjs)
