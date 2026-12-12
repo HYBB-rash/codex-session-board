@@ -45,15 +45,29 @@ export async function withTimeout<Value>(
     message: string,
     signal?: AbortSignal,
 ) {
+    let cancel: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const clear = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+    };
     try {
         const timeout = new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error(message)), milliseconds);
+            if (!signal) return;
+            cancel = () => {
+                clear();
+                reject(signal.reason);
+            };
+            if (signal.aborted) cancel();
+            else signal.addEventListener("abort", cancel, { once: true });
         });
-        const result = Promise.race([work, timeout]);
-        return await (signal ? whileActive(signal, () => result) : result);
+        const result = await Promise.race([work, timeout]);
+        signal?.throwIfAborted();
+        return result;
     } finally {
-        clearTimeout(timer);
+        if (cancel) signal?.removeEventListener("abort", cancel);
+        clear();
     }
 }
 

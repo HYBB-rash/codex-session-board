@@ -667,7 +667,29 @@ test("renderer shutdown clears a stalled window catalog deadline", async (contex
     const clear = context.mock.method(globalThis, "clearTimeout");
     const scan = desktop.discoverHosts();
     lifetime.abort();
+    const clearedAtExit = clear.mock.callCount();
     await assert.rejects(scan);
-    assert.equal(clear.mock.callCount(), 1);
+    assert.equal(clearedAtExit, 1);
     native.resolve([]);
+});
+
+test("a document clears the pending side chat timer during shutdown", async (context) => {
+    const lifetime = new AbortController();
+    const pending = delayedSidebarReply();
+    const desktop = createDesktopConnection(
+        {
+            bootstrap: () => ({ catalogHostIds: [localHostId] }),
+            send: () => assert.fail(),
+            sidebar: () => pending.promise,
+        },
+        lifetime.signal,
+    );
+    desktop.knownHosts();
+    const clear = context.mock.method(globalThis, "clearTimeout");
+    const scan = desktop.sideChatLinks(desktop.capture(localHostId), sidebarContext, 3000);
+    lifetime.abort();
+    const clearedAtExit = clear.mock.callCount();
+    await assert.rejects(scan);
+    pending.resolve({ kind: "available", links: [] });
+    assert.equal(clearedAtExit, 1);
 });

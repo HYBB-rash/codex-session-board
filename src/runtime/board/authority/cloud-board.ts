@@ -76,7 +76,7 @@ import type { ConversationOpenAttempt, ConversationTarget } from "../../../navig
 import { sameJsonValue } from "../../../object.js";
 import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../../ui/controller.js";
 import { type BoardSession, cloudSourceLabels, type sessionRevision } from "../../../ui/session.js";
-import { whileActive, withTimeout } from "../../requests.js";
+import { withTimeout } from "../../requests.js";
 import {
     type CloudCatalogResume,
     cloudCatalogResumeExpiry,
@@ -1887,10 +1887,12 @@ export function createCloudBoard(
                 return { accountId, userId, threadId: row.id, projectId, cloud: true };
             };
             if (!attempt) return navigate();
+            attempt.signal.throwIfAborted();
             return withTimeout(
-                whileActive(attempt.signal, navigate),
+                navigate(),
                 nativeRequestTimeoutMs,
                 "打开云端会话超时，请重试。",
+                attempt.signal,
             );
         },
         async verifyEdit(id: string) {

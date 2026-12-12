@@ -401,10 +401,10 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         timeout = nativeRequestTimeoutMs,
     ) {
         currentHost(connection);
-        const request = sidebar({ ...command, hostId: connection.hostId });
+        const scoped = { ...command, hostId: connection.hostId };
         const reply = await (command.kind === "side-chat-links"
-            ? withTimeout(request, timeout, "Codex 侧边会话关系读取超时")
-            : request);
+            ? withTimeout(transport.sidebar(scoped), timeout, "Codex 侧边会话关系读取超时", signal)
+            : sidebar(scoped));
         currentHost(connection);
         return readback(reply);
     }
