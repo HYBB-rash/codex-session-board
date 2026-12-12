@@ -685,6 +685,107 @@ async function sshWindow(context: TestContext, shared: boolean) {
     return { native, service, desktop, directory, id, save };
 }
 
+async function interruptedSshRestore(context: TestContext) {
+    const { native, service, desktop, id, save } = await sshWindow(context, false);
+    await save();
+    native.hosts.push(controlHost);
+    const thread = row(first, { status: { type: "idle" } });
+    const writes: string[] = [];
+    const applied = deferred<void>();
+    const receipt = deferred<void>();
+    context.after(() => receipt.resolve());
+    let archived = false;
+    native.list = (_host, args) => ({
+        data: args.archived === archived ? [thread] : [],
+        nextCursor: null,
+    });
+    native.archive = (_id, host) => {
+        writes.push(`archive:${host}`);
+        archived = true;
+    };
+    native.unarchive = async (_id, host) => {
+        writes.push(`restore:${host}`);
+        archived = false;
+        applied.resolve();
+        await receipt.promise;
+    };
+    const connect = (state: "disconnected" | "connected") => {
+        for (const hostId of native.hosts)
+            desktop.receive({ type: "codex-app-server-connection-changed", hostId, state });
+    };
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert.ok(card?.id === id && card.canArchive);
+    assert.deepEqual(service.snapshot().recoveringSessions, []);
+    await service.request("/api/archive", archiveClick(card));
+    await service.refresh();
+    const restore = () => service.request("/api/archive-restore", { id });
+    const interrupted = assert.rejects(restore(), /连接已/);
+    await applied.promise;
+    connect("disconnected");
+    await interrupted;
+    return { service, native, card, restore, receipt, connect, writes };
+}
+
+function pauseActiveDirectory(context: TestContext, native: NativeFixture) {
+    const reading = deferred<void>();
+    const directory = deferred<void>();
+    context.after(() => directory.resolve());
+    const list = native.list;
+    native.list = async (host, args) => {
+        if (!args.archived) {
+            reading.resolve();
+            await directory.promise;
+        }
+        return list(host, args);
+    };
+    return { started: reading.promise, release: () => directory.resolve() };
+}
+
+for (const timing of ["before", "after"] as const) {
+    test(`a stale SSH restore receipt ${timing} readback cannot unlock a Remote Control alias`, {
+        timeout: 10000,
+    }, async (context) => {
+        const { native, service, card, restore, receipt, connect, writes } =
+            await interruptedSshRestore(context);
+        const offline = service.snapshot();
+        assert.deepEqual(offline.sessions, []);
+        assert.deepEqual(offline.recoveringSessions, []);
+        assert.deepEqual(offline.archivedSessions, []);
+        connect("connected");
+        const directory = pauseActiveDirectory(context, native);
+        const refresh = service.refresh();
+        await directory.started;
+        const deliver = async () => {
+            receipt.resolve();
+            await new Promise<void>((resolve) => setImmediate(resolve));
+        };
+        if (timing === "before") await deliver();
+        assert.ok(
+            service
+                .snapshot()
+                .sessions.every((item) => item.readOnly && !item.canOpen && !item.canRestore),
+        );
+        await assert.rejects(service.request("/api/open", { id: card.id }));
+        directory.release();
+        await refresh;
+        assert.deepEqual(await restore(), { restored: true });
+        if (timing === "after") await deliver();
+        const { sessions, recoveringSessions, archivedSessions } = service.snapshot();
+        assert.deepEqual(
+            sessions.map((item) => item.id),
+            [card.id],
+        );
+        assert.deepEqual(recoveringSessions, []);
+        assert.deepEqual(archivedSessions, []);
+        const [restored] = sessions;
+        assert.ok(restored?.canOpen && !restored.readOnly && !restored.archiveRestorePending);
+        assert.equal(restored.note, "confirmed");
+        assert.equal(restored.state, card.state);
+        assert.deepEqual(writes, [`archive:${remoteName}`, `restore:${remoteName}`]);
+    });
+}
+
 test("an SSH write cannot publish after the peer that proved its journal reconnects", async (context) => {
     const { native, service, desktop, directory, id, save } = await sshWindow(context, true);
     const files = native.files;
