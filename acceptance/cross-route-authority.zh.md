@@ -39,3 +39,23 @@ bash acceptance/live/run-cross-route.sh
 路由回归还发现，SSH 重连到复制了本机账本标识的目录时，后台观察可在核对前写出版本 1。调整核对顺序后，副本只保留标识，原会话仍可编辑。重新连回共享目录后恢复单卡。不同账本标识的同 ID 会话独立，只有 SSH 发现的会话仍由 SSH 管理。
 
 模拟 Remote Control 只能读已有标识与探针。只回显文件名、读取失败或不同标识均不能归并。三路同源时只保留本机卡片，远控独有的会话保留在恢复区。重连后撤销旧证明并重新核对。真实配对仍未验。
+
+`8b263a31` 修复两个连接换代反例。原来 SSH 写完草稿后，即使本机连接已换代也能发布。重新连接同一主机 ID 且账本标识与版本号未变时，还会沿用旧正文。回归在发布前替换本机连接，确认没有生成版本文件。另一项在 SSH 重连时更换同版本正文，确认该会话留在恢复区，恢复原文并重连后才恢复管理。
+
+## 后续依赖与复验条件
+
+| 路径 | 可依赖的行为 | 尚待核实或恢复的条件 |
+| --- | --- | --- |
+| 本机 | 可单独管理，优先呈现两端已确认的同源会话。未核实的远端记录不能接管本机状态。 | 本机账本与会话事实须在当前账号和连接下可读。 |
+| SSH | 独立账本按所属宿主管理。同标识的共享目录须通过新探针。卡片归并后原请求只能核对结果。 | 断线或疑似副本须重新核对。目标机器上的正式窗口、登录和跨设备连接仍待复验。 |
+| Remote Control | 宿主模式只保留发现与已核实的读取。相同项目或标识不能开放管理写入。 | 需要完成上表的配对实测并单独评审写入准入。仅探针成功不会自动解锁。 |
+
+复验时在独立工作树先执行上方构建与现场命令，再执行以下回归。
+
+```sh
+bash acceptance/live/run-local-host-commits.sh
+node --test dist/extensions/discovery.test.js dist/extensions/desktop/connection.test.js \
+  dist/extensions/project-identity.test.js dist/extensions/project-management.test.js \
+  acceptance/local-host-commits.test.mjs
+node --test --test-name-pattern='SSH host|recovery|Remote Control' acceptance/board-interaction.test.mjs
+```

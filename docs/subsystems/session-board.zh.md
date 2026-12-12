@@ -6,7 +6,7 @@
 
 同一个会话 ID 可属于不同 Codex 账本。项目归属只能找到配对候选。Remote Control 缺少真实宿主的写入与重放证据，仅用于发现和已核实的读取。未配对的活动会话在宿主模式下进入恢复区，归档正文仍可按目录核对后读取。SSH 独立核对管理资格。[路由准入](../../src/extensions/service.ts) · [产品能力边界](../product-principles.zh.md#connectivity-and-recovery) · [取证范围](../../acceptance/cross-route-authority.zh.md)
 
-本机与 SSH 在同一账号下仍可能持有相同标识的独立副本。标识相同时，SSH 必须在后台观察和管理写入前读回本机刚写入的随机内容。读回失败时只暂停该 SSH 路由，重连后重新证明。不同标识的宿主各自核对。两端都发现的同源会话采用本机身份，仍接收已核实 SSH 路由的执行事实。只有 SSH 发现的会话仍由 SSH 管理。Remote Control 只读取已存在的标识和本机或 SSH 的临时探针。只有当前两端均确认的同源会话才复用已核实路径的卡片。[共享账本证明](../../src/extensions/session-authority/task-store.ts) · [合并与隔离回归](../../src/extensions/discovery.test.ts)
+本机与 SSH 在同一账号下仍可能持有相同标识的独立副本。标识相同时，SSH 必须在后台观察和管理写入前读回本机刚写入的随机内容。证明绑定两端的连接代次。发布前任一端换代时，暂停该 SSH 路由，重新核对共享目录和已确认版本的内容。不同标识的宿主各自核对。两端都发现的同源会话采用本机身份，仍接收已核实 SSH 路由的执行事实。只有 SSH 发现的会话仍由 SSH 管理。Remote Control 只读取已存在的标识和本机或 SSH 的临时探针。只有当前两端均确认的同源会话才复用已核实路径的卡片。[共享账本证明](../../src/extensions/session-authority/task-store.ts) · [合并与隔离回归](../../src/extensions/discovery.test.ts)
 
 <a id="client-data"></a>
 
