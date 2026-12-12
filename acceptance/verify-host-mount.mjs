@@ -691,15 +691,19 @@ const fixture = `<!doctype html>
     const expand = document.createElement("button");
     let openWideConversation;
     let protectWideArchive;
-    const { watchWorkspaceRoute, navigateBesideBoard, workspaceWatch } =
+    const { watchWorkspaceRoute, watchConversationRoute, navigateBesideBoard, workspaceWatch } =
       requireFrom("./host.js")("../extensions/desktop/conversation-route.js");
     const archiveTarget = {hostId: "local", threadId: "archived-card"};
-    let publishRoute;
+    const routeListeners = new Set();
+    function publishRoute(state) {
+      router.state = state;
+      for (const listener of [...routeListeners]) listener(state);
+    }
     let allowWorkspaceWatch;
     const startWorkspaceWatch = new Promise(resolve => { allowWorkspaceWatch = resolve; });
     const router = {
       state: {location: {pathname: "/local/archived-card", search: "?hostId=local"}},
-      subscribe(callback) { publishRoute = callback; return () => { publishRoute = null; }; },
+      subscribe(callback) { routeListeners.add(callback); return () => routeListeners.delete(callback); },
     };
     const wideHost = runtime.startUiHost({
       async fetchState() {
@@ -711,6 +715,9 @@ const fixture = `<!doctype html>
       async watchWorkspace(id) {
         await startWorkspaceWatch;
         return watchWorkspaceRoute(router, id);
+      },
+      async watchConversation(target, id) {
+        return watchConversationRoute(router, target, id);
       },
       mountTasks({ container }, open) {
         container.append(expand);
@@ -807,6 +814,65 @@ const fixture = `<!doctype html>
     covered.querySelector(scrim).click();
     if (!modeControl.dispatchEvent(pointer()) || !modeControl.dispatchEvent(key("Enter")))
       throw new Error("the native mode menu is still locked after closing the conversation");
+    rightHeader.append(headerGroup);
+    const origin = document.createElement("button");
+    const list = document.createElement("div");
+    list.style.cssText = "height:100px;overflow:auto";
+    origin.style.cssText = "display:block;margin:185px 0 100px;height:25px";
+    origin.textContent = "Open session";
+    list.append(origin);
+    boardRoot.append(list);
+    list.scrollTop = 135;
+    if (list.scrollTop !== 135) throw new Error("the card list is not scrolled");
+    const styles = document.querySelectorAll("style").length;
+    const escapeFrom = (target, options = {}) => target.dispatchEvent(
+      new KeyboardEvent("keydown", {key: "Escape", bubbles: true, composed: true, cancelable: true, ...options}));
+    for (const dismissal of ["Escape", "button", "outside", "Escape", "button", "outside"]) {
+      origin.focus({preventScroll:true});
+      const opening = openWideConversation({openCard: async () => archiveTarget}, origin);
+      if (await openWideConversation(() => { throw new Error("navigation started twice"); }))
+        throw new Error("a pending card did not own its overlay");
+      if (!await opening || routeListeners.size !== 2)
+        throw new Error("expected one board subscription and one conversation subscription");
+      const backdrop = covered.querySelector(scrim);
+      const toggle = rightHeader.querySelector("[data-codex-enhancer-conversation-toggle]");
+      const close = rightHeader.querySelector("[data-codex-enhancer-conversation-close]");
+      const checkLayer = (focused) => {
+        boardRoot.getElementById("board-collapse").click();
+        if (modeControl.dispatchEvent(pointer()) || modeControl.dispatchEvent(key("Enter")) ||
+            covered.inert !== focused || !covered.isConnected || !backdrop.isConnected ||
+            document.querySelectorAll(scrim).length !== 1 || !covered.firstElementChild.inert)
+          throw new Error("mode switch or drawer collapse escaped the active conversation");
+      };
+      checkLayer(false);
+      toggle.click();
+      checkLayer(true);
+      const menu = document.createElement("div");
+      menu.setAttribute("role", "menu");
+      menu.dataset.state = "open";
+      menu.addEventListener("keydown", event => {
+        if (event.key === "Escape") { event.preventDefault(); menu.remove(); }
+      });
+      document.body.append(menu);
+      if (escapeFrom(menu) || menu.isConnected || !escapeFrom(threadInput, {isComposing: true}))
+        throw new Error("the active menu or IME lost Escape priority");
+      checkLayer(true);
+      if (escapeFrom(threadInput) || escapeFrom(threadInput, {repeat:true}))
+        throw new Error("focus dismissal did not consume Escape and its key repeat");
+      checkLayer(false);
+      if (dismissal === "Escape") escapeFrom(threadInput);
+      else (dismissal === "button" ? close : backdrop).click();
+      if (!covered.isConnected || boardRoot.activeElement !== origin || list.scrollTop !== 135 ||
+          threadInput.value !== "unsent" || covered.firstElementChild.inert || !workspace.inert)
+        throw new Error(dismissal + " lost the board position, focus, or native draft");
+      if (routeListeners.size !== 1 || document.querySelectorAll("style").length !== styles ||
+          document.querySelector(scrim + ", " + loading + ", [data-codex-enhancer-conversation-actions]") ||
+          !modeControl.dispatchEvent(pointer()) || !modeControl.dispatchEvent(key("Enter")))
+        throw new Error(dismissal + " retained conversation resources or the mode lock");
+    }
+    list.remove();
+    headerGroup.remove();
+    boardRoot.getElementById("board-collapse").focus();
     modeSurface.remove();
     modeMenu.remove();
     modeBuild.remove();
@@ -814,7 +880,7 @@ const fixture = `<!doctype html>
       throw new Error("closing the floating conversation removed the native pane's clipping");
     content.removeAttribute("data-thread-find-target");
     boardRoot.activeElement.click();
-    if (document.querySelector(page) || workspace.inert || document.activeElement !== expand ||
+    if (document.querySelector(page) || routeListeners.size || workspace.inert || document.activeElement !== expand ||
         !threadInput.isConnected || threadInput.value !== "unsent")
       throw new Error("collapse did not preserve native input and return focus");
     expand.click();
