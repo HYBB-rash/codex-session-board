@@ -16,6 +16,8 @@
 
 Chat 和 Work 跳转前重新核对当前窗口的目录、轮次和项目。原生页面会在项目 ID 后补上名称。仅替换名称时，完整项目 ID、会话 ID 和查询参数都未改变，原浮窗继续跟随该页。缺少客户端资料时等待原生页面加载，不主动查云端。[云端看板导航](../../src/extensions/desktop/cloud.ts) · [项目路径回归](../../src/extensions/desktop/conversation-route.test.ts)
 
+打开本次连接已核实的 Codex 会话时，若后台正在复核，[服务](../../src/extensions/service.ts)可以等这条会话的结果，再按原账号访问、原连接和活动目录核对资格。关闭浮窗会取消本次[导航尝试](../../src/runtime/preload.ts)，复核继续。首次恢复或读取失败仍不能打开。[交错回归](../../src/extensions/discovery.test.ts)
+
 Codex 的 `thread/read` 可读到归档记录。普通打开须再按 ID 核对宿主活动目录，并在导航前确认资格和连接仍有效。外部归档经当前宿主目录确认后可从历史读取和恢复。缺少先前归档位置的证据时，恢复沿用原生位置。[宿主导航与归档](../../src/extensions/service.ts)
 
 云端会话的导航回执可能早于页面显示。即使路由已使用正式 ID，主页面的输入框也可能保留本地草稿 ID。[主会话观察](../../src/extensions/desktop/main-conversation.ts)通过客户端映射核对当前主区域的唯一标记。浮窗和侧栏据此识别目标，隐藏页、右侧面板和未确认的映射不能证明页面就绪。轮次仍须按[看板契约](session-board.zh.md#client-data)独立核对。[切换回归](../../acceptance/verify-host-mount.mjs)
