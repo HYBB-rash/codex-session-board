@@ -10,6 +10,7 @@ import {
     targets,
     until,
 } from "./native-composer-cdp.mjs";
+import { observeWindowRequests } from "./native-composer-requests.mjs";
 import {
     board,
     button,
@@ -88,18 +89,23 @@ async function pendingSave() {
     await newTodo();
     await focus();
     await type("old window draft closing with write outstanding");
-    await writeFile("/home/tester/delay-one-save", "");
+    const rpc = process.env.APP_BUILD?.startsWith("26.1209.");
+    if (rpc) await observeWindowRequests("late");
+    else await writeFile("/home/tester/delay-one-save", "");
     await evaluate(`${saveButton}.click()`);
     const destination = await until(
-        () => readFile("/home/tester/save-reached-storage", "utf8"),
+        () =>
+            rpc
+                ? evaluate("window.todoRequestTrace.destination")
+                : readFile("/home/tester/save-reached-storage", "utf8"),
         "real pending storage publication",
     );
-    await evaluate(`document.querySelector('[data-codex-enhancer-item="session-board"]').click()`);
     await until(() => evaluate(`!${scrim}`), "close old editor while save pending");
     await newTodo();
     await focus();
     await type("independent reopened draft before old reply");
-    await writeFile("/home/tester/release-old-save", "");
+    if (rpc) await evaluate("window.finishTodoWrite()");
+    else await writeFile("/home/tester/release-old-save", "");
     const old = await until(
         () => readFile(destination, "utf8").then(JSON.parse),
         "underlying cancelled-view save still published",

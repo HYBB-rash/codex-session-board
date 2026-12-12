@@ -98,6 +98,7 @@ async function checkNativeCallbacks() {
             todoEnteredBody: false,
             ordinaryEnteredBody: true,
         });
+    assert.equal(modelSeen.length, 0);
     mark("direct-and-automatic-host-callbacks", results);
 }
 

@@ -20,12 +20,13 @@ ipcMain.handle = function (channel, handler) {
         const command = message?.request?.params?.command;
         if (
             message?.request?.method === "command/exec" &&
-            command?.[0] === "/bin/ln" &&
-            /enhancer-todos-v1-.+\/[-\w]+\.\d+\.json$/.test(command?.[2]) &&
+            command?.[3] === "enhancer-ledger-publication" &&
+            /\/enhancer-todos-v1-[a-f0-9]+$/.test(message.request.params.cwd) &&
+            /^[a-f0-9-]+\.\d+\.json$/.test(command[6]) &&
             existsSync(marker) &&
             !existsSync(observed)
         ) {
-            writeFileSync(observed, command[2]);
+            writeFileSync(observed, `${message.request.params.cwd}/${command[6]}`);
             for (let i = 0; i < 80 && !existsSync(release); i++)
                 await new Promise((r) => setTimeout(r, 50));
             assert.ok(existsSync(release), "test releases delayed publish before timeout");

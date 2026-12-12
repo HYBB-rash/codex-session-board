@@ -20,13 +20,16 @@ runuser -u tester -- env -i HOME="$profile" USER=tester PATH=/usr/bin:/bin \
     COMPOSER_LIVE_SCENARIO="$scenario" /usr/bin/bash -s <<'USER_SCRIPT'
 set -euo pipefail
 cd "$HOME/runtime"
+export APP_BUILD=$(jq -r .version "$CODEX_ENHANCER_SOURCE/resources/linux-package-metadata.json")
 node dist/bin/codex-enhancer.js install --copy
 case "$COMPOSER_LIVE_SCENARIO" in
     callbacks) node native-composer-callback-fixture.cjs ;;
     late)
-        link=state/test-app/.codex-enhancer-link.json
-        jq --arg runtime "$PWD/native-composer-storage-fixture.cjs" '.runtime=$runtime' "$link" > "$link.next"
-        mv "$link.next" "$link"
+        if [[ $APP_BUILD != 26.1209.* ]]; then
+            link=state/test-app/.codex-enhancer-link.json
+            jq --arg runtime "$PWD/native-composer-storage-fixture.cjs" '.runtime=$runtime' "$link" > "$link.next"
+            mv "$link.next" "$link"
+        fi
         ;;
 esac
 mkdir -p state/codex-home state/session-board
