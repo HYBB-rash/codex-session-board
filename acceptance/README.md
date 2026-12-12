@@ -5,6 +5,7 @@
 [工作 1 会话生命周期验收](work-1-session-lifecycle.zh.md)记录转换表、正式写入边界、回归索引和本机隔离实测。
 [工作 2 本机权威提交](local-host-commits.zh.md)记录双进程竞争、丢回执重放和原生标题读回。
 [工作 2 跨路径权威核验](cross-route-authority.zh.md)区分本机与 SSH 的隔离实测、路由模拟及未验路径。
+[工作 4A 会话目录独立验证](session-directory.zh.md)记录各来源的身份和首条发送边界。
 
 [12 月 2 日架构审查回执索引](architecture-receipt-20261202.zh.md)列出受验提交、原始回执路径、命令对应日志和干净打包补验。维护规则的独立查找场景见[走查记录](maintenance-review-20261202.zh.md)。
 
