@@ -2,6 +2,19 @@
 
 2026 年 12 月 13 日从本地 `main` 的 `75c0d0f1` 创建独立工作树，使用临时家目录、测试账本和独立构建。目标见[能力、在线与恢复](../docs/product-principles.zh.md#connectivity-and-recovery)。先做独立复验，待[工作 3 运行时验收](runtime-isolation.zh.md) `823c6d29` 合入后开始修复。
 
+## 合入后的复验
+
+2026 年 12 月 13 日在本地 `main` 的 `529a946b` 复验，已包含 [4A 目录夹具](session-directory.zh.md)和[工作 3 的访问换代](runtime-isolation.zh.md)。`npm run typecheck`、`npm run lint` 和 `npm --prefix .agents/doc-sync run doc-sync` 通过。lint 仍有警告。`npm test` 通过 735 项，跳过两项 macOS 和一项 Windows 测试。`node --test acceptance/*.test.mjs` 通过 83 项。
+
+| 验证环境 | 执行入口与结果 |
+| --- | --- |
+| 隔离 Linux 桌面副本，模拟账号和模型 | `bash acceptance/live/sidebar/run-native-runtime.sh` 五代各收到一个监听 ID，四次旧连接请求均被拒。加 `--restart` 后首次看板请求前已读回版本 3，未变记录仍为版本 2，已归档会话未回到活动列表。 |
+| 回环 OpenSSH 和桌面附带的 App Server | `bash acceptance/live/run-cross-route.sh` 六组通过，三次重放没有额外发布。两会话故障由夹具延迟目录、截留一次读取。 |
+| Electron 模拟桌面连接与输入框 | `electron acceptance/verify-preload-reentry.cjs <空白目录> --disconnect` 通过 31 项。另用空白目录去掉 `--disconnect` 通过 91 项。`node acceptance/verify-host-mount.mjs` 的 Chrome 宿主夹具通过。 |
+| 受控回执与模拟目录 | 4V 原始探针 12 项通过，3 项提前取样。按[健康会话自己的回执](#单条慢读与降频)取样后 15 项通过。4A 夹具副本的 Chat 和 Work 翻页断线与旧首发回调共 4 项通过。 |
+
+单独运行 `node --test acceptance/verify-directory-overlap.mjs`，无重叠的对照通过，冷启动重叠、刷新重排后重叠和来源冲突三项失败。后续工作可以依赖当前目录中身份已核实的会话逐条恢复，不能据此推断[重叠页的身份完整性](session-directory.zh.md#单独复现的漏项)。真实配对远控、跨机器 SSH、登录后的 Chat 和 Work、远端原生输入与附件保留均未验。
+
 ## 隔离实测
 
 执行 `npm run build` 和 `bash acceptance/live/run-cross-route.sh`。同一 Linux 用户的本机与回环 OpenSSH 分别启动桌面版附带的 App Server。旧连接失效，新连接读回版本 3，版本 4 丢回执后读回成功。SSH 已发布的版本 6 在断线后按原请求核对，最新版本 7 保留，三次重放未增加发布尝试。[实测脚本和适用范围](cross-route-authority.zh.md#发布后断线与重放)
