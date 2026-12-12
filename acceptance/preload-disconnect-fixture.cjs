@@ -7,6 +7,7 @@ const errors = new Set();
 const replies = new Map();
 let online = true;
 let opened;
+let pendingNavigation;
 const panel = () => document.querySelector("[data-codex-enhancer-wide-board]");
 const root = () => panel()?.firstElementChild?.shadowRoot;
 const overlay = () => document.querySelector("[data-codex-enhancer-conversation-scrim]");
@@ -85,7 +86,7 @@ function desktop(command) {
             return true;
         case "open":
             opened = [command.hostId, command.threadId];
-            return true;
+            return pendingNavigation?.promise ?? true;
         case "watch-conversation": {
             const anchor = document.querySelector(
                 `[data-codex-enhancer-conversation-watch="${command.id}"]`,
@@ -181,16 +182,20 @@ async function verifyRevocation(label, remoteId) {
     check(`${label} stale card denied`, !!error && previous === opened, true);
 }
 
-async function disconnect(hostId, focused) {
-    const label = `${hostId} ${focused ? "focused" : "floating"}`;
-    const drawer = panel();
-    const remoteId = card(ssh).closest(".card").dataset.id;
+function clickCard(hostId) {
     const title = card(hostId);
     const group = title.closest("details");
     if (group) group.open = true;
     title.focus();
     opened = undefined;
     title.click();
+}
+
+async function disconnect(hostId, focused) {
+    const label = `${hostId} ${focused ? "focused" : "floating"}`;
+    const drawer = panel();
+    const remoteId = card(ssh).closest(".card").dataset.id;
+    clickCard(hostId);
     const button = await until(toggle, "session layout control");
     check(`${label} navigation`, opened, [hostId, threadId]);
     const scrim = overlay();
@@ -207,7 +212,9 @@ async function disconnect(hostId, focused) {
         check(`${label} released`, !overlay() && !toggle() && !scrim.isConnected, true);
         check(
             `${label} board interactive`,
-            !drawer.inert && !drawer.firstElementChild.inert && !!root().activeElement,
+            !drawer.inert &&
+                !drawer.firstElementChild.inert &&
+                root().activeElement?.id === "refresh",
             true,
         );
     } else {
@@ -217,6 +224,38 @@ async function disconnect(hostId, focused) {
         if (panel().inert) toggle().click();
         overlay().click();
     }
+}
+
+async function disconnectWhileOpening() {
+    await connection(true);
+    const remoteId = card(ssh).closest(".card").dataset.id;
+    const held = Promise.withResolvers();
+    pendingNavigation = held;
+    clickCard(ssh);
+    await until(() => opened, "navigation submitted");
+    pendingNavigation = undefined;
+    check("pending target", opened, [ssh, threadId]);
+    const loading = panel().querySelector("[data-codex-enhancer-conversation-loading]");
+    check("navigation still pending", !!loading && !toggle(), true);
+    await verifyRevocation("pending", remoteId);
+    check(
+        "pending overlay retired before receipt",
+        !overlay() && loading?.isConnected === false,
+        true,
+    );
+    check("pending request returned focus", root().activeElement?.id, "refresh");
+    clickCard("local");
+    await until(toggle, "local session available before late reply");
+    const next = overlay();
+    check("same ID on a new route", opened, ["local", threadId]);
+    held.resolve(true);
+    await boardRequest("/api/refresh", {});
+    check(
+        "late navigation preserved local overlay",
+        !!next && overlay() === next && !!toggle(),
+        true,
+    );
+    next.click();
 }
 
 async function run(entry) {
@@ -245,6 +284,7 @@ async function run(entry) {
         await connection(true);
         await disconnect(ssh, focused);
     }
+    await disconnectWhileOpening();
     window.__codexEnhancerHost.stop();
 }
 
