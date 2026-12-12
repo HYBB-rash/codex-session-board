@@ -10,6 +10,8 @@
 
 重载可以沿用同一 App Server，`pagehide` 时原生桥接可能已不可用。[窗口运行时](../../src/runtime/preload.ts)在 `beforeunload` 先发退订，取消离开时由后续主机发现恢复仍属本代的监听。显式停止和文档退役会清空归属并取消等待。验收须数[原生投递](../../acceptance/live/sidebar/native-runtime.mjs)，仅清空渲染器集合无法证明订阅已释放。
 
+[窗口宿主](../../src/runtime/board/file-watches.ts)按主机保留尚未确认退订的监听 ID，跨重载有效。新文档先清理遗留 ID 再订阅，退订回执只能清除对应 ID。[副本](../../src/runtime/board/broker.ts)按 WebContents 隔离，[官方服务](../../src/installer/official/board.ts)按调试目标隔离。
+
 同一主机 ID 可以换代，文档内也能替换 [官方桥接](../../src/ui/entry/official/inject.ts)。每个[连接代次](../../src/extensions/desktop/connection.ts)只释放自己的资源。已发出的写入可能完成，超时或退役后按[恢复规则](recovery.zh.md)读回。
 
 官方 RPM 的 `26.1209` 构建复用[当前窗口的 App Server 客户端](../../src/runtime/window-rpc.ts)和就绪主机。原写入可能已生效，失败后不能通过旧通道重发。旧版缺少启动资料时可用只读请求重新发现本机连接。明确断开的连接继续等待原生通知。[正式入口实测](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)

@@ -10,6 +10,8 @@ Another window may use the same request ID, and another host may have the same s
 
 Reload can retain the App Server. The native bridge may already be unavailable at `pagehide`. The [window runtime](../../src/runtime/preload.ts) sends unwatch at `beforeunload`. If navigation is cancelled, subsequent discovery restores watches still owned by this connection. Explicit stop and document retirement clear ownership and cancel waits. Count [native deliveries](../../acceptance/live/sidebar/native-runtime.mjs) to detect leaks beyond renderer state.
 
+The [window owner](../../src/runtime/board/file-watches.ts) retains unconfirmed watch IDs per host across reloads. Before subscribing, the next document releases outstanding IDs. Acknowledgements clear only their own ID. [Electron](../../src/runtime/board/broker.ts) keys ownership by WebContents and the [official service](../../src/installer/official/board.ts) by target.
+
 Host IDs survive reconnection. The [official bridge](../../src/ui/entry/official/inject.ts) can change within a document. Each [generation](../../src/extensions/desktop/connection.ts) releases its own resources. Dispatched writes can finish. Use [readback](recovery.md) after timeout or retirement.
 
 Official `26.1209` RPM builds use the [window’s App Server client](../../src/runtime/window-rpc.ts) and ready hosts. Never replay failed writes over legacy IPC. Older builds missing startup metadata can rediscover local connections through read-only probes. Explicit disconnects await native notification. [Official entry acceptance](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
