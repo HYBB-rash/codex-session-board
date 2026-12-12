@@ -7,6 +7,7 @@ import { stateDir } from "../../installer/paths.js";
 import { boardUpdateStatus } from "../../installer/release/store.js";
 import { boardFrame, handleBoard } from "../ipc/guard.js";
 import { pendingRequests } from "../requests.js";
+import { createWindowWatches, fileWatchChannel } from "./file-watches.js";
 
 export interface BoardRelayRequest {
     id: string;
@@ -94,6 +95,12 @@ export function createBoardBroker() {
     const observed = new WeakSet<WebContents>();
 
     function register(ipcMain: IpcMain): void {
+        const watches = new WeakMap<WebContents, ReturnType<typeof createWindowWatches>>();
+        handleBoard(ipcMain, fileWatchChannel, ({ sender }, host, id, action) => {
+            const update = watches.get(sender) ?? createWindowWatches();
+            watches.set(sender, update);
+            return update(host, id, action);
+        });
         ipcMain.on("codex-enhancer:board-authority", (event, account) => {
             if (!boardFrame(event) || event.sender.isDestroyed()) return;
             const sender = event.sender;

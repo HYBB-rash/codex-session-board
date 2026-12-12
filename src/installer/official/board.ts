@@ -11,6 +11,7 @@ import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
 } from "../../runtime/board/cloud-confirmation.js";
+import { createWindowWatches, fileWatchChannel } from "../../runtime/board/file-watches.js";
 import { logs, outputDir, stateDir } from "../paths.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
@@ -58,7 +59,8 @@ export function officialBoardChannels(
 
 type OfficialChannels = ReturnType<typeof officialBoardChannels>;
 
-type OfficialPage = { connection: CdpConnection; binding: string };
+type WindowWatches = ReturnType<typeof createWindowWatches>;
+type OfficialPage = { connection: CdpConnection; binding: string; watches?: WindowWatches };
 type OfficialRelay = ReturnType<typeof createBoardRelay<OfficialPage>>;
 
 const item = boardSidebarItem();
@@ -134,6 +136,8 @@ export async function invokeOfficialBoard(
         );
     if (run) return run(execute, args[0], args[1], page);
     switch (channel) {
+        case fileWatchChannel:
+            return page.watches?.(args[0], args[1], args[2]);
         case "codex-enhancer:ui-items":
             return { items: [item], autoOpen: false };
         case "codex-enhancer:board-update":
@@ -279,6 +283,7 @@ function waitForDisconnect(connection: CdpConnection, signal: AbortSignal): Prom
 async function attachOnce(
     appPid: number,
     pageId: string,
+    watches: WindowWatches,
     channels: OfficialChannels,
     signal: AbortSignal,
     todo: ReturnType<typeof prepareOfficialTodo>,
@@ -287,7 +292,7 @@ async function attachOnce(
 ) {
     const attached = await attachOfficial(appPid, pageId);
     const binding = `__officialBridgeSend_${randomUUID().replaceAll("-", "")}`;
-    const page = { connection: attached.connection, binding };
+    const page = { connection: attached.connection, binding, watches };
     try {
         signal.throwIfAborted();
         if (todo) {
@@ -327,20 +332,23 @@ function todoForLaunch(appDir: string) {
 async function superviseOfficialWindows(
     launch: OfficialLaunch,
     controller: AbortController,
-    attach: (id: string) => Promise<void>,
+    attach: (id: string, watches: WindowWatches) => Promise<void>,
     ready: () => boolean,
 ) {
     const { signal } = controller;
     const windows = new Map<string, Promise<void>>();
+    const watches = new Map<string, WindowWatches>();
     const readyDeadline = Date.now() + 30000;
     const ownsApp = () =>
         process.platform === "linux" ? ownsLinuxLaunch(launch) : isRunning(launch.pid);
     let port: number | null = null;
     function start(id: string) {
         if (signal.aborted || windows.has(id)) return;
+        const owner = watches.get(id) ?? createWindowWatches();
+        watches.set(id, owner);
         windows.set(
             id,
-            attach(id)
+            attach(id, owner)
                 .catch(async (error: unknown) => {
                     if (signal.aborted) return;
                     logBoard("board-attach-failed", { window: id, error: errorText(error) });
@@ -349,10 +357,15 @@ async function superviseOfficialWindows(
                 .finally(() => windows.delete(id)),
         );
     }
+    function reconcile(pages: { id: string }[]) {
+        for (const { id } of pages) start(id);
+        for (const id of watches.keys())
+            if (!windows.has(id) && !pages.some((page) => page.id === id)) watches.delete(id);
+    }
     try {
         while (!signal.aborted && ownsApp()) {
             if (readPort(launch.dataDir) !== port) port = officialPort(launch);
-            for (const { id } of await findCodexPages(port)) start(id);
+            reconcile(await findCodexPages(port));
             if (!ready() && !signal.aborted && Date.now() >= readyDeadline)
                 throw new Error("官方 Codex 窗口没有在限定时间内挂载看板");
             await delay(1000, undefined, { signal }).catch(() => undefined);
@@ -421,8 +434,8 @@ async function runOfficialBoard(): Promise<void> {
         await superviseOfficialWindows(
             launch,
             controller,
-            (id) =>
-                attachOnce(launch.pid, id, channels, signal, todo, relay, (port) =>
+            (id, watches) =>
+                attachOnce(launch.pid, id, watches, channels, signal, todo, relay, (port) =>
                     mounted(id, port),
                 ),
             () => ready,

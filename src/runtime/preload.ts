@@ -47,6 +47,7 @@ import {
     cloudConfirmationChannel,
     cloudRecordsChangedChannel,
 } from "./board/cloud-confirmation.js";
+import { fileWatchChannel } from "./board/file-watches.js";
 import { createNativeSends } from "./board/native-send.js";
 import { bindBoardNavigation } from "./board/navigation.js";
 import { createTaskSidebarBoard, type TaskSidebarBoard } from "./board/task-sidebar.js";
@@ -330,6 +331,8 @@ function desktopBoard(
         {
             bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
             windowRpc: () => (usesWindowRpc() ? nativeRpc : undefined),
+            recordWatch: (host, id, action) =>
+                whileActive(signal, () => ipcRenderer.invoke(fileWatchChannel, host, id, action)),
             send: (packet) => ipcRenderer.invoke("codex_desktop:message-from-view", packet),
             sidebar: (command) => ipcRenderer.invoke("codex-enhancer:board-desktop", command),
         },

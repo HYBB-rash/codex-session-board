@@ -199,6 +199,7 @@ type WindowRpc = (request?: WindowRequest) => Promise<unknown>;
 export interface DesktopTransport {
     bootstrap(): unknown;
     windowRpc?(): WindowRpc | undefined;
+    recordWatch?(host: HostId, id: string, action: "register" | "released"): Promise<string[]>;
     send(value: object): Promise<unknown>;
     sidebar(command: DesktopRequest): Promise<unknown>;
 }
@@ -302,11 +303,15 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         { connection: HostConnection; path: string; suspended?: Promise<unknown> }
     >();
 
+    function releaseWatch(connection: HostConnection, watchId: string) {
+        const release = request(connection, "fs/unwatch", { watchId });
+        if (!transport.recordWatch) return release;
+        return release.then(() => transport.recordWatch?.(connection.hostId, watchId, "released"));
+    }
+
     function suspendWatches() {
         for (const [watchId, watch] of watches) {
-            watch.suspended ??= request(watch.connection, "fs/unwatch", { watchId }).catch(
-                () => undefined,
-            );
+            watch.suspended ??= releaseWatch(watch.connection, watchId).catch(() => undefined);
         }
     }
 
@@ -318,7 +323,7 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                 .then(() => {
                     if (watches.get(watchId) !== watch || suspended !== watch.suspended) return;
                     delete watch.suspended;
-                    return request(connection, "fs/watch", { path, watchId });
+                    return taskFiles.watch(connection, path, watchId);
                 })
                 .catch(() => undefined);
         }
@@ -672,16 +677,22 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         remove(connection: HostConnection, path: string) {
             return request(connection, "fs/remove", { path, force: true, recursive: false });
         },
-        watch(connection: HostConnection, path: string, watchId: string) {
-            const ready = request(connection, "fs/watch", { path, watchId });
-            if (signal) watches.set(watchId, { connection, path });
-            return ready;
+        async watch(connection: HostConnection, path: string, watchId: string) {
+            currentHost(connection);
+            const watch = { connection, path };
+            if (signal) watches.set(watchId, watch);
+            if (transport.recordWatch) {
+                const prior = await transport.recordWatch(connection.hostId, watchId, "register");
+                await Promise.all(prior.map((id) => releaseWatch(connection, id)));
+                if (signal && (watches.get(watchId) !== watch || "suspended" in watch)) return;
+            }
+            return request(connection, "fs/watch", { path, watchId });
         },
         unwatch(connection: HostConnection, watchId: string) {
             currentHost(connection);
             const watch = watches.get(watchId);
             watches.delete(watchId);
-            return watch?.suspended ?? request(connection, "fs/unwatch", { watchId });
+            return watch?.suspended ?? releaseWatch(connection, watchId);
         },
     };
 

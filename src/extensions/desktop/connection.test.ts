@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createWindowWatches } from "../../runtime/board/file-watches.js";
 import {
     createDesktopConnection,
     hostId,
@@ -505,4 +506,47 @@ test("a late unwatch cannot remove the replacement connection's subscription", a
     assert.throws(() => desktop.taskFiles.unwatch(old, "same"), /连接已变更/);
     lifetime.abort();
     assert.deepEqual(calls, ["fs/watch", "fs/unwatch", "fs/watch", "fs/unwatch"]);
+});
+
+test("a new document cleans up a lost native unwatch before subscribing", async () => {
+    const owner = createWindowWatches();
+    const prior = crypto.randomUUID();
+    const current = crypto.randomUUID();
+    const native = new Set<string>();
+    function attach(dropUnwatch: boolean) {
+        const lifetime = new AbortController();
+        const desktop = createDesktopConnection(
+            {
+                bootstrap: assert.fail,
+                send: () => assert.fail(),
+                sidebar: () => assert.fail(),
+                recordWatch: async (...args) => owner(...args),
+                windowRpc: () => async (request) => {
+                    if (!request) return [localHostId];
+                    const { watchId } = request.params as { watchId: string };
+                    if (request.method === "fs/watch") native.add(watchId);
+                    else if (dropUnwatch) throw new Error("old renderer is gone");
+                    else native.delete(watchId);
+                    return {};
+                },
+            },
+            lifetime.signal,
+        );
+        return {
+            async start(id: string) {
+                await desktop.discoverHosts();
+                await desktop.taskFiles.watch(desktop.capture(localHostId), "/tmp/task", id);
+            },
+            stop: () => lifetime.abort(),
+        };
+    }
+    const old = attach(true);
+    await old.start(prior);
+    old.stop();
+    assert.deepEqual([...native], [prior]);
+    const next = attach(false);
+    await next.start(current);
+    assert.deepEqual([...native], [current]);
+    next.stop();
+    assert.deepEqual([...native], []);
 });
