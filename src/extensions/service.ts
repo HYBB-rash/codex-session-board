@@ -203,6 +203,7 @@ interface HistoryRead {
     turnId?: string | null;
     inputKey?: string | null;
     phaseUncertain?: boolean;
+    phaseKey?: string;
     retry?: { updatedAt: number; status: Thread["status"]; version: number; after: number };
 }
 
@@ -328,12 +329,24 @@ function hostEditEvidence(status: Thread["status"], turn: Turn | undefined): Edi
     return status.type === "idle" && !turn ? "idle" : "unverified";
 }
 
+function pendingHostRead(observed: HistoryRead, execution: Phase | undefined) {
+    if (observed.error !== undefined || observed.phaseUncertain) return true;
+    return observed.phaseKey !== undefined && observed.phaseKey !== execution?.key;
+}
+
+function initialTurnCheck(status: Thread["status"], read: Turn | undefined, historical: boolean) {
+    if (!read)
+        return status.type === "idle" || status.type === "notLoaded" ? "history" : "uncertain";
+    if (historical && runtimePhase(status, read)?.state === "review") return "history";
+    return "verify";
+}
+
 function unconfirmedHostPhase(
     status: string,
     execution: Phase | undefined,
     observed: HistoryRead | undefined,
 ) {
-    if (!observed || observed.error || observed.phaseUncertain) return true;
+    if (!observed || pendingHostRead(observed, execution)) return true;
     if (execution && observed.turnId !== execution.turnId) return true;
     if (status === "active" || status === "systemError") return !execution || execution.terminal;
     return status === "idle" && execution !== undefined && !execution.terminal;
@@ -1671,7 +1684,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }).finally(() => {
             if (!hostTasks() || !isCurrentConnection(desktop, connection)) return;
             const result = currentHistoryRead(connection.hostId, id);
-            if (!result || (!result.phaseUncertain && result.error === undefined)) return;
+            if (!result || !pendingHostRead(result, runtime.records[id]?.execution)) return;
             result.retry = {
                 updatedAt: thread.updatedAt,
                 status: thread.status,
@@ -1705,33 +1718,27 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         read: Turn | undefined,
         timeout?: number,
     ) {
-        if (
-            !hostTasks() ||
-            (!current.execution && (timeout !== undefined || !runtimePhase(thread.status, read)))
-        )
+        if (!hostTasks()) return;
+        const observed = currentHistoryRead(connection.hostId, id);
+        if (!observed) return { uncertain: true };
+        const check = current.execution
+            ? "verify"
+            : initialTurnCheck(thread.status, read, timeout !== undefined);
+        if (check === "uncertain") return { uncertain: true };
+        if (check === "history") {
+            delete observed.phaseUncertain;
             return;
-        const observed = runtime.historyReads.get(id);
-        if (observed) runtime.historyReads.set(id, { ...observed, phaseUncertain: true });
+        }
         const {
             thread: fresh,
             latest,
             phase,
             orderedTurns,
         } = await inspectLifecycle(connection, thread.id, current, timeout);
-        const uncertain =
-            phase === "unverified" ||
-            phase === "busy" ||
-            (phase === "idle" && current.execution !== undefined);
-        if (!uncertain) {
-            rememberTurnRead(
-                connection,
-                id,
-                latest,
-                observed?.sequence ?? ++runtime.historySequence,
-            );
-            publishThread(connection.hostId, fresh);
-        }
-        return { latest, phase: typeof phase === "object" ? phase : null, orderedTurns, uncertain };
+        if (typeof phase !== "object") return { uncertain: true };
+        rememberTurnRead(connection, id, latest, observed.sequence, phase);
+        publishThread(connection.hostId, fresh);
+        return { latest, phase, orderedTurns, uncertain: false };
     }
 
     async function readObservedTurn(
@@ -1741,12 +1748,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         timeout?: number,
     ) {
         const sequence = ++runtime.historySequence;
-        const phaseUncertain = hostTasks() && runtime.records[id]?.execution !== undefined;
         try {
             const latest = (await desktop.turns(connection, threadId, "summary", null, timeout))
                 .data[0];
             desktop.assertCurrent(connection);
-            rememberTurnRead(connection, id, latest, sequence, phaseUncertain);
+            rememberTurnRead(
+                connection,
+                id,
+                latest,
+                sequence,
+                hostTasks() ? "unverified" : undefined,
+            );
             return latest;
         } catch (error) {
             if (isCurrentConnection(desktop, connection))
@@ -1764,14 +1776,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: string,
         latest: Turn | undefined,
         sequence: number,
-        phaseUncertain = false,
+        phase?: Phase | "unverified",
     ) {
         runtime.historyReads.set(id, {
             sequence,
             epoch,
             turnId: latest?.id ?? null,
             inputKey: turnInput(latest),
-            ...(phaseUncertain && { phaseUncertain: true }),
+            ...(phase === "unverified" && { phaseUncertain: true }),
+            ...(typeof phase === "object" && { phaseKey: phase.key }),
         });
     }
 

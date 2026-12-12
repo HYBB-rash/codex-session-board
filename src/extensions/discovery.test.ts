@@ -857,6 +857,85 @@ for (const paired of [false, true]) {
     });
 }
 
+test("a running turn contradicting an idle SSH directory cannot restore access", async (context) => {
+    const { native, service, desktop, id, save } = await sshWindow(context, false);
+    await save();
+    const route = hostId(remoteName);
+    assert.ok(route);
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    native.history = () => [{ id: "new", status: "inProgress", startedAt: 2, items: [] }];
+    await service.refresh();
+    const pending = service.snapshot();
+    assert.deepEqual(
+        pending.sessions.map((card) => card.id),
+        [],
+    );
+    assert.deepEqual(
+        pending.recoveringSessions.map((card) => card.id),
+        [id],
+    );
+    assert.equal(service.nativeSendTarget(route, first), undefined);
+    await assert.rejects(service.request("/api/open", { id }), /恢复|核对/);
+    native.history = () => [{ id: "new", status: "failed", completedAt: 3, items: [] }];
+    await service.request("/api/refresh");
+    assert.deepEqual(
+        service.snapshot().sessions.map((card) => [card.id, card.note, card.state]),
+        [[id, "confirmed", "blocked"]],
+    );
+});
+
+test("a turn disappearing during SSH verification is not an empty history", async (context) => {
+    const { native, service, desktop, id, save } = await sshWindow(context, false);
+    await save();
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    let reads = 0;
+    native.history = () =>
+        ++reads === 1 ? [{ id: "new", status: "failed", completedAt: 3, items: [] }] : [];
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    await service.request("/api/refresh");
+    assert.equal(service.snapshot().sessions[0]?.note, "confirmed");
+});
+
+test("the first observed SSH phase must reach the ledger before restoration", {
+    timeout: 5000,
+}, async (context) => {
+    const { native, service, desktop, id, save } = await sshWindow(context, false);
+    await save();
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    native.history = () => [{ id: "new", status: "failed", completedAt: 3, items: [] }];
+    const files = native.files;
+    assert.ok(files);
+    const started = deferred<void>();
+    const release = deferred<void>();
+    context.after(() => release.resolve());
+    native.files = async (method, params, host) => {
+        const { path } = params as { path?: string };
+        if (method === "fs/writeFile" && path?.includes("/.draft-")) {
+            started.resolve();
+            await release.promise;
+        }
+        return files(method, params, host);
+    };
+    const refresh = service.refresh();
+    await started.promise;
+    const pending = service.snapshot();
+    release.resolve();
+    await refresh;
+    assert.deepEqual(
+        pending.sessions.map((card) => card.id),
+        [],
+    );
+    assert.deepEqual(
+        pending.recoveringSessions.map((card) => card.id),
+        [id],
+    );
+    assert.equal(service.snapshot().sessions[0]?.state, "blocked");
+});
+
 test("repeated turn failures reduce automatic reads but allow immediate manual recovery", async (context) => {
     const { native, service, desktop, id, save } = await sshWindow(context, false);
     await save();
