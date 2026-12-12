@@ -24,7 +24,7 @@ Native unarchive and board placement are separate commits. Persist the placement
 
 ## Host session recovery
 
-Verify turns per session after reconnect or restart. An idle listing cannot replace a missing read. Confirmed empty history permits historical placement. Terminal interruption without attribution still means Blocked. Publish live checks independently. Backoff ends on connection, revision or native state changes. [Product recovery contract](../product-principles.md#connectivity-and-recovery) · [Host eligibility](../../src/extensions/service.ts) · [Recovery regression](../../src/extensions/discovery.test.ts)
+Verify turns per session after reconnect or restart. Require consistent turns and ledger phases. Confirmed empty history permits historical placement. Terminal interruption without attribution still means Blocked. Publish live checks independently. Backoff ends on connection, revision or native state changes. [Product recovery contract](../product-principles.md#connectivity-and-recovery) · [Host eligibility](../../src/extensions/service.ts) · [Recovery regression](../../src/extensions/discovery.test.ts)
 
 ## Cloud turn verification
 

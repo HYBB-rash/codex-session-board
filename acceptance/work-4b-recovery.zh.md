@@ -65,3 +65,7 @@ node --test --test-name-pattern='manual recovery shows|session recovery shows|un
 ```
 
 [单台主机断线](board-interaction.test.mjs)用例 `one offline host closes only its editor and retains the unsent note` 在同账号、本机与 SSH 使用相同会话 UUID 时复现卡片消失后备注框仍能输入。`66f7f6f4` 后远端编辑器关闭，本机会话仍可见，重新核实远端后再次打开得到断线前输入的备注。此处使用桌面看板与模拟快照，原生 Composer 单独验收。
+
+## 目录、轮次与账本不一致
+
+`150e1745` 在[三项模拟回归](../src/extensions/discovery.test.ts)中检查只有备注的 SSH 会话。重连后目录空闲但轮次仍在执行、轮次在两次读回之间消失，或已读到首个失败轮次但宿主账本尚未确认时，改动前都曾返回正常列。现在三种情况都保留恢复项。后续核对一致时按当前事实归列，原备注仍在。
