@@ -63,3 +63,5 @@ node --test --test-name-pattern='Remote Control|SSH host|recovery|session placem
 ```sh
 node --test --test-name-pattern='manual recovery shows|session recovery shows|unverified Remote Control' acceptance/board-interaction.test.mjs
 ```
+
+[单台主机断线](board-interaction.test.mjs)用例 `one offline host closes only its editor and retains the unsent note` 在同账号、本机与 SSH 使用相同会话 UUID 时复现卡片消失后备注框仍能输入。`66f7f6f4` 后远端编辑器关闭，本机会话仍可见，重新核实远端后再次打开得到断线前输入的备注。此处使用桌面看板与模拟快照，原生 Composer 单独验收。
