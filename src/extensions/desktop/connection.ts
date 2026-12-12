@@ -209,7 +209,7 @@ type HostSidebarCommand<
 
 export function hostManagementError(host: HostId): string | undefined {
     if (host === localHostId || isSshHost(host) || isRemoteControl(host)) return;
-    return "本版本支持通过 SSH 或 Remote Control 管理远程任务。";
+    return "本版本支持通过 SSH 或 Remote Control 发现远程会话。";
 }
 
 export function requireManagedHost(host: HostId): void {

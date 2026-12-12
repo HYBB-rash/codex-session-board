@@ -165,11 +165,11 @@ function todoSortFixture(refreshed) {
 function boardHost(frame, result, scope) {
     const canDefer = scope !== "missing-deferred";
     const remoteHost =
-        scope === "remote-control"
-            ? { hostId: "remote-control:fixture", hostLabel: "测试 MacBook" }
+        scope === "remote-ssh" || scope === "remote-control"
+            ? { hostId: `${scope}:fixture`, hostLabel: "测试 MacBook" }
             : undefined;
     let session = { ...initialCard(), canDefer, canArchive: true };
-    if (remoteHost)
+    if (scope === "remote-ssh")
         session = {
             ...session,
             state: "deferred",
@@ -194,6 +194,31 @@ function boardHost(frame, result, scope) {
     };
     const calls = [];
     const sortCards = [{ ...session, createdAt: 200, updatedAt: 200 }, older];
+    function recoveringSessions() {
+        if (scope === "remote-control")
+            return [
+                {
+                    ...remoteHost,
+                    id: JSON.stringify([remoteHost.hostId, session.threadId]),
+                    title: "远控会话",
+                    lastState: null,
+                    reason: "远程控制尚未核实宿主账本，仅可查看",
+                },
+            ];
+        if (scope === "session-recovery" && !refreshed)
+            return [
+                {
+                    id: older.id,
+                    title: older.title,
+                    hostId: "local",
+                    hostLabel: "本机",
+                    lastState: "blocked",
+                    confirmedAt: 200,
+                    reason: "宿主任务记录暂不可读取",
+                },
+            ];
+        return [];
+    }
     const snapshot = () => ({
         states: {
             in_progress: "进行中",
@@ -209,20 +234,7 @@ function boardHost(frame, result, scope) {
                     (scope === "session-recovery" && refreshed)
                   ? sortCards
                   : [session],
-        ...(scope === "session-recovery" &&
-            !refreshed && {
-                recoveringSessions: [
-                    {
-                        id: older.id,
-                        title: older.title,
-                        hostId: "local",
-                        hostLabel: "本机",
-                        lastState: "blocked",
-                        confirmedAt: 200,
-                        reason: "宿主任务记录暂不可读取",
-                    },
-                ],
-            }),
+        recoveringSessions: recoveringSessions(),
         columnSorts,
         ...(scope === "reply-sorting"
             ? { accountScope: "a".repeat(64), recentReplySort: true }
@@ -340,6 +352,7 @@ function boardHost(frame, result, scope) {
     return {
         calls,
         current: () => session,
+        refreshed: () => refreshed,
         setPreviewResult(result) {
             operations.board_preview_reply = () => result;
         },
@@ -698,11 +711,26 @@ async function checkSessionRecovery({ find }, { calls }) {
     requireInBrowser(calls.length === 0, "recovery issued a management operation");
 }
 
-async function checkRemoteControl({ find, drag, title }, { calls, current }) {
+async function checkRemoteControl({ find }, { calls, refreshed }) {
     find("#health-more").click();
     await until(() => find("#health-details[open]"), "connection details did not open");
     const host = find('[data-key="host:remote-control:fixture"]');
-    requireInBrowser(host?.textContent.includes("测试 MacBook"), "missing paired host");
+    requireInBrowser(host?.textContent.includes("测试 MacBook"), "missing Remote Control host");
+    find("#health-more").click();
+    const section = find("#session-recovery");
+    section.querySelector("summary").click();
+    requireInBrowser(section.textContent.includes("远控会话"), "missing remote session");
+    requireInBrowser(section.querySelectorAll("button").length === 1, "remote write control");
+    section.querySelector("button").click();
+    await until(refreshed, "retry did not request a refresh");
+    requireInBrowser(find("#session-recovery") && !calls.length, "retry enabled a write");
+}
+
+async function checkRemoteSsh({ find, drag, title }, { calls, current }) {
+    find("#health-more").click();
+    await until(() => find("#health-details[open]"), "connection details did not open");
+    const host = find('[data-key="host:remote-ssh:fixture"]');
+    requireInBrowser(host?.textContent.includes("测试 MacBook"), "missing SSH host");
     find("#health-more").click();
     drag(title(), "dragstart");
     drag(find("#column-review .column-heading"), "drop");
@@ -1236,6 +1264,7 @@ async function fixture(scope) {
             "reply-sorting": checkReplySort,
             "open-creation-order": checkOpenKeepsCreationOrder,
             "todo-sorting": checkTodoSort,
+            "remote-ssh": checkRemoteSsh,
             "remote-control": checkRemoteControl,
             "session-recovery": checkSessionRecovery,
         }[scope];
@@ -1287,6 +1316,7 @@ async function check(context, scope) {
         requireQuietPlacement,
         checkPlacementDraft,
         checkPlacement,
+        checkRemoteSsh,
         checkRemoteControl,
         checkSessionRecovery,
         checkArchive,
@@ -1864,8 +1894,10 @@ test("session placement updates immediately and reconciles without internal stat
     check(context, "placement"));
 test("dropping an ineligible card onto deferred leaves the card unchanged", (context) =>
     check(context, "missing-deferred"));
-test("the board displays the paired Remote Control host and saves a card move on its route", (context) =>
+test("unverified Remote Control sessions stay in recovery after a read-only retry", (context) =>
     check(context, "remote-control"));
+test("the board displays the SSH host and saves a card move on its verified route", (context) =>
+    check(context, "remote-ssh"));
 test("archive and restore move between the board and history before confirmation and roll back on rejection", (context) =>
     check(context, "archive"));
 test("side-chat status expands without opening or moving the main card and clears when idle", (context) =>

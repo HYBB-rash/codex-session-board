@@ -850,7 +850,7 @@ test("an unreadable host task recovers separately from other sessions on the sam
     assert.equal(service.snapshot().sessions.find(({ id }) => id === first)?.note, "recovered");
 });
 
-test("Remote Control participates in discovery and task migration alongside SSH", async (testContext) => {
+test("Remote Control remains visible in migration previews without import permission", async (testContext) => {
     const { desktop, native, records, ledgers, service, settings } = fixture(testContext);
     const directory = await taskFilesFixture(testContext, native);
     await mkdir(join(directory, "one"));
@@ -908,6 +908,7 @@ test("Remote Control participates in discovery and task migration alongside SSH"
         controlHost,
         remoteName,
     ]);
+    assert.equal(preview.hosts.find(({ hostId }) => hostId === controlHost)?.available, false);
     assert.equal(preview.oldArchiveBatches[0]?.items[0]?.id, controlId);
     desktop.receive({
         type: "codex-app-server-connection-changed",
@@ -923,69 +924,114 @@ test("Remote Control participates in discovery and task migration alongside SSH"
     assert.equal(records[controlId]?.note, "Retained on disk");
 });
 
-test("a paired Remote Control host can edit, archive and restore its own task without SSH", async (context) => {
-    const { native, service, settings } = fixture(context);
-    const directory = await taskFilesFixture(context, native);
-    await mkdir(join(directory, "one"));
+async function controlFixture(context: TestContext, projects: boolean) {
+    const { native, service, settings, ledgers } = fixture(context);
+    await taskFilesFixture(context, native);
+    const files = native.files;
+    assert(files);
+    const writes: string[] = [];
+    native.files = async (method, params, host) => {
+        if (host === controlHost && !method.startsWith("fs/read")) writes.push(method);
+        return files(method, params, host);
+    };
     settings.taskState = "host";
+    settings.projectManagement = projects;
     native.hosts.push(controlHost);
     const session = row(first, { status: { type: "idle" } });
-    let archived = false;
-    native.list = (host, args) => ({
-        data: host === controlHost && args.archived === archived ? [session] : [],
+    native.remoteHostNames = { [controlHost]: "本机" };
+    native.list = (host, { archived }) => ({
+        data: archived ? (host === controlHost ? [row(second)] : []) : [session],
         nextCursor: null,
     });
-    native.read = (host) => {
-        assert.equal(host, controlHost);
-        return session;
+    native.read = (_host, id) => (id === first ? session : row(second));
+    native.archive = () => {
+        writes.push("archive");
     };
-    native.history = () => [];
-    native.open = ({ hostId }) => assert.equal(hostId, controlHost);
-    native.archive = (_id, host) => {
-        assert.equal(host, controlHost);
-        archived = true;
+    native.unarchive = () => {
+        writes.push("restore");
     };
-    native.unarchive = (_id, host) => {
-        assert.equal(host, controlHost);
-        archived = false;
-    };
+    return { native, service, ledgers, writes };
+}
 
+for (const projects of [false, true]) {
+    test(`unverified Remote Control preserves discovery without management, projects ${projects}`, async (context) => {
+        const { native, service, ledgers, writes } = await controlFixture(context, projects);
+        await service.refresh();
+        const id = encodeCardId(controlHost, first);
+        const view = service.snapshot();
+        const local = view.sessions.find((card) => card.id === first);
+        assert.ok(local && !local.readOnly && local.canArchive);
+        assert.deepEqual(
+            view.recoveringSessions.map((card) => card.id),
+            [id],
+        );
+        const control = hostId(controlHost);
+        assert(control);
+        assert.equal(service.nativeSendTarget(control, first), undefined);
+        const edit = { id, version: 0, inputVersion: 0, sectionVersion: null };
+        await assert.rejects(
+            service.update({ ...edit, intent: "save-note", note: "unsafe" }),
+            /核对/,
+        );
+        await assert.rejects(
+            service.request("/api/archive", { ...archiveClick(local), id }),
+            /核对/,
+        );
+        await assert.rejects(
+            service.request("/api/priority", {
+                kind: "session",
+                id: first,
+                hostId: controlHost,
+                accountScope: view.accountScope,
+            }),
+            /不可修改/,
+        );
+        const [archived] = view.archivedSessions;
+        assert.ok(archived && !archived.canRestore);
+        assert.deepEqual(await service.request("/api/archive-read", { id: archived.id }), {
+            turns: [],
+        });
+        await assert.rejects(service.request("/api/archive-restore", { id: archived.id }), /只读/);
+        native.hosts.pop();
+        await service.refresh();
+        assert.equal(service.snapshot().recoveringSessions.length, 0);
+        native.hosts.push(controlHost);
+        await service.refresh();
+        assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+        assert.deepEqual(writes, []);
+        assert.equal(ledgers.size, 0);
+    });
+}
+
+test("legacy Remote Control permits opening but rejects management even without a project pair", async (context) => {
+    const { native, service } = fixture(context);
+    native.hosts = [controlHost];
+    native.list = (_host, { archived }) => ({
+        data: [row(archived ? second : first)],
+        nextCursor: null,
+    });
+    native.read = (_host, id) => row(id);
+    native.open = ({ hostId }) => assert.equal(hostId, controlHost);
     await service.refresh();
     const [card] = service.snapshot().sessions;
-    assert.ok(card && card.canOpen && !card.readOnly);
+    assert.ok(card?.canOpen && card.readOnly && !card.canArchive);
     await service.request("/api/open", { id: card.id });
     const { id, version, inputVersion, sectionVersion } = card;
-    await service.update({
-        id,
-        version,
-        inputVersion,
-        sectionVersion,
-        intent: "save-note",
-        note: "通过 Remote Control 保存",
-    });
-    await service.refresh();
-    const [edited] = service.snapshot().sessions;
-    assert.ok(edited?.canArchive);
-    assert.equal(edited.state, card.state);
-    assert.equal(edited.note, "通过 Remote Control 保存");
-
-    native.hosts.pop();
-    await service.refresh();
-    assert.equal(service.snapshot().sessions.length, 0);
-    await assert.rejects(service.request("/api/open", { id: card.id }), /找不到该会话/);
-    native.hosts.push(controlHost);
-    await service.refresh();
-    const [reconnected] = service.snapshot().sessions;
-    assert.ok(reconnected?.canArchive);
-    await service.request("/api/archive", archiveClick(reconnected));
-    assert.equal(archived, true);
-    await service.refresh();
-    assert.equal(service.snapshot().sessions[0]?.canRestore, true);
-    assert.deepEqual(await service.request("/api/archive-restore", { id: card.id }), {
-        restored: true,
-    });
-    assert.equal(archived, false);
-    assert.equal(service.snapshot().sessions[0]?.note, edited.note);
+    await assert.rejects(
+        service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "save-note",
+            note: "unsafe",
+        }),
+        /只读/,
+    );
+    await assert.rejects(
+        service.request("/api/archive-restore", { id: encodeCardId(controlHost, second) }),
+        /只读/,
+    );
 });
 
 test("host task migration previews and preserves existing shared records", async (testContext) => {

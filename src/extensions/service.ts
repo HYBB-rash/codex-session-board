@@ -483,6 +483,10 @@ function archiveWasRead({ archiveStatus }: HostSnapshot) {
     return archiveStatus === "confirmed" || archiveStatus === "readBeforeFailure";
 }
 
+function supportsTaskWrites(host: HostId) {
+    return host === localHostId || isSshHost(host);
+}
+
 function canWrite(settings: BoardSettings, threadId: ThreadId): boolean {
     return settings.writableThreadIds?.includes(threadId) ?? true;
 }
@@ -939,23 +943,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function refreshBoardHosts(context: SidebarContext, account: string) {
         const hosts = await desktop.discoverHosts();
-        const linkProjects = projectManagementEnabled();
-        await Promise.all(
-            hosts.map((host) => refreshHost(host, context, linkProjects && isRemoteControl(host))),
-        );
-        if (linkProjects) {
+        await Promise.all(hosts.map((host) => refreshHost(host, context)));
+        if (projectManagementEnabled()) {
             await refreshProjectDiscovery(context, account);
-            await Promise.all(
-                hosts
-                    .filter((host) => isRemoteControl(host) && canonicalSessionHost(host) === host)
-                    .map((host) => refreshControlTasks(host, context)),
-            );
         } else {
             runtime.projectAliases = [];
             runtime.taskAliases = [];
         }
         await refreshLocalTaskRoutes(account);
-        return hosts.filter((host) => canonicalProjectHost(host) === host);
+        return hosts.filter(supportsTaskWrites);
     }
 
     async function refreshLocalTaskRoutes(account: string) {
@@ -1185,11 +1181,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return undefined;
     }
 
-    async function refreshHost(
-        hostId: HostId,
-        context: SidebarContext,
-        deferTasks: boolean,
-    ): Promise<void> {
+    async function refreshHost(hostId: HostId, context: SidebarContext): Promise<void> {
         const last = runtime.hosts.get(hostId) ?? newHostSnapshot();
         const next = newHostSnapshot(last);
         const writes = new Set<ThreadId>();
@@ -1209,10 +1201,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const lastRead = next.scanComplete ? Date.now() / 1000 : last.lastRead;
             if (lastRead !== undefined) next.lastRead = lastRead;
             runtime.hosts.set(hostId, next);
-            if (deferTasks) {
+            if (!supportsTaskWrites(hostId)) {
+                next.taskError = "远程控制尚未核实宿主账本，仅可查看";
                 await Promise.all([
                     refreshProjects(connection, next),
                     refreshArchives(connection, next),
+                    readHistory(connection, next, context, []),
                 ]);
             } else await refreshHostDetails(connection, next, context);
         } catch (error) {
@@ -1286,22 +1280,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } catch (error) {
             host.archiveStatus = "readBeforeFailure";
             host.archiveError = errorText(error);
-        }
-    }
-
-    async function refreshControlTasks(hostId: HostId, context: SidebarContext) {
-        const host = runtime.hosts.get(hostId);
-        const connection = host?.connection;
-        if (!host || !connection || !isLive(host) || host.taskError) return;
-        try {
-            await prepareHostTasks(connection, host, context);
-            await finishArchiveRefresh(connection, host);
-            await Promise.all([
-                sideChats.refresh(connection),
-                observeHostTasks(connection, host, context),
-            ]);
-        } catch (error) {
-            runtime.hosts.set(hostId, failedHostScan(desktop, host, error));
         }
     }
 
@@ -1736,7 +1714,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const host = runtime.hosts.get(hostId);
         const shared = hostTasks();
-        const ready = taskRoute && (!shared || canEditHostTasks(host, threadId));
+        const ready =
+            taskRoute &&
+            supportsTaskWrites(hostId) &&
+            (!shared || canEditHostTasks(host, threadId));
         const confirmed = host?.tasks?.confirmedAt;
         return {
             writable: ready && canWrite(runtime.settings, threadId),
@@ -2534,6 +2515,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         destination: LogicalSectionId,
         stage: "board-native-move" | "board-archive-section-move" = "board-native-move",
     ) {
+        if (!supportsTaskWrites(connection.hostId)) throw new Error("此会话当前只读");
         const regularMove = stage === "board-native-move";
         const { accountId, userId } = context;
         const identity = regularMove ? { accountId, userId } : context;
@@ -3374,6 +3356,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             connection.hostId !== card.hostId ||
             (source &&
                 (connection.hostId !== source.hostId || connection.epoch !== source.epoch)) ||
+            !supportsTaskWrites(connection.hostId) ||
             !canWrite(runtime.settings, card.threadId) ||
             (hostTasks() && !canEditHostTasks(runtime.hosts.get(card.hostId), card.threadId))
         )
@@ -3673,7 +3656,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ...[...runtime.taskCache.values()].map(({ hostId }) => hostId),
             ]),
         ]
-            .filter((host) => !hostManagementError(host) && canonicalSessionHost(host) === host)
+            .filter((host) => supportsTaskWrites(host) && canonicalSessionHost(host) === host)
             .sort();
         const previews = await Promise.all(
             hosts.map((host) => archiveMigrationHostPreview(host, context)),
@@ -4071,6 +4054,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function canEditSessionPriority(host: HostId, id: ThreadId) {
         const snapshot = runtime.hosts.get(host);
         return (
+            supportsTaskWrites(host) &&
             canonicalSessionHost(host, id) === host &&
             confirmedThreads(snapshot)?.has(id) === true &&
             canWrite(runtime.settings, id) &&
