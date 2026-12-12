@@ -90,6 +90,9 @@ function disconnect(host) {
 }
 
 let disconnectAfterCommit = false;
+let heldDirectory;
+let blockedVersion;
+let discardedReads = 0;
 let attempts = 0;
 let dropReceipt = false;
 let published = 0;
@@ -106,6 +109,24 @@ const desktop = createDesktopConnection({
         const publishing = method === "command/exec" && params.command.at(-1).endsWith(".json");
         if (publishing) attempts++;
         const result = await peers.get(hostId).call(method, params);
+        if (hostId === ssh && heldDirectory && method === "thread/list" && !params.archived) {
+            const held = heldDirectory;
+            heldDirectory = undefined;
+            held.started.resolve();
+            await held.release.promise;
+            desktop.receive({ type: "mcp-response", hostId, message: { id, result } });
+            held.delivered.resolve();
+            return;
+        }
+        if (
+            hostId === ssh &&
+            blockedVersion &&
+            method === "fs/readFile" &&
+            params.path.endsWith(blockedVersion)
+        ) {
+            discardedReads++;
+            throw new Error("Withheld task read");
+        }
         if (publishing && result.exitCode === 0) {
             published++;
             if (disconnectAfterCommit) {
@@ -250,6 +271,76 @@ async function replay(local, id) {
     );
 }
 
+async function interruptDirectory(service) {
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const delivered = Promise.withResolvers();
+    heldDirectory = { started, release, delivered };
+    const previous = service.refresh();
+    await started.promise;
+    disconnect(ssh);
+    const offline = service.snapshot();
+    assert.deepEqual(offline.sessions, []);
+    assert.deepEqual(offline.recoveringSessions, []);
+    assert.deepEqual(offline.archivedSessions, []);
+    assert.equal(
+        offline.health.remoteConnections.find((item) => item.hostId === ssh)?.connected,
+        false,
+    );
+    await previous;
+    return async () => {
+        release.resolve();
+        await delivered.promise;
+    };
+}
+
+async function checkReconnection(first) {
+    const second = await createSession(desktop.capture(localHostId), desktop.capture(ssh));
+    disconnect(localHostId);
+    disconnect(ssh);
+    const initial = await start(ssh);
+    const service = await board();
+    const card = (thread) => service.snapshot().sessions.find((item) => item.threadId === thread);
+    const saved = card(first);
+    assert.equal(saved.note, "newer local edit");
+    assert.ok(card(second)?.canOpen);
+    const deliverOld = await interruptDirectory(service);
+    const next = await start(ssh);
+    assert.notEqual(initial.epoch, next.epoch);
+    blockedVersion = `/${first}.${saved.version}.json`;
+    await service.refresh();
+    assert.equal(discardedReads, 1);
+    const { recoveringSessions } = service.snapshot();
+    assert.equal(card(first), undefined);
+    assert.deepEqual(
+        recoveringSessions.map((row) => [row.id, row.lastState]),
+        [[saved.id, saved.state]],
+    );
+    await assert.rejects(service.request("/api/open", { id: saved.id }), /核对|恢复/);
+    const peer = card(second);
+    assert.ok(peer?.canOpen && !peer.readOnly);
+    const before = attempts;
+    await service.update(saveNote(peer, "independent sibling"));
+    assert.equal(card(second)?.note, "independent sibling");
+    assert.equal(attempts, before + 1);
+    await deliverOld();
+    assert.equal(card(first), undefined);
+    blockedVersion = undefined;
+    await service.request("/api/refresh", {});
+    assert.equal(card(first)?.note, saved.note);
+    assert.equal(card(first)?.version, saved.version);
+    assert.equal(card(second)?.note, "independent sibling");
+    assert.deepEqual(service.snapshot().recoveringSessions, []);
+    assert.equal(attempts, before + 1);
+    return {
+        first,
+        second,
+        version: saved.version,
+        siblingVersion: card(second).version,
+        discardedReads,
+    };
+}
+
 try {
     const local = await start(localHostId);
     const remote = await start(ssh);
@@ -273,6 +364,10 @@ try {
     assert.equal((await tasks.heads(a)).versions.get(id).sequence, 4);
     console.log("PASS independent ledger v1, original ledger v4");
     await replay(local, id);
+    console.log(JSON.stringify(await checkReconnection(id)));
+    console.log(
+        "PASS SSH old directory ignored, one unreadable record isolated, second edit preserved after recovery",
+    );
 } finally {
     for (const { peer } of peers.values()) peer.kill();
 }
