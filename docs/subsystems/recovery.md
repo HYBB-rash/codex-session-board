@@ -6,11 +6,13 @@ English | [中文](recovery.zh.md)
 
 <a id="ledger-writes"></a>
 
-Drafts, sorting, and restores can each commit a whole account ledger. The shared queue reads the latest ledger when work begins and expires queued work when the originating account visit ends. If an already dispatched write finishes after returning to the same account, the board reloads the authoritative ledger for the current visit. The installation locks account and project journals separately. The target host arbitrates task revisions. [Queue tradeoff](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md) · [Ledger contention](../../acceptance/shared-ledger.test.mjs) · [Project contention](../../acceptance/shared-session-records.test.mjs)
+Drafts, sorting and restores share an account queue. Jobs read on entry and expire with the visit. Returning accounts reload late writes. Installations lock account and project journals separately. [Queue tradeoff](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md) · [Ledger contention](../../acceptance/shared-ledger.test.mjs) · [Project contention](../../acceptance/shared-session-records.test.mjs)
+
+Local Codex keys sessions by [account and user](../../src/extensions/desktop/identity.ts), host ledger under Codex home and thread UUID. Preserve the original form including `sectionVersion` to reproduce the [operation ID](../../src/extensions/session-authority/task-store.ts). [Replay](../../acceptance/local-host-commits.test.mjs) checks the next revision and returns the latest state. Conflicts require reconfirmation. Expired forms cannot publish.
 
 ## Archive and readback
 
-A lost native receipt may hide a completed write. Archive records intent before calling the host. On reopening, an unconfirmed operation only reads the target catalog. A claim binds one archive attempt. After restore the same input can be archived again, while the old operation ID only checks its original outcome. The host confirms the result. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
+Record intent before native archive. After receipt loss, reopening only checks the target catalog. Each claim covers one attempt. Restored input can be archived again. Old IDs retrieve only their original outcome. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
 
 Archive dispatch retains its authorizing connection and account visit. Ordinary ledger access requires the current account. The ledger settles definite failures under lock against the original reservation. Ambiguous results await native readback. Receipts keep placement and input. [Account and reservation checks](../../src/installer/official/cloud-board.test.ts)
 

@@ -8,6 +8,8 @@
 
 草稿、排序和恢复都可能提交整份账号账本。共用队列在操作开始时读取最新账本，账号访问结束时撤销原来排队的操作。已经发出的写入若在回到原账号后完成，看板为当前访问重新读取权威账本。同一安装内，账号账本和项目日志分别持锁提交，任务台账的版本由目标主机裁定。[队列取舍](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.zh.md) · [账本竞争](../../acceptance/shared-ledger.test.mjs) · [项目竞争](../../acceptance/shared-session-records.test.mjs)
 
+本机 Codex 以[账号和用户](../../src/extensions/desktop/identity.ts)、Codex 数据目录内的宿主账本和会话 UUID 确定身份。保留原表单及其 `sectionVersion` 才能复用[操作 ID](../../src/extensions/session-authority/task-store.ts)。[重放](../../acceptance/local-host-commits.test.mjs)先核对原版本的下一版，确认提交后返回最新状态。冲突须重新确认，旧表单失效后不能再发布。
+
 ## 归档与核对
 
 原生回执丢失时，写入可能已生效。归档先保存意图，再调用原生宿主，重开后对未确认的操作只查目标目录。认领绑定的是一次归档尝试。会话恢复后同一输入仍可再次归档，旧操作 ID 只核对它原先的结果。结果由宿主读回。[归档回归](../../src/extensions/archive.test.ts) · [同输入重新归档](../../src/extensions/discovery.test.ts)
