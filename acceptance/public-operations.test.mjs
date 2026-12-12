@@ -712,7 +712,7 @@ test("the client launcher passes the argument array without a shell", (context) 
         binary: join(directory, "ChatGPT"),
         resourcesDir,
     }));
-    context.mock.method(fs, "existsSync", () => true);
+    fs.writeFileSync(startScript, "");
     context.mock.method(fs, "mkdirSync", () => undefined);
     const spawn = context.mock.method(childProcess, "spawn", () => ({ pid: 91, unref() {} }));
     const { launch } = require("../dist/installer/launch.js");
