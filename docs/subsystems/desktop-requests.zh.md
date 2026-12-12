@@ -4,7 +4,7 @@
 
 ## 两层回执归属
 
-请求号可在不同窗口重复。错窗口回执不取走等待，实际接收方仍能回复。错主机回执让本次请求失败，以暴露宿主错投。[窗口回归](../../src/runtime/requests.test.ts) · [宿主回归](../../src/extensions/desktop/connection.test.ts)
+只有当前主框架能提交回执。导航换文档、渲染进程消失或窗口销毁时，即使没有 `pagehide` 也要撤销转发等待。错窗口回执不取走等待，错主机回执让本次请求失败。[窗口回归](../../src/runtime/board/broker.test.ts) · [宿主回归](../../src/extensions/desktop/connection.test.ts)
 
 ## 连接退役与实际写入
 

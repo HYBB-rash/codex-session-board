@@ -4,7 +4,7 @@ English | [中文](desktop-requests.zh.md)
 
 ## Two layers of receipt ownership
 
-Request IDs can repeat across windows. Ignore replies from other windows so the target can still reply. A mismatched host fails the request to expose misrouting. [Window regression](../../src/runtime/requests.test.ts) · [Host regression](../../src/extensions/desktop/connection.test.ts)
+Only the current frame can reply. Navigation, renderer loss or destruction cancels pending relays even without `pagehide`. Foreign windows leave requests pending. Wrong hosts fail them. [Window regression](../../src/runtime/board/broker.test.ts) · [Host regression](../../src/extensions/desktop/connection.test.ts)
 
 ## Connection retirement and applied writes
 
