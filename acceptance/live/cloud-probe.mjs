@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { cloudRouteMarkers } from "../../dist/extensions/desktop/cloud.js";
+import { nativeCloudMarkers } from "../../dist/extensions/desktop/cloud-native-actions.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
 import { linuxProcess } from "../../dist/installer/official/linux-process.js";
 import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
@@ -50,7 +52,7 @@ async function inspectWindow() {
         if (event.action?.type === "fetch" && typeof key === "string" && key.startsWith("chatgpt-"))
             fetches.push(key);
     });
-    window.cloudProbeFixture = { client: scope.queryClient, fetches, stop };
+    window.cloudProbeFixture = { client: scope.queryClient, fetches, stop, loader, catalog };
     return { localPage: Array.isArray(page.entries), cursor: "nextCursor" in page };
 }
 
@@ -72,6 +74,110 @@ function seedCache(accountId) {
     });
 }
 
+function seedDirectory({ account, markers, routes, id }) {
+    const { client, loader, catalog } = window.cloudProbeFixture;
+    const matches = Object.entries(loader.m).filter(([, factory]) =>
+        markers.every((marker) => factory.toString().includes(marker)),
+    );
+    const methods = matches.length === 1 ? loader(matches[0][0]) : {};
+    const hostId = `chatgpt:${account.accountId}:${account.userId}`;
+    const entries = [
+        {
+            hostId,
+            sourceKind: "chatgpt",
+            threadId: id,
+            displayTitle: "Test Work",
+            sourceUpdatedAt: 20,
+            conversationOrigin: "tpp",
+        },
+    ];
+    const service = loader("GaA7").appServices;
+    const fixture = Object.create(catalog, {
+        readStatus: { value: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }) },
+        readPage: {
+            value: async (input) => {
+                if (input.sourceHistory !== false || input.hostId !== hostId)
+                    throw Error("unexpected catalog access");
+                return { entries, nextCursor: null };
+            },
+        },
+    });
+    Object.defineProperty(service, "localThreadCatalog", { value: fixture, configurable: true });
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+    client.setQueryData(["chatgpt-conversation", id], {
+        conversation_id: id,
+        conversation_origin: "tpp",
+        is_archived: false,
+        update_time: 20,
+        current_node: "reply",
+        mapping: {
+            prompt: {
+                parent: null,
+                message: {
+                    id: "00000000-0000-4000-8000-000000000007",
+                    author: { role: "user" },
+                    create_time: 10,
+                },
+            },
+            reply: {
+                parent: "prompt",
+                message: {
+                    id: "reply",
+                    author: { role: "assistant" },
+                    status: "finished_successfully",
+                    end_turn: true,
+                    content: { parts: ["fixture-only text"] },
+                    update_time: 20,
+                },
+            },
+        },
+    });
+    const route = Object.entries(loader.m).filter(([, factory]) =>
+        routes.every((marker) => factory.toString().includes(marker)),
+    );
+    const path = route.length === 1 ? loader(route[0][0]).mv : undefined;
+    return {
+        actions: ["Nw", "tx", "iG"].every((name) => typeof methods[name] === "function"),
+        route:
+            typeof path === "function" &&
+            path(id, {}) === `/c/${id}` &&
+            path(id, { gizmoId: "g-p-one" }) === `/g/g-p-one/c/${id}`,
+    };
+}
+
+async function verifyClientData(client, account) {
+    const id = "00000000-0000-4000-8000-000000000006";
+    const native = await client.call(seedDirectory, {
+        account,
+        markers: nativeCloudMarkers,
+        routes: cloudRouteMarkers,
+        id,
+    });
+    const read = (command) =>
+        client.evaluate(desktopWorldSource({ kind: "cloud", ...account, ...command }));
+    const directory = await read({ action: "client-directory" });
+    assert.equal(directory.coverage, "local");
+    assert.equal(directory.conversations[0]?.activity?.phase?.state, "review");
+    assert(!JSON.stringify(directory).includes("fixture-only text"));
+    const row = await read({ action: "read", id });
+    assert.equal(row.id, id);
+    await client.call(
+        (id) =>
+            window.cloudProbeFixture.client.removeQueries({
+                queryKey: ["chatgpt-conversation", id],
+            }),
+        id,
+    );
+    const summary = await read({ action: "read", id });
+    assert.equal(summary.activity, undefined);
+    await client.evaluate('Object.defineProperty(navigator,"onLine",{value:false})');
+    const offline = await read({ action: "client-directory" });
+    assert.equal(offline.coverage, "offline");
+    assert.deepEqual(offline.conversations, []);
+    assert.deepEqual(native, { actions: true, route: true });
+    return native;
+}
+
 async function run(client) {
     const account = await seedIdentity(client);
     const local = await client.call(inspectWindow);
@@ -91,6 +197,7 @@ async function run(client) {
     assert.equal(warm.cache.archive.rows, 1);
     assert.equal(warm.cache.work.more, 1);
     assert.equal(warm.cache.projectThreads.rows, 1);
+    const native = await verifyClientData(client, account);
     const fetches = await client.evaluate(
         "window.cloudProbeFixture.stop(); window.cloudProbeFixture.fetches",
     );
@@ -98,7 +205,7 @@ async function run(client) {
     await client.evaluate("window.restoreAcceptanceAccount()");
     const oldRequest = desktopWorldSource({ kind: "cloud", action: "client-probe", ...account });
     await assert.rejects(client.evaluate(oldRequest), /account retired|sign-in is required/i);
-    console.log(JSON.stringify({ local, cold, warm, fetches, retiredRejected: true }));
+    console.log(JSON.stringify({ local, cold, warm, native, fetches, retiredRejected: true }));
 }
 
 registerWindow();

@@ -149,10 +149,19 @@ function parseLoadedDraft(value: unknown) {
     return value;
 }
 
-function entry<Fn>(module: Record<string, unknown>, key: string): Fn {
-    const candidate = module[key];
-    if (typeof candidate !== "function") throw new Error("此 App 构建的云端会话入口不可用");
-    return candidate as Fn;
+export const cloudRouteMarkers = ["temporary-chat", "fromChatGptFirstSend", "workTurnVisit", "mv:"];
+
+export function clientRoute(
+    module: Record<string, unknown>,
+    id: ThreadId,
+    projectId: string | null,
+) {
+    const route = object<"mv">(module)?.mv;
+    if (typeof route !== "function") throw new Error("客户端会话路由不可用");
+    const path = route(id, projectId ? { gizmoId: projectId } : {});
+    const expected = cloudConversationPath(id, projectId);
+    if (path !== expected) throw new Error("App 云端会话路由无效");
+    return expected;
 }
 
 export async function cloudWorld(
@@ -200,13 +209,7 @@ export async function cloudWorld(
     const row = data.read(command.id);
     if (row.archived || row.projectId !== command.projectId || !row.activity?.phase)
         throw new Error(waitingForClient);
-    const route = entry<(id: string, input: { gizmoId?: string }) => string>(
-        resolve(['"/c/:conversationId"', '"/g/:gizmoId/c/:conversationId"', "mv:function"]),
-        "mv",
-    );
-    const path = route(command.id, command.projectId ? { gizmoId: command.projectId } : {});
-    const expected = cloudConversationPath(command.id, command.projectId);
-    if (path !== expected) throw new Error("App 云端会话路由无效");
+    const path = clientRoute(resolve(cloudRouteMarkers), command.id, command.projectId);
     current();
     await navigate(path, command.boardRoute);
     current();
