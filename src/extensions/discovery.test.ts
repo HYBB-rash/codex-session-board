@@ -4434,6 +4434,74 @@ test("discovery pages interactive sources across all providers and keeps the new
     );
 });
 
+test("host refresh keeps one identity per thread across reordered page boundaries", async (context) => {
+    const { native, service, settings } = fixture(context);
+    settings.taskState = "host";
+    await mkdir(join(await taskFilesFixture(context, native), "one"));
+    native.history = () => [];
+    const entry = (id: ThreadId) => row(id, { status: { type: "idle" } });
+    native.read = (_host, id) => entry(id);
+    for (const [head, tail] of [
+        [
+            [first, second],
+            [second, vscode],
+        ],
+        [
+            [vscode, first],
+            [first, second],
+        ],
+        [[second, vscode], [first]],
+    ] as const) {
+        const cursors: (string | null)[] = [];
+        native.list = (_host, { archived, cursor }) => {
+            if (archived) return { data: [], nextCursor: null };
+            cursors.push(cursor);
+            return { data: (cursor ? tail : head).map(entry), nextCursor: cursor ? null : "next" };
+        };
+        await service.refresh();
+        const { sessions, recoveringSessions, health } = service.snapshot();
+        assert.equal(health.scanComplete, true);
+        assert.deepEqual(cursors, [null, "next"]);
+        assert.deepEqual(recoveringSessions, []);
+        assert.deepEqual(sessions.map(({ id }) => id).sort(), [first, second, vscode]);
+        assert(sessions.every(({ presence }) => presence === "present"));
+    }
+});
+
+test("a late second Codex page cannot publish either page after an account switch", {
+    timeout: 5000,
+}, async (context) => {
+    const { native, service } = fixture(context);
+    const requested = deferred<void>();
+    const release = deferred<void>();
+    native.list = async (_host, { archived, cursor }) => {
+        if (archived) return { data: [], nextCursor: null };
+        if (native.accountId === "next")
+            return { data: [row(first, { name: "next" })], nextCursor: null };
+        if (!cursor) return { data: [row(first)], nextCursor: "old" };
+        requested.resolve();
+        await release.promise;
+        return { data: [row(second)], nextCursor: null };
+    };
+    const pending = service.refresh();
+    await requested.promise;
+    const initial = service.snapshot().accountScope;
+    native.accountId = "next";
+    release.resolve();
+    await pending;
+    const discarded = service.snapshot();
+    assert.equal(discarded.health.scanComplete, false);
+    assert.deepEqual([...discarded.sessions, ...discarded.recoveringSessions], []);
+    await service.refresh();
+    const next = service.snapshot();
+    assert.notEqual(next.accountScope, initial);
+    assert.deepEqual(
+        next.sessions.map(({ id, title }) => [id, title]),
+        [[first, "next"]],
+    );
+    assert.deepEqual(next.recoveringSessions, []);
+});
+
 test("a repeated discovery cursor preserves read cards and reports the scan as incomplete", async (testContext) => {
     const { native, service } = fixture(testContext);
     const requested: (string | null)[] = [];

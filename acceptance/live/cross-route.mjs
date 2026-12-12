@@ -211,6 +211,12 @@ async function replay(local, id) {
     assert.equal(result.session.note, edit.note);
     const anchor = await target(await start(localHostId));
     await restarted.refresh();
+    const { sessions, recoveringSessions } = restarted.snapshot();
+    assert.deepEqual(
+        sessions.map((card) => [card.hostId, card.id]),
+        [[localHostId, id]],
+    );
+    assert.deepEqual(recoveringSessions, []);
     const sshOperation = await hostEditOperation(remote, edit, id);
     const saved = await tasks.readOperation(anchor, sshOperation);
     assert.equal(saved.committed.note, edit.note);
