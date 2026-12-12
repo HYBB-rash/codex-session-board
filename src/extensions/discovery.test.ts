@@ -657,6 +657,73 @@ test("an SSH edit can be replayed through a verified local owner without publish
     assert.deepEqual((await readdir(ledger)).sort(), [`${first}.1.json`, "identity"]);
 });
 
+async function sshWindow(context: TestContext, shared: boolean) {
+    const { native, service, desktop, settings } = fixture(context);
+    const root = await taskFilesFixture(context, native);
+    settings.taskState = "host";
+    native.hosts = shared ? [localHostId, remoteName] : [remoteName];
+    const thread = row(first, { status: { type: "idle" } });
+    native.list = (host, { archived }) => ({
+        data: host === remoteName && !archived ? [thread] : [],
+        nextCursor: null,
+    });
+    native.read = () => thread;
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert.ok(card && !card.readOnly);
+    const { id, version, inputVersion, sectionVersion } = card;
+    const save = () =>
+        service.update({
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "save-note",
+            note: "confirmed",
+        });
+    const directory = join(root, "one", `enhancer-tasks-v1-${card.accountScope}`);
+    return { native, service, desktop, directory, id, save };
+}
+
+test("an SSH write cannot publish after the peer that proved its journal reconnects", async (context) => {
+    const { native, service, desktop, directory, id, save } = await sshWindow(context, true);
+    const files = native.files;
+    assert(files);
+    native.files = async (method, params, host) => {
+        const result = await files(method, params, host);
+        const path = (params as { path?: string }).path;
+        if (host === remoteName && method === "fs/writeFile" && path?.includes("/.draft-"))
+            reconnectLocal(desktop);
+        return result;
+    };
+    await assert.rejects(save(), /核对|连接/);
+    assert.deepEqual(await readdir(directory), ["identity"]);
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    native.files = files;
+    await service.refresh();
+    assert.equal((await save()).session.note, "confirmed");
+});
+
+test("an SSH reconnect must re-read a previously confirmed version even under the same marker", async (context) => {
+    const { service, desktop, directory, id, save } = await sshWindow(context, false);
+    await save();
+    const path = join(directory, `${first}.1.json`);
+    const original = await readFile(path, "utf8");
+    const replacement = JSON.parse(original);
+    replacement.record.note = "different content";
+    await writeFile(path, JSON.stringify(replacement));
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    await service.refresh();
+    assert.deepEqual(service.snapshot().sessions, []);
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    await writeFile(path, original);
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    await service.refresh();
+    assert.equal(service.snapshot().sessions[0]?.note, "confirmed");
+});
+
 test("a copied SSH marker pauses management before observation and cannot contaminate the local record", async (context) => {
     const { native, service, settings, desktop } = fixture(context);
     const directory = await taskFilesFixture(context, native);
