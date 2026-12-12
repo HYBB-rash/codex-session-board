@@ -1278,7 +1278,7 @@ test("Remote Control remains visible in migration previews without import permis
 });
 
 async function controlFixture(context: TestContext, projects: boolean) {
-    const { native, service, settings, ledgers } = fixture(context);
+    const { native, service, desktop, settings, ledgers } = fixture(context);
     const directory = await taskFilesFixture(context, native);
     native.dataHome = (host) => join(directory, host === controlHost ? "other" : "one");
     const files = native.files;
@@ -1304,7 +1304,93 @@ async function controlFixture(context: TestContext, projects: boolean) {
     native.unarchive = () => {
         writes.push("restore");
     };
-    return { native, service, ledgers, writes };
+    return { native, service, desktop, ledgers, writes };
+}
+
+function holdSecondPage(context: TestContext, native: NativeFixture) {
+    const reading = deferred<void>();
+    const page = deferred<ThreadList>();
+    const list = native.list;
+    context.after(() => page.resolve({ data: [], nextCursor: null }));
+    native.list = async (host, args) => {
+        if (host !== controlHost || args.archived) return list(host, args);
+        if (!args.cursor) return { data: [row(first, { name: "retired" })], nextCursor: "tail" };
+        reading.resolve();
+        return page.promise;
+    };
+    return {
+        started: reading.promise,
+        replace() {
+            native.list = (host, args) =>
+                host === controlHost && !args.archived
+                    ? { data: [row(first, { name: "current" })], nextCursor: null }
+                    : list(host, args);
+        },
+        async deliver() {
+            page.resolve({ data: [row(vscode)], nextCursor: null });
+            await new Promise<void>((resolve) => setImmediate(resolve));
+        },
+    };
+}
+
+function assertControlOffline(
+    offline: ReturnType<ReturnType<typeof createBoardService>["snapshot"]>,
+) {
+    assert.deepEqual(
+        offline.sessions.map(({ id }) => id),
+        [first],
+    );
+    assert.deepEqual(offline.archivedSessions, []);
+    assert.deepEqual(offline.recoveringSessions, []);
+    assert.equal(
+        offline.health.remoteConnections.find((c) => c.hostId === controlHost)?.connected,
+        false,
+    );
+}
+
+for (const timing of ["before", "after"] as const) {
+    test(`Remote Control page two from a retired connection arriving ${timing} the fresh directory`, {
+        timeout: 5000,
+    }, async (context) => {
+        const { native, desktop, service, writes } = await controlFixture(context, true);
+        await service.refresh();
+        const { accountScope } = service.snapshot();
+        const page = holdSecondPage(context, native);
+        const pending = service.refresh();
+        await page.started;
+        const change = (state: string) =>
+            desktop.receive({
+                type: "codex-app-server-connection-changed",
+                hostId: controlHost,
+                state,
+            });
+        change("disconnected");
+        assertControlOffline(service.snapshot());
+        await pending;
+        page.replace();
+        change("connected");
+        const directory = pauseActiveDirectory(context, native);
+        const current = service.refresh();
+        await directory.started;
+        const id = encodeCardId(controlHost, first);
+        if (timing === "before") await page.deliver();
+        assert.ok(!service.snapshot().recoveringSessions.some((card) => card.title === "retired"));
+        await assert.rejects(service.request("/api/open", { id }));
+        directory.release();
+        await current;
+        if (timing === "after") await page.deliver();
+        const fresh = service.snapshot();
+        assert.equal(fresh.accountScope, accountScope);
+        assert.deepEqual(
+            fresh.sessions.filter((card) => !card.archived).map((card) => card.id),
+            [first],
+        );
+        assert.deepEqual(
+            fresh.recoveringSessions.map((card) => [card.id, card.title]),
+            [[id, "current"]],
+        );
+        assert.deepEqual(writes, []);
+    });
 }
 
 for (const projects of [false, true]) {
