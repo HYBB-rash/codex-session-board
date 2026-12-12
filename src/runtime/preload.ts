@@ -53,7 +53,7 @@ import { bindBoardNavigation } from "./board/navigation.js";
 import { createTaskSidebarBoard, type TaskSidebarBoard } from "./board/task-sidebar.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
 import { nativeComposerAccess } from "./composer-access.js";
-import { startUiHost, type UiHost } from "./host.js";
+import { startUiHost, type UiHost, type UiHostOptions } from "./host.js";
 import { whileActive } from "./requests.js";
 import { usesWindowRpc } from "./sidebar-tasks.js";
 import { windowRpc } from "./window-rpc.js";
@@ -320,13 +320,12 @@ function bindTaskCloudWatch(
     };
 }
 
-function desktopBoard(
+function startSessionServices(
     mountBoard: MountBoard,
     mountTasks: MountTasks,
     connectResults: ConnectResults,
     signal: AbortSignal,
-    stop: () => void,
-) {
+): UiHostOptions {
     const desktop = createDesktopConnection(
         {
             bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
@@ -421,8 +420,7 @@ function desktopBoard(
     recent = connectResults(board, signal, () => mountedBoard?.owner);
     relay(board, signal);
     observeDesktop(desktop, board, sends, cloud.observeInBackground, signal);
-    return startUiHost({
-        onPageHide: stop,
+    return {
         fetchState: () => ipcRenderer.invoke("codex-enhancer:ui-items"),
         subscribe(listener, uiSignal) {
             listen(uiSignal, "codex-enhancer:ui-items", listener);
@@ -596,7 +594,13 @@ function desktopBoard(
                 throw error;
             }
         },
-    });
+    };
+}
+
+export interface DesktopRuntime {
+    mountUi(): void;
+    unmountUi(): void;
+    stop(): void;
 }
 
 export function start(
@@ -607,11 +611,25 @@ export function start(
     proof("preload-entered", { protocol: location.protocol, top: window.top === window });
     if (!isNativeDesktopWindow()) return;
     const lifetime = new AbortController();
+    const { signal } = lifetime;
+    let services: UiHostOptions | undefined;
     let ui: UiHost | undefined;
-    const host = {
+    const host: DesktopRuntime = {
+        mountUi() {
+            if (!services || signal.aborted || ui) return;
+            const mounted = startUiHost(services, signal);
+            if (signal.aborted) mounted.stop();
+            else ui = mounted;
+        },
+        unmountUi() {
+            const mounted = ui;
+            ui = undefined;
+            mounted?.stop();
+        },
         stop() {
+            services = undefined;
             try {
-                ui?.stop();
+                host.unmountUi();
             } finally {
                 lifetime.abort();
                 if (window.__codexEnhancerHost === host) delete window.__codexEnhancerHost;
@@ -621,8 +639,9 @@ export function start(
     try {
         window.__codexEnhancerHost?.stop();
         window.__codexEnhancerHost = host;
-        ui = desktopBoard(mountBoard, mountTasks, connectResults, lifetime.signal, host.stop);
-        if (lifetime.signal.aborted) ui.stop();
+        window.addEventListener("pagehide", host.stop, { once: true, signal });
+        services = startSessionServices(mountBoard, mountTasks, connectResults, signal);
+        host.mountUi();
     } catch (error) {
         host.stop();
         proof("preload-failed", {
@@ -633,6 +652,6 @@ export function start(
 
 declare global {
     interface Window {
-        __codexEnhancerHost?: UiHost;
+        __codexEnhancerHost?: DesktopRuntime;
     }
 }

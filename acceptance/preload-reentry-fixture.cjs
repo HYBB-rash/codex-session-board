@@ -170,6 +170,66 @@ async function useAndStopReplacement() {
     );
 }
 
+async function remountUi() {
+    const sidebar = document.createElement("div");
+    sidebar.setAttribute("data-app-action-sidebar-scroll", "");
+    sidebar.style.height = "100px";
+    document.body.prepend(sidebar);
+    install();
+    await settle();
+    const runtime = window.__codexEnhancerHost;
+    const [poll] = polls;
+    const tasks = "[data-codex-enhancer-tasks]";
+    const anchor = "data-codex-enhancer-main-watch";
+    const retired = [];
+    for (let i = 0; i < 20; i++) {
+        const surface = sidebar.querySelector(tasks);
+        const id = `hidden-${i}`;
+        document.querySelector(launcher).click();
+        await settle();
+        check(
+            `mounted surfaces ${i}`,
+            [
+                document.querySelectorAll(page).length,
+                document.querySelectorAll(tasks).length,
+                !!surface?.hasAttribute(anchor),
+            ],
+            [1, 1, true],
+        );
+        runtime.unmountUi();
+        runtime.unmountUi();
+        retired.push(surface);
+        await write(id);
+        check(
+            `unmounted service ${i}`,
+            [
+                ...resources(),
+                polls.has(poll),
+                window.__codexEnhancerHost === runtime,
+                document.querySelectorAll(
+                    `${tasks}, ${launcher}, ${page}, [data-codex-enhancer-task-style]`,
+                ).length,
+                results(id).length,
+            ],
+            [2, 2, 1, 1, 1, true, true, 0, 1],
+        );
+        runtime.mountUi();
+        runtime.mountUi();
+        await settle();
+        check(`remounted resources ${i}`, resources(), [2, 2, 2, 1, 1]);
+    }
+    check(
+        "old surfaces released their main conversation watches",
+        retired.every((node) => node && !node.isConnected && !node.hasAttribute(anchor)),
+        true,
+    );
+    runtime.unmountUi();
+    window.dispatchEvent(new Event("pagehide"));
+    runtime.mountUi();
+    check("hidden pagehide retires the owner permanently", resources(), [1, 1, 1, 0, 0]);
+    sidebar.remove();
+}
+
 async function reconnectAfterPagehide() {
     install();
     await settle();
@@ -234,6 +294,7 @@ ipcRenderer.once("fixture:start", async (_event, entry) => {
         observeResources();
         await replaceTwice();
         await useAndStopReplacement();
+        await remountUi();
         await reconnectAfterPagehide();
         await recoverFromFailedStart();
         ipcRenderer.send("fixture:result", { checks });

@@ -34,7 +34,6 @@ export interface UiHost {
 }
 
 export interface UiHostOptions {
-    onPageHide?(): void;
     fetchState(): Promise<unknown>;
     subscribe(listener: (payload: unknown) => void, signal: AbortSignal): void;
     proof(stage: string, extra?: Record<string, unknown>): void;
@@ -1255,7 +1254,8 @@ function stop(host: HostState, observer: MutationObserver): void {
     }
 }
 
-export function startUiHost(options: UiHostOptions): UiHost {
+export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost {
+    owner?.throwIfAborted();
     const events = new AbortController();
     const { signal } = events;
     const host: HostState = {
@@ -1317,10 +1317,8 @@ export function startUiHost(options: UiHostOptions): UiHost {
         }
         window.addEventListener("resize", () => render(host), { signal });
         document.addEventListener("visibilitychange", () => render(host), { signal });
-        window.addEventListener("pagehide", options.onPageHide ?? stopWatching, {
-            once: true,
-            signal,
-        });
+        if (owner) owner.addEventListener("abort", stopWatching, { once: true, signal });
+        else window.addEventListener("pagehide", stopWatching, { once: true, signal });
         options.subscribe(receive, signal);
         options.fetchState().then(receive, (error: unknown) => {
             if (!signal.aborted) reportFailure(host, error);
