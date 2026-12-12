@@ -26,7 +26,7 @@ export function boardFrame(event: { senderFrame?: FrameIdentity | null }): boole
 
 const boardDocuments = new WeakMap<WebContents, AbortController>();
 
-function boardDocument(sender: WebContents): AbortSignal {
+export function boardDocument(sender: WebContents): AbortSignal {
     const current = boardDocuments.get(sender);
     if (current) return current.signal;
     const lifetime = new AbortController();

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { IpcMain, WebContents } from "electron";
+import type { IpcMain, IpcMainEvent, WebContents } from "electron";
 import { hostUnavailableError } from "../../compat/board-availability.js";
 import { startBoardServer } from "../../compat/server.js";
 import { stateDir } from "../../installer/paths.js";
 import { boardUpdateStatus } from "../../installer/release/store.js";
-import { boardFrame, handleBoard } from "../ipc/guard.js";
+import { boardDocument, boardFrame, handleBoard } from "../ipc/guard.js";
 import { pendingRequests } from "../requests.js";
 import { createWindowWatches, fileWatchChannel } from "./file-watches.js";
 
@@ -87,31 +87,42 @@ export function createBoardRelay<Owner>(
     return { listen, publish, release, reply };
 }
 
+function currentFrame(event: IpcMainEvent) {
+    return (
+        boardFrame(event) &&
+        !event.sender.isDestroyed() &&
+        event.senderFrame === event.sender.mainFrame
+    );
+}
+
 export function createBoardBroker() {
     const relay = createBoardRelay<WebContents>(
         join(stateDir, "session-board"),
         (sender, request) => sender.send("codex-enhancer:board-relay", request),
     );
-    const observed = new WeakSet<WebContents>();
+    const observed = new WeakSet<AbortSignal>();
 
     function register(ipcMain: IpcMain): void {
         const watches = new WeakMap<WebContents, ReturnType<typeof createWindowWatches>>();
-        handleBoard(ipcMain, fileWatchChannel, ({ sender }, host, id, action) => {
+        handleBoard(ipcMain, fileWatchChannel, ({ sender, senderFrame }, host, id, action) => {
+            if (sender.isDestroyed() || senderFrame !== sender.mainFrame)
+                throw new Error("enhancer IPC rejected");
             const update = watches.get(sender) ?? createWindowWatches();
             watches.set(sender, update);
             return update(host, id, action);
         });
         ipcMain.on("codex-enhancer:board-authority", (event, account) => {
-            if (!boardFrame(event) || event.sender.isDestroyed()) return;
+            if (!currentFrame(event)) return;
             const sender = event.sender;
-            if (!observed.has(sender)) {
-                observed.add(sender);
-                sender.once("destroyed", () => relay.release(sender));
+            const document = boardDocument(sender);
+            if (!observed.has(document)) {
+                observed.add(document);
+                document.addEventListener("abort", () => relay.release(sender), { once: true });
             }
             relay.publish(sender, account);
         });
         ipcMain.on("codex-enhancer:board-result", (event, value) => {
-            if (boardFrame(event)) relay.reply(event.sender, value);
+            if (currentFrame(event)) relay.reply(event.sender, value);
         });
         handleBoard(ipcMain, "codex-enhancer:board-update", (_event, start) =>
             boardUpdateStatus(start === true),
