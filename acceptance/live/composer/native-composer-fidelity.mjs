@@ -9,6 +9,7 @@ import {
     replaceEditor,
     twoWindows,
 } from "./native-composer-lifecycle.mjs";
+import { runSavedTodo } from "./native-composer-run.mjs";
 import { replaySettings } from "./native-composer-settings.mjs";
 import {
     board,
@@ -42,9 +43,13 @@ const png =
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 async function checkTodo() {
     const scenario = process.env.COMPOSER_LIVE_SCENARIO;
-    const identity = await seedIdentity(first, scenario === "worktree");
+    const identity = await seedIdentity(
+        first,
+        scenario === "worktree" || scenario === "run-worktree",
+    );
     mark("identity-fixture", identity);
     await until(async () => (await fetch(`${web}/api/sessions`)).ok, "real desktop board broker");
+    if (scenario.startsWith("run")) return runSavedTodo(scenario, selectModelAndEffort);
     if (scenario === "late") return pendingSave();
     if (scenario === "replace") return replaceEditor();
     if (scenario === "settings") return replaySettings();

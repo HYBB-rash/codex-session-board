@@ -130,4 +130,4 @@ async function roundTripWorktree() {
     mark("native-worktree-reopened-and-saved", next.input.settings.worktree);
 }
 
-export { roundTripWorktree };
+export { createGitProject, openProjectTodo, project, roundTripWorktree, selectNativeWorktree };
