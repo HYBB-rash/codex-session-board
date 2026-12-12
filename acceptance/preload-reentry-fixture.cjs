@@ -12,6 +12,7 @@ const sends = [];
 const channels = [relay, native, items];
 const unrelated = [];
 const polls = new Set();
+const deadlines = new Map();
 let initial;
 let mutation;
 let fail = false;
@@ -37,6 +38,20 @@ function check(name, actual, expected) {
 
 function observeResources() {
     for (const channel of channels) ipcRenderer.on(channel, () => unrelated.push(channel));
+    const timeout = window.setTimeout.bind(window);
+    const cancel = window.clearTimeout.bind(window);
+    window.setTimeout = (callback, delay, ...args) => {
+        const id = timeout(() => {
+            deadlines.delete(id);
+            callback(...args);
+        }, delay);
+        deadlines.set(id, delay);
+        return id;
+    };
+    window.clearTimeout = (id) => {
+        deadlines.delete(id);
+        cancel(id);
+    };
     const interval = window.setInterval.bind(window);
     const clearInterval = window.clearInterval.bind(window);
     window.setInterval = (callback, delay, ...args) => {
@@ -162,6 +177,7 @@ async function useAndStopReplacement() {
     const active = window.__codexEnhancerHost;
     active.stop();
     active.stop();
+    check("closing the bundled board leaves no deadlines", [...deadlines.values()], []);
     check("double stop releases all owned resources", resources(), [1, 1, 1, 0, 0]);
     check(
         "stop removes real page and launcher",
@@ -226,6 +242,7 @@ async function remountUi() {
     runtime.unmountUi();
     window.dispatchEvent(new Event("pagehide"));
     runtime.mountUi();
+    check("hidden pagehide leaves no deadlines", [...deadlines.values()], []);
     check("hidden pagehide retires the owner permanently", resources(), [1, 1, 1, 0, 0]);
     sidebar.remove();
 }
