@@ -730,9 +730,21 @@ async function run(client) {
 const target = await until(async () => (await targets())[0], "real Desktop window");
 const client = connect(target);
 try {
-    if (process.env.MODE_SELECTION_LIVE === "stock") {
+    if (["stock", "enhanced"].includes(process.env.MODE_SELECTION_LIVE)) {
         const { verifyModes } = await import("./native-modes.mjs");
-        await verifyModes(client, { clickControl, key, startOrdinary, visibleThread, editor });
+        const enhanced = process.env.MODE_SELECTION_LIVE === "enhanced";
+        if (enhanced) {
+            await shell(client);
+            await seedIdentity(client);
+        }
+        await verifyModes(client, {
+            clickControl,
+            key,
+            startOrdinary,
+            visibleThread,
+            editor,
+            enhanced,
+        });
     } else if (["pointer", "contract"].includes(process.env.DRAWER_LIVE)) {
         const { verifyDrawer } = await import("./native-drawer.mjs");
         await shell(client);

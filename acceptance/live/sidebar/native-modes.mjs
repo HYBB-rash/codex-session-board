@@ -50,18 +50,65 @@ async function readTurn(client, id) {
     }, id);
 }
 
-async function select(client, target, { key, clickControl }) {
+const nativeChoices = ["ChatGPT Work", "Codex"];
+const enhancedPath = [
+    "Codex",
+    "Enhancer",
+    "Codex",
+    "ChatGPT Work",
+    "Enhancer",
+    "ChatGPT Work",
+    "Codex",
+    "Enhancer",
+    "ChatGPT Work",
+    "Enhancer",
+    "Codex",
+    "ChatGPT Work",
+];
+
+async function sidebar(client, target) {
+    const result = await client.call(() => {
+        const tasks = document.querySelector("[data-codex-enhancer-tasks]");
+        const recents = document.querySelector(
+            '[data-app-action-sidebar-section-heading="Recents"]',
+        );
+        return {
+            retained: tasks === window.modeBaseline.tasks,
+            old: Boolean(tasks?.shadowRoot?.getElementById("sidebar-view")),
+            tasks: Boolean(tasks?.shadowRoot?.querySelector(".tasks")?.checkVisibility()),
+            recents: recents?.checkVisibility(),
+            open: Boolean(document.querySelector("[data-codex-enhancer-page]")?.checkVisibility()),
+        };
+    });
+    mark("mode-sidebar", { target, ...result });
+    assert.deepEqual(result, {
+        retained: true,
+        old: false,
+        tasks: target === "Enhancer",
+        recents: target !== "Enhancer",
+        open: false,
+    });
+}
+
+async function select(client, target, { key, clickControl, enhanced }, keyboard) {
     await clickControl(client, trigger);
     await until(
         () => client.evaluate(`${trigger}.ariaExpanded === 'true' && ${menu}?.role === 'menu'`),
         "official menu",
     );
     const choices = await client.evaluate(`${rows}.map(item => item.innerText.split('\\n')[0])`);
-    assert.deepEqual(choices, ["ChatGPT Work", "Codex"]);
+    mark("mode-choices", { target, choices });
+    assert.deepEqual(choices, enhanced ? [...nativeChoices, "Enhancer"] : nativeChoices);
     const option = `${rows}[${choices.indexOf(target)}]`;
-    if (target === "Codex") await clickControl(client, option);
+    if (!keyboard) await clickControl(client, option);
     else {
-        await client.evaluate(`${option}.focus()`);
+        if (target === "Enhancer") {
+            await key(client, "End", 35);
+            await until(
+                () => client.evaluate(`document.activeElement === ${option}`),
+                "keyboard reachability",
+            );
+        } else await client.evaluate(`${option}.focus()`);
         await key(client, "Enter", 13);
     }
     await until(
@@ -82,14 +129,20 @@ async function exerciseModes(client, id, actions) {
     }, "running turn");
     assert.equal(active.thread, id);
     assert.equal(active.turns.length, 1);
+    const turn = active.turns[0].id;
+    const service = actions.enhanced
+        ? await (await import("./native-mode-service.mjs")).observeModes(client, id, turn)
+        : undefined;
     await client.evaluate(
-        `void (window.modeBaseline = { main: ${main}, editor: ${editor}, route: location.href }); ${editor}.focus()`,
+        `void (window.modeBaseline = { main: ${main}, editor: ${editor}, tasks: document.querySelector("[data-codex-enhancer-tasks]"), route: location.href }); ${editor}.focus()`,
     );
     await client.send("Input.insertText", { text: draft });
     await until(() => client.evaluate(`${editor}.textContent === '${draft}'`), "unsent input");
+    if (actions.enhanced) await sidebar(client, "ChatGPT Work");
     await toggleRecents(client, clickControl);
-    for (const target of ["Codex", "ChatGPT Work"]) {
-        const choices = await select(client, target, actions);
+    const path = actions.enhanced ? enhancedPath : ["Codex", "ChatGPT Work"];
+    for (const [index, target] of path.entries()) {
+        const choices = await select(client, target, actions, index % 2 === 1);
         assert.equal(await visibleThread(client), id);
         assert.deepEqual(
             await client.evaluate(`({
@@ -101,12 +154,15 @@ async function exerciseModes(client, id, actions) {
             { main: true, editor: true, route: true, draft },
         );
         assert.deepEqual(await readTurn(client, id), active);
-        mark("stock-mode", { active, target, choices, injected: await checkStock(client) });
+        if (service) {
+            await sidebar(client, target);
+            await service.check(target);
+        } else mark("stock-mode", { active, target, choices, injected: await checkStock(client) });
     }
-    return active.turns[0].id;
+    return { turn, service };
 }
 
-async function checkReply(client, id, turn, visibleThread) {
+async function checkReply(client, id, { turn, service }, visibleThread) {
     const expected = { thread: id, turns: [{ id: turn, status: "completed" }] };
     await until(async () => {
         const result = await readTurn(client, id);
@@ -123,12 +179,13 @@ async function checkReply(client, id, turn, visibleThread) {
     const interrupts = responses.filter((line) => line.includes("method=turn/interrupt ")).length;
     assert.equal(turns, 1);
     assert.equal(interrupts, 0);
-    mark("stock-continuity", {
+    await service?.completed();
+    mark(service ? "enhanced-continuity" : "stock-continuity", {
         build: process.env.APP_BUILD,
         id,
         turns,
         interrupts,
-        injected: await checkStock(client),
+        injected: service ? true : await checkStock(client),
     });
 }
 
@@ -142,7 +199,7 @@ export async function verifyModes(client, actions) {
         "official workspace",
         32000,
     );
-    await checkStock(client);
+    if (!actions.enhanced) await checkStock(client);
     assert.ok(await client.evaluate(`${trigger}.ariaLabel.endsWith("ChatGPT Work")`));
     const prompt = "hold the response through mode selection";
     const { promise, resolve } = Promise.withResolvers();
