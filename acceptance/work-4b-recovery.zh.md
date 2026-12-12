@@ -1,6 +1,6 @@
 # 工作 4B 断线与逐条恢复复验
 
-2026 年 12 月 13 日从本地 `main` 的 `75c0d0f1` 创建独立工作树，使用临时家目录、测试账本和独立构建。目标见[能力、在线与恢复](../docs/product-principles.zh.md#connectivity-and-recovery)。本次只复验已有行为，工作 3 的资源释放和 4A 的目录交错仍待联合验收。
+2026 年 12 月 13 日从本地 `main` 的 `75c0d0f1` 创建独立工作树，使用临时家目录、测试账本和独立构建。目标见[能力、在线与恢复](../docs/product-principles.zh.md#connectivity-and-recovery)。本次只复验已有行为，工作 3 的资源释放须按运行时验收记录单独核实。
 
 ## 隔离实测
 
@@ -19,6 +19,10 @@ npm run build
 node --test --test-name-pattern='Remote Control|an unreadable host task|a saved deferral waits|restore resumes' dist/extensions/discovery.test.js
 node --test --test-name-pattern='Remote Control|SSH host|recovery|session placement updates|offline snapshot' acceptance/board-interaction.test.mjs
 ```
+
+## 目录刷新期间断线
+
+合入 [4A 的 Codex 目录验证](session-directory.zh.md#codex-分页与多入口) `5798a2ff` 后，在 Remote Control 第一页返回、第二页未返回时断线。`379e70b0` 用 `accountScope` 和卡片 `id` 比对快照。断线后立即读取，只剩本机同 ID 的活动会话，远控显示离线，其活动、归档和恢复项均隐藏。旧第二页分别在新目录之前和之后到达，新快照均只保留当前远控标题和受限恢复入口，远控未写入。此处直接读取服务快照，订阅刷新和浮窗行为需另验。
 
 ## 未通过的反例
 
