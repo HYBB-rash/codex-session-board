@@ -26,4 +26,4 @@ On the same host, ledger access and task readback are separate checks. After res
 
 ## Cloud turn verification
 
-Receipts bind to a document, workspace and conversation. Directory receipts authorize observation only. Notes and priorities require a separate client detail check. Lost evidence revokes edit access and preserves the ledger. [Receipts](../../src/runtime/board/authority/cloud-record-evidence.ts) · [Regression](../../src/runtime/board/authority/cloud-client-board.test.ts)
+Native identity checks can finish after switching back. [Ledger access](../../src/runtime/board/authority/cloud-ledger.test.ts) binds to one document visit. Changed or unavailable identity ends that visit even if the other workspace never opens the board. Returning preserves records and requires fresh conversation evidence. Directory receipts authorize observation only. Manual saves require client detail. [Receipts](../../src/runtime/board/authority/cloud-record-evidence.ts) · [Regression](../../src/runtime/board/authority/cloud-client-board.test.ts)

@@ -26,4 +26,4 @@
 
 ## 云端轮次核对
 
-回执绑定文档、工作区和会话。目录轮次回执仅用于观察。备注和优先级另行核实客户端详情。轮次失效时撤销保存资格，保留账本。[回执归属](../../src/runtime/board/authority/cloud-record-evidence.ts) · [云端回归](../../src/runtime/board/authority/cloud-client-board.test.ts)
+原生身份核对可能在切回原账号后才返回。[账本访问](../../src/runtime/board/authority/cloud-ledger.test.ts)绑定发起文档的本次访问。即使中途没打开看板，发现身份变化或无法确认时也撤销旧资格。切回后沿用原记录，重新核对会话。目录回执只用于观察，人工保存另需客户端详情。[回执归属](../../src/runtime/board/authority/cloud-record-evidence.ts) · [云端回归](../../src/runtime/board/authority/cloud-client-board.test.ts)
