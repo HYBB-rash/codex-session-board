@@ -1,0 +1,200 @@
+import assert from "node:assert/strict";
+import { execFile, fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { accountKey, createDesktopConnection } from "../dist/extensions/desktop/connection.js";
+import { sha256Hex } from "../dist/extensions/encoding.js";
+import { emptyLedger } from "../dist/extensions/ledger.js";
+import { createBoardService } from "../dist/extensions/service.js";
+import { defaults } from "../dist/extensions/settings.js";
+
+const owner = { accountId: "account", userId: "user", sections: [] };
+const scope = await sha256Hex(accountKey(owner));
+const thread = {
+    id: "00000000-0000-4000-8000-000000000011",
+    name: "[待审阅]【进行中】 User-owned title",
+    cwd: "/fixture",
+    source: "vscode",
+    status: { type: "idle" },
+    createdAt: 1,
+    updatedAt: 1,
+    turns: [],
+    projectId: null,
+    section: null,
+    ephemeral: false,
+};
+const execute = promisify(execFile);
+const revision = (version) => `${thread.id}.${version}.json`;
+
+async function prepare(context) {
+    const home = await mkdtemp(join(tmpdir(), "enhancer-host-commit-"));
+    context.after(() => rm(home, { recursive: true, force: true }));
+    const directory = join(home, `enhancer-tasks-v1-${scope}`);
+    await mkdir(directory);
+    await writeFile(join(directory, "identity"), crypto.randomUUID());
+    const legacy = JSON.stringify({
+        record: { version: 1, inputVersion: 0, note: "before", title: {} },
+        operation: crypto.randomUUID(),
+        confirmedAt: 1,
+    });
+    await writeFile(join(directory, revision(1)), legacy);
+    return { home, directory, legacy };
+}
+
+async function native(method, params, publish) {
+    const { path, command, cwd } = params;
+    switch (method) {
+        case "thread/list":
+            return { data: params.archived ? [] : [thread], nextCursor: null };
+        case "thread/loaded/list":
+        case "thread/turns/list":
+        case "project/list":
+            return { data: [], nextCursor: null };
+        case "thread/read":
+            return { thread };
+        case "fs/watch":
+        case "fs/unwatch":
+            return {};
+        case "fs/readDirectory":
+            return {
+                entries: (await readdir(path, { withFileTypes: true })).map((entry) => ({
+                    fileName: entry.name,
+                    isFile: entry.isFile(),
+                })),
+            };
+        case "fs/readFile":
+            return { dataBase64: await readFile(path, "base64") };
+        case "fs/writeFile":
+            await writeFile(path, params.dataBase64, "base64");
+            return {};
+        case "fs/remove":
+            await rm(path, { force: true });
+            return {};
+        case "command/exec": {
+            const run = () =>
+                execute(command[0], command.slice(1), { cwd }).then(
+                    () => ({ exitCode: 0 }),
+                    (error) => ({ exitCode: error.code, stderr: error.stderr }),
+                );
+            return command.at(-1) === revision(2) ? publish(run) : run();
+        }
+        default:
+            assert.fail(method);
+    }
+}
+
+function board(home, publish) {
+    globalThis.window = globalThis;
+    const desktop = createDesktopConnection({
+        bootstrap: () => ({ catalogHostIds: ["local"] }),
+        async sidebar({ kind }) {
+            if (kind === "context") return owner;
+            if (kind === "data-home") return home;
+            if (kind === "side-chat-links") return { kind: "available", links: [] };
+            assert.fail(kind);
+        },
+        async send({ hostId, request: { id, method, params } }) {
+            const message = await native(method, params, publish).then(
+                (result) => ({ id, result }),
+                (error) => ({ id, error: { message: error.message } }),
+            );
+            desktop.receive({ type: "mcp-response", hostId, message });
+        },
+    });
+    return createBoardService(desktop, {
+        load: async () => ({ records: {}, legacyCachedCards: [] }),
+        loadLedger: async () => emptyLedger(),
+        settings: async () => ({ ...defaults, taskState: "host" }),
+        authority() {},
+        proof() {},
+    });
+}
+
+async function worker(home, note) {
+    let published = 0;
+    const service = board(home, async (run) => {
+        process.send("ready");
+        await once(process, "message");
+        const result = await run();
+        if (result.exitCode === 0) published++;
+        return result;
+    });
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert.equal(card.version, 1);
+    assert.equal(card.accountScope, scope);
+    const { id, version, inputVersion, sectionVersion } = card;
+    const edit = {
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "defer",
+        note,
+        deferReason: note,
+    };
+    const outcome = await service.request("/api/state", edit).then(
+        () => "committed",
+        (error) => error.name,
+    );
+    await service.refresh();
+    const [current] = service.snapshot().sessions;
+    process.send({ outcome, published, edit, current });
+}
+
+async function race(context, home) {
+    const children = ["first", "second"].map((note) =>
+        fork(import.meta.filename, ["--worker", home, note], { timeout: 15000 }),
+    );
+    context.after(() => {
+        for (const child of children) child.kill();
+    });
+    const exited = children.map((child) => once(child, "exit"));
+    const results = children.map(async (child, index) => {
+        const messages = [];
+        child.on("message", (message) => {
+            if (message === "ready") {
+                child.ready = true;
+                if (children.every((peer) => peer.ready))
+                    for (const peer of children) peer.send("go");
+            } else messages.push(message);
+        });
+        assert.deepEqual(await exited[index], [0, null]);
+        assert.equal(messages.length, 1);
+        return messages[0];
+    });
+    return Promise.all(results);
+}
+
+if (process.argv[2] === "--worker") {
+    await worker(process.argv[3], process.argv[4]);
+} else {
+    test("two local services race from the same legacy revision and read back one decision", async (context) => {
+        const { home, directory, legacy } = await prepare(context);
+        const results = await race(context, home);
+        const winner = results.find(({ outcome }) => outcome === "committed");
+        assert.ok(winner);
+        assert.equal(results.find((result) => result !== winner).outcome, "TaskConflict");
+        assert.equal(
+            results.reduce((sum, result) => sum + result.published, 0),
+            1,
+        );
+        assert.equal(await readFile(join(directory, revision(1)), "utf8"), legacy);
+        const { record } = JSON.parse(await readFile(join(directory, revision(2)), "utf8"));
+        assert.equal(Object.hasOwn(record, "title"), false);
+        assert.equal(record.decision, "defer");
+        assert.equal(record.note, winner.edit.note);
+        assert.equal(record.deferred.reason, winner.edit.deferReason);
+        assert.deepEqual((await readdir(directory)).sort(), [revision(1), revision(2), "identity"]);
+        for (const { current } of results) {
+            assert.equal(current.note, winner.edit.note);
+            assert.equal(current.state, "deferred");
+            assert.equal(current.version, 2);
+            assert.equal(current.title, thread.name);
+        }
+    });
+}
