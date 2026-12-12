@@ -34,4 +34,6 @@ bash acceptance/live/sidebar/run-native-runtime.sh --restart
 
 [打包重入](preload-reentry-fixture.cjs)在隔离 Electron 中使用模拟桌面消息，验证完整卸载、原定时器身份、重复调用、替换、迟到结果与半途启动失败。运行入口为 [Electron 夹具](verify-preload-reentry.cjs)，传入空白用户目录。[主机代次](../src/extensions/desktop/connection.test.ts)和[打开时序](../src/extensions/discovery.test.ts)使用受控回执。真实主机故障不能仅由模拟推断。
 
+复现 [4B 的旧首发回调](work-4b-recovery.zh.md#chat-和-work-的恢复边界)。同一账号离线再接入后，旧回调能新建恢复项，已开始读取的旧确认也能改掉卡片显示的标题。[客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts)模拟这两种时序，核对重连后旧首发、旧表单和旧确认失效，新提交仍能生效。记录身份不变。
+
 [三模式](native-modes.zh.md)、[抽屉](native-drawer.zh.md)和[浮窗](native-interactions.zh.md)须在 UI 接入后再验。尤其是旧宽看板下两次 Escape 曾中断 Agent，正常开合结果不能覆盖该键盘路径。真实登录的 Chat、Work、跨设备 SSH、配对的 Remote Control、真实多窗口并发投递、macOS 和 Windows 均未验。目录和离线资格的独立缺口分别见 [4A](session-directory.zh.md) 与 [4B](work-4b-recovery.zh.md)。
