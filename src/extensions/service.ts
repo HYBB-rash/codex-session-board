@@ -188,13 +188,14 @@ interface HostSnapshot {
         store: Awaited<ReturnType<ReturnType<typeof createTaskStore>["target"]>>;
         confirmedAt: number;
         claims: Map<string, ArchiveClaim>;
-        failures: Map<ThreadId, TaskReadFailure>;
+        unverified: Map<ThreadId, TaskReadIssue>;
     };
     taskError?: string;
     taskPeers?: HostConnection[];
 }
 
-type TaskReadFailure = { version: number; retryAt: number };
+type TaskVersionChecks = Map<ThreadId, () => Promise<void>>;
+type TaskReadIssue = { version: number; retryAt: number; reading?: true };
 
 interface HistoryRead {
     sequence: number;
@@ -756,7 +757,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             !supportsTaskWrites(connection.hostId) ||
             host?.tasks?.store.connection.epoch !== connection.epoch ||
             host.tasks.store.scope !== requiredScope() ||
-            host.tasks.failures.has(threadId)
+            host.tasks.unverified.has(threadId)
         )
             throw new Error(error ?? "目标主机的任务记录尚未确认");
         return host.tasks.store;
@@ -1114,7 +1115,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const confirmed = (card: Card) => {
             if (
                 hostTasks() &&
-                (host.taskError || !host.tasks || host.tasks.failures.has(card.threadId))
+                (host.taskError || !host.tasks || host.tasks.unverified.has(card.threadId))
             )
                 return false;
             if (card.archived) return archiveWasRead(host);
@@ -1152,14 +1153,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
     }
 
-    async function readTaskVersions(
+    function taskVersionChecks(
         store: Awaited<ReturnType<typeof taskStore.target>>,
         host: HostSnapshot,
         versions: Awaited<ReturnType<typeof taskStore.heads>>["versions"],
         account: string,
     ) {
-        const failures = new Map<ThreadId, TaskReadFailure>();
-        const previous = host.tasks?.store === store ? host.tasks.failures : undefined;
+        const unverified = new Map<ThreadId, TaskReadIssue>();
+        const checks: TaskVersionChecks = new Map();
+        const previous = host.tasks?.store === store ? host.tasks.unverified : undefined;
         const threads = new Set([...host.active.keys(), ...host.archived.keys()]);
         for (const threadId of threads) {
             const version = versions.get(threadId)?.sequence ?? 0;
@@ -1170,17 +1172,28 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 !previous?.has(threadId)
             )
                 continue;
-            const failure = await readTaskVersion(
-                store,
-                threadId,
-                version,
-                account,
-                id,
-                previous?.get(threadId),
-            );
-            if (failure) failures.set(threadId, failure);
+            unverified.set(threadId, { version, retryAt: 0, reading: true });
+            checks.set(threadId, async () => {
+                const failure = await readTaskVersion(
+                    store,
+                    threadId,
+                    version,
+                    account,
+                    id,
+                    previous?.get(threadId),
+                );
+                if (failure) unverified.set(threadId, failure);
+                else unverified.delete(threadId);
+            });
         }
-        return failures;
+        return { unverified, checks };
+    }
+
+    async function checkRemainingVersions(checks: TaskVersionChecks) {
+        for (const [id, read] of checks) {
+            checks.delete(id);
+            await read();
+        }
     }
 
     async function readTaskVersion(
@@ -1189,12 +1202,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         version: number,
         account: string,
         id: string,
-        retry?: TaskReadFailure,
-    ): Promise<TaskReadFailure | undefined> {
+        retry?: TaskReadIssue,
+    ): Promise<TaskReadIssue | undefined> {
         if (version < (runtime.records[id]?.version ?? 0)) return { version, retryAt: 0 };
         if (retry?.version === version && retry.retryAt > Date.now()) return retry;
         try {
             const record = await taskStore.read(store, threadId, version);
+            desktop.assertCurrent(store.connection);
             const confirmed = runtime.records[id];
             if (confirmed?.version === version && !sameJsonValue(record, confirmed))
                 throw new Error("同版本的宿主任务读回已变更");
@@ -1220,6 +1234,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (runtime.settings.taskState === "host") host.taskPeers = [anchor.connection];
     }
 
+    function retireReplacedLedger(host: HostSnapshot, hostId: HostId, next: string) {
+        if (!host.tasks || host.tasks.store.id === next) return;
+        for (const id of Object.keys(runtime.records))
+            if (cardThread(id).hostId === hostId) delete runtime.records[id];
+    }
+
     async function refreshTasks(
         connection: HostConnection,
         host: HostSnapshot,
@@ -1231,16 +1251,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const { versions, claims } = await taskStore.heads(store);
             requireAccount(account);
             if (isSshHost(connection.hostId)) await verifySshRoute(host, store);
-            if (host.tasks && host.tasks.store.id !== store.id)
-                for (const id of Object.keys(runtime.records))
-                    if (cardThread(id).hostId === connection.hostId) delete runtime.records[id];
-            const failures = await readTaskVersions(store, host, versions, account);
-            requireAccount(account);
+            retireReplacedLedger(host, connection.hostId, store.id);
+            const { unverified, checks } = taskVersionChecks(store, host, versions, account);
+            if (
+                runtime.settings.taskState === "migration" ||
+                runtime.ledger.archiveMigrationEnabled
+            )
+                await checkRemainingVersions(checks);
+            requireAccountVisit(context);
             desktop.assertCurrent(connection);
-            host.tasks = { store, confirmedAt: Date.now() / 1000, claims, failures };
+            host.tasks = { store, confirmedAt: Date.now() / 1000, claims, unverified };
             delete host.taskError;
+            return checks;
         } catch (error) {
             host.taskError = errorText(error);
+            return undefined;
         }
     }
 
@@ -1326,14 +1351,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host: HostSnapshot,
         context: SidebarContext,
     ) {
-        if (hostTasks()) await refreshTasks(connection, host, context);
+        const checks = hostTasks() ? await refreshTasks(connection, host, context) : undefined;
         if (taskRouteError(host)) return readHistory(connection, host, context, []);
         if (runtime.ledger.archiveMigrationEnabled)
             await migrateArchiveHost(connection, host, context);
         await Promise.all([
             finishArchiveRefresh(connection, host).then(() => sideChats.refresh(connection)),
             runtime.settings.taskState !== "migration"
-                ? observeHost(connection, host, context)
+                ? observeHost(connection, host, context, checks)
                 : readHistory(connection, host, context, []),
         ]);
     }
@@ -1536,6 +1561,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         connection: HostConnection,
         host: HostSnapshot,
         context: SidebarContext,
+        checks: TaskVersionChecks = new Map(),
     ): Promise<void> {
         const pending = runtime.runtimeDirty.get(connection.hostId);
         const dirty = pending?.epoch === connection.epoch ? pending.ids : new Set<ThreadId>();
@@ -1543,13 +1569,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const realtime: Thread[] = [];
         const history: Thread[] = [];
         host.active.forEach((thread) => {
-            if (
-                !host.currentActive.has(thread.id) ||
-                host.tasks?.failures.has(thread.id) ||
-                !canWrite(runtime.settings, thread.id)
-            )
+            if (!host.currentActive.has(thread.id) || !canWrite(runtime.settings, thread.id))
                 return;
-            const retry = turnRetry(connection, thread);
+            const retry = checks.has(thread.id) ? undefined : turnRetry(connection, thread);
             if (retry && retry.after > Date.now() && !dirty.has(thread.id)) {
                 host.runtimeError ??= "部分会话等待重新核对";
                 return;
@@ -1560,13 +1582,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 observeImmediately(connection, thread, context, realtime.length + history.length);
             (observeNow ? realtime : history).push(thread);
         });
-        await observeBatch(connection, host, context, realtime, dirty);
+        await observeBatch(connection, host, context, realtime, dirty, checks);
         host.runtimeVerified =
             host.scanComplete === true &&
             !host.taskError &&
-            !host.tasks?.failures.size &&
+            !host.tasks?.unverified.size &&
             !host.runtimeError;
-        await readHistory(connection, host, context, history);
+        await readHistory(
+            connection,
+            host,
+            context,
+            history.filter((thread) => !host.tasks?.unverified.has(thread.id)),
+        );
     }
 
     async function observeBatch(
@@ -1575,6 +1602,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         context: SidebarContext,
         realtime: Thread[],
         dirty: Set<ThreadId>,
+        checks: TaskVersionChecks,
     ) {
         const queue = realtime.values();
         const observe = async (thread: Thread) => {
@@ -1588,12 +1616,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const worker = async () => {
             for (const thread of queue) {
                 if (!isCurrentConnection(desktop, connection)) return;
-                await observe(thread);
+                const read = checks.get(thread.id);
+                if (read) {
+                    checks.delete(thread.id);
+                    await read();
+                }
+                if (!host.tasks?.unverified.has(thread.id)) await observe(thread);
             }
+            await checkRemainingVersions(checks);
         };
-        await Promise.all(
-            Array.from({ length: Math.min(hostTasks() ? 4 : 1, realtime.length) }, worker),
-        );
+        const count = Math.min(hostTasks() ? 4 : 1, Math.max(realtime.length, checks.size));
+        await Promise.all(Array.from({ length: count }, worker));
     }
 
     function replyThreads(host: HostSnapshot) {
@@ -1960,7 +1993,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             host?.tasks &&
                 host.tasks.store.connection.epoch === host.connection?.epoch &&
                 !taskRouteError(host) &&
-                !host.tasks.failures.has(threadId) &&
+                !host.tasks.unverified.has(threadId) &&
                 runtime.settings.taskState !== "migration",
         );
     }
@@ -2069,7 +2102,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 const confirmedAt = last?.taskStateConfirmedAt;
                 const host = runtime.hosts.get(hostId);
                 const retryAt =
-                    host?.tasks?.failures.get(card.threadId)?.retryAt ??
+                    host?.tasks?.unverified.get(card.threadId)?.retryAt ??
                     currentHistoryRead(hostId, id)?.retry?.after;
                 recoveringSessions.push({
                     id,
@@ -2252,15 +2285,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         });
     }
 
+    function unverifiedTaskReason(host: HostSnapshot, threadId: ThreadId): string | undefined {
+        const error = taskRouteError(host);
+        if (error) return error;
+        if (!host.tasks || host.tasks.store.connection.epoch !== host.connection?.epoch)
+            return "宿主账本待核对";
+        const issue = host.tasks.unverified.get(threadId);
+        if (issue) return issue.reading ? "宿主任务记录待核对" : "宿主任务记录暂不可读取";
+        return undefined;
+    }
+
     function activeRecoveryReason(hostId: HostId, threadId: ThreadId): string | undefined {
         if (runtime.settings.taskState !== "host") return;
         const host = runtime.hosts.get(hostId);
-        if (!confirmedThreads(host)?.has(threadId)) return host?.error ?? "会话目录待核对";
-        const error = taskRouteError(host);
-        if (error) return error;
-        if (!host?.tasks || host.tasks.store.connection.epoch !== host.connection?.epoch)
-            return "宿主账本待核对";
-        if (host.tasks.failures.has(threadId)) return "宿主任务记录暂不可读取";
+        if (!host || !confirmedThreads(host)?.has(threadId)) return host?.error ?? "会话目录待核对";
+        const issue = unverifiedTaskReason(host, threadId);
+        if (issue) return issue;
         const thread = host.active.get(threadId);
         const id = encodeCardId(hostId, threadId);
         const record = runtime.records[id] ?? emptyRecord;
@@ -2394,7 +2434,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const tasks = runtime.hosts.get(target.connection.hostId)?.tasks;
         if (tasks?.store === target && version > 0)
-            tasks.failures.set(thread, { version, retryAt: 0 });
+            tasks.unverified.set(thread, { version, retryAt: 0 });
         return refresh().catch(() => undefined);
     }
 
@@ -4326,7 +4366,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function retryFailedReads() {
         for (const read of runtime.historyReads.values()) if (read.retry) read.retry.after = 0;
         for (const { tasks } of runtime.hosts.values())
-            for (const failure of tasks?.failures.values() ?? []) failure.retryAt = 0;
+            for (const issue of tasks?.unverified.values() ?? []) issue.retryAt = 0;
     }
 
     async function refreshSnapshot(account?: string, retry = false) {
