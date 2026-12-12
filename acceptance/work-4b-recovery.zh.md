@@ -1,0 +1,27 @@
+# 工作 4B 断线与逐条恢复复验
+
+2026 年 12 月 13 日从本地 `main` 的 `75c0d0f1` 创建独立工作树，使用临时家目录、测试账本和独立构建。目标见[能力、在线与恢复](../docs/product-principles.zh.md#connectivity-and-recovery)。本次只复验已有行为，工作 3 的资源释放和 4A 的目录交错仍待联合验收。
+
+## 隔离实测
+
+执行 `npm run build` 和 `bash acceptance/live/run-cross-route.sh`。同一 Linux 用户的本机与回环 OpenSSH 分别启动桌面版附带的 App Server。旧连接失效，新连接读回版本 3，版本 4 丢回执后读回成功。SSH 已发布的版本 6 在断线后按原请求核对，最新版本 7 保留，三次重放未增加发布尝试。[实测脚本和适用范围](cross-route-authority.zh.md#发布后断线与重放)
+
+账号和桌面连接通知由脚本提供。未使用真实配对的 Remote Control，未验证跨机器断线、原生浮窗关闭、专注模式返回及未发送输入保留。不能据此开放原生只读或远控管理。
+
+## 模拟回归
+
+[服务测试](../src/extensions/discovery.test.ts)用临时宿主账本和模拟原生连接。`5c63e300` 覆盖 SSH 与 Remote Control 读到同一账本的两种顺序。原生取消归档已生效，旧连接在回执到达前断开。让旧回执在新目录读回之前或确认归列之后到达，均无重复原生写入。离线快照无活动、恢复或归档卡片。新目录待核对时不能打开。经当前连接核对原操作后，只返回一张原状态、原备注的 SSH 卡片。
+
+`be9587f6` 的旧用例要求独立 Remote Control 可写。在本次基线上重放时，第一处可写断言即被拒绝，未到达归列断言。`5a86bac5` 后独立远控只验证发现与受限读取。可写路径上的归列回执由上面的 SSH 用例单独验证。[路由证据](cross-route-authority.zh.md#模拟覆盖)
+
+```sh
+npm run build
+node --test --test-name-pattern='Remote Control|an unreadable host task|a saved deferral waits|restore resumes' dist/extensions/discovery.test.js
+node --test --test-name-pattern='Remote Control|SSH host|recovery|session placement updates|offline snapshot' acceptance/board-interaction.test.mjs
+```
+
+## 未通过的反例
+
+复跑 `885b34dd` 留存的 4V 探针。SSH 会话在空轮次下只保存备注，断线后目录仍为 `idle`，当前轮次读取失败。独立 SSH 和与 Remote Control 配对的 SSH 均错误回到待审阅，可以打开并将高优先级写入临时账本。改备注、搁置与归档均未成功。已保存执行阶段的对照组仍留在恢复区，同机另一条能完成编辑、归档与恢复。恢复读取后，故障会话按新失败轮次归入已阻塞，原备注保留。
+
+该反例发生在[宿主状态核对](../src/extensions/service.ts)将无已保存阶段的空闲会话按历史处理时。成功读到空列表与未能读到当前轮次需要分别验证。目录在线、旧回执或已有备注均不足以证明当前执行事实。
