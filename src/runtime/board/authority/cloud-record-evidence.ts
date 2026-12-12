@@ -65,6 +65,17 @@ export function createCloudRecordEvidence() {
     const documents = new WeakMap<object, Visit>();
     let sequence = 0;
 
+    function checkAccount(document: object) {
+        const started = documents.get(document);
+        return (scope?: string) => {
+            const active = documents.get(document);
+            const matches = active && scope && active.workspace === workspaces.get(scope);
+            if (active !== started) return !started && Boolean(matches);
+            if (active && !matches) documents.delete(document);
+            return true;
+        };
+    }
+
     function visit(scope: string, document: object) {
         const workspace = workspaces.get(scope) ?? new Map<ThreadId, ThreadRead>();
         workspaces.set(scope, workspace);
@@ -187,6 +198,7 @@ export function createCloudRecordEvidence() {
     }
 
     return {
+        checkAccount,
         visit,
         begin,
         inspectDirectory,

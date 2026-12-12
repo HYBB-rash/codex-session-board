@@ -8,7 +8,12 @@ import {
 } from "../../../extensions/cloud-directory.js";
 import type { CloudReplies, CloudRequest } from "../../../extensions/desktop/cloud.js";
 import type { CloudProjectTargets } from "../../../extensions/desktop/cloud-project-actions.js";
-import { accountKey, cloudThreadId, type ThreadId } from "../../../extensions/desktop/identity.js";
+import {
+    accountKey,
+    cloudThreadId,
+    type DesktopAccount,
+    type ThreadId,
+} from "../../../extensions/desktop/identity.js";
 import { boardDesktopAccount, boardDesktopRequest } from "../../../extensions/desktop/main.js";
 import { readSettings } from "../../../extensions/settings.js";
 import { isRecord, object } from "../../../object.js";
@@ -92,6 +97,30 @@ export function createCloudHost(
         return owner;
     }
 
+    function accountCheck(document?: object) {
+        const check = document && observations.checkAccount(document);
+        return {
+            observeContext(value: unknown) {
+                const { accountId, userId } = object<"accountId" | "userId">(value) ?? {};
+                if (typeof accountId === "string" && typeof userId === "string")
+                    check?.(cloudWorkspaceScope(accountKey({ accountId, userId })));
+                else check?.();
+            },
+            requireAccess(scope: string, owner: DesktopAccount) {
+                const account = accountKey(owner);
+                const actual = cloudWorkspaceScope(account);
+                if (check?.(actual) === false || actual !== scope)
+                    throw new Error("App 工作区已变更");
+                requireEnabled(account, scope);
+                if (document) observations.visit(scope, document);
+            },
+            failed(error: unknown): never {
+                check?.();
+                throw error;
+            },
+        };
+    }
+
     function requireEnabled(account: string, scope: string) {
         if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
     }
@@ -144,6 +173,12 @@ export function createCloudHost(
         sender?: object,
         checkpoint?: CloudDirectoryCheckpoint,
     ) {
+        if (sender && object<"kind">(command)?.kind === "context") {
+            const check = accountCheck(sender);
+            const context = await boardDesktopRequest(execute, command).catch(check.failed);
+            check.observeContext(context);
+            return context;
+        }
         return boardDesktopRequest(execute, command, {
             checkpoint,
             async change(change, send) {
@@ -255,9 +290,11 @@ export function createCloudHost(
             const update = object<"account" | "id">(input);
             const scope = typeof input === "string" ? input : update?.account;
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
-            const owner = await checkedOwner(scope, execute);
-            requireEnabled(accountKey(owner), scope);
-            if (document) observations.visit(scope, document);
+            const check = accountCheck(document);
+            const owner = await boardDesktopAccount(execute, "App 工作区不可用").catch(
+                check.failed,
+            );
+            check.requireAccess(scope, owner);
             if (typeof input === "string") return store(input);
             const id = typeof update?.id === "string" && cloudThreadId(scope, update.id);
             if (!document || !update || !id) throw new Error("云端会话缺少当前原生轮次证据");
