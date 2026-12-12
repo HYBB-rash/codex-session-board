@@ -1,6 +1,6 @@
 # 工作 4B 断线与逐条恢复复验
 
-2026 年 12 月 13 日从本地 `main` 的 `75c0d0f1` 创建独立工作树，使用临时家目录、测试账本和独立构建。目标见[能力、在线与恢复](../docs/product-principles.zh.md#connectivity-and-recovery)。本次只复验已有行为，工作 3 的资源释放须按运行时验收记录单独核实。
+2026 年 12 月 13 日从本地 `main` 的 `75c0d0f1` 创建独立工作树，使用临时家目录、测试账本和独立构建。目标见[能力、在线与恢复](../docs/product-principles.zh.md#connectivity-and-recovery)。先做独立复验，待[工作 3 运行时验收](runtime-isolation.zh.md) `823c6d29` 合入后开始修复。
 
 ## 隔离实测
 
@@ -35,6 +35,10 @@ node --test --test-name-pattern='Remote Control|SSH host|recovery|session placem
 [客户端回归](../src/runtime/board/authority/cloud-client-board.test.ts) `3a6927a0 从两条已确认会话开始。模拟离线后，客户端只报告离线，活动、恢复和归档列表为空，旧卡不能核对编辑资格。重连后 Chat 有客户端详情，Work 只有摘要。Chat 恢复正常，Work 留在恢复区并保留上次确认的状态和时间。详情恢复后两条回到正常列表，账本内容保持不变。
 
 另以 [4A 分页夹具](session-directory.mjs)的隔离副本替换在线信号，分别在 Chat、Work 第二页返回前断线。上述隔离结果可复现。另一个模拟在重连后送达旧访问的首发回调，客户端仍能登记一条恢复项，未证明它能取得管理资格。未使用真实账号或在线数据，分页重叠的缺口见[目录记录](session-directory.zh.md#单独复现的漏项)。
+
+## 断线时的窗口与订阅
+
+`4bf9e306` 在没有侧聊观察的远控主机断线时也发布快照。[Electron 断线夹具](preload-disconnect-fixture.cjs)通过正式打包的窗口入口施加模拟 SSH 通知。运行 `electron acceptance/verify-preload-reentry.cjs <空白用户目录> --disconnect`，修复前 23 项中失败 4 项，普通与专注浮窗未释放，原看板均不可交互。修复后 23 项全过，同一输入框仍挂载且保留内容，原看板恢复焦点，本机同 ID 浮窗不受影响。另用新目录去掉 `--disconnect` 重跑，89 项重入检查通过。合成文本框不能证明真实远端 Composer 保留所有附件或输入状态。
 
 ## 未通过的反例
 
