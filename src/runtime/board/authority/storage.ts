@@ -181,8 +181,13 @@ export function boardStorageChannels(
     }
 
     function cloudRecord(value: unknown): unknown {
-        if (typeof value === "string" && /^[\da-f]{64}$/.test(value))
-            return cloudRecords.account(value);
+        if (typeof value === "string" && /^[\da-f]{64}$/.test(value)) {
+            const records = cloudRecords.account(value);
+            for (const id of Object.keys(records)) {
+                if (!cloudThreadId(value, id)) delete records[id];
+            }
+            return records;
+        }
         if (
             !isRecordWrite(value) ||
             !/^[\da-f]{64}$/.test(value.account) ||
