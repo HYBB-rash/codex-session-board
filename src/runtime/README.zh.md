@@ -14,4 +14,4 @@ Electron 提供开发用类型。已安装的 Codex 桌面提供运行时。
 
 运行时启动与安装探测共用[应用元数据解析](../installer/detect.ts)。macOS 启动时读取当前应用的版本。
 
-`withTimeout` 清理自己的计时器。底层 Promise 可能在超时后继续执行。增加调用方时须明确资源由谁收回，尤其是尚未交给调用方的连接。[请求实现](requests.ts) · [官方连接](../installer/official/attach.ts) · [迟到握手测试](../installer/official/launch.test.ts)
+`withTimeout` 收到所属生命周期的取消信号时同步清除计时器。底层 Promise 可能在超时或取消后继续执行。增加调用方时须明确资源由谁收回，尤其是尚未交给调用方的连接。[请求实现](requests.ts) · [官方连接](../installer/official/attach.ts) · [迟到握手测试](../installer/official/launch.test.ts)

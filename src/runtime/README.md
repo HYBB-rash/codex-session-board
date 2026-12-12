@@ -14,4 +14,4 @@ Electron supplies development types. The installed Codex desktop supplies the ru
 
 Startup shares [metadata parsing](../installer/detect.ts) with installer detection. On macOS, startup reads the version from the running application.
 
-`withTimeout` clears its own timer. The underlying promise can keep running after timeout. A new caller must account for ownership of resources, especially connections that were never handed off. [Request implementation](requests.ts) · [Official connection](../installer/official/attach.ts) · [Late handshake tests](../installer/official/launch.test.ts)
+`withTimeout` clears its timer synchronously on abort. Work can outlive cancellation or timeout. Callers must release resources, including connections awaiting handoff. [Request implementation](requests.ts) · [Official connection](../installer/official/attach.ts) · [Late handshake tests](../installer/official/launch.test.ts)
