@@ -663,6 +663,20 @@ async function run(client) {
     await shell(client);
     await board(client);
     const first = await sendOrdinary(client, "sidebar acceptance ordinary first thread");
+    if (process.env.UI3_LIVE === "1") {
+        const { verifyInteractions } = await import("./native-interactions.mjs");
+        return verifyInteractions(client, first, {
+            start: (message) => startOrdinary(client, message),
+            async enter() {
+                await seedIdentity(client);
+                await liveSections(client);
+                await view(client, "enhancer");
+            },
+            click: (element) => clickControl(client, element),
+            pressEscape: () => key(client, "Escape", 27),
+            visibleThread: () => visibleThread(client),
+        });
+    }
     await client.button("New chat");
     await until(
         async () => (await visibleThread(client)) !== first,

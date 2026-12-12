@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mark, modelSeen, scriptModelResponse, until } from "./native-composer-cdp.mjs";
+
+const require = createRequire(import.meta.url);
+const { windowRpc } = require("./dist/runtime/window-rpc.js");
+const { connectBoard } = require("./dist/compat/client.js");
+
+async function latestNativeTurn(client, threadId) {
+    const { data } = await client.call(windowRpc, {
+        hostId: "local",
+        method: "thread/turns/list",
+        params: { threadId, limit: 1, sortDirection: "desc", itemsView: "notLoaded" },
+        timeoutMs: 8000,
+    });
+    return data[0];
+}
+
+const board = `document.querySelector('[data-codex-enhancer-wide-board]')`;
+const root = `${board}?.firstElementChild?.shadowRoot`;
+const control = (id) => `${root}?.getElementById('${id}')`;
+const expand = `document.querySelector('[data-codex-enhancer-tasks]')?.shadowRoot?.getElementById('board-expand')`;
+const action = (name) => `document.querySelector('[data-codex-enhancer-conversation-${name}]')`;
+const editor = `[...document.querySelectorAll('.ProseMirror[contenteditable=true]')].find(x=>x.checkVisibility())`;
+const draft = "retain this unsent native message";
+
+function resources() {
+    const count = (attribute) =>
+        document.querySelectorAll(`[data-codex-enhancer-${attribute}]`).length;
+    return {
+        boards: count("workspace-watch"),
+        overlays: count("conversation-scrim"),
+        actions: count("conversation-actions"),
+        watches: count("conversation-watch"),
+        loading: count("conversation-loading"),
+    };
+}
+
+async function dismissOutside(client) {
+    const point = await client.call(() => {
+        const scrim = document.querySelector("[data-codex-enhancer-conversation-scrim]");
+        const box = scrim.getBoundingClientRect();
+        const x = box.left + 8;
+        const y = box.top + box.height / 2;
+        return document.elementFromPoint(x, y) === scrim && { x, y };
+    });
+    assert.ok(point, "outside point must hit the actual scrim");
+    for (const type of ["mousePressed", "mouseReleased"])
+        await client.send("Input.dispatchMouseEvent", {
+            type,
+            ...point,
+            button: "left",
+            clickCount: 1,
+        });
+}
+
+async function verifyMenuPriority(client, pressEscape) {
+    for (const type of ["rawKeyDown", "keyUp"])
+        await client.send("Input.dispatchKeyEvent", {
+            type,
+            key: "k",
+            code: "KeyK",
+            modifiers: 2,
+            windowsVirtualKeyCode: 75,
+        });
+    const menu = `document.activeElement?.placeholder === 'Search ChatGPT'`;
+    await until(() => client.evaluate(menu), "native menu in focus mode");
+    await pressEscape();
+    await until(() => client.evaluate(`!(${menu})`), "only the menu closed");
+    assert.equal(await client.evaluate(`${board}.inert && !!${action("toggle")}`), true);
+}
+
+async function prepareBoard(client, id, click) {
+    const title = `${root}?.querySelector('.card[data-id="${id}"] .card-title')`;
+    await until(() => client.evaluate(`Boolean(${title})`), "active card");
+    const query = await client.evaluate(`${title}.textContent.trim().slice(0, 8)`);
+    assert.ok(query);
+    await click(control("filter-toggle"));
+    await until(() => client.evaluate(`${root}.activeElement?.id === 'search'`), "board search");
+    await client.send("Input.insertText", { text: query });
+    await click(control("priority-sort"));
+    await until(
+        () => client.evaluate(`${control("priority-sort")}.ariaPressed === "true" && !!${title}`),
+        "filtered priority sort",
+    );
+    await client.evaluate(`void (window.interactionBoard = ${board})`);
+    await client.evaluate(
+        `${title}.scrollIntoView({block:"nearest",inline:"nearest"}); ${control("board-viewport")}.scrollBy(28, 0)`,
+    );
+    const offset = await client.evaluate(`${control("board-viewport")}.scrollLeft`);
+    assert.ok(offset > 0, "board must scroll before opening the card");
+    return { title, query, offset };
+}
+
+async function repeatOverlay(client, id, { click, pressEscape, visibleThread }) {
+    const { title, query, offset } = await prepareBoard(client, id, click);
+    const expected = { boards: 1, overlays: 0, actions: 0, watches: 0, loading: 0 };
+    assert.deepEqual(await client.call(resources), expected);
+    for (const close of ["escape", "outside", "button", "escape", "outside", "button"]) {
+        await click(title);
+        await until(() => client.evaluate(`Boolean(${action("toggle")})`), "native card ready");
+        assert.equal(await visibleThread(), id);
+        assert.deepEqual(await client.call(resources), {
+            ...expected,
+            overlays: 1,
+            actions: 1,
+            watches: 1,
+        });
+        await click(action("toggle"));
+        await until(() => client.evaluate(`${board}.inert`), "focused session");
+        if (close === "escape") await verifyMenuPriority(client, pressEscape);
+        await pressEscape();
+        await until(
+            () => client.evaluate(`!${board}.inert && !!${action("scrim")}`),
+            "Escape left focus mode only",
+        );
+        if (close === "escape") await pressEscape();
+        if (close === "outside") await dismissOutside(client);
+        if (close === "button") await click(action("close"));
+        await until(() => client.evaluate(`!${action("scrim")}`), "session closed");
+        assert.deepEqual(await client.call(resources), expected);
+        assert.deepEqual(
+            await client.evaluate(`({
+                sameBoard: window.interactionBoard === ${board},
+                focus: ${root}.activeElement === ${title},
+                query: ${control("search")}.value, priority: ${control("priority-sort")}.ariaPressed,
+                offset: ${control("board-viewport")}.scrollLeft, draft: ${editor}.textContent
+            })`),
+            { sameBoard: true, focus: true, query, priority: "true", offset, draft },
+        );
+        mark("session-return", { id, close, offset, ...expected });
+    }
+    await click(control("board-collapse"));
+    await until(() => client.evaluate(`!${board}`), "return to the active native session");
+    assert.deepEqual(await client.call(resources), { ...expected, boards: 0 });
+}
+
+async function openScrolledBoard(client, id, controls) {
+    await client.send("Emulation.setDeviceMetricsOverride", {
+        width: 960,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+    });
+    try {
+        await controls.click(expand);
+        await repeatOverlay(client, id, controls);
+    } finally {
+        await client.send("Emulation.clearDeviceMetricsOverride");
+    }
+}
+
+async function sessionReader(id) {
+    const { request } = await connectBoard("state/session-board");
+    return (state) =>
+        until(async () => {
+            const { sessions } = await request("/api/refresh", {});
+            return sessions.find((card) => card.id === id && card.state === state);
+        }, `native session ${state}`);
+}
+
+export async function verifyInteractions(client, id, controls) {
+    const prompt = "continue the same turn across session overlays";
+    const reply = "the original turn finished after closing the overlays";
+    const gate = Promise.withResolvers();
+    scriptModelResponse(prompt, [
+        async () => {
+            await gate.promise;
+            return {
+                id: "interaction-reply",
+                type: "message",
+                role: "assistant",
+                content: [{ type: "output_text", text: reply }],
+            };
+        },
+    ]);
+    try {
+        assert.equal(await controls.start(prompt), id);
+        await controls.enter();
+        const read = await sessionReader(id);
+        await read("in_progress");
+        const turn = await latestNativeTurn(client, id);
+        assert.ok(turn.id);
+        assert.equal(turn.status, "inProgress");
+        await client.evaluate(`${editor}.focus()`);
+        await client.send("Input.insertText", { text: draft });
+        await until(() => client.evaluate(`${editor}.textContent === '${draft}'`), "unsent input");
+        await openScrolledBoard(client, id, controls);
+        assert.equal(await controls.visibleThread(), id);
+        const running = await latestNativeTurn(client, id);
+        assert.equal(running.id, turn.id);
+        assert.equal(running.status, "inProgress");
+        gate.resolve();
+        await read("review");
+        await until(() => client.evaluate(`document.body.innerText.includes('${reply}')`), "reply");
+        const completed = await latestNativeTurn(client, id);
+        assert.equal(completed.id, turn.id);
+        assert.equal(completed.status, "completed");
+        assert.equal(await client.evaluate(`${editor}.textContent`), draft);
+        assert.ok(!modelSeen.some(({ input }) => JSON.stringify(input).includes(draft)));
+        mark("session-execution", { id, turn: turn.id, completed: true, unsent: true });
+    } finally {
+        gate.resolve();
+    }
+}
