@@ -4,7 +4,7 @@ English | [中文](session-board.zh.md)
 
 ## Desktop ownership
 
-The same session ID can belong to different Codex journals. Project evidence identifies possible pairs. Host-task mode combines routes after Remote Control reads the SSH journal’s identity. Missing evidence suspends task management for that candidate while SSH eligibility is checked independently. Opening and remote project writes have their own checks. [Journal verification](../../src/extensions/session-authority/task-store.ts) · [Product capability rules](../product-principles.md#connectivity-and-recovery)
+The same session ID can belong to different Codex journals. Project evidence identifies possible pairs. Remote Control lacks live host write and replay evidence, so it supports discovery and verified reads only. In host mode, unmatched active sessions enter recovery. Archived content remains available after catalog verification. SSH management eligibility is checked independently. [Route eligibility](../../src/extensions/service.ts) · [Product capability rules](../product-principles.md#connectivity-and-recovery) · [Evidence scope](../../acceptance/cross-route-authority.zh.md)
 
 Local and SSH routes can share a journal or hold separate copies with the same marker. Host-task mode verifies shared storage by reading a fresh temporary probe over SSH after writing it locally. A session found through both routes uses its local identity. A session found only through SSH keeps that route. Merged sessions still accept execution evidence from verified SSH routes. [Shared storage verification](../../src/extensions/session-authority/task-store.ts) · [Merge and isolation regression](../../src/extensions/discovery.test.ts)
 
