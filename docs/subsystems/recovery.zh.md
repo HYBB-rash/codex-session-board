@@ -8,7 +8,7 @@
 
 草稿、排序和恢复都可能提交整份账号账本。共用队列在操作开始时读取最新账本，账号访问结束时撤销原来排队的操作。已经发出的写入若在回到原账号后完成，看板为当前访问重新读取权威账本。同一安装内，账号账本和项目日志分别持锁提交，任务台账的版本由目标主机裁定。[队列取舍](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.zh.md) · [账本竞争](../../acceptance/shared-ledger.test.mjs) · [项目竞争](../../acceptance/shared-session-records.test.mjs)
 
-本机 Codex 以[账号和用户](../../src/extensions/desktop/identity.ts)、Codex 数据目录内的宿主账本和会话 UUID 确定身份。保留原表单及其 `sectionVersion` 才能复用[操作 ID](../../src/extensions/session-authority/task-store.ts)。[重放](../../acceptance/local-host-commits.test.mjs)先核对原版本的下一版，确认提交后返回最新状态。即使操作 ID 匹配，确认时仍须核对账本归属和决定内容。冲突须重新确认，旧表单失效后不能再发布。
+Codex 会话由[账号和用户](../../src/extensions/desktop/identity.ts)、宿主账本和会话 UUID 确定。保留原路由和原表单含 `sectionVersion` 才能复用[操作 ID](../../src/extensions/session-authority/task-store.ts)。[重放](../../acceptance/local-host-commits.test.mjs)核对下一版的账本、操作和决定内容，返回最新状态。冲突须重新确认。过期表单不能再发布。SSH 卡片[归并到本机](../../acceptance/cross-route-authority.zh.md)后，原请求只能核对已提交的结果。
 
 ## 归档与核对
 

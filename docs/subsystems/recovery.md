@@ -8,7 +8,7 @@ English | [中文](recovery.zh.md)
 
 Drafts, sorting and restores share an account queue. Jobs read on entry and expire with the visit. Returning accounts reload late writes. Installations lock account and project journals separately. [Queue tradeoff](../../.agents/notes/implemented/architecture/2026-12-02-account-ledger-queue.md) · [Ledger contention](../../acceptance/shared-ledger.test.mjs) · [Project contention](../../acceptance/shared-session-records.test.mjs)
 
-Local Codex keys sessions by [account and user](../../src/extensions/desktop/identity.ts), host ledger under Codex home and thread UUID. Preserve the original form including `sectionVersion` to reproduce the [operation ID](../../src/extensions/session-authority/task-store.ts). [Replay](../../acceptance/local-host-commits.test.mjs) checks the next revision and returns the latest state. Confirmation rechecks ledger ownership and decision contents even when the ID matches. Conflicts require reconfirmation. Expired forms cannot publish.
+Codex keys sessions by [account and user](../../src/extensions/desktop/identity.ts), host journal and thread UUID. Preserve the original route and form including `sectionVersion` for the [operation ID](../../src/extensions/session-authority/task-store.ts). [Replay](../../acceptance/local-host-commits.test.mjs) checks the next revision’s journal, operation and decision, returning current state. Conflicts require reconfirmation. Expired forms cannot publish. After [merging an SSH card into local](../../acceptance/cross-route-authority.zh.md), its original request can only confirm an existing commit.
 
 ## Archive and readback
 
