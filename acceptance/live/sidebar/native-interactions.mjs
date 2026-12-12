@@ -92,13 +92,38 @@ async function prepareBoard(client, id, click) {
     return { title, query, offset };
 }
 
+async function clickCard(client, title, click) {
+    await client.evaluate(`(() => {
+        const target = ${title};
+        const {x, y, width, height} = target.getBoundingClientRect();
+        const hit = target.getRootNode().elementFromPoint(x + width / 2, y + height / 2);
+        if (!target.contains(hit)) throw Error("Card center is covered by " + hit?.tagName);
+        window.interactionTitleClicked = false;
+        target.addEventListener('click', () => { window.interactionTitleClicked = true; },
+            {capture:true, once:true});
+    })()`);
+    await click(title);
+    assert.ok(
+        await client.evaluate("window.interactionTitleClicked"),
+        "card did not receive click",
+    );
+    try {
+        await until(() => client.evaluate(`Boolean(${action("toggle")})`), "native card ready");
+    } catch (error) {
+        mark("card-open-failed", {
+            resources: await client.call(resources),
+            feedback: await client.evaluate(`${control("feedback")}?.textContent`),
+        });
+        throw error;
+    }
+}
+
 async function repeatOverlay(client, id, { click, pressEscape, visibleThread }) {
     const { title, query, offset } = await prepareBoard(client, id, click);
     const expected = { boards: 1, overlays: 0, actions: 0, watches: 0, loading: 0 };
     assert.deepEqual(await client.call(resources), expected);
     for (const close of ["escape", "outside", "button", "escape", "outside", "button"]) {
-        await click(title);
-        await until(() => client.evaluate(`Boolean(${action("toggle")})`), "native card ready");
+        await clickCard(client, title, click);
         assert.equal(await visibleThread(), id);
         assert.deepEqual(await client.call(resources), {
             ...expected,
