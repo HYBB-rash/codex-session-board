@@ -12,6 +12,8 @@ One [health reading](health/banner.tsx) updates empty-column hints, the connecti
 
 [Shared CSS](page.css) serves the board and sidebar. Register scoped styles in [Vue](entry/vue.mts) and [the mount](mount.tsx) for Shadow DOM.
 
+[Desktop builds](entry/desktop/vite.config.mts) exclude Vue DevTools [timers](../../acceptance/preload-reentry-fixture.cjs).
+
 The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Project search uses [host and directory facts](browse/project-choices.ts) supplied by each caller, so narrowing a list cannot grant eligibility. The form or immediate action retains its own confirmation and recovery boundary.
 
 New sessions and TODOs share [target selection](connection/new/target.ts). New-session recovery reuses the original operation or request ID. The [project panel](projects/ProjectManager.vue) discards reads after close and restores list focus.
