@@ -760,6 +760,24 @@ export function createCloudBoard(
         });
     }
 
+    function disconnectClient(active: Visit, directory: ClientDirectory) {
+        const client = active.client;
+        if (!client || client.offline) return;
+        client.offline = true;
+        client.checkedAt = clock();
+        client.unavailable.clear();
+        const next = startVisit(active.owner);
+        next.client = client;
+        next.catalog = directory;
+        next.error = "客户端已离线";
+        next.recovering = new Map(active.recovering);
+        next.unsettled = new Map(active.unsettled);
+        next.revisions = new Map(active.revisions);
+        visit = next;
+        ports.publishGeneration?.();
+        publish();
+    }
+
     function refreshClient(active: Visit) {
         if (active.catalogRead) return active.catalogRead.result;
         const read = ports.readClientDirectory;
@@ -773,13 +791,7 @@ export function createCloudBoard(
         const result = read(active.owner)
             .then(async (directory) => {
                 if (!available()) return;
-                client.offline = directory.coverage === "offline";
-                if (client.offline) {
-                    active.submittedDrafts.clear();
-                    active.catalog = directory;
-                    active.error = "客户端已离线";
-                    return;
-                }
+                if (directory.coverage === "offline") return disconnectClient(active, directory);
                 await reconcileWrites(active, directory, newerRows);
                 if (!available()) return;
                 client.unavailable = retainMissing(directory, previous);
@@ -789,6 +801,10 @@ export function createCloudBoard(
                     conversations: adoptClientRows(directory, previous),
                 };
                 delete active.error;
+                if (client.offline) {
+                    client.offline = false;
+                    ports.publishGeneration?.(active.generation);
+                }
                 await recordClientTurns(active, directory.conversations, available);
             })
             .catch((error: unknown) => {
@@ -1580,8 +1596,11 @@ export function createCloudBoard(
     ) {
         if (force) await refreshClient(active);
         else if (!client.checkedAt) void refreshClient(active);
+        const live = current();
+        if (client.offline && live?.client === client)
+            return projectSnapshot(base, live, {}, writes, clock());
         assertVisit(active);
-        const records = client.offline ? {} : await ports.load(active.owner.accountScope);
+        const records = await ports.load(active.owner.accountScope);
         assertVisit(active);
         return projectSnapshot(base, active, records, writes, clock());
     }
@@ -1594,7 +1613,10 @@ export function createCloudBoard(
                 listeners.delete(listener);
             };
         },
-        generation: () => current()?.generation,
+        generation() {
+            const active = current();
+            return active?.client?.offline ? undefined : active?.generation;
+        },
         sync: () => {
             current();
         },

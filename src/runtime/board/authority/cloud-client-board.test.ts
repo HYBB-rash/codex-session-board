@@ -6,6 +6,7 @@ import { createDesktopConnection } from "../../../extensions/desktop/connection.
 import type { CardRecord } from "../../../extensions/records.js";
 import type { RecoveringSession } from "../../../extensions/service.js";
 import type { BoardSession } from "../../../ui/session.js";
+import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { createCloudBoard } from "./cloud-board.js";
 
 const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
@@ -56,7 +57,7 @@ const complete = cloudConversation(
     },
     true,
 );
-function fixture() {
+function fixture(readConfirmation = async (): Promise<CloudConfirmation | undefined> => undefined) {
     const records: Record<string, CardRecord> = {};
     let directory: ClientDirectory = {
         coverage: "local",
@@ -82,6 +83,7 @@ function fixture() {
     });
     const board = createCloudBoard(desktop, {
         owner: () => (enabled ? owner : undefined),
+        readConfirmation,
         load: async () => records,
         save: async ({ record, id }) => {
             records[id] = record;
@@ -292,4 +294,59 @@ test("an archive receipt survives a missing client page without permitting unver
     const restored = await snapshot();
     assert.deepEqual(restored.archivedSessions, []);
     assert.equal(restored.recoveringSessions[0]?.id, receipt.id);
+});
+
+for (const mode of ["chat", "work"] as const) {
+    test(`${mode} rejects an old first-send callback after reconnecting the same account`, async () => {
+        const { board, rows, snapshot, offline } = fixture();
+        rows();
+        await snapshot();
+        const old = board.generation();
+        assert.ok(old);
+        offline();
+        await board.observeInBackground();
+        assert.equal(board.generation(), undefined);
+        rows();
+        await board.observeInBackground();
+        const draft = { mode, projectId: null, draftId: `local-chatgpt:${crypto.randomUUID()}` };
+        assert.equal(board.followSubmission(old, summary.id, draft), false);
+        assert.deepEqual((await snapshot()).recoveringSessions, []);
+        const current = board.generation();
+        assert.ok(current && current !== old);
+        assert.equal(board.followSubmission(current, summary.id, draft), true);
+        assert.equal((await board.snapshot(base, false)).recoveringSessions.length, 1);
+    });
+}
+
+test("a delayed peer confirmation cannot rename a reconnected client's card", async () => {
+    let resolve!: (value: CloudConfirmation) => void;
+    const confirmation = new Promise<CloudConfirmation>((done) => {
+        resolve = done;
+    });
+    const { board, rows, offline, snapshot } = fixture(() => confirmation);
+    rows(complete);
+    const original = (await snapshot()).sessions[0];
+    assert.ok(original);
+    const pending = board.receiveConfirmation(1);
+    offline();
+    await snapshot();
+    rows(complete);
+    const current = (await snapshot()).sessions[0];
+    assert.ok(current);
+    resolve({ revision: 1, row: { ...complete, title: "Expired" } });
+    await pending;
+    assert.equal((await board.snapshot(base, false)).sessions[0]?.title, original.title);
+    assert.equal(current.id, original.id);
+    assert.notEqual(current.sectionVersion, original.sectionVersion);
+    const edit = ({ id, version, inputVersion, sectionVersion }: BoardSession) =>
+        board.edit(base, {
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent: "save-note",
+            note: "new",
+        });
+    await assert.rejects(edit(original), /已更新/);
+    assert.equal((await edit(current)).session.note, "new");
 });
