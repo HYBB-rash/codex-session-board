@@ -8,39 +8,21 @@
 
 本机与 SSH 可以指向同一处账本目录，也可能各自持有带相同标识的副本。宿主任务模式要求 SSH 读回本机写入的临时随机探针，证明当前连接共享同一账本。两条路由都发现的会话采用本机身份，只有 SSH 发现的会话仍由 SSH 管理。归并后的会话继续接收已核实 SSH 路由提供的执行事实。[共享账本证明](../../src/extensions/session-authority/task-store.ts) · [合并与隔离回归](../../src/extensions/discovery.test.ts)
 
-## 云端目录与写入确认
+<a id="client-data"></a>
 
-宿主核对原工作区访问仍有效后，保存完整扫描结果。窗口可读取缓存，并维护各自的展示投影。合并保留扫描期间确认的更新，目录缺页时无法从未列出推断删除。窗口确认自身工作区后可共享同一会话的后台读取。写入使共享读取失效，用户操作需要的详情单独读取。App 的详情、历史、项目或目录读取遇到限流后，同一工作区的这些读取共用一个恢复时间。结果不明的写入先逐条读回再重试，App 可能已应用变更。[工作区读写](../../src/runtime/board/authority/cloud-host.ts) · [云端观察](../../src/runtime/board/cloud-observation.ts) · [写入台账](../../src/runtime/board/authority/cloud-write-journal.ts)
+## Chat 和 Work 的客户端数据
 
-启动时首次读取活动历史首页失败，后续看板刷新可以按活动历史的既有间隔重试首页。首页和完整目录独立推进，共用工作区的限流状态。完整目录先返回时，迟到的首页不会覆盖它。[启动读取](../../src/runtime/board/authority/cloud-board.ts)
+[窗口入口](../../src/runtime/board/authority/ports/window.ts)让看板和侧栏共用一次工作区访问。后台观察和手动刷新只检查本机目录、已加载的查询缓存和原生消息分支。旧版全量扫描、首页加载和磁盘目录恢复都不参与这条路径。登录变化或窗口替换会使旧访问失效。客户端报告离线时隐藏该来源的会话，账本保留。[看板](../../src/runtime/board/authority/cloud-board.ts)
 
-限流到期后，完整目录扫描要等工作区完成一次新的 App 读取。现有活动或详情读取可以确认恢复。需要单独核对时，扫描先读活动历史首页，沿用工作区已有的同页请求。限流前发出的读取不能确认恢复。[目录调度](../../src/runtime/board/cloud-catalog-refresh.ts)
+[目录读取](../../src/extensions/desktop/cloud-client-catalog.ts)按当前账号和用户选择来源，核对分页前后的版本。历史补查可能触发原生同步，读取时显式关闭。本机末页不能证明云端完整。目录中消失的活动条目在本次在线访问内保留待核对身份，缺页本身不能证明归档或删除。
 
-主进程可为已核实的工作区暂存中断的扫描和已完成的第一轮。按偏移量继续前，先重读最后一页。该页边界有变化时，从头读取这份列表。项目阶段中断时可沿用已完成的两份历史列表，再重新读取项目。写入会使这项进度失效，完整目录仍需要两轮独立核对。[目录读取](../../src/extensions/cloud-directory.ts) · [目录对账](../../src/runtime/board/cloud-catalog.ts)
+有些查询键不含工作区。活动会话以本机目录确认身份，缓存详情还需核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。输入仍待确认时，旧回复不能授权归档。草稿取得正式身份后按同一会话合并。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
 
-后台窗口在同一轮询间隔内可共用旧历史页的回执，活动与归档按页分别核对，接收窗口仍需确认当前工作区。手动分页沿用较短的回执有效期，写入会使旧回执失效。
+只有目录摘要时沿用[恢复区](../product-principles.zh.md#connectivity-and-recovery)。客户端后续加载的事实与账本核对后才能归列。重新核对可能仍然缺少详情，旧会话可能长期留在恢复区。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md)
 
-原生界面的新轮次提示可以早于 App 详情就绪，用来加快读回。提交读回和后台发现可独立推进，共用工作区的限流时间。各窗口限制并发观察，同一会话同时只读一次详情。活动历史首页发现变更时，可以使用空闲的详情名额，与其他会话共用当轮额度。常规详情读取和两轮之间对运行中会话的复查也可各用一个名额。App 内存中的终态可以在详情等待期间独立读回。读回后按会话协调状态写入，依照最新提示和已确认的阶段核对迟到详情。浮层关闭后仍可能有待核对的观察。重开时，即使目录缓存缺失，也可按当前工作区已保存的自动运行阶段核对详情。卡片资料以 App 回执为准。目录完整后，继续核对已列出或仍有冲突的会话。对自动归入进行中的卡片，App 消息分支能将另一轮排在上次确认阶段之后时，可依据该轮终态更新归列，包括看板关闭期间完成的轮次。[会话观察](../../src/runtime/board/cloud-observation.ts)
+用户明确发起的改名、归档和恢复交由[客户端原生操作](../../src/extensions/desktop/cloud-native-actions.ts)执行。原生动作本身可以联网。归档要再核对终态轮次，原生明确确认后记录结果。改名和恢复需读到相符的本地结果，结果不明时保留[写入意图](../../src/runtime/board/authority/cloud-write-journal.ts)。原生项目菜单可能加载权限，移动项目留在原生界面。
 
-同一工作区内，App 已加载的可见会话分支可以确认轮次正在运行或已完成。如果 App 已预先显示该轮用户消息，看板会短暂等待 App 确认发送。路由或工作区变更会结束等待。快速回复和补渲染的历史在界面上可能相同，因此新出现的完结回复只检查 App 内存。新轮次需要 App 确认的用户消息。已有阶段时，当前分支的原生祖先必须包含先前确认的输入，以及可识别的先前终态消息。已确认完结可直接发布回复时间，稍后读取详情时仍会核对同一轮次。改名、归档和恢复需要各自的目录或写入回执。[原生状态读回](../../src/extensions/desktop/cloud-loaded-activity.ts)
-
-App 已确认轮次结束时，卡片应同时显示新的归列和归档可用状态。手动放入进行中的卡片，仍按已观测的运行状态判断能否归档。归档前再由 App 读取最后一轮。已知轮次以输入 ID 和结束时间核对，区分目录时间变化、重新生成和新输入。[归档前核对](../../src/extensions/desktop/cloud-mutation.ts)
-
-新建 Chat 或 Work 时，项目选择承接看板的项目筛选。在两个云端类型之间切换时保留所选项目，打开草稿前沿用 App 的项目核对。从看板新建的 Chat 或 Work 在 App 为草稿分配正式会话 ID 后便可显示。目录或详情尚未收录时，卡片沿用新建入口的来源和项目，并接受按会话 ID 保存的看板备注。原生目录或详情接替标题等信息时沿用同一张卡片。目录缓存和云端写入只使用已核对的会话信息。[草稿提交回执](../../src/extensions/desktop/cloud-composer.ts) · [看板接收](../../src/runtime/board/authority/cloud-board.ts)
-
-App 仍能核对草稿与正式会话的对应关系时，首轮可以从同一工作区的消息缓存读回。首条消息仍在等待确认时继续观察，读到实际运行或完结才自动归列。随后用同一轮次核对详情，避免旧结果覆盖已确认状态。关闭输入浮层后仍可读回 App 保留的首轮消息。[首轮读回](../../src/extensions/desktop/cloud-loaded-activity.ts) · [观察时序](../../src/runtime/board/cloud-observation.ts)
-
-App 界面的结束标记也可能出现在失败或状态切换时。已观察的运行轮次出现模糊的结束标记后，先检查 App 内存是否有同轮次的明确终态。已确认的失败可进入已阻塞，无归因的最新中断需要继续核对。回复排序沿用上一次成功回复的时间。[终态判断](../../src/extensions/cloud-activity.ts) · [界面提示](../../src/extensions/desktop/cloud-turn-watch.ts)
-
-调整已有云端会话的项目时，看板使用 App 原生菜单允许的目标，含 App 允许时移出项目。发送前重新核对会话当前的项目和目标资格。项目以 App 确认的会话回执为准，用于同步其他窗口和目录缓存。
-
-返回同一工作区会开启一次新的访问，即使账号和会话相同。原生变更及项目目标选择沿用卡片取得时的访问代次。待确认的卡片投影随该次访问失效。已发出的 App 写入仍可完成，新访问通过原生读回核对结果。[云端看板](../../src/runtime/board/authority/cloud-board.ts) · [卡片投影](../../src/ui/session-changes.ts)
-
-近期结果采用写入回执，归档列表则可能仍在分页。回执指向的条目尚未列出时，看板向当前 App 工作区按会话 ID 核对，沿用同一卡片和备注。迟到的旧目录不能覆盖这次读回。[归档定位](../../src/runtime/board/authority/cloud-board.ts) · [界面回归](../../acceptance/board-interaction.test.mjs)
-
-App 归档列表仅提供归档标记时，主进程记录从看板发起的归档得到确认的时间。即使首次完整目录尚未读完，重开后也能读回确认时间。确认恢复后清除先前的确认时间。历史按工作区和会话关联回执，归档时间未知的云端条目按 App 的更新时间排序。[归档回执](../../src/runtime/board/authority/cloud-catalog-store.ts) · [归档历史](../../src/ui/archive/ArchiveHistory.vue)
-
-App 的归档会话路由仍可能提供可编辑输入框。三种来源从看板打开归档时共用历史阅读器。Chat 和 Work 通过 App 的同一份详情核对归档标记和会话文本。Codex 的会话正文与目录分开读取，返回正文前再次核对当前目录，处理读取期间发生的归档或恢复。阅读结束后恢复历史列表位置和焦点。[App 归档读取](../../src/extensions/desktop/cloud.ts) · [Codex 读取](../../src/extensions/service.ts) · [历史阅读器](../../src/ui/archive/ArchiveHistory.vue)
+归档历史依赖当前账号已加载的归档页。活动与归档记录冲突时暂停管理。只有与归档记录匹配的已加载详情才提供[只读正文](../../src/ui/archive/ArchiveHistory.vue)。Codex 继续独立核对目录和正文。[隔离验证与真实登录缺口](../../acceptance/cloud-client-probe-20261212.zh.md)
 
 <a id="column-sort"></a>
 
@@ -48,7 +30,7 @@ App 的归档会话路由仍可能提供可编辑输入框。三种来源从看�
 
 打开历史会话也可能推进 Codex 目录的更新时间，因此旧 `updated_at` 偏好按创建时间解释，保留原方向和版本。最近对话更新以可见主会话的完整回复为准。列内混合使用已确认回复时间和临时创建时间会使卡片来回跳动，所以整列等所选范围核对完再切换。偏好写入与其他账本操作的竞争见[写入边界](recovery.zh.md#ledger-writes)。[兼容投影](../../src/extensions/column-sort.ts) · [回复时间读取](../../src/extensions/reply-sort.ts) · [整列切换回归](../../acceptance/board-interaction.test.mjs)
 
-云端排序补查缺失的回复时间，并复用已确认的时间或无回复结果。目录变化和正在进行的轮次由会话观察跟踪，避免内容未变的栏目反复请求详情，占用其他 App 操作所需的读取额度。[云端详情调度](../../src/runtime/board/cloud-observation.ts)
+Chat 和 Work 排序使用客户端已经确认的回复时间。排序、查找和重新核对均不触发云端补读。[窗口读取回归](../../src/runtime/board/authority/cloud-client-board.test.ts)
 
 <a id="native-overlay-focus"></a>
 

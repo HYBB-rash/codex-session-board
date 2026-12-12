@@ -12,7 +12,7 @@ Reconnect can reuse the host ID, and preload reentry can reuse the document. Eac
 
 Official `26.1209` RPM builds use the [window’s App Server client](../../src/runtime/window-rpc.ts) and ready hosts. Never replay failed writes over legacy IPC. Older builds missing startup metadata can rediscover local connections through read-only probes. Explicit disconnects await native notification. [Official entry acceptance](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
 
-The task sidebar follows the main conversation actually displayed in its window. Navigation acceptance can precede display, and side chats and other windows have their own conversations. Highlighting uses the mounted main conversation identity in this window. If the visible cloud conversation is missing from history, the sidebar reads it by ID from the App so it can highlight the conversation and follow its project while history loads. Switching conversations discards a sidebar lookup that is still queued. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts) · [Native acceptance](../../acceptance/task-sidebar.zh.md)
+The sidebar follows the main conversation displayed in its window. Navigation can be accepted before display. Chat and Work use [the board’s client data](session-board.md#client-data) without fetching missing cards by ID. The sidebar shows the pending count and the board hosts recovery. [Main conversation observer](../../src/extensions/desktop/main-conversation.ts)
 
 <a id="instance-account"></a>
 

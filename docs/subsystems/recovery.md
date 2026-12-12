@@ -26,4 +26,4 @@ On the same host, ledger access and task readback are separate checks. After res
 
 ## Cloud turn verification
 
-Cloud record writes consume a host receipt bound to the originating document, workspace and conversation. Notes and priorities require current conversation details. The ledger keeps the last confirmed phase until native readback resolves an interruption. [Receipt ownership](../../src/runtime/board/authority/cloud-record-evidence.ts) · [Cloud regression](../../src/runtime/board/authority/cloud-board.test.ts)
+Receipts bind to a document, workspace and conversation. Directory receipts authorize observation only. Notes and priorities require a separate client detail check. Lost evidence revokes edit access and preserves the ledger. [Receipts](../../src/runtime/board/authority/cloud-record-evidence.ts) · [Regression](../../src/runtime/board/authority/cloud-client-board.test.ts)

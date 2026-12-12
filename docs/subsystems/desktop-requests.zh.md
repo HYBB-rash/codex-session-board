@@ -12,7 +12,7 @@
 
 官方 RPM 的 `26.1209` 构建复用[当前窗口的 App Server 客户端](../../src/runtime/window-rpc.ts)和就绪主机。原写入可能已生效，失败后不能通过旧通道重发。旧版缺少启动资料时可用只读请求重新发现本机连接。明确断开的连接继续等待原生通知。[正式入口实测](../../acceptance/session-architecture-20261210.zh.md#正式入口首次启用与服务替换)
 
-任务侧栏跟随本窗口实际显示的主会话。导航受理可以早于实际显示，侧边会话和其他窗口也各有自己的会话。高亮以本窗口挂载后的主会话身份为准。当前云端会话尚未出现在历史列表时，侧栏按会话 ID 从 App 读取，可以在历史继续加载时高亮会话并跟随项目。切换会话时会移除仍在排队的侧栏查询。[主会话观察](../../src/extensions/desktop/main-conversation.ts) · [现场验收](../../acceptance/task-sidebar.zh.md)
+任务侧栏跟随本窗口实际显示的主会话。导航受理可能早于页面显示。Chat 和 Work 沿用[看板的客户端数据](session-board.zh.md#client-data)，缺少对应卡片时不按 ID 补查。侧栏只提示待核对数量，恢复区保留在看板。[主会话观察](../../src/extensions/desktop/main-conversation.ts)
 
 <a id="instance-account"></a>
 

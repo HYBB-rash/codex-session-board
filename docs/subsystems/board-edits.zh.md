@@ -14,7 +14,7 @@
 
 Codex flags 描述阶段类型。通知触发当前连接读回状态与原生倒序轮次，相邻确认值相同才去重。跨轮接管需要原生历史包含先前确认的轮次。读回冲突或顺序无法核对时保留旧记录，进入恢复。
 
-已识别的早期会话可以在没有可信终态时显示为待审阅。此归类属于展示，不产生完成记录。宿主当前状态与账本阶段矛盾时，需要重新核对轮次才能恢复归列。云端试点只对本轮目录确认的历史会话使用保守归类。[宿主阶段核对](../../src/extensions/service.ts) · [云端目录投影](../../src/runtime/board/authority/cloud-board.ts)
+Codex 的早期会话可沿用历史展示规则，展示不产生完成记录。Chat 和 Work 不凭目录时间推断轮次结束。当前轮次无法核实时按[恢复规则](../product-principles.zh.md#connectivity-and-recovery)处理。[宿主阶段核对](../../src/extensions/service.ts) · [客户端数据投影](../../src/runtime/board/authority/cloud-board.ts)
 
 Codex 宿主依据当前轮次身份、原生顺序和当前读回确认终止事实。确认轮次已经终止但缺少 `completedAt` 或中断发起者归因时，阶段进入已阻塞，仍可搁置或归档。只有无法可靠核实当前执行事实时才进入恢复区。重复或迟到的同一终态观察不能撤销人工搁置，新轮次确认后重新接管。[阶段核对](../../src/extensions/activity.ts) · [生命周期验收](../../acceptance/work-1-session-lifecycle.zh.md#原生等待期间的进程重启)
 

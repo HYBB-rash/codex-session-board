@@ -26,4 +26,4 @@
 
 ## 云端轮次核对
 
-云端记录写入消耗宿主回执，回执绑定发起文档、工作区和会话。备注和优先级须凭当前会话详情写入。账本保留最后确认的阶段，直到原生读回确认中断结果。[回执归属](../../src/runtime/board/authority/cloud-record-evidence.ts) · [云端回归](../../src/runtime/board/authority/cloud-board.test.ts)
+回执绑定文档、工作区和会话。目录轮次回执仅用于观察。备注和优先级另行核实客户端详情。轮次失效时撤销保存资格，保留账本。[回执归属](../../src/runtime/board/authority/cloud-record-evidence.ts) · [云端回归](../../src/runtime/board/authority/cloud-client-board.test.ts)

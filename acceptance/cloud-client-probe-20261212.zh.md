@@ -1,6 +1,6 @@
 # Chat 和 Work 客户端缓存探查
 
-2026 年 12 月 12 日，Linux 版本 26.1209.21633 和 26.1209.22210 的隔离窗口通过 [只读探针](../src/extensions/desktop/cloud-client-probe.ts) 检查。此次验证覆盖诊断命令，现有看板仍使用原来的云端请求路径。
+2026 年 12 月 12 日，Linux 版本 26.1209.21633 和 26.1209.22210 的隔离窗口通过 [只读探针](../src/extensions/desktop/cloud-client-probe.ts) 检查。初次验证只覆盖诊断命令。当时看板仍主动请求云端。下文另记正式读取路径接入后的复验。
 
 ## 本地目录能提供什么
 
@@ -29,6 +29,14 @@ bash acceptance/live/cloud-probe.sh "$OTHER_RPM_ROOT/usr/lib/chatgpt"
 | 恢复初始身份 | 窗口拒绝原合成账号的探针命令 |
 
 [单元测试](../src/extensions/desktop/cloud-client-probe.test.ts) 覆盖合成目录翻页、身份冲突、版本变化、访问失效和缓存分类。当前详情按原生路由匹配，普通历史及项目缓存键未携带完整账号身份，统计结果不授予管理权限。
+
+## 正式读取路径复验
+
+2026 年 12 月 12 日在 0.7.68 上重跑两份 Linux 构建。窗口夹具先检查实际本机目录服务，再在隔离窗口中替换目录返回值、模拟在线标记，并向真实查询缓存放入合成 Work 分支。夹具通过打包后的 [桌面入口](../src/extensions/desktop/world.ts) 读取目录和单条会话。分支可核实时返回待审阅，移除详情后仅保留摘要，模拟离线后目录为空。两次运行都没有观察到新增的 `chatgpt-` 查询 `fetch` 事件。
+
+旧跳转标记在两个构建中都未命中。修正后，两份构建均能按原生函数生成普通会话和项目会话路径，并定位改名、归档和恢复函数。夹具没有向真实账号写入，也没有用函数存在性证明实际写入成功。
+
+[窗口调用回归](../src/runtime/board/authority/cloud-client-board.test.ts) 覆盖刷新、排序、归档发现、恢复区、旧凭据和访问失效。[官方桥接回归](../src/installer/official/cloud-board.test.ts) 核对观察凭据和编辑凭据的区别。[交互回归](board-interaction.test.mjs) 覆盖筛选、归档阅读和恢复区。全量测试通过 638 项，跳过 macOS 和 Windows 的 3 项，浏览器交互测试通过 49 项。候选清单仍有 35 项待验证，不构成发行验收。
 
 ## 仍需实测
 
