@@ -9,6 +9,7 @@ type Permissions = {
 } & ({ state: string } | { override: string; selection: string; thread: string; context: string });
 
 interface ComposerBindings {
+    auth?: string;
     store: string;
     target: string;
     fallbackHost: string;
@@ -44,6 +45,7 @@ function composerPermissions({ mode, profile, approval, ...source }: Permissions
 }
 
 export function composerBinding({
+    auth = "j",
     store,
     target,
     fallbackHost,
@@ -66,7 +68,7 @@ export function composerBinding({
     const permission = composerPermissions(permissions);
     return [
         `if(todoRoute)${bridge}?.bind(todoRoute,{`,
-        `accountId:${store}.get(j.chatGptAuthenticatedAccountId$),userId:${store}.get(j.chatGptAuthenticatedUserId$),`,
+        `accountId:${store}.get(${auth}.chatGptAuthenticatedAccountId$),userId:${store}.get(${auth}.chatGptAuthenticatedUserId$),`,
         `hostId:${host},projectId:${target}.projectAssignment?.projectId??${projectFallback}??null,`,
         `cwd:${target}.cwd??null,draftId:${store}.get(${draftKey}),`,
         `editor:${editor}.view.dom,sendLabel:${intl}.formatMessage({id:"composer.submitButtonTooltip.send",defaultMessage:"Send"}),`,
@@ -149,10 +151,16 @@ export function annotationSubmission(memoTail: string): Array<readonly [string, 
 
 export function patchComposerFilePicker(
     source: string,
-    { picker, menuHost, props }: { picker: string; menuHost: string; props: string },
+    {
+        picker,
+        menuHost,
+        props,
+        menu,
+    }: { picker: string; menuHost: string; props: string; menu?: string },
 ): string {
     const picked = 'return"local"!==e.executionTargetHostId&&null!=n&&t.push';
-    const menu = `let m={addPickedFiles:x,appshot:t,executionTargetHostId:${menuHost},`;
+    const menuAnchor =
+        menu ?? `let m={addPickedFiles:x,appshot:t,executionTargetHostId:${menuHost},`;
     return patchAnchors(
         source,
         [picker, picker.replace("{let", "{const todoPickerId=e.enhancerTodoId;let")],
@@ -160,7 +168,7 @@ export function patchComposerFilePicker(
             picked,
             `if(e.enhancerTodoId&&"local"!==e.executionTargetHostId)t.push({disabled:!1,icon:"paperclip",id:"todo-pick-client-files",label:"从本机添加文件到 TODO",run:()=>${bridge}?.pickFiles(e.enhancerTodoId)});${picked}`,
         ],
-        [menu, menu.replace("{", "{enhancerTodoId:todoPickerId,")],
+        [menuAnchor, menuAnchor.replace("{", "{enhancerTodoId:todoPickerId,")],
         [props, props.replace("{", "{enhancerTodoId:todoRoute,")],
     );
 }
