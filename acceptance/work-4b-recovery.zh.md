@@ -53,3 +53,11 @@ node --test --test-name-pattern='Remote Control|SSH host|recovery|session placem
 `f5c1688a` 的[两项回归](../src/extensions/discovery.test.ts)先复现两个偏差。首条轮次不返回时，订阅者看不到后一条已就绪会话。故障会话连续刷新八次就重复读取八次。改动后首条仍挂起时已收到第二条的可用快照。同一事实连续核对失败时延后自动读取，手动刷新可立即取回当前轮次。
 
 4V 的三项时序探针在新并发顺序下先于健康会话的核对结果取样。原始运行 12 项通过、3 项提前失败。复验改成等健康会话自己的版本回执，故障会话的当前轮次仍在等待，再按原顺序送达旧回执，15 项均通过。自动回归另外交换了两条会话的顺序。历史补读仍受每次扫描的读取预算限制。
+
+## 恢复区交互
+
+`8aa5c91d` 在[浏览器回归](board-interaction.test.mjs)中验证手动核对。暂停请求时保留上次状态、会话 ID 和所属客户端，显示进度，重复点击不再发请求，健康卡仍可编辑。拒绝后显示失败提示并保留恢复项，重试成功后自动归列。被延后的宿主读取显示下次重试时间。当前没有证据证明原生浮窗能限制所有写入，恢复项只显示身份及历史摘要，不提供打开、发送、改状态或归档操作。
+
+```sh
+node --test --test-name-pattern='manual recovery shows|session recovery shows|unverified Remote Control' acceptance/board-interaction.test.mjs
+```
