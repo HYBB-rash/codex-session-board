@@ -41,3 +41,15 @@ CODEX_ENHANCER_SOURCE="$RPM_ROOT/usr/lib/chatgpt" bash acceptance/live/sidebar/r
 ```
 
 [服务核对](live/sidebar/native-mode-service.mjs)先设置合成账号，再从原生输入框发送。反过来操作时，原生页面与看板均能读到会话 ID，主会话标记仍可能为空。此时不能判定切换前后账号和主机相同。用例沿用[工作 3 的文件通知观测方法](live/sidebar/native-runtime.mjs)，另核对同一窗口的监听 ID、服务实例、轮次和卡片数量。
+
+## UI2 可复用的边界
+
+`262b9388` 上复跑两条入口，三版独立窗口均通过。三版增强窗口仍在首次侧栏检查退出。此时[目录分页反例](session-directory.zh.md#单独复现的漏项)仍有三项失败，尚未接入产品模式。
+
+| 时点 | 可复用的行为 | 仍待三模式实测 |
+| --- | --- | --- |
+| 侧栏挂载 | [窗口宿主](../src/runtime/host.ts)创建[侧栏挂载面](../src/runtime/sidebar-tasks.ts)。原生滚动节点替换时复用同一任务容器。挂载就绪只表明容器可用。 | 首次选择 Enhancer 仅展示自定义侧栏，抽屉收起。 |
+| 离开侧栏 | 原生节点暂时缺失时可摘下容器。宿主停止时才释放自己持有的挂载、分区样式和[主会话观察](../src/runtime/preload.ts)。 | 切回任一官方模式时还原分区，保留当前执行和观察。再次进入时抽屉收起。 |
+| 模式变化 | `setNativeSectionsHidden` 只传递分区显隐。菜单打开、容器重挂和显隐回调均不能证明选中了某一模式。 | 当前没有向 UI2 发布三模式切换事件。须在选择生效后核对，取消、被拦截和重复选择不能触发进入或退出。 |
+
+[抽屉用例](live/sidebar/native-drawer.mjs)已复用 `observeModes`。它核对服务实例、进程、主会话观察标记、账号范围、主机、会话、轮次和卡片数量。传给 `check` 的 `Enhancer` 只要求追加一次文件探针，不能证明菜单已经切换。实际菜单与主区读回由[三模式用例](live/sidebar/native-modes.mjs)单独负责。
