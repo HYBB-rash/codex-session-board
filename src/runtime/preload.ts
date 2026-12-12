@@ -11,8 +11,10 @@ import {
 } from "../extensions/desktop/cloud-composer.js";
 import { observeCloudTurn } from "../extensions/desktop/cloud-turn-watch.js";
 import {
+    cardThread,
     createDesktopConnection,
     type DesktopConnection,
+    isCurrentConnection,
     isThreadId,
     type WindowRequest,
 } from "../extensions/desktop/connection.js";
@@ -338,7 +340,9 @@ function startSessionServices(
         signal,
     );
     window.addEventListener("beforeunload", desktop.suspendWatches, { capture: true, signal });
-    let mountedBoard: { layout: NavigationLayout; owner?: string } | undefined;
+    let mountedBoard:
+        | { layout: NavigationLayout; owner?: string; checkOverlay?: () => void }
+        | undefined;
     let cloudPanel: HTMLElement | undefined;
     let recent: DesktopResults | undefined;
     const board = connectBoard(desktop, () => mountedBoard, signal);
@@ -382,6 +386,7 @@ function startSessionServices(
     );
     const changes = createSessionChanges((snapshot) => sends.project(snapshot));
     const stopBoardSnapshots = board.subscribe(() => {
+        mountedBoard?.checkOverlay?.();
         if (mountedBoard) changes.nativeChanged();
     });
     signal.addEventListener("abort", stopBoardSnapshots, { once: true });
@@ -497,7 +502,8 @@ function startSessionServices(
         },
         mountPage(id, panel, layout, owner) {
             if (id !== "session-board") return;
-            mountedBoard = { layout, ...(owner && { owner }) };
+            const page: NonNullable<typeof mountedBoard> = { layout, ...(owner && { owner }) };
+            mountedBoard = page;
             cloudPanel = panel;
             const pageId = crypto.randomUUID();
             panel.setAttribute(cloudPage, pageId);
@@ -553,14 +559,30 @@ function startSessionServices(
                     }
                     return board.request(path, body);
                 },
-                open: (id, attempt) =>
-                    cloud.owns(id)
-                        ? cloud.open(id, owner, attempt)
-                        : board.openBesideBoard(id, async (target) => {
-                              attempt.signal.throwIfAborted();
-                              if ((await layout.navigation.open(target)) !== "opened")
-                                  throw new Error("原看板已关闭或 Codex 已转到其他页面");
-                          }),
+                open(id, attempt) {
+                    if (cloud.owns(id)) return cloud.open(id, owner, attempt);
+                    const connection = desktop.capture(cardThread(id).hostId);
+                    page.checkOverlay = () => {
+                        if (attempt.signal.aborted || isCurrentConnection(desktop, connection))
+                            return;
+                        layout.closeConversation();
+                        panel.firstElementChild?.shadowRoot
+                            ?.getElementById("refresh")
+                            ?.focus({ preventScroll: true });
+                    };
+                    attempt.signal.addEventListener(
+                        "abort",
+                        () => {
+                            delete page.checkOverlay;
+                        },
+                        { once: true },
+                    );
+                    return board.openBesideBoard(id, async (target) => {
+                        attempt.signal.throwIfAborted();
+                        if ((await layout.navigation.open(target)) !== "opened")
+                            throw new Error("原看板已关闭或 Codex 已转到其他页面");
+                    });
+                },
                 findTrigger: (selector) =>
                     panel.firstElementChild?.shadowRoot?.querySelector<HTMLElement>(selector) ??
                     null,

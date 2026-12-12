@@ -4248,8 +4248,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function sideChatConnectionChanged(hostId: HostId, connected: boolean) {
-        if (!connected) sideChats.disconnect(hostId);
-        else if (runtime.context && !hostManagementError(hostId)) queueArchiveRead();
+        if (!connected) {
+            if (!sideChats.disconnect(hostId)) publishSnapshot();
+        } else if (runtime.context && !hostManagementError(hostId)) queueArchiveRead();
     }
 
     function projectChanged(host: HostId) {

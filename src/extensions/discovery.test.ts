@@ -1393,6 +1393,26 @@ for (const timing of ["before", "after"] as const) {
     });
 }
 
+test("Remote Control disconnect immediately withdraws recovery and archive entries from subscribers", async (context) => {
+    const { service, desktop } = await controlFixture(context, true);
+    await service.refresh();
+    const seen: ReturnType<typeof service.snapshot>[] = [];
+    context.after(service.subscribe((snapshot) => seen.push(snapshot)));
+    assert.equal(seen.at(-1)?.recoveringSessions.length, 1);
+    assert.equal(seen.at(-1)?.archivedSessions.length, 1);
+    const packet = desktop.receive({
+        type: "codex-app-server-connection-changed",
+        hostId: controlHost,
+        state: "disconnected",
+    });
+    assert.ok(packet);
+    service.sideChatConnectionChanged(packet.hostId, false);
+    assertControlOffline(service.snapshot());
+    const pushed = seen.at(-1);
+    assert.ok(pushed);
+    assertControlOffline(pushed);
+});
+
 for (const projects of [false, true]) {
     test(`unverified Remote Control preserves discovery without management, projects ${projects}`, async (context) => {
         const { native, service, ledgers, writes } = await controlFixture(context, projects);

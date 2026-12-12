@@ -145,11 +145,12 @@ export function createSideChatObserver(
 
     function disconnect(host: HostId, reason = "Codex 连接已断开") {
         const entry = hosts.get(host);
-        if (!entry) return;
+        if (!entry) return false;
         stop(entry);
         hosts.delete(host);
         reportCoverage(entry, reason);
         publish();
+        return true;
     }
 
     function current(connection: HostConnection): Collector {
