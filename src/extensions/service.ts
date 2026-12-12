@@ -203,6 +203,7 @@ interface HistoryRead {
     turnId?: string | null;
     inputKey?: string | null;
     phaseUncertain?: boolean;
+    retry?: { updatedAt: number; status: Thread["status"]; version: number; after: number };
 }
 
 function projectSubmission(body: object | undefined): ProjectSubmission {
@@ -279,6 +280,7 @@ export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
     cloudProject?: string;
     projectId?: string | null;
     lastState: Card["state"];
+    retryAt?: number;
     confirmedAt?: number;
     reason: string;
 };
@@ -1468,6 +1470,54 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
     }
 
+    function turnRetry(connection: HostConnection, thread: Thread) {
+        const id = encodeCardId(connection.hostId, thread.id);
+        const retry = currentHistoryRead(connection.hostId, id)?.retry;
+        if (
+            retry &&
+            retry.updatedAt === thread.updatedAt &&
+            retry.version === (runtime.records[id]?.version ?? 0) &&
+            sameJsonValue(retry.status, thread.status)
+        )
+            return retry;
+        return undefined;
+    }
+
+    function observeImmediately(
+        connection: HostConnection,
+        thread: Thread,
+        context: SidebarContext,
+        index: number,
+    ) {
+        const id = encodeCardId(connection.hostId, thread.id);
+        if (thread.status.type === "active") return true;
+        if (!hostTasks() && leftDeferred(runtime.records[id], context, connection.hostId, thread))
+            return true;
+        if (index >= 12) return false;
+        return (
+            thread.updatedAt >= runtime.observationSince - 3 ||
+            (hostTasks() &&
+                thread.status.type === "idle" &&
+                !currentHistoryRead(connection.hostId, id))
+        );
+    }
+
+    async function observeRealtime(
+        connection: HostConnection,
+        thread: Thread,
+        context: SidebarContext,
+    ) {
+        const id = encodeCardId(connection.hostId, thread.id);
+        const previous = currentHistoryRead(connection.hostId, id);
+        await observeThread(connection, thread, context);
+        if (!hostTasks() || (previous && !previous.retry)) return;
+        if (
+            isCurrentConnection(desktop, connection) &&
+            currentHistoryRead(connection.hostId, id)?.turnId !== undefined
+        )
+            publishSnapshot();
+    }
+
     async function observeHost(
         connection: HostConnection,
         host: HostSnapshot,
@@ -1485,36 +1535,51 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 !canWrite(runtime.settings, thread.id)
             )
                 return;
-            const id = encodeCardId(connection.hostId, thread.id);
-            const record = runtime.records[id];
-            const initialIdle =
-                hostTasks() &&
-                thread.status.type === "idle" &&
-                !currentHistoryRead(connection.hostId, id);
-            const recent =
-                realtime.length + history.length < 12 &&
-                (initialIdle || thread.updatedAt >= runtime.observationSince - 3);
+            const retry = turnRetry(connection, thread);
+            if (retry && retry.after > Date.now() && !dirty.has(thread.id)) {
+                host.runtimeError ??= "部分会话等待重新核对";
+                return;
+            }
             const observeNow =
                 dirty.has(thread.id) ||
-                thread.status?.type === "active" ||
-                (!hostTasks() && leftDeferred(record, context, connection.hostId, thread)) ||
-                recent;
+                retry ||
+                observeImmediately(connection, thread, context, realtime.length + history.length);
             (observeNow ? realtime : history).push(thread);
         });
-        for (const thread of realtime) {
-            try {
-                await observeThread(connection, thread, context);
-            } catch (error) {
-                host.runtimeError = errorText(error);
-                if (dirty.has(thread.id)) notice(connection.hostId, thread.id);
-            }
-        }
+        await observeBatch(connection, host, context, realtime, dirty);
         host.runtimeVerified =
             host.scanComplete === true &&
             !host.taskError &&
             !host.tasks?.failures.size &&
             !host.runtimeError;
         await readHistory(connection, host, context, history);
+    }
+
+    async function observeBatch(
+        connection: HostConnection,
+        host: HostSnapshot,
+        context: SidebarContext,
+        realtime: Thread[],
+        dirty: Set<ThreadId>,
+    ) {
+        const queue = realtime.values();
+        const observe = async (thread: Thread) => {
+            try {
+                await observeRealtime(connection, thread, context);
+            } catch (error) {
+                host.runtimeError = errorText(error);
+                if (!hostTasks() && dirty.has(thread.id)) notice(connection.hostId, thread.id);
+            }
+        };
+        const worker = async () => {
+            for (const thread of queue) {
+                if (!isCurrentConnection(desktop, connection)) return;
+                await observe(thread);
+            }
+        };
+        await Promise.all(
+            Array.from({ length: Math.min(hostTasks() ? 4 : 1, realtime.length) }, worker),
+        );
     }
 
     function replyThreads(host: HostSnapshot) {
@@ -1574,6 +1639,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }
         const previous = currentHistoryRead(connection.hostId, id);
         const current = runtime.records[id] ?? emptyRecord;
+        const retry = turnRetry(connection, thread);
         const check = withInFlight(runtime.editing, id, async () => {
             const read = await readObservedTurn(connection, thread.id, id, historyTimeout);
             const verified = await verifyHostObservation(
@@ -1601,6 +1667,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 source: connection,
                 lifecycle,
             });
+        }).finally(() => {
+            if (!hostTasks() || !isCurrentConnection(desktop, connection)) return;
+            const result = currentHistoryRead(connection.hostId, id);
+            if (!result || (!result.phaseUncertain && result.error === undefined)) return;
+            result.retry = {
+                updatedAt: thread.updatedAt,
+                status: thread.status,
+                version: current.version,
+                after: retry ? Date.now() + taskReadBackoffMs : 0,
+            };
         });
         if (
             !previous?.turnId ||
@@ -1977,6 +2053,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 const { id, title, hostId, hostLabel } = card;
                 const last = runtime.taskCache.get(id);
                 const confirmedAt = last?.taskStateConfirmedAt;
+                const host = runtime.hosts.get(hostId);
+                const retryAt =
+                    host?.tasks?.failures.get(card.threadId)?.retryAt ??
+                    currentHistoryRead(hostId, id)?.retry?.after;
                 recoveringSessions.push({
                     id,
                     title,
@@ -1984,6 +2064,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     hostLabel,
                     reason,
                     lastState: last?.state ?? null,
+                    ...(retryAt && retryAt > Date.now() && { retryAt: retryAt / 1000 }),
                     ...(confirmedAt !== undefined && { confirmedAt }),
                 });
             }
@@ -4226,12 +4307,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         throw new Error(unsupportedOperation);
     }
 
+    function retryFailedReads() {
+        for (const read of runtime.historyReads.values()) if (read.retry) read.retry.after = 0;
+        for (const { tasks } of runtime.hosts.values())
+            for (const failure of tasks?.failures.values() ?? []) failure.retryAt = 0;
+    }
+
     async function refreshSnapshot(account?: string, retry = false) {
         if (retry) {
             await runtime.refreshing?.catch(() => undefined);
             if (account !== undefined) requireAccount(account);
-            for (const { tasks } of runtime.hosts.values())
-                for (const failure of tasks?.failures.values() ?? []) failure.retryAt = 0;
+            retryFailedReads();
         }
         await refresh();
         if (account !== undefined) requireAccount(account);

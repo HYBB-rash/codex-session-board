@@ -857,6 +857,67 @@ for (const paired of [false, true]) {
     });
 }
 
+test("repeated turn failures reduce automatic reads but allow immediate manual recovery", async (context) => {
+    const { native, service, desktop, id, save } = await sshWindow(context, false);
+    await save();
+    const turn = unavailableTurn(native);
+    turn.release();
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    for (let poll = 0; poll < 8; poll++) await service.refresh();
+    assert.ok(turn.reads() > 0 && turn.reads() < 8, `reads across eight polls: ${turn.reads()}`);
+    const [waiting] = service.snapshot().recoveringSessions;
+    assert.equal(waiting?.id, id);
+    assert.ok(waiting?.retryAt && waiting.retryAt > Date.now() / 1000);
+    turn.recover();
+    await service.request("/api/refresh");
+    assert.equal(service.snapshot().sessions[0]?.state, "blocked");
+});
+
+test("an earlier pending SSH turn does not withhold a healthy session on reconnect", {
+    timeout: 5000,
+}, async (context) => {
+    const { native, service, desktop, save } = await sshWindow(context, false);
+    await save();
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    const slow = unavailableTurn(native);
+    const threads = [first, second].map((id) =>
+        row(id, { status: { type: "idle" }, updatedAt: Date.now() / 1000 }),
+    );
+    native.list = (_host, args) => ({ data: args.archived ? [] : threads, nextCursor: null });
+    native.read = (_host, id) => threads.find((thread) => thread.id === id) ?? assert.fail(id);
+    const history = native.historyPage;
+    assert.ok(history);
+    native.historyPage = (args) =>
+        args.threadId === first ? history(args) : { data: [], nextCursor: null };
+    const seen = deferred<boolean>();
+    const healthy = encodeCardId(remoteName, second);
+    context.after(
+        service.subscribe(({ sessions }) => {
+            if (sessions.some((item) => item.id === healthy && item.canOpen && !item.readOnly))
+                seen.resolve(true);
+        }),
+    );
+    const refresh = service.refresh();
+    try {
+        await slow.started;
+        const timeout = setTimeout(() => seen.resolve(false), 2000);
+        const published = await seen.promise;
+        clearTimeout(timeout);
+        assert.ok(published);
+        const current = service.snapshot();
+        assert.deepEqual(
+            current.sessions.map((item) => item.id),
+            [healthy],
+        );
+        assert.equal(current.recoveringSessions[0]?.id, encodeCardId(remoteName, first));
+    } finally {
+        slow.release();
+        await refresh;
+    }
+});
+
 test("an SSH write cannot publish after the peer that proved its journal reconnects", async (context) => {
     const { native, service, desktop, directory, id, save } = await sshWindow(context, true);
     const files = native.files;
