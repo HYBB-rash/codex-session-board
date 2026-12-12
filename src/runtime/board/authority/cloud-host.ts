@@ -97,8 +97,8 @@ export function createCloudHost(
         return owner;
     }
 
-    function accountCheck(document?: object) {
-        const check = document && observations.checkAccount(document);
+    function accountCheck(document?: object, requested?: string) {
+        const check = document && observations.checkAccount(document, requested);
         return {
             observeContext(value: unknown) {
                 const { accountId, userId } = object<"accountId" | "userId">(value) ?? {};
@@ -208,19 +208,18 @@ export function createCloudHost(
                 current();
                 switch (cloud.action) {
                     case "client-directory": {
+                        const proof = sender && observations.beginDirectory(scope, sender);
                         const directory = (await send()) as CloudReplies["client-directory"];
                         current();
-                        const rows = observations.inspectDirectory(
-                            scope,
-                            sender,
-                            directory.conversations,
-                        );
+                        const rows =
+                            proof?.inspect(directory.conversations) ?? directory.conversations;
                         return {
                             ...directory,
                             conversations: rows.map(catalogue.includeArchiveConfirmation(scope)),
                         };
                     }
                     case "history": {
+                        const proof = sender && observations.beginDirectory(scope, sender);
                         const page = await refresh.history(
                             scope,
                             () => send() as Promise<CloudHistoryWindow>,
@@ -228,7 +227,7 @@ export function createCloudHost(
                             verify,
                             cloud,
                         );
-                        if (sender) observations.visit(scope, sender);
+                        proof?.assertCurrent();
                         return {
                             ...page,
                             rows: page.rows.map(catalogue.includeArchiveConfirmation(scope)),
@@ -290,7 +289,7 @@ export function createCloudHost(
             const update = object<"account" | "id">(input);
             const scope = typeof input === "string" ? input : update?.account;
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
-            const check = accountCheck(document);
+            const check = accountCheck(document, scope);
             const owner = await boardDesktopAccount(execute, "App 工作区不可用").catch(
                 check.failed,
             );

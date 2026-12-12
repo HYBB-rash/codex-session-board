@@ -123,14 +123,16 @@ function seedRecords(directory: string) {
     return file;
 }
 
-function accessFixture(t: TestContext, origin: null | "tpp") {
-    const directory = installation(t);
-    const { storage, cloud } = createBoardAuthority(directory, "desktop");
-    const records = storage.get(channel);
-    assert(records);
-    const file = seedRecords(directory);
-    const document = {};
-    const row = {
+function heldReply<T>() {
+    let release!: (value: T) => void;
+    const result = new Promise<T>((resolve) => {
+        release = resolve;
+    });
+    return { result, release };
+}
+
+function detailRow(origin: null | "tpp") {
+    return {
         id: thread,
         title: "Same title",
         origin,
@@ -148,19 +150,35 @@ function accessFixture(t: TestContext, origin: null | "tpp") {
             },
         },
     };
+}
+
+function accessFixture(t: TestContext, origin: null | "tpp") {
+    const directory = installation(t);
+    const { storage, cloud } = createBoardAuthority(directory, "desktop");
+    const records = storage.get(channel);
+    assert(records);
+    const file = seedRecords(directory);
+    const document = {};
+    async function detail({ owner }: Identity, result: unknown) {
+        const command = { ...owner, kind: "cloud", action: "read", id: thread, evidence: true };
+        return (await cloud.desktop(command, async () => result, document)) as CloudConversation;
+    }
     return {
+        detail,
+        enable: (enabled: boolean) =>
+            cloud.setWorkspace({ accountScope: current.scope, enabled }, async () => current.owner),
         disk: () => readFileSync(file, "utf8"),
+        read(action: "history" | "client-directory", result: unknown) {
+            const command = { ...current.owner, kind: "cloud", action, archived: false, offset: 0 };
+            return cloud.desktop(command, async () => result, document);
+        },
         context: (owner: Identity["owner"] | null) =>
             cloud.desktop({ kind: "context" }, async () => owner, document),
         access: (input: unknown, owner: unknown, sender = document) =>
             records(async () => owner, input, undefined, sender),
-        async edit({ owner, scope, id }: Identity) {
-            const detail = { ...owner, kind: "cloud", action: "read", id: thread, evidence: true };
-            const result = (await cloud.desktop(
-                detail,
-                async () => row,
-                document,
-            )) as CloudConversation;
+        async edit(identity: Identity) {
+            const { scope, id } = identity;
+            const result = await detail(identity, detailRow(origin));
             assert(result.recordEvidence);
             return {
                 account: scope,
@@ -218,12 +236,9 @@ for (const [view, origin] of [
             const { edit, disk, access } = accessFixture(t, origin);
             const before = disk();
             const write = await edit(current);
-            let release!: (identity: Identity["owner"]) => void;
-            const held = new Promise<Identity["owner"]>((resolve) => {
-                release = resolve;
-            });
-            const read = access(current.scope, held);
-            const save = access(write, held);
+            const { result, release } = heldReply<Identity["owner"]>();
+            const read = access(current.scope, result);
+            const save = access(write, result);
             const next = await edit(other);
             release(current.owner);
             await Promise.all([
@@ -249,3 +264,104 @@ for (const owner of [null, otherUser.owner, otherWorkspace.owner]) {
         assert.equal(disk(), before);
     });
 }
+
+test("even the first ledger read cannot outlive an observed account switch", async (t) => {
+    const { access, context } = accessFixture(t, null);
+    const held = heldReply<Identity["owner"]>();
+    const initial = access(current.scope, held.result);
+    await context(otherUser.owner);
+    await context(current.owner);
+    held.release(current.owner);
+    await assert.rejects(initial, /工作区已变更/);
+    const { scope } = current;
+    const [left, right] = await Promise.all([
+        access(scope, current.owner),
+        access(scope, current.owner),
+    ]);
+    assert.deepEqual(left, right);
+});
+
+for (const action of ["client-directory", "history"] as const) {
+    test(`a retired ${action} read cannot displace the new workspace visit`, async (t) => {
+        const { read, access, disk, edit } = accessFixture(t, "tpp");
+        const held = heldReply<unknown>();
+        const before = disk();
+        const pending = read(action, held.result);
+        const latest = await edit(otherWorkspace);
+        held.release({ coverage: "local", conversations: [], rows: [], nextOffset: null });
+        await assert.rejects(pending, /工作区已变更/);
+        assert.equal(disk(), before);
+        await access(latest, otherWorkspace.owner);
+    });
+}
+
+test("a directory started before switching away and back cannot revoke the new visit's detail", async (t) => {
+    const { read, access, context, edit } = accessFixture(t, null);
+    const held = heldReply<unknown>();
+    const pending = read("client-directory", held.result);
+    await context(otherUser.owner);
+    await context(current.owner);
+    const latest = await edit(current);
+    held.release({ coverage: "local", conversations: [] });
+    await assert.rejects(pending, /工作区已变更/);
+    await access(latest, current.owner);
+});
+
+test("a delayed client summary cannot revoke a newer verified detail in the same visit", async (t) => {
+    const { read, access, edit } = accessFixture(t, "tpp");
+    const held = heldReply<unknown>();
+    const pending = read("client-directory", held.result);
+    const latest = await edit(current);
+    held.release({
+        coverage: "local",
+        conversations: [{ id: thread, origin: "tpp", archived: false }],
+    });
+    await pending;
+    await access(latest, current.owner);
+});
+
+test("a detail dispatched before a client summary cannot restore lost save access", async (t) => {
+    const { read, detail, disk, access, edit } = accessFixture(t, null);
+    const before = disk();
+    const held = heldReply<unknown>();
+    const pending = detail(current, held.result);
+    await read("client-directory", { coverage: "local", conversations: [{ id: thread }] });
+    held.release(detailRow(null));
+    assert.equal((await pending).recordEvidence, undefined);
+    assert.equal(disk(), before);
+    await access(await edit(current), current.owner);
+});
+
+for (const change of [{ origin: "unsupported" }, { running: true }]) {
+    test(`a client row with ${JSON.stringify(change)} retires stale edit access for that turn`, async (t) => {
+        const { read, edit, disk, access } = accessFixture(t, "tpp");
+        const before = disk();
+        const write = await edit(current);
+        await read("client-directory", {
+            coverage: "local",
+            conversations: [{ ...detailRow("tpp"), ...change }],
+        });
+        await assert.rejects(access(write, current.owner), /原生.*证据/);
+        assert.equal(disk(), before);
+    });
+}
+
+test("disabling and re-enabling the workspace retires pending ledger access and leaves records intact", async (t) => {
+    const { edit, disk, access, enable } = accessFixture(t, "tpp");
+    const before = disk();
+    const write = await edit(current);
+    const held = heldReply<Identity["owner"]>();
+    const read = access(current.scope, held.result);
+    const save = access(write, held.result);
+    await enable(false);
+    await assert.rejects(access(current.scope, current.owner), /停用/);
+    await enable(true);
+    const next = await edit(current);
+    held.release(current.owner);
+    await Promise.all([
+        assert.rejects(read, /工作区已变更/),
+        assert.rejects(save, /工作区已变更|原生.*证据/),
+    ]);
+    assert.equal(disk(), before);
+    await access(next, current.owner);
+});

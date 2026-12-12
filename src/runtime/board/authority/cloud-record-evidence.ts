@@ -26,7 +26,8 @@ type ThreadRead = {
     evidence?: Evidence;
 };
 type Workspace = Map<ThreadId, ThreadRead>;
-type Visit = { workspace: Workspace; since: number };
+type Visit = { workspace: Workspace; since: number; directorySequence: number };
+type DocumentAccess = { scope: string; visit?: Visit };
 
 function matchesDetail(
     previous: Evidence | undefined,
@@ -62,16 +63,27 @@ function acceptsDetail(thread: ThreadRead, row: CloudConversation) {
 
 export function createCloudRecordEvidence() {
     const workspaces = new Map<string, Workspace>();
-    const documents = new WeakMap<object, Visit>();
+    const documents = new WeakMap<object, DocumentAccess>();
+    const retiredAt = new Map<string, number>();
     let sequence = 0;
 
-    function checkAccount(document: object) {
-        const started = documents.get(document);
+    function access(scope: string, document: object) {
+        const previous = documents.get(document);
+        if (previous?.scope === scope) return previous;
+        const next: DocumentAccess = { scope };
+        documents.set(document, next);
+        return next;
+    }
+
+    function checkAccount(document: object, requested?: string) {
+        const started =
+            documents.get(document) ?? (requested ? access(requested, document) : undefined);
+        const issued = sequence;
         return (scope?: string) => {
-            const active = documents.get(document);
-            const matches = active && scope && active.workspace === workspaces.get(scope);
-            if (active !== started) return !started && Boolean(matches);
-            if (active && !matches) documents.delete(document);
+            if (documents.get(document) !== started) return false;
+            if (requested && (retiredAt.get(requested) ?? 0) > issued) return false;
+            if (scope) access(scope, document);
+            else documents.delete(document);
             return true;
         };
     }
@@ -79,14 +91,19 @@ export function createCloudRecordEvidence() {
     function visit(scope: string, document: object) {
         const workspace = workspaces.get(scope) ?? new Map<ThreadId, ThreadRead>();
         workspaces.set(scope, workspace);
-        const previous = documents.get(document);
-        if (previous?.workspace === workspace) return previous;
-        const next = { workspace, since: Date.now() / 1000 };
-        documents.set(document, next);
-        return next;
+        const active = access(scope, document);
+        if (active.visit?.workspace !== workspace)
+            active.visit = { workspace, since: Date.now() / 1000, directorySequence: 0 };
+        return active.visit;
     }
 
-    function begin(scope: string, id: ThreadId, document: object) {
+    function currentVisit(scope: string, document: object, owner: Visit) {
+        return (
+            documents.get(document)?.visit === owner && workspaces.get(scope) === owner.workspace
+        );
+    }
+
+    function begin(scope: string, id: ThreadId, document: object, started = ++sequence) {
         const owner = visit(scope, document);
         const { workspace } = owner;
         const thread = workspace.get(id) ?? { sequence: 0 };
@@ -96,10 +113,9 @@ export function createCloudRecordEvidence() {
             const oldest = workspace.keys().next();
             if (!oldest.done) workspace.delete(oldest.value);
         }
-        const started = ++sequence;
         const current = () =>
-            documents.get(document) === owner &&
-            workspaces.get(scope) === workspace &&
+            currentVisit(scope, document, owner) &&
+            owner.directorySequence <= started &&
             workspace.get(id) === thread &&
             thread.sequence <= started;
 
@@ -165,21 +181,41 @@ export function createCloudRecordEvidence() {
         return result;
     }
 
+    function beginDirectory(scope: string, document: object) {
+        const owner = visit(scope, document);
+        const started = ++sequence;
+        function assertCurrent() {
+            if (!currentVisit(scope, document, owner)) throw new Error("App 工作区已变更");
+        }
+        return {
+            assertCurrent,
+            inspect(rows: CloudConversation[]) {
+                assertCurrent();
+                if (owner.directorySequence > started) throw new Error("云端会话目录已变更");
+                owner.directorySequence = started;
+                return inspectDirectory(scope, document, owner, rows);
+            },
+        };
+    }
+
     function inspectDirectory(
         scope: string,
-        document: object | undefined,
+        document: object,
+        owner: Visit,
         rows: CloudConversation[],
     ) {
-        if (!document) return rows;
-        const owner = visit(scope, document);
+        const started = owner.directorySequence;
         const byId = new Map(rows.map((row) => [row.id, row]));
         for (const [id, thread] of owner.workspace) {
-            if (thread.evidence?.visit !== owner) continue;
+            if (thread.sequence > started || thread.evidence?.visit !== owner) continue;
             const row = byId.get(id);
             if (
                 !row ||
                 row.archived ||
+                !writableCloudOrigin(row.origin) ||
                 !row.activity?.phase ||
+                (thread.evidence.running !== undefined &&
+                    thread.evidence.running !== cloudConversationRunning(row)) ||
                 !sameJsonValue(thread.evidence.activity, row.activity)
             )
                 delete thread.evidence;
@@ -190,7 +226,7 @@ export function createCloudRecordEvidence() {
                 return row;
             if (owner.workspace.get(row.id)?.evidence?.running !== undefined) return row;
             if (issued >= 96) return row;
-            const observed = begin(scope, row.id, document).loaded(row.activity);
+            const observed = begin(scope, row.id, document, started).loaded(row.activity);
             if (!observed?.recordEvidence) return row;
             issued++;
             return { ...row, recordEvidence: observed.recordEvidence };
@@ -201,7 +237,7 @@ export function createCloudRecordEvidence() {
         checkAccount,
         visit,
         begin,
-        inspectDirectory,
+        beginDirectory,
         commit,
         invalidate(scope: string, id: ThreadId) {
             const workspace = workspaces.get(scope);
@@ -210,7 +246,10 @@ export function createCloudRecordEvidence() {
             const { evidence: _retired, ...known } = thread;
             workspace?.set(id, known);
         },
-        retire: (scope: string) => workspaces.delete(scope),
+        retire(scope: string) {
+            retiredAt.set(scope, ++sequence);
+            workspaces.delete(scope);
+        },
     };
 }
 
