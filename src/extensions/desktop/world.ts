@@ -15,6 +15,7 @@ import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
 import {
+    readLoadedCloudActivity,
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
 } from "./cloud-loaded-activity.js";
@@ -955,6 +956,15 @@ async function visibleCloudActivity(
     }
 }
 
+function currentClientTurn(modules: DesktopModules, scope: DesktopScope) {
+    const id = cloudThreadOnRoute(desktopRouter().state?.location?.pathname);
+    if (!id) return;
+    const activity = renderedCloudPage(id)
+        ? readLoadedCloudActivity(scope, cloudActivityAtoms(modules), id)
+        : null;
+    return { id, activity };
+}
+
 async function desktopCloudCommand(
     command: CloudCommand,
     modules: DesktopModules,
@@ -1004,6 +1014,7 @@ async function desktopCloudCommand(
                 () => desktopRouter().state?.location?.pathname,
             );
         if (command.action === "new") {
+            if (!navigator.onLine) throw new Error("客户端已离线");
             await openCloudComposer(
                 command,
                 scope,
@@ -1047,6 +1058,8 @@ async function desktopCloudCommand(
                     command.action === "open" ? command.openAttempt : undefined,
                 ),
             nativeServices(modules).appServices?.localThreadCatalog,
+            () => navigator.onLine,
+            () => currentClientTurn(modules, scope),
         );
     } finally {
         lifetime.abort();

@@ -162,3 +162,12 @@ test("desktop reads never evaluate an App fetcher, including on missing details"
             /等待客户端/,
         );
 });
+
+test("a displayed pending turn withdraws the previous cached completion", async () => {
+    assert(isThreadId(id));
+    const data = await fixture([query(key, detail)]);
+    assert.equal(data.read(id).activity?.phase?.state, "review");
+    data.observeVisible({ id, activity: null });
+    assert.equal(data.read(id).activity, null);
+    assert.equal(data.directory.conversations[0]?.activity, null);
+});

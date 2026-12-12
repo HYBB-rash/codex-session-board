@@ -235,3 +235,20 @@ test("an assigned draft can settle its first acknowledged turn from either App k
     delete scope.watch;
     assert.equal(await read(draft), null, "the temporary branch cannot hide a later turn");
 });
+
+test("a displayed later turn supersedes a cached terminal phase only after acknowledgement", () => {
+    const { scope, atoms, id } = loadedTurn();
+    const read = () => readLoadedCloudActivity(scope, atoms, id);
+    assert.equal(read()?.phase.state, "review");
+    const next = "00000000-0000-4000-8000-000000000003";
+    Object.assign(atoms.Jv.value, {
+        next: { parent: "reply", message: { id: next, author: { role: "user" }, create_time: 30 } },
+    });
+    atoms.Od.value = "next";
+    atoms.H.value = true;
+    atoms.iU.value = next;
+    assert.equal(read(), null);
+    atoms.iU.value = null;
+    assert.equal(read()?.phase.state, "in_progress");
+    assert.equal(read()?.turnId, next);
+});

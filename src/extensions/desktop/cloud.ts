@@ -1,6 +1,6 @@
 import { object } from "../../object.js";
 import type { ArchiveTranscript } from "../archive-transcript.js";
-import type { CloudActivity, CloudTurnHint } from "../cloud-activity.js";
+import type { CloudActivity, CloudTurnHint, LoadedCloudActivity } from "../cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectoryCheckpoint,
@@ -175,9 +175,15 @@ export async function cloudWorld(
     navigate: (path: string, route?: string) => Promise<unknown>,
     catalog?: ClientCatalog,
     online = () => navigator.onLine,
+    visible?: () => { id: ThreadId; activity: LoadedCloudActivity | null } | undefined,
 ) {
     if (command.action === "project-targets") throw new Error(nativeProjectOnly);
-    const load = () => readClientData(catalog, scope.queryClient, command, current, online);
+    const load = async () => {
+        const data = await readClientData(catalog, scope.queryClient, command, current, online);
+        if (data.directory.coverage === "local") data.observeVisible(visible?.());
+        current();
+        return data;
+    };
     if (command.action === "change")
         return changeWithClient(
             command,

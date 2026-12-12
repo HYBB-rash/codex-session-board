@@ -1,5 +1,5 @@
 import { object } from "../../object.js";
-import { cloudArchiveTranscript, cloudTime } from "../cloud-activity.js";
+import { cloudArchiveTranscript, cloudTime, type LoadedCloudActivity } from "../cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -192,6 +192,18 @@ export async function readClientData(
     return {
         directory,
         read,
+        observeVisible(
+            visible: { id: ThreadId; activity: LoadedCloudActivity | null } | undefined,
+        ) {
+            if (!visible) return;
+            const row = rows.get(visible.id);
+            if (!row || row.archived || directory.conflicts.includes(visible.id)) return;
+            const phase = visible.activity?.phase;
+            const stale =
+                phase?.terminal && (row.running || (row.activity?.phase?.at ?? 0) > phase.at);
+            row.activity = stale ? null : visible.activity;
+            if (row.activity?.phase) row.running = !row.activity.phase.terminal;
+        },
         transcript(id: ThreadId) {
             const row = read(id);
             if (!row.archived || !transcripts.has(id))

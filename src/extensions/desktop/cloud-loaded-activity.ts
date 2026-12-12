@@ -19,7 +19,7 @@ export function readLoadedCloudActivity(
     scope: Reader,
     atoms: LoadedConversationAtoms,
     id: ThreadId,
-    hint: CloudTurnHint,
+    hint?: CloudTurnHint,
 ) {
     if (!atoms.jS || scope.get(atoms.jS, id) !== id) return null;
     return readLoadedBranch(scope, atoms, id, hint);
@@ -30,16 +30,17 @@ function readLoadedBranch(
     { Jv, Od, H, iU }: LoadedConversationAtoms,
     key: string,
     hint?: CloudTurnHint,
+    firstTurnOnly?: true,
 ) {
     if (!Jv || !Od || !H || !iU) return null;
     const running = scope.get(H, key);
     if (typeof running !== "boolean" || hint?.terminal === running) return null;
     const optimistic = scope.get(iU, key);
-    if (hint && optimistic === hint.turnId) return null;
+    if (optimistic != null && (!hint || optimistic === hint.turnId)) return null;
     const activity = cloudActivity(
         { mapping: scope.get(Jv, key), current_node: scope.get(Od, key) },
         running,
-        hint ? undefined : true,
+        firstTurnOnly,
     );
     const turnId = activity?.turnId;
     if (!isUuid(turnId) || optimistic === turnId) return null;
@@ -80,7 +81,7 @@ export async function waitForSubmittedCloudActivity(
             reader.get(jS, id) === id &&
             reader.get(Jv, id) != null &&
             typeof reader.get(Od, id) === "string";
-        return readLoadedBranch(reader, atoms, assigned ? id : draftId);
+        return readLoadedBranch(reader, atoms, assigned ? id : draftId, undefined, true);
     };
     return read(scope) ?? (scope.watch ? waitForAcknowledgement(scope, read, signal) : null);
 }
