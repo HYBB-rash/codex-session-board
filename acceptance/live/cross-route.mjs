@@ -9,10 +9,15 @@ import {
     localHostId,
 } from "../../dist/extensions/desktop/connection.js";
 import { sha256Hex } from "../../dist/extensions/encoding.js";
+import { emptyLedger } from "../../dist/extensions/ledger.js";
+import { createBoardService } from "../../dist/extensions/service.js";
 import {
     createTaskStore,
+    hostEditOperation,
     isTaskConflict,
+    localEditOperation,
 } from "../../dist/extensions/session-authority/task-store.js";
+import { defaults } from "../../dist/extensions/settings.js";
 
 assert.deepEqual(Object.keys(networkInterfaces()), ["lo"]);
 assert.match(process.cwd(), /^\/tmp\/enhancer-route\.[a-zA-Z0-9]+$/);
@@ -78,22 +83,36 @@ async function start(host) {
     return desktop.capture(host);
 }
 
+function disconnect(host) {
+    peers.get(host).peer.kill();
+    peers.delete(host);
+    desktop.knownHosts();
+}
+
+let disconnectAfterCommit = false;
+let attempts = 0;
 let dropReceipt = false;
 let published = 0;
 const desktop = createDesktopConnection({
     bootstrap: () => ({ catalogHostIds: [...peers.keys()] }),
     sidebar: async ({ kind }) => {
+        if (kind === "context") return owner;
+        if (kind === "side-chat-links") return { kind: "available", links: [] };
+        if (kind === "todo-native-status") return false;
         assert.equal(kind, "data-home");
         return home;
     },
     async send({ hostId, request: { id, method, params } }) {
+        const publishing = method === "command/exec" && params.command.at(-1).endsWith(".json");
+        if (publishing) attempts++;
         const result = await peers.get(hostId).call(method, params);
-        if (
-            method === "command/exec" &&
-            params.command.at(-1).endsWith(".json") &&
-            result.exitCode === 0
-        ) {
+        if (publishing && result.exitCode === 0) {
             published++;
+            if (disconnectAfterCommit) {
+                disconnectAfterCommit = false;
+                disconnect(hostId);
+                return;
+            }
             if (dropReceipt) {
                 dropReceipt = false;
                 throw new Error("Lost publication receipt");
@@ -139,9 +158,7 @@ async function compete(a, b, id) {
 }
 
 async function reconnect(a, b, id, winner) {
-    peers.get(ssh).peer.kill();
-    peers.delete(ssh);
-    desktop.knownHosts();
+    disconnect(ssh);
     await assert.rejects(tasks.heads(b));
     const current = await target(await start(ssh));
     assert.notEqual(current.connection.epoch, b.connection.epoch);
@@ -154,6 +171,77 @@ async function reconnect(a, b, id, winner) {
     assert.deepEqual(await tasks.read(a, id, 4), result);
     assert.equal(published, 4);
     console.log("PASS old epoch rejected, v3 recovered, lost v4 receipt read back once");
+}
+
+async function board() {
+    const service = createBoardService(desktop, {
+        load: async () => ({ records: {}, legacyCachedCards: [] }),
+        loadLedger: async () => emptyLedger(),
+        settings: async () => ({ ...defaults, taskState: "host" }),
+        authority() {},
+        proof() {},
+    });
+    await service.refresh();
+    return service;
+}
+
+function saveNote({ id, version, inputVersion, sectionVersion }, note) {
+    return { id, version, inputVersion, sectionVersion, note, intent: "save-note" };
+}
+
+async function replay(local, id) {
+    const name = "Cross-route native receipt";
+    await desktop.request(local, "thread/name/set", { threadId: id, name });
+    disconnect(clone);
+    disconnect(localHostId);
+    disconnect(ssh);
+    await start(ssh);
+    const writer = await board();
+    const [sshCard] = writer.snapshot().sessions;
+    assert.equal(sshCard?.hostId, ssh);
+    const edit = saveNote(sshCard, "SSH replay");
+    disconnectAfterCommit = true;
+    await assert.rejects(writer.update(edit), /连接/);
+    assert.equal(disconnectAfterCommit, false);
+    const before = attempts;
+    const remote = await target(await start(ssh));
+    const restarted = await board();
+    const result = await restarted.update(edit);
+    assert.equal(result.session.version, edit.version + 1);
+    assert.equal(result.session.note, edit.note);
+    const anchor = await target(await start(localHostId));
+    await restarted.refresh();
+    const sshOperation = await hostEditOperation(remote, edit, id);
+    const saved = await tasks.readOperation(anchor, sshOperation);
+    assert.equal(saved.committed.note, edit.note);
+    const replayed = await restarted.update(edit);
+    assert.equal(replayed.session.id, id);
+    assert.equal(replayed.session.note, edit.note);
+    assert.equal(replayed.session.title, name);
+    assert.equal(attempts, before);
+    const next = saveNote(replayed.session, "newer local edit");
+    const latest = await restarted.update(next);
+    assert.ok(await tasks.sharesLedger(anchor, remote));
+    const operation = await localEditOperation(anchor, next);
+    const receipt = await tasks.readOperation(remote, operation);
+    assert.equal(receipt.committed.note, next.note);
+    const { session } = await restarted.update(edit);
+    assert.equal(session.version, latest.session.version);
+    assert.equal(session.note, next.note);
+    console.log(
+        JSON.stringify({
+            thread: id,
+            operation: sshOperation.id,
+            sshVersion: saved.committed.version,
+            latest: session.version,
+            replays: 3,
+            extraAttempts: attempts - before - 1,
+        }),
+    );
+    assert.equal(attempts, before + 1);
+    console.log(
+        "PASS SSH lost receipt, same edit replayed over SSH and local, newer decision preserved, no extra publication",
+    );
 }
 
 try {
@@ -178,6 +266,7 @@ try {
     assert.equal((await tasks.heads(other)).versions.get(id).sequence, 1);
     assert.equal((await tasks.heads(a)).versions.get(id).sequence, 4);
     console.log("PASS independent ledger v1, original ledger v4");
+    await replay(local, id);
 } finally {
     for (const { peer } of peers.values()) peer.kill();
 }

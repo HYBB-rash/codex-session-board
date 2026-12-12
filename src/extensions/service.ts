@@ -122,8 +122,8 @@ import {
     createTaskStore,
     type SessionEdit as Edit,
     type HostEditOperation,
+    hostEditOperation,
     isTaskConflict,
-    localEditOperation,
 } from "./session-authority/task-store.js";
 import { readSessionIntent, type SessionIntent } from "./session-intent.js";
 import { type BoardSettings, defaults, withCloudWorkspace } from "./settings.js";
@@ -2248,55 +2248,75 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return refresh().catch(() => undefined);
     }
 
-    const localEdits = new Map<string, ReturnType<typeof updateCard>>();
+    const hostEdits = new Map<string, ReturnType<typeof updateCard>>();
 
     async function updateSession(input: Edit) {
         const edit = { ...input, intent: readSessionIntent(input) };
-        if (hostTasks() && isThreadId(edit.id)) return updateLocalSession(edit, edit.id);
+        if (hostTasks()) return updateHostSession(edit);
         if (runtime.editing.has(edit.id)) throw new Error("该卡片正在保存");
         return withInFlight(runtime.editing, edit.id, () => updateCard(edit));
     }
 
-    async function updateLocalSession(edit: Edit, thread: ThreadId) {
-        const { card, connection } = activeTarget(thread);
+    function editRoute(edit: Edit) {
+        const { hostId, threadId: thread } = cardThread(edit.id);
+        if (!supportsTaskWrites(hostId)) throw new Error("此路由尚未核对宿主账本");
+        const id = encodeCardId(canonicalSessionHost(hostId, thread), thread);
+        const { card, connection } = activeTarget(id);
         requireEditableCard(card);
         const target = currentTaskTarget(connection, thread);
+        const origin = id === edit.id ? target : currentTaskTarget(desktop.capture(hostId), thread);
+        function verifyRoute() {
+            desktop.assertCurrent(origin.connection);
+            desktop.assertCurrent(connection);
+            if (
+                canonicalSessionHost(hostId, thread) !== connection.hostId ||
+                currentTaskTarget(origin.connection, thread) !== origin ||
+                currentTaskTarget(connection, thread) !== target
+            )
+                throw new Error("会话路由已变更，请重新核对");
+        }
+        return { id, thread, connection, target, origin, verifyRoute };
+    }
+
+    async function updateHostSession(edit: Edit) {
+        const { id, thread, connection, target, origin, verifyRoute } = editRoute(edit);
         const owner = requiredContext();
-        const operation = await localEditOperation(target, edit);
-        desktop.assertCurrent(connection);
+        const operation = await hostEditOperation(origin, edit, thread);
+        verifyRoute();
         const pending = JSON.stringify([
             requireAccountVisit(owner),
             connection.epoch,
+            origin.connection.epoch,
             operation.id,
         ]);
-        const active = localEdits.get(pending);
+        const active = hostEdits.get(pending);
         if (active) return active;
-        if (runtime.editing.has(thread)) throw new Error("该卡片正在保存");
-        const save = withInFlight(runtime.editing, thread, async () => {
+        if (runtime.editing.has(id)) throw new Error("该卡片正在保存");
+        const save = withInFlight(runtime.editing, id, async () => {
             await verifyConnection(connection, owner);
-            const receipt = await taskStore.readOperation(
-                target,
-                operation,
-                runtime.records[thread],
-            );
+            const receipt = await taskStore.readOperation(target, operation, runtime.records[id]);
             requireAccountVisit(owner);
-            desktop.assertCurrent(connection);
-            if (!receipt) return updateCard(edit, operation);
-            await verifyActiveTarget(thread, connection, owner);
-            rememberRecord(accountKey(owner), thread, receipt.latest, true);
-            const current = activeTarget(thread).card;
+            verifyRoute();
+            if (!receipt) {
+                if (id !== edit.id) throw new Error("原操作未确认，不能通过其他路由提交");
+                return updateCard(edit, operation);
+            }
+            await verifyActiveTarget(id, connection, owner);
+            verifyRoute();
+            rememberRecord(accountKey(owner), id, receipt.latest, true);
+            const current = activeTarget(id).card;
             publishSnapshot();
             return { ok: true as const, session: withSessionLink(current) };
         });
-        localEdits.set(pending, Promise.resolve(save));
+        hostEdits.set(pending, Promise.resolve(save));
         try {
             return await save;
         } catch (error) {
             if (isTaskConflict(error))
-                await refreshTaskConflict(target, thread, runtime.records[thread]?.version ?? 0);
+                await refreshTaskConflict(target, thread, runtime.records[id]?.version ?? 0);
             throw error;
         } finally {
-            localEdits.delete(pending);
+            hostEdits.delete(pending);
         }
     }
 

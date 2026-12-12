@@ -8,6 +8,8 @@ import type {
     SidebarContext,
 } from "../desktop/connection.js";
 import {
+    encodeCardId,
+    isSshHost,
     isThreadId,
     isUuid,
     localHostId,
@@ -92,21 +94,31 @@ export async function localEditOperation(
     target: HostStoreTarget,
     edit: SessionEdit,
 ): Promise<HostEditOperation> {
-    const thread = edit.id;
+    if (target.connection.hostId !== localHostId || !isThreadId(edit.id))
+        throw new Error("本机会话或任务版本无效");
+    return hostEditOperation(target, edit, edit.id);
+}
+
+export async function hostEditOperation(
+    target: HostStoreTarget,
+    edit: SessionEdit,
+    thread: ThreadId,
+): Promise<HostEditOperation> {
+    const route = target.connection.hostId;
     const version = edit.version + 1;
     if (
-        target.connection.hostId !== localHostId ||
-        !isThreadId(thread) ||
+        (route !== localHostId && !isSshHost(route)) ||
+        edit.id !== encodeCardId(route, thread) ||
         !validRevision(thread, version)
     )
-        throw new Error("本机会话或任务版本无效");
+        throw new Error("宿主会话或任务版本无效");
     const { scope, id: ledger } = target;
     const source = "codex";
     const hash = await sha256Hex(
         JSON.stringify([
             source,
             scope,
-            localHostId,
+            route,
             ledger,
             thread,
             edit.version,

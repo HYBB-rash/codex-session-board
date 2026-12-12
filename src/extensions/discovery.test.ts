@@ -604,6 +604,59 @@ test("local and SSH share one writable card only when both can read the same led
     assert.equal(running.canDefer, false);
 });
 
+test("an SSH edit can be replayed through a verified local owner without publishing another operation", async (context) => {
+    const { native, service, settings, desktop } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    settings.taskState = "host";
+    native.hosts = [remoteName];
+    const thread = row(first, { status: { type: "idle" } });
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    const files = native.files;
+    assert(files);
+    const operations: string[] = [];
+    native.files = async (method, params, host) => {
+        const { path, dataBase64 } = params as { path?: string; dataBase64?: string };
+        if (method === "fs/writeFile" && path?.includes("/.draft-") && dataBase64) {
+            const text = Buffer.from(dataBase64, "base64").toString();
+            if (text.startsWith("{")) {
+                operations.push(JSON.parse(text).operation);
+                if (operations.length === 1) throw new Error("unsent");
+            }
+        }
+        return files(method, params, host);
+    };
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card);
+    const { id, version, inputVersion, sectionVersion } = card;
+    const edit = {
+        id,
+        version,
+        inputVersion,
+        sectionVersion,
+        intent: "save-note" as const,
+        note: "original",
+    };
+    const send = () => service.request("/api/state", edit);
+    await assert.rejects(send(), /unsent/);
+    await Promise.all([send(), send()]);
+    assert.equal(operations.length, 2);
+    assert.equal(operations[0], operations[1]);
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({ type: "codex-app-server-connection-changed", hostId: remoteName, state });
+    native.hosts.push(localHostId);
+    await service.refresh();
+    const replay = await service.update(edit);
+    assert.equal(replay.session.id, first);
+    assert.equal(replay.session.note, edit.note);
+    await assert.rejects(service.update({ ...edit, note: "substitute" }), /更新/);
+    await assert.rejects(service.update({ ...edit, version: 1 }), /不能通过其他路由/);
+    assert.equal(operations.length, 2);
+    const ledger = join(directory, "one", `enhancer-tasks-v1-${card.accountScope}`);
+    assert.deepEqual((await readdir(ledger)).sort(), [`${first}.1.json`, "identity"]);
+});
+
 test("a copied SSH marker pauses management before observation and cannot contaminate the local record", async (context) => {
     const { native, service, settings, desktop } = fixture(context);
     const directory = await taskFilesFixture(context, native);
