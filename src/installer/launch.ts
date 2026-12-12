@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { APP_ID } from "./constants.js";
 import { assertTestCopyStopped } from "./copy.js";
-import { locateApp } from "./detect.js";
+import { assertLinuxSource, locateApp } from "./detect.js";
 import { sha256 } from "./file-hash.js";
 import {
     type InstallState,
@@ -64,6 +64,7 @@ function launchCopy(state: InstallState | null, extraArgs: readonly string[]): C
     ) {
         throw new Error("the Enhancer user data directory is managed by its launcher");
     }
+    assertLinuxSource(state.target.path);
     const { resourcesDir, startScript } = locateApp(state.target.path);
     if (!fs.existsSync(startScript)) throw new Error(`test launcher is missing: ${startScript}`);
     fs.mkdirSync(paths.userData, { recursive: true });

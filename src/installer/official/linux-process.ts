@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import { officialBinary } from "../official-rpm.js";
 import { allowErrno } from "../system-files.js";
 
 export function linuxProcess(pid: number) {
@@ -44,6 +45,7 @@ export function ownsLinuxLaunch(launch: {
     created?: string;
     group?: number;
 }): boolean {
+    if (launch.binary !== officialBinary) return false;
     const running = linuxProcess(launch.pid);
     return Boolean(
         launch.created &&

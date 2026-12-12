@@ -10,8 +10,8 @@ fi
 destination="${XDG_DATA_HOME:-$HOME/.local/share}/codex-enhancer"
 mkdir -p -- "$destination"
 destination="$(cd -- "$destination" && pwd -P)"
-deployment="$destination/preview"
-exec 9>"$destination/preview.lock"
+deployment="$destination/preview-rpm"
+exec 9>"$deployment.lock"
 flock 9
 
 staging="$(mktemp -d -- "$destination/.preview.XXXXXXXX")"

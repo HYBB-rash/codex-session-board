@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256ArchiveHeader, sha256File } from "./asar.js";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, LINK_NAME } from "./constants.js";
-import { type Detection, findSystemApp, matchingMacPids } from "./detect.js";
+import { assertLinuxSource, type Detection, findSystemApp, matchingMacPids } from "./detect.js";
 import { sha256 } from "./file-hash.js";
 import { inPlaceTransaction, readInPlaceInstallation } from "./in-place/receipt.js";
 import { assertSystemPath } from "./in-place/target.js";
@@ -84,6 +84,7 @@ function useStockArchive(source: Detection, candidate: string): void {
 export function ensureTestCopy(source: Detection): void {
     assertIsolatedPath(paths.testApp, source.appDir);
     if (fs.existsSync(paths.testApp)) {
+        assertLinuxSource(paths.testApp);
         assertIsolatedPath(path.join(paths.testApp, source.archive.relativeArchive), source.appDir);
         return;
     }

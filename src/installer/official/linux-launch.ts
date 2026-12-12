@@ -24,8 +24,6 @@ export const linuxStockId = "chatgpt";
 const requiresExit = "请先完全退出当前 Codex，再从所需的入口打开。";
 
 export function linuxDataDir(): string {
-    const explicit = process.env.CODEX_ELECTRON_USER_DATA_PATH;
-    if (explicit && isAbsolute(explicit)) return explicit;
     const { XDG_CONFIG_HOME: config } = process.env;
     return join(config && isAbsolute(config) ? config : join(homedir(), ".config"), "Codex");
 }

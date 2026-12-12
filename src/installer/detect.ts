@@ -86,12 +86,19 @@ function rpmOwner(file: string): string | null {
     return name && signature && isOfficialRpm(name, signature) ? name : null;
 }
 
+export function assertLinuxSource(app: string) {
+    if (
+        process.platform === "linux" &&
+        [".codex-linux", "start.sh"].some((name) => fs.existsSync(path.join(app, name)))
+    )
+        throw new Error("检测到社区版客户端，请在独立目录中从官方 chatgpt RPM 创建副本");
+}
+
 export function findSystemApp(): SystemApp {
     const selected = process.env.CODEX_ENHANCER_SOURCE;
     if (selected) {
         const app = fs.realpathSync(selected);
-        if (process.platform === "linux" && fs.existsSync(path.join(app, "start.sh")))
-            throw new Error("不支持社区版客户端，请使用官方 chatgpt RPM");
+        assertLinuxSource(app);
         return locateApp(app);
     }
     if (process.platform === "darwin") return findMacApp();

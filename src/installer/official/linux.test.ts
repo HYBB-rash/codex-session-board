@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { assertLinuxSource } from "../detect.js";
 import { isOfficialRpm, requireCompatibleBuild } from "../official-rpm.js";
 import { isDesktopUrl } from "./linux-command.js";
 import { canManageEntry, removeLegacyEntry, stockEntry } from "./linux-install.js";
+import { linuxDataDir } from "./linux-launch.js";
 import { migrateLinuxBoard } from "./linux-migration.js";
 import { linuxLoopbackOwner } from "./linux-process.js";
 
@@ -117,4 +119,30 @@ test("migration only retires the Enhancer-managed community desktop entry", (con
     writeFileSync(legacy, stockEntry(custom, "old"));
     removeLegacyEntry(dir);
     assert.deepEqual(readdirSync(dir), ["chatgpt.desktop"]);
+});
+
+test("a previous community copy cannot be launched with the new RPM adapter", {
+    skip: process.platform !== "linux",
+}, (context) => {
+    const dir = mkdtempSync(join(tmpdir(), "enhancer-source-"));
+    context.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, "codex-launcher"), "");
+    assertLinuxSource(dir);
+    mkdirSync(join(dir, ".codex-linux"));
+    assert.throws(() => assertLinuxSource(dir), /社区版/);
+});
+
+test("the stock RPM uses the XDG profile even when the old launcher override is set", {
+    skip: process.platform !== "linux",
+}, (context) => {
+    const env = process.env;
+    context.after(() => {
+        process.env = env;
+    });
+    process.env = {
+        ...env,
+        XDG_CONFIG_HOME: "/tmp/example",
+        CODEX_ELECTRON_USER_DATA_PATH: "/tmp/old",
+    };
+    assert.equal(linuxDataDir(), "/tmp/example/Codex");
 });
