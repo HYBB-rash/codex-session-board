@@ -5,7 +5,9 @@ import { createRequire } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
 import { connect, mark, model, seedIdentity, targets, until } from "./native-composer-cdp.mjs";
 
-const { connectBoard } = createRequire(import.meta.url)("./dist/compat/client.js");
+const require = createRequire(import.meta.url);
+const { connectBoard } = require("./dist/compat/client.js");
+const { windowRpc } = require("./dist/runtime/window-rpc.js");
 assert.equal(process.cwd(), "/tmp/test-home/runtime");
 const client = connect(await until(async () => (await targets())[0], "Desktop window"));
 
@@ -43,6 +45,7 @@ async function observeFile(generation) {
 try {
     await client.send("Page.enable");
     const observed = new Set();
+    let previous;
     for (let generation = 0; generation <= 4; generation++) {
         if (generation) {
             await client.send("Page.reload", { ignoreCache: true });
@@ -51,6 +54,18 @@ try {
         const id = await observeFile(generation);
         assert.ok(!observed.has(id), "the new document must own its own watch");
         observed.add(id);
+        const hosts = await client.call(windowRpc);
+        const current = hosts.find((host) => host.hostId === "local");
+        assert.ok(current?.client);
+        if (previous) {
+            const read = { method: "thread/loaded/list", params: { limit: 1 }, timeoutMs: 2500 };
+            await assert.rejects(
+                client.call(windowRpc, { ...read, ...previous }),
+                /原生连接已更换/,
+            );
+            assert.ok(Array.isArray((await client.call(windowRpc, { ...read, ...current })).data));
+        }
+        previous = current;
     }
 } finally {
     client.close();

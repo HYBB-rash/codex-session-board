@@ -16,6 +16,7 @@ import {
     isRemoteControl,
     isSshHost,
     isThreadId,
+    isUuid,
     localHostId,
     type ThreadId,
 } from "./identity.js";
@@ -188,6 +189,7 @@ export function toProjectValue({ id, name, roots }: HostProject): ProjectValue {
 }
 
 export interface WindowRequest {
+    client: string;
     hostId: HostId;
     method: NativeMethod;
     params: object;
@@ -290,13 +292,28 @@ function matchesNativeError(error: unknown, code: number, message: string) {
     return error.code === code && error.message === message;
 }
 
-function hostState(connected: boolean, catalog: boolean) {
+function hostState(connected: boolean, catalog: boolean, client?: string) {
     const projectWrites = new Map<ProjectWriteProbe["method"], Promise<boolean>>();
-    return { epoch: crypto.randomUUID(), connected, catalog, projectWrites };
+    return { epoch: crypto.randomUUID(), connected, catalog, client, projectWrites };
+}
+
+function windowClients(rows: unknown) {
+    if (!Array.isArray(rows)) throw new Error("原生主机目录无效");
+    const ready = new Map<HostId, string>();
+    for (const row of rows) {
+        if (typeof row?.hostId !== "string" || !isUuid(row.client))
+            throw new Error("原生主机目录无效");
+        const key = hostId(row.hostId);
+        if (!key) continue;
+        if (ready.has(key)) throw new Error("原生主机目录重复");
+        ready.set(key, row.client);
+    }
+    return ready;
 }
 
 export function createDesktopConnection(transport: DesktopTransport, signal?: AbortSignal) {
     const hosts = new Map<HostId, ReturnType<typeof hostState>>();
+    let discovery = 0;
     const requests = pendingRequests<string, unknown, HostId>();
     const watches = new Map<
         string,
@@ -392,13 +409,23 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         return readback(reply);
     }
 
-    function setConnection(key: HostId, connected: boolean, catalog?: boolean): void {
+    function setConnection(
+        key: HostId,
+        connected: boolean,
+        catalog?: boolean,
+        client?: string,
+    ): void {
         const previous = hosts.get(key);
         const present = catalog ?? previous?.catalog ?? false;
-        if (previous?.connected === connected && previous.catalog === present) return;
+        if (
+            previous?.connected === connected &&
+            previous.catalog === present &&
+            (client === undefined || previous.client === client)
+        )
+            return;
         for (const [watchId, { connection }] of watches)
             if (connection.hostId === key) watches.delete(watchId);
-        hosts.set(key, hostState(connected, present));
+        hosts.set(key, hostState(connected, present, client));
         requests.cancel("Codex 连接已变更", (host) => host === key);
     }
 
@@ -435,7 +462,9 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         return requests.request(id, host, timeoutMs, `Codex ${method} 请求超时`, () => {
             const rpc = transport.windowRpc?.();
             if (rpc) {
-                void rpc({ hostId: host, method, params, timeoutMs }).then(
+                const client = hosts.get(host)?.client;
+                if (!client) throw new Error("原生连接尚未核对");
+                void rpc({ hostId: host, client, method, params, timeoutMs }).then(
                     (result) => receiveReply(host, id, { result }),
                     (error) => requests.reject(id, error),
                 );
@@ -464,7 +493,10 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
                 name: "NativeRequestUnsent",
             });
         }
-        return sendNative(connection.hostId, method, params, timeoutMs);
+        return sendNative(connection.hostId, method, params, timeoutMs).then((value) => {
+            currentHost(connection);
+            return value;
+        });
     }
 
     function decodePage<T>(
@@ -494,7 +526,6 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
         loadedRow?: (value: unknown) => value is T,
     ): Promise<Page<T>> {
         const reply = await request(connection, method, params, timeoutMs);
-        if (loadedRow) currentHost(connection);
         return decodePage(reply, method, loadedRow);
     }
 
@@ -708,14 +739,17 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
     }
 
     async function refreshWindowHosts(rpc: WindowRpc) {
-        const ids = await whileActive(signal, () =>
-            withTimeout(rpc(), 2500, "Codex 主机目录读取超时"),
-        );
-        if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))
-            throw new Error("原生主机目录无效");
-        const ready = new Set(ids.map(hostId).filter((key) => key !== null));
-        for (const key of new Set([...hosts.keys(), ...ready]))
-            setConnection(key, ready.has(key), ready.has(key));
+        signal?.throwIfAborted();
+        const generation = ++discovery;
+        const before = new Map(hosts);
+        const rows = await withTimeout(rpc(), 2500, "Codex 主机目录读取超时", signal);
+        signal?.throwIfAborted();
+        if (generation !== discovery) return;
+        const ready = windowClients(rows);
+        for (const key of new Set([...before.keys(), ...ready.keys()])) {
+            if (before.get(key) !== hosts.get(key)) continue;
+            setConnection(key, ready.has(key), ready.has(key), ready.get(key));
+        }
     }
 
     return {

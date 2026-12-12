@@ -2,7 +2,13 @@
 
 import type { WindowRequest } from "../extensions/desktop/connection.js";
 
-type NativeHost = { hostId: string; status: string; client: unknown };
+declare global {
+    interface Window {
+        __codexEnhancerClients?: WeakMap<object, string>;
+    }
+}
+
+type NativeHost = { hostId: string; status: string; client: object };
 type NativeScope = { get(atom: unknown, key?: string): unknown };
 type NativeModules = {
     (key: "iDH4"): { lv(): { scope: NativeScope; abortController: AbortController } | null };
@@ -46,11 +52,21 @@ export async function windowRpc(request?: WindowRequest) {
         const host = state(id);
         return host.hostId === id && host.status === "ready" && !!host.client;
     });
-    if (!request) return ready;
+    window.__codexEnhancerClients ??= new WeakMap<object, string>();
+    const clients = window.__codexEnhancerClients;
+    if (!request)
+        return ready.map((hostId: string) => {
+            const native = state(hostId).client;
+            const client = clients.get(native) ?? crypto.randomUUID();
+            clients.set(native, client);
+            return { hostId, client };
+        });
     const { hostId, method, params, timeoutMs } = request;
     const host = state(hostId);
     if (!ready.includes(hostId) || host.hostId !== hostId || !host.client)
         throw new Error("原生主机未连接");
+    if (request.client !== undefined && clients.get(host.client) !== request.client)
+        throw new Error("原生连接已更换");
     const result = await modules("Dgwo")
         .V(scope, hostId)
         .sendRequest(method, params, { timeoutMs });

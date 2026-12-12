@@ -400,6 +400,10 @@ test("a native side chat link reply fails after connection replacement or its de
     next.desktop.assertCurrent(next.connection);
 });
 
+function windowCatalog(...ids: string[]) {
+    return ids.map((hostId) => ({ hostId, client: thread }));
+}
+
 test("window RPC discovers only live hosts and retires reads across reconnection", async () => {
     let catalog = [localHostId];
     const pending = delayedSidebarReply();
@@ -408,7 +412,7 @@ test("window RPC discovers only live hosts and retires reads across reconnection
         send: () => assert.fail(),
         sidebar: () => assert.fail(),
         windowRpc: () => async (request) => {
-            if (!request) return catalog;
+            if (!request) return windowCatalog(...catalog);
             assert.equal(request.hostId, localHostId);
             assert.equal(request.method, "thread/read");
             return pending.promise;
@@ -435,7 +439,7 @@ test("a rejected native RPC is never retried through the old desktop channel", a
         send: () => assert.fail(),
         sidebar: () => assert.fail(),
         windowRpc: () => async (request) => {
-            if (!request) return [localHostId];
+            if (!request) return windowCatalog(localHostId);
             throw new Error("native reply lost");
         },
     });
@@ -446,7 +450,10 @@ test("a rejected native RPC is never retried through the old desktop channel", a
     );
 });
 
-test("a cancelled unload restores only the same document's current watches", async () => {
+test("a cancelled unload restores only the same document's current watches", {
+    timeout: 2000,
+}, async () => {
+    const restored = delayedSidebarReply();
     const lifetime = new AbortController();
     const calls: string[] = [];
     const desktop = createDesktopConnection(
@@ -458,6 +465,7 @@ test("a cancelled unload restores only the same document's current watches", asy
                     request: { id: string; method: string; params: { watchId: string } };
                 };
                 calls.push(`${request.method} ${request.params.watchId}`);
+                if (calls.length === 3) restored.resolve(true);
                 desktop.receive({ type: "mcp-response", hostId, message: { id: request.id } });
             },
             sidebar: () => assert.fail(),
@@ -471,6 +479,7 @@ test("a cancelled unload restores only the same document's current watches", asy
     desktop.suspendWatches();
     await desktop.discoverHosts();
     await desktop.discoverHosts();
+    await restored.promise;
     desktop.assertCurrent(connection);
     lifetime.abort();
     assert.deepEqual(calls, ["fs/watch one", "fs/unwatch one", "fs/watch one", "fs/unwatch one"]);
@@ -485,7 +494,7 @@ test("a late unwatch cannot remove the replacement connection's subscription", a
             send: () => assert.fail(),
             sidebar: () => assert.fail(),
             windowRpc: () => async (request) => {
-                if (!request) return [localHostId];
+                if (!request) return windowCatalog(localHostId);
                 calls.push(request.method);
                 return {};
             },
@@ -522,7 +531,7 @@ test("a new document cleans up a lost native unwatch before subscribing", async 
                 sidebar: () => assert.fail(),
                 recordWatch: async (...args) => owner(...args),
                 windowRpc: () => async (request) => {
-                    if (!request) return [localHostId];
+                    if (!request) return windowCatalog(localHostId);
                     const { watchId } = request.params as { watchId: string };
                     if (request.method === "fs/watch") native.add(watchId);
                     else if (dropUnwatch) throw new Error("old renderer is gone");
@@ -549,4 +558,116 @@ test("a new document cleans up a lost native unwatch before subscribing", async 
     assert.deepEqual([...native], [current]);
     next.stop();
     assert.deepEqual([...native], []);
+});
+
+test("a window catalog started before disconnection cannot revive the old host", async () => {
+    const pending = delayedSidebarReply();
+    const desktop = createDesktopConnection({
+        bootstrap: assert.fail,
+        send: () => assert.fail(),
+        sidebar: () => assert.fail(),
+        windowRpc: () => async () => pending.promise,
+    });
+    const read = desktop.discoverHosts();
+    desktop.receive({
+        type: "codex-app-server-connection-changed",
+        hostId: localHostId,
+        state: "disconnected",
+    });
+    pending.resolve(windowCatalog(localHostId, remoteName));
+    await read;
+    assert.equal(desktop.connected(localHostId), false);
+    const remote = hostId(remoteName);
+    assert.ok(remote);
+    assert.equal(desktop.connected(remote), true);
+});
+
+test("an older window discovery cannot revoke a newer connection", async () => {
+    const pending = delayedSidebarReply();
+    let first = true;
+    const desktop = createDesktopConnection({
+        bootstrap: assert.fail,
+        send: () => assert.fail(),
+        sidebar: () => assert.fail(),
+        windowRpc: () => async () => (first ? pending.promise : windowCatalog(localHostId)),
+    });
+    const old = desktop.discoverHosts();
+    first = false;
+    await desktop.discoverHosts();
+    const current = desktop.capture(localHostId);
+    pending.resolve([]);
+    await old;
+    desktop.assertCurrent(current);
+});
+
+test("a native reply queued before reconnection cannot complete an old read", async () => {
+    const desktop = createDesktopConnection({
+        bootstrap: () => ({ catalogHostIds: [localHostId] }),
+        sidebar: () => assert.fail(),
+        async send(frame) {
+            const {
+                request: { id },
+            } = frame as { request: { id: string } };
+            desktop.receive({
+                type: "mcp-response",
+                hostId: localHostId,
+                message: { id, result: { thread: { id: thread } } },
+            });
+            for (const state of ["disconnected", "connected"])
+                desktop.receive({
+                    type: "codex-app-server-connection-changed",
+                    hostId: localHostId,
+                    state,
+                });
+        },
+    });
+    desktop.knownHosts();
+    await assert.rejects(desktop.read(desktop.capture(localHostId), thread, false), /连接已变更/);
+});
+
+test("replacing a native client under one host ID invalidates the previous edit epoch", async () => {
+    let client = crypto.randomUUID();
+    const calls: unknown[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: assert.fail,
+        send: () => assert.fail(),
+        sidebar: () => assert.fail(),
+        windowRpc: () => async (request) => {
+            if (!request) return [{ hostId: localHostId, client }];
+            calls.push(request.client);
+            return {};
+        },
+    });
+    await desktop.discoverHosts();
+    const before = desktop.capture(localHostId);
+    await desktop.discoverHosts();
+    desktop.assertCurrent(before);
+    client = crypto.randomUUID();
+    await desktop.discoverHosts();
+    await assert.rejects(
+        desktop.writeThread(before, "thread/archive", { threadId: thread }),
+        /连接已变更/,
+    );
+    await desktop.writeThread(desktop.capture(localHostId), "thread/archive", { threadId: thread });
+    assert.deepEqual(calls, [client]);
+});
+
+test("renderer shutdown clears a stalled window catalog deadline", async (context) => {
+    const lifetime = new AbortController();
+    const native = delayedSidebarReply();
+    const desktop = createDesktopConnection(
+        {
+            bootstrap: assert.fail,
+            send: () => assert.fail(),
+            sidebar: () => assert.fail(),
+            windowRpc: () => async () => native.promise,
+        },
+        lifetime.signal,
+    );
+    const clear = context.mock.method(globalThis, "clearTimeout");
+    const scan = desktop.discoverHosts();
+    lifetime.abort();
+    await assert.rejects(scan);
+    assert.equal(clear.mock.callCount(), 1);
+    native.resolve([]);
 });

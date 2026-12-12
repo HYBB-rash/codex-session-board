@@ -43,13 +43,15 @@ export async function withTimeout<Value>(
     work: Promise<Value>,
     milliseconds: number,
     message: string,
+    signal?: AbortSignal,
 ) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         const timeout = new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error(message)), milliseconds);
         });
-        return await Promise.race([work, timeout]);
+        const result = Promise.race([work, timeout]);
+        return await (signal ? whileActive(signal, () => result) : result);
     } finally {
         clearTimeout(timer);
     }
