@@ -733,6 +733,19 @@ try {
     if (process.env.MODE_SELECTION_LIVE === "stock") {
         const { verifyModes } = await import("./native-modes.mjs");
         await verifyModes(client, { clickControl, key, startOrdinary, visibleThread, editor });
+    } else if (process.env.DRAWER_LIVE === "pointer") {
+        const { verifyDrawer } = await import("./native-drawer.mjs");
+        await shell(client);
+        await verifyDrawer(client, {
+            clickControl,
+            startOrdinary,
+            sendOrdinary,
+            visibleThread,
+            editor,
+            taskRoot,
+            boardRoot,
+            pageRoot,
+        });
     } else {
         await run(client);
         await windowLifecycle(client, target.id);
