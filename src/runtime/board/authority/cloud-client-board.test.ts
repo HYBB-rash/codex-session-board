@@ -184,6 +184,40 @@ test("after client reconnect a verified Chat session returns while Work waits fo
     assert.deepEqual(records, saved);
 });
 
+for (const source of ["chat", "work"] as const) {
+    test(`${source} reconnect invalidates the old form even when the session and version match`, async () => {
+        const { board, rows, snapshot, offline, records } = fixture();
+        const row = { ...complete, origin: source === "work" ? "tpp" : null };
+        rows(row);
+        const [old] = (await snapshot()).sessions;
+        assert.ok(old?.priorityRevision && old.sectionVersion);
+        const { id, version, inputVersion, sectionVersion } = old;
+        const saved = structuredClone(records);
+        const write = (versionKey: string) =>
+            board.edit(base, {
+                id,
+                version,
+                inputVersion,
+                sectionVersion: versionKey,
+                intent: "save-note",
+                note: "new note",
+            });
+        offline();
+        assert.deepEqual((await snapshot()).sessions, []);
+        await assert.rejects(write(sectionVersion));
+        rows(row);
+        const [fresh] = (await snapshot()).sessions;
+        assert.ok(fresh?.priorityRevision && fresh.sectionVersion);
+        assert.equal(fresh.id, id);
+        assert.equal(fresh.version, version);
+        await assert.rejects(write(sectionVersion), /云端会话已更新/);
+        assert.deepEqual(records, saved);
+        assert.notEqual(fresh.priorityRevision.editScope, old.priorityRevision.editScope);
+        await write(fresh.sectionVersion);
+        assert.equal(records[id]?.note, "new note");
+    });
+}
+
 test("a retired visit cannot publish a delayed client directory", async () => {
     const { snapshot, disable } = fixture();
     const pending = snapshot();

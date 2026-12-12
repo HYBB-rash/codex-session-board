@@ -349,6 +349,7 @@ function startSessionServices(
     function publishGeneration(generation?: string) {
         if (generation) cloudPanel?.setAttribute(cloudGeneration, generation);
         else cloudPanel?.removeAttribute(cloudGeneration);
+        mountedBoard?.checkOverlay?.();
     }
     const cloud = createCloudBoard(desktop, {
         owner: board.cloudAccount,
@@ -560,11 +561,16 @@ function startSessionServices(
                     return board.request(path, body);
                 },
                 open(id, attempt) {
-                    if (cloud.owns(id)) return cloud.open(id, owner, attempt);
-                    const connection = desktop.capture(cardThread(id).hostId);
+                    const connection = cloud.owns(id)
+                        ? undefined
+                        : desktop.capture(cardThread(id).hostId);
+                    const generation = connection ? undefined : cloud.generation();
                     page.checkOverlay = () => {
-                        if (attempt.signal.aborted || isCurrentConnection(desktop, connection))
-                            return;
+                        if (attempt.signal.aborted) return;
+                        const current = connection
+                            ? isCurrentConnection(desktop, connection)
+                            : generation && cloud.generation() === generation;
+                        if (current) return;
                         layout.closeConversation();
                         panel.firstElementChild?.shadowRoot
                             ?.getElementById("refresh")
@@ -577,6 +583,7 @@ function startSessionServices(
                         },
                         { once: true },
                     );
+                    if (!connection) return cloud.open(id, owner, attempt);
                     return board.openBesideBoard(id, async (target) => {
                         attempt.signal.throwIfAborted();
                         if ((await layout.navigation.open(target)) !== "opened")
