@@ -44,7 +44,7 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 ## 原生 Composer
 
-Fedora `26.1209` 的原生 TODO 验收使用[已安装双入口](live/composer/run-installed-composer.sh)和[隔离副本](live/composer/run-native-composer.sh)。前者在空白测试账号中逐条运行 `.desktop` 的 `Exec` 命令，后者可在副本捕获自动提交和标注直发的原生回调。三种[运行场景](live/composer/native-composer-run.mjs)从卡片启动，在同一窗口的 App Server 读回首轮。
+[Fedora `26.1209` 的原生 TODO 验收](composer-native-20261213.zh.md)使用[已安装双入口](live/composer/run-installed-composer.sh)和[隔离副本](live/composer/run-native-composer.sh)。前者在空白测试账号中逐条运行 `.desktop` 的 `Exec` 命令，后者可在副本捕获自动提交和标注直发的原生回调。三种[运行场景](live/composer/native-composer-run.mjs)从卡片启动，在同一窗口的 App Server 读回首轮。
 
 [原生窗口验收回执](composer-native-20261208.zh.md)记录两套官方构建的行为复验、独立接入实验和提交索引。
 
