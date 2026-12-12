@@ -158,6 +158,55 @@ function workspaceFixture(
 const draftId = `client-new-thread:${target.threadId}`;
 const pending = { pendingChatStart: true, submittedThreadId: draftId };
 
+const projectId = `g-p-${"a".repeat(32)}`;
+const projectRoute = `/g/${projectId}/c/${target.threadId}`;
+const namedRoute = projectRoute.replace(projectId, `${projectId}-work-notes`);
+
+test("the project name added by the client keeps only the same project and thread open", () => {
+    for (const other of [
+        namedRoute.replace(projectId, `g-p-${"b".repeat(32)}`),
+        namedRoute.replace(projectId, `${projectId}f`),
+        namedRoute.replace(target.threadId, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+        `/c/${target.threadId}`,
+    ]) {
+        const { router, emit } = fixture();
+        router.state = { location: { pathname: namedRoute, search: "" } };
+        const routes: ConversationRoute[] = [];
+        const stop = observeConversationRoute(
+            router,
+            { ...target, cloud: true, projectId },
+            (state) => routes.push(state),
+        );
+        emit({ location: { pathname: projectRoute, search: "" } });
+        assert.deepEqual(routes, ["current"]);
+        emit({ location: { pathname: other, search: "" } });
+        assert.deepEqual(routes, ["current", "changed"]);
+        stop?.();
+    }
+});
+
+test("a native project slug replacement preserves the board without masking later navigation", async (context) => {
+    const { id, emit, closed } = workspaceFixture(context);
+    await navigateBesideBoard(id, projectRoute, () =>
+        emit({ historyAction: "PUSH", location: { pathname: projectRoute, search: "" } }),
+    );
+    emit({ historyAction: "REPLACE", location: { pathname: namedRoute, search: "" } });
+    assert.equal(closed(), false);
+    emit({ historyAction: "PUSH", location: { pathname: projectRoute, search: "" } });
+    assert.equal(closed(), true);
+});
+
+test("an assigned project draft accepts a named route but not another project", (context) => {
+    const { bindCloudDraft, emit, closed } = workspaceFixture(context, "", "/");
+    bindCloudDraft(target.threadId, projectId);
+    emit({ location: { pathname: "/", state: { initialChatGptConversationId: target.threadId } } });
+    emit({ historyAction: "REPLACE", location: { pathname: namedRoute, search: "" } });
+    assert.equal(closed(), false);
+    const other = namedRoute.replace(projectId, `g-p-${"b".repeat(32)}`);
+    emit({ historyAction: "REPLACE", location: { pathname: other, search: "" } });
+    assert.equal(closed(), true);
+});
+
 test("a cloud board draft retains the board only for its own native conversation", (context) => {
     const { emit, closed, bindCloudDraft } = workspaceFixture(context, "", "/");
     const project = "g-p-example";

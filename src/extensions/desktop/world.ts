@@ -22,6 +22,7 @@ import {
 import type { SidebarSection, SideChatLinks } from "./connection.js";
 import {
     type ConversationRouter,
+    canonicalCloudPath,
     cloudThreadOnRoute,
     navigateBesideBoard,
     requireBoardRoute,
@@ -927,12 +928,12 @@ async function visibleCloudActivity(
     current: () => void,
 ) {
     const router = desktopRouter();
-    const path = router.state?.location?.pathname;
+    const path = canonicalCloudPath(router.state?.location?.pathname);
     const page = renderedCloudPage(id);
     if (cloudThreadOnRoute(path) !== id || !page) return null;
     const native = cloudActivityAtoms(modules);
     const stopRoute = router.subscribe?.((state) => {
-        if (state.location?.pathname !== path) lifetime.abort();
+        if (canonicalCloudPath(state.location?.pathname) !== path) lifetime.abort();
     });
     window.addEventListener("pagehide", () => lifetime.abort(), { signal: lifetime.signal });
     try {
@@ -946,7 +947,7 @@ async function visibleCloudActivity(
         );
         current();
         return !lifetime.signal.aborted &&
-            router.state?.location?.pathname === path &&
+            canonicalCloudPath(router.state?.location?.pathname) === path &&
             renderedCloudPage(id) === page
             ? activity
             : null;

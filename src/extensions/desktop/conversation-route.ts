@@ -90,6 +90,13 @@ function draftSubmission(
 type SubmittedCloudId = (draftId: string) => string | undefined;
 const cloudDraftPrefix = "local-chatgpt:";
 const cloudRoute = /^\/(?:g\/([^/]+)\/)?c\/([^/]+)$/;
+const namedProject = /^(g-p-(?:[\da-f]{32}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}))-.+$/i;
+
+export function canonicalCloudPath(path: string | undefined) {
+    const match = path?.match(cloudRoute);
+    const project = match?.[1]?.match(namedProject)?.[1];
+    return project && match?.[2] ? cloudConversationPath(match[2], project) : path;
+}
 
 export function isCloudDraftId(id: unknown): id is string {
     return (
@@ -100,7 +107,7 @@ export function isCloudDraftId(id: unknown): id is string {
 }
 
 function cloudRouteId(path: string | undefined, project: string | null) {
-    const match = path?.match(cloudRoute);
+    const match = canonicalCloudPath(path)?.match(cloudRoute);
     const id = match?.[2]?.replace(/%3a/i, ":");
     return !match?.[1] || match[1] === project ? id : undefined;
 }
@@ -169,7 +176,8 @@ function workspaceChange(
         ? "draft-submitted"
         : archiveFallback
           ? "archive-fallback"
-          : expected !== null && (expected === next || expected === state.location?.pathname)
+          : expected !== null &&
+              (expected === next || expected === canonicalCloudPath(state.location?.pathname))
             ? "requested"
             : "native-navigation";
 }
@@ -198,7 +206,7 @@ export function watchWorkspaceRoute(
     const stop = router.subscribe((state) => {
         if (!active) return;
         const next = path(state);
-        if (next === path(previous)) {
+        if (next === path(previous) || replacesProjectSlug(previous, state)) {
             previous = state;
             return;
         }
@@ -235,6 +243,19 @@ export function watchWorkspaceRoute(
     );
     publish(previous, "initial");
     return true;
+}
+
+function replacesProjectSlug(previous: RouteState, next: RouteState) {
+    const from = previous.location?.pathname;
+    const to = next.location?.pathname;
+    return (
+        next.historyAction === "REPLACE" &&
+        from !== undefined &&
+        to !== undefined &&
+        from !== to &&
+        previous.location?.search === next.location?.search &&
+        canonicalCloudPath(from) === canonicalCloudPath(to)
+    );
 }
 
 export function preserveBoardOnArchive(boardRoute: string, target: ConversationRouteIdentity) {
@@ -283,7 +304,8 @@ function routeState(state: RouteState | undefined, target: ConversationTarget): 
     const { pathname, search } = state?.location ?? {};
     if (typeof pathname !== "string" || typeof search !== "string") return "unavailable";
     if ("cloud" in target)
-        return pathname === cloudConversationPath(target.threadId, target.projectId)
+        return canonicalCloudPath(pathname) ===
+            cloudConversationPath(target.threadId, target.projectId)
             ? "current"
             : "changed";
     return routeConversation(state) === targetConversation(target) ? "current" : "changed";
