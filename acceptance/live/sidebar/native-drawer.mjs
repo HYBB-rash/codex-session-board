@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 import { mark, scriptModelResponse, seedIdentity, until } from "./native-composer-cdp.mjs";
 
@@ -19,6 +20,16 @@ async function latestNativeTurn(client, threadId) {
     return data[0];
 }
 
+async function turnResponses(id) {
+    return (await readFile("logs/desktop.log", "utf8"))
+        .split("\n")
+        .filter(
+            (line) =>
+                line.startsWith("[AppServerConnection] response_routed") &&
+                line.includes(`conversationId=${id} `),
+        );
+}
+
 async function verifyDrawerLogs(id) {
     const events = (await readFile("logs/runtime.jsonl", "utf8"))
         .trim()
@@ -26,13 +37,7 @@ async function verifyDrawerLogs(id) {
         .map((line) => JSON.parse(line).event);
     for (const event of ["board-listening", "session-board-loaded"])
         assert.equal(events.filter((name) => name === event).length, 1, event);
-    const routed = (await readFile("logs/desktop.log", "utf8"))
-        .split("\n")
-        .filter(
-            (line) =>
-                line.startsWith("[AppServerConnection] response_routed") &&
-                line.includes(`conversationId=${id} `),
-        );
+    const routed = await turnResponses(id);
     const starts = routed.filter((line) => line.includes("method=turn/start "));
     assert.equal(starts.length, 2, "one setup turn and one drawer turn");
     assert.ok(starts.every((line) => line.includes("errorCode=null")));
@@ -108,12 +113,155 @@ async function drawerSize(client, width, height) {
     );
 }
 
+function handlePosition(client, trigger) {
+    return client.evaluate(`(() => {
+        const button = ${trigger};
+        const bar = window.drawerProbe.sidebar.closest('aside').getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        return {
+            rightGap: bar.right - rect.right,
+            offset: rect.top + rect.height / 2 - bar.top - bar.height / 2,
+        };
+    })()`);
+}
+
+function boardView(client, boardRoot) {
+    return client.evaluate(`(() => {
+        const root = ${boardRoot};
+        return {
+            mounted: root === window.drawerProbe.board,
+            query: root.getElementById('search').value,
+            priority: root.getElementById('priority-sort').ariaPressed,
+            help: root.querySelector('.board-help').open,
+            scroll: root.getElementById('board-viewport').scrollLeft,
+            focus: root.activeElement?.id ?? null,
+        };
+    })()`);
+}
+
+async function changeView(client, { clickControl, boardRoot }) {
+    const button = (id) => `${boardRoot}.getElementById('${id}')`;
+    await clickControl(client, button("priority-sort"));
+    await clickControl(client, button("filter-toggle"));
+    await until(
+        () => client.evaluate(`${boardRoot}.activeElement?.id === 'search'`),
+        "board search",
+    );
+    await client.send("Input.insertText", { text: "Prepare" });
+    await client.evaluate(`{
+        const root = ${boardRoot};
+        window.drawerProbe.board = root;
+        root.querySelector('.board-help').open = true;
+        root.getElementById('board-viewport').scrollLeft = 48;
+    }`);
+    const view = await boardView(client, boardRoot);
+    assert.equal(view.mounted, true);
+    assert.equal(view.focus, "search");
+    assert.equal(view.priority, "true");
+    assert.equal(view.query, "Prepare");
+    assert.ok(view.help && view.scroll > 0);
+    return view;
+}
+
+async function nativeSearch(client, key) {
+    for (const type of ["rawKeyDown", "keyUp"])
+        await client.send("Input.dispatchKeyEvent", {
+            type,
+            key: "k",
+            code: "KeyK",
+            modifiers: 2,
+            windowsVirtualKeyCode: 75,
+        });
+    const search = `document.activeElement?.placeholder === "Search ChatGPT"`;
+    await wait(500);
+    if (!(await client.evaluate(search))) return false;
+    await key(client, "Escape", 27);
+    await until(() => client.evaluate(`!(${search})`), "native search dismissed");
+    return true;
+}
+
+async function escapeDrawer(client, actions, id, visible) {
+    const presses = [];
+    for (let index = 0; index < 2; index++) {
+        await actions.key(client, "Escape", 27);
+        await wait(500);
+        const open = await client.evaluate(`Boolean(${visible})`);
+        const turn = await latestNativeTurn(client, id);
+        presses.push({ open, turnId: turn.id, status: turn.status });
+        if (!open || turn.status !== "inProgress") break;
+    }
+    const interrupts = (await turnResponses(id)).filter((line) =>
+        line.includes("method=turn/interrupt "),
+    ).length;
+    mark("drawer-escape", { id, presses, interrupts });
+    return { interrupts, closed: !presses[0].open };
+}
+
+async function reopenDrawer(client, actions, id) {
+    const { taskRoot, boardRoot, pageRoot, clickControl } = actions;
+    const trigger = `${taskRoot}.getElementById('board-expand')`;
+    const visible = `document.querySelector("${pageRoot}")?.checkVisibility({visibilityProperty:true})`;
+    async function open() {
+        await clickControl(client, trigger);
+        await until(
+            () =>
+                client.evaluate(
+                    `Boolean(${visible} && ${boardRoot}?.querySelector('.card[data-id="${id}"]'))`,
+                ),
+            "running card in drawer",
+        );
+    }
+    await drawerSize(client, 1024, 700);
+    assert.ok(await nativeSearch(client, actions.key), "native search control without the drawer");
+    await open();
+    const expected = await changeView(client, actions);
+    await clickControl(client, `${boardRoot}.getElementById('board-collapse')`);
+    await until(() => client.evaluate(`!${visible}`), "collapsed drawer");
+    const retained = await client.evaluate(`window.drawerProbe.board.host.isConnected`);
+    await open();
+    const actual = await boardView(client, boardRoot);
+    mark("drawer-return", { retained, expected, actual });
+    return { retained, expected, actual, visible, trigger };
+}
+
+async function verifyContract(client, actions, id, checkTurn, positions) {
+    const { retained, expected, actual, visible, trigger } = await reopenDrawer(
+        client,
+        actions,
+        id,
+    );
+    await checkTurn();
+    const search = await nativeSearch(client, actions.key);
+    mark("drawer-shortcut", { search });
+    assert.ok(await client.evaluate(`Boolean(${visible})`), "drawer lost to native search");
+    await checkTurn();
+    const dismissal = await escapeDrawer(client, actions, id, visible);
+    const aligned = positions.every(
+        ({ rightGap, offset }) => Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2,
+    );
+    const returned = await client.evaluate(`${actions.taskRoot}.activeElement === ${trigger}`);
+    assert.deepEqual(
+        { aligned, retained, view: actual, search, ...dismissal, returned },
+        {
+            aligned: true,
+            retained: true,
+            view: expected,
+            search: false,
+            closed: true,
+            interrupts: 0,
+            returned: true,
+        },
+    );
+    await checkTurn();
+}
+
 async function drawerCycle(client, actions, checkTurn, width, height) {
     const { clickControl, editor, taskRoot, boardRoot, pageRoot } = actions;
     const trigger = `${taskRoot}.getElementById('board-expand')`;
     const visible = `document.querySelector("${pageRoot}")?.checkVisibility({visibilityProperty:true})`;
     await drawerSize(client, width, height);
     assert.equal(await client.evaluate(`!${visible}`), true);
+    const position = await handlePosition(client, trigger);
     await clickControl(client, trigger);
     await until(
         () => client.evaluate(`Boolean(${visible} && ${boardRoot}?.getElementById('board'))`),
@@ -149,7 +297,8 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
     assert.ok(await client.evaluate(`window.drawerProbe.input === ${editor}`));
     assert.equal(await client.evaluate(`${editor}.textContent`), "unsent drawer draft");
     await checkTurn();
-    mark("native-drawer-cycle", { width, height, geometry });
+    mark("native-drawer-cycle", { width, height, geometry, position });
+    return position;
 }
 
 export async function verifyDrawer(client, actions) {
@@ -171,14 +320,17 @@ export async function verifyDrawer(client, actions) {
                 `window.drawerProbe = { input: ${editor}, sidebar: ${taskRoot}.host }; window.drawerProbe.input.focus()`,
             );
             await client.send("Input.insertText", { text: "unsent drawer draft" });
+            const positions = [];
             for (const [width, height] of [
                 [1024, 700],
                 [1440, 920],
                 [1180, 800],
             ]) {
-                await drawerCycle(client, actions, checkTurn, width, height);
+                positions.push(await drawerCycle(client, actions, checkTurn, width, height));
                 assert.equal(await visibleThread(client), id);
             }
+            if (process.env.DRAWER_LIVE === "contract")
+                await verifyContract(client, actions, id, checkTurn, positions);
         },
     );
 }

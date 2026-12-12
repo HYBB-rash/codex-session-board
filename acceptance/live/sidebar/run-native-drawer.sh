@@ -1,6 +1,11 @@
 #!/usr/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+case "$#:${1-}" in
+    0:) scenario=pointer ;;
+    1:--contract) scenario=contract ;;
+    *) echo 'Usage: run-native-drawer.sh [--contract]' >&2; exit 2 ;;
+esac
 app=${CODEX_ENHANCER_SOURCE:-/usr/lib/chatgpt}
 build=$(node -p 'require(process.argv[1]).version' "$(realpath "$app/resources/linux-package-metadata.json")")
 exec timeout 120s bwrap --unshare-all --die-with-parent --new-session --clearenv \
@@ -9,5 +14,5 @@ exec timeout 120s bwrap --unshare-all --die-with-parent --new-session --clearenv
     --dir /tmp/test-home --dir /var/tmp --dir /var/cache --setenv PATH /tmp/test-node:/usr/bin:/bin \
     --ro-bind "$(realpath "$(command -v node)")" /tmp/test-node/node --setenv LANG C.UTF-8 \
     --ro-bind "$app" /tmp/codex-original --ro-bind "$PWD/dist" /tmp/sidebar-runtime \
-    --ro-bind "$PWD/acceptance/live" /tmp/sidebar-suite --setenv DRAWER_LIVE pointer \
+    --ro-bind "$PWD/acceptance/live" /tmp/sidebar-suite --setenv DRAWER_LIVE "$scenario" \
     --chdir /tmp/test-home /usr/bin/bash /tmp/sidebar-suite/sidebar/run-native-sidebar.sh "$build" 0 1
