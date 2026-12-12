@@ -2,7 +2,7 @@ export const SENTINEL = "CODEX_ENHANCER_LOADER_V1";
 export const PATCH_VERSION = "0.4.3";
 export const LINK_NAME = ".codex-enhancer-link.json";
 export const APP_ID = "codex-enh-poc";
-export const IN_PLACE_APP = "/opt/codex-desktop";
+export { officialApp as IN_PLACE_APP } from "./official-rpm.js";
 export const IN_PLACE_ROOT = "/var/lib/codex-enhancer";
 export const IN_PLACE_ARCHIVE = "resources/app.asar";
 export const IN_PLACE_RECEIPT = "installation.json";

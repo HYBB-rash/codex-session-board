@@ -27,7 +27,7 @@ function scratch(context: TestContext): string {
 function fixtureApp(app: string) {
     const resources = path.join(app, mac ? "Contents/Resources" : "resources");
     mkdirSync(resources, { recursive: true });
-    const launcher = path.join(app, mac ? "Contents/MacOS/FakeCodex" : "start.sh");
+    const launcher = path.join(app, mac ? "Contents/MacOS/FakeCodex" : "codex-launcher");
     mkdirSync(path.dirname(launcher), { recursive: true });
     if (mac) {
         writeFileSync(

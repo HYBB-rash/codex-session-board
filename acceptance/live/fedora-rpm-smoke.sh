@@ -18,6 +18,8 @@ version=$4
 root=$(mktemp -d)
 cd "$(dirname "$archive")"
 sha256sum -c -- "$(basename "$archive").sha256"
+[[ $(rpm -qp --qf '%{NEVRA}' "$rpm_file") == "chatgpt-$build-1.x86_64" ]]
+rpmkeys --checksig "$rpm_file"
 rpm -Uvh --replacepkgs "$rpm_file"
 tar -xzf "$archive" -C "$root"
 package="$root/session-board-$version-linux-x86_64"
@@ -45,7 +47,7 @@ runuser -u tester -- env -i HOME="$profile" PATH=/usr/bin:/bin \
             [[ -S /tmp/.X11-unix/X78 ]] && break
             sleep .1
         done
-        dbus-run-session -- /usr/bin/codex-desktop --ozone-platform=x11
+        dbus-run-session -- /usr/bin/chatgpt --ozone-platform=x11
     ' > "$profile/window.log" 2>&1 &
 
 until [[ -s "$runtime_log" ]] && jq -e --arg build "$build" --arg version "$version" '

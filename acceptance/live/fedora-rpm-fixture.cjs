@@ -1,6 +1,6 @@
 if (
     process.platform !== "linux" ||
-    process.execPath !== "/opt/codex-desktop/ChatGPT" ||
+    process.execPath !== "/usr/lib/chatgpt/ChatGPT" ||
     !process.env.CODEX_ENHANCER_SMOKE_HOME ||
     process.env.HOME !== process.env.CODEX_ENHANCER_SMOKE_HOME
 ) {

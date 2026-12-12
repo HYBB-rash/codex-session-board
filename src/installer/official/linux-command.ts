@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { IN_PLACE_APP } from "../constants.js";
+import { officialBinary } from "../official-rpm.js";
 import { outputDir, root } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
 import { releasePointer, selectRelease } from "../release/store.js";
@@ -67,7 +67,7 @@ async function startEnhanced() {
 
 function removeLauncher() {
     if (
-        linuxDesktopProcesses(join(IN_PLACE_APP, "ChatGPT")).some(({ args }) =>
+        linuxDesktopProcesses(officialBinary).some(({ args }) =>
             args.includes(`--class=${linuxEnhancedId}`),
         )
     )
@@ -82,11 +82,17 @@ function update(candidate: string | undefined) {
     return selectRelease(directory, store).version;
 }
 
+function rollback() {
+    const previous = releasePointer(store)?.previous;
+    if (previous) verifyRelease(join(store, previous), "linux-official", previous);
+    return selectRelease(null, store).version;
+}
+
 const managementRoutes: Record<string, { count: number; run: (arg?: string) => unknown }> = {
     "install-launcher": { count: 0, run: () => installLinuxLauncher(dirname(outputDir)) },
     "uninstall-launcher": { count: 0, run: removeLauncher },
     update: { count: 1, run: update },
-    rollback: { count: 0, run: () => selectRelease(null, store).version },
+    rollback: { count: 0, run: rollback },
 };
 
 export async function linuxOfficialCommand(
@@ -112,11 +118,13 @@ export async function linuxOfficialCommand(
 }
 
 async function openOriginal(args: readonly string[]) {
-    if (args.length > 1) throw new Error("原版入口只接受一个 Codex 链接。");
     if (root !== linuxOfficialRoot) return dispatch("open-original", args);
-    const [uri] = args;
-    if (uri && !/^(codex|codex-browser-sidebar):/i.test(uri)) throw new Error("未知的 Codex 链接");
-    await launchLinux(false, readLaunch(), uri);
+    if (!args.every(isDesktopUrl)) throw new Error("未知的 ChatGPT 链接");
+    await launchLinux(false, readLaunch(), args);
+}
+
+export function isDesktopUrl(value: string) {
+    return /^(codex|codex-browser-sidebar|https?|file):/i.test(value) || value.startsWith("/");
 }
 
 export function runLinuxDesktopEntry(action: string, args: readonly string[]): void {

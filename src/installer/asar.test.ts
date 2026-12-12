@@ -180,9 +180,9 @@ test("a failed TODO renderer patch leaves the archive startup entry untouched", 
 });
 
 test("the installed Codex archive header matches package.json", {
-    skip: !fs.existsSync("/opt/codex-desktop/resources/app.asar"),
+    skip: !fs.existsSync("/usr/lib/chatgpt/resources/app.asar"),
 }, () => {
-    withArchive("/opt/codex-desktop/resources/app.asar", (archive) => {
+    withArchive("/usr/lib/chatgpt/resources/app.asar", (archive) => {
         const manifest: unknown = JSON.parse(readEntry(archive, "package.json").toString("utf8"));
         if (
             typeof manifest !== "object" ||

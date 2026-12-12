@@ -1,11 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { cpSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { inPlaceStatus } from "../in-place/index.js";
+import { requireCompatibleRpm } from "../in-place/target.js";
 import { verifyRelease } from "../release/manifest.js";
 import { selectRelease } from "../release/store.js";
-import { allowErrno, publishFile, withTemporaryDirectorySync } from "../system-files.js";
+import { publishFile, withTemporaryDirectorySync } from "../system-files.js";
 import { linuxEnhancedId, linuxStockId } from "./linux-launch.js";
 import { migrateLinuxBoard } from "./linux-migration.js";
 
@@ -27,15 +29,18 @@ export function stockEntry(entry: string, command: string): string {
     const main = blocks.findIndex((block) => block.startsWith("[Desktop Entry]"));
     if (main < 0 || !/^Exec=/m.test(blocks[main] ?? "")) throw new Error("无法识别 RPM 桌面入口");
     blocks[main] = (blocks[main] ?? "")
-        .replace(/^Exec=.*$/m, () => `Exec=${command} %u\n${marker}`)
+        .replace(/^Exec=.*$/m, () => `Exec=${command} %U\n${marker}`)
         .replace(/^DBusActivatable=.*\n?/m, "");
     return `${blocks.join("")}\n`;
 }
 
-function assertOwned(file: string): void {
+export function canManageEntry(file: string): boolean {
     const info = lstatSync(file, { throwIfNoEntry: false });
-    if (info && (!info.isFile() || !readFileSync(file, "utf8").split("\n").includes(marker)))
-        throw new Error(`已有用户自定义桌面入口，已保留：${file}`);
+    return !info || (info.isFile() && readFileSync(file, "utf8").split("\n").includes(marker));
+}
+
+function assertOwned(file: string): void {
+    if (!canManageEntry(file)) throw new Error(`已有用户自定义桌面入口，已保留：${file}`);
 }
 
 function replace(target: string, contents: string) {
@@ -51,9 +56,10 @@ export function installLinuxLauncher(candidate: string) {
     const state = join(linuxOfficialRoot, "state");
     const stock = join(applications, `${linuxStockId}.desktop`);
     const enhanced = join(applications, `${linuxEnhancedId}.desktop`);
-    for (const file of [stock, enhanced]) assertOwned(file);
+    assertOwned(enhanced);
     if (inPlaceStatus().kind !== "not-installed")
         throw new Error("请完全退出 Codex，用现有 CLI 执行 uninstall --in-place 后重试。");
+    requireCompatibleRpm();
     verifyRelease(candidate, "linux-official");
     const stockFile = readFileSync(`/usr/share/applications/${linuxStockId}.desktop`, "utf8");
     const cli = join(linuxOfficialRoot, "dist", "bin", "codex-enhancer.js");
@@ -62,29 +68,37 @@ export function installLinuxLauncher(candidate: string) {
     mkdirSync(state, { recursive: true, mode: 0o700 });
     migrateLinuxBoard(state);
     const dist = join(linuxOfficialRoot, "dist");
-    if (!allowErrno(() => readFileSync(cli), "ENOENT")) {
+    if (join(candidate, "dist") !== dist) {
         withTemporaryDirectorySync(join(linuxOfficialRoot, ".install-"), (staging) => {
             const files = join(staging, "dist");
             cpSync(join(candidate, "dist"), files, { recursive: true });
-            renameSync(files, dist);
+            if (lstatSync(dist, { throwIfNoEntry: false }))
+                execFileSync("/usr/bin/mv", ["--exchange", "--no-copy", "-T", files, dist]);
+            else renameSync(files, dist);
         });
     }
     mkdirSync(applications, { recursive: true });
     selectRelease(candidate, join(state, "releases"));
-    replace(stock, original);
+    if (canManageEntry(stock)) replace(stock, original);
     replace(
         enhanced,
         `[Desktop Entry]\n${marker}\nType=Application\nName=Codex 增强版\nExec=${command} start\nIcon=applications-development\nTerminal=false\nStartupNotify=true\nStartupWMClass=${linuxEnhancedId}\nCategories=Development;\n`,
     );
+    removeLegacyEntry(applications);
     return { path: enhanced, stock };
+}
+
+export function removeLegacyEntry(directory: string) {
+    const legacy = join(directory, "codex-desktop.desktop");
+    if (canManageEntry(legacy)) rmSync(legacy, { force: true });
 }
 
 export function uninstallLinuxLauncher(): void {
     const entries = [linuxEnhancedId, linuxStockId].map((id) =>
         join(applications, `${id}.desktop`),
     );
-    for (const file of entries) assertOwned(file);
-    for (const file of entries) rmSync(file, { force: true });
+    for (const file of entries) if (canManageEntry(file)) rmSync(file, { force: true });
+    removeLegacyEntry(applications);
     rmSync(join(linuxOfficialRoot, "dist"), { recursive: true, force: true });
     rmSync(join(linuxOfficialRoot, "state", "releases"), { recursive: true, force: true });
 }

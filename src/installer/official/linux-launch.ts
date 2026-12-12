@@ -2,8 +2,12 @@ import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { IN_PLACE_APP, RPM_41126_ASAR_SHA256 } from "../constants.js";
-import { assertCompatibleExecutables, inspectStockArchive } from "../in-place/target.js";
+import { requireCompatibleRpm } from "../in-place/target.js";
+import {
+    officialBinary as binary,
+    officialLauncher as launcher,
+    officialApp,
+} from "../official-rpm.js";
 import { logs } from "../paths.js";
 import { allowErrno } from "../system-files.js";
 import {
@@ -16,9 +20,7 @@ import {
 import { linuxDesktopProcesses, ownsLinuxLaunch } from "./linux-process.js";
 
 export const linuxEnhancedId = "codex-enhancer";
-export const linuxStockId = "codex-desktop";
-const binary = join(IN_PLACE_APP, "ChatGPT");
-const launcher = "/usr/bin/codex-desktop";
+export const linuxStockId = "chatgpt";
 const requiresExit = "请先完全退出当前 Codex，再从所需的入口打开。";
 
 export function linuxDataDir(): string {
@@ -46,13 +48,6 @@ function startLinux(args: readonly string[], enhanced: boolean) {
     }
 }
 
-function assertLinuxBuild() {
-    const build = inspectStockArchive();
-    if (build.kind !== "stock" || build.sha256 !== RPM_41126_ASAR_SHA256)
-        throw new Error("当前 Codex RPM 尚未通过增强版兼容性验证，请从原版入口打开。");
-    assertCompatibleExecutables(binary, build.version);
-}
-
 function instanceLock(dataDir: string, pid: number): boolean {
     return (
         allowErrno(() => readlinkSync(join(dataDir, "SingletonLock")), "ENOENT")?.value?.endsWith(
@@ -64,24 +59,24 @@ function instanceLock(dataDir: string, pid: number): boolean {
 export async function launchLinux(
     enhanced: boolean,
     previous: OfficialLaunch | null,
-    uri?: string,
+    urls: readonly string[] = [],
 ) {
     const [running, ...others] = linuxDesktopProcesses(binary);
     const dataDir = linuxDataDir();
     if (!running) {
-        if (enhanced) assertLinuxBuild();
-        return waitForInstance(startLinux(launchArgs(enhanced, uri), enhanced), dataDir, enhanced);
+        if (enhanced) requireCompatibleRpm();
+        return waitForInstance(startLinux(launchArgs(enhanced, urls), enhanced), dataDir, enhanced);
     }
     if (others.length || !instanceLock(dataDir, running.pid)) throw new Error(requiresExit);
     if (enhanced) return reuseEnhanced(previous, running.pid);
     if (
-        !uri &&
+        !urls.length &&
         running.args.some(
             (arg) => arg.startsWith("--remote-debugging") || arg === `--class=${linuxEnhancedId}`,
         )
     )
         throw new Error(requiresExit);
-    const child = startLinux(launchArgs(false, uri), false);
+    const child = startLinux(urls, false);
     await forwardToInstance(child);
     return null;
 }
@@ -99,14 +94,14 @@ export async function focusLinux(pid: number) {
     });
 }
 
-function launchArgs(enhanced: boolean, uri?: string): string[] {
+function launchArgs(enhanced: boolean, urls: readonly string[]): readonly string[] {
     if (enhanced)
         return [
             `--class=${linuxEnhancedId}`,
             "--remote-debugging-port=0",
             "--remote-debugging-address=127.0.0.1",
         ];
-    return uri ? [uri] : [];
+    return urls;
 }
 
 function forwardToInstance(child: ReturnType<typeof startLinux>): Promise<void> {
@@ -146,7 +141,7 @@ async function waitForInstance(
             const running = linuxDesktopProcesses(binary).find((item) => item.group === child.pid);
             if (!running) return;
             owned = {
-                appDir: IN_PLACE_APP,
+                appDir: officialApp,
                 binary,
                 dataDir,
                 pid: running.pid,

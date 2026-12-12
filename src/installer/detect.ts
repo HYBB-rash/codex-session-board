@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { object } from "../object.js";
 import { listAsarFiles, lookup, readEntry, withArchive } from "./asar.js";
 import { bundlePlist, extractPlist } from "./mac/plist.js";
+import { isOfficialRpm, officialApp, officialLauncher } from "./official-rpm.js";
 import { withFileDescriptor } from "./system-files.js";
 
 const FUSE_SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
@@ -74,27 +75,29 @@ export function matchingMacPids(listing: string, matches: (program: string) => b
     });
 }
 
-function resolveLauncher(launcherPath: string): string {
-    const resolved = fs.realpathSync(launcherPath);
-    const text = fs.readFileSync(resolved, "utf8");
-    const match = text.match(/exec\s+(\S*start\.sh)/);
-    const startScript = match?.[1];
-    if (startScript) return path.resolve(path.dirname(resolved), startScript);
-    if (resolved.endsWith("start.sh")) return resolved;
-    throw new Error(`could not resolve a start.sh from ${launcherPath}`);
+function rpmOwner(file: string): string | null {
+    const header = commandOutput("/usr/bin/rpm", [
+        "-qf",
+        "--qf",
+        "%{NEVRA}\\t%{RSAHEADER:pgpsig}",
+        file,
+    ]);
+    const [name, signature] = header?.split("\t") ?? [];
+    return name && signature && isOfficialRpm(name, signature) ? name : null;
 }
 
 export function findSystemApp(): SystemApp {
     const selected = process.env.CODEX_ENHANCER_SOURCE;
-    if (selected) return locateApp(fs.realpathSync(selected));
+    if (selected) {
+        const app = fs.realpathSync(selected);
+        if (process.platform === "linux" && fs.existsSync(path.join(app, "start.sh")))
+            throw new Error("不支持社区版客户端，请使用官方 chatgpt RPM");
+        return locateApp(app);
+    }
     if (process.platform === "darwin") return findMacApp();
     if (process.platform !== "linux") throw new Error("unsupported Codex Desktop platform");
-    const launcher = ["/usr/bin/codex-desktop", "/opt/codex-desktop/start.sh"].find((file) =>
-        fs.existsSync(file),
-    );
-    if (launcher === undefined) throw new Error("Codex Desktop launcher was not found");
-    const startScript = resolveLauncher(launcher);
-    return locateApp(fs.realpathSync(path.dirname(startScript)));
+    if (!rpmOwner(officialLauncher)) throw new Error("未找到 OpenAI 官方 chatgpt x86_64 RPM");
+    return locateApp(officialApp);
 }
 
 function findMacApp(): SystemApp {
@@ -125,14 +128,9 @@ export function locateApp(appDir: string): SystemApp {
             resourcesDir: path.join(contents, "Resources"),
         };
     }
-    const rpmLauncher = path.join(appDir, "start.sh");
-    const stockLauncher = path.join(appDir, "codex-launcher");
     return {
         appDir,
-        startScript:
-            !fs.existsSync(rpmLauncher) && fs.existsSync(stockLauncher)
-                ? stockLauncher
-                : rpmLauncher,
+        startScript: path.join(appDir, "codex-launcher"),
         binary: path.join(appDir, "ChatGPT"),
         resourcesDir: path.join(appDir, "resources"),
     };
@@ -217,7 +215,7 @@ export function detect(appDir: string = findSystemApp().appDir): Detection {
         codexVersion,
         chromiumVersion: fs.readFileSync(versionPath, "utf8").trim(),
         runtimeType,
-        rpm: commandOutput("rpm", ["-q", "codex-desktop"]),
+        rpm: rpmOwner(startup.archivePath),
         fuses: readFuses(located.binary),
         archive: startup,
     };

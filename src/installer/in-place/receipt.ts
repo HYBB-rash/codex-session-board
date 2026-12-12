@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_RECEIPT, IN_PLACE_ROOT } from "../constants.js";
 import { isSha256 } from "../file-hash.js";
+import { officialPackage } from "../official-rpm.js";
 import { allowErrno } from "../system-files.js";
 import type { ArchiveProof, ArchiveTransaction } from "./archive.js";
 import { assertSystemPath, type FileProof } from "./target.js";
@@ -47,12 +48,17 @@ export function readInPlaceInstallation(): InPlaceInstallation | null {
         OriginalInstallation & ArchiveProof & { phase: unknown }
     > | null;
     if (
+        typeof installation?.package === "string" &&
+        installation.package.startsWith("codex-desktop-")
+    )
+        throw new Error("请先用旧版安装器执行 uninstall --in-place，恢复社区版并清理旧登记");
+    if (
         installation?.schema !== 1 ||
         typeof installation.transactionId !== "string" ||
         !/^[a-f0-9-]{36}$/.test(installation.transactionId) ||
         typeof installation.package !== "string" ||
-        !installation.package.startsWith("codex-desktop-") ||
         typeof installation.version !== "string" ||
+        installation.package !== officialPackage(installation.version) ||
         !/^[\w.-]+$/.test(installation.version) ||
         typeof installation.entry !== "string" ||
         installation.entry.startsWith("/") ||

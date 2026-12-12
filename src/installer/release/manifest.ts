@@ -109,8 +109,11 @@ export function verifyRelease(
     const hasFile = (entry: string) => files.some((file) => file.path === entry);
     for (const entry of ["bin/codex-enhancer.js", "runtime/main.js", "runtime/preload.js"])
         if (!hasFile(entry)) throw new Error(`release lacks ${entry}`);
-    if (target === "linux-official" && !hasFile("installer/official/linux-command.js"))
-        throw new Error("此发行包不支持 Linux 增强版启动器。");
+    if (
+        target === "linux-official" &&
+        (!hasFile("installer/official/linux-command.js") || !hasFile("installer/official-rpm.js"))
+    )
+        throw new Error("此发行包不支持官方 chatgpt RPM 启动器。");
     if (target === "in-place" && manifest.inPlaceProtocol !== inPlaceReleaseProtocol)
         throw new Error(
             `release ${manifest.version} does not support in-place installation protocol ${inPlaceReleaseProtocol}`,

@@ -13,7 +13,7 @@ export function allowErrno<Result>(action: () => Result, ...codes: string[]) {
 
 export function linuxAppPids(app: string, installation: "copy" | "system"): string[] {
     const copy = installation === "copy";
-    const launcher = join(app, "start.sh");
+    const launcher = join(app, "codex-launcher");
     const reaper = join(app, ".codex-linux", "node-repl-reaper.sh");
     const inApp = (value: string) => value.startsWith(`${app}/`);
     const copyRunning = (args: string[]) =>

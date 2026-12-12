@@ -1,49 +1,16 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import {
-    IN_PLACE_APP,
-    IN_PLACE_ARCHIVE,
-    RPM_41126_ASAR_SHA256,
-    RPM_50957_ASAR_SHA256,
-    RPM_101703_ASAR_SHA256,
-} from "../constants.js";
+import { IN_PLACE_APP, IN_PLACE_ARCHIVE } from "../constants.js";
 import { type Detection, detect, findStartupArchive } from "../detect.js";
 import { isSha256, sha256File } from "../file-hash.js";
+import {
+    isOfficialRpm,
+    officialLauncher,
+    officialPackage,
+    requireCompatibleBuild,
+} from "../official-rpm.js";
 import { hasStartupLoader } from "../todo-native.js";
-
-const compatibleBuilds = [
-    {
-        version: "26.1111.71704",
-        archiveSha256: "20c53634196da5d0a84b7cc5c8113a7370aa4ec0b78fffeb6cda3c03f138301e",
-        binarySha256: "48db1e43e1692275688084bd9b13ba68fbd2dde9710ca139a574f39ef6f0c80d",
-        backendSha256: "cbb37386e174dbaea5f34a84944270fd7a1850f4451ed74f580a27ea0367d905",
-    },
-    {
-        version: "26.1120.50957",
-        archiveSha256: RPM_50957_ASAR_SHA256,
-        binarySha256: "a41b4eacb205ff9c765c5e98783f640f6bcb5d4a30fc8dca05a9eedc421a5590",
-        backendSha256: "99647b0233fd5fecf3d7047fc76de5e8d24cbdc45ace224ead7b4d0a8cb31baa",
-    },
-    {
-        version: "26.1123.101703",
-        archiveSha256: RPM_101703_ASAR_SHA256,
-        binarySha256: "a1e532be641485a334ad4ee3acb9d5bd1eb69bd43daa6d6230606e934e094c60",
-        backendSha256: "edfbe08f44b68c1bb7278c4e592c13d52dfbb43ab0c3b9a499242c2aa3ecae87",
-    },
-    {
-        version: "26.1201.41126",
-        archiveSha256: RPM_41126_ASAR_SHA256,
-        binarySha256: "44925651bd1601c7c5afb685c129c6dba093be299bf49f2a36e3e40bc1357963",
-        backendSha256: "55186faea7fa2f72898cdf0a2aaaea09361bdc99ae73a60a5188ff9b86eb93ed",
-    },
-] as const;
-
-function requireCompatibleBuild(version: string) {
-    const build = compatibleBuilds.find((candidate) => candidate.version === version);
-    if (!build) throw new Error(`Codex ${version} 尚未通过原地安装兼容性验证`);
-    return build;
-}
 
 interface RpmFile {
     package: string;
@@ -86,7 +53,7 @@ export function assertSystemPath(item: string, directory: boolean): fs.Stats {
 
 function rpmFile(file: string): RpmFile {
     const query =
-        "%{NEVRA}\\t%{FILEDIGESTALGO}\\n[%{FILENAMES}\\t%{FILEDIGESTS}\\t%{FILEMODES}\\t%{FILEUSERNAME}\\t%{FILEGROUPNAME}\\n]";
+        "%{NEVRA}\\t%{FILEDIGESTALGO}\\t%{RSAHEADER:pgpsig}\\n[%{FILENAMES}\\t%{FILEDIGESTS}\\t%{FILEMODES}\\t%{FILEUSERNAME}\\t%{FILEGROUPNAME}\\n]";
     const [header, ...rows] = execFileSync("/usr/bin/rpm", ["-qf", "--qf", query, file], {
         encoding: "utf8",
         env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
@@ -94,12 +61,13 @@ function rpmFile(file: string): RpmFile {
     })
         .trim()
         .split("\n");
-    const [name, digestAlgorithm] = header?.split("\t") ?? [];
+    const [name, digestAlgorithm, signature] = header?.split("\t") ?? [];
     const [, digest, mode, user, group] =
         rows.map((row) => row.split("\t")).find(([filename]) => filename === file) ?? [];
     if (
-        !name?.startsWith("codex-desktop-") ||
-        !name.endsWith(".x86_64") ||
+        !name ||
+        !signature ||
+        !isOfficialRpm(name, signature) ||
         digestAlgorithm !== "8" ||
         !isSha256(digest) ||
         user !== "root" ||
@@ -210,13 +178,14 @@ export function inspectStockArchive(app = IN_PLACE_APP): InstalledArchive {
     }
 }
 
-export function requireCompatibleRpm(app = IN_PLACE_APP): {
+export function requireCompatibleRpm(): {
     build: Detection;
     package: string;
     archive: FileProof;
 } {
+    const app = IN_PLACE_APP;
     if (process.platform !== "linux" || process.arch !== "x64")
-        throw new Error("原地安装目前仅支持已核对的 Fedora x86_64 RPM");
+        throw new Error("仅支持已核对的官方 chatgpt x86_64 RPM");
     assertSystemPath(path.join(app, "resources"), true);
     assertSystemPath(path.join(app, IN_PLACE_ARCHIVE), false);
     assertSystemPath(path.join(app, "ChatGPT"), false);
@@ -227,24 +196,27 @@ export function requireCompatibleRpm(app = IN_PLACE_APP): {
         build.archive.main !== ".vite/build/early-bootstrap.js" ||
         build.archive.relativeArchive !== IN_PLACE_ARCHIVE
     ) {
-        throw new Error(`Codex ${build.codexVersion} 尚未通过原地安装兼容性验证`);
+        throw new Error(`Codex ${build.codexVersion} 尚未通过官方 RPM 兼容性验证`);
     }
     const archive = fileProof(build.archive.archivePath);
     const owner = rpmFile(build.archive.archivePath);
-    const binaryOwner = rpmFile(build.binary);
-    const backend = path.join(app, "resources/codex");
-    const backendOwner = rpmFile(backend);
     if (
-        archive.sha256 !== compatibleBuild.archiveSha256 ||
-        binaryOwner.sha256 !== compatibleBuild.binarySha256 ||
-        backendOwner.sha256 !== compatibleBuild.backendSha256 ||
-        owner.package !== binaryOwner.package ||
-        owner.package !== backendOwner.package
-    ) {
-        throw new Error("Codex RPM 的构建指纹尚未通过原地安装兼容性验证");
-    }
+        owner.package !== officialPackage(build.codexVersion) ||
+        archive.sha256 !== compatibleBuild.archiveSha256
+    )
+        throw new Error("Codex RPM 的构建指纹尚未通过兼容性验证");
     assertRpmFile(build.archive.archivePath, owner, archive.sha256);
-    assertRpmFile(build.binary, binaryOwner, sha256File(build.binary));
-    assertRpmFile(backend, backendOwner, sha256File(backend));
+    const files = [
+        [build.binary, compatibleBuild.binarySha256],
+        [path.join(app, "resources/codex"), compatibleBuild.backendSha256],
+        [path.join(app, "resources/webview.asar"), compatibleBuild.rendererSha256],
+        [officialLauncher, compatibleBuild.launcherSha256],
+    ] as const;
+    for (const [file, expected] of files) {
+        const record = rpmFile(file);
+        if (record.package !== owner.package || record.sha256 !== expected)
+            throw new Error(`文件与官方 RPM 构建不同：${file}`);
+        assertRpmFile(file, record, sha256File(file));
+    }
     return { build, package: owner.package, archive };
 }
