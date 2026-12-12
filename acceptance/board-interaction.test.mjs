@@ -3043,6 +3043,86 @@ test("desktop session and TODO card priority controls support focus, failure and
         checkRevokedPriority,
     ]));
 
+async function disconnectedEditorFixture(mount) {
+    const host = { hostId: "remote-ssh:fixture", hostLabel: "测试主机" };
+    const local = { ...initialCard(), accountScope: "e".repeat(64) };
+    const remote = {
+        ...local,
+        ...host,
+        remote: true,
+        id: JSON.stringify([host.hostId, local.threadId]),
+        title: "远端独有标题",
+    };
+    let connected = true;
+    function snapshot() {
+        return {
+            accountScope: local.accountScope,
+            states: {
+                review: "待审阅",
+                in_progress: "进行中",
+                deferred: "待处理",
+                blocked: "已阻塞",
+            },
+            sessions: connected ? [remote, local] : [local],
+            health: {
+                connected: true,
+                nativeVerified: true,
+                nativeConnections: true,
+                remoteHosts: [host],
+                remoteConnections: [{ ...host, connected, scanComplete: connected }],
+            },
+            projectCatalog: { loaded: true, items: [] },
+        };
+    }
+    const panel = document.querySelector("main");
+    const unmount = mount(
+        panel,
+        async (path) => (path === "/api/sessions" ? snapshot() : {}),
+        () => {},
+        { open() {}, close() {} },
+    );
+    const root = panel.firstElementChild.shadowRoot;
+    try {
+        const title = () =>
+            [...root.querySelectorAll(".card-title")].find((item) =>
+                item.textContent.includes(remote.title),
+            );
+        await enterRemoteNote(root, title);
+        connected = false;
+        root.querySelector("#refresh").click();
+        await until(() => !title(), "offline remote card remained visible");
+        requireInBrowser(
+            !root.querySelector("#editor[open]"),
+            "offline editor still accepts changes",
+        );
+        requireInBrowser(
+            root.querySelector(".card-title")?.textContent.includes(local.title),
+            "lost local session",
+        );
+        connected = true;
+        root.querySelector("#refresh").click();
+        const field = await openRemoteNote(root, title);
+        requireInBrowser(field.value === "断线前的备注", "lost unsent remote note");
+    } finally {
+        unmount();
+    }
+}
+
+async function openRemoteNote(root, title) {
+    const card = await until(title, "SSH card missing");
+    card.closest("article").querySelector('[data-action="adjust"]').click();
+    return until(() => root.querySelector("#editor[open] #note"), "editor missing");
+}
+
+async function enterRemoteNote(root, title) {
+    const field = await openRemoteNote(root, title);
+    field.value = "断线前的备注";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+test("one offline host closes only its editor and retains the unsent note", (context) =>
+    desktopBoardCheck(context, disconnectedEditorFixture, [openRemoteNote, enterRemoteNote]));
+
 function recoveryHost() {
     const pending = Promise.withResolvers();
     const healthy = initialCard();

@@ -94,7 +94,7 @@ import {
 import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
 import { type BoardSession, canChooseSessionState, cloudSourceLabels } from "../../session";
-import type { SessionChanges } from "../../session-changes";
+import { matchesSession, type SessionChanges } from "../../session-changes";
 import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { type Choice, Selection } from "../../shared/selection";
@@ -314,6 +314,7 @@ function cachedLabel(card: BoardSession) {
 }
 
 const editorPorts: EditorPorts = {
+    present: (card) => model.value?.sessions.some((row) => !row.archived && matchesSession(card, row)) === true,
     save,
     async refresh(card) {
         const snapshot = await board.refresh();

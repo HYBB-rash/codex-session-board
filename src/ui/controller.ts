@@ -382,6 +382,11 @@ export function startBoardPage(
         render();
     }
 
+    function withdrawsSessions(next: BoardSnapshot) {
+        const remaining = new Set(next.sessions.map((card) => card.id));
+        return snapshot().sessions.some((card) => !remaining.has(card.id));
+    }
+
     async function readSnapshot(requested: number) {
         try {
             const next = (await request("/api/sessions")) as BoardSnapshot;
@@ -393,7 +398,7 @@ export function startBoardPage(
                 accountScope !== next.accountScope;
             const offlineChanged = (offline === true) !== (next.offline === true);
             const replaceBoard = accountChanged || offlineChanged;
-            if (readsLocked() && !replaceBoard) return;
+            if (readsLocked() && !replaceBoard && !withdrawsSessions(next)) return;
             readError = null;
             if (replaceBoard) replaceAccount(next);
             else applySnapshot(next);
@@ -484,6 +489,7 @@ export function startBoardPage(
     function applySnapshot(next: BoardSnapshot) {
         if (next.accountScope && !accepted.value?.accountScope)
             browse.filters.restore(next.accountScope);
+        if (dragActive() && withdrawsSessions(next)) board.drag.cancel();
         accepted.value = next;
         archive.update();
         preview()?.update(displaySnapshot().sessions);

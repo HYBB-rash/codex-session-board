@@ -8,6 +8,7 @@ import { matchesSession, matchesSessionEdit, type SessionChanges } from "../sess
 import type SessionEditor from "./SessionEditor.vue";
 
 export interface EditorPorts {
+    present(session: BoardSession): boolean;
     save(session: BoardSession, edit: ReturnType<typeof stateEdit>): Promise<void>;
     refresh(session: BoardSession): Promise<BoardSession>;
     rename?: {
@@ -225,6 +226,8 @@ export function createBoardEdits(
         return readBackTitle(session, desired);
     }
     const editor: EditorPorts = {
+        present: (session) =>
+            ports.snapshot().sessions.some((row) => !row.archived && matchesSession(session, row)),
         rename: {
             confirmedTitle: (session) => confirmedTitle(currentSession(session)),
             canRetry: (session) => currentSession(session)?.cloudWriteRetry === true,

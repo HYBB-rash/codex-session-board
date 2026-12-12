@@ -105,7 +105,7 @@ async function open(
     ports: EditorPorts,
     target?: string | { fixedState: "deferred" },
 ) {
-    if (active.value || !dialog.value) return;
+    if (active.value || !dialog.value || !ports.present(card)) return;
     const fixedState = typeof target === "object" ? target.fixedState : undefined;
     active.value = { card, ports, fixedState };
     states.value = options;
@@ -122,6 +122,14 @@ async function open(
     const field = state.value === "deferred" ? "#defer-reason" : "#note";
     dialog.value?.querySelector<HTMLTextAreaElement>(field)?.focus();
 }
+
+watch(
+    () => active.value && !active.value.ports.present(active.value.card),
+    (revoked) => {
+        if (revoked) dismiss();
+    },
+    { flush: "sync" },
+);
 
 function changeNote(value: string) {
     editedNote.value = value;
