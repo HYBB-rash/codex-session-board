@@ -199,7 +199,19 @@ interface HostSnapshot {
 type TaskVersionChecks = Map<ThreadId, () => Promise<void>>;
 type TaskReadIssue = { version: number; retryAt: number; reading?: true };
 
+function observationHint(thread: Thread) {
+    return JSON.stringify([
+        thread.updatedAt,
+        thread.status,
+        thread.sessionId,
+        thread.path,
+        thread.forkedFromId,
+        thread.source,
+    ]);
+}
+
 interface HistoryRead {
+    stable?: { hint: string; checkedAt: number };
     sequence: number;
     epoch: HostConnection["epoch"];
     error?: string;
@@ -292,6 +304,7 @@ export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
 };
 
 const historyPollBudgetMs = 3000;
+const tailReviewMs = 30000;
 const taskReadBackoffMs = 30000;
 const unsupportedOperation = "当前看板尚未接入这项操作";
 const accountVisit = Symbol("account visit");
@@ -1524,6 +1537,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return undefined;
     }
 
+    function stableRead(host: HostSnapshot, connection: HostConnection, thread: Thread) {
+        const id = encodeCardId(connection.hostId, thread.id);
+        const read = currentHistoryRead(connection.hostId, id);
+        const record = runtime.records[id];
+        if (
+            !read?.stable ||
+            read.retry ||
+            pendingHostRead(read, record?.execution) ||
+            record?.pendingPhaseKey ||
+            host.tasks?.unverified.has(thread.id) ||
+            host.tasks?.claims.get(thread.id)?.settled === false
+        )
+            return false;
+        const age = Date.now() - read.stable.checkedAt;
+        return age >= 0 && age < tailReviewMs && read.stable.hint === observationHint(thread);
+    }
+
     function observeImmediately(connection: HostConnection, thread: Thread, index: number) {
         const id = encodeCardId(connection.hostId, thread.id);
         if (thread.status.type === "active") return true;
@@ -1551,6 +1581,25 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             publishSnapshot();
     }
 
+    function observationPriority(
+        host: HostSnapshot,
+        connection: HostConnection,
+        thread: Thread,
+        dirty: boolean,
+        changed: boolean,
+        index: number,
+    ) {
+        if (dirty) return "now";
+        if (!changed && stableRead(host, connection, thread)) return;
+        const retry = changed ? undefined : turnRetry(connection, thread);
+        if ((retry?.after ?? 0) > Date.now()) {
+            host.runtimeError ??= "部分会话等待重新核对";
+            return;
+        }
+        if (retry) return "now";
+        return observeImmediately(connection, thread, index) ? "now" : "history";
+    }
+
     async function observeHost(
         connection: HostConnection,
         host: HostSnapshot,
@@ -1562,20 +1611,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.runtimeDirty.delete(connection.hostId);
         const realtime: Thread[] = [];
         const history: Thread[] = [];
-        host.active.forEach((thread) => {
+        for (const thread of host.active.values()) {
             if (!host.currentActive.has(thread.id) || !canWrite(runtime.settings, thread.id))
-                return;
-            const retry = checks.has(thread.id) ? undefined : turnRetry(connection, thread);
-            if (retry && retry.after > Date.now() && !dirty.has(thread.id)) {
-                host.runtimeError ??= "部分会话等待重新核对";
-                return;
-            }
-            const observeNow =
-                dirty.has(thread.id) ||
-                retry ||
-                observeImmediately(connection, thread, realtime.length + history.length);
-            (observeNow ? realtime : history).push(thread);
-        });
+                continue;
+            const priority = observationPriority(
+                host,
+                connection,
+                thread,
+                dirty.has(thread.id),
+                checks.has(thread.id),
+                realtime.length + history.length,
+            );
+            if (priority === "now") realtime.push(thread);
+            if (priority === "history") history.push(thread);
+        }
         await observeBatch(connection, host, context, realtime, checks);
         host.runtimeVerified =
             host.scanComplete === true &&
@@ -1761,12 +1810,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const latest = inspected ? inspected.latest : read;
             if (typeof inspected?.phase === "object") {
                 const phase = inspected.phase;
-                rememberTurnRead(connection, id, latest, sequence, phase);
+                rememberTurnRead(connection, id, latest, sequence, phase, inspected.thread);
                 publishThread(connection.hostId, inspected.thread);
                 return { latest, verified: { phase, orderedTurns: inspected.orderedTurns } };
             }
             if (check === "history") {
-                rememberTurnRead(connection, id, latest, sequence);
+                rememberTurnRead(connection, id, latest, sequence, undefined, thread);
                 return { latest };
             }
             rememberTurnRead(connection, id, latest, sequence, "unverified");
@@ -1789,8 +1838,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         latest: Turn | undefined,
         sequence: number,
         phase?: Phase | "unverified",
+        thread?: Thread,
     ) {
+        const stable =
+            thread &&
+            (!latest || turnInput(latest)) &&
+            (phase === undefined || (typeof phase === "object" && phase.terminal));
         runtime.historyReads.set(id, {
+            ...(stable && { stable: { checkedAt: Date.now(), hint: observationHint(thread) } }),
             sequence,
             epoch,
             turnId: latest?.id ?? null,
@@ -3266,6 +3321,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         owner: BoardAccountContext,
     ) {
         const card = await archivableTarget(id, connection);
+        const last = currentHistoryRead(connection.hostId, id);
+        if (last) delete last.stable;
         await requireArchivablePresence(connection, await freshContext(owner), card.threadId);
     }
 
@@ -4365,7 +4422,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function retryFailedReads() {
-        for (const read of runtime.historyReads.values()) if (read.retry) read.retry.after = 0;
+        for (const read of runtime.historyReads.values()) {
+            delete read.stable;
+            if (read.retry) read.retry.after = 0;
+        }
         for (const { tasks } of runtime.hosts.values())
             for (const issue of tasks?.unverified.values() ?? []) issue.retryAt = 0;
     }

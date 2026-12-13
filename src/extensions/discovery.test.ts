@@ -5545,7 +5545,7 @@ test("healthy SSH refresh never publishes temporary recovery while rechecking 33
     sample(service.snapshot());
     const unsubscribe = service.subscribe(sample);
     pending = true;
-    const refresh = service.refresh();
+    const refresh = service.request("/api/refresh", {});
     await archive.promise;
     sample(await service.desktopSnapshot());
     resume.resolve();
@@ -5700,3 +5700,46 @@ for (const [host, version, tail, manual] of [
         assert.equal(await readFile(path(version), "utf8"), original);
     });
 }
+
+test("stable turns skip six polling ticks but same-second missed turns get an independent tail check", async (context) => {
+    const { native, service } = fixture(context);
+    let now = Date.now();
+    context.mock.method(Date, "now", () => now);
+    const thread = row(first, { updatedAt: now / 1000, status: { type: "idle" } });
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = async () => thread;
+    const turns: Turn[] = [
+        { id: "a", status: "completed", completedAt: 1, items: [{ type: "userMessage", id: "a" }] },
+    ];
+    let reads = 0;
+    native.history = () => {
+        reads++;
+        return turns;
+    };
+    await service.refresh();
+    assert.equal(service.snapshot().sessions[0]?.state, "review");
+    reads = 0;
+    for (let i = 0; i < 6; i++) {
+        now += 4000;
+        await service.refresh();
+    }
+    assert.equal(reads, 0);
+    turns.unshift({
+        id: "b",
+        status: "completed",
+        completedAt: 1,
+        items: [{ type: "userMessage", id: "b" }],
+    });
+    const version = service.snapshot().sessions[0]?.version;
+    now += 6000;
+    await service.refresh();
+    assert(reads > 0);
+    assert.notEqual(service.snapshot().sessions[0]?.version, version);
+    reads = 0;
+    await service.request("/api/refresh", {});
+    assert(reads > 0);
+    reads = 0;
+    thread.path = "other-history";
+    await service.refresh();
+    assert(reads > 0);
+});
