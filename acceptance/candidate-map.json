@@ -1,6 +1,6 @@
 {
     "schema_version": 1,
-    "operation_registry_sha256": "8195c0114e01ca1c4f561810fde671d53ec3a4fecf6873874d267f3083a3b73e",
+    "operation_registry_sha256": "5024b270896c8c38105961a93e21703eb9e5784ca28133129305b432d9437ce9",
     "evidence": {
         "native-move": {
             "file": "acceptance/session-board-native-checkpoint.md",
@@ -96,7 +96,7 @@
         },
         "discovery-reconnect": {
             "file": "src/extensions/discovery.test.ts",
-            "test": "remote cache survives removal, a failed scan, reconnect, and a confirmed archive"
+            "test": "a returning remote client cannot re-expose cached sessions until successful discovery"
         },
         "navigation-exact-thread": {
             "file": "src/extensions/discovery.test.ts",
@@ -326,25 +326,156 @@
         "ipc-frame": {
             "file": "src/runtime/registry.test.ts",
             "test": "ipc accepts only the top-level app frame"
+        },
+        "terminal-failure": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "only an independently confirmed system failure permits deferral and native archive"
+        },
+        "durable-stop": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "a scoped stop receipt does not end a turn without a durable boundary"
+        },
+        "session-publication": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "healthy SSH refresh never publishes temporary recovery while rechecking 33 sessions"
+        },
+        "bounded-history": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "stable turns skip six polling ticks but same-second missed turns get an independent tail check"
+        },
+        "bounded-cold": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "a one-item cold budget drains unseen histories before the next directory sweep"
+        },
+        "event-readback": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "native wakes coalesce by thread, keep changes during reads and never scan a healthy neighbour"
+        },
+        "verified-exec": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "persistent exec sessions require matching directory and history while internal rows stay out"
+        },
+        "independent-priority": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "ordinary session priorities and lifecycle survive removal of the entire retired service"
+        },
+        "archive-latest": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "manual archive blocks waiting and stale turns and allows an explicit retry after a proven rejection"
+        },
+        "authority-partition": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "independent boards share host writes and isolate equal IDs on other hosts"
+        },
+        "weak-observer": {
+            "file": "src/extensions/activity.test.ts",
+            "test": "an unload, idle observer or a timestamp cannot certify an interruption"
+        },
+        "obsolete-preferences": {
+            "file": "src/extensions/retired-columns.test.ts",
+            "test": "retired column preferences are inert and cannot be reintroduced by old writers"
+        },
+        "event-lifetime": {
+            "file": "src/runtime/board/observation.test.ts",
+            "test": "the current renderer coalesces native wakes, understands nested IDs and releases pending callbacks"
+        },
+        "source-identity": {
+            "file": "src/extensions/desktop/cloud-history.test.ts",
+            "test": "only an explicit Chat or Work origin can enter a history or project page"
+        },
+        "history-page": {
+            "file": "src/extensions/desktop/cloud-history.test.ts",
+            "test": "incomplete or foreign history and nonadvancing cursors cannot claim completion"
+        },
+        "history-access": {
+            "file": "src/extensions/desktop/cloud-history.test.ts",
+            "test": "only positive scoped deletion or access revocation withdraws a known identity"
+        },
+        "backup-recovery": {
+            "file": "src/migration/retirement-archive.test.ts",
+            "test": "a sealed journal can be recovered byte for byte without a live source or a working tree"
+        },
+        "online-preservation": {
+            "file": "src/migration/retirement-archive.test.ts",
+            "test": "online backup is recoverable, stays pending and can never authorize a cutover"
+        },
+        "priority-receipt": {
+            "file": "src/migration/retirement-commit.test.ts",
+            "test": "loss of the readback resumes by migration operation without a second version"
+        },
+        "priority-conflict": {
+            "file": "src/migration/retirement-commit.test.ts",
+            "test": "a competing target is preserved, blocked independently and cannot be replaced by replay"
+        },
+        "dispatch-proof": {
+            "file": "src/migration/retirement-evidence.test.ts",
+            "test": "a matching paged read resolves a missing send receipt and never replays any native operation"
+        },
+        "installer-stock": {
+            "file": "src/installer/install.test.ts",
+            "test": "an unverified original or replaced installation cannot be patched over"
+        },
+        "retired-installer": {
+            "file": "src/installer/release/store.test.ts",
+            "test": "a retired native bridge cannot be included in a newly generated package manifest"
+        },
+        "withdraw-preview": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "a withdrawn host loses reply access even during filtering and same-ID reconnection"
+        },
+        "withdraw-archive": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "a withdrawn host loses archived content and late transcript access independently"
+        },
+        "withdraw-recent": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "a withdrawn client retires recent rows, announcements and late bubbles without losing local results"
+        },
+        "subscribed-ui": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "the subscribed desktop board rechecks on notifications and bounds idle recovery reads across remounts"
+        },
+        "ordinary-composer": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "retired draft data and events cannot create a column, start work or duplicate an ordinary composer open"
+        },
+        "browser-restore": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "restoring a cached page discards suspended readers and mounts one fresh board"
+        },
+        "session-only-assets": {
+            "file": "acceptance/session-assets.test.mjs",
+            "test": "Web, PWA and MCP ship only active Session controls"
+        },
+        "session-only-api": {
+            "file": "acceptance/public-operations.test.mjs",
+            "test": "snapshot and refresh expose only ordinary sessions through the authorized HTTP and MCP routes"
+        },
+        "native-settings": {
+            "file": "acceptance/public-operations.test.mjs",
+            "test": "opening a session or connection settings closes the page only after native acceptance"
         }
     },
     "operation_evidence": [
         "operation-routing",
         "reply-sort-scope",
         "project-assignment-receipt",
-        "native-draft-concurrency"
+        "native-draft-concurrency",
+        "session-only-api",
+        "native-settings",
+        "session-only-assets"
     ],
     "operations": {
-        "Snapshot": "Fedora 已分别读取活动、归档、远程项目；补同 ID 冲突与真实重连后的缓存边界。",
-        "Update": "0.3.7 已从 MCP App 写入并在另外两端读回；补各版本冲突和远端回执丢失。",
-        "Sort": "安装版已用 HTTP 验证排序冲突和重启持久化，并用 MCP 读回相同值；补 MCP 提交与反向更新。",
+        "Snapshot": "逐端对照活动、恢复和归档范围，异机同 ID 隔离，撤权清除正文并拒绝旧协议。",
+        "Update": "从已授权入口提交备注、搁置或恢复自动管理意图，拒绝旧状态字段与过期回执，独立读回主机记录。",
+        "Sort": "验回四列偏好、版本竞争与重启持久化。旧列键须拒绝。",
         "ReplySortScope": "HTTP 夹具验证按当前范围读取回复、回执随完成更新及回退保留偏好。待隔离桌面复验筛选范围和账号切换。",
-        "Archive": "单卡手动归档。验收等待批准、重复提交和新轮次竞争。",
+        "Archive": "同轮执行、等待和未核实终止拦截。失败已确认、本人停止及普通完成从原生和账本验回，检查重复和迟到提交。",
         "ArchiveBatches": "比较真实批次的未提交、待核对及已确认项，并重启读回。",
         "ArchiveRead": "从宿主读取已归档会话。验收同名跨主机与离线缓存行为。",
-        "ArchiveRestore": "恢复同一会话及其看板位置。验收原分区撤销和部分失败。",
+        "ArchiveRestore": "验回归档前的独立会话身份、原生恢复和主机管理记录，检查部分失败。",
         "ArchiveBatchCheck": "隔离夹具已验证仅核对已提交项；补真实回执丢失、迟到。",
-        "Open": "已从归档定位原会话及主机；补同名跨主机和无新轮次的对照。",
+        "Open": "核对指定会话和所属主机，原生打开成功后关看板，失败保持原页。",
         "PreviewReply": "已确认原生两端完整回复；补迟到回执越过卡片或宿主切换的拒绝。",
         "New": "Fedora 0.3.7 已打开本机默认及远程指定项目的空白输入页，远程从首条输入和归属读回。夹具验证并发重试只打开一次，登记后仍可用同一操作 ID 打开输入页。补本机指定项目。",
         "NewReset": "核对丢失回执和用户确认后重置旧新建请求。",
@@ -352,9 +483,9 @@
         "ProjectCatalog": "夹具验证同一数据源的 SSH 和 Remote Control 项目与会话去重。待在线配对窗口复验。",
         "ProjectRemovePreview": "浏览器夹具验证移除确认展示会话数并支持取消。待隔离原生窗口复验。",
         "ProjectSubmit": "夹具验证丢失回执后的恢复与原生移除延迟确认。待原生 SSH 双侧写入和 Remote Control 关联复验。",
-        "Connect": "验证在 Codex 管理的连接界面完成重连，后续操作仍使用同一窗口的 authority。",
-        "SshSetup": "验证兼容入口将设置交给 Codex，覆盖旧操作返回及前端提示。",
-        "Refresh": "验证真实宿主中断后手动刷新、完整分页和旧数据保留。",
+        "Connect": "核对所属主机并打开 Codex 远程设置，对照原生重连后的新访问范围。",
+        "SshSetup": "只打开 Codex 远程设置，成功后关看板。拒绝虚构的配置写入或状态查询。",
+        "Refresh": "重连后重新发现并分批核对，逐条发布最终结果，断线后拒绝旧访问。",
         "PluginUpdateStatus": "Fedora 已安装看板读回候选和当前运行版本；macOS 实际窗口尚无法运行。",
         "PluginUpdateStart": "Fedora 已安装看板已更新、重载和回退；macOS 实际窗口尚无法运行。"
     },
@@ -404,11 +535,6 @@
             ],
             "remaining": "在隔离桌面验收本机和 SSH 的完整操作、远控配对与原生关联，以及远端删除同步。验证完成前保持默认关闭。"
         },
-        "native-section-move": {
-            "status": "partial",
-            "evidence": ["native-move", "fedora-signed-package"],
-            "remaining": "Fedora 本机与远程原生拖放检查点通过；安装版 HTTP 已验证下发与读回，仍需重跑安装版的完整界面拖放与旧表单链。"
-        },
         "remote-authority": {
             "status": "partial",
             "evidence": [
@@ -416,9 +542,10 @@
                 "fedora-desktop",
                 "offline-cache",
                 "migration-projection",
-                "retired-connection"
+                "retired-connection",
+                "authority-partition"
             ],
-            "remaining": "连接世代已在夹具验证；补相同 thread ID 的真实移卡、真实断线重连和当前宿主权限。"
+            "remaining": "本机与 SSH 双服务竞争和断线重连，独立读回异机同 ID 与同权威多路由。真实远控配对仍须取证，未核实的路由拒写。"
         },
         "enhancer-entry": {
             "status": "partial",
@@ -435,12 +562,12 @@
                 "archive-independent-readback",
                 "ipc-frame"
             ],
-            "remaining": "补已安装候选的归档结果读回、订阅去重、标题失败重试，现场核对旧批次只读。"
+            "remaining": "从增强入口复验主窗口重建、订阅释放、快捷键、浮窗、抽屉、归档结果和旧批次只读。核对原生执行未被打断。"
         },
         "pwa-install": {
             "status": "partial",
             "evidence": ["http-security", "offline-cache", "fedora-desktop"],
-            "remaining": "实际 Chrome 已通过可安装性检测和 Service Worker 控制；补系统安装、联网写入和离线只读。"
+            "remaining": "在系统安装后的 PWA 验回联网写入、断线清空正文和操作、重新授权、重连后重新读取及旧缓存淘汰。"
         },
         "linux-delivery": {
             "status": "partial",
@@ -450,12 +577,80 @@
                 "fedora-package",
                 "fedora-signed-package"
             ],
-            "remaining": "Fedora 0.3.7 验证网页更新生命周期及登录后的两端移卡。补远程新建、重连及新版安装件的故障场景。"
+            "remaining": "复验当前 RPM 的独立副本、原地与官方入口，含升级失败、远程新建、重连、更新回退和卸载。"
         },
         "macos-delivery": {
             "status": "partial",
             "evidence": ["macos-package"],
-            "remaining": "实际 MacBook Pro 拒绝修改过的 ASAR。需要兼容宿主后才可验收桌面安装、运行和更新。"
+            "remaining": "复验 arm64 独立副本签名及回滚，官方双入口、原地安装、实际窗口权限、通知适配、更新与卸载均须当前版本实测。"
+        },
+        "session-lifecycle": {
+            "status": "partial",
+            "evidence": [
+                "runtime-real-stages",
+                "host-manual-completion",
+                "host-manual-late-phase",
+                "archive-latest",
+                "terminal-failure",
+                "obsolete-preferences"
+            ],
+            "remaining": "在当前候选验回新建、首发、等待、终止、搁置、恢复自动、归档与恢复，核对主机四态、真实原生结果和不变的用户分区。"
+        },
+        "execution-observation": {
+            "status": "partial",
+            "evidence": [
+                "weak-observer",
+                "durable-stop",
+                "terminal-failure",
+                "event-readback",
+                "event-lifetime",
+                "bounded-cold",
+                "bounded-history",
+                "verified-exec"
+            ],
+            "remaining": "在两个官方执行进程验回弱观察、退出和停止者归因，回放旧记录并核实并发保护。对照六轮读取、漏报补偿与重启。"
+        },
+        "client-withdrawal": {
+            "status": "partial",
+            "evidence": [
+                "session-publication",
+                "subscribed-ui",
+                "withdraw-preview",
+                "withdraw-archive",
+                "withdraw-recent",
+                "browser-restore"
+            ],
+            "remaining": "在多窗口分批核对时保持健康的 33 条会话稳定，撤权一台后检查附属视图、原生草稿、迟到消息、相同 ID 换代和在线邻居。"
+        },
+        "retired-data": {
+            "status": "partial",
+            "evidence": [
+                "backup-recovery",
+                "online-preservation",
+                "priority-receipt",
+                "priority-conflict",
+                "dispatch-proof",
+                "independent-priority",
+                "obsolete-preferences",
+                "session-only-api",
+                "session-only-assets"
+            ],
+            "remaining": "逐范围验证封存、附件恢复、真实会话优先级回执与冲突清单。旧端拒写，首发未决保留，核对无活动后台及工作树变化。"
+        },
+        "native-composer": {
+            "status": "partial",
+            "evidence": [
+                "ordinary-composer",
+                "native-draft-concurrency",
+                "installer-stock",
+                "retired-installer"
+            ],
+            "remaining": "从全新安装与旧补丁升级后的双入口验回普通输入、编辑、附件、原生批准、停止、快捷键、单次首发、通知和工作树。"
+        },
+        "chat-work": {
+            "status": "partial",
+            "evidence": ["source-identity", "history-page", "history-access"],
+            "remaining": "在已授权工作区逐来源核对目录、手动同步、暂停续传、被动观察、手动四态、原生打开、改名、新建发送及归档恢复。确认账号隔离及真实权限不足。"
         }
     }
 }
