@@ -1,5 +1,5 @@
 import { mark, model, modelSeen } from "./native-composer-cdp.mjs";
-import { ordinarySend } from "./native-composer-lifecycle.mjs";
+import { ordinarySend } from "./native-composer-run.mjs";
 import { first } from "./native-composer-ui.mjs";
 
 try {
