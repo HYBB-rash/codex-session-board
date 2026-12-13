@@ -153,6 +153,7 @@ export function createCloudHost(
 
     function storedIdentity(scope: string, id: ThreadId) {
         const stored = catalogue.snapshot(scope);
+        if (stored?.withdrawn?.includes(id)) throw new Error("当前会话访问已撤回");
         if (stored?.conflicts?.includes(id)) throw new Error("会话身份待核对");
         return stored?.conversations.find((row) => row.id === id);
     }
@@ -196,11 +197,20 @@ export function createCloudHost(
             conversations: confirmed,
             projects: directory.projects,
             conflicts: directory.conflicts,
+            ...(directory.withdrawn && { withdrawn: directory.withdrawn }),
         });
         const stored = catalogue.snapshot(scope);
         if (!stored) return directory;
+        return joinDirectory(directory, stored);
+    }
+
+    function joinDirectory(
+        directory: CloudReplies["client-directory"],
+        stored: NonNullable<ReturnType<typeof catalogue.snapshot>>,
+    ) {
         const live = new Map(directory.conversations.map((row) => [row.id, row]));
         const rows = new Map(live);
+        for (const id of stored.withdrawn ?? []) rows.delete(id);
         for (const item of stored.conversations) {
             const current = live.get(item.id);
             const matches =
@@ -216,6 +226,7 @@ export function createCloudHost(
             conflicts,
             conversations: [...rows.values()],
             projects: stored.projects,
+            ...(stored.withdrawn && { withdrawn: stored.withdrawn }),
         };
     }
 

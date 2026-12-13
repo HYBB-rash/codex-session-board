@@ -687,6 +687,9 @@ export function createCloudBoard(
     function retainMissing(directory: ClientDirectory, previous?: CloudDirectory) {
         const live = new Set(directory.conversations.map((row) => row.id));
         const unavailable = new Set([...directory.conflicts, ...(directory.unverified ?? [])]);
+        directory.withdrawn?.forEach((id) => {
+            live.add(id);
+        });
         for (const old of previous?.conversations ?? []) {
             if (live.has(old.id)) continue;
             if (old.archived) {
@@ -742,6 +745,17 @@ export function createCloudBoard(
             }
     }
 
+    function applyConcurrentRows(
+        active: Visit,
+        directory: ClientDirectory,
+        newerRows: ReadonlyMap<ThreadId, CloudConversation>,
+    ) {
+        const withdrawn = new Set(directory.withdrawn);
+        for (const id of withdrawn) active.submittedDrafts.delete(id);
+        for (const row of newerRows.values())
+            if (!withdrawn.has(row.id)) acceptRow(directory.conversations, row);
+    }
+
     async function acceptClientDirectory(
         active: Visit,
         directory: ClientDirectory,
@@ -758,7 +772,7 @@ export function createCloudBoard(
         assertVisit(active);
         const saved = await ports.load(active.owner.accountScope);
         assertVisit(active);
-        for (const row of newerRows.values()) acceptRow(directory.conversations, row);
+        applyConcurrentRows(active, directory, newerRows);
         isolateClientOrigins(active, directory, saved);
         client.unavailable = retainMissing(directory, active.catalog);
         directory.conversations.forEach((row) => {

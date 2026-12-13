@@ -37,6 +37,7 @@ export interface CloudDirectory {
     projects: CloudProject[];
     issues: string[];
     conflicts: ThreadId[];
+    withdrawn?: ThreadId[];
     cloudSync?: import("./desktop/cloud-history.js").HistoryProgress;
 }
 

@@ -23,6 +23,7 @@ import { runBoardStorageWrite } from "./storage-worker.js";
 export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "projects"> & {
     checkedAt: number;
     conflicts?: ThreadId[];
+    withdrawn?: ThreadId[];
 };
 type CatalogueState = CloudCatalogueSnapshot & { confirmedAt: Record<string, number> };
 
@@ -88,15 +89,23 @@ function catalogue(value: unknown, persisted = false): CloudCatalogueSnapshot {
         new Set(directories.map(({ id }) => id)).size !== directories.length
     )
         throw new Error("云端目录快照含重复 ID");
-    const { conflicts } = object(value) ?? {};
+    const { conflicts, withdrawn } = object(value) ?? {};
+    const revoked = checkedWithdrawals(withdrawn);
     if (conflicts !== undefined && (!Array.isArray(conflicts) || !conflicts.every(isThreadId)))
         throw new Error("云端目录冲突记录无效");
     return {
         checkedAt,
-        conversations: cards,
+        conversations: cards.filter(({ id }) => !revoked.has(id)),
+        ...(revoked.size && { withdrawn: [...revoked] }),
         projects: directories,
         ...(Array.isArray(conflicts) && conflicts.length && { conflicts }),
     };
+}
+
+function checkedWithdrawals(value: unknown) {
+    if (value === undefined) return new Set<ThreadId>();
+    if (!Array.isArray(value) || !value.every(isThreadId)) throw new Error("目录撤回记录无效");
+    return new Set<ThreadId>(value);
 }
 
 function nextSummary(
@@ -122,6 +131,49 @@ function nextSummary(
     );
 }
 
+function mergeRows(cached: CatalogueState | null, next: CloudCatalogueSnapshot, explicit: boolean) {
+    const rows = new Map(cached?.conversations.map((row) => [row.id, row]));
+    const conflicts = new Set(cached?.conflicts);
+    const confirmedAt = { ...cached?.confirmedAt };
+    const withdrawn = new Set(cached?.withdrawn);
+    for (const row of next.conversations) {
+        if (withdrawn.has(row.id) && !explicit) continue;
+        withdrawn.delete(row.id);
+        if ((confirmedAt[row.id] ?? 0) >= next.checkedAt) continue;
+        const previous = rows.get(row.id);
+        if (previous && previous.origin !== row.origin) {
+            conflicts.add(row.id);
+            continue;
+        }
+        conflicts.delete(row.id);
+        rows.set(
+            row.id,
+            nextSummary(previous, row, !explicit && confirmedAt[row.id] !== undefined),
+        );
+        if (explicit && row.archived) confirmedAt[row.id] = next.checkedAt;
+    }
+    next.conflicts?.forEach((id) => {
+        conflicts.add(id);
+    });
+    applyWithdrawals(next, withdrawn, rows, conflicts, confirmedAt);
+    return { rows, conflicts, confirmedAt, withdrawn };
+}
+function applyWithdrawals(
+    next: CloudCatalogueSnapshot,
+    withdrawn: Set<ThreadId>,
+    rows: Map<ThreadId, CloudConversation>,
+    conflicts: Set<ThreadId>,
+    confirmedAt: Record<string, number>,
+) {
+    for (const id of next.withdrawn ?? []) {
+        if ((confirmedAt[id] ?? 0) >= next.checkedAt) continue;
+        withdrawn.add(id);
+        rows.delete(id);
+        conflicts.delete(id);
+        delete confirmedAt[id];
+    }
+}
+
 function mergeDirectory(
     file: string,
     cached: CatalogueState | null,
@@ -129,7 +181,7 @@ function mergeDirectory(
     explicit: boolean,
 ) {
     const next = catalogue(batch);
-    const { rows, conflicts, confirmedAt } = mergeRows(cached, next, explicit);
+    const { rows, conflicts, confirmedAt, withdrawn } = mergeRows(cached, next, explicit);
     const projects = new Map(cached?.projects.map((project) => [project.id, project]));
     for (const project of next.projects) projects.set(project.id, project);
     const merged = {
@@ -138,6 +190,7 @@ function mergeDirectory(
         projects: [...projects.values()],
         confirmedAt,
         ...(conflicts.size && { conflicts: [...conflicts] }),
+        ...(withdrawn.size && { withdrawn: [...withdrawn] }),
     };
     if (!isDeepStrictEqual(merged, cached))
         atomicWrite(file, { ...merged, checkedAt: Math.max(merged.checkedAt, next.checkedAt) });
@@ -184,6 +237,7 @@ function saveConfirmation(
     catalogue: CatalogueState | null,
     { id, value, change }: Extract<CatalogueWrite, { kind: "confirm" }>,
 ) {
+    if (catalogue?.withdrawn?.includes(id)) return null;
     const row = cachedConversation(value);
     if (row.id !== id || !matchesCloudChange(change, row)) return null;
     const archivedByBoard = change.kind === "archive" && change.archived;
@@ -209,7 +263,13 @@ function saveObservation(
     cached: CatalogueState | null,
     { id, value, checkedAt, stamp, previous }: Extract<CatalogueWrite, { kind: "observe" }>,
 ) {
-    if (!cached || cached.checkedAt !== checkedAt || cached.confirmedAt[id] !== stamp) return;
+    if (
+        !cached ||
+        cached.withdrawn?.includes(id) ||
+        cached.checkedAt !== checkedAt ||
+        cached.confirmedAt[id] !== stamp
+    )
+        return;
     const current = cached.conversations.find((row) => row.id === id);
     if (JSON.stringify(current) !== previous) return;
     const row = retainCloudArchiveConfirmation(
@@ -328,26 +388,4 @@ if (require.main === module) {
         throw new Error("Invalid cloud catalogue storage worker");
     const [scope, update] = JSON.parse(readFileSync(0, "utf8")) as [string, CatalogueWrite];
     process.stdout.write(JSON.stringify(catalogueStorage(directory).write(scope, update)));
-}
-
-function mergeRows(cached: CatalogueState | null, next: CloudCatalogueSnapshot, explicit: boolean) {
-    const rows = new Map(cached?.conversations.map((row) => [row.id, row]));
-    const conflicts = new Set(cached?.conflicts);
-    const confirmedAt = { ...cached?.confirmedAt };
-    for (const row of next.conversations) {
-        if ((confirmedAt[row.id] ?? 0) >= next.checkedAt) continue;
-        const previous = rows.get(row.id);
-        if (previous && previous.origin !== row.origin) {
-            conflicts.add(row.id);
-            continue;
-        }
-        conflicts.delete(row.id);
-        rows.set(
-            row.id,
-            nextSummary(previous, row, !explicit && confirmedAt[row.id] !== undefined),
-        );
-        if (explicit && row.archived) confirmedAt[row.id] = next.checkedAt;
-    }
-    for (const id of next.conflicts ?? []) conflicts.add(id);
-    return { rows, conflicts, confirmedAt };
 }

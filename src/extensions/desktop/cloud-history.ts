@@ -8,7 +8,7 @@ import {
 import { isCloudRateLimited } from "../cloud-rate-limit.js";
 import { addClientRow } from "./cloud-client-catalog.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
-import type { DesktopAccount, ThreadId } from "./identity.js";
+import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
 export type HistoryPageRequest =
     | { kind: "history"; archived: boolean; offset: number }
@@ -18,6 +18,7 @@ export type HistoryBatch = {
     rows: CloudConversation[];
     projects: CloudProject[];
     conflicts: ThreadId[];
+    withdrawn?: ThreadId[];
     next: number | string | null;
     skipped: number;
 };
@@ -110,6 +111,13 @@ function projectSummary(item: unknown) {
     const name = object<"name">(display)?.name;
     return { id, title: (typeof name === "string" && name.trim()) || "未命名项目" };
 }
+function withdrawal(item: unknown) {
+    const raw = object<"id" | "is_temporary_chat" | "is_deleted" | "is_accessible">(item);
+    if (!raw || raw.is_temporary_chat || (raw.is_deleted !== true && raw.is_accessible !== false))
+        return;
+    if (!isThreadId(raw.id)) throw new Error("目录撤回身份无效");
+    return raw.id;
+}
 function summary(page: Exclude<HistoryPageRequest, { kind: "projects" }>, item: unknown) {
     const raw = object<"is_temporary_chat" | "is_deleted">(item);
     if (raw?.is_temporary_chat || raw?.is_deleted) return;
@@ -145,28 +153,39 @@ export async function readHistoryBatch(
     const items = object<"items">(value)?.items;
     if (!Array.isArray(items) || items.length > 100) throw new Error("客户端未返回有效目录页");
     const next = continuation(page, value, items.length);
+    return { ...collectMetadata(page, owner, items), next };
+}
+function collectMetadata(page: HistoryPageRequest, owner: DesktopAccount, items: unknown[]) {
     const collection = {
         rows: new Map<ThreadId, CloudConversation>(),
         conflicts: new Set<ThreadId>(),
     };
     const projects: CloudProject[] = [];
+    const withdrawn = new Set<ThreadId>();
     let skipped = 0;
     for (const item of items) {
-        if (item?.workspace_id != null && item.workspace_id !== owner.accountId)
-            throw new Error("目录所属工作区不符");
-        if (page.kind === "projects") projects.push(projectSummary(item));
-        else {
-            const row = summary(page, item);
-            if (row) addClientRow(collection, row);
-            else skipped++;
+        const source = object<"workspace_id">(item)?.workspace_id;
+        if (source != null && source !== owner.accountId) throw new Error("目录所属工作区不符");
+        if (page.kind === "projects") {
+            projects.push(projectSummary(item));
+            continue;
         }
+        const id = withdrawal(item);
+        if (id) {
+            withdrawn.add(id);
+            continue;
+        }
+        const row = summary(page, item);
+        if (row) addClientRow(collection, row);
+        else skipped++;
     }
+    for (const id of withdrawn) collection.rows.delete(id);
     for (const id of collection.conflicts) collection.rows.delete(id);
     return {
         rows: [...collection.rows.values()],
         projects,
         conflicts: [...collection.conflicts],
-        next,
+        ...(withdrawn.size && { withdrawn: [...withdrawn] }),
         skipped,
     };
 }

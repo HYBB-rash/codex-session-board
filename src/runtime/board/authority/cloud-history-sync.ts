@@ -141,6 +141,7 @@ function updateCount(state: Checkpoint, page: HistoryPageRequest, batch: History
         if (page.kind === "history" && ids.has(row.id)) state.overlap = true;
         ids.add(row.id);
     }
+    for (const id of batch.withdrawn ?? []) ids.delete(id);
     state.ids = [...ids];
     state.skipped += batch.skipped + batch.conflicts.length;
 }
@@ -170,6 +171,19 @@ export function createHistorySync(
         if (!/^[a-f0-9]{64}$/.test(scope)) throw Error("工作区无效");
         return join(directory, "history-sync", `${scope}.json`);
     }
+    function mergeBatch(scope: string, batch: HistoryBatch, checkedAt: number) {
+        catalogue.merge(
+            scope,
+            {
+                checkedAt,
+                conversations: batch.rows,
+                projects: batch.projects,
+                conflicts: batch.conflicts,
+                ...(batch.withdrawn && { withdrawn: batch.withdrawn }),
+            },
+            true,
+        );
+    }
     function run(scope: string, mode: "start" | "resume", access: Access) {
         access.current();
         const file = path(scope);
@@ -197,17 +211,15 @@ export function createHistorySync(
                     state.requests++;
                     const batch = await access.read(page, state.run);
                     check();
-                    const next = nextPage(state, page, batch);
-                    catalogue.merge(
-                        scope,
-                        {
-                            checkedAt,
-                            conversations: batch.rows,
-                            projects: batch.projects,
-                            conflicts: batch.conflicts,
-                        },
-                        true,
-                    );
+                    const pending = {
+                        ...state,
+                        projects: [...state.projects],
+                        cursors: [...state.cursors],
+                    };
+                    const next = nextPage(pending, page, batch);
+                    mergeBatch(scope, batch, checkedAt);
+                    state.projects = pending.projects;
+                    state.cursors = pending.cursors;
                     updateCount(state, page, batch);
                     state.page = next;
                     replace(file, state.run, state);

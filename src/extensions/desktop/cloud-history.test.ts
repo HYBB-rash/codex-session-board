@@ -78,3 +78,24 @@ test("incomplete or foreign history and nonadvancing cursors cannot claim comple
     assert.deepEqual(conflict.conflicts, [item.id]);
     assert.deepEqual(conflict.rows, []);
 });
+
+test("only positive scoped deletion or access revocation withdraws a known identity", async () => {
+    for (const marker of [{ is_deleted: true }, { is_accessible: false }]) {
+        const batch = await read(active, {
+            items: [{ ...item, ...marker }],
+            offset: 0,
+            limit: 1,
+            total: 1,
+        });
+        assert.deepEqual(batch.rows, []);
+        assert.deepEqual(batch.withdrawn, [item.id]);
+        assert.equal(JSON.stringify(batch).includes(item.title), false);
+    }
+    const skipped = await read(active, {
+        items: [{ ...item, is_temporary_chat: true }],
+        offset: 0,
+        limit: 1,
+        total: 1,
+    });
+    assert.equal(skipped.withdrawn, undefined);
+});

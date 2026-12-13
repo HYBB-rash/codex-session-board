@@ -151,3 +151,34 @@ test("one workspace scan owns the checkpoint while other workspaces remain indep
     await pending;
     assert.equal(first.progress(scope)?.state, "paused");
 });
+
+test("explicit withdrawals outlive restarts and stale passive rows until a fresh scoped listing restores access", async (t) => {
+    const { scope, catalogue, reopen } = fixture(t);
+    const visible = { checkedAt: 1, conversations: [one, two], projects: [] };
+    catalogue.merge(scope, visible);
+    const access = {
+        current() {},
+        stop() {},
+        async read(page: HistoryPageRequest) {
+            return page.kind === "history" && !page.archived
+                ? { ...empty, withdrawn: [one.id] }
+                : empty;
+        },
+    };
+    await reopen().run(scope, "start", access);
+    catalogue.merge(scope, { ...visible, checkedAt: Date.now() + 1 });
+    const saved = catalogue.snapshot(scope);
+    assert.deepEqual(saved?.withdrawn, [one.id]);
+    assert.deepEqual(saved?.conversations, [two]);
+    assert.equal(
+        catalogue.confirm(scope, one.id, one, {
+            kind: "rename",
+            title: one.title,
+            previousTitle: "old",
+        }),
+        undefined,
+    );
+    catalogue.merge(scope, { ...visible, checkedAt: Date.now() + 2 }, true);
+    assert.equal(catalogue.snapshot(scope)?.withdrawn, undefined);
+    assert.equal(catalogue.snapshot(scope)?.conversations.length, 2);
+});
