@@ -701,6 +701,15 @@ export function createCloudBoard(
         return { ...record, cloudOrigin: row.origin };
     }
 
+    function clientSelection(active: Visit, row: CloudConversation) {
+        return { id: row.id, ...(active.client && { expectedOrigin: row.origin }) };
+    }
+
+    function previousSelection(active: Visit, id: ThreadId) {
+        const row = observedConversation(active, id) ?? active.submittedDrafts.get(id);
+        return row ? clientSelection(active, row) : { id };
+    }
+
     function sameClientSession(row: CloudConversation, exact: CloudConversation) {
         return row.id === exact.id && row.origin === exact.origin;
     }
@@ -748,7 +757,10 @@ export function createCloudBoard(
         try {
             const exact = row.recordEvidence
                 ? row
-                : await desktop.cloud({ action: "read", id: row.id, evidence: true }, active.owner);
+                : await desktop.cloud(
+                      { action: "read", ...clientSelection(active, row), evidence: true },
+                      active.owner,
+                  );
             if (
                 !available() ||
                 !sameClientSession(row, exact) ||
@@ -1288,7 +1300,10 @@ export function createCloudBoard(
             if (expected.cooldown.paused()) return;
             if (newerRows.has(id)) continue;
             try {
-                const row = await desktop.cloud({ action: "read", id }, expected.owner);
+                const row = await desktop.cloud(
+                    { action: "read", ...previousSelection(expected, id) },
+                    expected.owner,
+                );
                 assertVisit(expected);
                 if (newerRows.has(id)) continue;
                 acceptRow(catalog.conversations, row);
@@ -1341,7 +1356,10 @@ export function createCloudBoard(
         if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
         let { available } = prepareObservation(active, row.id);
         const exact = await desktop
-            .cloud({ action: "read", id: row.id, ...(evidence && { evidence }) }, active.owner)
+            .cloud(
+                { action: "read", ...clientSelection(active, row), ...(evidence && { evidence }) },
+                active.owner,
+            )
             .catch((error: unknown) => {
                 assertVisit(active);
                 if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
@@ -1466,7 +1484,7 @@ export function createCloudBoard(
         active.writing.set(row.id, change);
         if (!cached) (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
         try {
-            const result = await dispatchConversationChange(active, row.id, boardRoute, change);
+            const result = await dispatchConversationChange(active, row, boardRoute, change);
             assertVisit(active);
             await applyWriteResult(active, row.id, change, result);
             return result;
@@ -1586,19 +1604,19 @@ export function createCloudBoard(
 
     async function dispatchConversationChange(
         active: Visit,
-        id: ThreadId,
+        row: CloudConversation,
         boardRoute: string,
         change: CloudChange,
     ) {
         const releaseRoute =
             change.kind === "archive" && change.archived
-                ? ports.protectArchive?.(boardRoute, id)
+                ? ports.protectArchive?.(boardRoute, row.id)
                 : undefined;
         try {
             return await desktop.cloud(
                 {
                     action: "change",
-                    id,
+                    ...clientSelection(active, row),
                     boardRoute,
                     generation: active.generation,
                     change,
@@ -1607,7 +1625,7 @@ export function createCloudBoard(
                 active.owner,
             );
         } catch (error) {
-            if (current() === active) markUnsettled(active, id, change);
+            if (current() === active) markUnsettled(active, row.id, change);
             throw error;
         } finally {
             releaseRoute?.();
@@ -1861,11 +1879,14 @@ export function createCloudBoard(
             if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
             const { available } = prepareObservation(active, id);
             if (!available()) return;
-            const row = await desktop.cloud({ action: "read", id }, active.owner).catch((error) => {
-                assertVisit(active);
-                if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
-                throw error;
-            });
+            const row = await desktop
+                .cloud({ action: "read", ...previousSelection(active, id) }, active.owner)
+                .catch((error) => {
+                    assertVisit(active);
+                    if (noteCatalogueLimit(active, error))
+                        throw new Error(cloudReadRateLimitMessage);
+                    throw error;
+                });
             assertVisit(active);
             if (!available()) return;
             acceptExactRow(active, row);
@@ -1879,7 +1900,7 @@ export function createCloudBoard(
             const { available } = prepareObservation(active, row.id);
             try {
                 const result = await desktop.cloud(
-                    { action: "archive-transcript", id: row.id },
+                    { action: "archive-transcript", ...clientSelection(active, row) },
                     active.owner,
                 );
                 assertVisit(active);
@@ -1981,7 +2002,7 @@ export function createCloudBoard(
                 await desktop.cloud(
                     {
                         action: "open",
-                        id: row.id,
+                        ...clientSelection(active, row),
                         projectId,
                         ...(boardRoute && { boardRoute }),
                         ...(attempt && { openAttempt: attempt.id }),

@@ -214,3 +214,51 @@ test("an endless sequence of distinct cursors stops at the client page budget", 
     assert.equal(data.directory.conversations.length, 1);
     assert.match(data.directory.issues.join(), /上限/);
 });
+
+test("desktop read, open, archive text and write requests keep the selected origin across the bridge", async (t) => {
+    const { parseCloudRequest, cloudWorld } = await import("./cloud.js");
+    const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: { querySelector: () => ({ getAttribute: () => archiveId }) },
+    });
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, "document", original);
+        else Reflect.deleteProperty(globalThis, "document");
+    });
+    const invoke = (input: object) => {
+        const command = parseCloudRequest({ id, expectedOrigin: null, ...input });
+        assert(
+            command.action === "read" ||
+                command.action === "change" ||
+                command.action === "open" ||
+                command.action === "archive-transcript",
+        );
+        return cloudWorld(
+            { ...command, ...account, kind: "cloud" },
+            {
+                get: () => assert.fail(),
+                set: undefined,
+                queryClient: { getQueryCache: () => ({ getAll: () => [query(key, detail)] }) },
+            },
+            () => assert.fail("must not locate a native action"),
+            () => {},
+            async () => assert.fail("must not navigate"),
+            {
+                readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+                readPage: async () => ({ entries: [row], nextCursor: null }),
+            },
+            () => true,
+        );
+    };
+    await assert.rejects(invoke({ action: "read" }), /来源/);
+    await assert.rejects(invoke({ action: "open", projectId: row.projectId }), /来源/);
+    await assert.rejects(invoke({ action: "archive-transcript" }), /来源/);
+    const change = { kind: "rename", previousTitle: "before", title: row.displayTitle };
+    assert.partialDeepStrictEqual(
+        await invoke({ action: "change", boardRoute: id, generation: archiveId, change }),
+        { status: "rejected" },
+    );
+    assert.partialDeepStrictEqual(await invoke({ action: "read", expectedOrigin: "tpp" }), { id });
+    assert.throws(() => parseCloudRequest({ action: "read", id, expectedOrigin: {} }));
+});

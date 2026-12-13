@@ -181,9 +181,11 @@ export async function readClientData(
 function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unknown>) {
     const rows = new Map(directory.conversations.map((row) => [row.id, row]));
     const unavailable = new Set([...directory.conflicts, ...(directory.unverified ?? [])]);
-    function read(id: ThreadId) {
+    function read(id: ThreadId, expectedOrigin?: CloudConversation["origin"]) {
         const row = rows.get(id);
         if (!row || unavailable.has(id)) throw new Error(waitingForClient);
+        if (expectedOrigin !== undefined && row.origin !== expectedOrigin)
+            throw new Error("客户端会话来源已变更，请刷新后重新核对");
         return row;
     }
     return {
@@ -201,8 +203,8 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
             row.activity = stale ? null : visible.activity;
             if (row.activity?.phase) row.running = !row.activity.phase.terminal;
         },
-        transcript(id: ThreadId) {
-            const row = read(id);
+        transcript(id: ThreadId, expectedOrigin?: CloudConversation["origin"]) {
+            const row = read(id, expectedOrigin);
             if (!row.archived || !transcripts.has(id))
                 throw new Error("客户端尚未加载此归档会话的正文");
             return { row, transcript: cloudArchiveTranscript(transcripts.get(id)) };
