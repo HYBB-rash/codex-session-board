@@ -186,8 +186,10 @@ export async function readClientData(
     };
     const transcripts = new Map<ThreadId, unknown>();
     if (directory.coverage !== "offline") {
-        if (!local || local.state === "not-attached") throw new Error("客户端会话目录尚未就绪");
-        populate(directory, local, client, account, transcripts);
+        if (!local) throw new Error("客户端会话目录尚未就绪");
+        if (local.state === "not-attached")
+            directory.issues.push("客户端本机目录尚未就绪，仅显示已同步的会话");
+        else populate(directory, local, client, account, transcripts);
     }
     current();
     return clientView(directory, transcripts);

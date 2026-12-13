@@ -313,3 +313,30 @@ test("a stable local revision reuses only directory metadata and rechecks evicte
     await read([]);
     assert.equal(pages, 2);
 });
+
+test("an online authenticated visit can use synchronized summaries while the client catalog is attaching", async () => {
+    assert(isThreadId(id));
+    const previous = (await fixture([])).read(id);
+    const catalog = {
+        readStatus: async () => ({ hosts: [] }),
+        readPage: async () => assert.fail("no attached catalog"),
+    };
+    for (const online of [true, false]) {
+        const data = await readClientData(
+            catalog,
+            { getQueryCache: () => ({ getAll: () => [query(key, detail)] }) },
+            account,
+            () => {},
+            () => online,
+        );
+        assert.deepEqual(data.directory.conversations, []);
+        const access = (): typeof previous =>
+            data.read(id, "tpp", { ...previous, storedOnly: true });
+        if (online) {
+            assert.match(data.directory.issues.join(), /本机目录/);
+            assert.equal(access().storedOnly, true);
+            assert.equal(access().activity, undefined);
+        } else assert.throws(access);
+        assert.throws(() => data.read(id));
+    }
+});
