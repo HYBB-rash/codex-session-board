@@ -205,12 +205,6 @@ function nativeFixture() {
     const observer = createCloudObservation(
         {
             current() {},
-            async read() {
-                assert.fail("unexpected detail read");
-            },
-            async accept() {
-                assert.fail("unexpected detail");
-            },
             loadedActivity: {
                 async read() {
                     const next = value;

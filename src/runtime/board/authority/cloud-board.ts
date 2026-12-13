@@ -478,9 +478,7 @@ export function createCloudBoard(
             replyTimes: new Map(),
             observation: createCloudObservation(
                 {
-                    read: async () => undefined,
                     current: () => assertVisit(active),
-                    accept: async () => false,
                     loadedActivity: {
                         read: async (id, hint, waitForTerminal) =>
                             loadedObservationTarget(active, id)
