@@ -197,6 +197,14 @@ export async function readClientData(
     return clientView(directory, transcripts);
 }
 
+function currentSummary(local?: CloudConversation, saved?: CloudConversation) {
+    if (!local || !saved) return local ?? saved;
+    if (local.origin !== saved.origin) throw new Error("客户端会话来源已变更，请刷新后重新核对");
+    return saved.archived !== local.archived && (saved.updatedAt ?? 0) >= (local.updatedAt ?? 0)
+        ? saved
+        : local;
+}
+
 function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unknown>) {
     const rows = new Map(directory.conversations.map((row) => [row.id, row]));
     const unavailable = new Set([...directory.conflicts, ...(directory.unverified ?? [])]);
@@ -209,13 +217,7 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
             directory.coverage === "local" && saved?.id === id && saved.origin === expectedOrigin
                 ? saved
                 : undefined;
-        const local = rows.get(id);
-        const superseded =
-            previous &&
-            local &&
-            previous.archived !== local.archived &&
-            (previous.updatedAt ?? 0) >= (local.updatedAt ?? 0);
-        const row = superseded ? previous : (local ?? previous);
+        const row = currentSummary(rows.get(id), previous);
         if (!row || unavailable.has(id)) throw new Error(waitingForClient);
         if (expectedOrigin !== undefined && row.origin !== expectedOrigin)
             throw new Error("客户端会话来源已变更，请刷新后重新核对");

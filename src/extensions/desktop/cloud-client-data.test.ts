@@ -374,3 +374,18 @@ test("missing origins in local summaries or exact details are not evidence for C
     ]);
     assert.throws(() => archived.read(archiveId, null));
 });
+
+test("an older opposite-origin local row still vetoes a newer stored archive for the same identifier", async () => {
+    const local = await fixture([]);
+    assert(isThreadId(id));
+    const saved = {
+        ...local.read(id),
+        origin: null,
+        archived: true,
+        updatedAt: 1_000,
+        storedOnly: true as const,
+    };
+    assert.throws(() => local.read(id, null, saved), /来源已变更/);
+    const verified = local.read(id, "tpp", { ...saved, origin: "tpp" });
+    assert.equal(verified.archived, true);
+});
