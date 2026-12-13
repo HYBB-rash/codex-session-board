@@ -8,6 +8,8 @@ const replies = new Map();
 let online = true;
 let opened;
 let pendingNavigation;
+let opens = 0;
+const nativeWrites = [];
 const panel = () => document.querySelector("[data-codex-enhancer-wide-board]");
 const root = () => panel()?.firstElementChild?.shadowRoot;
 const overlay = () => document.querySelector("[data-codex-enhancer-conversation-scrim]");
@@ -100,6 +102,7 @@ function desktop(command) {
             return true;
         }
         case "new":
+            opens++;
             opened = [command.hostId, command.projectId];
             return "composer";
         case "watch-main-conversation":
@@ -151,6 +154,8 @@ const ipc = {
                 return desktop(input);
             case "codex_desktop:message-from-view": {
                 const { hostId, request } = input;
+                if (/^(?:turn\/(?:start|interrupt)|thread\/start|worktree\/)/.test(request.method))
+                    nativeWrites.push(request.method);
                 return deliver({
                     type: "mcp-response",
                     hostId,
@@ -250,6 +255,78 @@ async function disconnect(hostId, focused) {
     }
 }
 
+function nativeToolbar(composer) {
+    const toolbar = document.createElement("section");
+    composer.after(toolbar);
+    const observed = [];
+    const picker = document.createElement("input");
+    picker.type = "file";
+    toolbar.append(picker);
+    picker.onchange = () => observed.push(picker.files[0].name);
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["fixture"], "native.txt", { type: "text/plain" }));
+    picker.files = transfer.files;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    for (const action of ["worktree", "approve", "stop", "edit"]) {
+        const button = document.createElement("button");
+        button.textContent = action;
+        button.onclick = () => observed.push(action);
+        toolbar.append(button);
+        button.click();
+    }
+    check("native attachment and action handlers each receive one event", observed, [
+        "native.txt",
+        "worktree",
+        "approve",
+        "stop",
+        "edit",
+    ]);
+    return { toolbar, picker };
+}
+
+function nativeFirstSend(composer) {
+    const input = [];
+    const request = {
+        id: crypto.randomUUID(),
+        method: "turn/start",
+        params: {
+            threadId,
+            clientUserMessageId: crypto.randomUUID(),
+            input: [{ type: "text", text: "hello" }],
+        },
+    };
+    const dispatch = () =>
+        window.dispatchEvent(
+            new CustomEvent("codex-message-from-view", {
+                detail: { type: "mcp-request", hostId: ssh, request },
+            }),
+        );
+    composer.onkeydown = (event) => {
+        if (event.defaultPrevented || event.isComposing || event.shiftKey || event.key !== "Enter")
+            return;
+        input.push(composer.textContent);
+        dispatch();
+    };
+    composer.textContent = "hello";
+    const enter = (options) =>
+        composer.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: "Enter",
+                bubbles: true,
+                cancelable: true,
+                ...options,
+            }),
+        );
+    check(
+        "IME and multiline input remain native",
+        [enter({ isComposing: true }), enter({ shiftKey: true }), input.length],
+        [true, true, 0],
+    );
+    enter({});
+    dispatch();
+    check("one native submit despite duplicate request observation", input, ["hello"]);
+}
+
 async function disconnectDraft() {
     await connection(true);
     const drawer = panel();
@@ -279,6 +356,9 @@ async function disconnectDraft() {
     submit.click();
     const focus = await until(toggle, "draft focus control");
     check("SSH draft uses selected host and project", opened, [ssh, "remote-project"]);
+    check("one native composer opening with no automatic send", [opens, nativeWrites], [1, []]);
+    const { toolbar, picker } = nativeToolbar(composer);
+    nativeFirstSend(composer);
     composer.textContent = "unsent remote draft";
     focus.click();
     check("SSH draft focused", drawer.inert, true);
@@ -293,8 +373,19 @@ async function disconnectDraft() {
         [composer.isConnected, composer.textContent],
         [true, "unsent remote draft"],
     );
+    check(
+        "unsent native attachment retained",
+        [picker.isConnected, await picker.files[0].text()],
+        [true, "fixture"],
+    );
+    toolbar.remove();
     composer.remove();
     await connection(true);
+    check(
+        "reconnect never replays the first turn, interruption or worktree request",
+        [opens, nativeWrites],
+        [1, []],
+    );
     check("reconnection does not reopen a revoked draft", !overlay() && panel() === drawer, true);
 }
 
