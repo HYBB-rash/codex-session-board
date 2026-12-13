@@ -10,15 +10,29 @@ function starts(desktopLog, method) {
         );
 }
 
-export function assertUnsent(requests, desktopLog) {
+export function assertUnsent(requests, desktopLog, draft) {
     assert.equal(requests.length, 0);
-    assert.equal(starts(desktopLog, "thread/start").length, 0);
+    const prepared = starts(desktopLog, "thread/start");
+    assert.ok(
+        prepared.length === 0 ||
+            (draft && prepared.length === 1 && prepared[0].includes("errorCode=null")),
+    );
     assert.equal(starts(desktopLog, "turn/start").length, 0);
 }
 
-export function assertFirstTurn({ marker, threadId, thread, history, requests, desktopLog }) {
+export function assertFirstTurn({
+    marker,
+    threadId,
+    thread,
+    history,
+    requests,
+    desktopLog,
+    draft,
+    attachments,
+}) {
     assert.match(threadId, /^[a-f0-9-]{36}$/);
     assert.equal(thread.id, threadId);
+    assert.notEqual(draft, threadId);
     assert.equal(history.nextCursor, null);
     assert.equal(history.data.length, 1);
     const [turn] = history.data;
@@ -26,22 +40,53 @@ export function assertFirstTurn({ marker, threadId, thread, history, requests, d
     assert.equal(turn.status, "completed");
     const users = turn.items.filter((item) => item.type === "userMessage");
     assert.equal(users.length, 1);
-    assert.ok(users[0].content.some((item) => item.type === "text" && item.text.includes(marker)));
+    assert.ok(users[0].clientId);
+    const prompt = users[0].content.find(
+        (item) => item.type === "text" && item.text.includes(marker),
+    )?.text;
+    assert.ok(prompt);
     assert.ok(
         turn.items.some((item) => item.type === "agentMessage" && item.text === "isolated echo"),
     );
-    const sent = requests.filter((request) => JSON.stringify(request.input).includes(marker));
+    const sent = requests.filter(({ input }) =>
+        input.some(
+            ({ role, content }) =>
+                role === "user" &&
+                content?.some(
+                    ({ type, text }) => type === "input_text" && text.trim() === prompt.trim(),
+                ),
+        ),
+    );
     assert.equal(sent.length, 1);
+    if (attachments) {
+        assert.equal(sent[0].model, "gpt-6.1-sol");
+        assert.equal(sent[0].reasoning.effort, "medium");
+        assert.ok(prompt.includes(attachments.file));
+        const images = users[0].content.filter(({ type }) => type === "localImage");
+        assert.equal(images.length, 1);
+        assert.ok(prompt.includes(images[0].path));
+        const modelImages = sent[0].input.flatMap(
+            ({ content }) => content?.filter(({ type }) => type === "input_image") ?? [],
+        );
+        assert.equal(modelImages.length, 1);
+        assert.equal(modelImages[0].image_url, `data:image/png;base64,${attachments.png}`);
+    }
     for (const method of ["thread/start", "turn/start"]) {
         const rows = starts(desktopLog, method);
-        assert.equal(rows.length, 1, `${method} count`);
+        assert.equal(rows.length, method === "thread/start" && draft ? 2 : 1, `${method} count`);
+        assert.ok(
+            rows.every((row) => row.split(/\s+/).includes("errorCode=null")),
+            `${method} rejected`,
+        );
         const fields = rows[0].split(/\s+/);
-        assert.ok(fields.includes("errorCode=null"), `${method} rejected`);
+
         if (method === "turn/start") assert.ok(fields.includes(`conversationId=${threadId}`));
     }
     return {
         threadId,
+        draft,
         turnId: turn.id,
+        messageId: users[0].clientId,
         cwd: thread.cwd,
         projectId: thread.projectId,
         model: sent[0].model,
