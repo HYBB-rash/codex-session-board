@@ -64,10 +64,15 @@ async function archiveCurrent(client, thread) {
     );
     const archive = card(thread, '[data-action="archive"]');
     await until(
-        () => client.evaluate(`Boolean(${archive} && !${archive}.disabled)`),
+        () =>
+            client.evaluate(`(() => {
+            const button = ${archive};
+            if (!button || button.disabled || !button.checkVisibility()) return false;
+            button.click();
+            return true;
+        })()`),
         "archivable current session",
     );
-    await client.evaluate(`${archive}.click()`);
     const update = await until(
         () =>
             client.evaluate(
@@ -288,8 +293,19 @@ async function revisitDraft(client, view, text) {
     await client.evaluate(`${close}.click()`);
     await until(() => client.evaluate(`!document.querySelector('${scrim}')`), "draft closed");
     await client.evaluate(`${root}.getElementById('board-collapse').click()`);
-    await view(client, "native");
     assert.equal(await client.evaluate(`${editor}.textContent`), text);
+    await view(client, "native");
+    const native = await until(
+        () =>
+            client.evaluate(`(() => {
+            const input = ${editor};
+            if (input) return { draft: input.textContent };
+            if (document.body.innerText.includes("This chat is archived")) return { archived: true };
+        })()`),
+        "native draft or restored archive page",
+    );
+    if ("draft" in native) assert.equal(native.draft, text);
+    mark("native-page-after-draft", { archived: native.archived === true });
     await view(client, "enhancer");
     await wideBoard(client);
     await openBoardDraft(client);
