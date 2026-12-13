@@ -100,6 +100,8 @@ Chat 与 Work 各模拟一次第二页挂起时的窗口断线。离线快照隐
 
 ## 常规回归与综合复验
 
-`8b30e4b4` 将[目录回归](session-directory.test.mjs)加入 `npm test`，其中导入原始重叠页用例。`npm run typecheck`、`npm run lint`、`npm run build` 和文档同步通过，lint 与构建仍有警告。`npm test` 通过 774 项，跳过两项 macOS 和一项 Windows 专项。`node --test acceptance/*.test.mjs` 通过 103 项，单跑 `node --test acceptance/verify-directory-overlap.mjs` 通过 4 项。三组包含重复用例，不累加计数。
+`8b30e4b4` 将[目录回归](session-directory.test.mjs)加入 `npm test`，其中导入原始重叠页用例。兼容性复查发现首轮改动删除了 `entries` 且返回值含函数。`b9418a03` 恢复原始记录类型和数组，数组只包含无冲突且已核实的记录。[探针回归](../src/extensions/desktop/cloud-client-probe.test.ts)用 `structuredClone` 验证结果可复制，探针仍只返回汇总。
 
-用该提交重新构建后，三种页长的真实本机目录、回环 SSH 六组和隔离桌面窗口探针均通过。另用两个空白资料目录运行 `electron acceptance/verify-preload-reentry.cjs`，加 `--disconnect` 通过 31 项，普通重入通过 91 项。Electron 使用模拟连接和输入框。真实配对远控、跨机器 SSH、登录后的 Chat 与 Work 首发和断线重连未在本轮验证。
+在已包含窗口交互更新 `0494172f` 的 `b9418a03` 上，`npm run typecheck`、`npm run lint`、`npm run build` 和文档同步通过，lint 与构建仍有警告。`npm test` 通过 775 项，跳过两项 macOS 和一项 Windows 专项。`node --test acceptance/*.test.mjs` 通过 103 项，单跑 `node --test acceptance/verify-directory-overlap.mjs` 通过 4 项。三组包含重复用例，不累加计数。
+
+用该提交重新构建后，三种页长的真实本机目录、回环 SSH 六组和隔离桌面窗口探针均通过。另用两个空白资料目录运行 `electron acceptance/verify-preload-reentry.cjs`，加 `--disconnect` 通过 31 项，普通重入通过 131 项。Electron 使用模拟连接和输入框。真实配对远控、跨机器 SSH、登录后的 Chat 与 Work 首发和断线重连未在本轮验证。
