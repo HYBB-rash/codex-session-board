@@ -10,6 +10,7 @@ let opened;
 let pendingNavigation;
 let opens = 0;
 const nativeWrites = [];
+const retiredIpc = [];
 const panel = () => document.querySelector("[data-codex-enhancer-wide-board]");
 const root = () => panel()?.firstElementChild?.shadowRoot;
 const overlay = () => document.querySelector("[data-codex-enhancer-conversation-scrim]");
@@ -137,6 +138,10 @@ const ipc = {
     },
     sendSync: () => ({ catalogHostIds: online ? ["local", ssh] : ["local"] }),
     async invoke(channel, input, update) {
+        if (channel.startsWith("codex-enhancer:todo-")) {
+            retiredIpc.push(channel);
+            throw Error("retired channel");
+        }
         switch (channel) {
             case "codex-enhancer:ui-items":
                 return {
@@ -171,7 +176,6 @@ const ipc = {
                 return { records: {}, legacyCachedCards: [] };
             case "codex-enhancer:board-project-journal":
                 return { revision: 0, intents: [], bindings: [] };
-            case "codex-enhancer:todo-cache":
             case "codex-enhancer:task-cache":
                 return [];
             default:
@@ -541,6 +545,7 @@ async function run(entry) {
     await disconnectWhileOpening();
     await disconnectDraft();
     window.__codexEnhancerHost.stop();
+    check("no retired cache or native composer IPC", retiredIpc, []);
     check("timers after shutdown", intervals(), []);
 }
 

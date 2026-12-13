@@ -1112,7 +1112,12 @@ const fixture = `<!doctype html>
       if (!draftPopup.isConnected || !archiveBoard.style.clipPath)
         throw new Error("submitting the first message closed the wide board or its popup");
     }
+    const retiredGuard = document.createElement("button");
+    retiredGuard.setAttribute("data-codex-enhancer-todo-submit", "");
+    retiredGuard.ariaBusy = "true";
+    content.append(retiredGuard);
     draftFocus.click();
+    retiredGuard.remove();
     if (!archiveBoard.inert || wideHost.canSwitchMode() || !draftPopup.isConnected)
       throw new Error("the promoted draft could not enter focus mode");
     draftFocus.click();

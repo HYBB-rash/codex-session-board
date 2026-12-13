@@ -52,7 +52,12 @@ function watchInteractions(target, types) {
     };
 }
 function observeResources() {
-    watchInteractions(window, ["keydown", "keyup"]);
+    watchInteractions(window, [
+        "keydown",
+        "keyup",
+        "codex-enhancer:todo-submit",
+        "codex-enhancer:todo-result",
+    ]);
     watchInteractions(document, [
         "codex-enhancer:can-switch-mode",
         "codex-enhancer:can-search",

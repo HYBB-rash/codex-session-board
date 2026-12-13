@@ -22,8 +22,7 @@ export function interactionState(
 ): InteractionState {
     const state: InteractionState = { surface };
     if (surface === "conversation" || surface === "focus") {
-        if (visible("[data-codex-enhancer-todo-submit][aria-busy=true]")) state.edit = "saving";
-        else if (visible(nativeEditor)) state.edit = "inline";
+        if (visible(nativeEditor)) state.edit = "inline";
     } else {
         const dialog = root?.querySelector("dialog[open]");
         if (dialog) state.edit = dialog.ariaBusy === "true" ? "saving" : "editor";
