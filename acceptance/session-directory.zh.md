@@ -97,3 +97,9 @@ Chat 与 Work 各模拟一次第二页挂起时的窗口断线。离线快照隐
 `0e6561b5` 扩展[断网窗口探针](live/cloud-probe.mjs)。在 Fedora 45 的桌面 RPM `26.1209.21633-1` 上执行 `bash acceptance/live/cloud-probe.sh`，真实 `readStatus` 和本机 `readPage` 返回主机数组、条目数组和游标字段。合成登录的 Chat 和 Work 来源仍为 `not-attached`。
 
 随后在同一临时窗口替换目录返回值并注入查询缓存，通过打包后的桌面入口读取。重叠页有三个唯一身份，来源冲突只保留另外两条，重复游标保留三条并返回问题提示。使用 Chat 来源读取 Work 被拒。探查窗口未观察到新增 `chatgpt-` 查询 `fetch` 事件。这些输入由夹具控制，没有接触日用账号，不能证明线上实际分页分布或云端历史完整性。
+
+## 常规回归与综合复验
+
+`8b30e4b4` 将[目录回归](session-directory.test.mjs)加入 `npm test`，其中导入原始重叠页用例。`npm run typecheck`、`npm run lint`、`npm run build` 和文档同步通过，lint 与构建仍有警告。`npm test` 通过 774 项，跳过两项 macOS 和一项 Windows 专项。`node --test acceptance/*.test.mjs` 通过 103 项，单跑 `node --test acceptance/verify-directory-overlap.mjs` 通过 4 项。三组包含重复用例，不累加计数。
+
+用该提交重新构建后，三种页长的真实本机目录、回环 SSH 六组和隔离桌面窗口探针均通过。另用两个空白资料目录运行 `electron acceptance/verify-preload-reentry.cjs`，加 `--disconnect` 通过 31 项，普通重入通过 91 项。Electron 使用模拟连接和输入框。真实配对远控、跨机器 SSH、登录后的 Chat 与 Work 首发和断线重连未在本轮验证。
