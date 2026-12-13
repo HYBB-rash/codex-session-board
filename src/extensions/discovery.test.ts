@@ -2689,6 +2689,100 @@ for (const operation of ["note", "archive"] as const) {
     });
 }
 
+async function archiveDuringVerification(context: TestContext) {
+    const { native, service, settings, desktop } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const { archivedThreads, writes } = archiveFixture(native);
+    const thread = row(second, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+    let turn: Turn = { id: "verified", status: "completed", completedAt: 10, items: [] };
+    native.list = (_host, { archived }) => ({
+        data: archived === archivedThreads.has(second) ? [thread] : [],
+        nextCursor: null,
+    });
+    native.read = () => thread;
+    native.history = () => [turn];
+    await service.refresh();
+    const card = service.snapshot().sessions[0];
+    assert.ok(card?.canArchive);
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    context.after(() => release.resolve());
+    let failRead = false;
+    native.read = async () => {
+        entered.resolve();
+        await release.promise;
+        if (failRead) throw new Error("unavailable");
+        return thread;
+    };
+    return {
+        native,
+        desktop,
+        writes,
+        failRead() {
+            failRead = true;
+        },
+        archive: () => service.archiveBesideBoard(archiveClick(card), "open-board"),
+        async pause() {
+            service.notice(localHostId, second);
+            const scan = service.refresh();
+            await entered.promise;
+            return () => {
+                release.resolve();
+                return scan;
+            };
+        },
+        changeTurn() {
+            turn = { ...turn, id: "new", completedAt: 11 };
+        },
+    };
+}
+
+for (const phase of ["before registration", "during registration"] as const) {
+    test(`archive waits for a confirmed session being checked ${phase}`, {
+        timeout: 5000,
+    }, async (context) => {
+        const attempt = await archiveDuringVerification(context);
+        const ready = deferred<() => Promise<unknown>>();
+        if (phase === "during registration") {
+            attempt.native.beforeLedgerWrite = async () => {
+                delete attempt.native.beforeLedgerWrite;
+                ready.resolve(await attempt.pause());
+            };
+        } else ready.resolve(await attempt.pause());
+        const submit = attempt.archive();
+        const resume = await ready.promise;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(attempt.writes, []);
+        await resume();
+        const result = (await submit) as { item: { status: string } };
+        assert.equal(result.item.status, "archived");
+        assert.deepEqual(attempt.writes, [second]);
+    });
+}
+
+for (const change of ["new turn", "new connection", "new account", "failed read"] as const) {
+    test(`archive during verification blocks writes on ${change}`, {
+        timeout: 5000,
+    }, async (context) => {
+        const attempt = await archiveDuringVerification(context);
+        const resume = await attempt.pause();
+        const outcome = attempt.archive().then(
+            (result) => (result as { item: { status: string } }).item.status,
+            () => "rejected",
+        );
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (change === "new turn") attempt.changeTurn();
+        if (change === "new connection") reconnectLocal(attempt.desktop);
+        if (change === "new account") attempt.native.accountId = "replacement";
+        if (change === "failed read") attempt.failRead();
+        await resume();
+        assert.ok(["newInput", "rejected"].includes(await outcome));
+        assert.deepEqual(attempt.writes, []);
+    });
+}
+
 test("an archive registered during reconnect cannot dispatch on a replacement connection", async (context) => {
     const { desktop, native, service } = fixture(context);
     const { writes } = archiveFixture(native);

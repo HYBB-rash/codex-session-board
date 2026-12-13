@@ -3310,7 +3310,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         });
     }
 
-    function archivableTarget(id: string, source: HostConnection) {
+    async function archivableTarget(id: string, source: HostConnection) {
+        const checking = rechecking.get(id);
+        if (checking) await checking;
         const { card, connection } = target(id);
         if (connection.hostId !== source.hostId || connection.epoch !== source.epoch)
             throw new ArchivePreconditionError("归档核对期间连接已变更");
@@ -3324,7 +3326,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         connection: HostConnection,
         owner: BoardAccountContext,
     ) {
-        const card = archivableTarget(id, connection);
+        const card = await archivableTarget(id, connection);
         await requireArchivablePresence(connection, await freshContext(owner), card.threadId);
     }
 
@@ -3343,7 +3345,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         connection: HostConnection,
         owner: BoardAccountContext,
     ) {
-        const card = archivableTarget(item.id, connection);
+        const card = await archivableTarget(item.id, connection);
         const context = await freshContext(owner);
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
         requireAccountVisit(owner);
@@ -3400,7 +3402,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         let submitStarted = false;
         try {
             requireAccountVisit(owner);
-            const card = archivableTarget(item.id, connection);
+            const card = await archivableTarget(item.id, connection);
             releaseClaim = await claimThreadArchive(connection, card.threadId, owner);
             const context = await verifyArchive(item, connection, owner);
             requireAccountVisit(owner);
@@ -3779,6 +3781,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (!cardHostOnline(args.id)) throw new Error("会话主机当前离线，暂不能读取归档回执");
             return previous.items[0];
         }
+        const checking = rechecking.get(args.id);
+        if (checking) await checking;
         const { card, connection } = target(args.id);
         const owner = requiredContext();
         const sectionVersion = nativeSectionVersion(
