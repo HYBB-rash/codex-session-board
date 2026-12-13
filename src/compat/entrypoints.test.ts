@@ -653,7 +653,24 @@ test("migrate-sections retains the source and refuses to overwrite an existing o
     const input = JSON.stringify({
         native_sections: true,
         data_dir: "saved",
-        status_sections: { completed: "old", review: "live" },
+        status_sections: {
+            completed: "old",
+            review: "live",
+            unknown: "unknown",
+            todo: "old draft",
+            to_archive: "historic",
+        },
+        taskState: "host",
+        taskSidebar: true,
+        mode: "legacy",
+        legacyMode: true,
+        fourColumns: true,
+        recentResults: true,
+        recentReplySort: true,
+        projectManagement: true,
+        todoSupported: true,
+        todos: [{ preview: "retired" }],
+        todoHandoffs: {},
     });
     writeFileSync(source, input);
     const binary = join(assetsDirectory, "..", "bin", "codex-session-board.js");
@@ -666,9 +683,24 @@ test("migrate-sections retains the source and refuses to overwrite an existing o
             "--output",
             output,
         ]);
-    assert.deepEqual(JSON.parse((await run()).stdout).removedStates, ["completed"]);
+    assert.deepEqual(JSON.parse((await run()).stdout).removedStates, [
+        "completed",
+        "unknown",
+        "todo",
+        "to_archive",
+    ]);
     assert.equal(readFileSync(source, "utf8"), input);
-    assert.deepEqual(JSON.parse(readFileSync(output, "utf8")).status_sections, { review: "live" });
+    const exported = JSON.parse(readFileSync(output, "utf8"));
+    assert.deepEqual(exported, {
+        status_sections: { review: "live" },
+        native_sections: true,
+        data_dir: join(directory, "saved"),
+        taskState: "migration",
+        mode: "four",
+        recentResults: true,
+        recentReplySort: true,
+        projectManagement: true,
+    });
     await assert.rejects(run(), /EEXIST/);
 });
 
