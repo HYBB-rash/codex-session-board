@@ -10,7 +10,9 @@ import {
     archivePosition,
     commitArchive,
     prepareArchive,
+    restagePreparedArchive,
     restoreArchive,
+    upgradeNativeArchive,
     writeInstallationReceipt,
 } from "./archive.js";
 import { fileProof } from "./target.js";
@@ -116,5 +118,68 @@ test(
         assert.throws(() => restoreArchive(transaction, proofs, stopped), /归档已变化/);
         assert.equal(sha256File(transaction.archive), replaced);
         assert.deepEqual(fileProof(transaction.backup), before);
+    },
+);
+
+test(
+    "legacy in-place upgrades require verified stock and a stopped client before replacing once",
+    linuxOnly,
+    (context) => {
+        const { transaction, before, proofs, entry } = fixture(
+            context,
+            `/*${SENTINEL}*/legacy();\n`,
+        );
+        commitArchive(transaction, proofs, () => {});
+        const loader = `/*${SENTINEL}*/start();\n`;
+        const installed = { ...proofs, entry };
+        const upgrade = (verify: () => void) =>
+            upgradeNativeArchive(transaction, installed, loader, verify);
+        assert.throws(
+            () =>
+                upgrade(() => {
+                    throw new Error("running");
+                }),
+            /running/,
+        );
+        assert.deepEqual(fileProof(transaction.archive), proofs.patched);
+        const stopped = context.mock.fn(() => {});
+        upgrade(stopped);
+        const receipt = JSON.parse(fs.readFileSync(transaction.receipt, "utf8"));
+        assert.deepEqual(receipt.patched, fileProof(transaction.archive));
+        assert.equal(
+            withArchive(transaction.archive, (archive) => readEntry(archive, entry).toString()),
+            `${loader}process.exit(0);\n`,
+        );
+        upgradeNativeArchive(transaction, receipt, loader, stopped);
+        assert.equal(stopped.mock.callCount(), 1);
+        restoreArchive(transaction, receipt, () => {});
+        assert.deepEqual(fileProof(transaction.archive), before);
+    },
+);
+
+test(
+    "a prepared legacy archive is restaged from verified stock even if its old stage vanished",
+    linuxOnly,
+    (context) => {
+        const { transaction, before, proofs, entry } = fixture(
+            context,
+            `/*${SENTINEL}*/legacy();\n`,
+        );
+        fs.unlinkSync(transaction.staged);
+        const installed = { ...proofs, entry, phase: "prepared" };
+        const loader = `/*${SENTINEL}*/current();\n`;
+        restagePreparedArchive(transaction, installed, loader);
+        const current = JSON.parse(fs.readFileSync(transaction.receipt, "utf8"));
+        assert.equal(current.phase, "prepared");
+        assert.notEqual(current.patched.sha256, proofs.patched.sha256);
+        assert.deepEqual(fileProof(transaction.archive), before);
+        commitArchive(transaction, current, () => {});
+        assert.equal(
+            withArchive(transaction.archive, (archive) => readEntry(archive, entry).toString()),
+            loader + "process.exit(0);\n",
+        );
+        fs.writeFileSync(transaction.backup, "damaged");
+        assert.throws(() => upgradeNativeArchive(transaction, current, loader, () => {}), /备份/);
+        assert.deepEqual(fileProof(transaction.archive), current.patched);
     },
 );

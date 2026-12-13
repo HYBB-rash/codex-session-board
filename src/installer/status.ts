@@ -4,7 +4,7 @@ import { sha256File } from "./asar.js";
 import { type Detection, detect, findSystemApp } from "./detect.js";
 import { type InstallState, readState } from "./install.js";
 import { verifyBundleState } from "./mac/copy.js";
-import { hasStartupLoader } from "./todo-native.js";
+import { hasStartupLoader, requiresLoaderUpgrade } from "./startup-archive.js";
 
 export interface Assessment {
     result: "not-installed" | "patch-stale" | "removed" | "installed";
@@ -39,6 +39,10 @@ export function assess(state: InstallState | null, current: Detection): Assessme
               ]
             : [
                   [hash !== archive.patchedSha256, "archive-hash-changed"],
+                  [
+                      requiresLoaderUpgrade(archivePath, state.patchVersion),
+                      "loader-upgrade-required",
+                  ],
                   [!sentinel, "loader-missing"],
                   [current.codexVersion !== state.app.codexVersion, "copy-version-changed"],
                   [current.runtimeType !== state.app.runtimeType, "runtime-type-changed"],

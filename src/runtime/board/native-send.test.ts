@@ -80,6 +80,7 @@ test("a native send updates the card on dispatch and rolls back only its matchin
     board.send("send", sideChat);
     assert.equal(board.state(), "review");
     board.send("send");
+    board.send("send");
     assert.equal(board.state(), "in_progress");
     assert.equal(board.changes(), 1);
     const rejection = { type: "mcp-response", message: { id: "send", error: { code: -32602 } } };

@@ -237,6 +237,11 @@ const fixture = `<!doctype html>
     const centered = (bounds, board) =>
       near((bounds.left + bounds.right) / 2, (board.left + board.right) / 2) &&
       near((bounds.top + bounds.bottom) / 2, (board.top + board.bottom) / 2);
+    const obsolete = await openConversation(async () => {
+      throw new Error("an obsolete draft claimed the native composer");
+    }, card, { draft: "todo" });
+    if (obsolete || openPage.querySelector(loading))
+      throw new Error("an obsolete draft reached native navigation");
     let draftClosed = 0;
     const draft = openConversation(() => Promise.resolve(), card, {
       draft: "new",
@@ -1112,7 +1117,12 @@ const fixture = `<!doctype html>
       if (!draftPopup.isConnected || !archiveBoard.style.clipPath)
         throw new Error("submitting the first message closed the wide board or its popup");
     }
+    const retiredGuard = document.createElement("button");
+    retiredGuard.setAttribute("data-codex-enhancer-todo-submit", "");
+    retiredGuard.ariaBusy = "true";
+    content.append(retiredGuard);
     draftFocus.click();
+    retiredGuard.remove();
     if (!archiveBoard.inert || wideHost.canSwitchMode() || !draftPopup.isConnected)
       throw new Error("the promoted draft could not enter focus mode");
     draftFocus.click();

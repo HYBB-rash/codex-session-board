@@ -138,11 +138,6 @@ export function sha256ArchiveHeader(filePath: string): string {
 
 export type EntryTransform = readonly [entryPath: string, transform: (current: Buffer) => Buffer];
 
-export interface ArchiveDirectoryAddition {
-    name: string;
-    files: ReadonlyMap<string, Buffer>;
-}
-
 function patchArchiveEntries(archive: Archive, transforms: Iterable<EntryTransform>) {
     let dataEnd = archive.size - archive.dataStart;
     const visited = new Set<string>();
@@ -162,37 +157,12 @@ function patchArchiveEntries(archive: Archive, transforms: Iterable<EntryTransfo
         }
         results.push(changed ? bytes : undefined);
     }
-    return { results, dataEnd };
-}
-
-function appendDirectory(
-    header: AsarDirectoryNode,
-    { name, files }: ArchiveDirectoryAddition,
-    offset: number,
-): Buffer[] {
-    const isName = (value: string) => /^[\w.-]+$/.test(value) && value !== "." && value !== "..";
-    if (!isName(name) || Object.hasOwn(header.files, name))
-        throw new Error(`asar directory cannot be added: ${name}`);
-    const directory = Object.create(null) as Record<string, AsarFileNode>;
-    for (const [filename, bytes] of files) {
-        if (!isName(filename)) throw new Error(`invalid asar filename: ${filename}`);
-        directory[filename] = {
-            offset: String(offset),
-            size: bytes.length,
-            integrity: integrityFor(bytes),
-        };
-        offset += bytes.length;
-    }
-    Object.defineProperty(header.files, name, {
-        value: { files: directory },
-        enumerable: true,
-    });
-    return [...files.values()];
+    return results;
 }
 
 function writePatchedArchive(archive: Archive, archivePath: string, changed: Buffer[]): void {
     const nextPath = `${archivePath}.codex-enhancer-next`;
-    const output = fs.openSync(nextPath, "w", 0o644);
+    const output = fs.openSync(nextPath, "wx", 0o644);
     try {
         fs.writeSync(output, encodeHeader(archive.header));
         const extent = { ...archive, truncated: "asar data section ended early" };
@@ -207,15 +177,10 @@ function writePatchedArchive(archive: Archive, archivePath: string, changed: Buf
     fs.renameSync(nextPath, archivePath);
 }
 
-export function patchEntries(
-    archivePath: string,
-    transforms: Iterable<EntryTransform>,
-    addition?: ArchiveDirectoryAddition,
-) {
+export function patchEntries(archivePath: string, transforms: Iterable<EntryTransform>) {
     return withArchive(archivePath, (archive) => {
-        const { results, dataEnd } = patchArchiveEntries(archive, transforms);
+        const results = patchArchiveEntries(archive, transforms);
         const changed = results.filter((result) => result !== undefined);
-        if (addition) changed.push(...appendDirectory(archive.header, addition, dataEnd));
         if (changed.length) writePatchedArchive(archive, archivePath, changed);
         return results;
     });

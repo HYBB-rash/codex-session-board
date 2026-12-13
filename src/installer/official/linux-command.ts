@@ -1,18 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { officialBinary } from "../official-rpm.js";
 import { outputDir, root } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
-import { releasePointer, selectRelease } from "../release/store.js";
+import { needsRuntimeUpgrade, releasePointer, selectRelease } from "../release/store.js";
 import { launchOfficial, readLaunch, stopOfficial } from "./launch.js";
 import {
     installLinuxLauncher,
     linuxOfficialRoot,
     uninstallLinuxLauncher,
 } from "./linux-install.js";
-import { focusLinux, launchLinux, linuxEnhancedId } from "./linux-launch.js";
-import { linuxDesktopProcesses, ownsLinuxLaunch } from "./linux-process.js";
+import { focusLinux, launchLinux } from "./linux-launch.js";
+import { ownsLinuxLaunch } from "./linux-process.js";
 
 const directory = join(linuxOfficialRoot, "state");
 const store = join(directory, "releases");
@@ -65,20 +64,14 @@ async function startEnhanced() {
     }
 }
 
-function removeLauncher() {
-    if (
-        linuxDesktopProcesses(officialBinary).some(({ args }) =>
-            args.includes(`--class=${linuxEnhancedId}`),
-        )
-    )
-        throw new Error("请先完全退出 Codex 增强版。");
-    uninstallLinuxLauncher();
-}
-
 function update(candidate: string | undefined) {
     if (!candidate) throw new Error("请提供已解压的新版看板目录。");
     const directory = resolve(candidate);
-    verifyRelease(directory, "linux-official");
+    const manifest = verifyRelease(directory, "linux-official");
+    if (needsRuntimeUpgrade(store)) {
+        installLinuxLauncher(directory);
+        return manifest.version;
+    }
     return selectRelease(directory, store).version;
 }
 
@@ -90,7 +83,7 @@ function rollback() {
 
 const managementRoutes: Record<string, { count: number; run: (arg?: string) => unknown }> = {
     "install-launcher": { count: 0, run: () => installLinuxLauncher(dirname(outputDir)) },
-    "uninstall-launcher": { count: 0, run: removeLauncher },
+    "uninstall-launcher": { count: 0, run: uninstallLinuxLauncher },
     update: { count: 1, run: update },
     rollback: { count: 0, run: rollback },
 };

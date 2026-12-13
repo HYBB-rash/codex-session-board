@@ -1,5 +1,14 @@
 import type { EntryTransform } from "../asar.js";
-import { patchAnchors } from "../todo-native-renderer.js";
+
+export function patchAnchors(source: string, ...replacements: (readonly [string, string])[]) {
+    for (const [anchor, replacement] of replacements) {
+        const offset = source.indexOf(anchor);
+        if (offset === -1 || offset !== source.lastIndexOf(anchor))
+            throw new Error("Session notice renderer anchor changed");
+        source = source.slice(0, offset) + replacement + source.slice(offset + anchor.length);
+    }
+    return source;
+}
 
 const writerConflictEvent = JSON.stringify("codex-enhancer:session-writer-conflict");
 

@@ -4,36 +4,34 @@ English | [中文](README.zh.md)
 
 ## Recovering an application copy
 
-[CLI](../bin/codex-enhancer.ts): `install` adds the launcher, `install --copy` creates a copy, and `--in-place` selects system installation. [Deployment](../../README.md)
+The [CLI](../bin/codex-enhancer.ts) uses `install` for the official launcher, `install --copy` for a separate copy, and `--in-place` for Fedora system installation. See [deployment](../../README.md).
 
-Failed installs restore the archive. Failed upgrades restore the previous patch, loader link and receipt. Changed archives under the same version use digest-named backups. Upgrades and uninstall check the backup digest. Uninstall also checks the target. macOS checks signatures before creating or reusing stock backups. Legacy signature backup and restore share relative paths and fingerprint order. Setup and integrity updates share [plist operations](mac/plist.ts). Recovery verifies the signature and ASAR. [Install and recover](install.ts) · [Uninstall](restore.ts) · [Bundle recovery](mac/copy.ts) · [Failure and retry tests](install.test.ts) · [macOS signature test](mac/copy-signature.test.ts)
+The [startup patch](startup-archive.ts) adds only the loader. A stale loader or retired renderer requires a rebuild from the verified original, even when a loader already exists. Refuse an unknown build, changed archive, missing backup or invalid signature. The installer restores the previous archive, loader link and receipt after a failed replacement. Uninstall checks both target and backup. [Install](install.ts) · [Restore](restore.ts) · [Failure and retry](install.test.ts)
+
+For the [Linux managed copy](../../scripts/install-copy.sh), the [release store](release/store.ts) stages the installer before running it. If the directory exchange is interrupted, rerunning the script can finish the pending manifest only when the files match the selected release. A mismatch with both releases stops the upgrade.
+
+macOS checks the original signature before creating or reusing an official bundle backup. The [bundle transaction](mac/copy.ts) verifies both the signature and ASAR during recovery. Legacy signature backup and restore use the same relative paths and fingerprint order. [Plist operations](mac/plist.ts) · [Signature test](mac/copy-signature.test.ts)
 
 ## Recovering a Fedora system installation
 
-[Installation paths](paths.ts) resolves the system release root and absolute `XDG_STATE_HOME` before recovery, defaulting user state to `~/.local/state`. [Path tests](paths.test.ts)
+The RPM and installer can replace the same archive. `withRpmLock` coordinates them. A crash can occur on either side of the rename. The receipt keeps both valid patch proofs until commit. Rebuild interrupted staging from the original after checking RPM ownership, executable and renderer fingerprints. Uninstall restores the verified original or keeps a verified replacement RPM. Unknown contents stop replacement and retain recovery materials. [Installation](in-place/index.ts) · [Archive transaction](in-place/archive.ts) · [Interruption tests](in-place/archive.test.ts)
 
-The RPM and the installer can both replace the startup archive. `withRpmLock` coordinates them. The receipt records the transaction phase, and `archivePosition` compares the observed file with the recorded proofs, including file metadata. A crash can occur on either side of a rename. When replacing a native patch, retain both acceptable patched proofs until the new archive is committed. Uninstall restores the verified original when the registered patch is present, keeps a verified stock RPM replacement, and stops on an unknown archive so the recovery material survives. [Installation and removal](in-place/index.ts) · [Archive transaction](in-place/archive.ts) · [Interruption and RPM replacement tests](in-place/archive.test.ts)
-
-Receipt lookup, release locks and first-boot cleanup share [error handling](system-files.ts). Fedora guards share process scanning. Copies ignore their watcher, and in-place checks protected executables. ASAR copying and hashing share buffered reads.
+[Paths](paths.ts) separate system releases from user state under absolute `XDG_STATE_HOME`, defaulting to `~/.local/state`. Keep retirement archives outside both trees. [Cleanup](protected-data.ts) refuses recognized archival receipts, old links and user worktrees. [Checks](protected-data.test.ts)
 
 ## Switching the board runtime
 
-The SHA-256 of `release.json` identifies a release. Verification checks `dist/` against the manifest, including on reuse. Fedora in-place requires the loader protocol. Fedora official requires the launcher. Activation stages or verifies the supplied release. Rollback verifies the previous release. Both publish `current` and `previous` under the release lock. `active.json` selects the next runtime. `runningVersion` reports the loaded version. The regression `release identity is rechecked before reusing an already staged release` covers a changed manifest at an existing destination. [Release selection](release/store.ts) · [Verifier](release/manifest.ts) · [Store tests](release/store.test.ts)
+The SHA-256 of `release.json` identifies each release. Activation and rollback recheck the manifest and files under the release lock. The current installer refuses packages predating session-only management. Preserve those files for recovery and isolate old writers. `active.json` selects the next runtime. `runningVersion` identifies the loaded version. [Selection](release/store.ts) · [Verifier](release/manifest.ts) · [Tests](release/store.test.ts)
 
 <a id="package-origin"></a>
 
-`verifyRelease` checks the shipped manifest. [Packaging](release/package.ts) an existing `dist` can include stale files in both archive and manifest. For source attribution compare paths and contents against the same commit built into an empty output directory. `emit-node.mjs` skips `ui` during cleanup. One historical package contained five extra files. [Cleanup](../../scripts/emit-node.mjs) · [File comparison](../../acceptance/architecture-receipt-20261202.zh.md#干净构建补验)
+[Packaging](release/package.ts) rejects retired components. Other stale files could still match a newly generated manifest. Compare against a clean build of the same commit for attribution. [Cleanup](../../scripts/emit-node.mjs) · [File comparison](../../acceptance/architecture-receipt-20261202.zh.md#干净构建补验)
 
 ## Attaching to the official window
 
-`official start` attaches the board to a new or registered Codex process. macOS copy and launch guards share process-list parsing and check bundle prefixes and executable paths, respectively. Launch and service receipts share JSON, PID and start-time validation. CDP releases handshake listeners and closes undelivered sockets on failure. Delivered connections cancel pending calls on close. Windows checks process identity and exclusive IPv4 loopback listener ownership. [Launch and receipts](official/launch.ts) · [Handshake](official/attach.ts) · [Handshake tests](official/launch.test.ts) · [Windows ownership tests](official/windows.test.ts)
+The [launcher](official/launch.ts) checks process identity before reusing a window. Windows additionally requires exclusive loopback port ownership. Handshake failures release pending calls and undelivered sockets. [Handshake](official/attach.ts) · [Tests](official/launch.test.ts) · [Windows checks](official/windows.test.ts)
 
-`official check` and `official status` close board connections on success or failure.
-
-[Mac writer conflict notices](official/session-notices.ts) retain retry and branch actions, replace earlier notices, and close on navigation independently of TODO readiness.
-
-[Native TODO adapters](todo-native.ts) share Composer behavior and pin archive fingerprints. [Build bindings and regeneration](../../acceptance/composer-build-analysis-20261208.zh.md)
+[Mac writer conflict notices](official/session-notices.ts) keep native retry and branch actions. [Installation](official/notice-loader.ts) matches the renderer digest and exact factory source. It skips reload when it detects draft content or selected files. The native client retains control of input, attachments and submission.
 
 ## Limits of the evidence
 
-Temporary archives exercise interruption and retry. Fedora RPM smoke tests check local session reads in an isolated window. macOS recovery requires signature readback on a Mac. Listener ownership requires Windows. [Host acceptance](../../acceptance/README.md) · [Release evidence](../../acceptance/release-gate.md)
+Temporary archives exercise interruption and retry. macOS signatures and Windows port ownership require their respective hosts. [Host acceptance](../../acceptance/README.md) · [Release evidence](../../acceptance/release-gate.md)

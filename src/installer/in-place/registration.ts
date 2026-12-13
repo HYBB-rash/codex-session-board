@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ARCHIVE, IN_PLACE_ROOT } from "../constants.js";
-import { verifyRelease } from "../release/manifest.js";
+import { needsSessionUpgrade } from "../release/manifest.js";
 import { publishRelease } from "../release/store.js";
 import { publishFile, syncPath } from "../system-files.js";
 import { presentFile } from "./archive.js";
@@ -25,15 +25,28 @@ export function assertSystemRegistrationClear(): void {
     }
 }
 
+export function needsControlUpgrade() {
+    if (!fs.lstatSync(control, { throwIfNoEntry: false })) return true;
+    assertSystemPath(control, true);
+    return needsSessionUpgrade(control, "in-place");
+}
+
 export function installControl(packageRoot: string): void {
-    if (fs.existsSync(control)) {
-        assertSystemPath(control, true);
-        verifyRelease(control, "in-place");
-        return;
-    }
+    if (!needsControlUpgrade()) return;
+    const previous = fs.existsSync(control);
+    if (previous && fs.readdirSync(control).sort().join() !== "dist,release.json")
+        throw new Error("原地控制目录中有未知文件，请先核对");
     fs.rmSync(stagedControl, { recursive: true, force: true });
-    publishRelease(packageRoot, stagedControl, control, "control");
-    syncPath(IN_PLACE_ROOT);
+    fs.mkdirSync(stagedControl, { mode: 0o700 });
+    const next = path.join(stagedControl, "next");
+    try {
+        publishRelease(packageRoot, path.join(stagedControl, "building"), next, "control");
+        if (previous) execFileSync("/usr/bin/mv", ["--exchange", "--no-copy", "-T", next, control]);
+        else fs.renameSync(next, control);
+        syncPath(IN_PLACE_ROOT);
+    } finally {
+        fs.rmSync(stagedControl, { recursive: true, force: true });
+    }
 }
 
 function hasOwnedUnit(file: string, contents: string, link: boolean): boolean {

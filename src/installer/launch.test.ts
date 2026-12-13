@@ -13,8 +13,11 @@ import {
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
+import { sha256File } from "./asar.js";
+import { loaderStub, PATCH_VERSION } from "./constants.js";
 import type { InstallState } from "./install.js";
 import { outputDir } from "./paths.js";
+import { createArchive } from "./test-support/archive.js";
 
 const mac = process.platform === "darwin";
 
@@ -58,15 +61,17 @@ function fixtureInstallation(root: string, source: string) {
     const binary = path.join(dist, "bin", "codex-enhancer.js");
     const entry = { codexVersion: "fixture", runtimeType: null, chromiumVersion: "fixture" };
     const archive = path.relative(app, path.join(resources, "app.asar"));
+    createArchive(path.join(app, archive), [{ path: "main.js", data: loaderStub() }]);
+    const patchedSha256 = sha256File(path.join(app, archive));
     const receipt: InstallState = {
         schema: 1,
         status: "installed",
-        patchVersion: "fixture",
+        patchVersion: PATCH_VERSION,
         installedAt: "fixture",
         source: { path: source, ...entry, rpm: null },
         target: { kind: "test-copy", path: app },
         app: { ...entry, archive, entry: "main.js" },
-        files: { archive: { path: archive, originalSha256: "fixture", patchedSha256: "fixture" } },
+        files: { archive: { path: archive, originalSha256: "fixture", patchedSha256 } },
         backup: { archive: "fixture" },
         loader: { sentinel: "fixture", link: "fixture", runtime: "fixture" },
     };

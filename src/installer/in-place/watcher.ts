@@ -72,7 +72,7 @@ export function systemWatcherLinks(): ReadonlyMap<string, string> {
 }
 
 export interface InPlaceUpgradeNotice {
-    kind: "loader-replaced" | "incompatible" | "unverifiable";
+    kind: "loader-replaced" | "incompatible" | "unverifiable" | "upgrade-required";
     fingerprint: string;
     message: string;
 }

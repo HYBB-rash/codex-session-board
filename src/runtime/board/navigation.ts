@@ -38,7 +38,7 @@ export function bindBoardNavigation(layout: NavigationLayout, ports: BoardNaviga
             origin,
         }: {
             watch(): () => void;
-            navigate?(): Promise<unknown>;
+            navigate?(): Promise<void>;
             origin?: HTMLElement | undefined;
         }) {
             let release: (() => void) | undefined;

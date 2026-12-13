@@ -32,13 +32,16 @@ fi
 
 node -e 'require(process.argv[1]).assertTestCopyStopped(process.argv[2])' \
     "$candidate/dist/installer/copy.js" "$deployment/state/test-app"
-copy_status="$(node -p 'require(process.argv[1]).readState()?.status' \
-    "$deployment/dist/installer/install.js")"
-if [[ "$copy_status" != installed ]]; then
+if [[ "$candidate" == "$deployment" ]]; then
     node "$cli" install --copy
-fi
-if [[ "$candidate" != "$deployment" ]]; then
-    node "$cli" update "$candidate"
+else
+    installer="$(node -p 'require(process.argv[1]).stageCopyInstaller(process.argv[2], process.argv[3])' \
+        "$candidate/dist/installer/release/store.js" "$candidate" "$deployment")"
+    current_cli="$installer/dist/bin/codex-enhancer.js"
+    node "$current_cli" install --copy
+    node "$current_cli" update "$installer"
+    node -e 'require(process.argv[1]).replaceCopyInstaller(process.argv[2])' \
+        "$installer/dist/installer/release/store.js" "$deployment"
 fi
 
 auth_home="$(realpath -m -- "${CODEX_HOME:-$HOME/.codex}")"

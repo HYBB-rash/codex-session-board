@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { APP_ID } from "./constants.js";
 import { assertTestCopyStopped } from "./copy.js";
 import { assertLinuxSource, locateApp } from "./detect.js";
-import { sha256 } from "./file-hash.js";
+import { sha256, sha256File } from "./file-hash.js";
 import {
     type InstallState,
     readState,
@@ -15,6 +15,8 @@ import {
 } from "./install.js";
 import { verifyBundleState } from "./mac/copy.js";
 import * as paths from "./paths.js";
+import { activeRelease } from "./release/store.js";
+import { hasStartupLoader, requiresLoaderUpgrade } from "./startup-archive.js";
 import { allowErrno, withFileDescriptor } from "./system-files.js";
 
 function bridgeSocket(appId: string): string {
@@ -64,6 +66,14 @@ function launchCopy(state: InstallState | null, extraArgs: readonly string[]): C
     ) {
         throw new Error("the Enhancer user data directory is managed by its launcher");
     }
+    const archive = path.join(state.target.path, state.files.archive.path);
+    if (
+        requiresLoaderUpgrade(archive, state.patchVersion) ||
+        sha256File(archive) !== state.files.archive.patchedSha256 ||
+        !hasStartupLoader(archive, state.app.entry)
+    )
+        throw new Error("verify the copy and run install --copy before launching this loader");
+    activeRelease();
     assertLinuxSource(state.target.path);
     const { resourcesDir, startScript } = locateApp(state.target.path);
     if (!fs.existsSync(startScript)) throw new Error(`test launcher is missing: ${startScript}`);

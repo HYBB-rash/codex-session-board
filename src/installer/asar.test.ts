@@ -11,11 +11,12 @@ import {
     patchEntries,
     readEntry,
     sha256ArchiveHeader,
+    sha256File,
     withArchive,
 } from "./asar.js";
-import { loaderStub, RPM_101703_ASAR_SHA256 } from "./constants.js";
+import { loaderStub } from "./constants.js";
+import { patchStartupArchive } from "./startup-archive.js";
 import { createArchive } from "./test-support/archive.js";
-import { patchStartupArchive } from "./todo-native.js";
 
 function fileIntegrityHash(node: AsarNode, entryPath: string): string {
     if ("files" in node || node.integrity === undefined) {
@@ -107,76 +108,48 @@ test("renderer archive patches publish together after every transform succeeds",
     }
 });
 
-test("the startup patch and added renderer assets are published in one archive", (context) => {
+test("an unregistered legacy overlay cannot serve as installer stock", (context) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codex-enhancer-asar-"));
     context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const archivePath = path.join(directory, "app.asar");
-    createArchive(archivePath, [{ path: "main.js", data: "start()" }]);
-    const stock = fs.readFileSync(archivePath);
-    const startup = Buffer.from("startPatched()");
-    const change = [["main.js", () => startup]] as const;
-    assert.throws(
-        () =>
-            patchEntries(archivePath, change, {
-                name: "main.js",
-                files: new Map([["boot.js", Buffer.from("boot()")]]),
-            }),
-        /cannot be added/,
-    );
-    assert.deepEqual(fs.readFileSync(archivePath), stock);
-
-    const files = new Map([
-        ["boot.js", Buffer.from("boot()")],
-        ["composer.js", Buffer.from("composer()")],
-    ]);
-    patchEntries(archivePath, change, { name: "todo", files });
-    withArchive(archivePath, (archive) => {
-        assert.deepEqual(readEntry(archive, "main.js"), startup);
-        for (const [file, bytes] of files)
-            assert.deepEqual(readEntry(archive, `todo/${file}`), bytes);
-    });
+    for (const path of ["codex-enhancer-todo/boot.js", "webview/assets/348410.74c471ad5c.js"]) {
+        createArchive(archivePath, [
+            { path: "main.js", data: "start()" },
+            { path, data: "window.__codexEnhancerTodoNative = {}" },
+        ]);
+        const contaminated = sha256File(archivePath);
+        assert.throws(
+            () =>
+                patchStartupArchive(
+                    archivePath,
+                    "main.js",
+                    Buffer.from(loaderStub()),
+                    contaminated,
+                ),
+            /stock renderer/,
+        );
+        assert.equal(sha256File(archivePath), contaminated);
+    }
 });
 
-test("a mismatched split TODO renderer is rejected before changing the startup archive", (context) => {
+test("startup installation rejects a mismatched original or a duplicate loader", (context) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codex-enhancer-asar-"));
     context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const archivePath = path.join(directory, "app.asar");
     createArchive(archivePath, [{ path: "main.js", data: "start()" }]);
-    createArchive(path.join(directory, "webview.asar"), []);
-    const stock = fs.readFileSync(archivePath);
+    const stock = sha256File(archivePath);
+    const loader = Buffer.from(loaderStub());
+    const patch = (hash: string) => patchStartupArchive(archivePath, "main.js", loader, hash);
+    assert.throws(() => patch("0".repeat(64)), /checksum/);
     assert.throws(
-        () =>
-            patchStartupArchive(
-                archivePath,
-                "main.js",
-                Buffer.from(loaderStub()),
-                RPM_101703_ASAR_SHA256,
-                "in-place",
-            ),
-        /webview\.asar/,
+        () => patchStartupArchive(archivePath, "main.js", Buffer.from("bad"), stock),
+        /sentinel/,
     );
-    assert.deepEqual(fs.readFileSync(archivePath), stock);
-});
-
-test("a failed TODO renderer patch leaves the archive startup entry untouched", (context) => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codex-enhancer-asar-"));
-    context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-    const archivePath = path.join(directory, "app.asar");
-    createArchive(archivePath, [{ path: "main.js", data: "start()" }]);
-    const stock = fs.readFileSync(archivePath);
-    const nativeTodoHash = "641776c60cdda9c8a1048cfb0a775137e8d1fba1fbb3e7cf2f372ad3c011cde0";
-    assert.throws(
-        () =>
-            patchStartupArchive(
-                archivePath,
-                "main.js",
-                Buffer.from(loaderStub()),
-                nativeTodoHash,
-                "copy",
-            ),
-        /asar entry is not a file: webview\/assets/,
-    );
-    assert.deepEqual(fs.readFileSync(archivePath), stock);
+    assert.equal(sha256File(archivePath), stock);
+    assert.deepEqual(patch(stock), Buffer.concat([loader, Buffer.from("start()")]));
+    const installed = sha256File(archivePath);
+    assert.throws(() => patch(installed), /already contains/);
+    assert.equal(sha256File(archivePath), installed);
 });
 
 test("the installed Codex archive header matches package.json", {

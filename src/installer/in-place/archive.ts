@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256File } from "../asar.js";
+import { hasStartupLoader, patchStartupArchive } from "../startup-archive.js";
 import { publishFile, syncPath } from "../system-files.js";
-import { hasStartupLoader, patchStartupArchive, supportsTodoNative } from "../todo-native.js";
 import { type FileProof, fileProof, sameFileProof } from "./target.js";
 
 export interface ArchiveTransaction {
@@ -87,7 +87,7 @@ function stageArchive(
 ): FileProof {
     assertBackup(backup, original);
     copyAttributes(backup, staged);
-    patchStartupArchive(staged, entry, Buffer.from(loader), original.sha256, "in-place");
+    patchStartupArchive(staged, entry, Buffer.from(loader), original.sha256);
     copyAttributes(backup, staged, true);
     syncPath(path.dirname(staged));
     const patched = fileProof(staged);
@@ -96,7 +96,7 @@ function stageArchive(
     return patched;
 }
 
-function assertBackup(backup: string, original: FileProof): void {
+export function assertBackup(backup: string, original: FileProof): void {
     if (!presentFile(backup) || !sameFileProof(fileProof(backup), original))
         throw new Error("原始归档的备份无法核对");
 }
@@ -144,13 +144,29 @@ export function commitArchive(
     replaceArchive(transaction, proofs, "original", proofs.patched, assertStopped);
 }
 
+export function restagePreparedArchive(
+    transaction: ArchiveTransaction,
+    installation: ArchiveProof & { entry: string },
+    loader: string,
+) {
+    if (archivePosition(transaction, installation) !== "original")
+        throw new Error("Codex 启动归档已变化，已保留恢复材料");
+    assertBackup(transaction.backup, installation.original);
+    cleanArchiveStage(transaction);
+    const patched = stageArchive(transaction, installation.entry, installation.original, loader);
+    writeInstallationReceipt(transaction.receipt, {
+        ...installation,
+        patched,
+        nextPatched: undefined,
+    });
+}
+
 export function upgradeNativeArchive(
     transaction: ArchiveTransaction,
     installation: ArchiveProof & { entry: string },
     loader: string,
     verifyReplacement: () => void,
 ): void {
-    if (!supportsTodoNative(installation.original.sha256)) return;
     const current = matchingPatchedProof(fileProof(transaction.archive), installation);
     if (!current) throw new Error("Codex 启动归档已变化，已保留恢复材料");
     cleanArchiveStage(transaction);

@@ -11,8 +11,8 @@ import { assertSystemPath } from "./in-place/target.js";
 import { bundlePlist, bundlePlistPath, extractPlist, replacePlistString } from "./mac/plist.js";
 import { signBundle, verifyBundle } from "./mac/signing.js";
 import * as paths from "./paths.js";
+import { hasStartupLoader } from "./startup-archive.js";
 import { linuxAppPids, withTemporaryDirectorySync, writePrivateFile } from "./system-files.js";
-import { hasStartupLoader } from "./todo-native.js";
 
 export function copyFile(source: string, destination: string): void {
     if (process.platform === "darwin") {

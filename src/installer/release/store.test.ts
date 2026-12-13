@@ -21,7 +21,7 @@ import {
     verifyRelease,
     versionManifest,
 } from "./manifest.js";
-import { activeRelease, selectRelease } from "./store.js";
+import { activeRelease, replaceCopyInstaller, selectRelease, stageCopyInstaller } from "./store.js";
 
 const load = createRequire(__filename);
 
@@ -185,4 +185,75 @@ test("a live update owner prevents concurrent changes and a departed owner can b
     rmSync(present);
     writeFileSync(path.join(lock, "2147483647-1234"), "");
     assert.equal(selectRelease(candidate, releases).version, "0.3.0");
+});
+
+test("updates and rollback never select a runtime predating session-only management", (context) => {
+    const directory = scratch(context);
+    const store = path.join(directory, "releases");
+    const stable = fixture(directory, "1.0.0");
+    const previous = fixture(directory, "0.9.26");
+    const raw = path.join(previous, releaseManifestName);
+    const legacy = JSON.parse(readFileSync(raw, "utf8"));
+    delete legacy.sessionProtocol;
+    writeFileSync(raw, JSON.stringify(legacy));
+    const id = sha256File(raw);
+    const active = path.join(store, "active.json");
+    selectRelease(stable, store);
+    cpSync(previous, path.join(store, id), { recursive: true });
+    const selected = JSON.parse(readFileSync(active, "utf8"));
+    const pointer = JSON.stringify({ current: selected.current, previous: id });
+    writeFileSync(active, pointer);
+    assert.throws(() => selectRelease(previous, store), /session-only/);
+    assert.throws(() => selectRelease(null, store), /session-only/);
+    assert.equal(readFileSync(active, "utf8"), pointer);
+    assert.equal(activeRelease(store)?.version, "1.0.0");
+    assert.equal(sha256File(path.join(store, id, releaseManifestName)), id);
+});
+
+test("a retired native bridge cannot be included in a newly generated package manifest", (context) => {
+    const root = fixture(scratch(context), "1.0.0");
+    const dist = path.join(root, "dist");
+    mkdirSync(path.join(dist, "installer"));
+    writeFileSync(path.join(dist, "installer/todo-native-bridge.js"), "obsolete");
+    assert.throws(() => versionManifest(dist, "1.0.0", releasePlatform()), /session-only/);
+});
+
+test("staging resumes a copy interrupted after the directory exchange only with exact release bytes", (context) => {
+    const root = scratch(context);
+    const deployment = fixture(root, "0.9.26");
+    const candidate = fixture(root, "1.0.0");
+    const store = path.join(deployment, "state/releases");
+    const manifest = path.join(deployment, releaseManifestName);
+    const original = sha256File(manifest);
+    const staged = stageCopyInstaller(candidate, deployment);
+    selectRelease(staged, store);
+    const pending = path.join(store, `copy-${original}.json`);
+    cpSync(path.join(candidate, releaseManifestName), pending);
+    const deployed = path.join(deployment, "dist");
+    writeFileSync(path.join(deployed, "runtime/main.js"), "unknown");
+    assert.throws(() => stageCopyInstaller(candidate, deployment), /SHA-256/);
+    assert.equal(sha256File(manifest), original);
+    cpSync(path.join(candidate, "dist"), deployed, { recursive: true });
+    assert.equal(stageCopyInstaller(candidate, deployment), staged);
+    assert.equal(sha256File(manifest), sha256File(path.join(staged, releaseManifestName)));
+    assert.equal(verifyRelease(deployment).version, "1.0.0");
+    assert.equal(stageCopyInstaller(candidate, deployment), staged);
+});
+
+test("the Linux copy installer promotes the selected files and retains the immutable release", {
+    skip: process.platform !== "linux",
+}, (context) => {
+    const root = scratch(context);
+    const deployment = fixture(root, "0.9.26");
+    const candidate = fixture(root, "1.0.0");
+    const store = path.join(deployment, "state/releases");
+    const staged = stageCopyInstaller(candidate, deployment);
+    assert.throws(() => replaceCopyInstaller(deployment), /no active/);
+    selectRelease(staged, store);
+    rmSync(candidate, { recursive: true });
+    replaceCopyInstaller(deployment);
+    assert.equal(verifyRelease(deployment).version, "1.0.0");
+    assert.equal(verifyRelease(staged).version, "1.0.0");
+    replaceCopyInstaller(deployment);
+    assert.equal(activeRelease(store)?.version, "1.0.0");
 });

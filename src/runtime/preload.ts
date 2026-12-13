@@ -32,7 +32,6 @@ import { isNativeDesktopWindow } from "../extensions/desktop/world.js";
 import type { BoardLedger } from "../extensions/ledger.js";
 import { type BoardService, type Card, createBoardService } from "../extensions/service.js";
 import { readSettings } from "../extensions/settings.js";
-import type { CachedTodo } from "../extensions/todo/service.js";
 import type { LoadedBoardRecords } from "../migration/runtime.js";
 import type { NavigationLayout } from "../navigation/contract.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
@@ -56,8 +55,6 @@ import { createNativeSends } from "./board/native-send.js";
 import { bindBoardNavigation } from "./board/navigation.js";
 import { observeBoardChanges } from "./board/observation.js";
 import { createTaskSidebarBoard, type TaskSidebarBoard } from "./board/task-sidebar.js";
-import { bindTodoComposer } from "./board/todo-composer.js";
-import { nativeComposerAccess } from "./composer-access.js";
 import { startUiHost, type UiHost, type UiHostOptions } from "./host.js";
 import { whileActive } from "./requests.js";
 import { usesWindowRpc } from "./sidebar-tasks.js";
@@ -568,15 +565,6 @@ function startSessionServices(
                     if (cloud.followSubmission(generation, id, draft)) changes.nativeChanged();
                 },
             );
-            const todo = bindTodoComposer(
-                nativeComposerAccess(desktop, proof),
-                board,
-                layout,
-                (write) =>
-                    window.dispatchEvent(
-                        new CustomEvent("codex-enhancer:todo-draft-write", { detail: write }),
-                    ),
-            );
             function watchOverlay(connection?: HostConnection) {
                 if (connection) desktop.assertCurrent(connection);
                 const generation = connection ? undefined : cloud.generation();
@@ -636,8 +624,6 @@ function startSessionServices(
                                     });
                                 },
                             );
-                        case "/api/todo/open":
-                            return todo.open(body, origin, owner);
                         case "/api/archive":
                             if (owner) return board.archiveBesideBoard(body, owner);
                     }
@@ -677,7 +663,6 @@ function startSessionServices(
                     panel.removeAttribute(cloudPage);
                     cloudPanel = undefined;
                     stopCloudSubmissions();
-                    todo.stop();
                     unmount();
                 };
             } catch (error) {
@@ -686,7 +671,6 @@ function startSessionServices(
                 panel.removeAttribute(cloudPage);
                 cloudPanel = undefined;
                 stopCloudSubmissions();
-                todo.stop();
                 throw error;
             }
         },

@@ -4,8 +4,16 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
-import { patchEntries, sha256File } from "./asar.js";
-import { LINK_NAME, PATCH_VERSION } from "./constants.js";
+import { runInNewContext } from "node:vm";
+import { patchEntries, readEntry, sha256File, withArchive } from "./asar.js";
+import { LINK_NAME, loaderStub, PATCH_VERSION } from "./constants.js";
+import { releaseManifestPath, releasePlatform, versionManifest } from "./release/manifest.js";
+import {
+    activeRelease,
+    releasePointer,
+    selectRelease,
+    stageCopyInstaller,
+} from "./release/store.js";
 import { createArchive } from "./test-support/archive.js";
 
 const load = createRequire(__filename);
@@ -20,6 +28,24 @@ function mockMacSigning(context: TestContext, compiled: string): void {
     };
     context.mock.method(copies, "signPatchedCopy", applyCopyIdentifier);
     context.mock.method(copies, "restoreMacMetadata", () => {});
+}
+
+function mockStockBuild(context: TestContext, compiled: string, archive: string) {
+    if (process.platform === "darwin") {
+        const signing = load(path.join(compiled, "mac/signing.js"));
+        return context.mock.method(signing, "verifyOfficialCopy", () => "official");
+    }
+    const rpm = load(path.join(compiled, "official-rpm.js"));
+    const empty = sha256File(path.join(path.dirname(archive), "codex"));
+    const archiveSha256 = sha256File(archive);
+    const rendererSha256 = sha256File(path.join(path.dirname(archive), "webview.asar"));
+    return context.mock.method(rpm, "requireCompatibleBuild", () => ({
+        archiveSha256,
+        rendererSha256,
+        binarySha256: empty,
+        backendSha256: empty,
+        launcherSha256: empty,
+    }));
 }
 
 function fixture(context: TestContext) {
@@ -54,20 +80,28 @@ function fixture(context: TestContext) {
         );
     } else {
         fs.writeFileSync(path.join(source, "ChatGPT"), "");
+        fs.writeFileSync(path.join(source, "codex-launcher"), "");
+        fs.writeFileSync(path.join(resources, "codex"), "");
+        createArchive(path.join(resources, "webview.asar"), []);
         fs.writeFileSync(path.join(source, "version"), "1.0");
         fs.writeFileSync(path.join(resources, "linux-package-metadata.json"), '{"version":"1.0"}');
         fs.writeFileSync(path.join(resources, "owl-electron-app.json"), "{}");
     }
     createArchive(archive, [
         { path: "package.json", data: Buffer.from('{"main":"main.js"}') },
-        { path: "main.js", data: Buffer.from("void 0;\n") },
+        { path: "main.js", data: "globalThis.launches++;\n" },
+        {
+            path: "webview/assets/composer.js",
+            data: "native.input();native.attach();native.send()",
+        },
     ]);
     const compiled = path.join(root, "dist", "installer");
     fs.cpSync(path.dirname(__dirname), path.dirname(compiled), { recursive: true });
     const installer = load(path.join(compiled, "install.js")) as typeof import("./install.js");
     const uninstaller = load(path.join(compiled, "restore.js")) as typeof import("./restore.js");
     mockMacSigning(context, compiled);
-    return { ...installer, ...uninstaller, archive, link, receipt, state, target };
+    const stock = mockStockBuild(context, compiled, archive);
+    return { ...installer, ...uninstaller, archive, link, receipt, state, target, stock };
 }
 
 function failReceiptRename(context: TestContext, receipt: string) {
@@ -155,4 +189,125 @@ test("copy receipts normalize optional fields and report the first invalid field
 
     write({ ...installed, target: { ...installed.target, path: "/wrong" }, mac: badMac });
     assert.throws(app.readState, { message: "install state mac.bootedAt is not a string" });
+});
+
+test("a fresh copy starts the stock program once and preserves the native composer", (context) => {
+    const app = fixture(context);
+    const original = sha256File(app.archive);
+    const startup = (file: string) =>
+        withArchive(file, (archive) => readEntry(archive, "main.js").toString());
+    const composer = (file: string) =>
+        withArchive(file, (archive) => readEntry(archive, "webview/assets/composer.js"));
+    assert.equal(app.install().action, "patched");
+    assert.equal(app.install().action, "unchanged");
+    assert.equal(startup(app.target), loaderStub() + startup(app.archive));
+    assert.deepEqual(composer(app.target), composer(app.archive));
+    const runtime = app.readState()?.loader.runtime;
+    assert.ok(runtime);
+    const loaded: string[] = [];
+    const sandbox = {
+        launches: 0,
+        process: { platform: process.platform, resourcesPath: path.dirname(app.target) },
+        require: (name: string) =>
+            name === "path" ? path : name === "fs" ? fs : loaded.push(name),
+    };
+    runInNewContext(startup(app.archive), sandbox);
+    assert.deepEqual(loaded, []);
+    assert.equal(sandbox.launches, 1);
+    runInNewContext(startup(app.target), sandbox);
+    assert.deepEqual(loaded, [runtime]);
+    assert.equal(sandbox.launches, 2);
+    assert.equal(app.restore().archiveHash, original);
+    assert.equal(sha256File(app.archive), original);
+});
+
+test("a 0.4.3 copy drops the legacy renderer by rebuilding only from the verified backup", (context) => {
+    const app = fixture(context);
+    const { state } = app.install();
+    const fresh = sha256File(app.target);
+    createArchive(app.target, [
+        { path: "package.json", data: '{"main":"main.js"}' },
+        { path: "main.js", data: loaderStub() + "legacy();" },
+        { path: "codex-enhancer-todo/boot.js", data: "legacy()" },
+    ]);
+    const patchedSha256 = sha256File(app.target);
+    const old = {
+        ...state,
+        patchVersion: "0.4.3",
+        files: { archive: { ...state.files.archive, patchedSha256 } },
+    };
+    app.writeState(old);
+    const backup = state.backup.archive;
+    fs.renameSync(backup, `${backup}.absent`);
+    assert.throws(app.install, /ENOENT|backup/);
+    assert.equal(sha256File(app.target), patchedSha256);
+    fs.writeFileSync(backup, "changed");
+    assert.throws(app.install, /checksum/);
+    assert.deepEqual(app.readState(), old);
+    assert.equal(sha256File(app.target), patchedSha256);
+    fs.renameSync(`${backup}.absent`, backup);
+    assert.equal(app.install().action, "patched");
+    assert.equal(sha256File(app.target), fresh);
+    assert.equal(app.install().action, "unchanged");
+    assert.equal(app.restore().archiveHash, sha256File(app.archive));
+});
+
+test("an unverified original or replaced installation cannot be patched over", (context) => {
+    const app = fixture(context);
+    const { state } = app.install();
+    app.writeState({ ...state, patchVersion: "0.4.3" });
+    app.stock.mock.mockImplementation(() => {
+        throw new Error("unknown build");
+    });
+    assert.throws(app.install, /unknown build/);
+    assert.equal(sha256File(app.target), state.files.archive.patchedSha256);
+    fs.copyFileSync(app.archive, app.target);
+    assert.throws(app.install, /changed after installation/);
+    assert.equal(sha256File(app.target), state.files.archive.originalSha256);
+});
+
+test("a staged installer replaces a legacy copy without running its old updater", (context) => {
+    const app = fixture(context);
+    const installed = app.install().state;
+    app.writeState({ ...installed, patchVersion: "0.4.3" });
+    const home = path.dirname(app.state);
+    const previous = versionManifest(path.join(home, "dist"), "0.9.26", releasePlatform());
+    delete previous.sessionProtocol;
+    fs.writeFileSync(releaseManifestPath(home), JSON.stringify(previous));
+    const candidate = path.join(home, "candidate");
+    fs.cpSync(path.join(home, "dist"), path.join(candidate, "dist"), { recursive: true });
+    const manifest = versionManifest(path.join(candidate, "dist"), "1.0.0", releasePlatform());
+    fs.writeFileSync(releaseManifestPath(candidate), JSON.stringify(manifest));
+    const store = path.join(home, "state/releases");
+    const current = sha256File(releaseManifestPath(home));
+    const prior = path.join(store, current);
+    fs.cpSync(path.join(home, "dist"), path.join(prior, "dist"), { recursive: true });
+    fs.copyFileSync(releaseManifestPath(home), releaseManifestPath(prior));
+    fs.writeFileSync(path.join(store, "active.json"), JSON.stringify({ current, previous: null }));
+    const stage = stageCopyInstaller(candidate, home);
+    assert.equal(releasePointer(store)?.current, current);
+    const compiled = path.join(stage, "dist/installer");
+    mockMacSigning(context, compiled);
+    mockStockBuild(context, compiled, app.archive);
+    const installer = load(path.join(compiled, "install.js")) as typeof import("./install.js");
+    assert.equal(installer.install().action, "patched");
+    assert.equal(activeRelease(store)?.version, "1.0.0");
+    assert.equal(selectRelease(stage, store).version, "1.0.0");
+    assert.equal(releasePointer(store)?.previous, current);
+    assert.throws(() => selectRelease(null, store), /session-only/);
+    assert.equal(app.restore().archiveHash, sha256File(app.archive));
+});
+
+test("a changed Linux renderer blocks first installation before any startup alteration", {
+    skip: process.platform !== "linux",
+}, (context) => {
+    const app = fixture(context);
+    const original = sha256File(app.archive);
+    const renderer = path.join(path.dirname(app.archive), "webview.asar");
+    createArchive(renderer, [{ path: "other.js", data: "changed()" }]);
+    assert.throws(app.install, /verified RPM/);
+    assert.equal(sha256File(app.target), original);
+    assert.equal(sha256File(app.archive), original);
+    assert.equal(app.readState(), null);
+    assert.equal(fs.existsSync(app.link), false);
 });

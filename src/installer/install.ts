@@ -36,15 +36,21 @@ import {
     verifyEmbeddedIntegrity,
 } from "./mac/integrity.js";
 import { signEmbeddedCopy, verifyOfficialCopy } from "./mac/signing.js";
+import { requireCompatibleBuild } from "./official-rpm.js";
 import * as paths from "./paths.js";
-import { selectRelease } from "./release/store.js";
+import {
+    needsRuntimeUpgrade,
+    releasePointer,
+    releaseStore,
+    selectRelease,
+} from "./release/store.js";
+import { hasStartupLoader, patchStartupArchive, requiresLoaderUpgrade } from "./startup-archive.js";
 import { publishFile } from "./system-files.js";
-import { hasStartupLoader, patchStartupArchive } from "./todo-native.js";
 
 export type InstallState = ReturnType<typeof parseState>;
 
 export interface InstallResult {
-    action: "unchanged" | "patched" | "already-patched";
+    action: "unchanged" | "patched";
     state: InstallState;
     source: Detection;
     copy: Detection;
@@ -229,21 +235,20 @@ function prepareCopy(source: Detection): Detection {
 }
 
 export function assertBackupDigest(state: InstallState): void {
-    if (sha256File(state.backup.archive) !== state.files.archive.originalSha256)
+    if (
+        !fs.lstatSync(state.backup.archive).isFile() ||
+        sha256File(state.backup.archive) !== state.files.archive.originalSha256
+    )
         throw new Error("stored archive backup no longer matches its checksum");
 }
 
 function previousPatch(currentHash: string): InstallState | null {
     const state = readState();
-    if (
-        state?.status !== "installed" ||
-        state.target.path !== paths.testApp ||
-        state.files.archive.patchedSha256 !== currentHash
-    ) {
-        return null;
-    }
+    if (state?.status !== "installed") return null;
+    if (state.files.archive.patchedSha256 !== currentHash)
+        throw new Error("the copy archive changed after installation");
     assertMacMetadataAvailable(state.backup.archive);
-    if (state.patchVersion !== PATCH_VERSION) assertBackupDigest(state);
+    assertBackupDigest(state);
     return state;
 }
 
@@ -282,12 +287,11 @@ function backupCopy(copy: Detection, currentHash: string): string {
     return backupPath;
 }
 
-function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: string): boolean {
+function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: string): void {
     const { archivePath, main: entry } = copy.archive;
     const stub = Buffer.from(loaderStub());
-    const startup = patchStartupArchive(archivePath, entry, stub, originalSha256, "copy");
-    if (startup) verifyPatch(backupPath, archivePath, entry, startup);
-    return startup !== undefined;
+    const startup = patchStartupArchive(archivePath, entry, stub, originalSha256);
+    verifyPatch(backupPath, archivePath, entry, startup);
 }
 
 function buildState(
@@ -318,32 +322,67 @@ function buildState(
 }
 
 function activateInitialRelease(): void {
-    const manifest = path.join(paths.root, "release.json");
+    const existing = releasePointer(releaseStore());
+    if (existing && !needsRuntimeUpgrade()) return;
+    const candidate = path.dirname(paths.outputDir);
+    const manifest = path.join(candidate, "release.json");
+    if (fs.existsSync(manifest)) selectRelease(candidate);
+    else if (existing) throw new Error("upgrade this copy with a verified session-only package");
+}
+
+function verifyCopyUpgrade(state: InstallState, source: Detection, copy: Detection) {
     if (
-        fs.existsSync(manifest) &&
-        !fs.existsSync(path.join(paths.stateDir, "releases", "active.json"))
-    ) {
-        selectRelease(paths.root);
+        state.app.entry !== copy.archive.main ||
+        state.app.codexVersion !== copy.codexVersion ||
+        state.files.archive.path !== copy.archive.relativeArchive ||
+        !hasStartupLoader(copy.archive.archivePath, copy.archive.main)
+    )
+        throw new Error("the copy no longer matches the recorded build");
+    const hash = state.files.archive.originalSha256;
+    if (copy.platform === "darwin") {
+        verifyOfficialCopy(source.appDir, source.archive.archivePath);
+        if (
+            source.codexVersion !== copy.codexVersion ||
+            sha256File(source.archive.archivePath) !== hash
+        )
+            throw new Error("the macOS source differs from the original signed build");
     }
+}
+
+function verifyLinuxBuild(copy: Detection, hash: string) {
+    const build = requireCompatibleBuild(copy.codexVersion);
+    const renderer = path.join(path.dirname(copy.archive.archivePath), "webview.asar");
+    if (
+        build.archiveSha256 !== hash ||
+        sha256File(renderer) !== build.rendererSha256 ||
+        sha256File(copy.binary) !== build.binarySha256 ||
+        sha256File(path.join(copy.appDir, "resources/codex")) !== build.backendSha256 ||
+        sha256File(locateApp(copy.appDir).startScript) !== build.launcherSha256
+    )
+        throw new Error("the copy does not match the verified RPM build");
 }
 
 function installLegacy(source: Detection): InstallResult {
     const copy = prepareCopy(source);
-    activateInitialRelease();
     const archivePath = copy.archive.archivePath;
     const currentHash = sha256File(archivePath);
     const previous = previousPatch(currentHash);
+    const originalSha256 = previous?.files.archive.originalSha256 ?? currentHash;
+    if (copy.platform === "linux") verifyLinuxBuild(copy, originalSha256);
     if (
-        previous?.patchVersion === PATCH_VERSION &&
+        previous &&
+        !requiresLoaderUpgrade(archivePath, previous.patchVersion) &&
         (copy.platform !== "darwin" || hasIsolatedMacBundleIdentifier(copy.appDir))
     ) {
+        activateInitialRelease();
         return { action: "unchanged", state: previous, source, copy };
     }
-    if (!previous) assertUnpatched(copy);
+    if (previous) verifyCopyUpgrade(previous, source, copy);
+    else assertUnpatched(copy);
+    activateInitialRelease();
     const file = linkFile(locateApp(copy.appDir).resourcesDir);
     assertIsolatedPath(file, source.appDir);
     const previousLink = readLink(file);
-    const originalSha256 = previous?.files.archive.originalSha256 ?? currentHash;
     const rollbackArchive = backupCopy(copy, currentHash);
     const backupPath = previous?.backup.archive ?? rollbackArchive;
     try {
@@ -353,12 +392,12 @@ function installLegacy(source: Detection): InstallResult {
             restoreMacMetadata(copy.appDir, backupPath);
             assertUnpatched(copy);
         }
-        const patched = patchStartupEntry(copy, backupPath, originalSha256);
+        patchStartupEntry(copy, backupPath, originalSha256);
         writeLink(file);
         signPatchedCopy(copy);
         const state = buildState(source, copy, originalSha256, backupPath);
         writeState(state);
-        return { action: patched ? "patched" : "already-patched", state, source, copy };
+        return { action: "patched", state, source, copy };
     } catch (error) {
         recover(error, [
             () => copyFile(rollbackArchive, archivePath),
@@ -399,8 +438,7 @@ function stageEmbeddedPatch(source: Detection, framework: string): InstallState 
     const integrity = verifyEmbeddedIntegrity(copy, binary);
     const backupPath = path.join(backup, source.archive.relativeArchive);
     const originalSha256 = sha256File(backupPath);
-    if (!patchStartupEntry(copy, backupPath, originalSha256))
-        throw new Error("the signed source already contains an Enhancer loader");
+    patchStartupEntry(copy, backupPath, originalSha256);
     writeLink(linkFile(locateApp(copy.appDir).resourcesDir));
     updateEmbeddedIntegrity(copy, integrity);
     setIsolatedMacBundleIdentifier(copy.appDir);
@@ -421,6 +459,13 @@ function withMacWorkspace<Result>(work: () => Result): Result {
 }
 
 function unchangedEmbeddedMac(source: Detection, state: InstallState): InstallResult {
+    if (
+        requiresLoaderUpgrade(
+            path.join(paths.testApp, state.files.archive.path),
+            state.patchVersion,
+        )
+    )
+        throw new Error("loader upgrade requires the verified original macOS build");
     activateInitialRelease();
     return { action: "unchanged", state, source, copy: detect(paths.testApp) };
 }
@@ -434,8 +479,18 @@ function installEmbeddedMac(
     if (targetExists) {
         if (!previous?.mac) throw new Error("existing macOS app copy has no signed bundle receipt");
         verifyBundleState(paths.testApp, previous);
-        if (previous.status === "installed" && hasIsolatedMacBundleIdentifier(paths.testApp))
-            return unchangedEmbeddedMac(source, previous);
+        if (previous.status === "installed") {
+            const archive = path.join(paths.testApp, previous.files.archive.path);
+            if (
+                !requiresLoaderUpgrade(archive, previous.patchVersion) &&
+                hasIsolatedMacBundleIdentifier(paths.testApp)
+            )
+                return unchangedEmbeddedMac(source, previous);
+            const original = previous.mac.originalCodeHash;
+            verifyBundleState(officialBackup(original), { ...previous, status: "removed" });
+            if (verifyOfficialCopy(source.appDir, source.archive.archivePath) !== original)
+                throw new Error("loader upgrade requires the original signed macOS build");
+        }
     }
     activateInitialRelease();
     return withMacWorkspace(() => {
