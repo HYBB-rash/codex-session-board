@@ -400,3 +400,89 @@ test("neither a draft acknowledgement nor a stale detail overrides a conflicting
     client.queries = [runningDetail(collision)];
     await assert.rejects(board.verifyEdit(key(id)));
 });
+
+test("a confirmation arriving between pages updates only its own row", async () => {
+    const { client, board, snapshot } = clientDirectory(owner);
+    const ready = { ...chat, asyncStatus: 3 };
+    client.pages = [[ready]];
+    client.queries = [runningDetail(ready)];
+    await snapshot();
+    client.confirmation = {
+        revision: 1,
+        row: {
+            id,
+            title: "confirmed",
+            archived: false,
+            origin: null,
+            projectId: null,
+            updatedAt: 30,
+        },
+    };
+    client.pages = [
+        [ready],
+        async () => {
+            await board.receiveConfirmation(1);
+            return [ready, work];
+        },
+    ];
+    const result = await snapshot();
+    assert.deepEqual(activeIdentities(result, owner.accountScope), new Set([key(id), key(other)]));
+    assert.equal(result.sessions[0].title, "confirmed");
+    assert.deepEqual(client.saves, [key(id)]);
+});
+
+for (const mode of ["chat", "work"]) {
+    test(`${mode} disconnect during a page retires that request and recovers sessions independently`, {
+        timeout: 5000,
+    }, async () => {
+        const { client, board, snapshot } = clientDirectory(owner);
+        const ready = { ...entry(id, mode, "current"), asyncStatus: 3 };
+        const sibling = { ...entry(other, mode, "sibling"), asyncStatus: 3 };
+        client.pages = [[ready, sibling]];
+        client.queries = [runningDetail(ready), runningDetail(sibling)];
+        assert.equal((await snapshot()).sessions.length, 2);
+        const retired = board.generation();
+        const held = Promise.withResolvers();
+        const request = Promise.withResolvers();
+        client.pages = [
+            [{ ...ready, displayTitle: "stale" }],
+            () => {
+                request.resolve();
+                return held.promise;
+            },
+        ];
+        const late = snapshot();
+        await request.promise;
+        client.online = false;
+        board.clientDisconnected();
+        const disconnected = await snapshot(false);
+        assert.deepEqual(activeIdentities(disconnected, owner.accountScope), new Set());
+        assert.deepEqual(disconnected.archivedSessions, []);
+        assert.equal(board.generation(), undefined);
+        client.online = true;
+        client.pages = [[ready], [ready, sibling]];
+        client.queries = [runningDetail(ready)];
+        const partial = await snapshot();
+        const generation = board.generation();
+        assert.notEqual(generation, retired);
+        assert.equal(
+            board.followSubmission(retired, third, {
+                mode,
+                draftId: `local-chatgpt:${third}`,
+                projectId: null,
+            }),
+            false,
+        );
+        assert.equal(partial.sessions[0].title, "current");
+        assert.equal(partial.recoveringSessions[0].lastState, "in_progress");
+        await assert.rejects(board.open(key(other)));
+        held.resolve([entry(third, mode)]);
+        await assert.rejects(late, /工作区已变更/);
+        assert.deepEqual(await snapshot(false), partial);
+        client.queries.push(runningDetail(sibling));
+        const restored = await snapshot();
+        assert.equal(restored.sessions.length, 2);
+        assert.deepEqual(restored.recoveringSessions, []);
+        assert.deepEqual(client.saves, [key(id), key(other)]);
+    });
+}

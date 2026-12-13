@@ -378,6 +378,7 @@ function startSessionServices(
         save: (update) => ipcRenderer.invoke("codex-enhancer:cloud-board-records", update),
     });
     const stopCloudWatch = board.watchCloudAccount(cloud.sync);
+    window.addEventListener("offline", cloud.clientDisconnected, { signal });
     signal.addEventListener(
         "abort",
         () => {
