@@ -5877,3 +5877,88 @@ test("persistent exec sessions require matching directory and history while inte
     assert.deepEqual(service.snapshot().sessions, []);
     await assert.rejects(service.request("/api/open", { id: first }));
 });
+
+test("ordinary session priorities and lifecycle survive removal of the entire retired service", async (context) => {
+    const { service, native } = fixture(context);
+    const root = await taskFilesFixture(context, native),
+        home = join(root, "one");
+    await mkdir(home);
+    const { writes } = archiveFixture(native);
+    native.history = () => [
+        { id: "done", status: "completed", items: [{ type: "userMessage", id: "initial" }] },
+    ];
+    const files = native.files;
+    assert(files);
+    const access: string[] = [];
+    native.files = async (method, params, route) => {
+        if (JSON.stringify(params).includes("enhancer-todos-v1-")) access.push(method);
+        return files(method, params, route);
+    };
+    await service.refresh();
+    const { accountScope: scope } = service.snapshot();
+    const card = () => {
+        const row = service.snapshot().sessions.find((x) => x.id === second);
+        assert(row);
+        return row;
+    };
+    const priorities = join(home, `enhancer-priorities-v1-${scope}`);
+    assert.equal(card().priorityRevision?.recordKey, `session.${second}`);
+    const guard = join(priorities, "migration-v1.json");
+    const marker = {
+        schema: 1,
+        scope,
+        storeId: await readFile(join(priorities, "identity"), "utf8"),
+        digest: "0".repeat(64),
+        blocked: [first],
+    };
+    await writeFile(guard, JSON.stringify(marker));
+    await writeFile(
+        join(priorities, `todo.${crypto.randomUUID()}.9.json`),
+        JSON.stringify({ operation: crypto.randomUUID(), version: 9, value: "high" }),
+    );
+    await service.refresh();
+    const edit = (value: string | null) => ({
+        ...card().priorityRevision,
+        accountScope: scope,
+        id: second,
+        hostId: localHostId,
+        kind: "session",
+        operation: crypto.randomUUID(),
+        value,
+    });
+    for (const value of ["high", "medium", "low", null]) {
+        const request = edit(value);
+        await service.request("/api/priority", request);
+        await service.request("/api/priority", request);
+        assert.equal(card().priority, value ?? undefined);
+    }
+    assert.equal(card().priorityRevision?.version, 4);
+    const stale = edit("high");
+    await writeFile(guard, JSON.stringify({ ...marker, blocked: [second] }));
+    await assert.rejects(service.request("/api/priority", stale));
+    await service.refresh();
+    assert.equal(card().priorityRevision, undefined);
+    assert.equal(card().priority, undefined);
+    for (const endpoint of ["open", "options", "run", "delete", "delete-status", "reconcile"])
+        await assert.rejects(service.request(`/api/todo/${endpoint}`, {}), /退役|不兼容/);
+    await assert.rejects(service.request("/api/priority", { ...stale, kind: "todo" }));
+    await assert.rejects(
+        service.request("/api/column-sort", {
+            state: "todo",
+            field: "updated_at",
+            direction: "asc",
+            version: 0,
+        }),
+    );
+    for (const path of ["/api/sessions", "/api/refresh"]) {
+        const snapshot = (await service.request(path, {})) as object;
+        assert(!Object.keys(snapshot).some((key) => /^todo/i.test(key)));
+    }
+    const applied = await service.update({ ...archiveClick(card()), intent: "defer" });
+    assert.equal(applied.session.state, "deferred");
+    await service.update({ ...archiveClick(card()), intent: "resume-automatic" });
+    await service.request("/api/archive", archiveClick(card()));
+    assert.deepEqual(writes, [second]);
+    assert.deepEqual(access, []);
+    assert(!(await readdir(home)).some((x) => x.startsWith("enhancer-todos-v1-")));
+});
