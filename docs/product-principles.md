@@ -16,7 +16,7 @@ This document and its Chinese translation are the project’s sole product defin
 
 ## 2. Session identity and management ownership
 
-- Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Existing standalone to-dos remain outside this definition.
+- Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Preserve retired to-dos only for verification and migration.
 - Verify Chat, Work, and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
 - For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
 - The owning host is authoritative for each Codex session’s single lifecycle record. The local host can operate independently. Verify whether local, SSH, and Remote Control routes reach that record. Disable relevant management writes wherever ownership is unproven.

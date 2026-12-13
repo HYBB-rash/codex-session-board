@@ -48,8 +48,8 @@ Chat and Work sorting uses reply times the client has already confirmed. Sorting
 
 When the user closes an overlay opened by the board, focus returns to the originating card. If the card was replaced, look up its current node by identity. Native navigation leaves focus with the destination so the old board cannot steal it. [Navigation and layout](navigation.md) · [Replaced-node regression](../../acceptance/verify-host-mount.mjs)
 
-## TODO launch validation
+## Rechecks, priorities and old input
 
-The native editor uses the path registered by the user, while execution needs the working directory resolved by the target host. These paths can differ for the default workspace or a symlinked project. Validate model, reasoning effort, and explicit speed against the final execution target, especially when the host chooses a different model during session creation. [Launch service](../../src/extensions/todo/service.ts) · [First-turn preparation](../../src/extensions/todo/execution.ts)
+[Notifications](../../src/runtime/board/observation.ts) coalesce within the owning window. A check takes its batch at the start so changes arriving during reads remain queued. Directory discovery, active checks, failure backoff and rotating history checks serve different gaps. Native history orders turns even when timestamps match. Disconnects revoke the visit. Filters and pagination preserve its scope. [Host regressions](../../src/extensions/discovery.test.ts)
 
-Successful session creation confirms the execution container. If the first turn may have been sent and its receipt is missing, check the user message ID on the original host and session before completing the TODO handoff. A rerun can send again, and deletion would discard the evidence for readback. [Launch claim](../../src/extensions/todo/run-claim.ts) · [Launch and recovery regressions](../../src/extensions/todo/service.test.ts)
+[Session priorities](../../src/extensions/session-authority/priority.ts) use the host’s session key. Verify an unmigrated priority store before enabling edits. After migration, isolate only conflicted records. [Reconcile earlier submissions](../../scripts/session-retirement.md) by host, session, client message ID and confirmed revision. Keep uncertain sends pending without replay or worktree changes.

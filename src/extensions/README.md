@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 Follow `observeThread` and `updateSession` for [scans and manual saves](../../docs/subsystems/board-edits.md). Save receipts and snapshots share session-link eligibility.
 
-One scan routes writable sessions to immediate observation or history. Recency alone qualifies the first twelve. Dirty and pending sessions use separate criteria. [Scan regression](discovery.test.ts)
+[Window events](../runtime/board/observation.ts) wake targeted checks. Bounded [scans](discovery.test.ts) cover startup and missed signals.
 
 [Side-chat scans](side-chat-scan.ts) share parent lookup. Failed reads retain a visible prior root only without a native relation.
 
@@ -16,7 +16,7 @@ Availability, navigation, links and priority use the current connection's direct
 
 See [recovery](../../docs/subsystems/recovery.md) for writes, claims, replay and restore, and [migration](../migration/README.md) for imports. Archive results and migration previews restore receipts after reconnect.
 
-The [TODO composer](../installer/todo-native-bridge.ts) shares decoding across pick and save, and shares attachment limits with the [host store](session-authority/todo-store.ts). Each checks its input.
+[Priorities](session-authority/priority.ts) use session keys. [Legacy recovery](../../scripts/session-retirement.md) runs separately.
 
 [Settings](settings.ts) shares validation and projection, keeping obsolete fields inactive.
 

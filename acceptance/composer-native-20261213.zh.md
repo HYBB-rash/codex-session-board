@@ -49,10 +49,10 @@
 
 | 变化 | 适配与验证 |
 | --- | --- |
-| `unKi` 变为 `A4AC` | 前两个新构建的 Composer 同为 `586229.4add0d99e1.js`，最新版为 `586229.c7c82fb943.js`。手工核对了路由、账号、草稿 ID、项目回退、附件、预热、按钮与回车共用的处理器和两条直发回调。[渲染绑定](../src/installer/todo-native-composer-261209.ts) |
-| 设置模块变体和调用形状变化 | 模型 setter 先解构选项，须更早阻止写入全局默认值。计划、权限和环境选择器的读取与订阅方式变化。手工核对 React 导入和各设置写入函数。按归档指纹和原文变体绑定，未命中时停用受影响能力。[设置绑定](../src/installer/todo-native-settings-261209.ts) · [官方窗口](../src/installer/official/todo.ts) |
+| `unKi` 变为 `A4AC` | 前两个新构建的 Composer 同为 `586229.4add0d99e1.js`，最新版为 `586229.c7c82fb943.js`。手工核对了路由、账号、草稿 ID、项目回退、附件、预热、按钮与回车共用的处理器和两条直发回调。渲染绑定（`90495545:src/installer/todo-native-composer-261209.ts`） |
+| 设置模块变体和调用形状变化 | 模型 setter 先解构选项，须更早阻止写入全局默认值。计划、权限和环境选择器的读取与订阅方式变化。手工核对 React 导入和各设置写入函数。按归档指纹和原文变体绑定，未命中时停用受影响能力。设置绑定（`90495545:src/installer/todo-native-settings-261209.ts`） · 官方窗口（`90495545:src/installer/official/todo.ts`） |
 | 草稿槽写入位置缺失 | 原索引找到了 Composer 和设置候选，遗漏实际写入 `homeDraftClientThreadId` 的 `Q8aV`。增加草稿赋值和自动提交角色，区分简单复制。工具仍不判断接管语义。[分析回归](../scripts/composer-build.test.mjs) |
-| 默认工作区无法执行 | 结构化 `granular` 审批被旧快照丢弃，执行拒绝该模式。`41126` 也观察到结构化审批，不能归因为本次新增。[契约](../src/composer/contract.ts)保留五个布尔值，[恢复](../src/installer/todo-native-bridge.ts)和[首轮](../src/extensions/todo/execution.ts)分别核对。原提交协议、速度的卡片归属和防重流程不变。 |
+| 默认工作区无法执行 | 结构化 `granular` 审批被旧快照丢弃，执行拒绝该模式。`41126` 也观察到结构化审批，不能归因为本次新增。契约（`90495545:src/composer/contract.ts`）保留五个布尔值，恢复（`90495545:src/installer/todo-native-bridge.ts`）和首轮（`90495545:src/extensions/todo/execution.ts`）分别核对。原提交协议、速度的卡片归属和防重流程不变。 |
 
 首次调试中，第二窗口曾在启动期间加载失败。改为等待首次加载完成，再重载并接管模块。旧验收脚本也曾在按钮仍禁用时点击，或在写入完成前读卡片。新脚本等按钮可用和具体修订落盘。候选 `0.7.80` 的启动测试全局模拟路径存在，误报社区客户端。`8b25fe9b` 改用临时启动文件，保留校验。
 

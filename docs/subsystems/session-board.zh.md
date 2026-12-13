@@ -48,8 +48,8 @@ Chat 和 Work 排序使用客户端已经确认的回复时间。排序、查找
 
 用户关闭看板打开的浮层时，焦点回到原卡片，卡片已重建时按身份寻找当前节点。原生导航主动换页时，焦点归目的地所有，避免旧看板夺回焦点。[导航与布局](navigation.zh.md) · [替换节点回归](../../acceptance/verify-host-mount.mjs)
 
-## TODO 启动校验
+## 复核、优先级和旧输入
 
-原生编辑器使用用户登记的路径，执行需要目标主机解析后的工作目录。两种路径在默认工作区或符号链接项目下可以不同。模型、推理强度和显式速度要按最终执行目标复核，尤其是创建会话时宿主改用了另一个模型的情况。[启动服务](../../src/extensions/todo/service.ts) · [首轮准备](../../src/extensions/todo/execution.ts)
+[通知](../../src/runtime/board/observation.ts)合并同一窗口的变化。核对开始时取走当前批，期间收到的变化留给下一批。目录发现、执行中复查、失败退避和历史轮转各有用途。更新时间相同的两轮仍须按原生历史排序。断线撤销当前身份，筛选和翻页保留授权范围。[跨主机回归](../../src/extensions/discovery.test.ts)
 
-创建会话成功只确认了执行容器。首轮可能已发却丢回执时，需要在原主机和原会话按用户消息 ID 核对，才能决定 TODO 是否完成交接。此时重跑可能重复发送，删除会丢失核对依据。[启动认领](../../src/extensions/todo/run-claim.ts) · [启动与恢复回归](../../src/extensions/todo/service.test.ts)
+[会话优先级](../../src/extensions/session-authority/priority.ts)只使用所属主机的会话键。未交接的旧优先级库需要先核实范围，完成交接后仅隔离冲突记录。旧首发按所属主机、会话、客户端消息 ID 和已确认版本[单独核对](../../scripts/session-retirement.md)。任何不确定的首发都保留为未决，不自动重发或操作工作树。

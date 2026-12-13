@@ -16,7 +16,7 @@
 `candidate-0473-deb-41126-clean.log` 与 `candidate-0473-deb-101703-clean.log` 包含实际选择的 `gpt-6.1-sol` 和 `medium`、两次保存的附件摘要和双窗口隔离。
 本地生成目录 `state/acceptance/composer-20261208/` 保留 `candidate-0473-deb-<构建>-<场景>.log`、`candidate-0473-rpm-<构建>-<场景>.log` 及其退出码。构建来源、归档 SHA-256、factory 范围及重建索引命令见[构建分析回执](composer-build-analysis-20261208.zh.md)。
 
-标注测试调用实际宿主回调，未在标注菜单重放整条操作。窗口测试观察关闭和重开导致的实际挂载替换。同会话挂载替换、重复挂载、归属变化、旧异步响应和输入冲突的细粒度断言见 [bridge 回归](../src/installer/todo-native-bridge.test.ts)。账号和模型服务使用隔离测试数据，现场范围为 Linux x64。其他平台和真实账户未纳入本次现场验收。
+标注测试调用实际宿主回调，未在标注菜单重放整条操作。窗口测试观察关闭和重开导致的实际挂载替换。同会话挂载替换、重复挂载、归属变化、旧异步响应和输入冲突的细粒度断言见 bridge 回归（`90495545:src/installer/todo-native-bridge.test.ts`）。账号和模型服务使用隔离测试数据，现场范围为 Linux x64。其他平台和真实账户未纳入本次现场验收。
 
 两份官方构建在同一离线配置的普通项目会话中都只提供 `This computer`，普通权限下拉也不可用。补验发现旧实现会把已有工作树设置静默改为本机。修复后打开会话时核对实际工作树类型与起点，宿主回退则报告部分恢复并保护保存。两份构建均验证权限恢复和工作树不可用的失败路径。这轮运行结束时尚未验收可选择工作树时的成功往返。`deb-41126-settings-availability.jsonl` 和 `deb-101703-settings-availability.jsonl` 保留了离线探测结果。
 
@@ -61,7 +61,7 @@ python3 -B scripts/board-candidate.py build --ref 5171d9df --version 0.4.77
 
 ## 独立接入与提交
 
-独立实现者以新的上下文只接收公开类型、调用示例和诊断说明。实验在功能层增加保存前的空白检查，有附件时仍允许保存，继续携带原接管请求 ID。实验没有读取 bundle 或修改适配器。[示例实现](../src/runtime/board/composer-example.ts)与其[契约回归](../src/runtime/board/composer-example.test.ts)可以复核结果。
+独立实现者以新的上下文只接收公开类型、调用示例和诊断说明。实验在功能层增加保存前的空白检查，有附件时仍允许保存，继续携带原接管请求 ID。实验没有读取 bundle 或修改适配器。示例实现（`90495545:src/runtime/board/composer-example.ts`）与其契约回归（`90495545:src/runtime/board/composer-example.test.ts`）可以复核结果。
 
 | 提交 | 交付 |
 | --- | --- |

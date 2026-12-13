@@ -6,7 +6,7 @@
 
 ## 官方窗口与扩展的边界
 
-官方客户端负责 Agent 执行。Enhancer 通过当前窗口的登录、连接和原生分区映射管理会话。窗口能显示某条会话，只能作为定位线索。写入前还须按账号核实目标会话在 Codex 所属主机或 ChatGPT 工作区的身份。[复用连接的决策](../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md) · [桌面请求与连接归属](subsystems/desktop-requests.zh.md)
+官方客户端负责 Agent 执行。Enhancer 通过当前窗口的登录与连接管理真实会话。原生分区仅提供历史位置。窗口能显示某条会话，只能作为定位线索。写入前还须按账号核实目标会话在 Codex 所属主机或 ChatGPT 工作区的身份。[复用连接的决策](../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md) · [桌面请求与连接归属](subsystems/desktop-requests.zh.md)
 
 官方窗口启动器使用由 Chromium 持有的回环调试端点。试验中的管道随最后一个持有进程退出而关闭，端口接入使看板服务重连时官方窗口仍可运行，并保留官方应用包和签名。回环监听限制网络来源，同一用户的其他进程仍可能访问该端点。[启动实现](../src/installer/official/launch.ts) · [安装与恢复](../README.md)
 
@@ -20,7 +20,7 @@ flowchart TD
     E --> W[Window watch IDs]
     D[DesktopRuntime] --> S[BoardService + CloudBoard]
     D --> C[DesktopConnection + native sends]
-    D --> P[Observation timer + IPC]
+    D --> P[Native events + bounded checks + IPC]
     D --> U[UiHost]
     R -.-> D
     C -.-> W
@@ -45,3 +45,5 @@ flowchart TD
 Codex 核对把宿主账本、当前连接和执行实例分开。未加载实例可能把执行中的同一轮返回为中断。中断和系统错误下的失败须有同轮持久终止边界，确认本人停止还要求当前窗口的原生操作回执。[阶段判断](../src/extensions/activity.ts)和[恢复](subsystems/recovery.zh.md)分别约束归列和写入。
 
 [看板](../src/runtime/board/authority/cloud-board.ts)根据客户端会话记录的来源标记区分 Chat 和 Work。这里的 `cloud` 指 ChatGPT 工作区的数据通道，不说明执行地点。显式同步与[窗口被动观察](subsystems/session-board.zh.md#client-data)共用身份核对，目录与决定分开提交。目录能跨重启保留，依赖执行事实的操作须在当前访问重验资格。[恢复边界](product-principles.zh.md#connectivity-and-recovery)
+
+[窗口事件](../src/runtime/board/observation.ts)唤醒对应会话的核对。事件可重复或缺失，持有账本的实例也可能没有执行本轮。后台暂存本次读取，复用同一访问内的稳定视图，当前授权始终重新核对。连接换代立即撤销原访问。[保全工具](../scripts/session-retirement.md)独立处理旧待办材料，运行时只使用会话优先级和迁移冲突清单。
