@@ -322,6 +322,84 @@ async function verifyModeLock(client, controls, id, mode) {
     await until(() => client.evaluate(`!${action("scrim")}`), "back at the board");
 }
 
+async function holdNotePublication({ id, version }) {
+    const entry = document.querySelector('script[type=module][src*="/assets/348410."]');
+    const modules = (await import(entry.src)).__webpack_require__;
+    const scope = modules("iDH4").lv().scope;
+    const original = modules("Dgwo");
+    const client = original.V(scope, "local");
+    const gate = Promise.withResolvers();
+    const state = {
+        attempts: 0,
+        fail: gate.resolve,
+        restore() {
+            gate.resolve();
+            modules.c.Dgwo.exports = original;
+            delete window.noteGate;
+        },
+    };
+    async function intercept(method, params, options) {
+        if (
+            method === "command/exec" &&
+            params.command?.[3] === "enhancer-ledger-publication" &&
+            params.command[6] === `${id}.${version + 1}.json` &&
+            /\/enhancer-tasks-v1-[a-f0-9]+$/.test(params.cwd)
+        ) {
+            state.attempts++;
+            await gate.promise;
+            throw Error("fixture rejected note publication");
+        }
+        return client.sendRequest(method, params, options);
+    }
+    const observed = new Proxy(
+        {},
+        { get: (_, name) => (name === "sendRequest" ? intercept : client[name]) },
+    );
+    modules.c.Dgwo.exports = {
+        ...original,
+        V: (owner, host) =>
+            owner === scope && host === "local" ? observed : original.V(owner, host),
+    };
+    window.noteGate = state;
+}
+
+async function verifyPendingNote(client, controls, original, mode, text) {
+    const { click, pressEscape, modeControl } = controls;
+    const editor = control("editor");
+    await client.call(holdNotePublication, { id: original.id, version: original.version });
+    try {
+        await click(control("save"));
+        await until(
+            () => client.evaluate(`window.noteGate.attempts && ${editor}.ariaBusy === 'true'`),
+            "pending note publication",
+        );
+        await pressModeShortcut(client, controls);
+        await pressEscape();
+        await click(control("cancel"));
+        await client.evaluate(
+            `${control("edit-form")}.requestSubmit(); ${control("board-collapse")}.click()`,
+        );
+        const state = () =>
+            client.evaluate(
+                `[${modeControl}.ariaLabel,${editor}?.open,${control("note")}?.value,window.noteGate.attempts]`,
+            );
+        assert.deepEqual(await state(), [mode, true, text, 1]);
+        await client.evaluate("window.noteGate.fail()");
+        await until(
+            () =>
+                client.evaluate(
+                    `${editor}.ariaBusy === 'false' && ${control("notice")}.textContent.includes('修改未保存')`,
+                ),
+            "failed note remained editable",
+        );
+        await pressModeShortcut(client, controls);
+        assert.deepEqual(await state(), [mode, true, text, 1]);
+        mark("rejected-note", { id: original.id, mode, attempts: 1, retained: true });
+    } finally {
+        await client.evaluate("window.noteGate.restore()");
+    }
+}
+
 export async function verifyEdits(client, id, controls) {
     const { click, pressEscape, modeControl, modeShortcut } = controls;
     await controls.enter();
@@ -340,6 +418,7 @@ export async function verifyEdits(client, id, controls) {
             assert.deepEqual(await editing(), [true, text]);
             editingMode = await client.evaluate(`${modeControl}.ariaLabel`);
             mark("shortcut-with-unsaved-note", { id, mode, editingMode });
+            await verifyPendingNote(client, controls, original, mode, text);
         }
         if (finish === "escape") await pressEscape();
         else await click(control(finish));
