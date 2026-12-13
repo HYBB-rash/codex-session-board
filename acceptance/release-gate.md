@@ -25,12 +25,12 @@ python3 -B acceptance/release_gate.py --identify \
     {
       "check": "linux-delivery",
       "platform": "linux-x86_64",
-      "version": "0.7.47",
+      "version": "0.9.78",
       "archiveSha256": "发行归档指纹",
       "runtimeSha256": "运行文件指纹",
       "host": {"os": "linux", "arch": "x86_64", "machine": "隔离主机", "codexBuild": "目标版本"},
       "operator": "验收人",
-      "observedAt": "2026-12-11T12:00:00+08:00",
+      "observedAt": "2026-12-14T06:00:00+08:00",
       "assertions": [
         {"index": 1, "status": "pass", "observation": "实测结果", "artifacts": [{"path": "logs/run.txt", "sha256": "附件指纹"}]}
       ]
@@ -55,3 +55,22 @@ python3 -B acceptance/release_gate.py \
 ```
 
 只有 `releaseReady: true` 且退出码为 `0` 才表示完整门槛通过。退出 `1` 表示输入、自动检查、交付物或现场断言失败。退出 `2` 表示仍缺少现场证据或其他待验证项。缺少归档、缺少安装方式、缺少附件、过期记录、跳过测试和失败测试都会保持未通过。
+
+## 2026 年 12 月收敛候选
+
+当前清单有 22 个共享操作、7 个 CLI 命令、12 组交付目标。40 项还有现场断言。自动入口按清单逐名核对生产回归的 TAP 结果。漏跑、跳过、重名、断言错配和归档混入已退役文件须单独核查，不得以套件退出成功代替。保留 TAP 的 `TODO` 指令判定。
+
+- 复核本机和 SSH 的执行证据、系统失败、停止归因、旧版 v2/v8/v7 更正和人工决定保护。等待期间不得归档。冷启动、事件遗漏、同秒新轮、读取中再次通知和重连分别复验。
+- 记录 33 条正常会话与另有 3 条异常时的全部发布及侧栏和看板节点。账号、单主机和隐藏阅读器撤权须含迟到结果。保留原生草稿。
+- 以[数据保全步骤](../scripts/session-retirement.zh.md)核对每个范围、原件和逐条回执。在线副本只证明取样时可取回。缺连接、未停写、待处置或未核实的数据不得切换。旧 HTTP 请求必须明确失败。
+- 从同一归档分平台复验全新安装、旧补丁升级、未知构建拒绝、回退及卸载。旧写端不可打开新账本。模拟宿主不能满足正式进程所有权条件。
+
+在隔离 Linux RPM 环境中解包候选后逐项复验双入口。`reconnect` 只终止来宾中核实过的看板子进程，检查同一文档重连、旧请求取消、单次挂载和新请求读回。保留每项原始回执及隔离条件。
+
+```bash
+for scenario in ordinary enter attachments worktree windows stop lifecycle reconnect; do
+  bash acceptance/live/composer/run-rpm-composer.sh "$EXTRACTED_LINUX" "$scenario" || exit 1
+done
+```
+
+离线导航夹具为两项账号读取提供合成身份，原生派发仍走隔离 API 密钥与回环模型。它验证草稿首发、焦点和同一浮窗，不能代替真实登录、账号切换或线上服务回执。任何平台都不得由另一平台的结果推定通过。
