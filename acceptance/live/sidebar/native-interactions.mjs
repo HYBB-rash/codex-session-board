@@ -219,6 +219,66 @@ async function pressModeShortcut(client, { modeShortcut }) {
     );
 }
 
+async function verifySidebarEdit(client, controls, id, mode) {
+    const sidebar = `document.querySelector('[data-codex-enhancer-tasks]')?.shadowRoot`;
+    await until(
+        () => client.evaluate(`!!${sidebar}?.querySelector('[data-task-id="${id}"]')?.draggable`),
+        "movable session in task sidebar",
+    );
+    await client.call((id) => {
+        const root = document.querySelector("[data-codex-enhancer-tasks]").shadowRoot;
+        const card = root.querySelector(`[data-task-id="${id}"]`);
+        const target = root.querySelector('[data-task-state="deferred"]');
+        const dataTransfer = new DataTransfer();
+        const send = (element, type) =>
+            element.dispatchEvent(
+                new DragEvent(type, {
+                    dataTransfer,
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                }),
+            );
+        send(card, "dragstart");
+        send(target, "dragover");
+        send(target, "drop");
+        send(card, "dragend");
+    }, id);
+    const dialog = `${sidebar}.getElementById('editor')`;
+    const input = `${sidebar}.getElementById('defer-reason')`;
+    await until(
+        () => client.evaluate(`${dialog}.open && ${sidebar}.activeElement === ${input}`),
+        "sidebar deferral editor",
+    );
+    const text = "等待输入";
+    await client.send("Input.imeSetComposition", {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+    });
+    await client.send("Input.insertText", { text });
+    assert.equal(await client.evaluate(`${input}.value`), text);
+    await pressModeShortcut(client, controls);
+    await controls.click(controls.modeControl);
+    await client.evaluate(`${expand}.click()`);
+    assert.deepEqual(
+        await client.evaluate(
+            `[${dialog}.open,${input}.value,${controls.modeControl}.ariaLabel,!!${board}]`,
+        ),
+        [true, text, mode, false],
+    );
+    await client.evaluate(`${input}.focus()`);
+    await controls.pressEscape();
+    await until(
+        () =>
+            client.evaluate(
+                `!${dialog}.open && !${sidebar}.host.hasAttribute('data-codex-escape-boundary')`,
+            ),
+        "only the sidebar editor exited",
+    );
+    mark("sidebar-edit", { id, mode, composition: text, cancelled: true });
+}
+
 async function verifyHistoryEdit(client, controls, mode) {
     const edit = `document.querySelector('[data-history-message-id] button[aria-label="Edit message"]')`;
     const field = `document.querySelector('[data-history-message-id] [data-codex-escape-boundary] [contenteditable=true]')`;
@@ -268,6 +328,7 @@ export async function verifyEdits(client, id, controls) {
     const read = await sessionReader(id);
     const original = await read("review");
     const mode = await controls.assignModeShortcut(client);
+    await verifySidebarEdit(client, controls, id, mode);
     await click(expand);
     await verifyModeLock(client, controls, id, mode);
     let editingMode;

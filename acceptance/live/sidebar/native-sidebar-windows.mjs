@@ -17,13 +17,23 @@ const style = "[data-codex-enhancer-task-style]";
 const launcher = "[data-codex-enhancer-product-mode]";
 const routeOwner = "data-codex-enhancer-workspace-watch";
 const navReady = "data-codex-enhancer-workspace-navigation";
-const expected = { tasks: 1, styles: 1, launchers: 1, watch: true, routeWatches: 0 };
+const expected = {
+    tasks: 1,
+    styles: 1,
+    launchers: 1,
+    watch: true,
+    routeWatches: 0,
+    commands: 1,
+    escapeBoundary: false,
+};
 const released = {
     tasks: 0,
     styles: 0,
     launchers: 0,
     watch: false,
     routeWatches: 0,
+    commands: 0,
+    escapeBoundary: false,
     retiredBoard: true,
 };
 
@@ -34,6 +44,8 @@ function resources({ task, owner, style, launcher, routeOwner }) {
         launchers: document.querySelectorAll(launcher).length,
         watch: Boolean(document.querySelector(`[${owner}]`)),
         routeWatches: document.querySelectorAll(`[${routeOwner}]`).length,
+        commands: document.querySelectorAll("[data-codex-enhancer-commands]").length,
+        escapeBoundary: document.documentElement.hasAttribute("data-codex-escape-boundary"),
     };
 }
 const selectors = { task, owner, style, launcher, routeOwner };
