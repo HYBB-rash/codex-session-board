@@ -14,7 +14,11 @@
 
 [窗口入口](../../src/runtime/board/authority/ports/window.ts)让看板和侧栏共用一次工作区访问。后台观察和手动刷新只检查本机目录、已加载的查询缓存和原生消息分支。显式同步单独遍历官方目录，按访问范围保存进度。重启恢复本地摘要，不能据此授权原生归档。登录变化或窗口替换会使旧访问失效。客户端报告离线时隐藏该来源的会话，账本保留。[看板](../../src/runtime/board/authority/cloud-board.ts)
 
-[目录读取](../../src/extensions/desktop/cloud-client-catalog.ts)按当前账号和用户选择来源，核对分页前后的版本。历史补查可能触发原生同步，读取时显式关闭。本机末页不能证明云端完整。已确认的目录身份持久保留，缺页本身不能证明归档或删除。
+[主动同步](../../src/runtime/board/authority/cloud-history-sync.ts)按工作区独占进度。每次[原生目录请求](../../src/extensions/desktop/cloud-history.ts)返回后重验访问，先合并已确认的一页，再推进断点。进程退出可能导致重读上一页。目录重排也可能造成跨页遗漏，因此末页只证明走完了本次遍历。[目录存储](../../src/runtime/board/authority/cloud-catalog-store.ts)与人工决定独立，明确撤回的身份不能靠旧缓存重新出现。断点损坏只影响续传，目录损坏时保留原件，拒绝覆盖。[中断与重放回归](../../src/runtime/board/authority/cloud-history-sync.test.ts)
+
+[被动订阅](../../src/extensions/desktop/cloud-passive.ts)绑定窗口文档和访问代次。查询缓存与已加载分支的通知合并后触发本地核对。未收到通知时仍低频检查目录版本。相同版本只复用目录摘要，消息树由客户端自行淘汰。访问有效但本机目录尚未就绪时，可显示安装内已同步的摘要，不能授权归档。
+
+[本机目录读取](../../src/extensions/desktop/cloud-client-catalog.ts)按当前账号和用户选择来源，核对分页前后的版本。历史补查可能触发原生同步，读取时显式关闭。本机末页不能证明云端完整。已确认的目录身份持久保留，缺页本身不能证明归档或删除。
 
 游标绑定主机、筛选和排序，不能固定整个读取期间的数据。版本变化时从首页重新核对一次。只有旧批返回的身份或最终版本不明的身份只提供恢复摘要。版本稳定但翻页中断时，已读记录仍能逐条核对，缺失项保留上次可靠身份。分页故障与本机同步未完成分别提示。见[验证边界](../../acceptance/session-directory.zh.md#分页中断与版本变化)。
 
@@ -22,9 +26,9 @@
 
 同一键在不同刷新中也可能出现相斥来源。窗口核对上次目录和已受理的首发，新管理写入随原版本保存来源，重启后可在[账本](../../src/extensions/records.ts)中核对。目录发现只更新摘要。旧记录没有来源时沿用已有键和轮次校验，下一次有效提交才绑定来源，无法从旧记录追溯之前的来源。
 
-有些查询键不含工作区。活动会话以本机目录确认身份，缓存详情还需核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。输入仍待确认时，旧回复不能授权归档。离开页面后只剩旧详情时，保留已确认的较新记录，等待重新核对。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
+有些查询键不含工作区。活动身份来自经核实的当前工作区目录。使用缓存详情时，还需本机目录核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。输入仍待确认时，旧回复不能授权归档。离开页面后只剩旧详情时，保留已确认的较新记录，等待重新核对。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
 
-活动身份支持本地编辑。[恢复区](../product-principles.zh.md#connectivity-and-recovery)只隔离影响管理的异常。当前执行凭据单独核对。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md)
+活动身份支持本地编辑。[恢复区](../product-principles.zh.md#connectivity-and-recovery)只隔离影响管理的异常。当前执行凭据单独核对。已确认的终态与原生活动冲突时，账本记下资格失效。重放同一终态不能重新授权，新阶段按[顺序规则](../../src/extensions/lifecycle.ts)核对。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md) · [覆盖率与限制](../../acceptance/cloud-management.zh.md)
 
 用户明确发起的改名、归档和恢复交由[客户端原生操作](../../src/extensions/desktop/cloud-native-actions.ts)执行。原生动作本身可以联网。归档要再核对终态轮次，原生明确确认后记录结果。改名和恢复需读到相符的本地结果，结果不明时保留[写入意图](../../src/runtime/board/authority/cloud-write-journal.ts)。原生项目菜单可能加载权限，移动项目留在原生界面。
 
