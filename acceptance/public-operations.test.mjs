@@ -903,7 +903,19 @@ test("the client launcher passes the argument array without a shell", (context) 
     setEnvironment(context, "CODEX_CLI_PATH", undefined);
     setEnvironment(context, "CODEX_ENHANCER_BRIDGE_SOCKET", join(directory, "fixture.sock"));
     setEnvironment(context, "CODEX_ENHANCER_LOG_STDOUT", "0");
-    context.mock.method(installation, "readState", () => ({ status: "installed", target }));
+    const { PATCH_VERSION, SENTINEL } = require("../dist/installer/constants.js");
+    const { createArchive } = require("../dist/installer/test-support/archive.js");
+    const { sha256File } = require("../dist/installer/file-hash.js");
+    const archive = join(directory, "app.asar");
+    createArchive(archive, [{ path: "main.js", data: SENTINEL }]);
+    const state = {
+        status: "installed",
+        target,
+        app: { entry: "main.js" },
+        patchVersion: PATCH_VERSION,
+        files: { archive: { path: "app.asar", patchedSha256: sha256File(archive) } },
+    };
+    context.mock.method(installation, "readState", () => state);
     context.mock.method(detection, "locateApp", () => ({
         appDir: directory,
         startScript,
@@ -915,6 +927,11 @@ test("the client launcher passes the argument array without a shell", (context) 
     const spawn = context.mock.method(childProcess, "spawn", () => ({ pid: 91, unref() {} }));
     const { launch } = require("../dist/installer/launch.js");
     const argumentsToPreserve = ["a path with spaces", "$literal", "single'quote"];
+    const expected = state.files.archive.patchedSha256;
+    state.files.archive.patchedSha256 = "0".repeat(64);
+    assert.throws(() => launch(argumentsToPreserve), /verify the copy/);
+    assert.equal(spawn.mock.calls.length, 0);
+    state.files.archive.patchedSha256 = expected;
     assert.equal(launch(argumentsToPreserve), 91);
     assert.equal(spawn.mock.calls.length, 1);
     const [executable, args, options] = spawn.mock.calls[0].arguments;
