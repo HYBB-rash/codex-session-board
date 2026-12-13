@@ -122,6 +122,12 @@ test("archive receipts and observations never cross Chat and Work with the same 
     const change = { kind: "archive", archived: true, updatedAt: 10 } as const;
     assert(store.confirm(scope, row.id, archived, change)?.archiveConfirmedAt);
     const prior = store.snapshot(scope);
+    assert.throws(
+        () =>
+            store.confirm(scope, row.id, { id: row.id, title: row.title, archived: true }, change),
+        /缺少来源/,
+    );
+    assert.deepEqual(store.snapshot(scope), prior);
     const opposite = { ...archived, origin: "tpp" };
     assert.equal(store.includeArchiveConfirmation(scope)(opposite).archiveConfirmedAt, undefined);
     store.observe(scope, row.id)?.(opposite);

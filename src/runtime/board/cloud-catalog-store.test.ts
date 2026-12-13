@@ -42,7 +42,8 @@ const worker = `
         };
     }
     const store = require(process.argv[1]).cloudCatalogueStore(directory);
-    assert(store.confirm(scope, id, { id, title: id, archived: true },
+    const origin = role === "first" ? null : "tpp";
+    assert(store.confirm(scope, id, { id, title: id, archived: true, origin },
         { kind: "archive", archived: true, updatedAt: 0 }));
     if (role === "second") fs.writeFileSync(release, "");
 `;
@@ -72,6 +73,8 @@ test("cloud catalogue merges overlapping confirmations from separate processes",
     const rows = cloudCatalogueStore(directory).snapshot(scope)?.conversations ?? [];
     assert.deepEqual(rows.map(({ id }) => id).sort(), ids);
     assert(rows.every(({ archiveConfirmedAt }) => archiveConfirmedAt !== undefined));
+    assert.equal(rows.find((row) => row.id === first)?.origin, null);
+    assert.equal(rows.find((row) => row.id === second)?.origin, "tpp");
 });
 
 test("the catalogue storage worker preserves confirmations without in-process SQLite", (t) => {
@@ -84,6 +87,14 @@ test("the catalogue storage worker preserves confirmations without in-process SQ
     const store = cloudCatalogueStore(directory);
     const [id] = ids;
     assert(id && isThreadId(id));
-    assert(store.confirm(scope, id, { id, title: id, archived: true }, change)?.archiveConfirmedAt);
-    assert.equal(store.snapshot(scope)?.conversations[0]?.id, id);
+    const work = { id, title: id, archived: true, origin: "tpp" };
+    assert(store.confirm(scope, id, work, change)?.archiveConfirmedAt);
+    const saved = store.snapshot(scope);
+    assert.equal(saved?.conversations[0]?.id, id);
+    assert.equal(saved?.conversations[0]?.origin, "tpp");
+    assert.equal(
+        store.confirm(scope, id, { ...work, title: "Chat", origin: null }, change),
+        undefined,
+    );
+    assert.deepEqual(store.snapshot(scope), saved);
 });
