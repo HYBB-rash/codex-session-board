@@ -705,6 +705,11 @@ const fixture = `<!doctype html>
       state: {location: {pathname: "/local/archived-card", search: "?hostId=local"}},
       subscribe(callback) { routeListeners.add(callback); return () => routeListeners.delete(callback); },
     };
+    let unguarded = 0;
+    function beforeHost(event) {
+      if (event.key === "Escape" && !event.target.closest("[data-codex-escape-boundary]")) unguarded++;
+    }
+    window.addEventListener("keydown", beforeHost, true);
     const wideHost = runtime.startUiHost({
       async fetchState() {
         return {items: [{id: "session-board", title: "Session Board", route: "/session-board",
@@ -847,6 +852,16 @@ const fixture = `<!doctype html>
       checkLayer(false);
       toggle.click();
       checkLayer(true);
+      const history = document.createElement("div");
+      history.setAttribute("data-history-message-id", "prior");
+      history.innerHTML = '<div data-codex-escape-boundary><div contenteditable="true">Unsent</div></div>';
+      const inline = history.querySelector("[contenteditable]");
+      content.append(history);
+      inline.addEventListener("keydown", event => {
+        if (event.key === "Escape") { event.preventDefault(); history.remove(); }
+      });
+      if (escapeFrom(inline) || history.isConnected) throw new Error("history edit lost Escape");
+      checkLayer(true);
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.dataset.state = "open";
@@ -883,6 +898,41 @@ const fixture = `<!doctype html>
     if (document.querySelector(page) || routeListeners.size || workspace.inert || document.activeElement !== expand ||
         !threadInput.isConnected || threadInput.value !== "unsent")
       throw new Error("collapse did not preserve native input and return focus");
+    const releaseEscape = () => document.activeElement.dispatchEvent(new KeyboardEvent("keyup", {
+      key: "Escape", bubbles: true, composed: true, cancelable: true,
+    }));
+    const shortcut = (target, key, options = {}) => target.dispatchEvent(new KeyboardEvent("keydown", {
+      key, bubbles: true, composed: true, cancelable: true, ctrlKey: true, ...options,
+    }));
+    let leaked = 0;
+    const observe = event => { if (event.key === "Escape" || event.key === "k") leaked++; };
+    window.addEventListener("keydown", observe);
+    for (let i = 0; i < 4; i++) {
+      expand.click();
+      await settle();
+      const current = document.querySelector(page);
+      const root = current.firstElementChild.shadowRoot;
+      const field = document.createElement("textarea");
+      root.append(field);
+      field.focus();
+      if (shortcut(field, "k") || shortcut(field, "k", {ctrlKey:false, metaKey:true}) ||
+          !["c", "v", "a", "z", "x"].every(key => shortcut(field, key)))
+        throw new Error("the board did not isolate search while preserving editing");
+      if (!escapeFrom(field, {isComposing:true}) || !escapeFrom(field, {keyCode:229}) ||
+          !current.isConnected || !field.matches(":focus"))
+        throw new Error("the drawer consumed composition input");
+      leaked = 0;
+      if (escapeFrom(field) || current.isConnected || document.activeElement !== expand ||
+          escapeFrom(expand, {repeat:true}) || leaked || unguarded)
+        throw new Error("closing the drawer also armed the native stop handler");
+      releaseEscape();
+      if (document.documentElement.hasAttribute("data-codex-escape-boundary") ||
+          !escapeFrom(expand) || !shortcut(expand, "k") || leaked !== 2 || unguarded !== 1)
+        throw new Error("native Escape or search was not restored after key release");
+      unguarded = 0;
+    }
+    window.removeEventListener("keydown", observe);
+    window.removeEventListener("keydown", beforeHost, true);
     expand.click();
     const archiveBoard = document.querySelector(page);
     await settle();
@@ -1042,6 +1092,8 @@ const modules = [
     "../extensions/desktop/conversation-route.js",
     "../extensions/desktop/main-conversation.js",
     "./navigation-access.js",
+    "../navigation/interaction.js",
+    "./interactions.js",
 ];
 const sources = Object.fromEntries(
     await Promise.all(

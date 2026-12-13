@@ -19,6 +19,7 @@ import type {
 } from "../navigation/contract.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
+import { bindInteractions, interactionState } from "./interactions.js";
 import { bindWorkspaceNavigation } from "./navigation-access.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
 import { afterDelay, whileActive } from "./requests.js";
@@ -140,6 +141,7 @@ interface HostedPage {
 }
 
 interface HostState {
+    cover: ReturnType<typeof bindInteractions>;
     signal: AbortSignal;
     options: UiHostOptions;
     items: SidebarItemRegistration[];
@@ -887,39 +889,22 @@ async function openConversation(
     }
 }
 
-function dismissOnEscape(host: HostState, event: KeyboardEvent, capture: boolean): void {
-    const conversation = host.page?.conversation;
-    if (event.key !== "Escape" || event.defaultPrevented || !conversation) return;
-    if (
-        capture !== Boolean(host.page?.drawer || conversation.actions) ||
-        (capture && event.isComposing)
-    )
-        return;
-    if (
-        event
-            .composedPath()
-            .some(
-                (node) =>
-                    isElement(node) &&
-                    node.matches(
-                        "dialog, [role=dialog], [role=menu], [data-enhancer-dropdown], .dropdown-trigger[aria-expanded=true]",
-                    ),
-            )
-    )
-        return;
-    if (
-        capture &&
-        firstVisible(
-            `dialog[open], [role=dialog][data-state=open], [role=menu][data-state=open],
-            [role=listbox][data-state=open], ${POPOVER_CONTENT}[data-state=open]`,
-        )
-    )
-        return;
-    event.preventDefault();
-    if (capture) event.stopImmediatePropagation();
-    if (capture && event.repeat) return;
-    if (conversation.expanded) setConversationExpanded(host, conversation);
-    else dismissConversation(host);
+function currentInteraction(host: HostState, event?: KeyboardEvent) {
+    const { page } = host;
+    const surface = page?.conversation
+        ? page.conversation.expanded
+            ? "focus"
+            : "conversation"
+        : page?.drawer
+          ? "drawer"
+          : page
+            ? "board"
+            : "native";
+    return interactionState(
+        surface,
+        page?.panel.firstElementChild?.shadowRoot ?? host.tasks?.container?.shadowRoot,
+        event,
+    );
 }
 
 function nativeButtonClass(): string {
@@ -1002,6 +987,8 @@ function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLE
     const page: HostedPage = { id: item.id, panel, workspace, unmount: undefined };
     if (origin) page.drawer = widenBoard(host, panel, origin);
     host.page = page;
+    host.cover(true);
+    panel.setAttribute("data-codex-character-input-boundary", "");
     const owns = () => host.page === page;
     const watching = host.options.watchWorkspace?.(workspace.id, !!origin);
     if (watching)
@@ -1085,6 +1072,7 @@ function closePage(host: HostState, end: NavigationEnd = "closed"): void {
     const page = host.page;
     if (!page) return;
     delete host.page;
+    host.cover(false);
     const { workspace, drawer, unmount, panel } = page;
     if (drawer) {
         drawer.stopWatching();
@@ -1259,6 +1247,15 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
     const events = new AbortController();
     const { signal } = events;
     const host: HostState = {
+        cover: bindInteractions(signal, (event) => currentInteraction(host, event), {
+            board: () => closePage(host),
+            drawer: () => collapseBoard(host),
+            conversation: () => dismissConversation(host),
+            focus: () => {
+                const conversation = host.page?.conversation;
+                if (conversation) setConversationExpanded(host, conversation, false);
+            },
+        }),
         signal,
         options,
         items: [],
@@ -1311,10 +1308,6 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
                 capture: true,
                 signal,
             });
-        for (const capture of [false, true]) {
-            const dismiss = (event: KeyboardEvent) => dismissOnEscape(host, event, capture);
-            window.addEventListener("keydown", dismiss, { capture, signal });
-        }
         window.addEventListener("resize", () => render(host), { signal });
         document.addEventListener("visibilitychange", () => render(host), { signal });
         if (owner) owner.addEventListener("abort", stopWatching, { once: true, signal });
