@@ -235,13 +235,6 @@ type NativeMethod =
     | keyof ThreadWriteFields
     | "project/read"
     | "thread/read"
-    | "thread/start"
-    | "turn/start"
-    | "model/list"
-    | "config/read"
-    | "configRequirements/read"
-    | "skills/list"
-    | "permissionProfile/list"
     | "fs/readDirectory"
     | "fs/getMetadata"
     | "fs/readFile"

@@ -1622,6 +1622,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             read.retry ||
             pendingHostRead(read, record?.execution) ||
             record?.pendingPhaseKey ||
+            (record && needsInputConfirmation(record)) ||
             host.tasks?.unverified.has(thread.id) ||
             host.tasks?.claims.get(thread.id)?.settled === false
         )
