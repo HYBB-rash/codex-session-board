@@ -175,7 +175,37 @@ function changedLedger(ledger: BoardLedger, seed: BoardLedger): BoardLedger {
     };
 }
 
+function columns<T>(values: Record<string, T>, active: boolean) {
+    return Object.fromEntries(
+        Object.entries(values).filter(([key]) => Object.hasOwn(labels, key) === active),
+    );
+}
+
+function activeLedger(ledger: BoardLedger): BoardLedger {
+    return {
+        ...ledger,
+        columnSorts: columns(ledger.columnSorts, true),
+        ...(ledger.recentReplyColumns && {
+            recentReplyColumns: columns(ledger.recentReplyColumns, true),
+        }),
+    };
+}
+
+function keepArchivedPreferences(next: BoardLedger, saved?: BoardLedger): BoardLedger {
+    if (!saved) return next;
+    const legacy = columns(saved.recentReplyColumns ?? {}, false);
+    return {
+        ...next,
+        columnSorts: { ...columns(saved.columnSorts, false), ...next.columnSorts },
+        ...(Object.keys(legacy).length && {
+            recentReplyColumns: { ...legacy, ...next.recentReplyColumns },
+        }),
+    };
+}
+
 function applyLedgerWrite({ expected, next }: LedgerWrite, current: BoardLedger) {
+    if ([expected, next].some((ledger) => !isDeepStrictEqual(ledger, activeLedger(ledger))))
+        return undefined;
     const { columnSorts: oldSorts, recentReplyColumns: oldReplyColumns, ...oldRecovery } = expected;
     const { columnSorts: newSorts, recentReplyColumns: newReplyColumns, ...newRecovery } = next;
     const { columnSorts, recentReplyColumns, ...recovery } = current;
@@ -222,7 +252,7 @@ export function createBoardLedgers(file: string) {
     }
 
     function load(account: string, imported = emptyLedger()) {
-        return effectiveLedger(readRecord<BoardLedger>(file)[account], imported);
+        return activeLedger(effectiveLedger(readRecord<BoardLedger>(file)[account], imported));
     }
 
     function commit(
@@ -233,11 +263,17 @@ export function createBoardLedgers(file: string) {
         return withRecordLock(file, () => {
             const imported = seed?.() ?? emptyLedger();
             const accounts = readRecord<BoardLedger>(file);
-            const current = effectiveLedger(accounts[account], imported);
+            const current = activeLedger(effectiveLedger(accounts[account], imported));
             const next = apply(current);
             if (!next) return { committed: false, ledger: current };
             if (next === current) return { committed: true, ledger: current };
-            atomicWrite(file, { ...accounts, [account]: changedLedger(next, imported) });
+            atomicWrite(file, {
+                ...accounts,
+                [account]: keepArchivedPreferences(
+                    changedLedger(next, imported),
+                    accounts[account],
+                ),
+            });
             return { committed: true, ledger: load(account, imported) };
         });
     }

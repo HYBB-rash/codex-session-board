@@ -321,7 +321,7 @@ const storedAccount = JSON.stringify([accountId, userId]);
 const installedId = JSON.stringify([installedRemote, threadId]);
 const installedOffline = "remote-ssh-discovered:offline";
 const offlineId = JSON.stringify([installedOffline, threadId]);
-const archiveColumn = "to_archive";
+const archiveColumn = "review";
 
 async function importedInput(context: TestContext, id: string, items: unknown) {
     const fixture = scopeFixture();
@@ -600,10 +600,15 @@ function editMigrated(
         })),
         columnSorts: {
             ...existing.columnSorts,
-            to_archive: { field: "updated_at", direction: "asc", version: 5 },
+            review: { field: "updated_at", direction: "asc", version: 5 },
         },
     };
     assert.throws(() => channel(storedAccount, next), /Invalid board ledger/);
+    const legacy = { ...next, columnSorts: { to_archive: next.columnSorts.review } };
+    assert.deepEqual(channel(storedAccount, { expected: existing, next: legacy }), {
+        committed: false,
+        ledger: existing,
+    });
     const write = { expected: existing, next };
     const receipt = channel(storedAccount, write);
     const ledger = ledgers.load(storedAccount, seed.ledger);

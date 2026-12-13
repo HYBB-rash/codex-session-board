@@ -82,9 +82,10 @@ export function projectLedger(board: MigratedBoard, binding: LegacyAccountBindin
             };
         });
     });
+    const { to_archive, ...columns } = board.columnSorts;
     return {
         batches: batches.sort((left, right) => right.createdAt - left.createdAt),
-        columnSorts: board.columnSorts,
+        columnSorts: { ...(to_archive && { review: to_archive }), ...columns },
         pendingDrafts: board.databases.flatMap((database) =>
             projectPendingDrafts(database, binding),
         ),
