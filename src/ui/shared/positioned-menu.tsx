@@ -7,7 +7,6 @@ interface RadioMenuProps<Value extends string | null> {
     id: string;
     label: string;
     title?: string | undefined;
-    optionsClass?: string;
     options: readonly { id: Value; name: string; direction?: string }[];
     selected: Value;
     choose(value: Value): void;
@@ -18,12 +17,7 @@ export function RadioMenu<Value extends string | null>(
     { slots: { default: leading } }: SetupContext,
 ) {
     return (
-        <DropdownPanel
-            bindings={props.bindings}
-            id={props.id}
-            label={props.label}
-            kind="menu"
-            extraClass={props.optionsClass}>
+        <DropdownPanel bindings={props.bindings} id={props.id} label={props.label} kind="menu">
             {leading?.()}
             <RadioOptions
                 title={props.title}

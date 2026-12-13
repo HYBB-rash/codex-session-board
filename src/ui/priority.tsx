@@ -14,18 +14,22 @@ const levels = [...priorityLevels, null].map((id) => ({ id, name: id ? labels[id
 type PrioritySave = BoardControls["savePriority"];
 type PriorityCard = PriorityFields &
     Pick<BoardSession, "id" | "hostId" | "threadId" | "title" | "cloudSource">;
-type PriorityKind = "todo" | "session";
 
 const priorityText = (priority: Priority) => `优先级: ${priority ? labels[priority] : "未设置"}`;
-function priorityTarget(card: PriorityCard, kind: PriorityKind) {
-    if (card.cloudSource) return { kind: "cloud" as const, id: card.id };
-    const id = kind === "todo" ? card.id : card.threadId;
-    return id && card.hostId ? { kind, id, hostId: card.hostId } : undefined;
+function priorityTarget(card: PriorityCard) {
+    const record = card.priorityRevision?.recordKey;
+    if (card.cloudSource)
+        return record === card.id && card.cloudSource !== "unknown"
+            ? { kind: "cloud" as const, id: card.id }
+            : undefined;
+    const { hostId, threadId } = card;
+    return hostId && threadId && record === `session.${threadId}`
+        ? { kind: "session" as const, id: threadId, hostId }
+        : undefined;
 }
 
 interface PriorityFieldProps {
     card: PriorityCard;
-    kind: PriorityKind;
     save: PrioritySave | null;
 }
 
@@ -43,7 +47,7 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
     async function choose(value: Priority) {
         const { priority, priorityRevision: revision } = props.card;
         const { save } = props;
-        const target = priorityTarget(props.card, props.kind);
+        const target = priorityTarget(props.card);
         if (!save || !target || !revision || saving.value || value === (priority ?? null)) {
             return;
         }
@@ -71,7 +75,6 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
 export const PriorityField = defineComponent({
     props: {
         card: { type: Object as PropType<PriorityCard>, required: true },
-        kind: { type: String as PropType<PriorityKind>, required: true },
         save: { type: [Function, null] as PropType<PrioritySave | null>, required: true },
     },
     setup(props) {
@@ -82,12 +85,7 @@ export const PriorityField = defineComponent({
         const menuId = `priority-${useId()}`;
         const feedbackId = `${menuId}-feedback`;
         const editable = computed(
-            () =>
-                !!(
-                    props.save &&
-                    props.card.priorityRevision &&
-                    priorityTarget(props.card, props.kind)
-                ),
+            () => !!(props.save && props.card.priorityRevision && priorityTarget(props.card)),
         );
         watch(editable, (allowed) => {
             if (!allowed && expanded.value) close();

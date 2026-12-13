@@ -217,7 +217,6 @@ export default function SessionCard(props: SessionCardProps) {
                 <CardProject project={dependencies.project(session)} />
                 <PriorityField
                     card={session}
-                    kind="session"
                     save={dependencies.nativeConversation ? dependencies.savePriority : null}
                 />
                 {session.sideChatActivity && (
