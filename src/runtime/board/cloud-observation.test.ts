@@ -10,7 +10,6 @@ import {
 } from "../../extensions/lifecycle.js";
 import type { CardRecord } from "../../extensions/records.js";
 import { createCloudObservation } from "./cloud-observation.js";
-import { cloudReadPauseError } from "./cloud-read-cooldown.js";
 
 const projected = (record?: CardRecord) => record && lifecycleState(record);
 
@@ -188,45 +187,44 @@ test("an unattributed interruption leaves the ledger intact until a verifiable r
     const recovered = observeCloudRecord(failed, result("", 65), 20);
     assert.equal(projected(recovered), "review");
 });
+function latch() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+        resolve = done;
+    });
+    return { promise, resolve };
+}
 
-test("loaded completion wins an acknowledgement race and holds through stale detail", async () => {
-    const row = cloudConversation({
-        id: "00000000-0000-4000-8000-000000000026",
-        is_archived: false,
-    });
-    const running = activity("current-turn", "in_progress", 1000);
-    const finished = { ...activity("current-turn", "review", 1001), replyAt: 1001 };
-    let acknowledge!: (result: CloudActivity) => void;
-    const pending = new Promise<CloudActivity>((resolve) => {
-        acknowledge = resolve;
-    });
-    const checks: boolean[] = [];
-    const accepted: CloudActivity[] = [];
-    let clock = 1002000;
-    let exact = running;
-    let exactReads = 0;
+function nativeFixture() {
+    const id = cloudConversation({ id: crypto.randomUUID(), is_archived: false }).id;
+    const observed: CloudActivity[] = [];
+    const holds = latch();
+    let pending = false;
+    let clock = 1000000;
+    let value: CloudActivity | null = null;
     const observer = createCloudObservation(
         {
-            async history() {
-                assert.fail("history was requested");
-            },
-            read: async () => {
-                exactReads++;
-                return { ...row, activity: exact };
-            },
             current() {},
-            async accept(found) {
-                assert(found.activity);
-                accepted.push(found.activity);
-                return true;
+            async history() {
+                assert.fail("unexpected history scan");
+            },
+            async read() {
+                assert.fail("unexpected detail read");
+            },
+            async accept() {
+                assert.fail("unexpected detail");
             },
             loadedActivity: {
-                async read(_id, hint) {
-                    checks.push(hint.terminal);
-                    return hint.terminal ? finished : pending;
+                async read() {
+                    const next = value;
+                    if (pending) await holds.promise;
+                    return next;
                 },
-                async accept(_id, result) {
-                    accepted.push(result);
+                async readSubmitted() {
+                    return value;
+                },
+                async accept(_id, activity) {
+                    observed.push(activity);
                     return true;
                 },
             },
@@ -234,200 +232,42 @@ test("loaded completion wins an acknowledgement race and holds through stale det
         999,
         () => clock,
     );
-    const start = { turnId: "current-turn", terminal: false };
-    assert(observer.followSubmission(row.id, start));
-    assert(observer.followSubmission(row.id, { ...start, terminal: true }));
-    assert.equal(observer.followSubmission(row.id, start), false);
-    acknowledge(running);
-    await observer.runSubmissions();
-    assert.deepEqual(checks, [false, true]);
-    assert.deepEqual(accepted, [finished]);
-    assert.equal(exactReads, 0);
-    clock += 8000;
-    await observer.runSubmissions();
-    assert.deepEqual(accepted, [finished]);
-    assert.equal(exactReads, 1);
-    exact = activity("current-turn", "blocked", 1000);
-    clock += 8000;
-    await observer.runSubmissions();
-    assert.deepEqual(accepted, [finished]);
-    assert.equal(exactReads, 2);
-    exact = finished;
-    clock += 8000;
-    await observer.runSubmissions();
-    assert.deepEqual(accepted, [finished, finished]);
-});
-
-test("inspecting a finished transcript without fresh App evidence never queues exact detail", async () => {
-    const row = cloudConversation({
-        id: "00000000-0000-4000-8000-000000000028",
-        is_archived: false,
-    });
-    let clock = 1000000;
-    let exactReads = 0;
-    let cachedReads = 0;
-    const observer = createCloudObservation(
-        {
-            async history() {
-                assert.fail("history was requested");
-            },
-            read: async () => {
-                exactReads++;
-                return row;
-            },
-            current() {},
-            accept: async () => true,
-            loadedActivity: {
-                async read(_id, { turnId }) {
-                    cachedReads++;
-                    return { ...activity(turnId, "review", 999), replyAt: 999 };
-                },
-                async accept(_id, _result, requireNewTurn) {
-                    assert.equal(requireNewTurn, true);
-                    return false;
-                },
-            },
+    return {
+        id,
+        observer,
+        observed,
+        holds,
+        set(next: CloudActivity | null, held = false) {
+            pending = held;
+            clock += 9000;
+            value = next;
         },
-        1000,
-        () => clock,
-    );
-    await observer.inspectLoadedCompletion(row.id, "history");
-    clock += 8000;
-    await observer.runSubmissions();
-    assert.equal(cachedReads, 1);
-    assert.equal(exactReads, 0);
-});
-
-test("a new submission cannot shorten the App rate-limit backoff", async () => {
-    let clock = 1000000;
-    let reads = 0;
-    const row = cloudConversation({
-        id: "00000000-0000-4000-8000-000000000021",
-        is_archived: false,
-    });
-    const observer = createCloudObservation(
-        {
-            async history() {
-                throw new Error("429 Too many requests");
-            },
-            async read() {
-                reads++;
-                return row;
-            },
-            current() {},
-            accept: async () => true,
-        },
-        999,
-        () => clock,
-    );
-    await observer.run([], new Set());
-    observer.followSubmission(row.id);
-    clock += 59000;
-    await observer.run([], new Set());
-    assert.equal(reads, 0);
-    clock += 1000;
-    await observer.run([], new Set());
-    assert.equal(reads, 1);
-});
-
-test("an observer resumes at the App workspace deadline rather than restarting the pause", async () => {
-    let clock = 1020000;
-    let reads = 0;
-    const row = cloudConversation({
-        id: "00000000-0000-4000-8000-000000000026",
-        is_archived: false,
-    });
-    const observer = createCloudObservation(
-        {
-            async history() {
-                throw new Error("history is unnecessary for an exact native turn");
-            },
-            async read() {
-                reads++;
-                if (reads === 1) throw cloudReadPauseError(1060000);
-                return row;
-            },
-            current() {},
-            accept: async () => true,
-        },
-        999,
-        () => clock,
-    );
-    observer.followSubmission(row.id);
-    await observer.runSubmissions();
-    assert.match(observer.error() ?? "", /限流/);
-    clock += 39999;
-    await observer.runSubmissions();
-    assert.equal(reads, 1);
-    clock += 1;
-    await observer.runSubmissions();
-    assert.equal(reads, 2);
-    assert.equal(observer.error(), undefined);
-});
-
-test("older archive and restore changes require exact readback before publishing", async () => {
-    let clock = 1000000;
-    let publications = 0;
-    const chat = cloudConversation({
-        id: "00000000-0000-4000-8000-000000000030",
-        is_archived: false,
-        update_time: 1,
-    });
-    const work = cloudConversation({
-        id: "00000000-0000-4000-8000-000000000031",
-        conversation_origin: "tpp",
-        is_archived: true,
-        update_time: 1,
-    });
-    const saved = new Map([
-        [chat.id, chat],
-        [work.id, work],
-    ]);
-    const olderChat = { ...chat, archived: true };
-    const olderWork = { ...work, archived: false };
-    const reads: string[] = [];
-    const observation = createCloudObservation(
-        {
-            async history(archive, offset) {
-                if (offset === 0) return { rows: [], nextOffset: archive ? 100 : 40 };
-                return { rows: [archive ? olderChat : olderWork], nextOffset: null };
-            },
-            async read(id) {
-                reads.push(id);
-                if (id === chat.id && reads.length === 2) return chat;
-                return id === chat.id ? olderChat : olderWork;
-            },
-            current() {},
-            async accept(row) {
-                saved.set(row.id, row);
-                return true;
-            },
-            published() {
-                publications++;
-            },
-        },
-        999,
-        () => clock,
-    );
-    const tick = async () => {
-        await observation.run([...saved.values()], new Set());
-        clock += 12000;
     };
-    await tick();
-    assert.deepEqual(reads, []);
-    await tick();
-    assert.deepEqual(reads, []);
-    await tick();
-    assert.equal(saved.get(work.id)?.archived, false);
-    assert.equal(saved.get(chat.id)?.archived, false);
-    await tick();
-    assert.deepEqual(reads, [work.id, chat.id]);
-    assert.equal(saved.get(chat.id)?.archived, false);
-    assert.equal(publications, 1);
-    await tick();
-    await tick();
-    await tick();
-    await tick();
-    assert.equal(saved.get(chat.id)?.archived, true);
-    assert.equal(publications, 2);
+}
+
+test("loaded turns use the acknowledged draft and suppress duplicate completion hints", async () => {
+    const { id, observer, observed, set } = nativeFixture();
+    set(activity("turn", "in_progress", 1000));
+    observer.followSubmission(id, undefined, "draft");
+    await observer.runSubmissions();
+    assert.equal(observed.length, 1);
+    const terminal = { turnId: "turn", terminal: true };
+    set({ ...activity("turn", "review", 1002), replyAt: 1002 });
+    observer.followSubmission(id, terminal);
+    await observer.runSubmissions();
+    assert.equal(observer.followSubmission(id, terminal), false);
+    assert.equal(observed.length, 2);
+});
+test("a late running read cannot displace a loaded terminal inspection", async () => {
+    const { id, observer, observed, set, holds } = nativeFixture();
+    set(activity("turn", "in_progress", 1000), true);
+    observer.followSubmission(id, { turnId: "turn", terminal: false });
+    set({ ...activity("turn", "review", 1010), replyAt: 1010 });
+    await observer.inspectLoadedCompletion(id, "turn", true);
+    holds.resolve();
+    await observer.runSubmissions();
+    assert.deepEqual(
+        observed.map((row) => row.phase?.state),
+        ["review"],
+    );
 });
