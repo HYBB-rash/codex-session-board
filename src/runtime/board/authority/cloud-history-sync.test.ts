@@ -97,3 +97,57 @@ test("a looping project cursor suspends the scan without claiming completion", a
     assert.equal(sync.progress(scope)?.state, "paused");
     assert.match(sync.progress(scope)?.message ?? "", /游标/);
 });
+
+test("growth, failures during a project and reordered pages keep prior verified batches and deduplicate on resync", async (t) => {
+    const { scope, catalogue, reopen } = fixture(t);
+    const order: HistoryPageRequest[] = [];
+    let fail = true;
+    const access = {
+        current() {},
+        stop() {},
+        async read(page: HistoryPageRequest) {
+            order.push(page);
+            if (page.kind === "history") {
+                if (page.archived) return { ...empty, rows: [{ ...two, archived: true }] };
+                return page.offset === 0
+                    ? { ...empty, rows: [one], next: 1 }
+                    : { ...empty, rows: [one] };
+            }
+            if (page.kind === "projects")
+                return { ...empty, projects: [{ id: "g-p-a", title: "Example" }] };
+            if (fail) throw Error("timeout");
+            return { ...empty, rows: [{ ...one, projectId: page.projectId }] };
+        },
+    };
+    const first = reopen();
+    await first.run(scope, "start", access);
+    assert.equal(first.progress(scope)?.state, "paused");
+    assert.equal(catalogue.snapshot(scope)?.conversations.length, 2);
+    fail = false;
+    const resumed = reopen();
+    await resumed.run(scope, "resume", access);
+    assert.equal(order.length, 6);
+    assert.equal(order[5]?.kind, "project");
+    assert.match(resumed.progress(scope)?.message ?? "", /重叠/);
+    await resumed.run(scope, "start", access);
+    assert.equal(catalogue.snapshot(scope)?.conversations.length, 2);
+    assert.equal(catalogue.snapshot(scope)?.conversations[0]?.projectId, "g-p-a");
+    assert.equal(catalogue.snapshot(scope)?.conversations[1]?.archived, true);
+});
+
+test("one workspace scan owns the checkpoint while other workspaces remain independent", async (t) => {
+    const { scope, reopen } = fixture(t);
+    let release!: (value: HistoryBatch) => void;
+    const held = new Promise<HistoryBatch>((resolve) => {
+        release = resolve;
+    });
+    const first = reopen();
+    const access = { current() {}, stop() {}, read: () => held };
+    const pending = first.run(scope, "start", access);
+    assert.throws(() => reopen().run(scope, "start", access), /另一窗口/);
+    assert.equal(reopen().progress(scope)?.state, "running");
+    first.stop(scope);
+    release(empty);
+    await pending;
+    assert.equal(first.progress(scope)?.state, "paused");
+});
