@@ -73,7 +73,9 @@ function archiveState(status: ArchiveStatus, empty: boolean, problems: number) {
 }
 
 export function summary(result: Archive, status: ArchiveStatus) {
-    const { members, index, digest } = result;
+    const { members, index, digest, plan } = result;
+    const backup = !plan.writersStopped || !plan.draftsExported;
+    if (backup) status = "inspected";
     const accounts = index.accounts.map((account) =>
         accountSummary(account, status, index.board.retiredPreferences.includes(account.scope)),
     );
@@ -87,6 +89,7 @@ export function summary(result: Archive, status: ArchiveStatus) {
     const current = archiveState(status, empty, problems);
     return {
         digest,
+        ...(backup && { cutover: false }),
         status: current,
         clients,
         accounts,
@@ -205,6 +208,14 @@ export function seal(raw: unknown) {
     const plan = parsePlan(raw);
     if (!plan.draftsExported || !plan.writersStopped)
         throw new Error("旧端退出、未存输入导出后才能封存");
+    return preserve(plan);
+}
+
+export function backup(raw: unknown) {
+    return preserve({ ...parsePlan(raw), draftsExported: false, writersStopped: false });
+}
+
+function preserve(plan: Plan) {
     safeDirectory(plan.home);
     if (plan.board) safeDirectory(plan.board);
     privateDirectory(plan.archive, true);

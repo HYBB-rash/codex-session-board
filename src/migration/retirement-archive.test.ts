@@ -11,6 +11,7 @@ import {
 import { basename, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import {
+    backup,
     inspectInstallation,
     restore,
     seal,
@@ -19,6 +20,7 @@ import {
 } from "./retirement-archive.js";
 import { inventory } from "./retirement-files.js";
 import { attachment, oldInstallation } from "./retirement-fixture.js";
+import { priorityPlan } from "./retirement-plan.js";
 
 function stopped(t: TestContext) {
     return {
@@ -109,4 +111,34 @@ test("receipt metadata is protected along with the contents and index", (t) => {
     const data = JSON.parse(readFileSync(path, "utf8"));
     writeFileSync(path, JSON.stringify({ ...data, createdAt: "altered" }));
     assert.throws(() => verifyArchive(directory));
+});
+
+test("online backup is recoverable, stays pending and can never authorize a cutover", (t) => {
+    const sample = stopped(t);
+    const before = inventory(sample);
+    const { directory } = backup(sample);
+    const result = verifyArchive(directory);
+    assert.equal(result.plan.writersStopped, false);
+    assert.equal(result.plan.draftsExported, false);
+    const restored = restore(directory, join(sample.root, "separate"));
+    assert.equal(restored.status, "needs-review");
+    assert.equal(restored.cutover, false);
+    assert.deepEqual(before, inventory(sample));
+    const account = result.index.accounts[0];
+    assert(account);
+    assert.throws(
+        () =>
+            priorityPlan(result, {
+                digest: result.digest,
+                scope: account.scope,
+                hostId: result.plan.hostId,
+                epoch: "live",
+                stores: account.stores,
+                threads: [],
+                writersStopped: true,
+                draftsExported: true,
+            }),
+        /停写/,
+    );
+    assert.notEqual(seal(sample).directory, directory);
 });

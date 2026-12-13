@@ -9,6 +9,7 @@ import {
 import { object } from "../object.js";
 import { inspect } from "./files.js";
 import {
+    backup,
     inspectInstallation,
     restore,
     seal,
@@ -21,6 +22,7 @@ import { priorityPlan } from "./retirement-plan.js";
 
 const usage = `node dist/migration/retirement.js
     inspect PLAN
+    backup PLAN
     seal PLAN
     verify ARCHIVE
     restore ARCHIVE NEW_DIRECTORY
@@ -118,6 +120,7 @@ export function retirement(args: string[]) {
 
 function single(command: string | undefined, source: string) {
     if (command === "inspect") return inspectInstallation(readJson(source));
+    if (command === "backup") return summary(backup(readJson(source)).result, "inspected");
     if (command === "seal") return summary(seal(readJson(source)).result, "verified");
     if (command === "verify") return summary(verifyArchive(source), "verified");
     throw new Error(usage);
