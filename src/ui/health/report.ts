@@ -61,7 +61,7 @@ export interface HealthSources {
 }
 
 function readHostHealth(host: HostOption, sources: HealthSources) {
-    const { health, projectCatalog, legacyMode } = sources.snapshot();
+    const { health, projectCatalog } = sources.snapshot();
     const local = host.value === "local",
         rows = sources.catalog.hostSessions(host.value);
     const matchesHost = (item: HostIdentity) => item.hostId === host.hostId;
@@ -69,9 +69,7 @@ function readHostHealth(host: HostOption, sources: HealthSources) {
     const current: HostHealth = local ? health : (remote ?? {});
     const scan = health.remoteHosts?.find(matchesHost);
     const connection = health.remoteConnectionErrors?.find(matchesHost);
-    const idle =
-        !local &&
-        (host.enabled === false || (!legacyMode && !health.remoteRegistry?.some(matchesHost)));
+    const idle = !local && (host.enabled === false || !health.remoteRegistry?.some(matchesHost));
     const catalog = local ? undefined : remote?.catalog;
     const projectError = local ? projectCatalog.error : catalog?.error;
     const listError =
@@ -92,7 +90,6 @@ function readHostHealth(host: HostOption, sources: HealthSources) {
         idle,
         catalog,
         projectCatalog,
-        legacyMode,
         projectError,
         listError,
         blocked,
@@ -269,7 +266,7 @@ function isReady(reading: HostReading, diagnostic: HostDiagnostics, cachedProjec
 function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
     const reading = readHostHealth(host, sources);
     const diagnostic = summarizeDiagnostics(reading);
-    const { catalog, current, legacyMode } = reading;
+    const { catalog, current } = reading;
     const { date } = sources;
     const status = primaryHostStatus(reading, diagnostic);
     const cachedProjects = sources.catalog.hostProjects(host.value).some((item) => item.cached);
@@ -282,7 +279,7 @@ function hostHealth(host: HostOption, sources: HealthSources): HealthReport {
         effects: hostEffects(reading, diagnostic, cachedProjects, date),
         diagnostics: diagnostic.diagnostics,
         lastRead: catalog?.capturedAt || current.lastSuccessAt,
-        canConnect: host.enabled === false && !legacyMode,
+        canConnect: host.enabled === false,
         hostId: host.hostId,
     };
 }

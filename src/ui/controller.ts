@@ -63,8 +63,6 @@ export interface BoardSnapshot {
         incomplete?: boolean;
         pending?: boolean;
     };
-    legacyMode?: boolean;
-    fourColumns?: boolean;
     pendingDrafts?: { project: string; requestId: string }[];
     columnSorts?: Record<string, SortPreference>;
     recentReplySort?: boolean;
@@ -365,16 +363,7 @@ export function startBoardPage(
         const sorted = prioritySort.enabled();
         if (replyAccount !== data.accountScope) replyColumns.clear();
         replyAccount = data.accountScope;
-        const includeUnplaced =
-            data.fourColumns === true ||
-            matching.some((row) => row.cloudSource && row.state === null);
-        const { columns, unplaced } = groupSessionColumns(
-            data,
-            matching,
-            includeUnplaced,
-            sorted,
-            replyColumns,
-        );
+        const { columns, unplaced } = groupSessionColumns(data, matching, sorted, replyColumns);
         reportReplyScope(data.accountScope, columns);
         return {
             columns,
@@ -383,7 +372,6 @@ export function startBoardPage(
             unread,
             unplaced,
             searching: browse.filters.searching(),
-            legacyMode: data.legacyMode === true,
             busy: busy(),
             get selectedId() {
                 return preview()?.selectedId;
@@ -414,10 +402,14 @@ export function startBoardPage(
         render();
     }
 
-    function withdrawsSessions(next: BoardSnapshot) {
+    function withdrawsSessions(next: BoardSnapshot, keepRecovering = false) {
+        const recovery = keepRecovering
+            ? new Set(next.recoveringSessions?.map(({ id }) => id))
+            : undefined;
         const removed = (previous: BoardSession[], current: BoardSession[]) => {
             const remaining = new Map(current.map((card) => [card.id, card]));
             return previous.some((card) => {
+                if (recovery?.has(card.id)) return false;
                 const row = remaining.get(card.id);
                 return (
                     !matchesSession(card, row) || (card.canOpen !== false && row?.canOpen === false)
@@ -547,8 +539,8 @@ export function startBoardPage(
     function applySnapshot(next: BoardSnapshot) {
         if (next.accountScope && !accepted.value?.accountScope)
             browse.filters.restore(next.accountScope);
-        const withdrawn = (!visible || dragActive()) && withdrawsSessions(next);
-        if (dragActive() && withdrawn) board.drag.cancel();
+        const withdrawn = !visible && withdrawsSessions(next, true);
+        if (dragActive() && withdrawsSessions(next)) board.drag.cancel();
         accepted.value = next;
         sessionLinks?.update();
         archive.update();

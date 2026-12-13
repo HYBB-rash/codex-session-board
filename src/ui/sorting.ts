@@ -5,6 +5,7 @@ import {
     todoSortColumn,
 } from "../extensions/column-sort.js";
 import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
+import { isCloudState } from "../extensions/session-intent.js";
 import type { BoardSnapshot, BoardWritePorts } from "./controller";
 import type { BoardSession } from "./session";
 
@@ -80,7 +81,6 @@ export function groupSessionColumns(
         recentReplySort,
     }: Pick<BoardSnapshot, "states" | "columnSorts" | "recentReplySort">,
     sessions: BoardSession[],
-    includeUnplaced: boolean,
     prioritySort = false,
     confirmed?: ReplyColumnCache,
 ) {
@@ -107,12 +107,14 @@ export function groupSessionColumns(
         } as const;
     }
     return {
-        columns: Object.entries(states).map(([state, label]) => ({
-            state,
-            label,
-            ...ordered(state),
-        })),
-        unplaced: includeUnplaced ? ordered(null).sessions : [],
+        columns: Object.entries(states)
+            .filter(([state]) => isCloudState(state))
+            .map(([state, label]) => ({
+                state,
+                label,
+                ...ordered(state),
+            })),
+        unplaced: ordered(null).sessions,
     };
 }
 

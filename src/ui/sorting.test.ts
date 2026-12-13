@@ -35,7 +35,7 @@ test("priority sorting preserves the time direction and tie rules for every grou
     } as const;
     const cards = [...sessions("review"), ...sessions("in_progress"), ...sessions(null)];
     const order = (enabled: boolean) => {
-        const { columns, unplaced } = groupSessionColumns(snapshot, cards, true, enabled);
+        const { columns, unplaced } = groupSessionColumns(snapshot, cards, enabled);
         return [...columns.map(({ sessions }) => ids(sessions)), ids(unplaced)];
     };
     assert.deepEqual(order(true), ["A Z B C D E", "B A Z C D E", "A Z B C D E"]);
@@ -52,7 +52,7 @@ test("opening a card cannot change its created order in either direction", () =>
             states: { review: "待审阅" },
             columnSorts: { review: { field: "updated_at", direction, version: 3 } },
         } as const;
-        const sort = () => groupSessionColumns(snapshot, cards, false).columns[0];
+        const sort = () => groupSessionColumns(snapshot, cards).columns[0];
         const before = sort();
         assert.ok(before);
         assert.deepEqual(before.preference, { field: "created_at", direction, version: 3 });
@@ -63,4 +63,13 @@ test("opening a card cannot change its created order in either direction", () =>
             before.sessions.map(({ id }) => id),
         );
     }
+});
+
+test("old lifecycle and retired column names cannot become session columns", () => {
+    const states = { unknown: "待判断", review: "待审阅", completed: "已完成", todo: "TODO" };
+    const { columns } = groupSessionColumns({ states }, sessions("review"));
+    assert.deepEqual(
+        columns.map(({ state }) => state),
+        ["review"],
+    );
 });

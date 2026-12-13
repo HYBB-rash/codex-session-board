@@ -57,8 +57,9 @@ export const cloudSourceLabels = {
 };
 
 export function canChooseSessionState(card: BoardSession, state: string): boolean {
-    if (!card.lifecycleManaged) return false;
-    if (card.cloudManaged) return !card.archived && !card.readOnly && isCloudState(state);
+    if (!card.lifecycleManaged || card.archived || card.readOnly || !isCloudState(state))
+        return false;
+    if (card.cloudManaged) return true;
     if (state === "deferred") return card.canDefer !== false;
     if (state === card.state) return true;
     return card.state === "deferred" && state === "review";

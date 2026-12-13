@@ -1511,7 +1511,6 @@ function visibilitySnapshot(stage) {
     };
     const remote = { hostId: "remote-ssh:fixture", hostLabel: "测试主机", remote: true };
     return {
-        fourColumns: true,
         states: { in_progress: "进行中", review: "待审阅", deferred: "待处理", blocked: "已阻塞" },
         sessions: [
             session(1, stage === 2 ? "review" : "in_progress"),
@@ -2013,7 +2012,6 @@ function isolatedWebHost() {
             return {
                 accountScope: account.scope,
                 states: { review: "待审阅", in_progress: "进行中" },
-                fourColumns: sessions.some(({ state }) => state === null),
                 sessions,
                 health,
                 projectCatalog: { loaded: true, items: projects },
@@ -3627,7 +3625,6 @@ async function olderCloudSearchFixture(mount) {
         cloudEnabled: true,
         cloudIssues: [],
         cloudActiveStatus: "more",
-        fourColumns: false,
         health: {},
         projectCatalog: { loaded: true, items: [] },
     };

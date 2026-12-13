@@ -78,7 +78,7 @@ import { computed, nextTick, onMounted, onUnmounted, type Ref, ref, shallowRef, 
 import { errorText } from "../../../error-text";
 import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
-import { visibleStates } from "../../../extensions/placement";
+import { labels } from "../../../extensions/placement";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import { cloudProjectFacts, localProjectFacts, projectChoices, projectSearch } from "../../browse/project-choices";
 import {
@@ -118,7 +118,7 @@ const taskList = useTemplateRef("taskList");
 const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
 const deferring = ref(false);
-const taskStates = computed(() => model.value?.states ?? visibleStates("four"));
+const taskStates = computed(() => model.value?.states ?? labels);
 let stop: (() => void) | undefined;
 let opening = 0;
 
@@ -152,7 +152,7 @@ const groups = computed(() => {
     const snapshot = projected.value;
     if (!snapshot) return [];
     const sessions = sessionsInSidebarScope(snapshot.sessions, scope.value, currentSession.value);
-    const { columns, unplaced } = groupSessionColumns(snapshot, sessions, true);
+    const { columns, unplaced } = groupSessionColumns(snapshot, sessions);
     return unplaced.length
         ? [...columns, { state: "", label: "未归列会话", sessions: unplaced }]
         : columns;
