@@ -6,18 +6,20 @@ This document and its Chinese translation are the project’s sole product defin
 
 ## 1. Product boundaries
 
-- Enhancer is an optional enhancement layer for official Codex Desktop. It does not replace the client or introduce a team collaboration platform or a separate task system.
+- Codex is an independent product entry point and development environment. ChatGPT is another product entry point offering experiences such as Chat and Work.
+- Enhancer is an optional interface over official Codex Desktop for managing agent sessions across sources. It does not replace the client or introduce a team collaboration platform or a separate task system.
 - The official entry point does not load Enhancer. Only the designated enhanced entry point loads it. Do not introduce a separate server. Do not introduce an observer that outlives Enhancer merely to keep state current without authorization.
-- Within an app launched through Enhancer, Codex, ChatGPT, and Enhancer are UI modes of the same app. The modes do not create separate session spaces or state systems. Switching modes or opening or closing the board must preserve session execution, identity, and management ownership.
+- The official client handles execution. Window modes control presentation without creating separate session spaces or state systems. Switching modes or opening or closing the board must preserve execution, session identity, and ownership of both execution and management.
 - Prefer official sessions, official operations, and existing Enhancer capabilities. Preserve behavior outside the requested scope. Redesigns of the custom sidebar, board, session overlay, focus mode, or other independent features require confirmation.
 
 <a id="session-ownership"></a>
 
 ## 2. Session identity and management ownership
 
-- The managed entity is the actual session. A card is its management view. The existing standalone to-do functionality is outside the scope of this definition.
+- Enhancer manages actual sessions. Cards are management views. Sessions contributing to the same work retain individual identities, execution facts, and lifecycles. Existing standalone to-dos remain outside this definition.
+- Verify Chat, Work, and Codex session sources and identities against the official client’s session and ownership records. Entry point or window mode alone is insufficient. Identity is independent of execution environment and resource permissions.
 - For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
-- Each Codex session has one authoritative lifecycle record within its ownership scope. The owning host is authoritative for Codex and can operate independently. Verify whether local, SSH, and Remote Control routes reach the same authoritative record. Disable the relevant management writes on any route that cannot establish ownership.
+- The owning host is authoritative for each Codex session’s single lifecycle record. The local host can operate independently. Verify whether local, SSH, and Remote Control routes reach that record. Disable relevant management writes wherever ownership is unproven.
 - Chat and Work use one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
 - For each supported operation, include accessible unarchived sessions that meet its requirements. Creation entry point, project, age, and previous viewing do not determine eligibility. Filters affect presentation.
 - Existing sessions and sessions created through the native UI or Enhancer follow the same management rules. A session must never acquire a second state record or a duplicate card.
@@ -26,7 +28,9 @@ This document and its Chinese translation are the project’s sole product defin
 
 ## 3. Session management and execution facts
 
-A managed Codex session has one lifecycle state derived from execution facts. Deferral and archiving use current eligibility.
+Model management state separately from execution facts. Facts describe actual turns and phases. Neither an environment’s capabilities nor a card’s state proves that execution started or ended.
+
+Each active Codex session has one lifecycle state. Automatic placement follows current execution facts. Check deferral and archive eligibility separately.
 
 | Fact | State | Deferrable | Archivable |
 |---|---|---|---|
@@ -36,9 +40,9 @@ A managed Codex session has one lifecycle state derived from execution facts. De
 |Normal completion or confirmed user stop|To review|Yes|Yes|
 |Execution fact cannot be verified|Recovery area|No|No|
 
-- Deferred is the fourth lifecycle state. It can only be produced by a valid user deferral intent. Opening, reading, or closing a session does not change lifecycle state.
-- The recovery area concerns evidence, not lifecycle. Do not add states such as “Unknown” or “Done”.
-- Turn identity, ordering, and readback can confirm termination without `completedAt` or attribution. Only unverifiable facts enter recovery. Deferral preserves execution facts. Running or waiting sessions cannot be deferred or archived. Late duplicates cannot undo a manual decision, and a newly confirmed phase can take control again.
+- Only valid user deferral creates the fourth state, Deferred. Opening, reading, or closing a session preserves its state. Do not add states such as “Unknown” or “Done”.
+- Once turn identity, ordering, and readback confirm termination, the table applies even without `completedAt`. Normal completion means To review. Unattributed interruption means Blocked. Only unverifiable execution facts require recovery.
+- Deferral preserves execution facts. Duplicate or late events cannot undo a manual decision. A new execution phase can take over.
 - When active automatic management is restored, immediately verify the latest execution facts before clearing a manual decision.
 
 ### Chat and Work
@@ -72,8 +76,11 @@ A managed Codex session has one lifecycle state derived from execution facts. De
 
 ## 6. Capabilities, connectivity, and recovery
 
-- Respect each source’s management authority. Verify capabilities per source, route, and operation. Routes without management writes may retain existing non-management uses. Discoverability is independent of normal management eligibility. Show sessions with missing prerequisites only at the level their verified capabilities support, without presenting them as fully managed.
-- Isolate temporary failures to the smallest possible scope. On confirmed capability regression, suspend the affected management operations, preserve their data, and resume once verified. Other operations and hosts continue operating.
+- Sessions from the same source can differ in execution environment and resource permissions. Work can use a cloud environment. Depending on its environment and authorization, Work may also read files, write files, or run programs within restricted local directories. Neither source nor window mode establishes the environment or permissions.
+- File reads, file writes, program execution, and execution monitoring are independent capabilities, each with a defined resource scope. Permissions never transfer automatically between sessions. Enhancer does not automatically inherit Work’s local access.
+- Respect management ownership. Enhancer may offer operations only after verifying its own current authorization and capability per session, source, route, operation, and target resource. Insufficient evidence means the capability is unknown. Absence requires confirmation, as does loss of a previously valid capability.
+- Routes without management writes may retain existing non-management uses. Discoverability is independent of normal management eligibility. Show sessions with missing prerequisites only at the level their verified capabilities support, without presenting them as fully managed.
+- Isolate temporary failures to the smallest possible scope. When permissions change or capabilities degrade, suspend affected operations, preserve data, and recheck eligibility before resuming. Other operations and hosts continue operating.
 - When the owning client is offline, show only its offline status and hide all its sessions. Do not show stale cached sessions or allow offline edits or state drafts. Preserve authoritative state and history. An online indicator alone does not establish that the data is available.
 - After the owning client reconnects, read the authoritative record and current facts, then reconcile unresolved operations. Restore normal display independently for each session so that one failure does not block the others.
 - When online, if Codex execution cannot be verified or identity conflicts, access faults, ledger damage or uncertain native writes prevent reliable Chat or Work management, keep it discoverable in a separate recovery area outside the normal state columns.

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-14-cross-session-work.md (docs/AGENTS.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   npm --prefix .agents/doc-sync run verify-translation-pairing -- --write .agents/notes/proposed/feature/2026-12-14-cross-session-work.md
+/agent-note-ai-assisted-links-between-sessions-for-the-same-work:
+  en: cf92215fd83ae022
+  zh: 0a92a31b61324b43
+/agent-note-ai-assisted-links-between-sessions-for-the-same-work/problem:
+  en: a74adbeb55c950e7
+  zh: d6b61d4eddc0dc50
+/agent-note-ai-assisted-links-between-sessions-for-the-same-work/proposal:
+  en: c13e43173c619446
+  zh: 4a80fe39db3f89ab
+/agent-note-ai-assisted-links-between-sessions-for-the-same-work/alternatives-considered:
+  en: b856713b71f62983
+  zh: 7817105b37b388bf
+/agent-note-ai-assisted-links-between-sessions-for-the-same-work/acceptance-criteria:
+  en: f74d72b81d952324
+  zh: 2476a7742dd11554
+/agent-note-ai-assisted-links-between-sessions-for-the-same-work/risks:
+  en: 6dda08bb6593ab4f
+  zh: 78656c3170bf4acf

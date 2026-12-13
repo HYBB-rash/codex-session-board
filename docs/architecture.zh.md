@@ -6,7 +6,7 @@
 
 ## 官方窗口与扩展的边界
 
-实时会话操作沿用当前 Codex 窗口的登录、连接和原生分区映射。窗口能显示某条会话，只能作为定位线索。执行写入还要从该账号和目标主机取得可核对的身份。[复用连接的决策](../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md) · [桌面请求与连接归属](subsystems/desktop-requests.zh.md)
+官方客户端负责 Agent 执行。Enhancer 通过当前窗口的登录、连接和原生分区映射管理会话。窗口能显示某条会话，只能作为定位线索。写入前还须按账号核实目标会话在 Codex 所属主机或 ChatGPT 工作区的身份。[复用连接的决策](../.agents/notes/implemented/architecture/2026-11-22-reuse-desktop-connections.zh.md) · [桌面请求与连接归属](subsystems/desktop-requests.zh.md)
 
 官方窗口启动器使用由 Chromium 持有的回环调试端点。试验中的管道随最后一个持有进程退出而关闭，端口接入使看板服务重连时官方窗口仍可运行，并保留官方应用包和签名。回环监听限制网络来源，同一用户的其他进程仍可能访问该端点。[启动实现](../src/installer/official/launch.ts) · [安装与恢复](../README.md)
 
@@ -32,14 +32,16 @@ flowchart TD
     B -.-> S
 ```
 
-三模式共享[窗口宿主](../src/runtime/host.ts)和主会话订阅。收起[抽屉](subsystems/navigation.zh.md)后保留视图，暂停看板轮询和导航。完整卸载 `unmountUi()` 释放界面，`mountUi()` 复用原服务。暂时缺少原生挂载点沿用[侧栏重挂规则](subsystems/sidebar.zh.md)。`stop()` 只用于退出、替换或初始化失败。即使没有界面，`pagehide` 仍会退役运行时。下一代按[连接归属](subsystems/desktop-requests.zh.md)和[恢复契约](subsystems/recovery.zh.md)重新核对。原生 Agent 由 Codex 持有。参见[打包重入回归](../acceptance/preload-reentry-fixture.cjs)。
+在[已验的三版 RPM](../acceptance/native-modes.zh.md)中，[桌面绑定](../src/extensions/desktop/world.ts)读取的原生侧栏模式 `work` 和 `codex` 分别对应 ChatGPT Work 和 Codex。[菜单](../src/runtime/mode-menu.ts)追加 Enhancer，[窗口状态](../src/extensions/desktop/product-mode.ts)单独记录增强侧栏是否启用。切到 ChatGPT Work 时，当前会话仍可来自本机 Codex。
+
+三种界面选择共享[窗口宿主](../src/runtime/host.ts)和主会话订阅。收起[抽屉](subsystems/navigation.zh.md)后保留视图，暂停看板轮询和导航。完整卸载 `unmountUi()` 释放界面，`mountUi()` 复用原服务。暂时缺少原生挂载点沿用[侧栏重挂规则](subsystems/sidebar.zh.md)。`stop()` 只用于退出、替换或初始化失败。即使没有界面，`pagehide` 仍会退役运行时。下一代按[连接归属](subsystems/desktop-requests.zh.md)和[恢复契约](subsystems/recovery.zh.md)重新核对。参见[打包重入回归](../acceptance/preload-reentry-fixture.cjs)。
 
 原生挂载点和编辑器绑定依赖实际桌面构建。静态分析只能确定候选，需在目标构建的窗口中复验放置、导航、提交和卸载。[侧栏](subsystems/sidebar.zh.md) · [导航](subsystems/navigation.zh.md) · [Composer](subsystems/composer.zh.md)
 
 ## 看板状态的边界
 
-[会话看板](subsystems/session-board.zh.md)协调 Codex 宿主与 App 工作区的数据。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Chat / Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
+[会话看板](subsystems/session-board.zh.md)按 Codex 宿主或 ChatGPT 工作区核对[会话身份](../src/extensions/desktop/identity.ts)，独立于窗口模式和执行环境。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Chat / Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
 
-Codex 本机生命周期观察把终止事实与中断归因分开核对。当前轮次身份、原生顺序和读回能够确认终止时，缺少终止时间或归因仍进入已阻塞，并沿用统一的搁置与归档资格。只有事实无法核实时才进入恢复区，人工决定保留到经核实的新执行阶段接管。
+Codex 本机观察分别核实轮次是否终止和中断原因。[阶段判断](../src/extensions/activity.ts)依据当前轮次身份、原生顺序和读回，确认终止不依赖完成时间。只有执行事实无法核实时才进入恢复区，人工决定保留到经核实的新执行阶段接管。
 
-Chat 和 Work 以安装内账本承载管理。显式同步与[窗口被动观察](subsystems/session-board.zh.md#client-data)共用身份核对，目录与决定分开提交。目录能跨重启保留，执行资格须在当前访问重验。[恢复边界](product-principles.zh.md#connectivity-and-recovery)
+[看板](../src/runtime/board/authority/cloud-board.ts)根据客户端会话记录的来源标记区分 Chat 和 Work。这里的 `cloud` 指 ChatGPT 工作区的数据通道，不说明执行地点。显式同步与[窗口被动观察](subsystems/session-board.zh.md#client-data)共用身份核对，目录与决定分开提交。目录能跨重启保留，依赖执行事实的操作须在当前访问重验资格。[恢复边界](product-principles.zh.md#connectivity-and-recovery)
