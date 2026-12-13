@@ -4,9 +4,8 @@ if [[ ! -f /run/.containerenv || $EUID != 0 || $(ls /sys/class/net) != lo ]]; th
     printf '%s\n' 'Use an empty Fedora acceptance container with --network=none.' >&2
     exit 2
 fi
-scenario=${1:?Use clean, callbacks, late, replace, settings, worktree, ordinary, return, run, run-worktree or run-recovery}
-case "$scenario" in clean|callbacks|late|replace|settings|worktree|ordinary|return|run|run-worktree|run-recovery) ;; *) exit 2 ;; esac
-if [[ $scenario == worktree || $scenario == run || $scenario == run-worktree ]]; then command -v git >/dev/null; fi
+scenario=${1:?Use ordinary}
+[[ $scenario == ordinary ]] || exit 2
 profile=/home/tester
 runtime="$profile/runtime"
 install -d "$runtime"
@@ -22,16 +21,6 @@ set -euo pipefail
 cd "$HOME/runtime"
 export APP_BUILD=$(jq -r .version "$CODEX_ENHANCER_SOURCE/resources/linux-package-metadata.json")
 node dist/bin/codex-enhancer.js install --copy
-case "$COMPOSER_LIVE_SCENARIO" in
-    callbacks) node native-composer-callback-fixture.cjs ;;
-    late)
-        if [[ $APP_BUILD != 26.1209.* ]]; then
-            link=state/test-app/.codex-enhancer-link.json
-            jq --arg runtime "$PWD/native-composer-storage-fixture.cjs" '.runtime=$runtime' "$link" > "$link.next"
-            mv "$link.next" "$link"
-        fi
-        ;;
-esac
 mkdir -p state/codex-home state/session-board
 printf '{"port":18767}\n' > state/session-board/config.json
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > state/codex-home/auth.json

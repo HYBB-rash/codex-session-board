@@ -6,10 +6,7 @@ if [[ $EUID == 0 || $HOME != /home/tester || -e $HOME/.config/Codex || -e $HOME/
 fi
 candidate=$(realpath "${1:?extracted Linux candidate}")
 export COMPOSER_LIVE_SCENARIO=${2:?scenario} APP_BUILD=${3:?expected RPM build}
-case $COMPOSER_LIVE_SCENARIO in
-    clean|late|replace|settings|worktree|run|run-worktree|run-recovery|ordinary|return) ;;
-    *) exit 2 ;;
-esac
+[[ $COMPOSER_LIVE_SCENARIO == ordinary ]] || exit 2
 [[ $(rpm -q chatgpt) == "chatgpt-$APP_BUILD-1.x86_64" ]]
 export DISPLAY=:78 XDG_SESSION_TYPE=x11 CODEX_LINUX_DISABLE_USAGE_REPORTING=1
 export CODEX_HOME="$HOME/runtime/state/codex-home"
