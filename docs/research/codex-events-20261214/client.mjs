@@ -51,11 +51,12 @@ export function server(port) {
 }
 async function connectTransport(port, receive) {
     let send, close, peer;
-    if (port === "ssh" || port === "stdio") {
+    if (port === "ssh" || port === "ssh-cli" || port === "stdio") {
+        const remote = port === "ssh-cli" ? `${process.cwd()}/standalone/bin/codex` : bin;
         peer =
-            port === "ssh"
-                ? spawn("ssh", ["-F", "ssh.conf", "route-test", bin, "app-server", "--stdio"])
-                : spawn(bin, ["app-server", "--stdio"], { cwd });
+            port === "stdio"
+                ? spawn(bin, ["app-server", "--stdio"], { cwd })
+                : spawn("ssh", ["-F", "ssh.conf", "route-test", remote, "app-server", "--stdio"]);
         peer.stderr.resume();
         createInterface({ input: peer.stdout }).on("line", (l) => receive(JSON.parse(l)));
         send = (m) => peer.stdin.write(`${JSON.stringify(m)}\n`);
@@ -75,7 +76,7 @@ async function connectTransport(port, receive) {
     }
     return { send, close, peer };
 }
-export async function client(name, port, opt = {}, sink = log) {
+export async function client(name, port, opt = {}, sink = log, clientName = "event-lab") {
     const pending = new Map(),
         events = [];
     let counter = 0;
@@ -102,7 +103,7 @@ export async function client(name, port, opt = {}, sink = log) {
         });
     }
     const init = await rpc("initialize", {
-        clientInfo: { name: "event-lab", version: "1" },
+        clientInfo: { name: clientName, version: "1" },
         capabilities: { experimentalApi: true, ...opt },
     });
     assert.equal(init.codexHome, home);

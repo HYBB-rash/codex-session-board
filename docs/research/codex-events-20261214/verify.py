@@ -95,6 +95,41 @@ def coverage():
     print('coverage: read-state collisions, paired writers, stable scans, transient publications')
 
 
+def daemon():
+    rows = load('daemon')
+    meta = one(rows, 'socket-probe')
+    assert all(meta[k] for k in ['sameUid', 'executableMatches', 'sameHome',
+                                 'peerMatchesDiagnostics', 'loadedListShape'])
+    assert meta['limit'] == 1 and meta['serverVersion'] == one(rows, 'daemon-version')['version']
+    for stage in ['seed', 'after-version', 'after-disconnect', 'new-thread-after-disconnect', 'new-owner-init']:
+        sample = one(rows, 'provider', stage=stage)
+        changed = stage in ('after-disconnect', 'new-thread-after-disconnect')
+        assert sample['owner'] != changed and sample['observer'] == changed
+    pid = one(rows, 'init', who='owner')['process']
+    assert all((entry['process'] == pid) == (entry['who'] != 'independent') for entry in find(rows, 'init'))
+    starts = find(rows, 'bootstrap')
+    assert [r['loaded'] for r in starts] == [True, True, True, False]
+    assert all(not r['events'] and not r['more'] for r in starts)
+    reads = find(rows, 'read')
+    assert len({(r['thread'], r['turn']) for r in reads}) == 1
+    for stage in ['start', 'waiting', 'resumed']:
+        via = one(rows, 'read', phase=stage, who='via-ssh')
+        other = one(rows, 'read', phase=stage, who='independent')
+        flags = ['waitingOnUserInput'] if stage == 'waiting' else []
+        assert via['threadStatus'] == {'type': 'active', 'activeFlags': flags} and via['status'] == 'inProgress'
+        assert other['threadStatus']['type'] == 'notLoaded' and other['status'] == 'interrupted'
+    assert one(rows, 'read', phase='waiting', who='wait-join')['threadStatus']['activeFlags'] == ['waitingOnUserInput']
+    assert one(rows, 'answer')['by'] == 'owner'
+    assert all(r['status'] == 'completed' and r['loaded'] is False for r in find(rows, 'read', phase='unloaded'))
+    assert one(rows, 'read', phase='unloaded', who='after-unload')['timeline']['entries'][-1][1] == 'turnCompleted'
+    assert all(not r['requests'] and not r['details'] for r in find(rows, 'audit'))
+    assert not one(rows, 'audit', who='independent')['statuses']
+    statuses = one(rows, 'audit', who='via-ssh')['statuses']
+    assert [r['type'] for r in statuses] == ['active', 'active', 'active', 'idle', 'notLoaded']
+    assert statuses[1]['activeFlags'] == ['waitingOnUserInput']
+    print('daemon: shared client metadata, SSH proxy vs independent server, no replay, waiting and unloading')
+
+
 def compare(name):
     rows = load(name)
     epochs = find(rows, 'stimulus')
@@ -130,5 +165,6 @@ if __name__ == '__main__':
     wire()
     desktop()
     coverage()
+    daemon()
     compare('compare')
     compare('compare-ssh')

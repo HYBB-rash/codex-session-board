@@ -1,0 +1,13 @@
+{
+    "at": "2026-12-13T19:37:00.965Z",
+    "standalone": "codex-cli 0.177.3",
+    "serverVersion": "0.177.3",
+    "sameUid": true,
+    "executableMatches": true,
+    "sameHome": true,
+    "peerMatchesDiagnostics": true,
+    "loadedListShape": true,
+    "limit": 1,
+    "cleanClose": false,
+    "closeCode": 1006
+}

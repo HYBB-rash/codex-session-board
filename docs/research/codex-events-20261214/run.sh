@@ -2,7 +2,7 @@
 set -euo pipefail
 lab=$(cd "$(dirname "$0")" && pwd)
 root=${BUILD_ROOT:-$(pwd)}
-case ${1:-} in wire|board|coverage|desktop|compare|compare-ssh) mode=$1;; *) exit 2;; esac
+case ${1:-} in wire|board|coverage|desktop|compare|compare-ssh|daemon) mode=$1;; *) exit 2;; esac
 home=$(getent passwd "$(id -u)" | cut -d: -f6)
 [[ $(id -u) != 0 && $home == /home/* && -x /usr/lib/chatgpt/resources/codex ]]
 temp=$(mktemp -d /tmp/codex-events.XXXXXXXX)
@@ -10,12 +10,19 @@ trap 'rm -rf -- "$temp"' EXIT
 cp -a "$root/dist" "$root/package.json" "$temp/"
 cp "$lab"/*.mjs "$root/acceptance/live/composer/native-composer-cdp.mjs" "$temp/"
 cp -L "$(command -v node)" "$temp/node"
-if [[ $mode == desktop ]]; then
+if [[ $mode == desktop || $mode == daemon ]]; then
     cp -L "$(command -v codex)" "$temp/codex"
     pkg=$(dirname "$(dirname "$(readlink -f "$(command -v codex)")")")
     test -f "$pkg/codex-package.json"
     mkdir "$temp/standalone"
     cp -a "$pkg"/{bin,codex-package.json,codex-resources,codex-path} "$temp/standalone/"
+fi
+if [[ $mode == daemon ]]; then
+    mkdir "$temp/node_modules" "$temp/receipts"
+    cp -aL "$root/node_modules/undici" "$temp/node_modules/"
+    cp "$lab/receipts/inventory.json" "$temp/receipts/"
+fi
+if [[ $mode == desktop ]]; then
     node "$root/dist/bin/codex-enhancer.js" package 0.9.26 "$temp" linux-x86_64 >&2
     tar -xzf "$temp/session-board-0.9.26-linux-x86_64.tar.gz" -C "$temp" --strip-components=1
 fi
@@ -70,6 +77,15 @@ timeout 240 env -i HOME="$home" PATH="$temp:/usr/bin:/bin" LANG=C.UTF-8 MODE="$m
     unshare -cmnfp --mount-proc --keep-caps /bin/bash -seu <<'ISOLATED'
 ip link set lo up
 mount -t tmpfs -o mode=0700 tmpfs "$HOME"
+if [[ $MODE == daemon ]]; then
+    lab=$PWD
+    mkdir "$HOME/lab"
+    mount --bind "$lab" "$HOME/lab"
+    mount -t tmpfs -o mode=1777 tmpfs /tmp
+    mkdir "$lab"
+    mount --bind "$HOME/lab" "$lab"
+    cd "$lab"
+fi
 export APP_CDP_PORT=19099 CODEX_HOME="$HOME/.codex" XDG_RUNTIME_DIR="$HOME/run" TMPDIR="$HOME/tmp"
 mkdir -m700 "$CODEX_HOME" "$HOME/.ssh" "$HOME/run" "$HOME/tmp" "$HOME/work"
 ssh-keygen -q -t ed25519 -f host -N ''
