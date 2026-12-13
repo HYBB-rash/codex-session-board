@@ -16,7 +16,7 @@
 
 [下拉框边界检查](../../scripts/check-dropdown-boundary.mjs)约束共享呈现和焦点处理。项目搜索使用调用方提供的[主机和目录事实](browse/project-choices.ts)，缩小候选不会授予资格。ChatGPT Chat 和 ChatGPT Work 只标明来源。可在新建时选已有项目，调整项目由官方菜单处理。表单和即时操作各自负责确认与恢复。
 
-新会话与 TODO 共用[目标选择](connection/new/target.ts)，新建恢复时沿用原操作 ID 或请求 ID。[项目面板](projects/ProjectManager.vue)关闭后丢弃旧读取，返回列表时还原焦点。
+新建会话时，[目标选择](connection/new/target.ts)只请求打开官方输入页。首发由用户在原生 Composer 中确认。恢复新建时沿用原操作 ID 或请求 ID。远程连接入口只打开 Codex 设置。[项目面板](projects/ProjectManager.vue)关闭后丢弃旧读取，返回列表时还原焦点。
 
 ## 编辑草稿
 
@@ -26,7 +26,7 @@
 
 ## 预览、原生路由和焦点
 
-[栏目模板](SessionColumns.vue)共用计数、跳转和排序。只有会话列接受拖入。[会话卡片](card.tsx)在已归列和未归列时负责相同的打开操作，标题是键盘入口。[TODO 按钮](todo-card.tsx)共用标记，各自保留可用条件。
+[栏目模板](SessionColumns.vue)只统计四个状态下的真实会话。已归列和未归列的[会话卡片](card.tsx)都能从标题用键盘打开。桌面[优先级](priority.tsx)只接受与当前会话身份相符的记录键。临时显示和写入回执都绑定该主机的本次访问。网页和 MCP 只读。
 
 [回复预览](preview/ReplyPreview.vue)只接收本次打开后的读取回执。旧快照不能撤销新答复入口。[控制器](controller.ts)同一时间只提交一次跳转，失败后保留预览供重试。关闭后还焦至卡片标题或主机筛选器。原生浮层由[窗口宿主](../runtime/host.ts)管理。
 
