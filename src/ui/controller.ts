@@ -23,6 +23,7 @@ import {
     cardSelector,
     sessionDate as date,
     type PreviewSession,
+    type SessionRows,
 } from "./session";
 import {
     createSessionChanges,
@@ -67,12 +68,10 @@ export interface BoardSnapshot {
     recentReplySort?: boolean;
 }
 
-export type BoardRequest = (
-    path: string,
-    body?: object,
-    origin?: HTMLElement,
-    signal?: AbortSignal,
-) => Promise<unknown>;
+export interface BoardRequest {
+    (path: string, body?: object, origin?: HTMLElement, signal?: AbortSignal): Promise<unknown>;
+    currentAccess?(displayed: BoardSnapshot): SessionRows;
+}
 
 export interface BoardWritePorts {
     snapshot(): BoardSnapshot;
@@ -427,13 +426,11 @@ export function startBoardPage(
     }
 
     function withdrawsSessions(next: BoardSnapshot, keepRecovering = false) {
-        const recovery = keepRecovering
-            ? new Set(next.recoveringSessions?.map(({ id }) => id))
-            : undefined;
+        const recovery = new Set(next.recoveringSessions?.map(({ id }) => id));
         const removed = (previous: BoardSession[], current: BoardSession[]) => {
             const remaining = new Map(current.map((card) => [card.id, card]));
             return previous.some((card) => {
-                if (recovery?.has(card.id)) return false;
+                if (keepRecovering && recovery.has(card.id)) return false;
                 const row = remaining.get(card.id);
                 return (
                     !matchesSession(card, row) || (card.canOpen !== false && row?.canOpen === false)
@@ -442,8 +439,38 @@ export function startBoardPage(
         };
         return (
             removed(snapshot().sessions, next.sessions) ||
-            removed(snapshot().archivedSessions ?? [], next.archivedSessions ?? [])
+            removed(snapshot().archivedSessions ?? [], next.archivedSessions ?? []) ||
+            snapshot().recoveringSessions?.some(({ id }) => !recovery.has(id)) === true
         );
+    }
+
+    function withdrawRevokedAccess() {
+        const displayed = accepted.value;
+        if (!displayed || displayed.offline) return;
+        const current = transport.currentAccess?.(displayed);
+        if (!current) return;
+        const next = { ...empty, ...current };
+        if (current.offline || current.accountScope !== displayed.accountScope) {
+            invalidateSnapshot();
+            replaceAccount(next);
+        } else if (withdrawsSessions(next)) {
+            invalidateSnapshot();
+            applySnapshot(next);
+        }
+    }
+
+    function acceptSnapshot(next: BoardSnapshot) {
+        const { accountScope, offline } = snapshot();
+        const accountChanged =
+            accountScope !== undefined &&
+            next.accountScope !== undefined &&
+            accountScope !== next.accountScope;
+        const offlineChanged = (offline === true) !== (next.offline === true);
+        const replaceBoard = accountChanged || offlineChanged;
+        if (readsLocked() && !replaceBoard && !withdrawsSessions(next)) return;
+        readError = null;
+        if (replaceBoard) replaceAccount(next);
+        else applySnapshot(next);
     }
 
     async function readSnapshot(signal: AbortSignal) {
@@ -455,20 +482,11 @@ export function startBoardPage(
                 signal,
             )) as BoardSnapshot;
             if (signal.aborted || lifetime.signal.aborted) return;
-            const { accountScope, offline } = snapshot();
-            const accountChanged =
-                accountScope !== undefined &&
-                next.accountScope !== undefined &&
-                accountScope !== next.accountScope;
-            const offlineChanged = (offline === true) !== (next.offline === true);
-            const replaceBoard = accountChanged || offlineChanged;
-            if (readsLocked() && !replaceBoard && !withdrawsSessions(next)) return;
-            readError = null;
-            if (replaceBoard) replaceAccount(next);
-            else applySnapshot(next);
+            acceptSnapshot(next);
         } catch (cause) {
-            if (signal.aborted || readsLocked()) return;
-            reportReadError(cause);
+            if (signal.aborted) return;
+            withdrawRevokedAccess();
+            if (!readsLocked()) reportReadError(cause);
         }
     }
 
@@ -720,7 +738,10 @@ export function startBoardPage(
         preview()?.update(displaySnapshot().sessions);
         render();
     });
-    const stopNativeChanges = watch(changes.nativeRevision, () => void reload());
+    const stopNativeChanges = watch(changes.nativeRevision, () => {
+        withdrawRevokedAccess();
+        if (!lifetime.signal.aborted) void reload();
+    });
     const pluginUpdate = createPluginUpdate(request);
     browse.filters.update(displaySnapshot(), snapshot());
     function checkSnapshot() {

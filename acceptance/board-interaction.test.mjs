@@ -5228,3 +5228,6 @@ async function independentSort(mount) {
 }
 test("optimistic sorting and its receipt stay separate from published snapshots", (context) =>
     desktopBoardCheck(context, independentSort, []));
+
+test("a hidden desktop board withdraws revoked hosts and accounts before a blocked cloud read settles", (context) =>
+    publicationCheck(context, "exerciseAccess", undefined, 12000));

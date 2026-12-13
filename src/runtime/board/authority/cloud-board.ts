@@ -74,6 +74,7 @@ import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../../u
 import {
     type BoardSession,
     cloudSourceLabels,
+    type SessionRows,
     type sessionRevision,
     withCloudRows,
 } from "../../../ui/session.js";
@@ -1703,26 +1704,35 @@ export function withCloudBoard(
     request: BoardRequest,
     boardRoute?: string,
 ): BoardRequest {
-    async function snapshot(
-        path: "/api/sessions" | "/api/refresh",
-        body?: object,
-        origin?: HTMLElement,
-    ) {
-        const force = path === "/api/refresh";
-        if (force) await request(path, body, origin);
-        const base = force ? board.snapshot() : await board.desktopSnapshot();
-        if (!base.accountScope) return base;
-        const visit = cloud.generation();
-        const data = await cloud.snapshot(base, force, Boolean(boardRoute));
+    let displayedVisit: string | undefined;
+    function currentView(rows: SessionRows, visit?: string) {
         const current = board.snapshot();
         if (current.offline || !current.accountScope) return current;
         if (current.accountScope !== board.accountScope()) throw new Error("看板账号已变更");
         const cloudEnabled = board.cloudAccount()?.accountScope === current.accountScope;
-        const projected = cloudEnabled && visit === cloud.generation() ? data : undefined;
+        const projected = cloudEnabled && visit === cloud.generation() ? rows : undefined;
         return { ...withCloudRows(current, projected), cloudEnabled };
     }
+    async function snapshot(
+        path: "/api/sessions" | "/api/refresh",
+        body?: object,
+        origin?: HTMLElement,
+        signal?: AbortSignal,
+    ) {
+        const force = path === "/api/refresh";
+        if (force) await request(path, body, origin);
+        const base = force ? board.snapshot() : await board.desktopSnapshot();
+        signal?.throwIfAborted();
+        if (!base.accountScope || base.offline) return base;
+        if (!board.cloudAccount()) return { ...board.snapshot(), cloudEnabled: false };
+        const visit = cloud.generation();
+        const data = await cloud.snapshot(base, force, Boolean(boardRoute));
+        signal?.throwIfAborted();
+        if (!force) displayedVisit = visit;
+        return currentView(data, visit);
+    }
 
-    return async (path, body, origin) => {
+    const transport: BoardRequest = async (path, body, origin, signal) => {
         if (path === "/api/cloud-archive-page" && boardRoute) {
             const page = body as { accountScope?: unknown; next?: unknown } | undefined;
             return cloud.archivedPage(page?.accountScope, page?.next !== false);
@@ -1732,13 +1742,15 @@ export function withCloudBoard(
                 (body as { accountScope?: unknown } | undefined)?.accountScope,
             );
         if (path === "/api/sessions" || path === "/api/refresh")
-            return snapshot(path, body, origin);
+            return snapshot(path, body, origin, signal);
         if (path === "/api/reply-sort-scope") return updateCloudReplyScope(cloud, request, body);
         const id = (body as { id?: unknown } | undefined)?.id;
         if (body && typeof id === "string" && cloud.owns(id))
             return cloudRequest(cloud, board, boardRoute, id, path, body);
-        return request(path, body, origin);
+        return request(path, body, origin, signal);
     };
+    transport.currentAccess = (displayed) => currentView(displayed, displayedVisit);
+    return transport;
 }
 
 async function updateCloudReplyScope(cloud: CloudBoard, request: BoardRequest, body?: object) {
