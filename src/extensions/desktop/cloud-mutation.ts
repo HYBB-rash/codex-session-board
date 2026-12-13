@@ -1,7 +1,7 @@
 import { errorText } from "../../error-text.js";
 import { object } from "../../object.js";
 import { cloudTime } from "../cloud-activity.js";
-import { type CloudConversation, isCloudProjectId, sameCloudTime } from "../cloud-directory.js";
+import { type CloudConversation, sameCloudTime } from "../cloud-directory.js";
 import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 
 export interface CloudArchiveTurn {
@@ -11,8 +11,14 @@ export interface CloudArchiveTurn {
 
 export type CloudChange =
     | { kind: "rename"; title: string; previousTitle: string }
-    | { kind: "archive"; archived: boolean; updatedAt: number; turn?: CloudArchiveTurn }
-    | { kind: "project"; projectId: string | null; previousProjectId: string | null };
+    | { kind: "archive"; archived: boolean; updatedAt: number; turn?: CloudArchiveTurn };
+
+export const nativeProjectOnly = "请在客户端原生菜单中调整会话项目";
+
+export function supportedCloudChange(input: unknown) {
+    const kind = object<"kind">(input)?.kind;
+    return kind === "rename" || kind === "archive";
+}
 
 export const cloudWriteRetryDelayMs = 15000;
 export const cloudInterruptionPending = "本轮中断原因尚未确认，请重新核对";
@@ -74,7 +80,7 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
         generation,
         ...(retryPending === true && { retryPending: true as const }),
     };
-    const { kind, title, previousTitle, projectId, previousProjectId } = change;
+    const { kind, title, previousTitle } = change;
     if (kind === "rename" && typeof title === "string" && typeof previousTitle === "string") {
         const trimmed = title.trim();
         if (trimmed && trimmed.length <= 200 && previousTitle.length <= 2000)
@@ -84,12 +90,7 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
             };
     }
     if (kind === "archive") return { ...owner, change: parseCloudArchiveChange(change) };
-    if (
-        kind === "project" &&
-        (projectId === null || isCloudProjectId(projectId)) &&
-        (previousProjectId === null || isCloudProjectId(previousProjectId))
-    )
-        return { ...owner, change: { kind, projectId, previousProjectId } };
+    if (kind === "project") throw new Error(nativeProjectOnly);
     throw new Error("Invalid App cloud conversation change");
 }
 
@@ -101,15 +102,12 @@ export function writableCloudOrigin(origin: string | null): origin is WritableCl
 
 export function matchesCloudChange(change: CloudChange, row: CloudConversation): boolean {
     if (change.kind === "rename") return row.title === change.title;
-    if (change.kind === "project") return row.projectId === change.projectId;
     return row.archived === change.archived;
 }
 
 export function sameCloudWriteTarget(requested: CloudChange, pending?: CloudChange): boolean {
     if (requested.kind === "rename")
         return pending?.kind === "rename" && pending.title === requested.title;
-    if (requested.kind === "project")
-        return pending?.kind === "project" && pending.projectId === requested.projectId;
     return pending?.kind === "archive" && pending.archived === requested.archived;
 }
 
@@ -151,8 +149,6 @@ export function validateCloudChange(
     if (accessError) return accessError;
     if (change.kind === "rename" && row.title !== change.previousTitle)
         return "会话标题已更新，请核对当前标题后重新提交";
-    if (change.kind === "project" && row.projectId !== change.previousProjectId)
-        return "会话的项目归属已更新，请核对后重新提交";
     if (change.kind === "archive" && change.archived) return archiveRejection(change, row);
     return undefined;
 }
@@ -183,6 +179,7 @@ export async function confirmCloudMutation(
     change: CloudChange,
     ports: MutationPorts,
 ): Promise<CloudWriteResult> {
+    if (!supportedCloudChange(change)) return { status: "rejected", message: nativeProjectOnly };
     const before = await ports.read();
     ports.current();
     if (matchesCloudChange(change, before)) return { status: "confirmed", row: before };

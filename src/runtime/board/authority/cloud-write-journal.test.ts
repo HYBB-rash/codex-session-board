@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,6 +16,7 @@ import {
 } from "../../../extensions/desktop/cloud-mutation.js";
 import { accountKey, isThreadId } from "../../../extensions/desktop/identity.js";
 import { cloudWriteJournal } from "./cloud-write-journal.js";
+import { cloudWriteStore } from "./cloud-write-store.js";
 import { cloudWorkspaceScope } from "./storage.js";
 
 function persistConfirmation(result: Extract<CloudWriteResult, { status: "confirmed" }>) {
@@ -289,3 +290,54 @@ for (const prior of ["unchanged", "already applied", "edited elsewhere"] as cons
         );
     });
 }
+
+test("legacy project intents remain readable, cannot be sent again, and do not shadow new operations for the same id", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "cloud-project-history-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const file = join(directory, "cloud-writes.json");
+    const account = { accountId: "workspace", userId: "user" };
+    const scope = cloudWorkspaceScope(accountKey(account));
+    const id = "10000000-0000-4000-8000-000000000000";
+    assert(isThreadId(id));
+    const change = { kind: "project", projectId: null, previousProjectId: "g-p-old" };
+    const move = { id, change, receipt: "retired", retryAt: 0 };
+    const invalid = { ...move, receipt: "invalid", change: { ...change, projectId: true } };
+    const original = { [scope]: [move, invalid], other: [move] };
+    writeFileSync(file, JSON.stringify(original));
+    const journal = cloudWriteJournal(directory);
+    assert.deepEqual(journal.pending(scope), []);
+    const storage = cloudWriteStore(directory);
+    assert.deepEqual(storage.historicalProjects(scope), [move]);
+    assert.deepEqual(storage.historicalProjects("elsewhere"), []);
+    const target = { ...account, id, action: "change", boardRoute: id, generation: id } as const;
+    const legacy = { ...target, change, retryPending: true } as unknown as CloudWrite &
+        typeof account;
+    const rejected = await journal.dispatch(
+        legacy,
+        () => true,
+        async () => assert.fail("replayed a legacy project move"),
+        persistConfirmation,
+    );
+    assert.equal(rejected.status, "rejected");
+    assert.equal(readFileSync(file, "utf8"), JSON.stringify(original));
+    const rename = { kind: "rename", title: "New", previousTitle: "Old" } as const;
+    const sent = await journal.dispatch(
+        { ...target, change: rename },
+        () => true,
+        async (value) => {
+            assert.deepEqual(value, rename);
+            return { status: "pending" };
+        },
+        persistConfirmation,
+    );
+    assert.equal(sent.status, "pending");
+    const reopened = cloudWriteJournal(directory);
+    const [entry] = reopened.pending(scope);
+    assert(entry);
+    assert.deepEqual(entry.change, rename);
+    assert.equal(
+        reopened.settle(scope, entry, () => true),
+        true,
+    );
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), original);
+});

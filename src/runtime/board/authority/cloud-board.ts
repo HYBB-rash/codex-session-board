@@ -31,8 +31,10 @@ import {
     concurrentCloudWrite,
     confirmedCloudArchiveTurn,
     matchesCloudChange,
+    nativeProjectOnly,
     readCloudArchiveTurn,
     sameCloudWriteTarget,
+    supportedCloudChange,
     writableCloudOrigin,
 } from "../../../extensions/desktop/cloud-mutation.js";
 import {
@@ -990,7 +992,8 @@ export function createCloudBoard(
         const saved = await ports.pendingWrites?.(expected.owner.accountScope);
         assertVisit(expected);
         saved?.forEach((write) => {
-            if (!newerRows.has(write.id)) rememberWrite(expected, write);
+            if (supportedCloudChange(write.change) && !newerRows.has(write.id))
+                rememberWrite(expected, write);
         });
         for (const [id, change] of expected.unsettled) {
             if (expected.cooldown.paused()) return;
@@ -1166,6 +1169,8 @@ export function createCloudBoard(
         change: CloudChange,
         boardRoute: string,
     ): Promise<CloudWriteResult> {
+        if (!supportedCloudChange(change))
+            return { status: "rejected", message: nativeProjectOnly };
         const selected = writeTarget(card, change);
         if ("status" in selected) return selected;
         const { active, row } = selected;

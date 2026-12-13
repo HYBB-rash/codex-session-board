@@ -23,14 +23,17 @@ test("project selection never prefetches permissions or dispatches a move", asyn
         /客户端原生菜单/,
     );
     assert.throws(() => parseCloudRequest(lookup));
+    const request = {
+        ...owner,
+        action: "change",
+        boardRoute: work.id,
+        generation: work.id,
+        retryPending: true,
+        change: { kind: "project", projectId: null, previousProjectId: work.projectId },
+    };
+    assert.throws(() => parseCloudRequest(request), /客户端原生菜单/);
     const result = await cloudWorld(
-        {
-            ...owner,
-            action: "change",
-            boardRoute: "board",
-            generation: "generation",
-            change: { kind: "project", projectId: null, previousProjectId: work.projectId },
-        },
+        request as unknown as Parameters<typeof cloudWorld>[0],
         ...ports,
     );
     assert.deepEqual(result, { status: "rejected", message: "请在客户端原生菜单中调整会话项目" });
