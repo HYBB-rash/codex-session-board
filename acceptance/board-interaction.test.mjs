@@ -367,7 +367,8 @@ function boardHost(frame, result, scope) {
         sideChat(activity) {
             session = { ...session, sideChatActivity: activity };
         },
-        setReplyTimes(times) {
+        setReplyTimes(times, accessId) {
+            if (accessId) sortCards[0].accessId = accessId;
             replyTimes = times;
         },
     };
@@ -1100,9 +1101,15 @@ function replySortControls(find) {
     const first = () =>
         find('#column-review article.card button[data-action="preview"]').textContent.trim();
     const date = () => find("#column-review article.card time").title;
-    const refresh = () => {
-        find("#refresh").click();
-        return until(() => !find("#refresh").disabled, "refresh did not settle");
+    const refresh = async () => {
+        const button = find("#refresh");
+        button.click();
+        await Promise.resolve();
+        requireInBrowser(button.getAttribute("aria-disabled") === "true", "refresh did not start");
+        await until(
+            () => button.getAttribute("aria-disabled") === "false",
+            "refresh did not settle",
+        );
     };
     async function choose(label) {
         await until(() => !trigger().disabled, "sort save did not settle");
@@ -1141,6 +1148,19 @@ async function checkReplySort({ find }, { calls, setReplyTimes }) {
     requireInBrowser(
         first() === "验收会话" && date().startsWith("最近对话更新"),
         "partial refresh discarded confirmed order",
+    );
+    const reports = () => calls.filter(({ name }) => name === "board_reply_sort_scope");
+    requireInBrowser(reports().length === 1, "same client visit kept reporting the same rows");
+    setReplyTimes([undefined, 40], "reconnected");
+    await refresh();
+    requireInBrowser(
+        first() === "较早更新" && date().startsWith("创建时间"),
+        "an old client visit leaked reply timing into its replacement",
+    );
+    await until(() => reports().length === 2, "replacement client did not renew reply scope");
+    requireInBrowser(
+        reports()[1].args.ids === scope.args.ids,
+        "client access keys entered the wire IDs",
     );
     setReplyTimes([null, 90]);
     await refresh();
@@ -1181,8 +1201,7 @@ async function checkOpenKeepsCreationOrder({ child, find, pointerClick }, { call
         find("#reply-open").click();
         await until(() => calls[beforeOpen]?.name === "board_open", "session did not open");
         await until(() => find("#reply-reader").hidden, "preview did not close");
-        find("#refresh").click();
-        await until(() => !find("#refresh").disabled, "refresh did not settle");
+        await replySortControls(find).refresh();
         requireInBrowser(
             cards()[position].textContent.trim() === "较早更新",
             "opening moved the card",

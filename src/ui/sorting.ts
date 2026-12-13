@@ -3,7 +3,7 @@ import { type SortPreference, sessionColumnSort } from "../extensions/column-sor
 import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
 import { isCloudState } from "../extensions/session-intent.js";
 import type { BoardSnapshot, BoardWritePorts } from "./controller";
-import type { BoardSession } from "./session";
+import { type BoardSession, sessionVisitKey } from "./session";
 
 export type Direction = SortPreference["direction"];
 export type TimeField = SortPreference["field"];
@@ -119,7 +119,7 @@ function confirmedReplyRows(
     rows: BoardSession[],
     confirmed?: ReplyColumnCache,
 ): BoardSession[] | undefined {
-    const key = confirmed ? JSON.stringify([state, ...rows.map(({ id }) => id).sort()]) : "";
+    const key = confirmed ? JSON.stringify([state, ...rows.map(sessionVisitKey).sort()]) : "";
     if (rows.every(({ recentReplyAt }) => recentReplyAt !== undefined)) {
         if (confirmed) {
             confirmed.delete(key);

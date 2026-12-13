@@ -73,3 +73,22 @@ test("old lifecycle and retired column names cannot become session columns", () 
         ["review"],
     );
 });
+
+test("only the same client visit can reuse a previously confirmed reply time", () => {
+    const snapshot = {
+        states: { review: "待审阅" },
+        recentReplySort: true,
+        columnSorts: { review: { field: "recent_reply_at", direction: "desc", version: 1 } },
+    } as const;
+    const [sample] = sessions("review");
+    assert.ok(sample);
+    const cache = new Map();
+    const sort = (card: BoardSession) =>
+        groupSessionColumns(snapshot, [card], false, cache).columns[0];
+    const old = { ...sample, accessId: "before", hostId: "remote-ssh:fixture" };
+    assert.equal(sort({ ...old, recentReplyAt: 200 })?.effectiveField, "recent_reply_at");
+    assert.equal(sort(old)?.sessions[0]?.recentReplyAt, 200);
+    const replacement = sort({ ...old, accessId: "replacement" });
+    assert.equal(replacement?.effectiveField, "created_at");
+    assert.equal(replacement?.sessions[0]?.recentReplyAt, undefined);
+});

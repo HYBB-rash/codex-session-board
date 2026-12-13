@@ -229,12 +229,20 @@ function monitor(ui, fixture) {
                 .sort()
                 .join(),
         });
+    const original = [
+        ...ui.board.querySelectorAll("article.card"),
+        ...ui.sidebar.querySelectorAll("[data-task-id]"),
+    ];
+    check(original.length === expected.length * 2, "missing initial board or sidebar rows");
     const render = () => {
         const cards = ids(ui.board, "article.card", "id");
         const tasks = ids(ui.sidebar, "[data-task-id]", "taskId");
         history.push({
             when: "render",
-            same: cards.join() === expected.join() && tasks.join() === expected.join(),
+            same:
+                cards.join() === expected.join() &&
+                tasks.join() === expected.join() &&
+                original.every((row) => row.isConnected),
             normal: cards.length,
             sidebar: tasks.length,
             recovery: [...ui.board.querySelectorAll("#session-recovery li")]

@@ -2,7 +2,7 @@
 <Teleport :to="layout.unplacedCards">
     <SessionCard
         v-for="session in model.unplaced"
-        :key="JSON.stringify([session.id,session.accessId])"
+        :key="sessionVisitKey(session)"
         :session="session"
         :model="model"
         :dependencies="dependencies"/>
@@ -56,7 +56,7 @@
         <div class="cards">
             <SessionCard
                 v-for="session in column.sessions"
-                :key="JSON.stringify([session.id,session.accessId])"
+                :key="sessionVisitKey(session)"
                 :session="session"
                 :time-field="column.effectiveField"
                 :model="model"
@@ -75,6 +75,7 @@ import ColumnSort from "./ColumnSort.vue";
 import SessionCard from "./card";
 import type { BoardControls, BoardModel } from "./columns";
 import type { createBoardLayout } from "./layout";
+import { sessionVisitKey } from "./session";
 
 const props = defineProps<{
     model: BoardModel;

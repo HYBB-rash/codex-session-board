@@ -27,7 +27,7 @@
         <p v-if="cloudStatus() === 'incomplete'" class="meta">Chat 和 Work 只显示客户端已加载的归档记录。</p>
         <p v-if="!matches.length">{{ emptyHistoryText }}</p>
         <ul v-else class="archive-entries">
-            <li v-for="session in matches" :key="session.id" :data-archive-id="session.id" data-side-chat-host>
+            <li v-for="session in matches" :key="sessionVisitKey(session)" :data-archive-id="session.id" data-side-chat-host>
                 <div>
                     <strong>{{ session.title }}</strong>
                     <SideChatActivity v-if="session.sideChatActivity" :activity="session.sideChatActivity" />
@@ -63,7 +63,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch }
 import type { ArchiveTranscript } from "../../extensions/archive-transcript.js";
 import { withInFlight } from "../../runtime/requests.js";
 import type { CloudHistoryStatus } from "../controller";
-import { type BoardSession, cloudSourceLabels } from "../session";
+import { type BoardSession, cloudSourceLabels, sessionVisitKey } from "../session";
 import { matchesSession } from "../session-changes";
 import SideChatActivity from "../shared/card/SideChatActivity";
 import type { ResultTarget } from "./recent-results";
