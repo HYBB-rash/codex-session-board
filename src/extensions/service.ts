@@ -4599,15 +4599,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } else if (runtime.context && !hostManagementError(hostId)) queueArchiveRead();
     }
 
-    function projectChanged(host: HostId) {
-        if (!hostManagementError(host)) queueArchiveRead();
+    function directoryChanged(host: HostId) {
+        if (!hostManagementError(host)) lastCatalog = 0;
     }
 
     return {
         refresh,
         reconcile,
         sideChatConnectionChanged,
-        projectChanged,
+        directoryChanged,
         todoNotice: todos.notice,
         replyNotice,
         notice,

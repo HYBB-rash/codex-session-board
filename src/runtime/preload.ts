@@ -54,6 +54,7 @@ import {
 import { fileWatchChannel } from "./board/file-watches.js";
 import { createNativeSends } from "./board/native-send.js";
 import { bindBoardNavigation } from "./board/navigation.js";
+import { observeBoardChanges } from "./board/observation.js";
 import { createTaskSidebarBoard, type TaskSidebarBoard } from "./board/task-sidebar.js";
 import { bindTodoComposer } from "./board/todo-composer.js";
 import { nativeComposerAccess } from "./composer-access.js";
@@ -94,40 +95,6 @@ export type ConnectResults = (
     boardRoute: () => string | undefined,
 ) => DesktopResults;
 
-const sideChatNotification = /^(turn\/(started|completed)|thread\/status\/changed)$/;
-const boardNotification = /^(thread\/(archived|unarchived)|item\/completed)$/;
-const replyNotification =
-    /^(turn\/completed|thread\/(reverted|archived|unarchived)|codex\/event\/thread_rolled_back)$/;
-type NativeNotification = NonNullable<ReturnType<DesktopConnection["receive"]>>;
-
-function refreshObservedBoard(board: BoardService, signal: AbortSignal) {
-    void board.refresh().catch((error: unknown) => {
-        if (!signal.aborted) proof("board-observation-failed", { error: String(error) });
-    });
-}
-
-function notifyBoard(board: BoardService, packet: NativeNotification, signal: AbortSignal) {
-    const { hostId: host, method, params } = packet;
-    if (method === "project/changed") board.projectChanged(host);
-    if (
-        method === "fs/changed" &&
-        typeof params?.watchId === "string" &&
-        Array.isArray(params.changedPaths) &&
-        board.taskChanged(host, params.watchId, params.changedPaths)
-    )
-        refreshObservedBoard(board, signal);
-    if (!isThreadId(params?.threadId) || typeof method !== "string") return;
-    if (
-        method === "thread/settings/updated" ||
-        method === "turn/started" ||
-        method === "turn/completed"
-    )
-        board.todoNotice(host, method, params);
-    const sideChat = sideChatNotification.test(method);
-    if (replyNotification.test(method)) board.replyNotice(host, params.threadId);
-    if (sideChat || boardNotification.test(method)) board.notice(host, params.threadId, sideChat);
-}
-
 function listen(signal: AbortSignal, channel: string, receive: (data: unknown) => void) {
     const listener = (_event: unknown, data: unknown) => {
         if (!signal.aborted) receive(data);
@@ -146,6 +113,9 @@ function observeDesktop(
     observeCloud: () => Promise<void>,
     signal: AbortSignal,
 ): void {
+    const observation = observeBoardChanges(board, signal, (error) =>
+        proof("board-observation-failed", { error: String(error) }),
+    );
     const receive = (data: unknown) => {
         const packet = desktop.receive(data);
         if (!packet) return;
@@ -153,8 +123,15 @@ function observeDesktop(
         if (packet.type === "codex-app-server-connection-changed")
             board.sideChatConnectionChanged(packet.hostId, packet.state === "connected");
         if (packet.type === "mcp-notification") {
-            notifyBoard(board, packet, signal);
-            if (packet.method === "turn/started") refreshObservedBoard(board, signal);
+            observation.changed(packet);
+            const { hostId, method, params } = packet;
+            if (
+                isThreadId(params?.threadId) &&
+                (method === "thread/settings/updated" ||
+                    method === "turn/started" ||
+                    method === "turn/completed")
+            )
+                board.todoNotice(hostId, method, params);
         }
     };
     window.addEventListener(
@@ -193,7 +170,7 @@ function observeDesktop(
     listen(signal, "codex_desktop:message-for-view", receive);
     const timer = window.setInterval(() => {
         if (signal.aborted || !isNativeDesktopWindow()) return;
-        refreshObservedBoard(board, signal);
+        observation.tick();
         void observeCloud().catch((error: unknown) => {
             if (!signal.aborted) proof("cloud-observation-failed", { error: String(error) });
         });

@@ -181,7 +181,12 @@ interface NativePacket {
     hostId?: string;
     state?: string;
     method?: string;
-    params?: { threadId?: string; watchId?: string; changedPaths?: string[] };
+    params?: {
+        threadId?: string;
+        thread?: { id?: string };
+        watchId?: string;
+        changedPaths?: string[];
+    };
     message?: { id?: string; result?: unknown; error?: { code?: number; message?: string } };
 }
 
