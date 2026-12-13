@@ -25,7 +25,7 @@ python3 -B acceptance/release_gate.py --identify \
     {
       "check": "linux-delivery",
       "platform": "linux-x86_64",
-      "version": "0.9.79",
+      "version": "0.9.80",
       "archiveSha256": "发行归档指纹",
       "runtimeSha256": "运行文件指纹",
       "host": {"os": "linux", "arch": "x86_64", "machine": "隔离主机", "codexBuild": "目标版本"},
@@ -65,7 +65,7 @@ python3 -B acceptance/release_gate.py \
 - 以[数据保全步骤](../scripts/session-retirement.zh.md)核对每个范围、原件和逐条回执。在线副本只证明取样时可取回。缺连接、未停写、待处置或未核实的数据不得切换。旧 HTTP 请求必须明确失败。
 - 从同一归档分平台复验全新安装、旧补丁升级、未知构建拒绝、回退及卸载。旧写端不可打开新账本。模拟宿主不能满足正式进程所有权条件。
 
-在隔离 Linux RPM 环境中解包候选后逐项复验双入口。`reconnect` 只终止来宾中核实过的看板子进程，检查同一文档重连、旧请求取消、单次挂载和新请求读回。保留每项原始回执及隔离条件。
+在隔离 Linux RPM 环境中解包候选后逐项复验双入口。`lifecycle` 在批准和输入两条路径逐轮检查宿主账本、独立原生目录、搁置、恢复自动、归档阅读和恢复后的原始轮次。`reconnect` 只终止来宾中核实过的看板子进程，检查同一文档重连、旧请求取消、单次挂载和新请求读回。保留每项原始回执及隔离条件。
 
 ```bash
 for scenario in ordinary enter attachments worktree windows stop lifecycle reconnect; do
