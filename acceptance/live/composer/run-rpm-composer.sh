@@ -1,8 +1,8 @@
 #!/usr/bin/bash
 set -euo pipefail
 candidate=$(realpath "${1:?extracted Linux candidate}")
-scenario=${2:?ordinary, enter, worktree, attachments, windows, stop or lifecycle}
-case "$scenario" in ordinary|enter|worktree|attachments|windows|stop|lifecycle) ;; *) exit 2 ;; esac
+scenario=${2:?ordinary, enter, worktree, attachments, windows, stop, lifecycle or reconnect}
+case "$scenario" in ordinary|enter|worktree|attachments|windows|stop|lifecycle|reconnect) ;; *) exit 2 ;; esac
 suite=$(realpath "$(dirname "$0")")
 build=$(rpm -q --qf '%{VERSION}' chatgpt)
 [[ $EUID != 0 && $(uname -m) == x86_64 && -f $candidate/release.json && -d $candidate/dist ]]

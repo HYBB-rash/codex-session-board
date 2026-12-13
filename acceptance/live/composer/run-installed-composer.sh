@@ -7,7 +7,7 @@ fi
 candidate=$(realpath "${1:?extracted Linux candidate}")
 export COMPOSER_LIVE_SCENARIO=${2:?scenario} APP_BUILD=${3:?expected RPM build}
 case $COMPOSER_LIVE_SCENARIO in
-    ordinary|enter|attachments|worktree|windows|stop|lifecycle) ;;
+    ordinary|enter|attachments|worktree|windows|stop|lifecycle|reconnect) ;;
     *) exit 2 ;;
 esac
 [[ $(rpm -q chatgpt) == "chatgpt-$APP_BUILD-1.x86_64" ]]
@@ -78,6 +78,8 @@ export APP_CDP_PORT
 ln -s "$root/logs/official.log" logs/desktop.log
 if [[ $COMPOSER_LIVE_SCENARIO == stop || $COMPOSER_LIVE_SCENARIO == lifecycle ]]; then
     LIFECYCLE_LIVE=$COMPOSER_LIVE_SCENARIO node native-sidebar.mjs
+elif [[ $COMPOSER_LIVE_SCENARIO == reconnect ]]; then
+    node native-composer-reconnect.mjs "$cli"
 else
     node native-composer-fidelity.mjs
 fi
