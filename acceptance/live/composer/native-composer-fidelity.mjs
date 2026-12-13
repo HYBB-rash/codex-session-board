@@ -3,9 +3,7 @@ import { ordinarySend } from "./native-composer-run.mjs";
 import { first } from "./native-composer-ui.mjs";
 
 try {
-    if (process.env.COMPOSER_LIVE_SCENARIO !== "ordinary")
-        throw new Error("Unsupported native composer scenario");
-    await ordinarySend();
+    await ordinarySend(process.env.COMPOSER_LIVE_SCENARIO);
 } catch (error) {
     mark("ordinary-diagnostic", {
         body: await first.evaluate("document.body.innerText"),

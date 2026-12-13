@@ -6,7 +6,10 @@ if [[ $EUID == 0 || $HOME != /home/tester || -e $HOME/.config/Codex || -e $HOME/
 fi
 candidate=$(realpath "${1:?extracted Linux candidate}")
 export COMPOSER_LIVE_SCENARIO=${2:?scenario} APP_BUILD=${3:?expected RPM build}
-[[ $COMPOSER_LIVE_SCENARIO == ordinary ]] || exit 2
+case $COMPOSER_LIVE_SCENARIO in
+    ordinary|enter|attachments|worktree|windows) ;;
+    *) exit 2 ;;
+esac
 [[ $(rpm -q chatgpt) == "chatgpt-$APP_BUILD-1.x86_64" ]]
 export DISPLAY=:78 XDG_SESSION_TYPE=x11 CODEX_LINUX_DISABLE_USAGE_REPORTING=1
 export CODEX_HOME="$HOME/runtime/state/codex-home"
@@ -14,8 +17,9 @@ unset WAYLAND_DISPLAY XAUTHORITY XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XD
 root="$HOME/.local/share/codex-enhancer/official"
 cli="$candidate/dist/bin/codex-enhancer.js"
 mkdir -p "$CODEX_HOME" "$root/state/session-board" "$HOME/runtime/logs"
-cp "$(dirname "$0")"/native-composer-*.mjs "$HOME/runtime/"
+cp "$(dirname "$0")"/native-composer-{*.mjs,callback-fixture.cjs} "$HOME/runtime/"
 cd "$HOME/runtime"
+ln -s "$candidate/dist" dist
 printf '{"port":18767}\n' > "$root/state/session-board/config.json"
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > "$CODEX_HOME/auth.json"
 cat > "$CODEX_HOME/config.toml" <<'CONFIG'

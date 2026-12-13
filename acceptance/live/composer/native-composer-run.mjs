@@ -1,60 +1,47 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { mark, modelSeen, until } from "./native-composer-cdp.mjs";
-import { button, editor, evaluate, focus, type } from "./native-composer-ui.mjs";
+import { randomUUID } from "node:crypto";
+import observeNativeSubmit from "./native-composer-callback-fixture.cjs";
+import { mark, until } from "./native-composer-cdp.mjs";
+import { twoWindows } from "./native-composer-lifecycle.mjs";
+import { readFirstTurn, unsent } from "./native-composer-requests.mjs";
+import { prepareAttachments } from "./native-composer-settings.mjs";
+import {
+    call,
+    editorText,
+    evaluate,
+    focus,
+    press,
+    pressEnter,
+    ready,
+    sendButton,
+    type,
+} from "./native-composer-ui.mjs";
+import { prepareWorktree, proveWorktree } from "./native-composer-worktree.mjs";
 
-export async function ordinarySend() {
-    await until(
-        async () => {
-            await button("Skip");
-            return evaluate('!!document.querySelector("[data-app-shell-workspace]")');
-        },
-        "native shell",
-        30000,
-    );
-    const sendButton = `[...document.querySelectorAll('button[aria-label="Send"]')].find(x=>x.checkVisibility())`;
-    await until(() => evaluate(`Boolean(${editor} && ${sendButton})`), "ordinary composer");
-    const ordinary = "ordinary native send to isolated model";
+export async function ordinarySend(scenario) {
+    await ready();
+    if (scenario === "windows") return twoWindows();
+    const project = scenario === "worktree" ? await prepareWorktree() : undefined;
+    const attachments = scenario === "attachments" ? await prepareAttachments() : undefined;
+    const marker = `ordinary-first-turn-${randomUUID()}`;
     await focus();
-    await type(ordinary);
+    await type(`${marker}!`);
+    await until(async () => (await editorText())?.includes(`${marker}!`), "native text entered");
+    await press("Backspace", 8);
+    await until(async () => (await editorText())?.endsWith(marker), "native text edited");
     await until(
         () => evaluate(`Boolean(${sendButton} && !${sendButton}.disabled)`),
         "ordinary send enabled",
     );
-    await evaluate(`${sendButton}.click()`);
-    await until(
-        () => modelSeen.some((x) => JSON.stringify(x.input).includes(ordinary)),
-        "ordinary reaches real App Server and loopback model",
-    ).catch(async (error) => {
-        mark("ordinary-diagnostic", {
-            body: await evaluate("document.body.innerText"),
-            calls: modelSeen.length,
-            wire: (await readFile("logs/desktop.log", "utf8"))
-                .split("\n")
-                .filter((x) => x.includes("thread/start") || x.includes("turn/start"))
-                .slice(-20),
-        });
-        throw error;
-    });
-    const starts = await until(async () => {
-        const logs = (await readFile("logs/desktop.log", "utf8")).split("\n");
-        const result = Object.fromEntries(
-            ["thread/start", "turn/start"].map((method) => [
-                method,
-                logs.filter(
-                    (line) =>
-                        line.startsWith("[AppServerConnection] response_routed") &&
-                        line.includes(`method=${method} `) &&
-                        line.includes("errorCode=null"),
-                ).length,
-            ]),
-        );
-        return result["turn/start"] === 1 && result;
-    }, "real successful native thread and turn start");
-    assert.deepEqual(starts, { "thread/start": 1, "turn/start": 1 });
-    mark("ordinary-delivered", {
-        nativeRequests: starts,
-        inputMatches: true,
-        modelCalls: modelSeen.length,
-    });
+    await unsent(project);
+    await call(observeNativeSubmit, "start");
+    if (scenario === "enter") await pressEnter();
+    else await evaluate(`${sendButton}.click()`);
+    const proof = await readFirstTurn(marker, project, attachments);
+    assert.deepEqual(await call(observeNativeSubmit, "read"), [
+        scenario === "enter" ? "keydown" : "click",
+    ]);
+    if (scenario === "worktree") await proveWorktree(proof);
+
+    mark("ordinary-delivered", { scenario, ...proof });
 }
