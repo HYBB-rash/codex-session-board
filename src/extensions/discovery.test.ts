@@ -5962,3 +5962,34 @@ test("ordinary session priorities and lifecycle survive removal of the entire re
     assert.deepEqual(access, []);
     assert(!(await readdir(home)).some((x) => x.startsWith("enhancer-todos-v1-")));
 });
+
+test("a one-item cold budget drains unseen histories before the next directory sweep", async (context) => {
+    const { native, settings, service } = fixture(context);
+    settings.historyPerPoll = 1;
+    settings.pageSize = 20;
+    const rows = Array.from({ length: 4 }, () => row(crypto.randomUUID() as ThreadId));
+    let pages = 0;
+    native.list = (_, args) => {
+        pages++;
+        return { data: args.archived ? [] : rows, nextCursor: null };
+    };
+    const reads: ThreadId[] = [];
+    native.history = (id) => {
+        reads.push(id);
+        return [{ id: `t-${id}`, status: "completed", items: [{ type: "userMessage", id }] }];
+    };
+    native.read = (_, id) => row(id);
+    await service.refresh();
+    assert.equal(service.snapshot().sessions.length, 1);
+    const initial = pages;
+    for (const count of [2, 3, 4, 4]) {
+        await service.reconcile(true);
+        assert.equal(service.snapshot().sessions.length, count);
+        assert.equal(service.snapshot().recoveringSessions.length, 4 - count);
+    }
+    assert.equal(pages, initial);
+    assert.deepEqual(
+        [...new Set(reads)],
+        rows.map((r) => r.id),
+    );
+});

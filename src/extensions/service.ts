@@ -1483,7 +1483,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function dueForReview(hostId: HostId, thread: Thread) {
         const id = encodeCardId(hostId, thread.id);
         const read = currentHistoryRead(hostId, id);
-        if (!read || runtime.editing.has(id)) return false;
+        if (runtime.editing.has(id) || !canWrite(runtime.settings, thread.id)) return false;
+        if (!read) return true;
         if (read.retry) return read.retry.after <= Date.now();
         const active =
             thread.status.type === "active" || runtime.records[id]?.execution?.terminal === false;
@@ -1493,13 +1494,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function collectDue() {
         runtime.hosts.forEach((host, hostId) => {
             if (!host.tasks || !isLive(host) || taskRouteError(host)) return;
-            let budget = runtime.settings.historyPerPoll;
-            for (const thread of host.active.values()) {
-                if (budget <= 0) break;
-                if (!dueForReview(hostId, thread)) continue;
+            const order = (row: Thread) =>
+                currentHistoryRead(hostId, encodeCardId(hostId, row.id))?.sequence ?? 0;
+            const candidates = [...host.active.values()]
+                .filter(
+                    (thread) =>
+                        host.currentActive.has(thread.id) &&
+                        !host.tasks?.unverified.has(thread.id) &&
+                        dueForReview(hostId, thread),
+                )
+                .sort((left, right) => order(left) - order(right));
+            for (const thread of candidates.slice(0, runtime.settings.historyPerPoll))
                 notice(hostId, thread.id);
-                budget--;
-            }
         });
     }
 
