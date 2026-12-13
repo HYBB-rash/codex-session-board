@@ -97,3 +97,40 @@ test("notice installation reloads once and releases the debugger on failure", as
     await assert.rejects(installSessionNotices(connection, plan), /cancelled/);
     assert.equal(calls.at(-1), "Debugger.disable");
 });
+
+test("attaching session notices leaves an active native draft in place", async () => {
+    const calls: string[] = [];
+    const connection: CdpConnection = {
+        async call(method, params) {
+            calls.push(method);
+            const expression = (params as { expression: string }).expression;
+            return {
+                result: {
+                    result: {
+                        value: expression.includes("querySelectorAll")
+                            ? runInNewContext(expression, {
+                                  document: {
+                                      querySelectorAll: () => [
+                                          {
+                                              isContentEditable: true,
+                                              textContent: "retain native input",
+                                          },
+                                      ],
+                                  },
+                              })
+                            : undefined,
+                    },
+                },
+            };
+        },
+        onEvent: () => () => {},
+        close: () => {},
+    };
+    await installSessionNotices(connection, {
+        url: "app://-/fixture",
+        lineNumber: 0,
+        columnNumber: 0,
+        patches,
+    });
+    assert.deepEqual(calls, ["Runtime.evaluate", "Runtime.evaluate"]);
+});

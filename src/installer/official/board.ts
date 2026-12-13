@@ -295,6 +295,11 @@ async function attachOnce(
     const page = { connection: attached.connection, binding, watches };
     try {
         signal.throwIfAborted();
+        const fresh = await evaluate<boolean>(
+            attached.connection,
+            '!Object.hasOwn(window,"__codexEnhancerTodoNative")',
+        );
+        if (!fresh) throw new Error("旧版编辑器仍在运行，请先保存输入并退出旧窗口。");
         if (notices) {
             await installSessionNotices(attached.connection, notices).catch((error: unknown) => {
                 logBoard("session-notices-failed", { error: errorText(error) });

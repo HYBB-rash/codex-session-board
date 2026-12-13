@@ -90,6 +90,12 @@ export async function installSessionNotices(
 ) {
     const prefix = `${rendererHash}:`;
     if ((await evaluate<string | undefined>(connection, receiptField))?.startsWith(prefix)) return;
+    const editing = await evaluate<boolean>(
+        connection,
+        `Array.from(document.querySelectorAll('textarea,input[type=text],input[type=file],[contenteditable=true]')).some(node =>
+        node.files?.length || (node.isContentEditable ? node.textContent : node.value)?.trim())`,
+    );
+    if (editing) return;
     const receipt = prefix + randomUUID();
     await checked(connection, "Debugger.enable");
     try {

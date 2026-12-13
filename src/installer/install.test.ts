@@ -37,9 +37,11 @@ function mockStockBuild(context: TestContext, compiled: string, archive: string)
     }
     const rpm = load(path.join(compiled, "official-rpm.js"));
     const empty = sha256File(path.join(path.dirname(archive), "codex"));
+    const archiveSha256 = sha256File(archive);
+    const rendererSha256 = sha256File(path.join(path.dirname(archive), "webview.asar"));
     return context.mock.method(rpm, "requireCompatibleBuild", () => ({
-        archiveSha256: sha256File(archive),
-        rendererSha256: sha256File(path.join(path.dirname(archive), "webview.asar")),
+        archiveSha256,
+        rendererSha256,
         binarySha256: empty,
         backendSha256: empty,
         launcherSha256: empty,
@@ -294,4 +296,18 @@ test("a staged installer replaces a legacy copy without running its old updater"
     assert.equal(releasePointer(store)?.previous, current);
     assert.throws(() => selectRelease(null, store), /session-only/);
     assert.equal(app.restore().archiveHash, sha256File(app.archive));
+});
+
+test("a changed Linux renderer blocks first installation before any startup alteration", {
+    skip: process.platform !== "linux",
+}, (context) => {
+    const app = fixture(context);
+    const original = sha256File(app.archive);
+    const renderer = path.join(path.dirname(app.archive), "webview.asar");
+    createArchive(renderer, [{ path: "other.js", data: "changed()" }]);
+    assert.throws(app.install, /verified RPM/);
+    assert.equal(sha256File(app.target), original);
+    assert.equal(sha256File(app.archive), original);
+    assert.equal(app.readState(), null);
+    assert.equal(fs.existsSync(app.link), false);
 });

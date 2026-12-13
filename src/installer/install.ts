@@ -346,8 +346,10 @@ function verifyCopyUpgrade(state: InstallState, source: Detection, copy: Detecti
             sha256File(source.archive.archivePath) !== hash
         )
             throw new Error("the macOS source differs from the original signed build");
-        return;
     }
+}
+
+function verifyLinuxBuild(copy: Detection, hash: string) {
     const build = requireCompatibleBuild(copy.codexVersion);
     const renderer = path.join(path.dirname(copy.archive.archivePath), "webview.asar");
     if (
@@ -365,6 +367,8 @@ function installLegacy(source: Detection): InstallResult {
     const archivePath = copy.archive.archivePath;
     const currentHash = sha256File(archivePath);
     const previous = previousPatch(currentHash);
+    const originalSha256 = previous?.files.archive.originalSha256 ?? currentHash;
+    if (copy.platform === "linux") verifyLinuxBuild(copy, originalSha256);
     if (
         previous &&
         !requiresLoaderUpgrade(archivePath, previous.patchVersion) &&
@@ -379,7 +383,6 @@ function installLegacy(source: Detection): InstallResult {
     const file = linkFile(locateApp(copy.appDir).resourcesDir);
     assertIsolatedPath(file, source.appDir);
     const previousLink = readLink(file);
-    const originalSha256 = previous?.files.archive.originalSha256 ?? currentHash;
     const rollbackArchive = backupCopy(copy, currentHash);
     const backupPath = previous?.backup.archive ?? rollbackArchive;
     try {
