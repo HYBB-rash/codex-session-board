@@ -102,13 +102,12 @@ function catalogue(value: unknown, persisted = false): CloudCatalogueSnapshot {
 function nextSummary(
     previous: CloudConversation | undefined,
     row: CloudConversation,
-    explicit: boolean,
+    protectArchive: boolean,
 ) {
     if (!previous) return row;
     if ((previous.updatedAt ?? 0) > (row.updatedAt ?? 0)) return previous;
     if (
-        !explicit &&
-        previous.archiveConfirmedAt !== undefined &&
+        protectArchive &&
         previous.archived &&
         !row.archived &&
         (row.updatedAt ?? 0) <= (previous.updatedAt ?? 0)
@@ -130,21 +129,8 @@ function mergeDirectory(
     explicit: boolean,
 ) {
     const next = catalogue(batch);
-    const rows = new Map(cached?.conversations.map((row) => [row.id, row]));
+    const { rows, conflicts, confirmedAt } = mergeRows(cached, next, explicit);
     const projects = new Map(cached?.projects.map((project) => [project.id, project]));
-    const conflicts = new Set(cached?.conflicts);
-    const confirmedAt = cached?.confirmedAt ?? {};
-    for (const row of next.conversations) {
-        if ((confirmedAt[row.id] ?? 0) >= next.checkedAt) continue;
-        const previous = rows.get(row.id);
-        if (previous && previous.origin !== row.origin) {
-            conflicts.add(row.id);
-            continue;
-        }
-        conflicts.delete(row.id);
-        rows.set(row.id, nextSummary(previous, row, explicit));
-    }
-    for (const id of next.conflicts ?? []) conflicts.add(id);
     for (const project of next.projects) projects.set(project.id, project);
     const merged = {
         checkedAt: cached?.checkedAt ?? next.checkedAt,
@@ -342,4 +328,26 @@ if (require.main === module) {
         throw new Error("Invalid cloud catalogue storage worker");
     const [scope, update] = JSON.parse(readFileSync(0, "utf8")) as [string, CatalogueWrite];
     process.stdout.write(JSON.stringify(catalogueStorage(directory).write(scope, update)));
+}
+
+function mergeRows(cached: CatalogueState | null, next: CloudCatalogueSnapshot, explicit: boolean) {
+    const rows = new Map(cached?.conversations.map((row) => [row.id, row]));
+    const conflicts = new Set(cached?.conflicts);
+    const confirmedAt = { ...cached?.confirmedAt };
+    for (const row of next.conversations) {
+        if ((confirmedAt[row.id] ?? 0) >= next.checkedAt) continue;
+        const previous = rows.get(row.id);
+        if (previous && previous.origin !== row.origin) {
+            conflicts.add(row.id);
+            continue;
+        }
+        conflicts.delete(row.id);
+        rows.set(
+            row.id,
+            nextSummary(previous, row, !explicit && confirmedAt[row.id] !== undefined),
+        );
+        if (explicit && row.archived) confirmedAt[row.id] = next.checkedAt;
+    }
+    for (const id of next.conflicts ?? []) conflicts.add(id);
+    return { rows, conflicts, confirmedAt };
 }

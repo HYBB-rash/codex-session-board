@@ -151,15 +151,29 @@ export function createCloudHost(
         return proof ? proof.detail(row, cloud.evidence) : row;
     }
 
+    function storedIdentity(scope: string, id: ThreadId) {
+        const stored = catalogue.snapshot(scope);
+        if (stored?.conflicts?.includes(id)) throw new Error("会话身份待核对");
+        return stored?.conversations.find((row) => row.id === id);
+    }
+
+    function requireActiveIdentity(scope: string, id: ThreadId, update: unknown) {
+        const identity = storedIdentity(scope, id);
+        if (identity?.archived) throw new Error("会话已归档，请刷新后重试");
+        const origin = object<"cloudOrigin">(object<"record">(update)?.record)?.cloudOrigin;
+        if (identity && origin !== undefined && identity.origin !== origin)
+            throw new Error("会话来源已变更");
+        if (pendingWrite(scope, id)?.change.kind === "archive")
+            throw new Error("云端会话归档待核对，请刷新后重试");
+    }
+
     function saved(command: CloudCommand) {
         if (command.action !== "read" && command.action !== "open" && command.action !== "change")
             return;
         if (command.expectedOrigin === undefined) return;
         const scope = cloudWorkspaceScope(accountKey(command));
         requireEnabled(accountKey(command), scope);
-        const stored = catalogue.snapshot(scope);
-        if (stored?.conflicts?.includes(command.id)) throw new Error("会话身份待核对");
-        const row = stored?.conversations.find((entry) => entry.id === command.id);
+        const row = storedIdentity(scope, command.id);
         if (!row) return;
         if (row.origin !== command.expectedOrigin) throw new Error("客户端会话来源已变更");
         if (command.action === "read" && pendingWrite(scope, command.id)) return;
@@ -361,8 +375,7 @@ export function createCloudHost(
             if (typeof input === "string") return store(input);
             const id = typeof update?.id === "string" && cloudThreadId(scope, update.id);
             if (!document || !update || !id) throw new Error("云端会话缺少当前原生轮次证据");
-            if (pendingWrite(scope, id)?.change.kind === "archive")
-                throw new Error("云端会话归档待核对，请刷新后重试");
+            requireActiveIdentity(scope, id, update);
             return observations.commit(scope, id, document, update, store);
         },
         async confirmation(scope: unknown, revision: unknown, execute: Execute) {

@@ -205,7 +205,13 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
             directory.coverage === "local" && saved?.id === id && saved.origin === expectedOrigin
                 ? saved
                 : undefined;
-        const row = rows.get(id) ?? previous;
+        const local = rows.get(id);
+        const superseded =
+            previous &&
+            local &&
+            previous.archived !== local.archived &&
+            (previous.updatedAt ?? 0) >= (local.updatedAt ?? 0);
+        const row = superseded ? previous : (local ?? previous);
         if (!row || unavailable.has(id)) throw new Error(waitingForClient);
         if (expectedOrigin !== undefined && row.origin !== expectedOrigin)
             throw new Error("客户端会话来源已变更，请刷新后重新核对");

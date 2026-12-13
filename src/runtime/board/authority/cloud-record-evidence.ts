@@ -297,7 +297,6 @@ function retireMissing(owner: Visit, byId: Map<ThreadId, CloudConversation>, sta
             !row ||
             row.archived ||
             !writableCloudOrigin(row.origin) ||
-            !row.activity?.phase ||
             !matchesObservation(thread.evidence, row)
         )
             delete thread.evidence;

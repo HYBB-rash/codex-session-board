@@ -4,11 +4,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import type { CloudConversation } from "../../../extensions/cloud-directory.js";
+import type { CloudConversation, CloudDirectory } from "../../../extensions/cloud-directory.js";
 import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
 import { accountKey, encodeCloudCardId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
 import { type BoardSession, sessionRevision } from "../../../ui/session.js";
+import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createBoardAuthority } from "./ports/host.js";
 import { createCloudBoard } from "./ports/window.js";
 import { boardStorageChannels, cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
@@ -181,6 +182,7 @@ function accessFixture(t: TestContext, origin: null | "tpp") {
     }
     return {
         detail,
+        catalogue: cloudCatalogueStore(directory),
         enable: (enabled: boolean) =>
             cloud.setWorkspace({ accountScope: current.scope, enabled }, async () => current.owner),
         disk: () => readFileSync(file, "utf8"),
@@ -827,4 +829,99 @@ test("a corrupt choice is isolated per card and preserved on disk while its neig
         record: { note: "neighbor", version: 1, inputVersion: 0 },
     });
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8"))[scope][id], bad);
+});
+
+test("a repeated summary preserves the active identity grant while a concurrent archive retires it", async (t) => {
+    const { read, detail, edit, access, catalogue } = accessFixture(t, "tpp");
+    const { activity: _ignored, ...row } = detailRow("tpp");
+    const { scope, owner } = current;
+    const write = await edit(current);
+    const proof = (await detail(current, row)).recordEvidence;
+    assert(proof);
+    const directory = {
+        coverage: "local",
+        conversations: [row],
+        projects: [],
+        conflicts: [],
+        issues: [],
+    };
+    await read("client-directory", directory);
+    await access({ ...write, evidence: proof.id }, owner);
+    const next = (await detail(current, row)).recordEvidence;
+    assert(next);
+    catalogue.merge(
+        scope,
+        {
+            ...directory,
+            checkedAt: Date.now(),
+            conversations: [{ ...row, archived: true } as CloudConversation],
+        },
+        true,
+    );
+    await assert.rejects(
+        access(
+            { ...write, evidence: next.id, expected: 2, record: { ...write.record, version: 3 } },
+            owner,
+        ),
+        /归档/,
+    );
+    const reloaded = (await read("client-directory", directory)) as {
+        conversations: CloudConversation[];
+    };
+    assert.equal(reloaded.conversations[0]?.archived, true);
+});
+
+test("a user edit during directory sync survives page publication, resync and process restart", async (t) => {
+    const directory = installation(t);
+    saveCloudWorkspace(directory, current.scope, true);
+    const authority = createBoardAuthority(directory, "desktop");
+    const window = ledgerView(authority, "tpp", undefined, true);
+    const { activity: _ignored, ...row } = detailRow("tpp");
+    const held = heldReply<void>();
+    const execute = async (script: string) => {
+        const payload = JSON.parse(
+            script.slice(
+                script.lastIndexOf("enhancerDesktopWorld.desktopWorld(") +
+                    "enhancerDesktopWorld.desktopWorld(".length,
+                -6,
+            ),
+        );
+        if (payload.kind === "context") return current.owner;
+        assert.equal(payload.action, "sync-page");
+        await held.result;
+        return {
+            rows: payload.page.kind === "history" && !payload.page.archived ? [row] : [],
+            projects: [],
+            next: null,
+            conflicts: [],
+            skipped: 0,
+        };
+    };
+    const run = () =>
+        authority.cloud.synchronize({ accountScope: current.scope, mode: "start" }, execute, {});
+    const card = await window.show();
+    assert.equal((await run())?.state, "running");
+    await window.edit(card, {
+        intent: "set-cloud-state",
+        cloudState: "blocked",
+        note: "during sync",
+    });
+    held.release();
+    for (let scan = 0; scan < 2; scan++) {
+        if (scan) await run();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        const view: Pick<CloudDirectory, "cloudSync"> & { sessions: BoardSession[] } =
+            await window.snapshot();
+        assert.equal(view.cloudSync?.state, "read");
+        assert.equal(view.cloudSync?.count, 1);
+    }
+    const restored = await ledgerView(
+        createBoardAuthority(directory, "official"),
+        "tpp",
+        undefined,
+        true,
+    ).show();
+    assert.equal(restored.state, "blocked");
+    assert.equal(restored.note, "during sync");
+    assert.equal(restored.canArchive, false);
 });
