@@ -56,7 +56,7 @@ test("an origin conflict cannot suppress other unambiguous identities", async ()
     ];
     const result = await snapshot();
     const identities = activeIdentities(result, owner.accountScope);
-    for (const row of [work, added])
-        assert(identities.has(key(row)), result.cloudIssues.join(", "));
+    assert.deepEqual(identities, new Set([key(work), key(added)]));
+    assert.match(result.cloudIssues.join(", "), /冲突/);
     assert.deepEqual(client.saves, []);
 });

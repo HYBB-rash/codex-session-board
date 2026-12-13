@@ -10,7 +10,7 @@ import {
 } from "../cloud-directory.js";
 import {
     type ClientCatalog,
-    type ClientEntry,
+    type ClientRows,
     type QueryClient,
     readClientCatalog,
 } from "./cloud-client-catalog.js";
@@ -18,19 +18,6 @@ import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
 export const waitingForClient = "等待客户端加载最新一轮，加载后将自动核对";
 export type ClientDirectory = CloudDirectory & { coverage: "local" | "offline" };
-
-function summary(entry: ClientEntry) {
-    return cloudConversation({
-        id: entry.threadId,
-        title: entry.displayTitle,
-        conversation_origin: entry.conversationOrigin,
-        gizmo_id: entry.projectId,
-        async_status: entry.asyncStatus,
-        create_time: entry.sourceCreatedAt,
-        update_time: entry.sourceUpdatedAt,
-        is_archived: false,
-    });
-}
 
 function readProjects(pages: unknown[], unverified: unknown, projects: Map<string, string>) {
     const skip = new Set(Array.isArray(unverified) ? unverified : []);
@@ -56,7 +43,7 @@ function parseConversation(raw: unknown, exact = false) {
 
 function readArchive(
     pages: unknown[],
-    archived: Map<ThreadId, CloudConversation>,
+    add: (row: CloudConversation) => void,
     account: DesktopAccount,
 ) {
     for (const page of pages) {
@@ -69,7 +56,7 @@ function readArchive(
             )
                 continue;
             const row = parseConversation(raw);
-            if (row?.archived) archived.set(row.id, row);
+            if (row?.archived) add(row);
         }
     }
 }
@@ -84,9 +71,12 @@ function* loadedQueries(client: QueryClient | undefined) {
     }
 }
 
-function clientQueries(client: QueryClient | undefined, account: DesktopAccount) {
+function clientQueries(
+    client: QueryClient | undefined,
+    account: DesktopAccount,
+    add: (row: CloudConversation) => void,
+) {
     const details = new Map<ThreadId, unknown>();
-    const archived = new Map<ThreadId, CloudConversation>();
     const projects = new Map<string, string>();
     for (const { queryKey, data } of loadedQueries(client)) {
         const [name, id, , owner] = queryKey;
@@ -97,10 +87,10 @@ function clientQueries(client: QueryClient | undefined, account: DesktopAccount)
         const { pages, unverifiedProjectIds } = object(data) ?? {};
         if (!Array.isArray(pages)) continue;
         if (name === "chatgpt-archived-conversations" && owner === account.accountId)
-            readArchive(pages, archived, account);
+            readArchive(pages, add, account);
         if (name === "chatgpt-projects") readProjects(pages, unverifiedProjectIds, projects);
     }
-    return { details, archived, projects };
+    return { details, projects };
 }
 
 function matchingDetail(row: CloudConversation, value: unknown, account: DesktopAccount) {
@@ -130,20 +120,17 @@ function matchingDetail(row: CloudConversation, value: unknown, account: Desktop
 
 function populate(
     directory: ClientDirectory,
-    entries: readonly ClientEntry[],
+    local: ClientRows,
     client: QueryClient | undefined,
     account: DesktopAccount,
-    rows: Map<ThreadId, CloudConversation>,
     transcripts: Map<ThreadId, unknown>,
 ) {
-    const { details, archived, projects } = clientQueries(client, account);
-    const linked = new Set(entries.map((entry) => entry.projectId));
-    for (const entry of entries) rows.set(entry.threadId, summary(entry));
-    for (const [id, row] of archived) {
-        if (rows.has(id)) directory.conflicts.push(id);
-        else rows.set(id, row);
-    }
-    const conflicts = new Set(directory.conflicts);
+    const linked = new Set([...local.rows.values()].map((row) => row.projectId));
+    const { details, projects } = clientQueries(client, account, local.add);
+    const { rows, conflicts } = local;
+    directory.conflicts = [...conflicts];
+    if (conflicts.size)
+        directory.issues.push(`本机目录有 ${conflicts.size} 条会话信息冲突，等待重新核对`);
     for (const [id, row] of rows) {
         if (conflicts.has(id)) continue;
         const match = matchingDetail(row, details.get(id), account);
@@ -177,13 +164,19 @@ export async function readClientData(
         conflicts: [],
         issues: [],
     };
-    const rows = new Map<ThreadId, CloudConversation>();
     const transcripts = new Map<ThreadId, unknown>();
     if (directory.coverage !== "offline") {
         if (local?.state !== "local-end") throw new Error("客户端会话目录尚未就绪");
-        populate(directory, local.entries, client, account, rows, transcripts);
+        if (local.invalid)
+            directory.issues.push(`已跳过 ${local.invalid} 条身份无效的本机目录记录`);
+        populate(directory, local, client, account, transcripts);
     }
     current();
+    return clientView(directory, transcripts);
+}
+
+function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unknown>) {
+    const rows = new Map(directory.conversations.map((row) => [row.id, row]));
     function read(id: ThreadId) {
         const row = rows.get(id);
         if (!row || directory.conflicts.includes(id)) throw new Error(waitingForClient);

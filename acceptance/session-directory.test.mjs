@@ -4,6 +4,8 @@ import { openCloudComposer } from "../dist/extensions/desktop/cloud-composer.js"
 import { encodeCardId, encodeCloudCardId } from "../dist/extensions/desktop/identity.js";
 import { activeIdentities, clientDirectory, entry, workspace } from "./session-directory.mjs";
 
+import "./verify-directory-overlap.mjs";
+
 const owner = workspace("one");
 const id = "00000000-0000-4000-8000-000000000011";
 const other = "00000000-0000-4000-8000-000000000012";
@@ -191,3 +193,55 @@ for (const [mode, row] of [
         assert.deepEqual(client.saves, [key(row.threadId)]);
     });
 }
+
+test("overlap at any position keeps the latest client summary and a single card across refreshes", async () => {
+    const { client, snapshot } = clientDirectory(owner);
+    const latest = { ...chat, sourceUpdatedAt: 30, displayTitle: "latest" };
+    const rows = [chat, work, entry(third, "work"), latest, work];
+    for (const size of [1, 2, 3, rows.length]) {
+        for (let start = 0; start < rows.length; start++) {
+            const ordered = [...rows.slice(start), ...rows.slice(0, start)];
+            client.pages = [];
+            for (let i = 0; i < ordered.length; i += size)
+                client.pages.push(ordered.slice(i, i + size));
+            const result = await snapshot();
+            assert.deepEqual(result.cloudIssues, []);
+            assert.deepEqual(
+                activeIdentities(result, owner.accountScope),
+                new Set([key(id), key(other), key(third)]),
+            );
+            assert.equal(
+                result.recoveringSessions.find((row) => row.id === key(id)).title,
+                "latest",
+            );
+        }
+    }
+});
+
+test("foreign and malformed rows cannot mask a valid neighbor or reintroduce a conflicted ID", async () => {
+    const { client, snapshot, board } = clientDirectory(owner);
+    const ready = { ...work, asyncStatus: 3 };
+    client.pages = [
+        [chat, { ...work, hostId: "chatgpt:other:user" }, { ...work, sourceKind: "codex" }],
+        [
+            entry(id, "work"),
+            { ...chat, threadId: "local-chatgpt:unassigned" },
+            { ...chat, conversationOrigin: 2 },
+        ],
+        [chat, ready, { ...entry(third, "chat"), projectId: {} }],
+    ];
+    client.queries = [runningDetail(work), runningDetail(chat)];
+    const result = await snapshot();
+    assert.deepEqual(
+        activeIdentities(result, owner.accountScope),
+        new Set([key(other), key(third)]),
+    );
+    assert.deepEqual(
+        result.sessions.map((row) => row.id),
+        [key(other)],
+    );
+    assert.deepEqual(client.saves, [key(other)]);
+    assert.match(result.cloudIssues.join(", "), /跳过 4 条/);
+    await assert.rejects(board.verifyEdit(key(id)));
+    await assert.rejects(board.verifyEdit(key(third)));
+});

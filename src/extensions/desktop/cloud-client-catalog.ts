@@ -1,4 +1,5 @@
-import { object } from "../../object.js";
+import { object, sameJsonValue } from "../../object.js";
+import { type CloudConversation, cloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
 export interface ClientCatalog {
@@ -27,21 +28,77 @@ function statusFor(value: unknown, hostId: string) {
     return { revision: Number(revision), catalogComplete: isComplete };
 }
 
-export interface ClientEntry {
-    threadId: ThreadId;
-    displayTitle?: unknown;
-    conversationOrigin?: unknown;
-    projectId?: unknown;
-    asyncStatus?: unknown;
-    sourceCreatedAt?: unknown;
-    sourceUpdatedAt?: unknown;
+export type ClientRows = ReturnType<typeof clientRows>;
+
+function clientRows() {
+    const rows = new Map<ThreadId, CloudConversation>();
+    const conflicts = new Set<ThreadId>();
+    const ambiguous = new Set<ThreadId>();
+    function add(row: CloudConversation) {
+        const { id } = row;
+        if (ambiguous.has(id)) return;
+        const previous = rows.get(id);
+        if (!previous) rows.set(id, row);
+        else if (previous.origin !== row.origin) {
+            ambiguous.add(id);
+            conflicts.add(id);
+            rows.delete(id);
+        } else if (previous.archived !== row.archived) conflicts.add(id);
+        else if ((row.updatedAt ?? 0) > (previous.updatedAt ?? 0)) rows.set(id, row);
+        else if (row.updatedAt === previous.updatedAt && !sameJsonValue(previous, row))
+            conflicts.add(id);
+    }
+    return { rows, conflicts, add };
 }
 
-function clientEntry(value: unknown, hostId: string): ClientEntry {
-    const row = object<"hostId" | "sourceKind" | "threadId">(value);
-    if (row?.hostId !== hostId || row.sourceKind !== "chatgpt" || !isThreadId(row.threadId))
-        throw new Error("本机目录会话身份冲突");
-    return { ...row, threadId: row.threadId };
+function validOrigin(value: unknown) {
+    return value == null || (typeof value === "string" && Boolean(value.trim()));
+}
+
+function collectEntries(hostId: string) {
+    const result = clientRows();
+    const asyncStatuses = new Set<ThreadId>();
+    let invalid = 0;
+    function add(value: unknown) {
+        const {
+            hostId: host,
+            sourceKind,
+            threadId,
+            conversationOrigin,
+            projectId,
+            displayTitle,
+            asyncStatus,
+            sourceCreatedAt,
+            sourceUpdatedAt,
+        } = object(value) ?? {};
+        if (
+            host !== hostId ||
+            sourceKind !== "chatgpt" ||
+            !isThreadId(threadId) ||
+            !validOrigin(conversationOrigin)
+        ) {
+            invalid++;
+            return;
+        }
+        const project = isCloudProjectId(projectId) ? projectId : null;
+        if (projectId != null && !project) result.conflicts.add(threadId);
+        const row = cloudConversation({
+            id: threadId,
+            title: displayTitle,
+            conversation_origin: conversationOrigin,
+            gizmo_id: project,
+            async_status: asyncStatus,
+            create_time: sourceCreatedAt,
+            update_time: sourceUpdatedAt,
+            is_archived: false,
+        });
+        result.add(row);
+        if (result.rows.get(threadId) === row) {
+            if (typeof asyncStatus === "number") asyncStatuses.add(threadId);
+            else asyncStatuses.delete(threadId);
+        }
+    }
+    return { add, finish: () => ({ ...result, invalid, withAsyncStatus: asyncStatuses.size }) };
 }
 
 function catalogPage(value: unknown, seen: Set<string>) {
@@ -68,7 +125,7 @@ export async function readClientCatalog(
     };
     const before = await status();
     if (!before) return { state: "not-attached" } as const;
-    const rows = new Map<ThreadId, ClientEntry>();
+    const entries = collectEntries(hostId);
     const cursors = new Set<string>();
     let cursor: string | undefined;
     do {
@@ -82,16 +139,12 @@ export async function readClientCatalog(
         });
         current();
         const page = catalogPage(response, cursors);
-        for (const value of page.entries) {
-            const entry = clientEntry(value, hostId);
-            if (rows.has(entry.threadId)) throw new Error("本机目录会话身份冲突");
-            rows.set(entry.threadId, entry);
-        }
+        for (const value of page.entries) entries.add(value);
         cursor = page.nextCursor;
         if (cursors.size >= 200) return { state: "truncated" } as const;
     } while (cursor);
     const after = await status();
     if (after?.revision !== before.revision || after.catalogComplete !== before.catalogComplete)
-        return { state: "changed" } as const;
-    return { state: "local-end", ...after, entries: [...rows.values()] } as const;
+        return { state: "changed", ...entries.finish() } as const;
+    return { state: "local-end", ...after, ...entries.finish() } as const;
 }
