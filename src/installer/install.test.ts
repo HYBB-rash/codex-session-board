@@ -4,8 +4,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
-import { patchEntries, sha256File } from "./asar.js";
-import { LINK_NAME, PATCH_VERSION } from "./constants.js";
+import { runInNewContext } from "node:vm";
+import { patchEntries, readEntry, sha256File, withArchive } from "./asar.js";
+import { LINK_NAME, loaderStub, PATCH_VERSION } from "./constants.js";
 import { createArchive } from "./test-support/archive.js";
 
 const load = createRequire(__filename);
@@ -60,7 +61,11 @@ function fixture(context: TestContext) {
     }
     createArchive(archive, [
         { path: "package.json", data: Buffer.from('{"main":"main.js"}') },
-        { path: "main.js", data: Buffer.from("void 0;\n") },
+        { path: "main.js", data: "globalThis.launches++;\n" },
+        {
+            path: "webview/assets/composer.js",
+            data: "native.input();native.attach();native.send()",
+        },
     ]);
     const compiled = path.join(root, "dist", "installer");
     fs.cpSync(path.dirname(__dirname), path.dirname(compiled), { recursive: true });
@@ -155,4 +160,34 @@ test("copy receipts normalize optional fields and report the first invalid field
 
     write({ ...installed, target: { ...installed.target, path: "/wrong" }, mac: badMac });
     assert.throws(app.readState, { message: "install state mac.bootedAt is not a string" });
+});
+
+test("a fresh copy starts the stock program once and preserves the native composer", (context) => {
+    const app = fixture(context);
+    const original = sha256File(app.archive);
+    const startup = (file: string) =>
+        withArchive(file, (archive) => readEntry(archive, "main.js").toString());
+    const composer = (file: string) =>
+        withArchive(file, (archive) => readEntry(archive, "webview/assets/composer.js"));
+    assert.equal(app.install().action, "patched");
+    assert.equal(app.install().action, "unchanged");
+    assert.equal(startup(app.target), loaderStub() + startup(app.archive));
+    assert.deepEqual(composer(app.target), composer(app.archive));
+    const runtime = app.readState()?.loader.runtime;
+    assert.ok(runtime);
+    const loaded: string[] = [];
+    const sandbox = {
+        launches: 0,
+        process: { platform: process.platform, resourcesPath: path.dirname(app.target) },
+        require: (name: string) =>
+            name === "path" ? path : name === "fs" ? fs : loaded.push(name),
+    };
+    runInNewContext(startup(app.archive), sandbox);
+    assert.deepEqual(loaded, []);
+    assert.equal(sandbox.launches, 1);
+    runInNewContext(startup(app.target), sandbox);
+    assert.deepEqual(loaded, [runtime]);
+    assert.equal(sandbox.launches, 2);
+    assert.equal(app.restore().archiveHash, original);
+    assert.equal(sha256File(app.archive), original);
 });
