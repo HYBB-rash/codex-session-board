@@ -122,7 +122,7 @@ async function relay(peer, method, params) {
     return result;
 }
 
-function connectBoard(peer) {
+function connectBoard(peer, pageSize = defaults.pageSize) {
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: ["local"] }),
         async sidebar({ kind }) {
@@ -139,7 +139,7 @@ function connectBoard(peer) {
     const service = createBoardService(desktop, {
         load: async () => ({ records: {}, legacyCachedCards: [] }),
         loadLedger: async () => emptyLedger(),
-        settings: async () => ({ ...defaults, taskState: "host" }),
+        settings: async () => ({ ...defaults, pageSize, taskState: "host" }),
         authority() {},
         proof() {},
     });
@@ -272,6 +272,49 @@ async function waitForFirstMessage(desktop, threadId, turnId) {
     assert.fail("First message did not reach the local directory");
 }
 
+async function verifyDirectoryPages(peer, desktop, first) {
+    const ids = new Set([first]);
+    for (const text of ["Second", "Third"]) {
+        const { thread } = await peer.call("thread/start", { cwd: home });
+        const input = [{ type: "text", text }];
+        const { turn } = await peer.call("turn/start", { threadId: thread.id, input });
+        await waitForFirstMessage(desktop, thread.id, turn.id);
+        ids.add(thread.id);
+    }
+    assert.equal(ids.size, 3);
+    const connection = desktop.capture("local");
+    for (const size of [1, 2, 3]) {
+        const found = [];
+        const cursors = new Set();
+        let cursor = null;
+        do {
+            const page = await desktop.list(connection, false, cursor, size);
+            assert(page.data.length <= size);
+            found.push(...page.data.map((row) => row.id));
+            cursor = page.nextCursor;
+            assert(!cursors.has(cursor) && cursors.size <= ids.size);
+            cursors.add(cursor);
+        } while (cursor);
+        assert.equal(found.length, ids.size);
+        assert.deepEqual(new Set(found), ids);
+        const { service } = connectBoard(peer, size);
+        await service.refresh();
+        const { health, sessions, recoveringSessions } = service.snapshot();
+        assert.equal(health.scanComplete, true, health.error);
+        const active = [...sessions, ...recoveringSessions];
+        assert.equal(active.length, ids.size);
+        assert.deepEqual(new Set(active.map(({ id }) => id)), ids);
+        console.log(
+            JSON.stringify({
+                size,
+                pages: cursors.size,
+                found: found.length,
+                active: active.length,
+            }),
+        );
+    }
+}
+
 async function verifyFirstSend() {
     const peer = await start();
     const { service, desktop } = connectBoard(peer);
@@ -303,6 +346,7 @@ async function verifyFirstSend() {
     console.log(
         JSON.stringify({ threadId, turnId: turn.id, state: card.state, version: card.version }),
     );
+    await verifyDirectoryPages(peer, desktop, threadId);
 }
 
 try {
