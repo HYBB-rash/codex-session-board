@@ -58,10 +58,7 @@ test("a restore checks the current App source before sending", async () => {
     assert.equal(result.row, unsupported);
 });
 
-const metadataChanges: CloudChange[] = [
-    { kind: "rename", title: "Draft", previousTitle: chat.title },
-    { kind: "project", projectId: "g-p-other", previousProjectId: null },
-];
+const rename = { kind: "rename", title: "Draft", previousTitle: chat.title } as const;
 
 const restrictedRows = [
     { value: { ...chat, archived: true }, reason: /请先恢复会话/, status: "archive" },
@@ -82,20 +79,18 @@ const restrictedRows = [
 
 for (const origin of [null, "tpp"] as const) {
     for (const { value, reason, status } of restrictedRows) {
-        for (const change of metadataChanges) {
-            test(`${origin === null ? "Chat" : "Work"} rejects stale ${change.kind} after ${status}`, async () => {
-                const row = { ...value, origin };
-                const result = await confirmCloudMutation(change, {
-                    read: async () => row,
-                    send: async () => assert.fail("a restricted conversation sent a write"),
-                    current() {},
-                    pause: async () => {},
-                });
-                assert.equal(result.status, "rejected");
-                assert.match(result.message, reason);
-                assert.equal(result.row, row);
+        test(`${origin === null ? "Chat" : "Work"} rejects stale rename after ${status}`, async () => {
+            const row = { ...value, origin };
+            const result = await confirmCloudMutation(rename, {
+                read: async () => row,
+                send: async () => assert.fail("a restricted conversation sent a write"),
+                current() {},
+                pause: async () => {},
             });
-        }
+            assert.equal(result.status, "rejected");
+            assert.match(result.message, reason);
+            assert.equal(result.row, row);
+        });
     }
 }
 
@@ -264,33 +259,16 @@ test("an external title after dispatch is read back and a retry cannot overwrite
     assert.equal(sent, 1);
 });
 
-test("a project move verifies the previous project and reads an uncertain result back by ID", async () => {
-    const change = { kind: "project", projectId: "g-p-other", previousProjectId: null } as const;
-    const moved = { ...chat, projectId: change.projectId };
-    let reads = 0;
-    let writes = 0;
-    const result = await confirmCloudMutation(change, {
-        read: async () => (++reads >= 3 ? moved : chat),
-        async send(sent, previous) {
-            assert.deepEqual(sent, change);
-            assert.equal(previous, chat);
-            writes++;
-            throw new Error("reply lost");
-        },
-        current() {},
-        pause: async () => {},
-    });
-    assert.deepEqual(result, { status: "confirmed", row: moved });
-    assert.equal(writes, 1);
-    const changedElsewhere = { ...chat, projectId: "g-p-newer" };
-    const rejected = await confirmCloudMutation(change, {
-        read: async () => changedElsewhere,
-        send: async () => assert.fail("moved a conversation from an outdated project"),
+test("a stale project move cannot start a read or dispatch even on explicit retry", async () => {
+    const change = { kind: "project", projectId: "g-p-other", previousProjectId: null };
+    const result = await confirmCloudMutation(change as unknown as CloudChange, {
+        read: async () => assert.fail("read the retired action"),
+        send: async () => assert.fail("sent the retired action"),
         current() {},
         pause: async () => assert.fail(),
     });
-    assert.equal(rejected.status, "rejected");
-    assert.equal(rejected.row, changedElsewhere);
+    assert.equal(result.status, "rejected");
+    assert.match(result.message, /客户端原生菜单/);
 });
 
 test("a cloud write reply cannot deliver after the App workspace changes", async () => {

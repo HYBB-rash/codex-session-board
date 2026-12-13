@@ -1,6 +1,5 @@
 import { render } from "vue";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
-import type { TodoCard } from "../extensions/todo/service.js";
 import type { createBoardArchive } from "./archive/controls";
 import { createCardDrag } from "./drag";
 import { type BoardElements, createBoardLayout } from "./layout";
@@ -8,7 +7,6 @@ import BoardColumns from "./SessionColumns.vue";
 import type { BoardSession } from "./session";
 import type { ProjectTag } from "./shared/card/details";
 import type { groupSessionColumns, SortMenuProps } from "./sorting";
-import type { TodoColumnModel } from "./todos";
 
 export interface BoardModel {
     columns: ReturnType<typeof groupSessionColumns>["columns"];
@@ -20,14 +18,13 @@ export interface BoardModel {
     busy: boolean;
     selectedId: string | undefined;
     savingSessionId: string | undefined;
-    todo: TodoColumnModel | undefined;
     sessionLinksStale?: boolean;
 }
 
 export interface BoardDependencies {
     canSort: SortMenuProps["canChange"];
     saveSort: SortMenuProps["save"];
-    savePriority: (edit: BoardPriorityEdit) => Promise<string | undefined>;
+    savePriority: (edit: BoardPriorityEdit, card: BoardSession) => Promise<string | undefined>;
     date: (value: number) => string;
     project: (session: BoardSession) => ProjectTag;
     actions: ReturnType<typeof createBoardArchive>["cardActions"];
@@ -44,10 +41,6 @@ export interface BoardDependencies {
     refresh: () => void;
     announce: (message: string, error?: boolean) => void;
     move: (session: BoardSession, state: string) => void;
-    createTodo: (origin: HTMLElement) => void;
-    editTodo: (card: TodoCard, origin: HTMLElement) => void;
-    runTodo: (card: TodoCard) => void;
-    deleteTodo: (card: TodoCard) => void;
 }
 
 export type BoardControls = BoardDependencies & { drag: ReturnType<typeof createCardDrag> };

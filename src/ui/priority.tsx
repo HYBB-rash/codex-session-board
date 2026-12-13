@@ -1,9 +1,5 @@
 import { computed, defineComponent, type PropType, ref, useId, watch } from "vue";
-import {
-    type Priority,
-    type PriorityFields,
-    priorityLevels,
-} from "../extensions/priority-types.js";
+import { type Priority, priorityLevels } from "../extensions/priority-types.js";
 import type { BoardControls } from "./columns";
 import type { BoardSession } from "./session";
 import { DropdownArrow, RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
@@ -12,20 +8,21 @@ const labels = { high: "高", medium: "中", low: "低" };
 const levels = [...priorityLevels, null].map((id) => ({ id, name: id ? labels[id] : "未设置" }));
 
 type PrioritySave = BoardControls["savePriority"];
-type PriorityCard = PriorityFields &
-    Pick<BoardSession, "id" | "hostId" | "threadId" | "title" | "cloudSource">;
-type PriorityKind = "todo" | "session";
-
 const priorityText = (priority: Priority) => `优先级: ${priority ? labels[priority] : "未设置"}`;
-function priorityTarget(card: PriorityCard, kind: PriorityKind) {
-    if (card.cloudSource) return { kind: "cloud" as const, id: card.id };
-    const id = kind === "todo" ? card.id : card.threadId;
-    return id && card.hostId ? { kind, id, hostId: card.hostId } : undefined;
+function priorityTarget(card: BoardSession) {
+    const record = card.priorityRevision?.recordKey;
+    if (card.cloudSource)
+        return record === card.id && card.cloudSource !== "unknown"
+            ? { kind: "cloud" as const, id: card.id }
+            : undefined;
+    const { hostId, threadId } = card;
+    return hostId && threadId && record === `session.${threadId}`
+        ? { kind: "session" as const, id: threadId, hostId }
+        : undefined;
 }
 
 interface PriorityFieldProps {
-    card: PriorityCard;
-    kind: PriorityKind;
+    card: BoardSession;
     save: PrioritySave | null;
 }
 
@@ -43,7 +40,7 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
     async function choose(value: Priority) {
         const { priority, priorityRevision: revision } = props.card;
         const { save } = props;
-        const target = priorityTarget(props.card, props.kind);
+        const target = priorityTarget(props.card);
         if (!save || !target || !revision || saving.value || value === (priority ?? null)) {
             return;
         }
@@ -58,7 +55,7 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
         saving.value = true;
         error.value = "";
         try {
-            const failure = await save(attempted);
+            const failure = await save(attempted, props.card);
             if (!failure) attempted = undefined;
             else if ((props.card.priority ?? null) !== value) error.value = failure;
         } finally {
@@ -70,8 +67,7 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
 
 export const PriorityField = defineComponent({
     props: {
-        card: { type: Object as PropType<PriorityCard>, required: true },
-        kind: { type: String as PropType<PriorityKind>, required: true },
+        card: { type: Object as PropType<BoardSession>, required: true },
         save: { type: [Function, null] as PropType<PrioritySave | null>, required: true },
     },
     setup(props) {
@@ -82,12 +78,7 @@ export const PriorityField = defineComponent({
         const menuId = `priority-${useId()}`;
         const feedbackId = `${menuId}-feedback`;
         const editable = computed(
-            () =>
-                !!(
-                    props.save &&
-                    props.card.priorityRevision &&
-                    priorityTarget(props.card, props.kind)
-                ),
+            () => !!(props.save && props.card.priorityRevision && priorityTarget(props.card)),
         );
         watch(editable, (allowed) => {
             if (!allowed && expanded.value) close();

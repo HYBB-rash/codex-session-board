@@ -379,9 +379,6 @@ dialog textarea,
     width: 14px;
     border: 2px solid var(--line);
     border-top-color: currentColor;
-}
-.archive-check.spinning span,
-.todo-spinner {
     border-radius: 50%;
     animation: archive-spin 0.65s linear infinite;
 }
@@ -610,9 +607,6 @@ input[type="search"] {
 .column.in_progress {
     --accent: var(--blue);
 }
-.column.todo {
-    --accent: var(--purple);
-}
 .column.review {
     --accent: var(--warning);
 }
@@ -800,29 +794,6 @@ dialog {
     outline: 2px solid var(--ink);
     outline-offset: 1px;
 }
-.todo-create {
-    flex: none;
-    justify-content: flex-start;
-    gap: 10px;
-    min-height: 54px;
-    padding: 10px 13px;
-    border-style: dashed;
-    border-radius: 10px;
-    color: var(--purple);
-}
-.todo-create:not(:disabled):hover {
-    border-color: var(--purple);
-}
-.todo-create-mark {
-    display: grid;
-    width: 24px;
-    height: 24px;
-    place-items: center;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--purple) 12%, transparent);
-    font-size: 16px;
-}
-.todo-preview,
 .note-preview,
 .title,
 .reply-heading h2 {
@@ -830,7 +801,6 @@ dialog {
     overflow: hidden;
     -webkit-box-orient: vertical;
 }
-.todo-preview,
 .note-preview {
     -webkit-line-clamp: 3;
 }
@@ -838,132 +808,15 @@ dialog {
 .reply-heading h2 {
     -webkit-line-clamp: 2;
 }
-.todo-preview,
-.todo-message {
-    margin: 6px 0 0;
-}
-.todo-create-hint {
-    margin: 0 4px;
-    color: var(--muted);
-}
-.todo-create-hint,
-.todo-message {
-    font-size: 12px;
-    overflow-wrap: anywhere;
-}
-.todo-card {
-    container-type: inline-size;
-}
-.card-footer.todo-launch-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto;
-    align-items: end;
-    gap: 6px;
-}
-.todo-field,
-.todo-picker-value {
-    min-width: 0;
-}
-.todo-field-label {
-    display: block;
-    margin: 0 0 4px 1px;
-    color: var(--muted);
-    font-size: 11px;
-}
-.todo-picker {
-    width: 100%;
-    height: 29px;
-    justify-content: space-between;
-    gap: 3px;
-    padding: 3px 8px;
-    font-size: 12px;
-}
-.todo-picker-value {
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.dropdown-wide {
-    width: 205px;
-}
-.todo-secondary {
-    grid-column: 1 / -1;
-    align-items: center;
-    gap: 5px;
-}
-.todo-status,
-.todo-secondary .todo-delete {
-    margin-inline-start: auto;
-}
-@container (max-width: 295px) {
-    .card-footer.todo-launch-grid {
-        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    }
-    .todo-launch-grid .todo-run {
-        grid-column: 2;
-        grid-row: 2;
-        justify-self: end;
-    }
-    .todo-launch-grid .todo-secondary {
-        grid-column: 1;
-        grid-row: 2;
-    }
-    .todo-secondary .todo-delete {
-        margin-inline-start: 0;
-    }
-}
-.todo-attachments,
-.todo-status,
 .follow {
     font-size: 12px;
 }
-.todo-attachments,
-.todo-delete {
-    color: var(--muted);
-}
-.todo-run,
-.todo-delete {
-    min-height: 29px;
-    padding: 3px 8px;
-}
-.todo-run:disabled,
-.todo-delete:disabled {
-    opacity: 1;
-    color: var(--muted);
-}
-.todo-play {
-    font-size: 10px;
-}
-.todo-spinner {
-    width: 12px;
-    height: 12px;
-    border: 1.5px solid var(--line);
-    border-top-color: var(--blue);
-}
-.todo-card-enter-active,
-.todo-card-move {
-    transition:
-        opacity 280ms ease,
-        transform 280ms cubic-bezier(0.2, 0.75, 0.25, 1);
-}
-.todo-card-enter-from {
-    opacity: 0;
-    transform: translateY(-8px);
-}
-.todo-handoff-ghost {
-    position: fixed;
-    z-index: 2;
-    overflow: hidden;
-    pointer-events: none;
-}
 @media (prefers-reduced-motion: reduce) {
-    .todo-card-enter-active,
-    .todo-card-move,
     .side-chat-activity
         :is(.side-chat-activity-reveal, .side-chat-activity-toggle, .side-chat-activity-chevron) {
         transition: none;
     }
     .archive-check.spinning span,
-    .todo-spinner,
     .side-chat-activity :is(.side-chat-activity-icon, .side-chat-activity-value) {
         animation: none;
     }
@@ -1310,8 +1163,6 @@ button.quiet:hover,
     margin: 6px 0;
     color: var(--muted);
 }
-.todo-message,
-.todo-status,
 .follow,
 .project-tag.pending summary {
     color: var(--warning);
@@ -1414,7 +1265,6 @@ dialog label {
 }
 .health.error,
 .feedback.error,
-.todo-delete:hover:not(:disabled),
 #reply-status.error {
     color: var(--danger);
 }

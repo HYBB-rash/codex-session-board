@@ -6,13 +6,14 @@ import {
     type CloudWrite,
     type CloudWriteResult,
     matchesCloudChange,
+    nativeProjectOnly,
     rejectedByApp,
+    supportedCloudChange,
     validateCloudChange,
 } from "./cloud-mutation.js";
 import type { DesktopAccount, ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
-export const nativeProjectOnly = "请在客户端原生菜单中调整会话项目";
 export const nativeCloudMarkers = [
     '"chatgpt-archived-conversations"',
     "Nw:()=>",
@@ -96,7 +97,7 @@ export async function changeWithClient(
     };
     try {
         const { change } = command;
-        if (change.kind === "project") throw new Error(nativeProjectOnly);
+        if (!supportedCloudChange(change)) throw new Error(nativeProjectOnly);
         check();
         const before = await read();
         check();

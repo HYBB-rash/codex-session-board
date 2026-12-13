@@ -260,7 +260,9 @@ export function createBoardArchive(ports: ArchivePorts) {
     }
 
     async function submitCard(session: BoardSession) {
-        if (!cardActions(session).canSubmit || ports.dragActive() || ports.editorOpen()) return;
+        const live = ports.snapshot().sessions.find((row) => matchesSession(session, row));
+        if (!live || !cardActions(live).canSubmit || ports.dragActive() || ports.editorOpen())
+            return;
         const attemptId = crypto.randomUUID();
         await whileSubmitting(session, true, () => archive(session, attemptId), attemptId);
     }

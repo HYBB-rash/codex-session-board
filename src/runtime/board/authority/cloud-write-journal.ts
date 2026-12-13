@@ -5,7 +5,9 @@ import {
     type CloudWriteResult,
     cloudWriteRetryDelayMs,
     concurrentCloudWrite,
+    nativeProjectOnly,
     sameCloudWriteTarget,
+    supportedCloudChange,
 } from "../../../extensions/desktop/cloud-mutation.js";
 import {
     accountKey,
@@ -34,6 +36,7 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
     }
 
     function settle<T>(scope: string, observed: JournalWrite, persist: () => T | undefined) {
+        if (!supportedCloudChange(observed.change)) return;
         const row = find(scope, observed.id);
         if (row?.receipt !== observed.receipt || cloudWriterActive(row.writer)) return;
         const owned = { ...row, writer: cloudWriteOwner() };
@@ -56,6 +59,8 @@ export function cloudWriteJournal(directory: string, clock = Date.now) {
         ): Promise<CloudWriteResult> {
             const scope = scopeFor(command);
             const { id, change } = command;
+            if (!supportedCloudChange(change))
+                return { status: "rejected", message: nativeProjectOnly };
             if (!allowed(accountKey(command), scope))
                 return { status: "rejected", message: "此工作区的云端看板已停用" };
             const pending = find(scope, id);

@@ -5,10 +5,11 @@ import type { ClientDirectory } from "../../../extensions/desktop/cloud-client-d
 import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
 import { encodeCloudCardId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
-import type { RecoveringSession } from "../../../extensions/service.js";
+import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import type { BoardSession } from "../../../ui/session.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
-import { createCloudBoard } from "./cloud-board.js";
+import { type CloudBoardPorts, createCloudBoard, withCloudBoard } from "./cloud-board.js";
+import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
 const base = {
@@ -61,6 +62,7 @@ const complete = cloudConversation(
 function fixture(
     readConfirmation = async (): Promise<CloudConfirmation | undefined> => undefined,
     checkSave?: (id: string) => void,
+    pendingWrites?: CloudBoardPorts["pendingWrites"],
 ) {
     const records: Record<string, CardRecord> = {};
     let directory: ClientDirectory = {
@@ -88,6 +90,7 @@ function fixture(
     });
     const board = createCloudBoard(desktop, {
         owner: () => (enabled ? owner : undefined),
+        ...(pendingWrites && { pendingWrites }),
         readConfirmation,
         load: async () => records,
         save: async ({ record, id }) => {
@@ -118,6 +121,53 @@ function fixture(
     };
 }
 
+test("retired ChatGPT project requests cannot look up targets, dispatch moves or touch the native directory", async () => {
+    const { board, snapshot, calls, records, scans } = fixture();
+    const [card] = (await snapshot()).sessions;
+    assert(card);
+    const request = withCloudBoard(
+        board,
+        {} as BoardService,
+        async () => assert.fail("unexpected fallback"),
+        "board",
+    );
+    const input = {
+        id: card.id,
+        sectionVersion: card.sectionVersion,
+        projectId: "g-p-new",
+        previousProjectId: null,
+    };
+    for (const path of ["/api/cloud-project-targets", "/api/cloud-project-move"]) {
+        await assert.rejects(request(path, input), /操作暂不可用/);
+    }
+    assert.equal("projectTargets" in board, false);
+    const change = {
+        kind: "project",
+        projectId: input.projectId,
+        previousProjectId: null,
+    } as unknown as Parameters<typeof board.changeConversation>[1];
+    assert.equal((await board.changeConversation(card, change, "board")).status, "rejected");
+    assert.deepEqual(calls, []);
+    assert.equal(scans(), 1);
+    assert.deepEqual(records, {});
+});
+
+test("a previous host's pending project move never hides a live session or triggers verification", async () => {
+    const historical = {
+        id: thread,
+        change: { kind: "project", projectId: "g-p-old", previousProjectId: null },
+    };
+    const { snapshot, calls } = fixture(undefined, undefined, async () => [
+        historical as unknown as PendingCloudWrite,
+    ]);
+    for (let pass = 0; pass < 2; pass++) {
+        const visible = await snapshot();
+        assert.equal(visible.sessions[0]?.threadId, thread);
+        assert.deepEqual(visible.recoveringSessions, []);
+    }
+    assert.deepEqual(calls, []);
+});
+
 test("client summaries are manageable before loading and after losing detail", async () => {
     const { snapshot, board, calls, rows, records, offline } = fixture();
     const cold = await snapshot();
@@ -133,7 +183,7 @@ test("client summaries are manageable before loading and after losing detail", a
     assert(card);
     assert.equal(card.state, "review");
     assert.equal(card.canArchive, true);
-    assert.equal(card.canChangeCloudProject, false);
+    assert.equal(Object.hasOwn(card, "canChangeCloudProject"), false);
     assert.deepEqual(calls, ["read"]);
     rows(summary);
     await board.verifyEdit(card.id);

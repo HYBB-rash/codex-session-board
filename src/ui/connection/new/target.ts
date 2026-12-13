@@ -8,16 +8,11 @@ import type { CatalogProject, createBoardBrowse, HostOption } from "../../browse
 import type { BoardDialogPorts, BoardSnapshot, BoardWritePorts } from "../../controller";
 import { tryBrowserStorage } from "../../shared/browser-storage";
 import type { Choice } from "../../shared/selection";
-import type { createBoardTodos } from "../../todos";
 
 type DraftRequest = DraftInput & { projectId: string };
 
 interface TargetPorts extends BoardDialogPorts, BoardWritePorts {
     browse: ReturnType<typeof createBoardBrowse>;
-    todo: Pick<
-        ReturnType<typeof createBoardTodos>,
-        "create" | "canCreateProject" | "hostConnected"
-    >;
     setCreating(value: boolean): void;
     dragActive(): boolean;
     editorOpen(): boolean;
@@ -27,16 +22,11 @@ interface TargetPorts extends BoardDialogPorts, BoardWritePorts {
 
 const removedHost = "这台主机已移除，不能在这里新建会话。";
 const unavailable = "当前项目暂不可新建，请刷新并核对目标主机。";
-const hostId = (value: string) => (value === "local" ? value : value.slice("host:".length));
 const targetProject = (project?: CatalogProject) =>
     project?.origin === "targetServer" || project?.origin === "targetLegacy";
 const nativeDraftKey = (projectId: string) => `native-draft-operation:${projectId}`;
 
-function pickerHint(projects: CatalogProject[], available: boolean, todo: boolean) {
-    if (todo)
-        return available
-            ? "TODO 会保存为草稿，点击卡片上的「运行」才开始执行。"
-            : "此主机没有可用于 TODO 的项目。";
+function pickerHint(projects: CatalogProject[], available: boolean) {
     if (available) return "打开原生输入页后核对主机和目录。由你发送第一句话，才会创建会话。";
     const reasons = new Set(projects.map((project) => project.createError || ""));
     const reason = reasons.size === 1 ? [...reasons][0] : "";
@@ -53,7 +43,6 @@ export function createBoardNewTarget(
     const { state: scope } = filters;
     const view = shallowReactive({
         active: false,
-        todo: false,
         host: "",
         project: null as string | null,
         hosts: [] as Choice[],
@@ -68,7 +57,6 @@ export function createBoardNewTarget(
     const draftRequests = new Map<string, string>();
     const nativeOperations = new Map<string, string>();
     let recoveryDraft: DraftRequest | undefined;
-    let todoOrigin: HTMLElement | undefined;
     let opening = false;
 
     function canCreateSessionProject(item: CatalogProject) {
@@ -82,19 +70,16 @@ export function createBoardNewTarget(
 
     function optionsForHost(keepSelection = false) {
         const projects = hostProjects(view.host);
-        const available = projects.filter(
-            todoOrigin ? ports.todo.canCreateProject : canCreateSessionProject,
-        );
+        const available = projects.filter(canCreateSessionProject);
         const options = projectChoices(
             available.map((item) => localProjectFacts(item)),
             ({ id }) => id,
         );
-        if (view.host === "local")
-            options.unshift({ id: "", name: todoOrigin ? "默认工作区" : "本机默认工作区" });
+        if (view.host === "local") options.unshift({ id: "", name: "本机默认工作区" });
         view.projects = options;
         if (!keepSelection) view.project = options[0]?.id ?? null;
         view.available = options.length > 0;
-        view.hint = pickerHint(projects, view.available, view.todo);
+        view.hint = pickerHint(projects, view.available);
     }
 
     function selectHost(value: string) {
@@ -130,37 +115,20 @@ export function createBoardNewTarget(
         else cloudOptions(selected);
     }
 
-    function selectedProject(host: string, id: string, forTodo = false) {
-        return hostProjects(host).find(
-            (item) => item.id === id && (!forTodo || ports.todo.canCreateProject(item)),
-        );
+    function openSelectedProject() {
+        const projectId = scope.project.slice("project:".length);
+        if (!hostProjects(scope.host).some((item) => item.id === projectId))
+            return ports.announce("项目暂不可用，请刷新后重新选择。", true);
+        void create({ projectId });
     }
 
-    function openSelectedProject(origin?: HTMLElement) {
-        const item = selectedProject(scope.host, scope.project.slice("project:".length));
-        if (!item) return ports.announce("项目暂不可用，请刷新后重新选择。", true);
-        if (origin && !ports.todo.canCreateProject(item))
-            return ports.announce("项目暂不支持新建 TODO，请核对目标主机。", true);
-        openDraft(item.id, item.hostId ?? "local", origin);
-    }
-
-    function openDraft(projectId: string | null, selectedHost: string, origin?: HTMLElement) {
-        if (origin) ports.todo.create(projectId, selectedHost, origin);
-        else void create(projectId === null ? null : { projectId });
-    }
-
-    async function showPicker(hosts: HostOption[], origin?: HTMLElement) {
-        if (!hosts.length) {
-            ports.announce(origin ? "没有可用的 TODO 执行主机。" : removedHost, true);
-            return;
-        }
+    async function showPicker(hosts: HostOption[]) {
+        if (!hosts.length) return ports.announce(removedHost, true);
         view.hosts = hosts.map((item) => ({ id: item.value, name: hostName(item) }));
         view.host = hosts[0]?.value ?? "";
         view.hostLocked = scope.host !== "all";
         view.active = true;
-        todoOrigin = origin;
-        view.todo = Boolean(origin);
-        view.cloudEnabled = !origin && ports.snapshot().cloudEnabled === true;
+        view.cloudEnabled = ports.snapshot().cloudEnabled === true;
         view.mode = "codex";
         optionsForHost();
         if (!scope.search && scope.project.startsWith("project:")) {
@@ -178,20 +146,18 @@ export function createBoardNewTarget(
         ports.updateFilterLock();
     }
 
-    function open(origin?: HTMLElement) {
+    function open() {
         if (opening || ports.saving() || ports.locked()) return;
         if (scope.host.startsWith("host:") && !registered(scope.host)) {
             ports.announce(removedHost, true);
             return;
         }
-        if (!origin && ports.snapshot().cloudEnabled === true) {
-            void showPicker(availableHosts(scope.host, false));
-            return;
+        if (ports.snapshot().cloudEnabled !== true) {
+            if (!scope.search && scope.host !== "all" && scope.project.startsWith("project:"))
+                return openSelectedProject();
+            if (scope.host === "local") return void create(null);
         }
-        if (!scope.search && scope.host !== "all" && scope.project.startsWith("project:"))
-            return openSelectedProject(origin);
-        if (scope.host === "local") return openDraft(null, "local", origin);
-        void showPicker(availableHosts(scope.host, Boolean(origin)), origin);
+        void showPicker(availableHosts(scope.host));
     }
 
     function registered(value: string) {
@@ -199,12 +165,11 @@ export function createBoardNewTarget(
         return registry.some((item) => `host:${item.hostId}` === value);
     }
 
-    function availableHosts(host: string, todo: boolean) {
+    function availableHosts(host: string) {
         return hostOptions().filter(
             (item) =>
                 (item.value === "local" || registered(item.value)) &&
-                (host === "all" || item.value === host) &&
-                (!todo || ports.todo.hostConnected(hostId(item.value))),
+                (host === "all" || item.value === host),
         );
     }
 
@@ -213,14 +178,12 @@ export function createBoardNewTarget(
         if (view.mode !== "codex") return submitCloud(view.mode);
         const selected = view.project;
         if (!selected && view.host !== "local") return;
-        if (!availableHosts(scope.host, view.todo).some(({ value }) => value === view.host))
+        if (!availableHosts(scope.host).some(({ value }) => value === view.host))
             return ports.announce(removedHost, true);
         if (selected && !view.projects.some(({ id }) => id === selected))
             return ports.announce("项目暂不可用，请刷新后重新选择。", true);
-        const origin = todoOrigin;
-        todoOrigin = undefined;
         dialog.close();
-        openDraft(selected || null, hostId(view.host), origin);
+        void create(selected ? { projectId: selected } : null);
     }
 
     function submitCloud(mode: CloudDraftTarget["mode"]) {
@@ -247,10 +210,7 @@ export function createBoardNewTarget(
     }
 
     function closed() {
-        if (!dialog.open) {
-            todoOrigin = undefined;
-            view.active = false;
-        }
+        if (!dialog.open) view.active = false;
         ports.dialogClosed();
     }
 
@@ -368,9 +328,9 @@ export function createBoardNewTarget(
 
     function updatePicker(snapshot: BoardSnapshot) {
         if (!dialog.open && !opening) return;
-        view.cloudEnabled = !view.todo && snapshot.cloudEnabled === true;
+        view.cloudEnabled = snapshot.cloudEnabled === true;
         if (view.mode === "codex") {
-            view.hosts = availableHosts(scope.host, view.todo).map((item) => ({
+            view.hosts = availableHosts(scope.host).map((item) => ({
                 id: item.value,
                 name: hostName(item),
             }));

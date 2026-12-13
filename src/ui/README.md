@@ -16,7 +16,7 @@ One [health reading](health/banner.tsx) updates empty-column hints, the connecti
 
 The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Project search uses [host and directory facts](browse/project-choices.ts) supplied by each caller, so narrowing a list cannot grant eligibility. ChatGPT Chat and ChatGPT Work identify origins only. Drafts can select an existing project. Use the native menu for project moves. The form or immediate action retains its own confirmation and recovery boundary.
 
-New sessions and TODOs share [target selection](connection/new/target.ts). New-session recovery reuses the original operation or request ID. The [project panel](projects/ProjectManager.vue) discards reads after close and restores list focus.
+For a new session, [target selection](connection/new/target.ts) asks the official client to open its composer. The user sends the first message there. Recovery reuses the original operation or request ID. The remote connection button only opens Codex settings. The [project panel](projects/ProjectManager.vue) discards reads after close and restores list focus.
 
 ## Edit drafts
 
@@ -26,7 +26,7 @@ The [browser regression](../../acceptance/board-interaction.test.mjs) `session p
 
 ## Previews, native routes and focus
 
-[Columns](SessionColumns.vue) share counts, jumps and sorting. Only session columns accept drops. [Session cards](card.tsx) handle pointer and keyboard activation in both placements. [TODO buttons](todo-card.tsx) share markup with separate availability rules.
+[Columns](SessionColumns.vue) count real sessions in the four lifecycle states. Both placed and unplaced [session cards](card.tsx) support keyboard activation via the title. Desktop [priority controls](priority.tsx) require a record key matching the session. Optimistic edits and receipts belong to the current visit on its host. Web and MCP display priorities read-only.
 
 The [reply preview](preview/ReplyPreview.vue) accepts receipts only for its current opening. A stale snapshot preserves the newer-reply option. The [controller](controller.ts) serializes navigation and keeps failed previews retryable. Focus returns to the card title or host picker. The [window host](../runtime/host.ts) owns native overlays.
 

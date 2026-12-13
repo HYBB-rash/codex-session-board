@@ -143,25 +143,6 @@ function projectManagementFixture() {
     };
 }
 
-function todoSortFixture(refreshed) {
-    return [
-        ["high-new", 40, "high"],
-        ["high-old", refreshed ? 45 : 10, "high"],
-        ["medium", 30, "medium"],
-        ["low", 20, "low"],
-        ["unset", 50],
-    ].map(([id, updatedAt, priority]) => ({
-        id,
-        updatedAt,
-        priority,
-        hostId: "local",
-        preview: id,
-        status: "draft",
-        offline: true,
-        attachmentCount: 0,
-    }));
-}
-
 function boardHost(frame, result, scope) {
     const canDefer = scope !== "missing-deferred";
     const remoteHost =
@@ -246,9 +227,6 @@ function boardHost(frame, result, scope) {
         columnSorts,
         ...(scope === "reply-sorting"
             ? { accountScope: "a".repeat(64), recentReplySort: true }
-            : {}),
-        ...(scope === "todo-sorting"
-            ? { todos: todoSortFixture(refreshed), todoSupported: true }
             : {}),
         archivedSessions: session.archived ? [session] : [],
         health: {
@@ -389,7 +367,8 @@ function boardHost(frame, result, scope) {
         sideChat(activity) {
             session = { ...session, sideChatActivity: activity };
         },
-        setReplyTimes(times) {
+        setReplyTimes(times, accessId) {
+            if (accessId) sortCards[0].accessId = accessId;
             replyTimes = times;
         },
     };
@@ -1122,9 +1101,15 @@ function replySortControls(find) {
     const first = () =>
         find('#column-review article.card button[data-action="preview"]').textContent.trim();
     const date = () => find("#column-review article.card time").title;
-    const refresh = () => {
-        find("#refresh").click();
-        return until(() => !find("#refresh").disabled, "refresh did not settle");
+    const refresh = async () => {
+        const button = find("#refresh");
+        button.click();
+        await Promise.resolve();
+        requireInBrowser(button.getAttribute("aria-disabled") === "true", "refresh did not start");
+        await until(
+            () => button.getAttribute("aria-disabled") === "false",
+            "refresh did not settle",
+        );
     };
     async function choose(label) {
         await until(() => !trigger().disabled, "sort save did not settle");
@@ -1163,6 +1148,19 @@ async function checkReplySort({ find }, { calls, setReplyTimes }) {
     requireInBrowser(
         first() === "验收会话" && date().startsWith("最近对话更新"),
         "partial refresh discarded confirmed order",
+    );
+    const reports = () => calls.filter(({ name }) => name === "board_reply_sort_scope");
+    requireInBrowser(reports().length === 1, "same client visit kept reporting the same rows");
+    setReplyTimes([undefined, 40], "reconnected");
+    await refresh();
+    requireInBrowser(
+        first() === "较早更新" && date().startsWith("创建时间"),
+        "an old client visit leaked reply timing into its replacement",
+    );
+    await until(() => reports().length === 2, "replacement client did not renew reply scope");
+    requireInBrowser(
+        reports()[1].args.ids === scope.args.ids,
+        "client access keys entered the wire IDs",
     );
     setReplyTimes([null, 90]);
     await refresh();
@@ -1203,78 +1201,12 @@ async function checkOpenKeepsCreationOrder({ child, find, pointerClick }, { call
         find("#reply-open").click();
         await until(() => calls[beforeOpen]?.name === "board_open", "session did not open");
         await until(() => find("#reply-reader").hidden, "preview did not close");
-        find("#refresh").click();
-        await until(() => !find("#refresh").disabled, "refresh did not settle");
+        await replySortControls(find).refresh();
         requireInBrowser(
             cards()[position].textContent.trim() === "较早更新",
             "opening moved the card",
         );
     }
-}
-
-function orderedTodos(child) {
-    return Array.from(
-        child.document.querySelectorAll("[data-todo-id]"),
-        (card) => card.dataset.todoId,
-    ).join(" ");
-}
-
-async function checkTodoSort({ child, find, drag, title, transfer }, { calls, current }) {
-    const trigger = () => find('button[aria-controls="sort-todo"]');
-    const newest = "unset high-new medium low high-old";
-    const oldest = "high-old low medium high-new unset";
-    const priorityOldest = "high-old high-new medium low unset";
-    const priorityNewest = "high-new high-old medium low unset";
-    const priority = () => find("#priority-sort");
-    async function choose(direction, expected) {
-        await until(() => !trigger().disabled, "TODO sort menu stayed disabled");
-        trigger().click();
-        find(`#sort-todo [data-direction="${direction}"]`).click();
-        await until(
-            () => orderedTodos(child) === expected && trigger().value === direction,
-            "TODO order did not change",
-        );
-        await until(() => !trigger().disabled, "TODO sort did not finish saving");
-        const save = calls.findLast(({ name }) => name === "board_sort");
-        requireInBrowser(
-            save?.args.state === "todo" && save.args.direction === direction,
-            "the TODO direction was not saved to its own column",
-        );
-    }
-    const todo = find("#column-todo");
-    const heading = todo.querySelector(".column-heading");
-    const session = title();
-    requireInBrowser(find("#board > .column") === todo, "TODO was not the first column");
-    requireInBrowser(
-        heading.querySelector(".column-count").getAttribute("aria-label") === "5 条 TODO",
-        "the TODO count has an incorrect accessible label",
-    );
-    drag(session, "dragstart");
-    requireInBrowser(transfer.getData("text/plain") === current().id, "card drag did not start");
-    requireInBrowser(drag(heading, "dragover") && drag(heading, "drop"), "TODO accepted a card");
-    drag(session, "dragend");
-    requireInBrowser(orderedTodos(child) === newest, "TODO did not default to newest first");
-    await choose("asc", oldest);
-    priority().click();
-    await until(() => orderedTodos(child) === priorityOldest, "TODO priority ignored oldest first");
-    await choose("desc", priorityNewest);
-    await choose("asc", priorityOldest);
-    requireInBrowser(
-        find('button[aria-controls="sort-review"]').value === "desc",
-        "review direction changed",
-    );
-    find("#refresh").click();
-    await until(() => orderedTodos(child) === priorityNewest, "board refresh lost the TODO order");
-    const original = child.document;
-    child.location.reload();
-    await until(
-        () =>
-            child.document !== original &&
-            trigger()?.value === "asc" &&
-            priority()?.getAttribute("aria-pressed") === "true" &&
-            orderedTodos(child) === priorityNewest,
-        "reopening lost the TODO sort preferences",
-    );
 }
 
 async function fixture(scope) {
@@ -1298,7 +1230,6 @@ async function fixture(scope) {
             sorting: checkColumnSort,
             "reply-sorting": checkReplySort,
             "open-creation-order": checkOpenKeepsCreationOrder,
-            "todo-sorting": checkTodoSort,
             "remote-ssh": checkRemoteSsh,
             "remote-control": checkRemoteControl,
             "session-recovery": checkSessionRecovery,
@@ -1337,7 +1268,6 @@ async function check(context, scope) {
     const source = [
         initialCard,
         projectManagementFixture,
-        todoSortFixture,
         boardHost,
         messageHandler,
         requireInBrowser,
@@ -1369,8 +1299,6 @@ async function check(context, scope) {
         replySortControls,
         checkReplySort,
         checkOpenKeepsCreationOrder,
-        orderedTodos,
-        checkTodoSort,
         fixture,
     ].join("\n");
     const html = `<!doctype html><meta charset="utf-8"><title>Board interaction fixture</title>
@@ -1950,8 +1878,6 @@ test("opening an old session preserves its position in both creation sort direct
     check(context, "open-creation-order"));
 test("session recovery shows history without write controls and returns a confirmed session to its column", (context) =>
     check(context, "session-recovery"));
-test("TODO column sorting combines time and priority and retains both preferences after refresh", (context) =>
-    check(context, "todo-sorting"));
 
 function isolatedWebHost() {
     const card = initialCard();
@@ -1965,42 +1891,11 @@ function isolatedWebHost() {
         drafts: [],
         projectRequests: [],
     };
-    const todo = {
-        id: "todo-1",
-        hostId: "local",
-        projectId: null,
-        cwd: "/tmp/fixture",
-        preview: "运行测试",
-        revision: 3,
-        sequence: 4,
-        accountScope: "f".repeat(64),
-        storeId: "fixture-store",
-        connectionEpoch: "initial",
-        selection: { model: null, serviceTier: null },
-        effort: "high",
-        attachmentCount: 0,
-        status: "draft",
-        updatedAt: 10,
-    };
     const projects = [];
     const health = { connected: true };
-    const todos = [todo];
-    const account = { scope: todo.accountScope };
+    const account = { scope: "f".repeat(64) };
     const previewReads = [];
-    const runs = [];
     const renames = [];
-    const speeds = [
-        { id: "priority", name: "快速" },
-        { id: "default", name: "标准" },
-    ];
-    const runOptions = {
-        defaults: { model: "sol", serviceTier: "priority" },
-        models: [
-            { id: "sol", name: "Sol", efforts: ["high"], speeds, defaultServiceTier: "priority" },
-            { id: "astra", name: "Astra", efforts: ["low"], speeds, defaultServiceTier: "default" },
-        ],
-        warning: null,
-    };
     let snapshotFailure = false;
     const routes = {
         "/api/info": () => ({ requestToken: "fixture" }),
@@ -2019,8 +1914,6 @@ function isolatedWebHost() {
                 cloudActiveStatus: cloud.coverage,
                 ...(cloud.projects && { cloudProjects: cloud.projects, cloudIssues: cloud.issues }),
                 ...(cloud.loading && { cloudLoading: true, cloudIssues: [] }),
-                todoSupported: true,
-                todos,
             };
         },
         "/api/new": (body) => {
@@ -2044,19 +1937,6 @@ function isolatedWebHost() {
             previewReads.push(request);
             return request.promise;
         },
-        "/api/todo/options": () => runOptions,
-        "/api/todo/run": (body) => {
-            requireInBrowser(
-                body.id === todo.id &&
-                    body.revision === todo.revision &&
-                    body.hostId === todo.hostId,
-                "incorrect TODO run target",
-            );
-            const request = Promise.withResolvers();
-            request.body = body;
-            runs.push(request);
-            return request.promise;
-        },
     };
     const original = window.fetch;
     window.fetch = async (path, options) => {
@@ -2073,13 +1953,9 @@ function isolatedWebHost() {
         sessions,
         newSessions,
         cloud,
-        todo,
         projects,
-        todos,
         previewReads,
-        runs,
         renames,
-        runOptions,
         failSnapshots(failing) {
             snapshotFailure = failing;
         },
@@ -2331,7 +2207,7 @@ async function cloudProjectDraft(host) {
 async function earlyCloudDraft(host) {
     const find = (query) => document.querySelector(query);
     const project = () => find("#new-project");
-    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    const refresh = () => document.querySelector("#refresh").click();
     const loading = () =>
         find("main")?.textContent.includes("正在核对客户端已加载的 Chat 和 Work 会话");
     async function open(mode) {
@@ -2563,196 +2439,6 @@ async function installLifecycle() {
     requireInBrowser(calls === 1, "installed client reused an invalid offer");
 }
 
-async function todoRunLifecycle(host) {
-    const row = () => document.querySelector('[data-todo-id="todo-1"]');
-    const button = () => row()?.querySelector('[data-action="todo-run"]');
-    const starting = () =>
-        row()?.dataset.todoStatus === "starting" &&
-        button()?.disabled &&
-        row().closest(".column")?.dataset.state === "in_progress";
-    (await until(() => button() && !button().disabled && button(), "missing draft TODO")).click();
-    const run = await until(() => host.runs[0], "missing run request");
-    await until(starting, "starting TODO did not appear in progress with actions disabled");
-    host.card.title = "无关刷新";
-    document.querySelector("#refresh").click();
-    await until(
-        () =>
-            document.querySelector('button[data-action="preview"]').textContent.trim() ===
-            host.card.title,
-        "unrelated snapshot missing",
-    );
-    requireInBrowser(
-        starting(),
-        "an unrelated snapshot cleared the run before its acknowledgement",
-    );
-    button().click();
-    host.failSnapshots(true);
-    run.reject(new Error("run receipt lost"));
-    await until(
-        () => document.querySelector("#health-summary").textContent.includes("显示上次结果"),
-        "failed readback was not observed",
-    );
-    requireInBrowser(
-        starting() && host.runs.length === 1,
-        "failed readback permitted duplicate run",
-    );
-    host.failSnapshots(false);
-    host.todo.status = "retry";
-    host.todo.sequence++;
-    document.querySelector("#refresh").click();
-    await until(
-        () =>
-            row()?.dataset.todoStatus === "retry" &&
-            !button().disabled &&
-            row().closest(".column")?.dataset.state === "todo",
-        "confirmed retry snapshot did not restore the action",
-    );
-    button().click();
-    const next = await until(() => host.runs[1], "second run was not sent after recovery");
-    host.todo.status = "checking";
-    next.resolve({});
-    await until(
-        () =>
-            row()?.dataset.todoStatus === "checking" &&
-            !button() &&
-            row().closest(".column")?.dataset.state === "in_progress",
-        "readback did not replace the local starting state",
-    );
-}
-
-async function todoCardSettings(host) {
-    const card = () => document.querySelector('[data-todo-id="todo-1"]');
-    const button = (action) => card().querySelector(`[data-action="todo-${action}"]`);
-    const choose = async (field, name) => {
-        button(field).click();
-        const option = await until(
-            () =>
-                [...card().querySelectorAll(':popover-open [role="menuitemradio"]')].find(
-                    (entry) => entry.textContent === name,
-                ),
-            `missing ${name}`,
-        );
-        option.click();
-        await until(() => !card().querySelector(":popover-open"), "picker remained open");
-    };
-    await until(() => card() && !button("run").disabled, "settings unavailable");
-    for (const width of [365, 260]) {
-        card().style.width = `${width}px`;
-        const field = button("speed").getBoundingClientRect();
-        const run = button("run").getBoundingClientRect();
-        requireInBrowser(
-            width > 295
-                ? run.left >= field.right && run.top === field.top
-                : run.top >= field.bottom,
-            `unexpected settings layout at ${width}px`,
-        );
-        if (width === 260) await choose("speed", "跟随主机 · 快速");
-        await choose("model", "Astra");
-        requireInBrowser(
-            button("speed").title.includes("跟随主机") && button("speed").title.includes("标准"),
-            "inherited speed described the previous model",
-        );
-        requireInBrowser(
-            button("run").disabled && card().textContent.includes("high"),
-            "invalid effort allowed",
-        );
-        await choose("model", "Sol");
-        await choose("speed", "标准");
-        requireInBrowser(
-            host.runs.length === 0 && button("speed").textContent.includes("标准"),
-            "choice submitted immediately",
-        );
-    }
-    button("speed").focus();
-    button("speed").dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
-    );
-    await until(() => card().querySelector(":popover-open"), "keyboard did not open menu");
-    requireInBrowser(
-        document.activeElement.textContent === "标准",
-        "selected speed did not receive focus",
-    );
-    document.activeElement.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
-    requireInBrowser(document.activeElement === button("speed"), "focus did not return to picker");
-    document.querySelector("#refresh").click();
-    await until(
-        () => button("speed").title.includes("跟随主机") && button("speed").title.includes("快速"),
-        "refresh retained the local draft",
-    );
-    await choose("speed", "标准");
-    button("run").click();
-    const sent = await until(() => host.runs[0], "run omitted selection");
-    requireInBrowser(
-        sent.body.selection.serviceTier === "default" && sent.body.selection.model === null,
-        "run confused follow and standard",
-    );
-    requireInBrowser(
-        sent.body.sequence === host.todo.sequence &&
-            sent.body.storeId === host.todo.storeId &&
-            Boolean(sent.body.operation),
-        "run omitted version or operation",
-    );
-    sent.reject(new Error("receipt lost"));
-    await until(() => !button("run").disabled, "run stayed locked after readback");
-    host.todo.preview = "复核原请求";
-    document.querySelector("#refresh").click();
-    await until(
-        () => card().textContent.includes(host.todo.preview) && !button("run").disabled,
-        "refresh after lost reply did not settle",
-    );
-    button("run").click();
-    const replay = await until(() => host.runs[1], "missing run replay");
-    requireInBrowser(
-        JSON.stringify(replay.body) === JSON.stringify(sent.body),
-        "replay changed the original request",
-    );
-    replay.resolve({ ok: true });
-}
-
-async function todoProjectMatches(host) {
-    const hostId = "remote-ssh:fixture";
-    const select = (field, value) => {
-        const element = document.querySelector(`#${field}-filter`);
-        chooseOption(element, value);
-    };
-    const projects = [
-        { id: "bare", label: "旧项目" },
-        { id: 'target:["remote-ssh:fixture","targetServer",null]', label: "空值项目键" },
-    ];
-    for (const project of projects)
-        host.projects.push({ ...project, hostId, remote: true, paths: [] });
-    host.todos.push(
-        { ...host.todo, id: "bare", hostId, projectId: "bare" },
-        { ...host.todo, id: "projectless", hostId, projectId: null },
-    );
-    (await until(() => document.querySelector("#refresh"), "missing refresh")).click();
-    await until(
-        () => choiceValues(document.querySelector("#host-filter")).includes(`host:${hostId}`),
-        "missing host",
-    );
-    select("host", `host:${hostId}`);
-    const rows = () => [...document.querySelectorAll(".todo-card:not(.todo-card-leave-active)")];
-    for (const { id, label } of projects) {
-        await until(
-            () => rows().some((row) => row.textContent.includes(label)),
-            `missing TODO project label ${label}`,
-        );
-        select("project", `project:${id}`);
-        await until(
-            () => rows().length === 1 && rows()[0].textContent.includes(label),
-            `wrong TODO in ${label}`,
-        );
-        select("project", "all");
-    }
-    select("project", "default");
-    await until(
-        () => rows().length === 1 && rows()[0].dataset.todoId === "projectless",
-        "default workspace lost the projectless TODO",
-    );
-}
-
 async function cardBindings(host) {
     const find = (selector) => document.querySelector(selector);
     const title = await until(() => find('[data-action="preview"]'), "session card missing");
@@ -2778,21 +2464,7 @@ async function cardBindings(host) {
     host.previewReads[1].resolve({ turnId: null, html: null, inProgress: false });
     find("#reply-close").click();
 
-    const original = window.fetch;
-    let edited;
-    window.fetch = (path, options) => {
-        if (path !== "/api/todo/open") return original(path, options);
-        edited = JSON.parse(options.body);
-        return Promise.resolve(Response.json({ ok: true }));
-    };
-    find('[data-action="todo-edit"]').click();
-    const request = await until(() => edited, "TODO title did not open its draft");
-    requireInBrowser(
-        request.id === host.todo.id &&
-            request.hostId === host.todo.hostId &&
-            request.revision === host.todo.revision,
-        "TODO title changed the draft identity",
-    );
+    requireInBrowser(!find('[data-action="todo-edit"]'), "draft editor rebounded to a session");
 }
 
 async function isolatedWebCheck(context, scenario, ...args) {
@@ -2827,14 +2499,20 @@ async function isolatedWebCheck(context, scenario, ...args) {
 }
 
 function priorityFixtureCards(host) {
-    const revision = (kind) => ({ editScope: "priority-edit-scope", recordKey: kind, version: 0 });
-    host.card.priorityRevision = revision("session");
-    host.todo.priorityRevision = revision("todo");
-    host.sessions.push({ ...host.card, id: "locked-session", priorityRevision: undefined });
-    host.todos.push({
-        ...host.todo,
-        id: "locked-todo",
-        status: "checking",
+    const revision = (recordKey) => ({ editScope: "priority-edit-scope", recordKey, version: 0 });
+    host.card.priorityRevision = revision(`session.${host.card.threadId}`);
+    host.work = {
+        ...initialCard(),
+        id: "work-card",
+        threadId: "work-thread",
+        source: "cloud",
+        cloudSource: "work",
+        title: "Work session",
+        priorityRevision: revision("work-card"),
+    };
+    host.sessions.push(host.work, {
+        ...host.card,
+        id: "locked-session",
         priorityRevision: undefined,
     });
 }
@@ -2852,19 +2530,20 @@ function readOnlyPriority(root, selector, label) {
 async function standalonePriorityIsReadOnly(host) {
     priorityFixtureCards(host);
     const session = `[data-id="${host.card.id}"]`;
-    const todo = `[data-todo-id="${host.todo.id}"]`;
-    await until(() => document.querySelector("#column-todo .priority-tag"), "no priority fields");
+    const work = `[data-id="${host.work.id}"]`;
+    document.querySelector("#refresh").click();
+    await until(() => document.querySelector(`${work} .priority-tag`), "no priority fields");
     readOnlyPriority(document, session, "优先级: 未设置");
-    readOnlyPriority(document, todo, "优先级: 未设置");
+    readOnlyPriority(document, work, "优先级: 未设置");
     host.card.priority = "medium";
-    host.todo.priority = "medium";
+    host.work.priority = "medium";
     document.querySelector("#refresh").click();
     await until(
         () => document.querySelectorAll('.card .priority-tag[data-priority="medium"]').length === 2,
         "confirmed priorities did not update",
     );
     readOnlyPriority(document, session, "优先级: 中");
-    readOnlyPriority(document, todo, "优先级: 中");
+    readOnlyPriority(document, work, "优先级: 中");
 }
 
 function openPriority(root, trigger) {
@@ -2899,10 +2578,7 @@ function openPriority(root, trigger) {
 
 async function editDesktopPriority(root, record, kind, writes) {
     const find = (selector) => root.querySelector(selector);
-    const card = await until(
-        () => find(`[data-id="${record.id}"], [data-todo-id="${record.id}"]`),
-        `missing ${kind} card`,
-    );
+    const card = await until(() => find(`[data-id="${record.id}"]`), `missing ${kind} card`);
     const trigger = card.querySelector('.card-properties [data-action="priority"]');
     requireInBrowser(
         trigger?.getAttribute("aria-label").includes("未设置 · 选择优先级") &&
@@ -2942,7 +2618,8 @@ async function checkPriorityRetry(root, { record, kind, trigger, highest, first,
     requireInBrowser(
         retry.body.operation === first.body.operation &&
             retry.body.kind === kind &&
-            retry.body.id === (record.threadId ?? record.id) &&
+            retry.body.id === (kind === "cloud" ? record.id : record.threadId) &&
+            retry.body.recordKey === record.priorityRevision.recordKey &&
             retry.body.editScope === record.priorityRevision.editScope &&
             retry.body.version === 0 &&
             retry.body.value === "high",
@@ -3005,15 +2682,14 @@ async function desktopPriorityFixture(mount) {
     mount(panel, request, () => {}, { open: () => opens++, close() {} });
     const root = panel.firstElementChild.shadowRoot;
     await editDesktopPriority(root, host.card, "session", writes);
-    await editDesktopPriority(root, host.todo, "todo", writes);
+    await editDesktopPriority(root, host.work, "cloud", writes);
     requireInBrowser(opens === 0 && !host.previewReads.length, "priority opened a conversation");
     readOnlyPriority(root, '[data-id="locked-session"]', "优先级: 未设置");
-    readOnlyPriority(root, '[data-todo-id="locked-todo"]', "优先级: 未设置");
     await checkRevokedPriority(root, `[data-id="${host.card.id}"]`, writes, () => {
         delete host.card.priorityRevision;
     });
-    await checkRevokedPriority(root, `[data-todo-id="${host.todo.id}"]`, writes, () => {
-        host.todo.status = "checking";
+    await checkRevokedPriority(root, `[data-id="${host.work.id}"]`, writes, () => {
+        delete host.work.priorityRevision;
     });
 }
 
@@ -3061,7 +2737,7 @@ import("/desktop-board.js").then((board) => ${fixture.name}(board.mountEnhancerB
     await runBrowserFixture(context, server, budget);
 }
 
-test("desktop session and TODO card priority controls support focus, failure and retry", (context) =>
+test("Codex and ChatGPT Work session priority controls support focus, failure and retry", (context) =>
     desktopBoardCheck(context, desktopPriorityFixture, [
         priorityFixtureCards,
         readOnlyPriority,
@@ -3507,7 +3183,7 @@ async function cloudArchiveReturnFixture(mount) {
         cloudLoading: true,
         cloudArchiveStatus: "loading",
     };
-    window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    root.querySelector("#refresh").click();
     await until(
         () => reads.length === 1 && history.textContent.includes("正在读取归档会话…"),
         "the open archive did not start reading when the workspace was confirmed",
@@ -4244,122 +3920,6 @@ test("preview keeps the newer reply offer after a stale snapshot and gates sessi
     isolatedWebCheck(context, previewReadbackAndOpen));
 test("PWA installation consumes each browser install event once", (context) =>
     isolatedWebCheck(context, installLifecycle));
-test("TODO launch remains locked through unrelated and failed snapshots until readback", (context) =>
-    isolatedWebCheck(context, todoRunLifecycle));
-test("TODO card model and speed are temporary until run, including on narrow cards", (context) =>
-    isolatedWebCheck(context, todoCardSettings));
-
-async function todoSettingsReadback(host) {
-    const card = () => document.querySelector('[data-todo-id="todo-1"]');
-    const control = (id) => card().querySelector(`[data-action="todo-${id}"]`);
-    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
-    await until(() => card() && !control("speed").disabled, "speed not loaded");
-    control("speed").click();
-    [...card().querySelectorAll(":popover-open button")]
-        .find((item) => item.textContent === "标准")
-        .click();
-    host.todo.offline = true;
-    refresh();
-    await until(
-        () => card().classList.contains("offline") && control("run").disabled,
-        "offline card enabled",
-    );
-    requireInBrowser(control("speed").textContent.includes("标准"), "offline discarded draft");
-    host.todo.offline = false;
-    refresh();
-    await until(() => !control("speed").disabled && !control("run").disabled, "reconnect failed");
-    requireInBrowser(control("speed").textContent.includes("标准"), "reconnect discarded draft");
-    host.todo.connectionEpoch = "reconnected";
-    host.runOptions.models[0].speeds = [{ id: "priority", name: "快速" }];
-    refresh();
-    await until(
-        () => control("run").disabled && card().textContent.includes("改选速度"),
-        "new connection reused the previous connection's capabilities",
-    );
-    requireInBrowser(control("speed").textContent.includes("标准"), "blocked speed disappeared");
-    Object.assign(host.todo, {
-        sequence: host.todo.sequence + 1,
-        revision: host.todo.revision + 1,
-        selection: { model: "retired", serviceTier: null },
-    });
-    refresh();
-    await until(
-        () =>
-            control("model").textContent.includes("retired") &&
-            card().textContent.includes("不可用"),
-        "unavailable saved model lost",
-    );
-    requireInBrowser(
-        control("run").disabled && control("speed").title.includes("跟随主机"),
-        "new card version kept stale draft",
-    );
-    control("model").click();
-    [...card().querySelectorAll(":popover-open button")]
-        .find((item) => item.textContent === "Sol")
-        .click();
-    await until(() => !control("run").disabled, "valid replacement failed to recover");
-    control("speed").click();
-    [...card().querySelectorAll(":popover-open button")]
-        .find((item) => item.textContent === "快速")
-        .click();
-    control("run").click();
-    const run = await until(() => host.runs[0], "run not sent");
-    host.runOptions.models[0].speeds = [];
-    run.reject(new Error("配置已更新"));
-    await until(
-        () => control("run").disabled && card().textContent.includes("改选速度"),
-        "run rejected but outdated policy still allowed the same selection",
-    );
-}
-
-test("TODO choices survive disconnection and stale edits retain unavailable saved values", (context) =>
-    isolatedWebCheck(context, todoSettingsReadback));
-
-async function todoSettingsOwnership(host) {
-    const card = () => document.querySelector('[data-todo-id="todo-1"]');
-    const control = (id) => card()?.querySelector(`[data-action="todo-${id}"]`);
-    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
-    await until(() => control("speed") && !control("speed").disabled, "missing account card");
-    const { accountScope, storeId } = host.todo;
-    delete host.todo.accountScope;
-    delete host.todo.storeId;
-    refresh();
-    await until(
-        () => control("run").disabled && card().textContent.includes("刷新 TODO"),
-        "unbound legacy cached card could run",
-    );
-    Object.assign(host.todo, { accountScope, storeId });
-    refresh();
-    await until(() => !control("run").disabled, "bound snapshot did not restore legacy card");
-    control("speed").click();
-    [...card().querySelectorAll(":popover-open button")]
-        .find((item) => item.textContent === "标准")
-        .click();
-    await until(
-        () =>
-            !control("speed").title.includes("跟随主机") && control("speed").title.includes("标准"),
-        "old account selection did not settle",
-    );
-    host.account.scope = host.todo.accountScope = "a".repeat(64);
-    refresh();
-    await until(
-        () => control("speed")?.title.includes("跟随主机") && !control("run").disabled,
-        "another account inherited a local selection for the same TODO",
-    );
-    control("run").click();
-    const sent = await until(() => host.runs[0], "missing new account run");
-    requireInBrowser(
-        sent.body.accountScope === host.account.scope && sent.body.selection.serviceTier === null,
-        "new account submitted old selections or ownership",
-    );
-    sent.resolve({ ok: true });
-}
-
-test("legacy cached TODOs require a bound snapshot and account switches discard window selections", (context) =>
-    isolatedWebCheck(context, todoSettingsOwnership));
-
-test("remote TODO labels and project filters preserve raw and nullable project keys", (context) =>
-    isolatedWebCheck(context, todoProjectMatches));
 test("the board opens across hosts and defaults new sessions to the local workspace", (context) =>
     isolatedWebCheck(context, boardDefaults));
 test("cloud project filters distinguish project identity and survive a partial catalogue", (context) =>
@@ -4479,7 +4039,7 @@ async function assignCodexProject(host) {
 
 test("Codex project assignment keeps the original confirmation and discards a retired projection", (context) =>
     isolatedWebCheck(context, assignCodexProject));
-test("card background, keyboard title and TODO title retain their separate actions", (context) =>
+test("card background and keyboard title retain distinct focus without a draft editor", (context) =>
     isolatedWebCheck(context, cardBindings));
 
 async function rateLimitedCloudNote(host) {
@@ -4694,7 +4254,7 @@ async function searchableProjectIntent(host) {
     const find = (query) => document.querySelector(query);
     const field = () => find("#project-filter");
     const filter = () => find(".dropdown-panel:popover-open [role=combobox]");
-    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    const refresh = () => document.querySelector("#refresh").click();
     const press = (key, options = {}) =>
         filter().dispatchEvent(
             new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }),
@@ -4860,7 +4420,7 @@ test("desktop Shadow DOM dropdowns release listeners on focus exit and repeated 
 
 async function remoteProjectReadLifetime(host) {
     const field = () => document.querySelector("#project-filter");
-    const refresh = () => window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+    const refresh = () => document.querySelector("#refresh").click();
     const hostId = "remote-ssh:project-owner";
     const project = {
         id: "work",
@@ -4961,7 +4521,7 @@ async function scrollThroughRecovery(mount) {
         await sleep(0);
         count = 1;
         const before = reads;
-        window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+        root.querySelector("#refresh").click();
         await until(() => reads > before, "hidden update missing");
         await sleep(0);
         panel.hidden = false;
@@ -5123,9 +4683,15 @@ async function withdrawnHistory(mount) {
     };
     let archivedSessions = [remote, neighbor];
     const reads = [];
+    const restores = [];
     const unmount = mount(
         panel,
         async (path) => {
+            if (path === "/api/archive-restore") {
+                const pending = Promise.withResolvers();
+                restores.push(pending);
+                return pending.promise;
+            }
             if (path === "/api/archive-read") {
                 const pending = Promise.withResolvers();
                 reads.push(pending);
@@ -5173,7 +4739,7 @@ async function withdrawnHistory(mount) {
         refresh();
         (await until(open, "remote archive did not reconnect")).click();
         const held = await until(() => reads[1], "second archive read missing");
-        archivedSessions = [{ ...remote, accessId: "second" }, neighbor];
+        archivedSessions = [{ ...remote, accessId: "second", canRestore: true }, neighbor];
         refresh();
         await until(open, "new generation did not retire the archive read");
         held.resolve(reply);
@@ -5183,7 +4749,27 @@ async function withdrawnHistory(mount) {
                 history().textContent.includes(neighbor.title),
             "late archive crossed connection generations",
         );
+        const restore = () => find('[data-archive-id="remote"] button:last-child');
+        const old = restore();
+        old.click();
+        const pending = await until(() => restores[0], "missing archive restore");
+        archivedSessions = [{ ...remote, accessId: "third", canRestore: true }, neighbor];
+        refresh();
+        const next = await until(
+            () => restore() && restore() !== old && restore(),
+            "replacement archive row missing",
+        );
+        requireInBrowser(!next.disabled, "old restore blocked a replacement visit");
+        pending.reject(new Error("旧主机拒绝恢复"));
+        await sleep(80);
+        old.click();
+        await sleep(80);
+        requireInBrowser(
+            restores.length === 1 && !root.textContent.includes("旧主机拒绝恢复"),
+            "old restore receipt or control entered the replacement visit",
+        );
     } finally {
+        for (const pending of restores) pending.resolve({ restored: true });
         unmount();
     }
 }
@@ -5276,3 +4862,209 @@ import("/publication.js").then((board) => board.exercise(${issues})).then(
         await runBrowserFixture(context, server, 12000);
     });
 }
+
+async function retiredDraftSurface(mount) {
+    const panel = document.querySelector("main");
+    const accountScope = "c".repeat(64);
+    const card = { ...initialCard(), accountScope };
+    const legacy = {
+        id: crypto.randomUUID(),
+        preview: "retired input",
+        accountScope,
+        hostId: "local",
+        status: "preparing",
+        attachmentCount: 0,
+    };
+    card.priorityRevision = { recordKey: `todo.${legacy.id}`, version: 1, editScope: "retired" };
+    const draft = Promise.withResolvers();
+    const calls = [];
+    let reads = 0;
+    async function request(path, body) {
+        if (path === "/api/sessions") {
+            reads++;
+            return {
+                accountScope,
+                sessions: [card],
+                health: { connected: true },
+                projectCatalog: { loaded: true, items: [] },
+                legacyMode: true,
+                taskSidebar: false,
+                states: {
+                    unknown: "待判断",
+                    in_progress: "进行中",
+                    review: "待审阅",
+                    blocked: "已阻塞",
+                    deferred: "待处理",
+                    completed: "已完成",
+                    todo: "TODO",
+                },
+                todoSupported: true,
+                todos: [legacy],
+                todoHandoffs: { [legacy.id]: card.id },
+                columnSorts: { todo: { field: "updated_at", version: 4, direction: "asc" } },
+            };
+        }
+        if (path === "/api/plugin-update" || path === "/api/archive-batches") return {};
+        calls.push({ path, body });
+        if (path === "/api/new") return draft.promise;
+        throw Error(`Unexpected request ${path}`);
+    }
+    const unmount = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    try {
+        await until(() => find("#column-review .card"), "real session missing");
+        requireInBrowser(
+            !find('[data-todo-id], #column-todo, #new-todo, [data-action^="todo-"]') &&
+                !root.textContent.includes(legacy.preview),
+            "legacy snapshot recreated a retired draft surface",
+        );
+        requireInBrowser(
+            !find('.card [data-action="priority"]'),
+            "retired handoff key enabled a write",
+        );
+        requireInBrowser(
+            root.querySelectorAll(".column").length === 4 &&
+                find("#column-in_progress .column-count").textContent.trim() === "0" &&
+                root.querySelectorAll(".card").length === 1,
+            "retired data inflated session counts",
+        );
+        const before = reads;
+        window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+        window.dispatchEvent(
+            new CustomEvent("codex-enhancer:todo-draft-write", {
+                detail: { kind: "failed", card: legacy },
+            }),
+        );
+        await sleep(80);
+        requireInBrowser(
+            reads === before && !calls.length,
+            "retired notices still trigger board actions",
+        );
+        find("#new-session").click();
+        const open = await until(
+            () => find("#new-target[open] #new-target-open"),
+            "ordinary composer unavailable",
+        );
+        open.click();
+        open.click();
+        await until(() => calls.length === 1, "ordinary new session request missing");
+        draft.resolve({ ok: true });
+        await until(() => find("#new-session:enabled"), "composer did not settle");
+        requireInBrowser(
+            calls.length === 1 &&
+                calls[0].path === "/api/new" &&
+                !Object.keys(calls[0].body).length &&
+                root.querySelectorAll(".card").length === 1,
+            "opening an empty composer duplicated submission or made a ghost card",
+        );
+    } finally {
+        draft.resolve({ ok: true });
+        unmount();
+    }
+}
+
+test("retired draft data and events cannot create a column, start work or duplicate an ordinary composer open", (context) =>
+    desktopBoardCheck(context, retiredDraftSurface, []));
+
+async function stalePriorityReceipt(mount) {
+    const host = isolatedWebHost();
+    priorityFixtureCards(host);
+    host.card.accessId = "before";
+    const second = {
+        ...host.card,
+        id: "second-host-id",
+        accessId: "second",
+        hostId: "remote-ssh:second",
+    };
+    host.sessions.push(second);
+    const save = Promise.withResolvers();
+    let count = 0;
+    const request = (path, body) => {
+        if (path === "/api/priority") {
+            count++;
+            return save.promise;
+        }
+        return fetch(path, { body: JSON.stringify(body) }).then((response) => response.json());
+    };
+    const panel = document.querySelector("main");
+    const unmount = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (id) => root.querySelector(`[data-id="${id}"] .priority-entry`);
+    try {
+        const original = await until(() => find(host.card.id), "missing first session");
+        openPriority(root, original).click();
+        await until(
+            () => original.dataset.priority === "high" && count === 1,
+            "missing optimistic edit",
+        );
+        requireInBrowser(!find(second.id).dataset.priority, "priority escaped to another host");
+        host.card.accessId = "replacement";
+        host.card.title = "重连后的会话";
+        root.querySelector("#refresh").click();
+        const next = await until(
+            () =>
+                find(host.card.id)?.closest(".card").textContent.includes(host.card.title) &&
+                find(host.card.id),
+            "replacement session unavailable",
+        );
+        requireInBrowser(
+            !next.dataset.priority && !original.isConnected,
+            "old priority survived the visit",
+        );
+        save.resolve({ ok: true });
+        await sleep(100);
+        requireInBrowser(
+            !next.dataset.priority &&
+                !root.querySelector("#feedback").textContent.includes("已保存优先级"),
+            "stale receipt confirmed a replacement session",
+        );
+    } finally {
+        save.resolve({ ok: true });
+        unmount();
+    }
+}
+
+test("optimistic priority and late receipts stay with the original host and visit", (context) =>
+    desktopBoardCheck(context, stalePriorityReceipt, [priorityFixtureCards, openPriority]));
+
+async function nativeSettingsFixture(mount) {
+    const host = isolatedWebHost();
+    host.health.nativeConnections = true;
+    const calls = [];
+    const settings = Promise.withResolvers();
+    const request = (path, body) => {
+        if (path === "/api/ssh-setup") {
+            calls.push(body);
+            return settings.promise;
+        }
+        return fetch(path, { body: JSON.stringify(body) }).then((response) => response.json());
+    };
+    const panel = document.querySelector("main");
+    const unmount = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    try {
+        const button = await until(
+            () => root.querySelector("#ssh-settings:not([hidden])"),
+            "missing remote settings",
+        );
+        button.click();
+        button.click();
+        await until(() => calls.length, "settings did not open");
+        requireInBrowser(
+            calls.length === 1 && !Object.keys(calls[0]).length,
+            "settings sent a fictitious operation",
+        );
+        settings.resolve({ ok: true, opened: true });
+        await until(
+            () => root.querySelector("#feedback").textContent.includes("已打开 Codex 远程连接设置"),
+            "opening settings did not report its effect",
+        );
+    } finally {
+        settings.resolve({ ok: true, opened: true });
+        unmount();
+    }
+}
+
+test("remote settings open once without sending a fictitious status action", (context) =>
+    desktopBoardCheck(context, nativeSettingsFixture, []));

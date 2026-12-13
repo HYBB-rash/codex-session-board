@@ -49,7 +49,7 @@
                     type="button"
                     :hidden="!board?.sshSettings.available()"
                     @click="board?.sshSettings.open()">
-                    Codex 远程连接
+                    打开 Codex 远程连接设置
                 </button>
                 <button
                     v-if="install"
@@ -229,7 +229,7 @@
     </dialog>
     <dialog id="new-target" aria-labelledby="new-target-title" @close="board?.newTarget.closed()">
         <form id="new-target-form" @submit.prevent="board?.newTarget.submit()">
-            <h2 id="new-target-title">{{ board?.newTarget.view.todo ? "选择 TODO 的执行位置" : "选择新会话的位置" }}</h2>
+            <h2 id="new-target-title">选择新会话的位置</h2>
             <template v-if="board?.newTarget.view.active">
                 <template v-if="board.newTarget.view.cloudEnabled">
                     <label for="new-source">会话类型</label>
@@ -241,14 +241,14 @@
                     <Selection id="new-host" label="主机" :options="board.newTarget.view.hosts" :selected="board.newTarget.view.host"
                                :required="true" :disabled="board.newTarget.view.hostLocked" @choose="board.newTarget.selectHost($event)" />
                 </template>
-                <label for="new-project">{{ board.newTarget.view.todo ? "项目" : "在这个项目中打开新会话" }}</label>
+                <label for="new-project">在这个项目中打开新会话</label>
                 <Selection id="new-project" label="项目" :options="board.newTarget.view.projects" :selected="board.newTarget.view.project"
                            :required="true" :search="projectSearch" @choose="board.newTarget.selectProject($event)" />
             </template>
             <p id="new-target-hint" class="reason">{{ board?.newTarget.view.hint }}</p>
             <div class="dialog-actions">
                 <button type="button" id="new-target-cancel" @click="closeDialog">取消</button><button
-                    id="new-target-open" type="submit" class="primary" :disabled="!board?.newTarget.view.available">{{ board?.newTarget.view.todo ? "打开 TODO" : "打开新会话" }}</button>
+                    id="new-target-open" type="submit" class="primary" :disabled="!board?.newTarget.view.available">打开新会话</button>
             </div>
         </form>
     </dialog>

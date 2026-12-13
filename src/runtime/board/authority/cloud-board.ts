@@ -11,7 +11,6 @@ import {
     type CloudProject,
     cloudProjectKey,
     cloudReplyTime,
-    isCloudProjectId,
     retainCloudReplyTime,
 } from "../../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../../extensions/cloud-rate-limit.js";
@@ -32,8 +31,10 @@ import {
     concurrentCloudWrite,
     confirmedCloudArchiveTurn,
     matchesCloudChange,
+    nativeProjectOnly,
     readCloudArchiveTurn,
     sameCloudWriteTarget,
+    supportedCloudChange,
     writableCloudOrigin,
 } from "../../../extensions/desktop/cloud-mutation.js";
 import {
@@ -224,7 +225,6 @@ function clientActions(
 ) {
     return {
         ...actions,
-        canChangeCloudProject: false,
         canRestore: actions.canRestore && !client.unavailable.has(row.id),
         canOpen:
             !row.archived || (row.transcriptLoaded === true && !client.unavailable.has(row.id)),
@@ -992,7 +992,8 @@ export function createCloudBoard(
         const saved = await ports.pendingWrites?.(expected.owner.accountScope);
         assertVisit(expected);
         saved?.forEach((write) => {
-            if (!newerRows.has(write.id)) rememberWrite(expected, write);
+            if (supportedCloudChange(write.change) && !newerRows.has(write.id))
+                rememberWrite(expected, write);
         });
         for (const [id, change] of expected.unsettled) {
             if (expected.cooldown.paused()) return;
@@ -1168,6 +1169,8 @@ export function createCloudBoard(
         change: CloudChange,
         boardRoute: string,
     ): Promise<CloudWriteResult> {
+        if (!supportedCloudChange(change))
+            return { status: "rejected", message: nativeProjectOnly };
         const selected = writeTarget(card, change);
         if ("status" in selected) return selected;
         const { active, row } = selected;
@@ -1468,16 +1471,6 @@ export function createCloudBoard(
             }
         },
         nextActivePage: recheckDirectory,
-        async projectTargets(card: CloudCardConfirmation) {
-            const { active, row } = editableTarget(card.id);
-            requireCloudCardVisit(active, card);
-            const result = await desktop.cloud(
-                { action: "project-targets", id: row.id },
-                active.owner,
-            );
-            assertVisit(active);
-            return result;
-        },
         changeConversation,
         async openDraft(draft: CloudDraftTarget, pageId: string, boardRoute?: string) {
             const active = current();
@@ -1670,23 +1663,6 @@ function requestRename(cloud: CloudBoard, boardRoute: string, id: string, body: 
     );
 }
 
-function requestCloudProject(cloud: CloudBoard, boardRoute: string, id: string, body: object) {
-    const { projectId, previousProjectId } = body as {
-        projectId?: unknown;
-        previousProjectId?: unknown;
-    };
-    if (
-        (projectId !== null && !isCloudProjectId(projectId)) ||
-        (previousProjectId !== null && !isCloudProjectId(previousProjectId))
-    )
-        throw new Error("云端会话的项目选择无效");
-    return cloud.changeConversation(
-        cloudCardConfirmation(id, body),
-        { kind: "project", projectId, previousProjectId },
-        boardRoute,
-    );
-}
-
 function cloudRequest(
     cloud: CloudBoard,
     board: BoardService,
@@ -1707,10 +1683,6 @@ function cloudRequest(
             return cloud.verifyEdit(id);
         case "/api/cloud-rename":
             return requestRename(cloud, boardRoute, id, body);
-        case "/api/cloud-project-targets":
-            return cloud.projectTargets(cloudCardConfirmation(id, body));
-        case "/api/cloud-project-move":
-            return requestCloudProject(cloud, boardRoute, id, body);
         case "/api/archive":
         case "/api/archive-restore":
             return requestArchive(cloud, boardRoute, id, path === "/api/archive", body);

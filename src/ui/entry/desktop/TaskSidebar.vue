@@ -37,7 +37,7 @@
         </summary>
         <p v-if="!group.sessions.length" class="task-hint">暂无会话</p>
         <ul v-else class="task-list">
-            <li v-for="card in group.sessions" :key="card.id" data-side-chat-host>
+            <li v-for="card in group.sessions" :key="sessionVisitKey(card)" data-side-chat-host>
                 <div class="task-row">
                     <button
                         class="task-title"
@@ -90,7 +90,7 @@ import {
 } from "../../browse/sidebar-scope";
 import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
-import { type BoardSession, canChooseSessionState, cloudSourceLabels } from "../../session";
+import { type BoardSession, canChooseSessionState, cloudSourceLabels, sessionVisitKey } from "../../session";
 import { matchesSession, type SessionChanges } from "../../session-changes";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { type Choice, Selection } from "../../shared/selection";

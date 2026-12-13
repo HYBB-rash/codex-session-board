@@ -9,6 +9,7 @@ import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 const row = cloudConversation({
     id: crypto.randomUUID(),
     title: "old",
+    conversation_origin: null,
     is_archived: false,
     update_time: 10,
 });
@@ -71,4 +72,60 @@ test("a damaged installation catalog cannot be silently replaced by a partial pa
     assert.equal(readFileSync(file, "utf8"), "{");
     store.merge("b".repeat(64), batch);
     assert.equal(store.snapshot("b".repeat(64))?.conversations.length, 1);
+});
+
+test("unbound installation rows survive neighboring writes without attaching to a same-ID Chat or Work", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "unbound-index-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = cloudCatalogueStore(root);
+    store.merge(scope, { conversations: [row], checkedAt: 1, projects: [] });
+    const file = join(root, "cloud-catalogues", `${scope}.json`);
+    const previous = JSON.parse(readFileSync(file, "utf8"));
+    const [legacy] = previous.conversations;
+    delete legacy.origin;
+    legacy.extra = "historical owner only";
+    previous.confirmedAt = { [row.id]: 1 };
+    writeFileSync(file, JSON.stringify(previous));
+    const loaded = store.snapshot(scope);
+    assert.deepEqual(loaded?.conversations, []);
+    assert.deepEqual(loaded?.conflicts, [row.id]);
+    assert(!JSON.stringify(loaded).includes(legacy.extra));
+    assert.equal(readFileSync(file, "utf8"), JSON.stringify(previous));
+    const sibling = cloudConversation({
+        id: crypto.randomUUID(),
+        conversation_origin: null,
+        is_archived: false,
+    });
+    for (const origin of [null, "tpp"] as const) {
+        store.merge(
+            scope,
+            { conversations: [sibling, { ...row, origin }], checkedAt: 2, projects: [] },
+            true,
+        );
+        const fresh = cloudCatalogueStore(root).snapshot(scope);
+        assert.deepEqual(fresh?.conversations, [sibling]);
+        assert.deepEqual(fresh?.conflicts, [row.id]);
+        const saved = JSON.parse(readFileSync(file, "utf8"));
+        assert.deepEqual(
+            saved.conversations.filter(({ id }: { id: string }) => id === row.id),
+            [legacy],
+        );
+        assert.equal(saved.confirmedAt[row.id], 1);
+    }
+});
+
+test("archive receipts and observations never cross Chat and Work with the same identifier", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "mixed-index-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = cloudCatalogueStore(root);
+    const archived = { ...row, archived: true };
+    const change = { kind: "archive", archived: true, updatedAt: 10 } as const;
+    assert(store.confirm(scope, row.id, archived, change)?.archiveConfirmedAt);
+    const prior = store.snapshot(scope);
+    const opposite = { ...archived, origin: "tpp" };
+    assert.equal(store.includeArchiveConfirmation(scope)(opposite).archiveConfirmedAt, undefined);
+    store.observe(scope, row.id)?.(opposite);
+    assert.deepEqual(store.snapshot(scope), prior);
+    assert.equal(store.confirm(scope, row.id, opposite, change), undefined);
+    assert.deepEqual(store.snapshot(scope), prior);
 });

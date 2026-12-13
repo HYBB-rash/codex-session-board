@@ -25,6 +25,10 @@ export interface SessionAccess {
     cloudSource?: "chat" | "work" | "unknown";
 }
 
+export function sessionVisitKey({ id, accessId }: SessionAccess) {
+    return JSON.stringify([id, accessId]);
+}
+
 export type PreviewSession = SessionAccess &
     Pick<Card, "title" | "updatedAt"> &
     Partial<Pick<Card, "hostLabel" | "canOpen" | "previewTurnId">>;
@@ -43,7 +47,6 @@ export interface BoardSession
     cloudWriteRetry?: true;
     canVerifyCloudEdit?: true;
     canRename?: boolean;
-    canChangeCloudProject?: boolean;
     placementReason?: string;
     archivedAt?: number | undefined;
     archiveConfirmedAt?: number;

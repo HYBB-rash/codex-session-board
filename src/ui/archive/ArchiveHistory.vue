@@ -27,7 +27,7 @@
         <p v-if="cloudStatus() === 'incomplete'" class="meta">Chat 和 Work 只显示客户端已加载的归档记录。</p>
         <p v-if="!matches.length">{{ emptyHistoryText }}</p>
         <ul v-else class="archive-entries">
-            <li v-for="session in matches" :key="session.id" :data-archive-id="session.id" data-side-chat-host>
+            <li v-for="session in matches" :key="sessionVisitKey(session)" :data-archive-id="session.id" data-side-chat-host>
                 <div>
                     <strong>{{ session.title }}</strong>
                     <SideChatActivity v-if="session.sideChatActivity" :activity="session.sideChatActivity" />
@@ -44,8 +44,8 @@
                     <button type="button" class="row-action" data-side-chat-focus :disabled="!session.canOpen || busy(session)" @click="open(session)">
                         打开
                     </button>
-                    <button type="button" class="row-action" :disabled="!session.canRestore || busy(session) || restoring.has(session.id)" @click="restoreArchive(session)">
-                        {{ restoring.has(session.id) ? "恢复中…" : "恢复" }}
+                    <button type="button" class="row-action" :disabled="!session.canRestore || busy(session) || restoring.has(sessionVisitKey(session))" @click="restoreArchive(session)">
+                        {{ restoring.has(sessionVisitKey(session)) ? "恢复中…" : "恢复" }}
                     </button>
                 </div>
             </li>
@@ -63,7 +63,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch }
 import type { ArchiveTranscript } from "../../extensions/archive-transcript.js";
 import { withInFlight } from "../../runtime/requests.js";
 import type { CloudHistoryStatus } from "../controller";
-import { type BoardSession, cloudSourceLabels } from "../session";
+import { type BoardSession, cloudSourceLabels, sessionVisitKey } from "../session";
 import { matchesSession } from "../session-changes";
 import SideChatActivity from "../shared/card/SideChatActivity";
 import type { ResultTarget } from "./recent-results";
@@ -218,12 +218,12 @@ async function returnToHistory() {
 }
 
 async function restoreArchive(session: BoardSession) {
-    const { id } = session;
-    if (restoring.has(id)) return;
+    const key = sessionVisitKey(session);
+    if (restoring.has(key) || !props.sessions().some((row) => matchesSession(session, row) && row.canRestore)) return;
     const opened = visit;
     const inline = () => visit === opened && dialog.value?.open === true;
     message.value = "";
-    await withInFlight(restoring, id, async () => {
+    await withInFlight(restoring, key, async () => {
         const pending = props.restore(session, inline);
         await nextTick();
         if (inline()) dialog.value?.querySelector("input")?.focus({ preventScroll: true });

@@ -1,5 +1,5 @@
 import { shallowRef } from "vue";
-import type { BoardPriorityEdit, PriorityFields } from "../extensions/priority-types.js";
+import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { BoardSnapshot } from "./controller";
 import type { ProjectProjection } from "./projects/optimistic";
 import type { BoardSession, SessionAccess } from "./session";
@@ -35,34 +35,30 @@ type SessionPatch = Partial<
 > &
     Pick<BoardSession, "projectIssue" | "projectAssignmentRevision">;
 
-type Entry = { scope: BoardSnapshot["accountScope"] } & (
-    | { card: BoardSession; patch: SessionPatch }
+type Entry = { scope: BoardSnapshot["accountScope"]; card: BoardSession } & (
+    | { patch: SessionPatch }
     | { priority: BoardPriorityEdit }
 );
 
-export function matchesPriority(card: PriorityFields, edit: BoardPriorityEdit) {
+export function matchesPriority(card: BoardSession, edit: BoardPriorityEdit) {
     const revision = card.priorityRevision;
     return revision?.editScope === edit.editScope && revision.recordKey === edit.recordKey;
 }
 
-export function priorityConfirmed(snapshot: BoardSnapshot, edit: BoardPriorityEdit, scope: string) {
-    if (snapshot.accountScope !== scope) return false;
-    return [...snapshot.sessions, ...(snapshot.todos ?? [])].some(
-        (card) =>
-            matchesPriority(card, edit) &&
-            (card.priorityRevision?.version ?? 0) > edit.version &&
-            (card.priority ?? null) === edit.value,
-    );
-}
-
 export function projectPriority(
     snapshot: BoardSnapshot,
+    target: BoardSession,
     edit: BoardPriorityEdit,
     confirmed = false,
 ) {
-    const apply = <Card extends PriorityFields>(card: Card): Card => {
+    const apply = (card: BoardSession): BoardSession => {
         const revision = card.priorityRevision;
-        if (!revision || !matchesPriority(card, edit) || revision.version > edit.version)
+        if (
+            !revision ||
+            !matchesSession(target, card) ||
+            !matchesPriority(card, edit) ||
+            revision.version !== edit.version
+        )
             return card;
         return {
             ...card,
@@ -73,7 +69,6 @@ export function projectPriority(
     return {
         ...snapshot,
         sessions: snapshot.sessions.map(apply),
-        ...(snapshot.todos && { todos: snapshot.todos.map(apply) }),
     };
 }
 
@@ -131,11 +126,7 @@ export function createSessionChanges(
 
     function busy(scope: BoardSnapshot["accountScope"], card: BoardSession) {
         return entries.value.some(
-            (entry) =>
-                entry.scope === scope &&
-                ("card" in entry
-                    ? matchesSession(card, entry.card)
-                    : matchesPriority(card, entry.priority)),
+            (entry) => entry.scope === scope && matchesSession(card, entry.card),
         );
     }
 
@@ -158,26 +149,16 @@ export function createSessionChanges(
             if (busy(scope, card)) throw new Error("此会话已有操作正在处理");
             return begin({ scope, card, patch });
         },
-        priority(scope: string, edit: BoardPriorityEdit) {
-            if (
-                entries.value.some(
-                    (entry) =>
-                        entry.scope === scope &&
-                        ("card" in entry
-                            ? matchesPriority(entry.card, edit)
-                            : entry.priority.editScope === edit.editScope &&
-                              entry.priority.recordKey === edit.recordKey),
-                )
-            )
-                throw new Error("此卡片已有操作正在处理");
-            return begin({ scope, priority: edit });
+        priority(scope: string, card: BoardSession, edit: BoardPriorityEdit) {
+            if (busy(scope, card)) throw new Error("此会话已有操作正在处理");
+            return begin({ scope, card, priority: edit });
         },
         project(snapshot: BoardSnapshot): BoardSnapshot {
             let result = nativeRevision.value ? native(snapshot) : snapshot;
             for (const entry of entries.value) {
                 if (entry.scope !== snapshot.accountScope) continue;
-                if ("card" in entry) result = projectSession(result, entry.card, entry.patch);
-                else result = projectPriority(result, entry.priority);
+                if ("patch" in entry) result = projectSession(result, entry.card, entry.patch);
+                else result = projectPriority(result, entry.card, entry.priority);
             }
             const catalog = projects.value;
             return catalog && catalog.scope === snapshot.accountScope

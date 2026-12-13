@@ -9,9 +9,8 @@ import { type CloudDraftRequest, parseCloudDraft } from "./cloud-composer.js";
 import type { HistoryCommand } from "./cloud-history.js";
 import type { loadedBranchSignals } from "./cloud-loaded-activity.js";
 import { type CloudWrite, type CloudWriteResult, parseCloudWrite } from "./cloud-mutation.js";
-import { changeWithClient, nativeProjectOnly } from "./cloud-native-actions.js";
+import { changeWithClient } from "./cloud-native-actions.js";
 import { watchClientCache } from "./cloud-passive.js";
-import type { CloudProjectTargets } from "./cloud-project-actions.js";
 import { cloudConversationPath, isLocalCloudDraftId } from "./conversation-route.js";
 import { accountKey, type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
@@ -23,7 +22,6 @@ export type CloudRequest =
     | { action: "client-directory"; batch?: true; watch?: string }
     | ({ action: "read"; id: ThreadId; observe?: true; evidence?: true } & ClientSelection)
     | ({ action: "archive-transcript"; id: ThreadId } & ClientSelection)
-    | { action: "project-targets"; id: ThreadId }
     | { action: "loaded-activity"; id: ThreadId; hint: CloudTurnHint; waitForTerminal?: true }
     | { action: "submitted-activity"; id: ThreadId; draftId: string }
     | (ClientSelection & {
@@ -43,7 +41,6 @@ export interface CloudReplies {
     "client-directory": ClientDirectory;
     read: CloudConversation;
     "archive-transcript": { row: CloudConversation; transcript: ArchiveTranscript };
-    "project-targets": CloudProjectTargets;
     "loaded-activity": CloudActivity | null;
     "submitted-activity": CloudActivity | null;
     open: null;
@@ -118,11 +115,7 @@ function parseAction(value: Record<string, unknown>): CloudRequest {
     }
     if (!isThreadId(id)) throw new Error("Invalid App cloud conversation ID");
     if (action === "read") return parseCloudRead(id, value);
-    switch (action) {
-        case "archive-transcript":
-        case "project-targets":
-            return { action, id };
-    }
+    if (action === "archive-transcript") return { action, id };
     if (action === "loaded-activity") return parseLoadedActivity(id, value);
     if (action === "submitted-activity") return { action, id, draftId: parseLoadedDraft(draftId) };
     if (action === "change") return parseCloudWrite(id, value);
@@ -184,7 +177,12 @@ export async function cloudWorld(
     visible?: () => { id: ThreadId; activity: LoadedCloudActivity | null } | undefined,
     branches?: ReturnType<typeof loadedBranchSignals>,
 ) {
-    if (command.action === "project-targets") throw new Error(nativeProjectOnly);
+    if (
+        !["client-directory", "archive-transcript", "read", "open", "change"].includes(
+            command.action,
+        )
+    )
+        throw new Error("此操作请使用客户端原生菜单");
     const load = async () => {
         const observer =
             typeof window !== "undefined" &&

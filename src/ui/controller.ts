@@ -4,7 +4,6 @@ import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { RecoveringSession } from "../extensions/service.js";
-import type { TodoCard } from "../extensions/todo/service.js";
 import { createBoardArchive } from "./archive/controls";
 import type { DesktopResults } from "./archive/pilot";
 import type { BoardFilterMemory } from "./browse/filters";
@@ -27,14 +26,13 @@ import {
 } from "./session";
 import {
     createSessionChanges,
+    matchesPriority,
     matchesSession,
-    priorityConfirmed,
     projectPriority,
 } from "./session-changes";
 import { createSessionLinkCopy } from "./session-link";
 import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns, type ReplyColumnCache } from "./sorting";
-import { createBoardTodos } from "./todos";
 
 export type CloudHistoryStatus = "more" | "loading" | "incomplete" | "complete";
 
@@ -66,9 +64,6 @@ export interface BoardSnapshot {
     pendingDrafts?: { project: string; requestId: string }[];
     columnSorts?: Record<string, SortPreference>;
     recentReplySort?: boolean;
-    todoSupported?: boolean;
-    todos?: TodoCard[];
-    todoHandoffs?: Record<string, string>;
 }
 
 export type BoardRequest = (
@@ -191,34 +186,64 @@ export function startBoardPage(
         return { enabled: () => enabled, toggle };
     }
 
-    async function savePriority(edit: BoardPriorityEdit): Promise<string | undefined> {
+    async function recheckPriority(
+        current: () => BoardSession | undefined,
+        edit: BoardPriorityEdit,
+        error: unknown,
+    ) {
+        if (!current()) return;
+        await reload();
+        const row = current();
+        if (!row) return;
+        if (
+            matchesPriority(row, edit) &&
+            (row.priorityRevision?.version ?? 0) > edit.version &&
+            (row.priority ?? null) === edit.value
+        )
+            return;
+        const message = `未能确认优先级已保存。${errorText(error)}`;
+        announce(message, true);
+        return message;
+    }
+
+    async function savePriority(
+        edit: BoardPriorityEdit,
+        card: BoardSession,
+    ): Promise<string | undefined> {
         const { accountScope } = snapshot();
-        if (!accountScope || !openConversation || filtersLocked())
+        function current() {
+            if (lifetime.signal.aborted || snapshot().accountScope !== accountScope) return;
+            const row = sessionById(card.id);
+            return matchesSession(card, row) ? row : undefined;
+        }
+        const live = current();
+        if (
+            !accountScope ||
+            !openConversation ||
+            filtersLocked() ||
+            !live ||
+            !matchesPriority(live, edit) ||
+            live.priorityRevision?.version !== edit.version
+        )
             return "当前无法保存优先级，请稍后重试。";
         let finish: () => void;
         try {
-            finish = changes.priority(accountScope, edit);
+            finish = changes.priority(accountScope, card, edit);
         } catch (error) {
             return errorText(error);
         }
         invalidateSnapshot();
         try {
             const result = await request("/api/priority", { ...edit, accountScope });
+            if (!current()) return;
             if ((result as { ok?: boolean } | null)?.ok !== true)
                 throw new Error("优先级写入需要重新核对。");
             invalidateSnapshot();
-            if (snapshot().accountScope === accountScope)
-                accepted.value = projectPriority(snapshot(), edit, true);
+            accepted.value = projectPriority(snapshot(), card, edit, true);
             announce("已保存优先级");
             void load();
         } catch (error) {
-            await reload();
-            const confirmed = priorityConfirmed(snapshot(), edit, accountScope);
-            if (!confirmed) {
-                const message = `未能确认优先级已保存。${errorText(error)}`;
-                announce(message, true);
-                return message;
-            }
+            return await recheckPriority(current, edit, error);
         } finally {
             finish();
             await nextTick();
@@ -307,13 +332,11 @@ export function startBoardPage(
                     },
                 }),
                 openCard(session, focus, origin) {
-                    if (!openConversation) {
-                        const current = sessionById(session.id);
-                        if (current && matchesSession(current, session))
-                            void preview()?.open(current, focus);
-                    } else if (!creatingNow()) {
-                        void openSession(session.id, () => openConversation(session.id, origin));
-                    }
+                    const current = sessionById(session.id);
+                    if (!current || !matchesSession(session, current)) return;
+                    if (!openConversation) void preview()?.open(current, focus);
+                    else if (!creatingNow())
+                        void openSession(current.id, () => openConversation(current.id, origin));
                 },
                 edit: edits.open,
                 assign: assignment.open,
@@ -323,10 +346,6 @@ export function startBoardPage(
                 announce,
                 move: edits.move,
                 refresh: render,
-                createTodo: newTarget.open,
-                editTodo: todos.edit,
-                runTodo: todos.run,
-                deleteTodo: todos.remove,
                 savePriority,
             },
         );
@@ -377,7 +396,6 @@ export function startBoardPage(
                 return preview()?.selectedId;
             },
             savingSessionId: movingId(),
-            todo: todos.model(sorted),
             sessionLinksStale: readError !== null,
         };
     }
@@ -505,7 +523,6 @@ export function startBoardPage(
         if (refreshing.value) return;
         refreshing.value = true;
         try {
-            todos.reset();
             render();
             await request("/api/refresh", {});
             await reload();
@@ -547,7 +564,6 @@ export function startBoardPage(
         preview()?.update(displaySnapshot().sessions);
         newTarget.update(next);
         assignment.update();
-        todos.update();
         render(null, withdrawn);
     }
 
@@ -616,13 +632,10 @@ export function startBoardPage(
         if (openingConnectionSettings || filtersLocked() || !nativeConnections()) return;
         openingConnectionSettings = true;
         try {
-            const result = (await request("/api/ssh-setup", { action: "status" })) as {
-                state: string;
-                message?: string;
-            };
-            if (result.state === "applied") announce(result.message || "");
-        } catch {
-            return;
+            const result = (await request("/api/ssh-setup", {})) as { opened?: boolean };
+            if (result.opened === true) announce("已打开 Codex 远程连接设置");
+        } catch (error) {
+            if (!lifetime.signal.aborted) announce(errorText(error), true);
         } finally {
             openingConnectionSettings = false;
             void load();
@@ -656,24 +669,9 @@ export function startBoardPage(
             archive.cardActions(session).canAdjust &&
             !changes.busy(snapshot().accountScope, session),
     });
-    const todos = createBoardTodos({
-        ...page,
-        browse,
-        displaySnapshot,
-        locked: filtersLocked,
-        deleted({ id, hostId }) {
-            const data = snapshot();
-            if (data.todos)
-                accepted.value = {
-                    ...data,
-                    todos: data.todos.filter((card) => card.id !== id || card.hostId !== hostId),
-                };
-        },
-    });
     const newTarget = createBoardNewTarget(byId("new-target"), byId("draft-recovery"), {
         ...dialog,
         browse,
-        todo: todos,
         setCreating: (value) => {
             creating.value = value;
         },
@@ -731,17 +729,6 @@ export function startBoardPage(
             if (!movingId()) return;
             event.preventDefault();
             event.returnValue = "";
-        },
-        { signal: lifetime.signal },
-    );
-    window.addEventListener("codex-enhancer:todo-changed", reload, { signal: lifetime.signal });
-    window.addEventListener(
-        "codex-enhancer:todo-draft-write",
-        (event) => {
-            todos.draftWrite(
-                (event as CustomEvent<import("../extensions/service").TodoDraftWrite>).detail,
-            );
-            void load();
         },
         { signal: lifetime.signal },
     );

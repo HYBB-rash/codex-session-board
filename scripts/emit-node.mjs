@@ -24,11 +24,11 @@ if (result.emitSkipped) throw new Error("Node JavaScript output was skipped");
 
 const emittedFiles = new Set(result.emittedFiles.map((filename) => resolve(filename)));
 for (const group of readdirSync(config.options.rootDir, { withFileTypes: true })) {
-    if (!group.isDirectory() || group.name === "ui") continue;
+    if (!group.isDirectory()) continue;
     const output = join(config.options.outDir, group.name);
     if (!existsSync(output)) continue;
     for (const entry of readdirSync(output, { recursive: true, withFileTypes: true })) {
-        if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+        if (!entry.isFile() || !/\.jsx?$/.test(entry.name)) continue;
         const filename = resolve(entry.parentPath, entry.name);
         if (!emittedFiles.has(filename)) unlinkSync(filename);
     }
