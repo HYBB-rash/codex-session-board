@@ -34,8 +34,8 @@ function redirected(plan: Plan, path: string) {
     return { ...plan, home: path, ...(plan.board && { board: join(path, "session-board") }) };
 }
 
-function manifest(plan: Plan, source = inventory(plan)) {
-    const index = indexInstallation(plan, source);
+function manifest(plan: Plan, source = inventory(plan), from = plan) {
+    const index = indexInstallation(from, source);
     const claims = { format, plan, ...source, indexSha256: hash(pretty(index)) };
     const digest = hash(JSON.stringify(claims));
     return { ...claims, digest, index };
@@ -162,11 +162,11 @@ function copyChecked(expected: Archive, from: Plan, to: string) {
     syncPath(to);
 }
 
-function prepare(expected: Archive, stage: string) {
+function prepare(expected: Archive, stage: string, from: Plan) {
     const { index, digest, ...claims } = expected;
     const { plan } = claims;
     const path = join(stage, snapshot);
-    copyChecked(expected, plan, path);
+    copyChecked(expected, from, path);
     withTemporaryDirectorySync(join(plan.archive, ".drill-"), (root) =>
         copyChecked(expected, redirected(plan, path), join(root, snapshot)),
     );
@@ -183,16 +183,20 @@ function prepare(expected: Archive, stage: string) {
     writePrivateFile(join(stage, "index.json"), pretty(index));
     writePrivateFile(join(stage, "manifest.json"), pretty(receipt));
     writePrivateFile(join(stage, "manifest.sha256"), hash(pretty(receipt)));
-    same(manifest(plan), expected);
+    same(manifestOf(plan, from), expected);
     syncPath(stage);
 }
 
-function publish(plan: Plan) {
-    const result = manifest(plan);
+function manifestOf(plan: Plan, from: Plan) {
+    return manifest(plan, inventory(from), from);
+}
+
+function publish(plan: Plan, from = plan) {
+    const result = manifestOf(plan, from);
     const directory = join(plan.archive, result.digest);
     if (!inspect(directory))
         withTemporaryDirectorySync(join(plan.archive, ".seal-"), (stage) => {
-            prepare(result, stage);
+            prepare(result, stage, from);
             mkdirSync(directory, { mode: 0o700 });
             renameSync(stage, join(directory, payload));
             syncPath(directory);
@@ -200,7 +204,7 @@ function publish(plan: Plan) {
         });
     const verified = verifyArchive(directory);
     same(verified, result);
-    same(manifest(plan), verified);
+    same(manifestOf(plan, from), verified);
     return { directory, result: verified };
 }
 
@@ -220,7 +224,15 @@ function preserve(plan: Plan) {
     if (plan.board) safeDirectory(plan.board);
     privateDirectory(plan.archive, true);
     try {
-        return publish(plan);
+        if (plan.writersStopped && plan.draftsExported) return publish(plan);
+        return withTemporaryDirectorySync(join(plan.archive, ".capture-"), (root) => {
+            const initial = inventory(plan);
+            same(inventory(plan, root, true), initial);
+            same(inventory(plan), initial);
+            const copy = redirected(plan, root);
+            same(inventory(copy), initial);
+            return publish(plan, copy);
+        });
     } catch (error) {
         const failure = {
             format,

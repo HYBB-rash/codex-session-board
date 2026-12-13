@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { hostId, isSshHost, localHostId } from "../extensions/desktop/identity.js";
 import { writePrivateFile } from "../installer/system-files.js";
@@ -106,7 +106,7 @@ function sourceJournals(home: string) {
     return names.sort();
 }
 
-export function inventory(plan: Plan, copyTo?: string) {
+export function inventory(plan: Plan, copyTo?: string, temporary = false) {
     const members: Member[] = [];
     const journals = sourceJournals(plan.home);
     const include = (root: string, folder: string, name: string) => {
@@ -114,7 +114,9 @@ export function inventory(plan: Plan, copyTo?: string) {
         if (name.includes("\\") || name.includes("\ufffd")) throw new Error("文件名无法安全保全");
         const contents = readOwned(join(root, name));
         members.push({ path, bytes: contents.byteLength, sha256: hash(contents) });
-        if (copyTo) writePrivateFile(join(copyTo, path), contents);
+        if (!copyTo) return;
+        if (temporary) writeFileSync(join(copyTo, path), contents, { flag: "wx", mode: 0o600 });
+        else writePrivateFile(join(copyTo, path), contents);
     };
     for (const name of journals) {
         const path = join(plan.home, name);
