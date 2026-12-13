@@ -9,8 +9,8 @@ import type { BoardService } from "../../../extensions/service.js";
 import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { createTaskSidebarBoard } from "../task-sidebar.js";
-import { createCloudBoard } from "./cloud-board.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
+import { createCloudBoard } from "./ports/window.js";
 
 function deferredCatalog() {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
@@ -41,10 +41,9 @@ function deferredCatalog() {
         async send() {},
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
-            if (command.action === "history") return { rows: [], nextOffset: null };
-            assert.equal(command.action, "directory");
+            assert.equal(command.action, "client-directory");
             reads++;
-            return directory;
+            return { ...(await directory), coverage: "local" };
         },
     });
     const board = createCloudBoard(desktop, {
@@ -98,7 +97,7 @@ test("native cards render during the initial cloud read and manual refresh joins
             ["codex", "chat", "work"],
         );
         assert("cloudLoading" in settled && !settled.cloudLoading);
-        assert.equal(reads(), 2);
+        assert.equal(reads(), 1);
     } finally {
         unsubscribe();
         resolve();
@@ -151,8 +150,16 @@ test("peer confirmations move a card immediately and protect it from older reads
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
             calls.push(command.action);
-            if (command.action === "history") return { rows: [before], nextOffset: null };
-            if (command.action === "directory") return directory;
+            if (command.action === "client-directory")
+                return calls.length === 1
+                    ? {
+                          coverage: "local",
+                          conversations: [before],
+                          projects: [],
+                          issues: [],
+                          conflicts: [],
+                      }
+                    : { ...(await directory), coverage: "local" };
             assert.fail("peer confirmations must not call App history or request a point read");
         },
     });
@@ -168,6 +175,7 @@ test("peer confirmations move a card immediately and protect it from older reads
             return { revision, row: revision === 1 ? archived : restored };
         },
     });
+    await board.snapshot(base, true);
     const full = board.snapshot(base, true);
     await board.receiveConfirmation(1);
     const archivedCard = (await board.snapshot(base, false)).archivedSessions[0];
@@ -181,7 +189,7 @@ test("peer confirmations move a card immediately and protect it from older reads
     const activeCard = (await full).sessions[0];
     assert.equal(activeCard?.title, "Confirmed");
     assert.equal(activeCard?.state, "review");
-    assert.deepEqual(calls, ["history", "directory", "directory"]);
+    assert.deepEqual(calls, ["client-directory", "client-directory"]);
     const disable = board.receiveConfirmation(5);
     enabled = false;
     await disable;
@@ -253,8 +261,14 @@ test("active cloud cards copy the same private destination as the App", async ()
         async send() {},
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
-            assert.equal(command.action, "directory");
-            return { conversations, projects: [project], issues: [], conflicts: [] };
+            assert.equal(command.action, "client-directory");
+            return {
+                coverage: "local",
+                conversations,
+                projects: [project],
+                issues: [],
+                conflicts: [],
+            };
         },
     });
     const board = createCloudBoard(desktop, {
@@ -298,16 +312,14 @@ test("external archive changes move cards while keeping their board records", as
         async send() {},
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
-            if (command.action === "directory")
-                return { conversations: before, projects: [], issues: [], conflicts: [] };
-            if (command.action === "history")
-                return {
-                    rows: after.filter((row) => row.archived === command.archived),
-                    nextOffset: null,
-                };
-            assert.equal(command.action, "read");
-            assert.equal(command.observe, true);
-            return after.find(({ id }) => id === command.id);
+            assert.equal(command.action, "client-directory");
+            return {
+                coverage: "local",
+                conversations: clock === 1000000 ? before : after,
+                projects: [],
+                issues: [],
+                conflicts: [],
+            };
         },
     });
     const records = Object.fromEntries(
@@ -321,17 +333,13 @@ test("external archive changes move cards while keeping their board records", as
             },
         ]),
     );
-    const board = createCloudBoard(
-        desktop,
-        {
-            owner: () => owner,
-            load: async () => records as Record<string, CardRecord>,
-            async save() {
-                assert.fail("archive detection rewrote a board record");
-            },
+    const board = createCloudBoard(desktop, {
+        owner: () => owner,
+        load: async () => records as Record<string, CardRecord>,
+        async save() {
+            assert.fail("archive detection rewrote a board record");
         },
-        () => clock,
-    );
+    });
     const base = {
         accountScope: owner.accountScope,
         states: { review: "Review" },
@@ -342,7 +350,7 @@ test("external archive changes move cards while keeping their board records", as
     assert.equal(initial.sessions[0]?.cloudSource, "chat");
     await new Promise<void>((resolve) => setImmediate(resolve));
     clock += 8000;
-    await board.snapshot(base, false, true);
+    await board.observeInBackground();
     await new Promise<void>((resolve) => setImmediate(resolve));
     const current = await board.snapshot(base, false);
     assert.deepEqual(
@@ -368,13 +376,14 @@ test("a reconnected cloud board reads the window's unfinished archive result by 
         async send() {},
         async sidebar(command) {
             assert.equal(command.kind, "cloud");
-            if (command.action === "directory")
-                return { conversations: [before], projects: [], issues: [], conflicts: [] };
-            if (command.action === "history")
-                return { rows: command.archived ? [before] : [], nextOffset: null };
-            assert.equal(command.action, "read");
-            assert.equal(command.id, before.id);
-            return { ...before, archived: false };
+            assert.equal(command.action, "client-directory");
+            return {
+                coverage: "local",
+                conversations: [{ ...before, archived: !observed.length }],
+                projects: [],
+                issues: [],
+                conflicts: [],
+            };
         },
     });
     const board = createCloudBoard(desktop, {
@@ -394,7 +403,11 @@ test("a reconnected cloud board reads the window's unfinished archive result by 
     const id = initial.archivedSessions[0]?.id;
     assert(id);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.deepEqual(observed, [[owner.accountScope, id, false]]);
+    await board.observeInBackground();
+    assert.deepEqual(observed, [
+        [owner.accountScope, id, true],
+        [owner.accountScope, id, false],
+    ]);
     const current = await board.snapshot(base, false);
     assert.equal(current.sessions[0]?.id, id);
 });
@@ -415,6 +428,15 @@ for (const { change, archived } of lostWriteCases) {
             conversation_origin: archived ? "tpp" : null,
             is_archived: archived,
         });
+        const phase = {
+            key: "answer",
+            turnId: before.id,
+            state: "review" as const,
+            at: 20,
+            terminal: true,
+            reason: "done",
+        };
+        if (!archived) before.activity = { turnId: before.id, replyAt: 20, phase };
         const after =
             change.kind === "rename"
                 ? { ...before, title: change.title }
@@ -428,12 +450,13 @@ for (const { change, archived } of lostWriteCases) {
             async send() {},
             async sidebar(command) {
                 assert.equal(command.kind, "cloud");
-                if (command.action === "directory")
-                    return { conversations: [before], projects: [], issues: [], conflicts: [] };
-                if (command.action === "history")
+                if (command.action === "client-directory")
                     return {
-                        rows: before.archived === command.archived ? [before] : [],
-                        nextOffset: null,
+                        coverage: "local",
+                        conversations: [before],
+                        projects: [],
+                        issues: [],
+                        conflicts: [],
                     };
                 if (command.action === "change") {
                     assert.equal(routeProtected, archiving);
@@ -450,7 +473,16 @@ for (const { change, archived } of lostWriteCases) {
         });
         const board = createCloudBoard(desktop, {
             owner: () => owner,
-            load: async () => ({}),
+            load: async () => ({
+                [JSON.stringify(["chatgpt", owner.accountScope, before.id])]: {
+                    note: "",
+                    version: 1,
+                    inputVersion: 1,
+                    inputKey: phase.turnId,
+                    phaseKey: phase.key,
+                    execution: phase,
+                },
+            }),
             async save() {},
             pendingWrites: async () => (journal ? [journal] : []),
             protectArchive(route, id) {
@@ -472,22 +504,23 @@ for (const { change, archived } of lostWriteCases) {
         const initial = await board.snapshot(base, true);
         const card = [...initial.sessions, ...initial.archivedSessions][0];
         assert(card);
-        const result = board.changeConversation(card, change, "fixture");
+        const request: CloudChange = archiving
+            ? { ...change, turn: { turnId: before.id, endedAt: 20 } }
+            : change;
+        const result = board.changeConversation(card, request, "fixture");
         if (change.kind === "rename") {
             await assert.rejects(result, /App receipt connection closed/);
-            const pending = (await board.snapshot(base, false)).sessions[0];
-            assert.equal(pending?.title, change.title);
-            assert.equal(pending?.confirmedCloudTitle, before.title);
-            assert.equal(pending?.archivePending, undefined);
+            const pending = await board.snapshot(base, false);
+            assert.equal(pending.sessions.length, 0);
         } else assert.deepEqual(await result, { status: "pending" });
         assert.equal(routeProtected, false);
         assert(journal);
         if (archiving) {
             assert(card.priorityRevision);
-            await assert.rejects(board.open(card.id), /归档待核对/);
+            await assert.rejects(board.open(card.id), /等待客户端|归档待核对/);
             await assert.rejects(
                 board.edit(base, { ...sessionRevision(card), intent: "save-note", note: "Stale" }),
-                /归档待核对/,
+                /等待客户端|归档待核对/,
             );
             await assert.rejects(
                 board.priority(card.id, {
@@ -496,22 +529,12 @@ for (const { change, archived } of lostWriteCases) {
                     kind: "cloud",
                     value: "high",
                 }),
-                /归档待核对/,
+                /等待客户端|归档待核对/,
             );
         }
-        assert.deepEqual(await board.changeConversation(card, change, "fixture"), {
-            status: "pending",
-        });
-        const conflicting =
-            change.kind === "rename"
-                ? { ...change, title: "Other" }
-                : { ...change, archived: !change.archived };
-        assert.deepEqual(await board.changeConversation(card, conflicting, "fixture"), {
-            status: "rejected",
-            message: "此会话正在处理另一项操作，请稍后重试",
-        });
-        await board.snapshot(base, false, true);
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (!archived)
+            await assert.rejects(board.changeConversation(card, request, "fixture"), /等待客户端/);
+        await board.observeInBackground();
         const current = await board.snapshot(base, false, true);
         const settled = (after.archived ? current.archivedSessions : current.sessions)[0];
         assert.equal(settled?.title, after.title);

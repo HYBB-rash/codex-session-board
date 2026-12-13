@@ -940,6 +940,20 @@ export function createCloudBoard(
         publish();
     }
 
+    function observeArchiveResults(
+        active: Visit,
+        directory: ClientDirectory,
+        unavailable: Set<ThreadId>,
+    ) {
+        const scope = active.owner.accountScope;
+        const targets = new Set(ports.archiveResultTargets?.(scope));
+        if (targets.size)
+            for (const row of directory.conversations) {
+                if (targets.has(row.id) && !row.storedOnly && !unavailable.has(row.id))
+                    ports.observeArchive?.(scope, cardId(scope, row.id), row.archived);
+            }
+    }
+
     async function acceptClientDirectory(
         active: Visit,
         directory: ClientDirectory,
@@ -964,6 +978,7 @@ export function createCloudBoard(
             ...directory,
             conversations: adoptClientRows(directory, active.catalog),
         };
+        observeArchiveResults(active, directory, client.unavailable);
         delete active.error;
         if (client.offline) {
             client.offline = false;
