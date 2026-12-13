@@ -777,15 +777,17 @@ test("a cloud archive confirmation survives reopening before the first catalogue
         projects: [],
         conversations: [{ ...archived, archiveConfirmedAt: 1 }],
     };
-    cloudCatalogueStore(directory).saveSnapshot(scope, incoming);
+    cloudCatalogueStore(directory).merge(scope, incoming);
     reopened.native.push(account, { status: "confirmed", row: active }, account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...incoming,
+        checkedAt: 0,
         conversations: [confirmed],
     });
     await reopened.request(desktop, { ...change, change: { ...change.change, archived: false } });
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...incoming,
+        checkedAt: 0,
         conversations: [active],
     });
     reopened.native.push({ ...page, conversations: [active] });
@@ -817,7 +819,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     };
     const saved = { checkedAt: 1000, projects: [], conversations: [chat, work] };
     const { native, request } = fixture(directory);
-    cloudCatalogueStore(directory).saveSnapshot(scope, saved);
+    cloudCatalogueStore(directory).merge(scope, saved);
     native.push(account);
     await request(workspace, { accountScope: scope, enabled: true });
     const renamed = { ...chat, title: "Renamed" };
@@ -852,7 +854,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
         title: "More history",
     };
     const earlierRead = { ...saved, checkedAt: 1001, conversations: [chat, work, extra] };
-    cloudCatalogueStore(directory).saveSnapshot(scope, earlierRead);
+    cloudCatalogueStore(directory).merge(scope, earlierRead);
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...earlierRead,
@@ -863,11 +865,11 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
         checkedAt: Date.now() + 1,
         conversations: [{ ...archived, title: "Newer App title" }, restored],
     };
-    cloudCatalogueStore(directory).saveSnapshot(scope, currentRead);
+    cloudCatalogueStore(directory).merge(scope, currentRead);
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
         ...currentRead,
-        conversations: [{ ...confirmed, title: "Newer App title" }, restored],
+        conversations: [{ ...confirmed, title: "Newer App title" }, restored, extra],
     });
 });
 
@@ -901,7 +903,7 @@ test("another window can confirm a pending cloud archive and immediately restore
     const first = fixture(directory, channels);
     const other = fixture(directory, channels);
     const dispatch = deferred<{ status: "pending" }>();
-    cloudCatalogueStore(directory).saveSnapshot(scope, saved);
+    cloudCatalogueStore(directory).merge(scope, saved);
     first.native.push(account, dispatch.promise);
     await first.request(workspace, { accountScope: scope, enabled: true });
     const archive = first.request(desktop, write);
@@ -964,7 +966,7 @@ test("an observed App change survives reopening without accepting a delayed olde
     const read = { ...account, kind: "cloud", action: "read", id: boardId };
     const observe = { ...read, observe: true };
     const { native, request } = fixture(directory);
-    cloudCatalogueStore(directory).saveSnapshot(scope, saved);
+    cloudCatalogueStore(directory).merge(scope, saved);
     native.push(account, archived, account);
     await request(workspace, { accountScope: scope, enabled: true });
     assert.deepEqual(await request(desktop, read), archived);
@@ -992,10 +994,10 @@ test("an observed App change survives reopening without accepting a delayed olde
     finishStale(archived);
     await stale;
     const olderDirectory = { ...saved, checkedAt: 1001 };
-    cloudCatalogueStore(directory).saveSnapshot(scope, olderDirectory);
+    cloudCatalogueStore(directory).merge(scope, olderDirectory);
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), {
-        ...olderDirectory,
+        ...saved,
         conversations: [restored],
     });
 });
@@ -1015,7 +1017,7 @@ test("cloud catalogue replies retain their time through summary reads and can be
     const snapshot = { checkedAt: 1000, projects: [], conversations: [row] };
     const observe = { ...account, kind: "cloud", action: "read", id: boardId, observe: true };
     const { native, request } = fixture(directory);
-    cloudCatalogueStore(directory).saveSnapshot(scope, snapshot);
+    cloudCatalogueStore(directory).merge(scope, snapshot);
     native.push(account, { ...row, activity: { replyAt: 18, turnId: "private" } });
     await request(workspace, { accountScope: scope, enabled: true });
     await request(desktop, observe);
@@ -1028,7 +1030,7 @@ test("cloud catalogue replies retain their time through summary reads and can be
 
     const current = { ...row, updatedAt: 50, title: "Renamed" };
     const next = { ...snapshot, checkedAt: Date.now() + 1, conversations: [current] };
-    cloudCatalogueStore(directory).saveSnapshot(scope, next);
+    cloudCatalogueStore(directory).merge(scope, next);
     reopened.native.push({ ...current, activity: null }, account);
     await reopened.request(desktop, observe);
     assert.deepEqual(await reopened.request(catalogue, scope), {

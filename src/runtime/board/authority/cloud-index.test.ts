@@ -19,7 +19,7 @@ test("directory batches preserve legacy and missing identities without replaying
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const store = cloudCatalogueStore(root);
     const projects = [{ id: "g-p-abc", title: "Old project" }];
-    store.saveSnapshot(scope, { conversations: [row], projects, checkedAt: 1 });
+    store.merge(scope, { conversations: [row], projects, checkedAt: 1 });
     const other = {
         ...row,
         id: cloudConversation({ id: crypto.randomUUID(), is_archived: false }).id,

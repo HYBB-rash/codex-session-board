@@ -29,7 +29,6 @@ type CatalogueState = CloudCatalogueSnapshot & { confirmedAt: Record<string, num
 
 type CatalogueWrite =
     | { kind: "merge"; input: CloudCatalogueSnapshot; explicit: boolean }
-    | { kind: "snapshot"; input: CloudCatalogueSnapshot }
     | { kind: "confirm"; id: ThreadId; value: unknown; change: CloudChange }
     | {
           kind: "observe";
@@ -206,32 +205,6 @@ function saveRow(file: string, cached: CatalogueState, row: CloudConversation, v
     });
 }
 
-function mergeSavedCatalogue(
-    next: CloudCatalogueSnapshot,
-    cached: CatalogueState | null,
-): CatalogueState {
-    const rows = new Map(next.conversations.map((row) => [row.id, row]));
-    const confirmedAt: Record<string, number> = {};
-    for (const row of cached?.conversations ?? []) {
-        const stamp = cached?.confirmedAt[row.id];
-        if (stamp !== undefined && stamp >= next.checkedAt) {
-            rows.set(row.id, row);
-            confirmedAt[row.id] = stamp;
-        } else {
-            const current = rows.get(row.id);
-            if (current)
-                rows.set(
-                    row.id,
-                    retainCloudArchiveConfirmation(
-                        retainCloudReplyTime(current, cloudReplyTime(row)),
-                        row.archiveConfirmedAt,
-                    ),
-                );
-        }
-    }
-    return { ...next, conversations: [...rows.values()], confirmedAt };
-}
-
 function saveConfirmation(
     file: string,
     catalogue: CatalogueState | null,
@@ -322,13 +295,6 @@ function catalogueStorage(directory: string) {
                     case "observe":
                         saveObservation(file, cached, update);
                         break;
-                    case "snapshot": {
-                        const next = catalogue(update.input);
-                        if (next.checkedAt < (cached?.checkedAt ?? 0)) break;
-                        const merged = mergeSavedCatalogue(next, cached);
-                        if (!isDeepStrictEqual(merged, cached)) atomicWrite(file, merged);
-                        break;
-                    }
                 }
                 return null;
             }),
@@ -362,9 +328,6 @@ export function cloudCatalogueStore(directory: string) {
         },
         merge(scope: string, input: CloudCatalogueSnapshot, explicit = false) {
             write(scope, { kind: "merge", input, explicit });
-        },
-        saveSnapshot(scope: string, input: CloudCatalogueSnapshot) {
-            write(scope, { kind: "snapshot", input });
         },
         confirm(scope: string, id: ThreadId, value: unknown, change: CloudChange) {
             return write(scope, { kind: "confirm", id, value, change }) ?? undefined;
