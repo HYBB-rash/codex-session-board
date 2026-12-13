@@ -184,7 +184,7 @@ function accessFixture(t: TestContext, origin: null | "tpp") {
         enable: (enabled: boolean) =>
             cloud.setWorkspace({ accountScope: current.scope, enabled }, async () => current.owner),
         disk: () => readFileSync(file, "utf8"),
-        read(action: "history" | "client-directory", result: unknown) {
+        read(action: "client-directory", result: unknown) {
             const command = { ...current.owner, kind: "cloud", action, archived: false, offset: 0 };
             return cloud.desktop(command, async () => result, document);
         },
@@ -291,19 +291,17 @@ test("even the first ledger read cannot outlive an observed account switch", asy
     assert.deepEqual(left, right);
 });
 
-for (const action of ["client-directory", "history"] as const) {
-    test(`a retired ${action} read cannot displace the new workspace visit`, async (t) => {
-        const { read, access, disk, edit } = accessFixture(t, "tpp");
-        const held = heldReply<unknown>();
-        const before = disk();
-        const pending = read(action, held.result);
-        const latest = await edit(otherWorkspace);
-        held.release({ coverage: "local", conversations: [], rows: [], nextOffset: null });
-        await assert.rejects(pending, /工作区已变更/);
-        assert.equal(disk(), before);
-        await access(latest, otherWorkspace.owner);
-    });
-}
+test("a retired client directory read cannot displace the new workspace visit", async (t) => {
+    const { read, access, disk, edit } = accessFixture(t, "tpp");
+    const held = heldReply<unknown>();
+    const before = disk();
+    const pending = read("client-directory", held.result);
+    const latest = await edit(otherWorkspace);
+    held.release({ coverage: "local", conversations: [], rows: [], nextOffset: null });
+    await assert.rejects(pending, /工作区已变更/);
+    assert.equal(disk(), before);
+    await access(latest, otherWorkspace.owner);
+});
 
 test("a directory started before switching away and back cannot revoke the new visit's detail", async (t) => {
     const { read, access, context, edit } = accessFixture(t, null);

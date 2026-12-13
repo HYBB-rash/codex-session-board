@@ -1,8 +1,6 @@
 import type { CloudActivity } from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
-    type CloudHistoryWindow,
-    type CloudProject,
     retainCloudArchiveConfirmation,
 } from "../../../extensions/cloud-directory.js";
 import type {
@@ -273,28 +271,6 @@ export function createCloudHost(
                 switch (cloud.action) {
                     case "client-directory":
                         return readClientDirectory(scope, sender, send, current, cloud.batch);
-                    case "history": {
-                        const proof = sender && observations.beginDirectory(scope, sender);
-                        const page = await refresh.history(
-                            scope,
-                            () => send() as Promise<CloudHistoryWindow>,
-                            current,
-                            verify,
-                            cloud,
-                        );
-                        proof?.assertCurrent();
-                        return {
-                            ...page,
-                            rows: page.rows.map(catalogue.includeArchiveConfirmation(scope)),
-                        };
-                    }
-                    case "projects":
-                        return refresh.projects(
-                            scope,
-                            () => send() as Promise<CloudProject[]>,
-                            current,
-                            verify,
-                        );
                     case "project-targets":
                         return refresh.detail(
                             scope,

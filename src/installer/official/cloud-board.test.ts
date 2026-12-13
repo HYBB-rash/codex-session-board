@@ -759,17 +759,18 @@ test("a cloud archive confirmation survives reopening before the first catalogue
         projects: [],
         conversations: [confirmed],
     });
-    reopened.native.push({ rows: [archived], nextOffset: null });
-    assert.deepEqual(
-        await reopened.request(desktop, {
-            ...account,
-            kind: "cloud",
-            action: "history",
-            archived: true,
-            offset: 0,
-        }),
-        { rows: [confirmed], nextOffset: null },
-    );
+    const page = {
+        coverage: "local",
+        conversations: [archived],
+        projects: [],
+        issues: [],
+        conflicts: [],
+    };
+    reopened.native.push(page);
+    assert.deepEqual(await reopened.request(desktop, readDirectory), {
+        ...page,
+        conversations: [confirmed],
+    });
     t.mock.timers.tick(1000);
     const incoming = {
         checkedAt: Date.now(),
@@ -787,17 +788,11 @@ test("a cloud archive confirmation survives reopening before the first catalogue
         ...incoming,
         conversations: [active],
     });
-    reopened.native.push({ rows: [archived], nextOffset: null });
-    assert.deepEqual(
-        await reopened.request(desktop, {
-            ...account,
-            kind: "cloud",
-            action: "history",
-            archived: true,
-            offset: 0,
-        }),
-        { rows: [archived], nextOffset: null },
-    );
+    reopened.native.push({ ...page, conversations: [active] });
+    assert.deepEqual(await reopened.request(desktop, readDirectory), {
+        ...page,
+        conversations: [active],
+    });
 });
 
 test("confirmed App edits survive a reopen and a catalogue started before their receipts", async (t) => {
