@@ -302,3 +302,29 @@ test("an assigned composer must still agree with the server branch before confir
     assert.equal(read(), null);
     assert.equal(await wait(), null);
 });
+
+test("background activity can veto stale permission without promoting uncorrelated trees to terminal authority", async () => {
+    const { reconcileLoadedBranch } = await import("./cloud-loaded-activity.js");
+    const { id, atoms, scope } = loadedTurn();
+    const cached = readLoadedCloudActivity(scope, atoms, id);
+    assert.ok(cached);
+    assert.equal(reconcileLoadedBranch(undefined, cached), undefined);
+    assert.equal(reconcileLoadedBranch(cached, null), null);
+    const next = crypto.randomUUID();
+    const running = {
+        ...cached,
+        turnId: next,
+        ancestors: [cached.phase.turnId, "reply"],
+        phase: {
+            ...cached.phase,
+            key: "next",
+            turnId: next,
+            at: 21,
+            state: "in_progress" as const,
+            terminal: false,
+        },
+    };
+    assert.equal(reconcileLoadedBranch(cached, running), running);
+    assert.equal(reconcileLoadedBranch(cached, { ...running, ancestors: [] }), null);
+    assert.equal(reconcileLoadedBranch(running, cached), null);
+});

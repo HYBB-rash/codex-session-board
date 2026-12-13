@@ -226,6 +226,12 @@ async function verifyClientData(client, account) {
     assert.equal(row.id, id);
     const historyRequests = await verifyHistory(client, read);
     const simulated = await verifyPages(client, read, directory, id);
+    const watch = crypto.randomUUID();
+    await client.call((watch) => {
+        window.cloudUpdates = 0;
+        window.addEventListener(watch, () => window.cloudUpdates++);
+    }, watch);
+    for (let i = 0; i < 3; i++) await read({ action: "client-directory", watch });
     await client.call(
         (id) =>
             window.cloudProbeFixture.client.removeQueries({
@@ -233,6 +239,10 @@ async function verifyClientData(client, account) {
             }),
         id,
     );
+    await until(() => client.evaluate("window.cloudUpdates > 0"), "passive invalidation");
+    const updates = await client.evaluate("window.cloudUpdates");
+    assert.equal(updates, 1);
+    await client.call((watch) => window.dispatchEvent(new Event(`${watch}:stop`)), watch);
     const summary = await read({ action: "read", id });
     assert.equal(summary.activity, undefined);
     await client.evaluate('Object.defineProperty(navigator,"onLine",{value:false})');
@@ -240,7 +250,7 @@ async function verifyClientData(client, account) {
     assert.equal(offline.coverage, "offline");
     assert.deepEqual(offline.conversations, []);
     assert.deepEqual(native, { actions: true, route: true });
-    return { ...native, simulated, historyRequests };
+    return { ...native, simulated, historyRequests, updates };
 }
 
 async function verifyPages(client, read, directory, id) {

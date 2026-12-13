@@ -17,6 +17,7 @@ import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-compose
 import { historyCommand } from "./cloud-history.js";
 import {
     type LoadedConversationAtoms,
+    loadedBranchSignals,
     readLoadedCloudActivity,
     waitForLoadedCloudActivity,
     waitForSubmittedCloudActivity,
@@ -1106,6 +1107,7 @@ async function desktopCloudCommand(
             nativeServices(modules).appServices?.localThreadCatalog,
             () => navigator.onLine,
             () => currentClientTurn(modules, scope),
+            loadedBranchSignals(scope, cloudActivityAtoms(modules)),
         );
     } finally {
         lifetime.abort();

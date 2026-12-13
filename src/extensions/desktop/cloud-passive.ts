@@ -43,8 +43,8 @@ function schedule(target: EventTarget, watch: string) {
     let pending: ReturnType<typeof setTimeout> | undefined;
     let last = 0;
     return {
-        notify(event: unknown) {
-            if (pending || !acceptsEvent(event)) return;
+        notify() {
+            if (pending) return;
             pending = setTimeout(
                 () => {
                     pending = undefined;
@@ -64,6 +64,7 @@ export function watchClientCache(
     client: QueryClient | undefined,
     key: string,
     watch?: string,
+    branches?: (notify: () => void) => (() => void) | undefined,
 ) {
     const cache = client?.getQueryCache();
     if (!cache) return;
@@ -78,7 +79,12 @@ export function watchClientCache(
     const epoch = {};
     const queue = schedule(target, watch);
     const detach =
-        typeof cache.subscribe === "function" ? cache.subscribe(queue.notify) : undefined;
+        typeof cache.subscribe === "function"
+            ? cache.subscribe((event: unknown) => {
+                  if (acceptsEvent(event)) queue.notify();
+              })
+            : undefined;
+    const stopBranches = branches?.(queue.notify);
     function owned(query: unknown) {
         if (!relevant(query)) return false;
         const data = object<"data">(object<"state">(query)?.state)?.data;
@@ -96,6 +102,7 @@ export function watchClientCache(
             if (events.signal.aborted) return;
             events.abort();
             queue.cancel();
+            stopBranches?.();
             if (typeof detach === "function") detach();
             if (state.current === listener) delete state.current;
         },

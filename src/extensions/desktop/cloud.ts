@@ -14,6 +14,7 @@ import { type ClientDirectory, readClientData, waitingForClient } from "./cloud-
 import type { CloudClientProbe } from "./cloud-client-probe.js";
 import { type CloudDraftRequest, parseCloudDraft } from "./cloud-composer.js";
 import type { HistoryCommand } from "./cloud-history.js";
+import type { loadedBranchSignals } from "./cloud-loaded-activity.js";
 import { type CloudWrite, type CloudWriteResult, parseCloudWrite } from "./cloud-mutation.js";
 import { changeWithClient, nativeProjectOnly } from "./cloud-native-actions.js";
 import { watchClientCache } from "./cloud-passive.js";
@@ -214,6 +215,7 @@ export async function cloudWorld(
     catalog?: ClientCatalog,
     online = () => navigator.onLine,
     visible?: () => { id: ThreadId; activity: LoadedCloudActivity | null } | undefined,
+    branches?: ReturnType<typeof loadedBranchSignals>,
 ) {
     if (command.action === "project-targets") throw new Error(nativeProjectOnly);
     const load = async () => {
@@ -224,6 +226,7 @@ export async function cloudWorld(
                 scope.queryClient,
                 accountKey(command),
                 command.action === "client-directory" ? command.watch : undefined,
+                branches?.watch,
             );
         const client = observer
             ? { getQueryCache: () => ({ getAll: observer.queries }) }
@@ -236,7 +239,10 @@ export async function cloudWorld(
             online,
             observer ? observer.memory : undefined,
         );
-        if (data.directory.coverage === "local") data.observeVisible(visible?.());
+        if (data.directory.coverage === "local") {
+            if (branches) data.observeBackground(branches.check);
+            data.observeVisible(visible?.());
+        }
         current();
         return data;
     };

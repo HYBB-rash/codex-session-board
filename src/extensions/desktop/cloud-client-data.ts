@@ -1,5 +1,10 @@
 import { object } from "../../object.js";
-import { cloudArchiveTranscript, cloudTime, type LoadedCloudActivity } from "../cloud-activity.js";
+import {
+    type CloudActivity,
+    cloudArchiveTranscript,
+    cloudTime,
+    type LoadedCloudActivity,
+} from "../cloud-activity.js";
 import {
     type CloudConversation,
     type CloudDirectory,
@@ -209,6 +214,13 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
     return {
         directory,
         read,
+        observeBackground(check: (id: ThreadId, cached: CloudActivity) => CloudActivity | null) {
+            for (const row of rows.values()) {
+                if (!row.activity?.phase || row.archived || unavailable.has(row.id)) continue;
+                row.activity = check(row.id, row.activity);
+                if (row.activity?.phase) row.running = !row.activity.phase.terminal;
+            }
+        },
         observeVisible(
             visible: { id: ThreadId; activity: LoadedCloudActivity | null } | undefined,
         ) {

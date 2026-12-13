@@ -1,6 +1,13 @@
-import { type CloudTurnHint, cloudActivity, isLoadedCloudActivity } from "../cloud-activity.js";
+import {
+    type CloudActivity,
+    type CloudTurnHint,
+    cloudActivity,
+    cloudTerminalMessage,
+    isLoadedCloudActivity,
+    type LoadedCloudActivity,
+} from "../cloud-activity.js";
 import { isLocalCloudDraftId } from "./conversation-route.js";
-import { isUuid, type ThreadId } from "./identity.js";
+import { isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 const acknowledgementWaitMs = 1250;
@@ -8,6 +15,9 @@ type Atom = { value: unknown };
 
 export interface LoadedConversationAtoms {
     jS?: Atom;
+    fl?: Atom;
+    xG?: Atom;
+    mD?: Atom;
     Jv?: Atom;
     Od?: Atom;
     H?: Atom;
@@ -130,4 +140,56 @@ async function waitForAcknowledgement<Value>(
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
     }
+}
+
+export function reconcileLoadedBranch(
+    cached: CloudActivity | null | undefined,
+    loaded: LoadedCloudActivity | null,
+) {
+    const phase = cached?.phase;
+    if (!phase) return cached;
+    if (!loaded) return null;
+    const current = loaded.phase;
+    if (current.key === phase.key) return current.at === phase.at ? cached : null;
+    if (phase.at === null || current.at < phase.at) return null;
+    if (current.turnId === phase.turnId) return !phase.terminal && current.terminal ? loaded : null;
+    const message = cloudTerminalMessage(phase);
+    if (
+        !loaded.ancestors?.includes(phase.turnId) ||
+        (message && !loaded.ancestors.includes(message))
+    )
+        return null;
+    return loaded;
+}
+
+export function loadedBranchSignals(scope: DesktopScope, atoms: LoadedConversationAtoms) {
+    const { mD, jS, H, Od, iU, fl, xG } = atoms;
+    function ids(reader: Reader) {
+        const list = mD && reader.get(mD);
+        if (!Array.isArray(list) || !jS) return [];
+        const known = new Set<ThreadId>();
+        for (const key of list) {
+            if (typeof key !== "string") continue;
+            const id = reader.get(jS, key);
+            if (isThreadId(id)) known.add(id);
+        }
+        return [...known];
+    }
+    return {
+        watch(notify: () => void) {
+            let ready = false;
+            return scope.watch?.((reader) => {
+                for (const id of ids(reader))
+                    for (const atom of [H, Od, iU, fl, xG]) if (atom) reader.get(atom, id);
+                if (ready) notify();
+                ready = true;
+            });
+        },
+        check(id: ThreadId, cached: CloudActivity) {
+            if (!fl || !scope.get(fl, id)) return cached;
+            const loaded = readLoadedCloudActivity(scope, atoms, id);
+            if (loaded?.phase.terminal && xG && scope.get(xG, id) === true) return null;
+            return reconcileLoadedBranch(cached, loaded) ?? null;
+        },
+    };
 }
