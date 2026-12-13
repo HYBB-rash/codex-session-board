@@ -91,31 +91,6 @@ export interface ComposerDraft {
     settings: ComposerSettings;
 }
 
-export interface ComposerSubmission {
-    readonly requestId: string;
-    readonly draft: ComposerDraft;
-}
-
 export type ComposerSessionStatus =
     | { kind: "opening" | "ready" | "saving" | "released" }
     | { kind: "failed"; reason: string };
-
-export interface ComposerSession {
-    open(): Promise<"ready" | "registration">;
-    status(): Promise<ComposerSessionStatus>;
-    readDraft(): Promise<ComposerDraft>;
-    restoreDraft(expected: ComposerDraft, draft: ComposerDraft): Promise<void>;
-    release(): void;
-}
-
-export interface ComposerClaim {
-    readonly id: string;
-    start(): Promise<unknown>;
-    submit(submission: ComposerSubmission): Promise<void>;
-    saved(): void;
-}
-
-export interface ComposerAccess {
-    claim(claim: ComposerClaim): ComposerSession;
-    stop(): void;
-}
