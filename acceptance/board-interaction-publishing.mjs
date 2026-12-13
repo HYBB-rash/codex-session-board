@@ -101,9 +101,9 @@ function observedBoard(issues, signal) {
         const { threadId } = params;
         if (method === "thread/list") return list(host, params);
         if (["thread/loaded/list", "project/list"].includes(method)) return page([]);
+        if (damaged.has(threadId)) throw new Error("isolated unreadable session");
         if (method === "thread/read") {
             if (paused && host === ssh) await inspect.wait();
-            if (damaged.has(threadId)) throw new Error("isolated unreadable session");
             return { thread: rows.find(({ id }) => id === threadId) };
         }
         if (method === "thread/turns/list")
@@ -281,33 +281,31 @@ function monitor(ui, fixture) {
     };
 }
 
-export async function exercise() {
-    for (const issues of [0, 3]) {
-        const lifetime = new AbortController();
-        const fixture = observedBoard(issues, lifetime.signal);
-        for (let pass = 0; pass < 3; pass++) await fixture.service.refresh();
-        const ui = mount(fixture.service);
-        await fixture.service.refresh();
-        await delay();
-        const track = monitor(ui, fixture);
-        try {
-            await track.inspect("before");
-            const refresh = fixture.start();
-            await fixture.archive.ready;
-            await track.inspect("archive");
-            fixture.archive.release();
-            await fixture.inspect.ready;
-            await track.inspect("inspect");
-            fixture.inspect.release();
-            await refresh;
-            await track.inspect("after");
-            track.check();
-        } finally {
-            fixture.archive.release();
-            fixture.inspect.release();
-            track.dispose();
-            ui.dispose();
-            lifetime.abort();
-        }
+export async function exercise(issues) {
+    const lifetime = new AbortController();
+    const fixture = observedBoard(issues, lifetime.signal);
+    for (let pass = 0; pass < 3; pass++) await fixture.service.refresh();
+    const ui = mount(fixture.service);
+    await fixture.service.refresh();
+    await delay();
+    const track = monitor(ui, fixture);
+    try {
+        await track.inspect("before");
+        const refresh = fixture.start();
+        await fixture.archive.ready;
+        await track.inspect("archive");
+        fixture.archive.release();
+        await fixture.inspect.ready;
+        await track.inspect("inspect");
+        fixture.inspect.release();
+        await refresh;
+        await track.inspect("after");
+        track.check();
+    } finally {
+        fixture.archive.release();
+        fixture.inspect.release();
+        track.dispose();
+        ui.dispose();
+        lifetime.abort();
     }
 }
