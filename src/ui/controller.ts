@@ -29,6 +29,7 @@ import {
     matchesPriority,
     matchesSession,
     projectPriority,
+    type SessionChanges,
 } from "./session-changes";
 import { createSessionLinkCopy } from "./session-link";
 import { tryBrowserStorage } from "./shared/browser-storage";
@@ -111,8 +112,9 @@ export function startBoardPage(
     entry = openConversation ? "desktop" : "web",
     desktopResults?: DesktopResults,
     filterMemory?: BoardFilterMemory,
-    changes = createSessionChanges(),
+    subscribedChanges?: SessionChanges,
 ) {
+    const changes = subscribedChanges ?? createSessionChanges();
     const lifetime = new AbortController();
     const rootNode = root.getRootNode() as ShadowRoot | Document;
     const empty: BoardSnapshot = {
@@ -129,6 +131,7 @@ export function startBoardPage(
     const syncPending = ref(false);
     const cloudSettingError = ref("");
     let readError: string | null = null;
+    let observedAt = 0;
     let reading: { promise: Promise<void>; controller: AbortController } | undefined;
     let openingSession = false;
     let visible = true;
@@ -567,6 +570,7 @@ export function startBoardPage(
         const withdrawn = !visible && withdrawsSessions(next, true);
         if (dragActive() && withdrawsSessions(next)) board.drag.cancel();
         accepted.value = next;
+        observedAt = performance.now();
         sessionLinks?.update();
         archive.update();
         preview()?.update(displaySnapshot().sessions);
@@ -719,12 +723,25 @@ export function startBoardPage(
     const stopNativeChanges = watch(changes.nativeRevision, () => void reload());
     const pluginUpdate = createPluginUpdate(request);
     browse.filters.update(displaySnapshot(), snapshot());
-    let poll: number | undefined = window.setInterval(load, 4000);
+    function checkSnapshot() {
+        const data = accepted.value;
+        if (
+            subscribedChanges &&
+            data?.accountScope &&
+            !data.offline &&
+            data.health.connected !== false &&
+            !readError &&
+            performance.now() - observedAt < 12000
+        )
+            return;
+        void load();
+    }
+    let poll: number | undefined = window.setInterval(checkSnapshot, 4000);
     function setVisible(next: boolean) {
         if (lifetime.signal.aborted || visible === next) return;
         visible = next;
         window.clearInterval(poll);
-        poll = visible ? window.setInterval(load, 4000) : undefined;
+        poll = visible ? window.setInterval(checkSnapshot, 4000) : undefined;
         pluginUpdate.setVisible(visible);
         if (visible) {
             render();
