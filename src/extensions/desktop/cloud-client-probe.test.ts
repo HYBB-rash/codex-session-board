@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseCloudRequest } from "./cloud.js";
+import { type ClientEntry, readClientCatalog } from "./cloud-client-catalog.js";
 import { type ClientCatalog, probeCloudClient } from "./cloud-client-probe.js";
 
 const account = { accountId: "account", userId: "user" };
@@ -114,4 +115,23 @@ test("passive cache inspection distinguishes missing, pending, empty and partial
     assert.equal(cache.currentDetail.loaded, 1);
     assert.equal(cache.projectThreads.queries, 0);
     assert(!JSON.stringify(cache).includes("private"));
+});
+
+test("the client catalog keeps a cloneable list of unambiguous native entries for existing readers", async () => {
+    const other = { ...row, threadId: threadId.replace(/1$/, "2") };
+    const latest = { ...other, displayTitle: "latest", sourceUpdatedAt: 25, asyncStatus: 1 };
+    const result = await readClientCatalog(
+        {
+            readStatus: async () => status(),
+            readPage: async () => ({
+                entries: [row, latest, other, { ...row, conversationOrigin: null }, row],
+                nextCursor: null,
+            }),
+        },
+        account,
+        current,
+    );
+    assert.equal(result.state, "local-end");
+    const entries: readonly ClientEntry[] = structuredClone(result).entries;
+    assert.deepEqual(entries, [latest]);
 });

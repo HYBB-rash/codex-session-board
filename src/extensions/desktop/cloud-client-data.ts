@@ -8,7 +8,12 @@ import {
     isCloudProjectId,
     sameCloudTime,
 } from "../cloud-directory.js";
-import { type ClientCatalog, type QueryClient, readClientCatalog } from "./cloud-client-catalog.js";
+import {
+    addClientRow,
+    type ClientCatalog,
+    type QueryClient,
+    readClientCatalog,
+} from "./cloud-client-catalog.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
 export const waitingForClient = "等待客户端加载最新一轮，加载后将自动核对";
@@ -128,7 +133,7 @@ function populate(
     transcripts: Map<ThreadId, unknown>,
 ) {
     const linked = new Set([...local.rows.values()].map((row) => row.projectId));
-    const { details, projects } = clientQueries(client, account, local.add);
+    const { details, projects } = clientQueries(client, account, (row) => addClientRow(local, row));
     const { rows, conflicts, pending } = local;
     directory.issues.push(...local.issues);
     if (local.invalid) directory.issues.push(`已跳过 ${local.invalid} 条身份无效的本机目录记录`);

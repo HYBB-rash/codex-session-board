@@ -28,27 +28,35 @@ function statusFor(value: unknown, hostId: string) {
     return { revision: Number(revision), catalogComplete: isComplete };
 }
 
-type ClientRows = ReturnType<typeof clientRows>;
+export interface ClientEntry {
+    threadId: ThreadId;
+    displayTitle?: unknown;
+    conversationOrigin?: unknown;
+    projectId?: unknown;
+    asyncStatus?: unknown;
+    sourceCreatedAt?: unknown;
+    sourceUpdatedAt?: unknown;
+}
 
-function clientRows() {
-    const rows = new Map<ThreadId, CloudConversation>();
-    const conflicts = new Set<ThreadId>();
-    const ambiguous = new Set<ThreadId>();
-    function add(row: CloudConversation) {
-        const { id } = row;
-        if (ambiguous.has(id)) return;
-        const previous = rows.get(id);
-        if (!previous) rows.set(id, row);
-        else if (previous.origin !== row.origin) {
-            ambiguous.add(id);
-            conflicts.add(id);
-            rows.delete(id);
-        } else if (previous.archived !== row.archived) conflicts.add(id);
-        else if ((row.updatedAt ?? 0) > (previous.updatedAt ?? 0)) rows.set(id, row);
-        else if (row.updatedAt === previous.updatedAt && !sameJsonValue(previous, row))
-            conflicts.add(id);
+interface ClientRows {
+    rows: Map<ThreadId, CloudConversation>;
+    conflicts: Set<ThreadId>;
+}
+
+export function addClientRow({ rows, conflicts }: ClientRows, row: CloudConversation) {
+    const { id } = row;
+    const previous = rows.get(id);
+    if (!previous) {
+        if (!conflicts.has(id)) rows.set(id, row);
+        return;
     }
-    return { rows, conflicts, add };
+    if (previous.origin !== row.origin) {
+        conflicts.add(id);
+        rows.delete(id);
+    } else if (previous.archived !== row.archived) conflicts.add(id);
+    else if ((row.updatedAt ?? 0) > (previous.updatedAt ?? 0)) rows.set(id, row);
+    else if (row.updatedAt === previous.updatedAt && !sameJsonValue(previous, row))
+        conflicts.add(id);
 }
 
 function validOrigin(value: unknown) {
@@ -56,10 +64,11 @@ function validOrigin(value: unknown) {
 }
 
 function collectEntries(hostId: string) {
-    const result = clientRows();
-    const asyncStatuses = new Set<ThreadId>();
+    const result: ClientRows = { rows: new Map(), conflicts: new Set() };
+    const selected = new Map<ThreadId, ClientEntry>();
     let invalid = 0;
     function add(value: unknown) {
+        const raw = object(value) ?? {};
         const {
             hostId: host,
             sourceKind,
@@ -70,7 +79,7 @@ function collectEntries(hostId: string) {
             asyncStatus,
             sourceCreatedAt,
             sourceUpdatedAt,
-        } = object(value) ?? {};
+        } = raw;
         if (
             host !== hostId ||
             sourceKind !== "chatgpt" ||
@@ -81,7 +90,6 @@ function collectEntries(hostId: string) {
             return;
         }
         const project = isCloudProjectId(projectId) ? projectId : null;
-        if (projectId != null && !project) result.conflicts.add(threadId);
         const row = cloudConversation({
             id: threadId,
             title: displayTitle,
@@ -92,13 +100,11 @@ function collectEntries(hostId: string) {
             update_time: sourceUpdatedAt,
             is_archived: false,
         });
-        result.add(row);
-        if (result.rows.get(threadId) === row) {
-            if (typeof asyncStatus === "number") asyncStatuses.add(threadId);
-            else asyncStatuses.delete(threadId);
-        }
+        addClientRow(result, row);
+        if (projectId != null && !project) result.conflicts.add(threadId);
+        if (result.rows.get(threadId) === row) selected.set(threadId, { ...raw, threadId });
     }
-    return { add, finish: () => ({ ...result, invalid, withAsyncStatus: asyncStatuses.size }) };
+    return { add, finish: () => ({ ...result, invalid, selected }) };
 }
 
 const pageSize = 100;
@@ -151,7 +157,7 @@ function retainUnverified(previous: ClientRows, latest: ClientRows, pending: Set
         const confirmed = latest.rows.get(id);
         if (confirmed?.origin === row.origin) continue;
         if (!confirmed) pending.add(id);
-        latest.add(row);
+        addClientRow(latest, row);
     }
 }
 
@@ -192,11 +198,17 @@ export async function readClientCatalog(
     }
     const before = await status();
     if (!before) return { state: "not-attached" } as const;
-    const first = await scan(before);
-    if (first.state !== "changed" || !first.after) return first;
-    const latest = await scan(first.after);
-    retainUnverified(first, latest, latest.pending);
-    if (latest.state === "local-end" && latest.pending.size)
-        latest.issues.push(`本机目录有 ${latest.pending.size} 条会话等待重新核对`);
-    return latest;
+    let latest = await scan(before);
+    if (latest.state === "changed" && latest.after) {
+        const first = latest;
+        latest = await scan(latest.after);
+        retainUnverified(first, latest, latest.pending);
+        if (latest.state === "local-end" && latest.pending.size)
+            latest.issues.push(`本机目录有 ${latest.pending.size} 条会话等待重新核对`);
+    }
+    const { selected, ...result } = latest;
+    const entries = [...selected.values()].filter(
+        ({ threadId }) => !result.conflicts.has(threadId) && !result.pending.has(threadId),
+    );
+    return { ...result, entries } as const;
 }

@@ -1,21 +1,26 @@
 import { object } from "../../object.js";
-import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
-import { type ClientCatalog, type QueryClient, readClientCatalog } from "./cloud-client-catalog.js";
+import { isCloudProjectId } from "../cloud-directory.js";
+import {
+    type ClientCatalog,
+    type ClientEntry,
+    type QueryClient,
+    readClientCatalog,
+} from "./cloud-client-catalog.js";
 import { cloudThreadOnRoute } from "./conversation-route.js";
 import { type DesktopAccount, isThreadId } from "./identity.js";
 
 export type { ClientCatalog, QueryClient } from "./cloud-client-catalog.js";
 
-function countEntries(entries: Iterable<CloudConversation>) {
-    const stats = { work: 0, noOrigin: 0, other: 0, withProject: 0, count: 0 };
+function countEntries(entries: readonly ClientEntry[]) {
+    const stats = { work: 0, noOrigin: 0, other: 0, withProject: 0, withAsyncStatus: 0 };
     for (const row of entries) {
-        if (row.origin === "tpp") stats.work++;
-        else if (row.origin == null) stats.noOrigin++;
+        if (row.conversationOrigin === "tpp") stats.work++;
+        else if (row.conversationOrigin == null) stats.noOrigin++;
         else stats.other++;
-        if (row.projectId) stats.withProject++;
-        stats.count++;
+        if (isCloudProjectId(row.projectId)) stats.withProject++;
+        if (typeof row.asyncStatus === "number") stats.withAsyncStatus++;
     }
-    return stats;
+    return { count: entries.length, ...stats };
 }
 
 function cacheStats() {
@@ -149,8 +154,7 @@ export async function probeCloudClient(
                     state: result.state,
                     revision: result.revision,
                     catalogComplete: result.catalogComplete,
-                    withAsyncStatus: result.withAsyncStatus,
-                    ...countEntries(result.rows.values()),
+                    ...countEntries(result.entries),
                 }
               : { state: result.state };
     const path = route();
