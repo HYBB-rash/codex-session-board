@@ -1,5 +1,4 @@
-.tasks,
-.task-view {
+.tasks {
     --task-muted: var(
         --color-token-text-secondary,
         color-mix(in srgb, currentColor 65%, transparent)
@@ -11,10 +10,6 @@
     --task-radius: var(--radius-token-row, 10px);
     --task-inset: 8px;
     color: var(--color-token-text-primary, inherit);
-}
-
-.task-view,
-.tasks {
     --bg: var(--color-token-bg-primary, Canvas);
     --ink: var(--color-token-text-primary, CanvasText);
     --muted: var(--task-muted);
@@ -24,30 +19,15 @@
     --shadow: 0 12px 36px #00000020;
 }
 
-.task-view,
 .task-disclosure {
     justify-content: space-between;
 }
 
-.task-view {
-    margin: 4px 10px 0;
-    padding-inline: var(--task-inset);
-    color: var(--task-muted);
-    font-size: var(--text-xs, 0.75rem);
-}
-
-.task-view > .dropdown-trigger,
 .task-tools > .dropdown-trigger,
 .tasks button:not(.dropdown-option) {
     border: 0;
     border-radius: var(--task-radius);
     background: transparent;
-}
-
-.task-view > .dropdown-trigger {
-    height: 26px;
-    padding-inline: 4px;
-    cursor: pointer;
 }
 
 .tasks {
@@ -112,7 +92,6 @@ details[open] > .task-disclosure::after {
     font-size: var(--text-xs, 0.75rem);
 }
 
-.task-view > .dropdown-trigger:hover,
 .task-tools > button:hover,
 .tasks .task-disclosure:hover,
 .tasks .task-row:hover {
@@ -123,8 +102,7 @@ details[open] > .task-disclosure::after {
     background: var(--color-background-secondary-ghost-hover, var(--task-hover));
 }
 
-.tasks :is(summary, button):focus-visible,
-.task-view > .dropdown-trigger:focus-visible {
+.tasks :is(summary, button):focus-visible {
     outline: 2px solid var(--color-token-text-link-foreground, Highlight);
     outline-offset: -2px;
 }

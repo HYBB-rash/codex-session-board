@@ -250,7 +250,7 @@ async function inject(
         })()`,
         30000,
     );
-    const entry = `document.querySelector('[data-codex-enhancer-item="session-board"]')`;
+    const entry = `document.querySelector('[data-codex-enhancer-item="session-board"], [data-codex-enhancer-product-mode]')`;
     const workspace = `document.querySelector('[data-app-shell-workspace]')`;
     const readyWithoutWorkspace = process.platform === "linux" ? ` || !${workspace}` : "";
     const mounted = `Boolean(${ownsBridge(binding)} && (${entry}${readyWithoutWorkspace}))`;

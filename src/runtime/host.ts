@@ -9,6 +9,7 @@ import {
     workspaceRouteChanged,
 } from "../extensions/desktop/conversation-route.js";
 import { renderedCloudPage } from "../extensions/desktop/main-conversation.js";
+import { productModeAttribute } from "../extensions/desktop/product-mode.js";
 import type {
     ConversationOpenAttempt,
     ConversationTarget,
@@ -17,8 +18,10 @@ import type {
     NavigationLayout,
     OpenConversation,
 } from "../navigation/contract.js";
+import { decideInteraction } from "../navigation/interaction.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
+import { createModeMenu } from "./mode-menu.js";
 import { bindWorkspaceNavigation } from "./navigation-access.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
 import { afterDelay, whileActive } from "./requests.js";
@@ -146,6 +149,7 @@ interface HostState {
     autoOpen: boolean;
     autoOpened: boolean;
     page?: HostedPage;
+    modes?: ReturnType<typeof createModeMenu>;
     tasks?: ReturnType<typeof taskSidebarSurface>;
     applying: boolean;
     sawMount: boolean;
@@ -1179,6 +1183,7 @@ function render(host: HostState): void {
     try {
         if (host.page && !host.page.panel.isConnected) closePage(host, "target-changed");
         host.tasks?.reconcile(!!host.page?.drawer);
+        const modes = host.modes?.reconcile(host.tasks?.container, nativeModeControl());
         if (host.page?.drawer) {
             place(host);
             return;
@@ -1188,7 +1193,11 @@ function render(host: HostState): void {
         if (mount == null) {
             reportMissing(host);
         } else {
-            for (const item of host.items) ensureItem(host, item, mount);
+            for (const item of host.items) {
+                if (modes && item.id === "session-board") {
+                    mount.parent.querySelector(`[${ITEM}="session-board"]`)?.remove();
+                } else ensureItem(host, item, mount);
+            }
             reportMounted(host, mount);
         }
         place(host);
@@ -1221,6 +1230,8 @@ function watchShell(host: HostState, observer: MutationObserver): void {
             "aria-pressed",
             "data-app-shell-right-panel-full-width",
             sidebarScrollMarker,
+            productModeAttribute,
+            "aria-label",
             ...CONVERSATION_MARKERS,
         ],
     });
@@ -1229,7 +1240,13 @@ function watchShell(host: HostState, observer: MutationObserver): void {
 
 function shellChanged(mutation: MutationRecord): boolean {
     if (mutation.type === "childList") return true;
-    if (mutation.attributeName === sidebarScrollMarker) return true;
+    if (
+        mutation.attributeName === sidebarScrollMarker ||
+        mutation.attributeName === productModeAttribute
+    )
+        return true;
+    if (mutation.attributeName === "aria-label" && isElement(mutation.target))
+        return mutation.target.hasAttribute("data-codex-enhancer-mode");
     if (mutation.attributeName && CONVERSATION_MARKERS.includes(mutation.attributeName))
         return true;
     const element = mutation.target;
@@ -1247,6 +1264,7 @@ function stop(host: HostState, observer: MutationObserver): void {
         closePage(host);
     } finally {
         try {
+            host.modes?.stop();
             host.tasks?.stop();
         } finally {
             pruneItems(host);
@@ -1270,6 +1288,23 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
     };
     const mountTasks = options.mountTasks;
     if (mountTasks) {
+        host.modes = createModeMenu(
+            () =>
+                decideInteraction(
+                    {
+                        surface: host.page?.conversation
+                            ? "conversation"
+                            : host.page?.drawer
+                              ? "drawer"
+                              : "native",
+                    },
+                    "switch-mode",
+                ).allowed,
+            (active) => {
+                if (!active && host.page?.drawer) collapseBoard(host);
+                host.tasks?.show(active);
+            },
+        );
         host.tasks = taskSidebarSurface(
             (surface) =>
                 mountTasks(surface, (origin) => {

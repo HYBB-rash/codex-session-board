@@ -1,9 +1,5 @@
 <template>
-<div v-if="model?.taskSidebar" ref="viewSelector" class="task-view">
-    <span>任务分区</span>
-    <Selection :key="model.accountScope" id="sidebar-view" label="任务分区" :options="views" :selected="view" @choose="view = $event" />
-</div>
-<div v-if="model?.taskSidebar" v-show="showEnhancer" :key="model.accountScope" class="tasks">
+<div v-if="model" ref="taskList" v-show="showEnhancer" :key="model.accountScope" class="tasks">
     <div class="task-tools">
         <Selection v-if="showEnhancer" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
                    :selected="scope" :search="projectSearch" @choose="scope = $event" />
@@ -95,32 +91,28 @@ import { type EditorPorts, saveSessionEdit, stateEdit } from "../../edit/edits";
 import SessionEditor from "../../edit/SessionEditor.vue";
 import { type BoardSession, canChooseSessionState, cloudSourceLabels } from "../../session";
 import { matchesSession, type SessionChanges } from "../../session-changes";
-import { tryBrowserStorage } from "../../shared/browser-storage";
 import SideChatActivity from "../../shared/card/SideChatActivity";
 import { type Choice, Selection } from "../../shared/selection";
 import { groupSessionColumns } from "../../sorting";
 
-const { board, changes, mainConversation, setEnhancerVisible, expand } = defineProps<{
+const { board, changes, active, mainConversation, setEnhancerVisible, expand } = defineProps<{
     board: TaskSidebarBoard;
+    active: Readonly<Ref<boolean>>;
     changes: SessionChanges;
     mainConversation: Readonly<Ref<MainConversation | null>>;
     setEnhancerVisible: (visible: boolean) => void;
     expand: (origin: HTMLElement) => void;
 }>();
 const model = shallowRef<ReturnType<TaskSidebarBoard["snapshot"]>>();
-const viewKey = "codex-enhancer:task-sidebar-view";
-const savedView = tryBrowserStorage(() => localStorage.getItem(viewKey));
-const view = ref<"enhancer" | "native">(savedView === "native" ? "native" : "enhancer");
 const scope = ref<SidebarScope>("all");
-const views = [{ id: "enhancer", name: "按状态浏览" }, { id: "native", name: "原生分区" }] as const;
 watch(() => model.value?.accountScope, (next, previous) => {
     if (previous !== undefined && next !== previous) scope.value = "all";
 });
 const openByStatus = ref<Record<string, boolean>>({});
-const showEnhancer = computed(() => model.value?.taskSidebar === true && view.value === "enhancer");
+const showEnhancer = computed(() => !!model.value && active.value);
 const message = ref("");
 const editor = useTemplateRef("editor");
-const viewSelector = useTemplateRef("viewSelector");
+const taskList = useTemplateRef("taskList");
 const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
 const deferring = ref(false);
@@ -128,7 +120,6 @@ const taskStates = computed(() => model.value?.states ?? visibleStates("four"));
 let stop: (() => void) | undefined;
 let opening = 0;
 
-watch(view, (mode) => tryBrowserStorage(() => localStorage.setItem(viewKey, mode)));
 watch(
     showEnhancer,
     (visible) => {
@@ -279,7 +270,7 @@ function sameAccount(card: BoardSession) {
 }
 
 function sidebarElement<ElementType extends HTMLElement>(selector: string) {
-    const root = viewSelector.value?.getRootNode();
+    const root = taskList.value?.getRootNode();
     return root instanceof ShadowRoot ? root.querySelector<ElementType>(selector) : undefined;
 }
 
@@ -332,7 +323,7 @@ const editorPorts: EditorPorts = {
         await nextTick();
         if (!sameAccount(card)) return;
         const title = sidebarElement<HTMLButtonElement>(`[data-task-id="${CSS.escape(card.id)}"]`);
-        (title?.closest("details[open]") ? title : sidebarElement<HTMLButtonElement>("#sidebar-view"))?.focus();
+        (title?.closest("details[open]") ? title : sidebarElement<HTMLButtonElement>("#sidebar-project-scope"))?.focus();
     },
 };
 
@@ -352,7 +343,7 @@ onMounted(() => {
         if (dragged.value && !snapshot.sessions.some(({id}) => id === dragged.value?.id))
             endDrag();
         model.value = snapshot;
-    }, () => view.value === "enhancer");
+    }, () => active.value);
 });
 onUnmounted(() => {
     opening++;
