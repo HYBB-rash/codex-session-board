@@ -10,6 +10,7 @@ const tests = spawnSync(
     [
         "--test",
         "dist/**/*.test.js",
+        "acceptance/session-directory.test.mjs",
         "scripts/check-tsx-render.test.mjs",
         "scripts/format-tsx.test.mjs",
         "scripts/check-composer-boundary.test.mjs",
