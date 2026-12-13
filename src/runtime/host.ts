@@ -1000,6 +1000,8 @@ function collapseBoard(host: HostState) {
     const page = host.page;
     if (!page?.drawer || !allowed(host, "collapse")) return;
     const { panel, drawer } = page;
+    const focus = panel.firstElementChild?.shadowRoot?.activeElement;
+    if (isHtmlElement(focus) && focus.id !== BOARD_COLLAPSE) drawer.focus = focus;
     delete host.page;
     host.parked = page;
     host.cover(false);
@@ -1285,6 +1287,7 @@ function watchShell(host: HostState, observer: MutationObserver): void {
             "inert",
             "aria-hidden",
             "aria-expanded",
+            "aria-controls",
             "aria-pressed",
             "data-app-shell-right-panel-full-width",
             sidebarScrollMarker,
@@ -1303,6 +1306,14 @@ function shellChanged(mutation: MutationRecord): boolean {
         mutation.attributeName === productModeAttribute
     )
         return true;
+    if (
+        (mutation.attributeName === "aria-expanded" ||
+            mutation.attributeName === "aria-controls") &&
+        isElement(mutation.target)
+    )
+        return mutation.target.matches(
+            '[data-sidebar-navigation-root] nav button[aria-haspopup="menu"], [data-thread-summary-panel-toggle]',
+        );
     if (mutation.attributeName === "aria-label" && isElement(mutation.target))
         return mutation.target.hasAttribute("data-codex-enhancer-mode");
     if (mutation.attributeName && CONVERSATION_MARKERS.includes(mutation.attributeName))

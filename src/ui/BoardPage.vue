@@ -285,7 +285,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from "vue";
 import ArchiveHistory from "./archive/ArchiveHistory.vue";
 import RecentResults from "./archive/RecentResults.vue";
 import type { RecentResult } from "./archive/recent-results";
@@ -348,6 +348,7 @@ onMounted(() => {
         props.filterMemory,
         props.changes,
     );
+    if (props.visible) watch(props.visible, board.value.setVisible, { immediate: true, flush: "sync" });
 });
 onBeforeUnmount(() => {
     props.conversation?.close();

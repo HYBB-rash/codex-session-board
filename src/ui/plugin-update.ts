@@ -81,10 +81,16 @@ export function createPluginUpdate(
     }
 
     void read();
-    const timer = window.setInterval(read, 2000);
+    let timer: number | undefined = window.setInterval(read, 2000);
     return {
         view,
         start: () => read(true),
+        setVisible(visible: boolean) {
+            if (visible === (timer !== undefined)) return;
+            window.clearInterval(timer);
+            timer = visible ? window.setInterval(read, 2000) : undefined;
+            if (visible) void read();
+        },
         dispose() {
             window.clearInterval(timer);
             generation++;

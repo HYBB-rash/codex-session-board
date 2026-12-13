@@ -82,7 +82,11 @@ function desktop(command) {
         case "project-registry":
             return { entries: [], canCreate: true, canEdit: true, canRemove: true };
         case "watch-workspace":
+            return true;
         case "watch-main-conversation":
+            document
+                .querySelector(`[data-codex-enhancer-main-watch="${command.id}"]`)
+                .setAttribute("data-codex-enhancer-product-mode", "work");
             return true;
         case "open":
             opened = [command.hostId, command.threadId];
@@ -258,8 +262,95 @@ async function disconnectWhileOpening() {
     next.click();
 }
 
+function observeIntervals() {
+    const intervals = new Map();
+    const start = window.setInterval.bind(window);
+    const stop = window.clearInterval.bind(window);
+    window.setInterval = (callback, delay, ...args) => {
+        const id = start(callback, delay, ...args);
+        intervals.set(id, delay);
+        return id;
+    };
+    window.clearInterval = (id) => {
+        intervals.delete(id);
+        stop(id);
+    };
+    return () => [...intervals.values()].sort();
+}
+
+function fixtureMenu() {
+    const control = document.getElementById("mode");
+    const menu = document.getElementById("choices");
+    control.onkeydown = (event) => {
+        if (event.key === "Enter") control.ariaExpanded = "false";
+    };
+    return async () => {
+        control.ariaExpanded = "true";
+        const choice = await until(
+            () => menu.querySelector("[data-codex-enhancer-choice]"),
+            "third mode",
+        );
+        choice.click();
+        await until(
+            () => control.ariaLabel === "Mode Enhancer" && control.ariaExpanded === "false",
+            "selected mode",
+        );
+    };
+}
+
+async function repeatDrawer(opener, enter, intervals) {
+    const tasks = document.querySelector("[data-codex-enhancer-tasks]");
+    const watch = tasks.getAttribute("data-codex-enhancer-main-watch");
+    const hot = root();
+    const expected = intervals();
+    const services = ipcRenderer.listenerCount("codex-enhancer:board-relay");
+    const visits = new Set();
+    for (let i = 0; i < 20; i++) {
+        visits.add(panel().getAttribute("data-codex-enhancer-workspace-watch"));
+        const field = root().getElementById("refresh");
+        field.focus();
+        if (root().activeElement !== field) throw Error(`could not focus refresh ${i}`);
+        root().getElementById("board-collapse").click();
+        await until(
+            () => !panel() && tasks.shadowRoot.activeElement === opener,
+            "collapsed to handle",
+        );
+        if (
+            intervals().length !== 1 ||
+            document.querySelector("[data-codex-enhancer-workspace-watch]")
+        )
+            throw Error(`retained drawer polling or route ${i}: ${intervals()}`);
+        tasks.setAttribute("data-codex-enhancer-product-mode", i % 2 ? "work" : "codex");
+        await until(() => !opener.checkVisibility(), "native mode restored");
+        await enter();
+        if (panel() || !opener.checkVisibility() || !hot.host.isConnected)
+            throw Error("mode re-entry lost the hidden board");
+        opener.click();
+        await until(
+            () => root()?.activeElement === field,
+            `restored focus ${i} ${root() === hot} ${root()?.activeElement?.id} ${field.isConnected} ${intervals()}`,
+        );
+        if (
+            root() !== hot ||
+            intervals().join() !== expected.join() ||
+            tasks.getAttribute("data-codex-enhancer-main-watch") !== watch ||
+            ipcRenderer.listenerCount("codex-enhancer:board-relay") !== services
+        )
+            throw Error(`resource count changed in cycle ${i}`);
+    }
+    check(
+        "twenty visits with one service, stable timers and a new route per opening",
+        [visits.size, services, expected],
+        [20, 1, [2000, 4000, 4000]],
+    );
+}
+
 async function run(entry) {
-    document.body.innerHTML = `<nav><button data-sidebar-destination>Chats</button></nav>
+    const intervals = observeIntervals();
+    document.body.innerHTML = `<script type="module" src="/assets/348410.72fffc68ce.js"></script>
+        <div data-sidebar-navigation-root="true"><nav><button id="mode" aria-label="Mode Work" aria-haspopup="menu" data-size="lg" data-optically-align="start" aria-controls="choices"><span class="sr-only">Work</span></button></nav></div>
+        <div role="menu" id="choices"><div role="menuitem"><div><span><span>Work</span><span>Work description</span></span><svg></svg></div></div><div role="menuitem">Codex</div></div>
+        <nav><button data-sidebar-destination>Chats</button></nav>
         <div data-app-shell-frame><header data-app-shell-titlebar style="height:36px">
         <div data-app-shell-header-slot="end"><div><div></div></div></div></header>
         <div data-app-shell-workspace style="height:760px;display:flex"><aside style="width:260px">
@@ -277,8 +368,12 @@ async function run(entry) {
                 ?.shadowRoot?.getElementById("board-expand"),
         "expand",
     );
+    const enter = fixtureMenu();
+    check("official sidebar before selecting Enhancer", opener.checkVisibility(), false);
+    await enter();
     opener.click();
     await until(() => card(ssh) && card("local"), "same ID on both hosts");
+    await repeatDrawer(opener, enter, intervals);
     await disconnect("local", false);
     for (const focused of [false, true]) {
         await connection(true);
@@ -286,6 +381,7 @@ async function run(entry) {
     }
     await disconnectWhileOpening();
     window.__codexEnhancerHost.stop();
+    check("timers after shutdown", intervals(), []);
 }
 
 ipcRenderer.once("fixture:start", async (_event, entry) => {

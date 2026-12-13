@@ -639,6 +639,7 @@ export function startBoardPage(
     const unmountResults = desktopResults?.mount(
         () =>
             root.isConnected &&
+            root.checkVisibility() &&
             !document.hidden &&
             document.hasFocus() &&
             !root.querySelector("dialog[open], #recent-results-list:popover-open"),
@@ -660,7 +661,15 @@ export function startBoardPage(
     const stopNativeChanges = watch(changes.nativeRevision, () => void reload());
     const pluginUpdate = createPluginUpdate(request);
     browse.filters.update(displaySnapshot(), snapshot());
-    const poll = window.setInterval(load, 4000);
+    let poll: number | undefined = window.setInterval(load, 4000);
+    function setVisible(visible: boolean) {
+        if (lifetime.signal.aborted || visible === (poll !== undefined)) return;
+        window.clearInterval(poll);
+        poll = visible ? window.setInterval(load, 4000) : undefined;
+        pluginUpdate.setVisible(visible);
+        if (visible) void reload();
+        else board.drag.cancel();
+    }
     window.addEventListener(
         "beforeunload",
         (event) => {
@@ -709,6 +718,7 @@ export function startBoardPage(
 
     return {
         unmount,
+        setVisible,
         requestRefresh,
         refreshing: () => refreshing.value,
         busy,
