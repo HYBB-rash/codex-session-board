@@ -7,7 +7,7 @@ const directoryNotification =
 const replyNotification =
     /^(turn\/completed|thread\/(reverted|archived|unarchived)|codex\/event\/thread_rolled_back)$/;
 const executionNotification =
-    /^(serverRequest\/resolved|item\/completed|thread\/realtime\/closed)$/;
+    /^(serverRequest\/resolved|thread\/readState\/changed|item\/completed|thread\/realtime\/closed)$/;
 type NativeNotification = NonNullable<ReturnType<DesktopConnection["receive"]>>;
 type Observer = Pick<
     BoardService,

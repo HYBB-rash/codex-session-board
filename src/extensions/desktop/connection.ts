@@ -39,7 +39,7 @@ declare const replicaBrand: unique symbol;
 
 export type LogicalSectionId = string & { readonly [logicalBrand]: true };
 export type HostSectionId = string & { readonly [replicaBrand]: true };
-const interactiveSources = ["cli", "vscode", "appServer"];
+const interactiveSources = ["cli", "vscode", "appServer", "exec"];
 
 export interface ThreadRef {
     hostId: HostId;
@@ -316,6 +316,8 @@ export function interactiveThread(thread: Thread): boolean {
 }
 
 export function interactiveSource(thread: Thread) {
+    if (thread.source === "exec")
+        return thread.ephemeral === false && !thread.attachedToThreadId && !thread.parentThreadId;
     return (
         !thread.ephemeral &&
         (thread.source === undefined ||

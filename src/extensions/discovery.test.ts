@@ -4996,7 +4996,7 @@ test("discovery pages interactive sources across all providers and keeps the new
         row("child" as ThreadId, { source: { subAgent: "review" } }),
     ];
     native.list = (_host, args) => {
-        assert.deepEqual(args.sourceKinds, ["cli", "vscode", "appServer"]);
+        assert.deepEqual(args.sourceKinds, ["cli", "vscode", "appServer", "exec"]);
         assert.deepEqual(args.modelProviders, []);
         assert.equal(args.limit, 2);
         if (args.archived) return { data: [], nextCursor: null };
@@ -5828,4 +5828,52 @@ test("native wakes coalesce by thread, keep changes during reads and never scan 
     assert.equal(updates.at(-1), "review");
     assert(!history.includes(second));
     assert.equal(listings, 0);
+});
+
+test("persistent exec sessions require matching directory and history while internal rows stay out", async (context) => {
+    const { service, native, settings } = fixture(context);
+    settings.pageSize = 50;
+    const thread = row(first, {
+        source: "exec",
+        status: { type: "idle" },
+        path: "/fixture/exec",
+        sessionId: "branch",
+    });
+    const other = row(second, { source: "exec", status: { type: "idle" }, path: "/fixture/other" });
+    const privateRow = row(crypto.randomUUID() as ThreadId, { source: "exec", ephemeral: true });
+    const unknown = row(crypto.randomUUID() as ThreadId, { source: { custom: "unknown" } });
+    const attached = row(crypto.randomUUID() as ThreadId, {
+        source: "exec",
+        attachedToThreadId: first,
+    });
+    native.list = (_host, p) => ({
+        data:
+            p.archived || !p.sourceKinds.includes("exec")
+                ? []
+                : [thread, other, privateRow, unknown, attached],
+        nextCursor: null,
+    });
+    native.read = (_host, id) => (id === first ? thread : { ...other, ephemeral: true });
+    native.history = () => [
+        { id: "one", status: "completed", items: [{ type: "userMessage", id: "m" }] },
+    ];
+    await service.refresh();
+    const snapshot = service.snapshot();
+    assert.deepEqual(
+        snapshot.sessions.map((c) => c.id),
+        [first],
+    );
+    const card = snapshot.sessions[0];
+    assert(card?.canArchive && !card.readOnly);
+    assert.deepEqual(
+        snapshot.recoveringSessions.map((c) => c.id),
+        [second],
+    );
+    const saved = await service.update({ ...archiveClick(card), intent: "defer" });
+    assert.equal(saved.session.state, "deferred");
+    native.read = () => ({ ...thread, path: "/fixture/different" });
+    service.notice(localHostId, first);
+    await service.reconcile();
+    assert.deepEqual(service.snapshot().sessions, []);
+    await assert.rejects(service.request("/api/open", { id: first }));
 });

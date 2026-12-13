@@ -306,7 +306,7 @@ export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
 
 const historyPollBudgetMs = 3000;
 const tailReviewMs = 30000;
-const catalogIntervalMs = 16000;
+const catalogIntervalMs = 12000;
 const activeReviewMs = 4000;
 const taskReadBackoffMs = 30000;
 const unsupportedOperation = "当前看板尚未接入这项操作";
@@ -359,7 +359,8 @@ function pendingHostRead(observed: HistoryRead, execution: Phase | undefined) {
     return observed.phaseKey !== undefined && observed.phaseKey !== execution?.key;
 }
 
-function initialTurnCheck(status: Thread["status"], read: Turn | undefined, historical: boolean) {
+function initialTurnCheck({ status, source }: Thread, read: Turn | undefined, historical: boolean) {
+    if (source === "exec") return "verify";
     if (!read)
         return status.type === "idle" || status.type === "notLoaded" ? "history" : "uncertain";
     if (historical && runtimePhase(status, read)?.state === "review") return "history";
@@ -709,7 +710,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return (
             peers.find(({ thread }) => ["active", "systemError"].includes(thread.status.type)) ??
             (turnId
-                ? peers.find(({ hostId, id }) => currentHistoryRead(hostId, id)?.turnId === turnId)
+                ? peers.find(({ hostId, id }) => {
+                      const observed = currentHistoryRead(hostId, id);
+                      return (
+                          observed?.turnId === turnId && !observed.phaseUncertain && !observed.error
+                      );
+                  })
                 : undefined)
         );
     }
@@ -1936,7 +1942,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 .data[0];
             const check = current.execution
                 ? "verify"
-                : initialTurnCheck(thread.status, read, timeout !== undefined);
+                : initialTurnCheck(thread, read, timeout !== undefined);
             const inspected =
                 check === "verify"
                     ? await inspectLifecycle(connection, thread.id, current, timeout)
@@ -2090,7 +2096,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const confirmed = host?.tasks?.confirmedAt;
         return {
             writable: ready && canWrite(runtime.settings, threadId),
-            canDefer: ready && canDeferLifecycle(record.execution ?? state),
+            canDefer:
+                ready &&
+                canWrite(runtime.settings, threadId) &&
+                canDeferLifecycle(record.execution ?? state),
             lifecycleManaged: true as const,
             ...(confirmed !== undefined && { taskStateConfirmedAt: confirmed }),
         };
@@ -2103,7 +2112,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         record: CardRecord,
         { live, archived, writable }: { live: boolean; archived: boolean; writable: boolean },
     ) {
-        const peer = hostId === localHostId ? sharedTaskExecution(thread.id) : undefined;
+        const peer =
+            hostId === localHostId && thread.status.type !== "active"
+                ? sharedTaskExecution(thread.id)
+                : undefined;
         const archiveReason = archiveBlocked(
             peer?.thread ?? thread,
             record,
@@ -2544,6 +2556,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             current.execution?.turnId,
             timeout,
         );
+        requireExecutionIdentity(connection, before, latest);
         const correction = await verifyCorrection(connection, id, current, latest, timeout);
         const boundary = await readBoundary(connection, id, latest, before.status, timeout);
         const thread = await desktop.read(connection, id, false, timeout);
@@ -2559,6 +2572,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ? evidence
                 : "unverified";
         return { thread, latest: ordered ? latest : undefined, phase, orderedTurns };
+    }
+
+    function requireExecutionIdentity(connection: HostConnection, actual: Thread, turn?: Turn) {
+        const listed = runtime.hosts.get(connection.hostId)?.active.get(actual.id);
+        if (listed?.source !== "exec" && actual.source !== "exec") return;
+        if (
+            listed?.source !== actual.source ||
+            !listed?.path ||
+            actual.path !== listed.path ||
+            actual.sessionId !== listed.sessionId ||
+            !interactiveThread(actual) ||
+            !turnInput(turn)
+        )
+            throw new Error("独立执行会话的持久身份或输入尚未核实");
     }
 
     function sameHistoryBranch(before: Thread, after: Thread) {
@@ -3481,6 +3508,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const context = await freshContext(owner);
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
         requireAccountVisit(owner);
+        requireExecutionIdentity(connection, before, latest);
         const position = taskPlacement(card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
         await verifyHostRevision(connection, card.threadId, record);
@@ -3496,6 +3524,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         )
             throw new NewInputError("归档核对期间最新轮次已变更");
         const after = await desktop.read(connection, card.threadId, false);
+        requireExecutionIdentity(connection, after, confirmed);
         verifyArchiveInput(item, after, confirmed, boundary);
         if (!sameHistoryBranch(before, after))
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
