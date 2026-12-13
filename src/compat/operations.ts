@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 import { object } from "../object.js";
 import { operationMetadata, operationRegistry, type Schema } from "./operation-registry.js";
 
+import { retiredRequest } from "./protocol.js";
+
 export { object };
 export type BoardRequest = (path: string, body?: object) => Promise<unknown>;
 export const assetsDirectory = join(__dirname, "..", "board-assets");
@@ -52,6 +54,8 @@ function matches(schema: Schema, value: unknown): boolean {
 }
 
 export function argumentsFor(operation: Operation, payload: unknown): object | undefined {
+    if (operation.action === "Sort" && object<"state">(payload)?.state === "todo")
+        throw new Error(retiredRequest);
     if (!matches(operation.schema, payload)) {
         if (operation.action === "SshSetup")
             throw new Error("旧版连接操作已停用，请更新客户端后打开 Codex 远程连接设置");

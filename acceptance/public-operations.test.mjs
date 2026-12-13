@@ -364,18 +364,17 @@ test("same-version column sorts share a ledger revision across concurrent writes
     const rejected = results.find(({ status }) => status === "rejected");
     assert.match(String(rejected.reason), /排序已变更/);
     const todo = { ...request, state: "todo" };
-    assert.deepEqual(await client.request(path, todo), {
-        ok: true,
-        state: "todo",
-        preference: { field: "updated_at", direction: "asc", version: 1 },
-    });
+    const before = board.persisted();
+    await assert.rejects(client.request(path, todo), /已退役/);
+    await assert.rejects(board.service.request(path, todo), /排序不合法/);
+    assert.deepEqual(board.persisted(), before);
     board.reopen();
     await board.service.refresh();
     const { columnSorts } = await client.request("/api/sessions");
     assert.deepEqual(columnSorts.review, { field: "created_at", direction: "asc", version: 1 });
-    assert.deepEqual(columnSorts.todo, { field: "updated_at", direction: "asc", version: 1 });
+    assert.equal(Object.hasOwn(columnSorts, "todo"), false);
     await assert.rejects(client.request(path, request), /排序已变更/);
-    await assert.rejects(client.request(path, todo), /排序已变更/);
+    await assert.rejects(client.request(path, todo), /已退役/);
     await client.request(path, { ...request, field: "created_at", direction: "desc", version: 1 });
     board.reopen();
     const reopened = await client.request("/api/sessions");
@@ -455,7 +454,7 @@ test("recent reply sorting is scoped, responds to completion, and preserves roll
             direction: "asc",
             version: 0,
         }),
-        /排序不合法/,
+        /已退役/,
     );
     settings.recentReplySort = false;
     await board.step("restart");

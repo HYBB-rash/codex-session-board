@@ -1,4 +1,4 @@
-import { columnSortValues, todoSortColumn } from "../extensions/column-sort.js";
+import { columnSortValues } from "../extensions/column-sort.js";
 import { labels } from "../extensions/placement.js";
 import { projectActions } from "../extensions/project-management-types.js";
 import { sessionIntents } from "../extensions/session-intent.js";
@@ -68,7 +68,7 @@ const editCard = fields(
 );
 const sortColumn = fields(
     {
-        state: oneOf(...states, todoSortColumn),
+        state: oneOf(...states),
         field: oneOf(...columnSortValues.field),
         direction: oneOf(...columnSortValues.direction),
         version: integer,
