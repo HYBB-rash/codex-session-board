@@ -5993,3 +5993,44 @@ test("a one-item cold budget drains unseen histories before the next directory s
         rows.map((r) => r.id),
     );
 });
+
+test("a directory event during a scan cannot be acknowledged by an older listing", {
+    timeout: 5000,
+}, async (context) => {
+    const { service, native } = fixture(context);
+    const started = deferred<void>();
+    const proceed = deferred<void>();
+    context.after(() => proceed.resolve());
+    let hold = false;
+    let visible = false;
+    let listings = 0;
+    const thread = row(first, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+    native.list = async (_host, { archived }) => {
+        if (archived) return { data: [], nextCursor: null };
+        listings++;
+        const data = visible ? [thread] : [];
+        if (hold) {
+            hold = false;
+            started.resolve();
+            await proceed.promise;
+        }
+        return { data, nextCursor: null };
+    };
+    native.read = () => thread;
+    native.history = () => [
+        { id: "new", status: "completed", items: [{ type: "userMessage", id: "input" }] },
+    ];
+    await service.refresh();
+    listings = 0;
+    hold = true;
+    const firstRead = service.refresh();
+    await started.promise;
+    visible = true;
+    for (let i = 0; i < 10; i++) service.directoryChanged(localHostId);
+    const followup = service.reconcile();
+    proceed.resolve();
+    await Promise.all([firstRead, followup]);
+    await service.reconcile(true);
+    assert.equal(listings, 2);
+    assert.equal(service.snapshot().sessions[0]?.id, first);
+});

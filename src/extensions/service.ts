@@ -868,6 +868,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     let lastCatalog = 0;
+    let catalogGeneration = 0;
     let targeted: Promise<void> | undefined;
     const enqueueObservation = serialQueue();
 
@@ -875,12 +876,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (targeted) await targeted.catch(() => undefined);
         signal?.throwIfAborted();
         if (!runtime.refreshing) {
+            const generation = catalogGeneration;
             const preparing = prepareBoardAccount();
             runtime.preparing = preparing;
             runtime.refreshing = preparing
                 .then(readBoardHosts)
                 .then(() => {
-                    lastCatalog = Date.now();
+                    if (catalogGeneration === generation) lastCatalog = Date.now();
                     publishSnapshot();
                 })
                 .catch((error: unknown) => {
@@ -1474,7 +1476,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (name !== "identity" && !/\.(json|archive|settled)$/.test(name)) return;
             const thread = name.split(".")[0];
             if (isThreadId(thread) && name.endsWith(".json")) notice(hostId, thread);
-            else lastCatalog = 0;
+            else directoryChanged(hostId);
             changed = true;
         });
         return changed;
@@ -1586,24 +1588,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function reconcile(tick = false) {
-        return enqueueObservation(async () => {
-            await runtime.refreshing?.catch(() => undefined);
-            signal?.throwIfAborted();
-            if (tick) collectDue();
+        return enqueueObservation(() => reconcilePending(tick));
+    }
+
+    async function reconcilePending(tick: boolean) {
+        await runtime.refreshing?.catch(() => undefined);
+        signal?.throwIfAborted();
+        if (tick) collectDue();
+        if (needsDirectory()) return refresh();
+        const owner = await freshContext().catch(() => undefined);
+        if (!owner) return refresh();
+        if (runtime.refreshing) {
+            await runtime.refreshing;
+            requireAccountVisit(owner);
             if (needsDirectory()) return refresh();
-            const owner = await freshContext().catch(() => undefined);
-            if (!owner) return refresh();
-            if (
-                runtime.refreshing ||
-                !runtime.runtimeDirty.size ||
-                runtime.settings.taskState !== "host"
-            )
-                return;
-            targeted = checkNotices(owner).finally(() => {
-                targeted = undefined;
-            });
-            return targeted;
+        }
+        if (!runtime.runtimeDirty.size || runtime.settings.taskState !== "host") return;
+        targeted = checkNotices(owner).finally(() => {
+            targeted = undefined;
         });
+        return targeted;
     }
 
     function turnRetry(connection: HostConnection, thread: Thread) {
@@ -4499,7 +4503,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function directoryChanged(host: HostId) {
-        if (!hostManagementError(host)) lastCatalog = 0;
+        if (hostManagementError(host)) return;
+        catalogGeneration++;
+        lastCatalog = 0;
     }
 
     return {
