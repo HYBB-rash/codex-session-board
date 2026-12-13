@@ -5,8 +5,12 @@ import { join } from "node:path";
 import { cloudRouteMarkers } from "../../dist/extensions/desktop/cloud.js";
 import { historyRequestMarkers } from "../../dist/extensions/desktop/cloud-history.js";
 import { nativeCloudMarkers } from "../../dist/extensions/desktop/cloud-native-actions.js";
+import { accountKey } from "../../dist/extensions/desktop/identity.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
 import { linuxProcess } from "../../dist/installer/official/linux-process.js";
+import { cloudCatalogueStore } from "../../dist/runtime/board/authority/cloud-catalog-store.js";
+import { createHistorySync } from "../../dist/runtime/board/authority/cloud-history-sync.js";
+import { cloudWorkspaceScope } from "../../dist/runtime/board/authority/storage.js";
 import { connect, model, seedIdentity, targets, until } from "./composer/native-composer-cdp.mjs";
 
 function registerWindow() {
@@ -161,51 +165,133 @@ function seedDirectory({ account, markers, routes, id }) {
     };
 }
 
-async function verifyHistory(client, read) {
-    await client.call((markers) => {
-        const { loader } = window.cloudProbeFixture;
-        const keys = Object.keys(loader.m).filter((key) =>
-            markers.every((part) => loader.m[key].toString().includes(part)),
+function interceptHistory({ markers, account }) {
+    const fixture = window.cloudProbeFixture;
+    const { loader } = fixture;
+    const keys = Object.keys(loader.m).filter((key) =>
+        markers.every((part) => loader.m[key].toString().includes(part)),
+    );
+    if (keys.length !== 1 || typeof loader(keys[0]).Request.safeGet !== "function")
+        throw Error("directory request module unavailable");
+    const transport = loader("VDGE")._n.getInstance();
+    const original = transport.get;
+    const calls = [];
+    fixture.restoreHistory = () => {
+        transport.get = original;
+        return calls;
+    };
+    function row(index, archived) {
+        return {
+            id: `00000001-0000-4000-8000-${String(index).padStart(12, "0")}`,
+            title: `Session ${index}`,
+            is_archived: archived,
+            conversation_origin: index % 2 ? "tpp" : null,
+            workspace_id: account.accountId,
+        };
+    }
+    function page({ pathname, searchParams: params }) {
+        if (pathname === "/gizmos/snorlax/sidebar")
+            return {
+                items: [
+                    { gizmo: { gizmo: { id: "g-p-test", display: { name: "Test Project" } } } },
+                ],
+                cursor: null,
+            };
+        if (pathname === "/gizmos/g-p-test/conversations")
+            return { items: [row(163, false)], cursor: null };
+        if (pathname !== "/conversations") throw Error("unexpected history endpoint");
+        const archived = params.get("is_archived") === "true";
+        const offset = Number(params.get("offset"));
+        const total = archived ? 1 : 162;
+        const items = Array.from({ length: Math.min(total - offset, 100) }, (_, index) =>
+            row(archived ? 162 : index + offset, archived),
         );
-        if (keys.length !== 1) throw Error("directory request module unavailable");
-        const { Request } = loader(keys[0]);
-        const original = Request.safeGet;
-        const calls = [];
-        if (typeof original !== "function") throw Error("missing safeGet");
-        window.cloudProbeFixture.restoreHistory = () => {
-            Request.safeGet = original;
-            return calls;
-        };
-        Request.safeGet = async (path, { parameters, assertRequestCurrent, signal }) => {
-            assertRequestCurrent();
-            signal.throwIfAborted();
-            calls.push(path);
-            if (parameters.query.expand === false)
-                return { items: [], offset: 0, limit: 100, total: 0 };
-            return { items: [], cursor: null };
-        };
-    }, historyRequestMarkers);
-    try {
-        for (const page of [
-            { kind: "history", archived: false, offset: 0 },
-            { kind: "history", archived: true, offset: 0 },
-            { kind: "projects", cursor: null },
-            { kind: "project", projectId: "g-p-test", cursor: null },
-        ]) {
-            const result = await read({ action: "sync-page", page, run: crypto.randomUUID() });
-            assert.deepEqual(result.rows, []);
-            assert.equal(result.next, null);
+        return { items, offset, limit: 100, total };
+    }
+    transport.get = async function (url, headers, signal, current, expected, ...rest) {
+        if (
+            !current ||
+            !signal ||
+            expected?.accountId !== account.accountId ||
+            expected.userId !== account.userId
+        )
+            return original.call(this, url, headers, signal, current, expected, ...rest);
+        current();
+        signal.throwIfAborted();
+        calls.push(url);
+        if (calls.length === 1) {
+            fixture.waiting = true;
+            return new Promise((_, reject) =>
+                signal.addEventListener(
+                    "abort",
+                    () => {
+                        fixture.aborted = true;
+                        reject(signal.reason);
+                    },
+                    { once: true },
+                ),
+            );
         }
+        if (calls.length === 3) throw Object.assign(Error("429"), { status: 429 });
+        return { status: 200, headers: {}, body: page(new URL(url, "https://example.invalid")) };
+    };
+}
+
+async function verifyHistory(client, read, account) {
+    const root = join(process.env.XDG_DATA_HOME, "directory-test");
+    const scope = cloudWorkspaceScope(accountKey(account));
+    const store = cloudCatalogueStore(root);
+    const open = () => createHistorySync(root, store);
+    const access = {
+        current() {},
+        read: (page, run) => read({ action: "sync-page", page, run }),
+        stop(run) {
+            void read({ action: "stop-sync", run });
+        },
+    };
+    await client.call(interceptHistory, { markers: historyRequestMarkers, account });
+    const start = performance.now();
+    try {
+        const first = open();
+        const run = first.run(scope, "start", access);
+        await until(() => client.evaluate("window.cloudProbeFixture.waiting"), "first page");
+        first.stop(scope);
+        await run;
+        assert.equal(await client.evaluate("window.cloudProbeFixture.aborted"), true);
+        assert.equal(first.progress(scope).count, 0);
+        await first.run(scope, "resume", access);
+        assert.match(first.progress(scope).message, /限流/);
+        assert.equal(store.snapshot(scope).conversations.length, 100);
+        const resumed = open();
+        await resumed.run(scope, "resume", access);
+        const progress = resumed.progress(scope);
+        assert.equal(progress.state, "read", progress.message);
+        assert.equal(progress.count, 164);
+        assert.equal(progress.requests, 7);
+        const { conversations } = store.snapshot(scope);
+        assert.equal(conversations.filter((row) => row.archived).length, 1);
+        assert.equal(conversations.filter((row) => row.projectId === "g-p-test").length, 1);
+        return {
+            requests: progress.requests,
+            count: progress.count,
+            aborted: 1,
+            limited: 1,
+            ms: Math.round(performance.now() - start),
+        };
     } finally {
         const calls = await client.evaluate("window.cloudProbeFixture.restoreHistory()");
+        const history = (offset, archive) =>
+            `/conversations?limit=100&offset=${offset}&order=updated&is_archived=${archive}&hide_snorlax=false&expand=false`;
         assert.deepEqual(calls, [
-            "/conversations",
-            "/conversations",
-            "/gizmos/snorlax/sidebar",
-            "/gizmos/{gizmo_id}/conversations",
+            history(0, false),
+            history(0, false),
+            history(100, false),
+            history(100, false),
+            history(0, true),
+            "/gizmos/snorlax/sidebar?conversations_per_gizmo=0&limit=50&owned_only=false",
+            "/gizmos/g-p-test/conversations?limit=50&owned_only=false",
         ]);
     }
-    return 4;
 }
 
 async function verifyClientData(client, account) {
@@ -224,7 +310,7 @@ async function verifyClientData(client, account) {
     assert(!JSON.stringify(directory).includes("fixture-only text"));
     const row = await read({ action: "read", id, expectedOrigin: "tpp" });
     assert.equal(row.id, id);
-    const historyRequests = await verifyHistory(client, read);
+    const history = await verifyHistory(client, read, account);
     const simulated = await verifyPages(client, read, directory, id);
     const watch = crypto.randomUUID();
     await client.call((watch) => {
@@ -250,7 +336,7 @@ async function verifyClientData(client, account) {
     assert.equal(offline.coverage, "offline");
     assert.deepEqual(offline.conversations, []);
     assert.deepEqual(native, { actions: true, route: true });
-    return { ...native, simulated, historyRequests, updates };
+    return { ...native, simulated, history, updates };
 }
 
 async function verifyPages(client, read, directory, id) {
