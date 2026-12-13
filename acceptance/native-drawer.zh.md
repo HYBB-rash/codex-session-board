@@ -1,5 +1,7 @@
 # 自定义侧栏与看板开合的独立验证
 
+三阶段合入结果见[原生三模式联合验收](native-integration.zh.md)。下文保留各次受验版本的观察。
+
 2026 年 12 月 13 日从 `75c0d0f1` 核对[现有宿主](../src/runtime/host.ts)和[任务侧栏](../src/ui/entry/desktop/TaskSidebar.vue)。[原生菜单验收](native-modes.zh.md)只验证官方两项。以下结果适用于旧展开与收回按钮，不能据此判定[第三种模式与抽屉交互](../docs/product-principles.zh.md#7-交互连续性)已通过。
 
 ## 三模式接入复验

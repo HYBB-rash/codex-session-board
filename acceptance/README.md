@@ -8,6 +8,7 @@
 [工作 3 运行时隔离](runtime-isolation.zh.md)记录服务所有权、重载清理、无界面观察和退出重启。
 [工作 4A 会话目录验证](session-directory.zh.md)记录各来源的身份和首条发送边界。
 [工作 4B 断线与逐条恢复复验](work-4b-recovery.zh.md)记录旧回执的到达顺序、归列读回与空轮次反例。
+[原生三模式联合验收](native-integration.zh.md)汇总三版 Desktop、双入口、操作回执、各会话来源和未验条件。
 [官方模式菜单与会话连续性](native-modes.zh.md)记录隔离窗口的菜单、原生分区及执行中轮次读回。
 [侧栏与看板开合](native-drawer.zh.md)记录不同窗口尺寸下的还焦、服务实例与原生执行轮次。
 [浮窗与三模式验收矩阵](native-interactions.zh.md)按界面模式和会话来源区分真实窗口、模拟回归与未验组合。
