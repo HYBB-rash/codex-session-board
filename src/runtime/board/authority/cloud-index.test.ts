@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -57,4 +57,18 @@ test("directory batches preserve legacy and missing identities without replaying
     });
     assert.equal(reopened.snapshot(scope)?.conversations[0]?.archived, true);
     assert.deepEqual(reopened.snapshot(scope)?.conflicts ?? [], []);
+});
+
+test("a damaged installation catalog cannot be silently replaced by a partial passive observation", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "index-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = cloudCatalogueStore(root);
+    const batch = { conversations: [row], checkedAt: 1, projects: [] };
+    store.merge(scope, batch);
+    const file = join(root, "cloud-catalogues", `${scope}.json`);
+    writeFileSync(file, "{");
+    assert.throws(() => store.merge(scope, batch), /损坏/);
+    assert.equal(readFileSync(file, "utf8"), "{");
+    store.merge("b".repeat(64), batch);
+    assert.equal(store.snapshot("b".repeat(64))?.conversations.length, 1);
 });

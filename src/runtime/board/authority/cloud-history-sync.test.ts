@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -17,7 +17,7 @@ function fixture(t: TestContext) {
     const catalogue = cloudCatalogueStore(dir);
     const scope = "b".repeat(64);
     const reopen = () => createHistorySync(dir, catalogue);
-    return { scope, reopen, catalogue };
+    return { dir, scope, reopen, catalogue };
 }
 const one = cloudConversation({
     id: crypto.randomUUID(),
@@ -181,4 +181,25 @@ test("explicit withdrawals outlive restarts and stale passive rows until a fresh
     catalogue.merge(scope, { ...visible, checkedAt: Date.now() + 2 }, true);
     assert.equal(catalogue.snapshot(scope)?.withdrawn, undefined);
     assert.equal(catalogue.snapshot(scope)?.conversations.length, 2);
+});
+
+test("a damaged checkpoint does not block directory access and can be replaced only by explicit restart", async (t) => {
+    const { dir, scope, reopen, catalogue } = fixture(t);
+    const sync = reopen();
+    const access = {
+        current() {},
+        stop() {},
+        async read() {
+            return { ...empty, rows: [one] };
+        },
+    };
+    await sync.run(scope, "start", access);
+    const folder = join(dir, "history-sync");
+    writeFileSync(join(folder, `${scope}.json`), "{");
+    assert.match(sync.progress(scope)?.message ?? "", /从头/);
+    assert.throws(() => sync.run(scope, "resume", access), /从头/);
+    assert.deepEqual(catalogue.snapshot(scope)?.conversations, [one]);
+    await sync.run(scope, "start", access);
+    assert.equal(sync.progress(scope)?.state, "read");
+    assert.ok(readdirSync(folder).some((name) => name.includes("damaged")));
 });

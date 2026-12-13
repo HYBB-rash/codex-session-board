@@ -304,7 +304,7 @@ function catalogueStorage(directory: string) {
             );
             return { ...snapshot, confirmedAt };
         } catch {
-            return null;
+            throw new Error("当前工作区的本机目录损坏，请从备份恢复");
         }
     }
 

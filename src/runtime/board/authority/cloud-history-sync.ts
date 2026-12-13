@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorText } from "../../../error-text.js";
 import { isCloudProjectId } from "../../../extensions/cloud-directory.js";
@@ -48,20 +48,36 @@ function validPosition(page: HistoryPageRequest | null) {
         page.kind === "projects" || (page.kind === "project" && isCloudProjectId(page.projectId))
     );
 }
-function load(file: string): Checkpoint | undefined {
+const damaged = "同步进度损坏，请从头同步";
+function load(file: string): Checkpoint | undefined | null {
     const data = allowErrno(() => readFileSync(file, "utf8"), "ENOENT");
     if (!data) return;
-    const value: Checkpoint = JSON.parse(data.value);
+    try {
+        const value: Checkpoint = JSON.parse(data.value);
+        return validCheckpoint(value) ? value : null;
+    } catch {
+        return null;
+    }
+}
+function validCheckpoint(value: Checkpoint) {
+    if (
+        typeof value.run !== "string" ||
+        typeof value.message !== "string" ||
+        typeof value.overlap !== "boolean" ||
+        !Number.isSafeInteger(value.skipped)
+    )
+        return false;
     if (
         !validPosition(value.page) ||
         !Array.isArray(value.ids) ||
         !value.ids.every(isThreadId) ||
         !value.projects.every(isCloudProjectId) ||
         !Array.isArray(value.cursors) ||
+        !value.cursors.every((cursor) => typeof cursor === "string") ||
         !Number.isSafeInteger(value.requests)
     )
-        throw new Error("同步进度异常，请重新同步");
-    return value;
+        return false;
+    return true;
 }
 function replace(file: string, expected: string | undefined, next: Checkpoint) {
     return runBoardStorageWrite([__filename], [file, expected, next], () =>
@@ -72,6 +88,7 @@ function replace(file: string, expected: string | undefined, next: Checkpoint) {
                 (previous?.run !== next.run && cloudWriterActive(previous?.writer))
             )
                 throw new Error("另一窗口正在同步目录");
+            if (previous === null) copyFileSync(file, `${file}.damaged-${randomUUID()}`);
             atomicWrite(file, next);
             return true;
         }),
@@ -188,7 +205,8 @@ export function createHistorySync(
         access.current();
         const file = path(scope);
         const previous = load(file);
-        const state = begin(mode === "resume" ? previous : undefined);
+        if (previous === null && mode === "resume") throw Error(damaged);
+        const state = begin(mode === "resume" ? (previous ?? undefined) : undefined);
         replace(file, previous?.run, state);
         let stopped = false;
         active.set(scope, () => {
@@ -241,6 +259,8 @@ export function createHistorySync(
         },
         progress(scope: string) {
             const state = load(path(scope));
+            if (state === null)
+                return { state: "paused" as const, count: 0, requests: 0, message: damaged };
             return state && report(state);
         },
     };
