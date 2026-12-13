@@ -61,3 +61,13 @@ node --test acceptance/verify-directory-overlap.mjs
 ```
 
 4B 可复用[目录夹具](session-directory.mjs)中的 `clientDirectory` 提供分页、延迟返回和账号切换。`activeIdentities(snapshot, scope)` 核对账号范围，合并未归档的普通卡片和恢复项，遇到重复或同时出现在归档历史的身份会报错。返回集合只适用于该快照，不能据此判断管理资格。读到本机末页不证明客户端已收录全部云端历史。
+
+## 分页中断与版本变化
+
+本机 RPM `26.1209.21633-1` 的 `app.asar` 中，`readStatus()` 为各个主机提供 `revision` 和 `isComplete`。`readPage()` 校验主机、筛选和排序，游标还记录时间与会话 ID，未见快照版本。本机表的主键为 `(host_id, thread_id)`，`conversation_origin` 是独立字段。`sourceHistory: false` 避开原生历史补查。这是安装包实现证据，不能推出翻页期间的云端一致性。
+
+`75152293` 的[模拟目录](session-directory.test.mjs)和[窗口读取](../src/extensions/desktop/cloud-client-data.test.ts)复验如下。
+
+- 重复游标时读取两页，第三页报错时保留前两页。旧会话缺页后保留上次进行中状态，编辑被拒。补齐后恢复，不重复写入。
+- 改变一次版本后从首页重读。新批中可核对详情的会话归列，只有首批出现的会话保留在恢复区。连续变化只读两轮，终点版本不可读时也不采用缓存轮次。
+- 持续前进且没有终点的游标在 200 页停止，显示上限提示。客户端仍在同步时单独提示，已核实的会话仍可逐条恢复。
