@@ -15,6 +15,7 @@ export interface Phase {
     correction?: { input: string; version: number };
     observedOn?: {
         scope: string;
+        ledger: string;
         thread: string;
         route: string;
         epoch: string;

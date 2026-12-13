@@ -9,6 +9,7 @@ import type {
 } from "../desktop/connection.js";
 import {
     encodeCardId,
+    hostId,
     isSshHost,
     isThreadId,
     isUuid,
@@ -244,7 +245,12 @@ export function cacheHostTarget<Current>(
     };
 }
 
-function parseRevision(value: Partial<Revision> | null, version: number) {
+function parseRevision(
+    value: Partial<Revision> | null,
+    version: number,
+    target: HostStoreTarget,
+    thread: string,
+) {
     const record =
         value?.schemaVersion === 2 && value.record === undefined
             ? value.session
@@ -265,6 +271,19 @@ function parseRevision(value: Partial<Revision> | null, version: number) {
         !Number.isFinite(value.confirmedAt)
     )
         throw new Error("目标主机的任务记录无效");
+    const source = record.execution?.observedOn;
+    if (
+        source !== undefined &&
+        (!source ||
+            source.thread !== thread ||
+            source.scope !== target.scope ||
+            source.ledger !== target.id ||
+            typeof source.route !== "string" ||
+            !hostId(source.route) ||
+            !isUuid(source.epoch) ||
+            !isUuid(source.visit))
+    )
+        throw new Error("执行证据与会话身份、账号或宿主账本不符");
     return { record: readCardRecord(record), operation: value.operation };
 }
 
@@ -470,7 +489,7 @@ export function createTaskStore(desktop: DesktopConnection) {
             throw taskConflict();
     }
 
-    async function confirmEdit(current: Target, expected: CardRecord, actual: CardRecord) {
+    async function confirmRecord(current: Target, expected: CardRecord, actual: CardRecord) {
         await verifyIdentity(current);
         if (!sameJsonValue(actual, expected))
             throw taskConflict("同版本的宿主任务读回已变更，请重新核对");
@@ -489,6 +508,7 @@ export function createTaskStore(desktop: DesktopConnection) {
             !source ||
             source.thread !== thread ||
             source.scope !== current.scope ||
+            source.ledger !== current.id ||
             !isUuid(source.visit) ||
             source.route !== current.connection.hostId ||
             source.epoch !== current.connection.epoch
@@ -540,7 +560,7 @@ export function createTaskStore(desktop: DesktopConnection) {
         };
         const observed = await journal.revision(current, thread, version, body, beforeCommit);
         if (observed.operation !== operation) throw taskConflict();
-        if (edit) await confirmEdit(current, record, observed.record);
+        await confirmRecord(current, record, observed.record);
         return observed.record;
     }
 

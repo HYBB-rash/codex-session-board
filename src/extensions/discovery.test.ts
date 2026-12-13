@@ -6205,3 +6205,41 @@ test("a directory event during a scan cannot be acknowledged by an older listing
     assert.equal(listings, 2);
     assert.equal(service.snapshot().sessions[0]?.id, first);
 });
+
+test("an execution receipt copied to a different thread, ledger or account cannot authorize management", async (context) => {
+    const { native, desktop, service } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    const home = join(directory, "one");
+    await mkdir(home);
+    const thread = row(first, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    native.history = () => [
+        { id: "closed", status: "completed", items: [{ type: "userMessage", id: "matched" }] },
+    ];
+    await service.refresh();
+    const store = createTaskStore(desktop);
+    const identity = await desktop.context();
+    const scope = createHash("sha256")
+        .update(JSON.stringify(["account", "user"]))
+        .digest("hex");
+    const target = await store.target(desktop.capture(localHostId), scope, identity);
+    const saved = await store.read(target, first, 1);
+    assert.equal(saved.execution?.termination, "completed");
+    const file = join(home, `enhancer-tasks-v1-${scope}`, `${first}.1.json`);
+    const raw = await readFile(file, "utf8");
+    await writeFile(join(dirname(file), `${second}.1.json`), raw);
+    await assert.rejects(store.read(target, second, 1), /执行证据/);
+    for (const mismatch of [
+        { scope: "b".repeat(64) },
+        { ledger: crypto.randomUUID() },
+        { visit: "" },
+        { epoch: "" },
+        { route: "" },
+    ]) {
+        const wrong = JSON.parse(raw);
+        Object.assign(wrong.session.execution.observedOn, mismatch);
+        await writeFile(file, JSON.stringify(wrong));
+        await assert.rejects(store.read(target, first, 1), /执行证据/);
+    }
+});

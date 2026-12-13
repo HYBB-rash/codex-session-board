@@ -2522,6 +2522,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const observedOn = {
             scope: requiredScope(),
+            ledger: currentTaskTarget(connection, id).id,
             thread: id,
             visit: activeVisit(),
             route: connection.hostId,
