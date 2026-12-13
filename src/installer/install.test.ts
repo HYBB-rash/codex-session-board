@@ -7,6 +7,13 @@ import test, { type TestContext } from "node:test";
 import { runInNewContext } from "node:vm";
 import { patchEntries, readEntry, sha256File, withArchive } from "./asar.js";
 import { LINK_NAME, loaderStub, PATCH_VERSION } from "./constants.js";
+import { releaseManifestPath, releasePlatform, versionManifest } from "./release/manifest.js";
+import {
+    activeRelease,
+    releasePointer,
+    selectRelease,
+    stageCopyInstaller,
+} from "./release/store.js";
 import { createArchive } from "./test-support/archive.js";
 
 const load = createRequire(__filename);
@@ -255,4 +262,36 @@ test("an unverified original or replaced installation cannot be patched over", (
     fs.copyFileSync(app.archive, app.target);
     assert.throws(app.install, /changed after installation/);
     assert.equal(sha256File(app.target), state.files.archive.originalSha256);
+});
+
+test("a staged installer replaces a legacy copy without running its old updater", (context) => {
+    const app = fixture(context);
+    const installed = app.install().state;
+    app.writeState({ ...installed, patchVersion: "0.4.3" });
+    const home = path.dirname(app.state);
+    const previous = versionManifest(path.join(home, "dist"), "0.9.26", releasePlatform());
+    delete previous.sessionProtocol;
+    fs.writeFileSync(releaseManifestPath(home), JSON.stringify(previous));
+    const candidate = path.join(home, "candidate");
+    fs.cpSync(path.join(home, "dist"), path.join(candidate, "dist"), { recursive: true });
+    const manifest = versionManifest(path.join(candidate, "dist"), "1.0.0", releasePlatform());
+    fs.writeFileSync(releaseManifestPath(candidate), JSON.stringify(manifest));
+    const store = path.join(home, "state/releases");
+    const current = sha256File(releaseManifestPath(home));
+    const prior = path.join(store, current);
+    fs.cpSync(path.join(home, "dist"), path.join(prior, "dist"), { recursive: true });
+    fs.copyFileSync(releaseManifestPath(home), releaseManifestPath(prior));
+    fs.writeFileSync(path.join(store, "active.json"), JSON.stringify({ current, previous: null }));
+    const stage = stageCopyInstaller(candidate, home);
+    assert.equal(releasePointer(store)?.current, current);
+    const compiled = path.join(stage, "dist/installer");
+    mockMacSigning(context, compiled);
+    mockStockBuild(context, compiled, app.archive);
+    const installer = load(path.join(compiled, "install.js")) as typeof import("./install.js");
+    assert.equal(installer.install().action, "patched");
+    assert.equal(activeRelease(store)?.version, "1.0.0");
+    assert.equal(selectRelease(stage, store).version, "1.0.0");
+    assert.equal(releasePointer(store)?.previous, current);
+    assert.throws(() => selectRelease(null, store), /session-only/);
+    assert.equal(app.restore().archiveHash, sha256File(app.archive));
 });

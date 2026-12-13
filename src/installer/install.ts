@@ -324,8 +324,9 @@ function buildState(
 function activateInitialRelease(): void {
     const existing = releasePointer(releaseStore());
     if (existing && !needsRuntimeUpgrade()) return;
-    const manifest = path.join(paths.root, "release.json");
-    if (fs.existsSync(manifest)) selectRelease(paths.root);
+    const candidate = path.dirname(paths.outputDir);
+    const manifest = path.join(candidate, "release.json");
+    if (fs.existsSync(manifest)) selectRelease(candidate);
     else if (existing) throw new Error("upgrade this copy with a verified session-only package");
 }
 

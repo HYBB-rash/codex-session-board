@@ -349,6 +349,14 @@ function patchedStatus(installation: InPlaceInstallation): InPlaceWatchStatus {
     }
 }
 
+function upgradeRequired(installation: InPlaceInstallation): InPlaceWatchStatus {
+    return {
+        kind: "upgrade-required",
+        fingerprint: sha256(`${installation.transactionId}/${installation.phase}`),
+        message: "请保存输入，退出 Codex 并使用新版原地安装器完成升级。",
+    };
+}
+
 export function inPlaceStatus(): InPlaceWatchStatus {
     try {
         const installation = readInPlaceInstallation();
@@ -358,11 +366,12 @@ export function inPlaceStatus(): InPlaceWatchStatus {
             return { kind: "not-installed" };
         }
         const archive = inPlaceTransaction(installation);
+        if (installation.phase === "preparing" || installation.phase === "prepared")
+            return upgradeRequired(installation);
         if (installation.phase !== "installed")
             throw new Error(`原地安装事务尚未完成，阶段 ${installation.phase}`);
         if (archivePosition(archive, installation) === "patched") {
-            if (needsLoaderUpgrade(archive, installation))
-                throw new Error("请退出 Codex 并使用新版原地安装器升级");
+            if (needsLoaderUpgrade(archive, installation)) return upgradeRequired(installation);
             return patchedStatus(installation);
         }
         const observed = inspectStockArchive();

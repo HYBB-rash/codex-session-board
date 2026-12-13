@@ -16,6 +16,7 @@ import * as path from "node:path";
 import { isSha256, sha256File } from "../file-hash.js";
 import { assertSystemPath } from "../in-place/target.js";
 import { inPlaceReleaseStore, inPlaceRuntime, outputDir, stateDir } from "../paths.js";
+import { assertRemovalSafe } from "../protected-data.js";
 import {
     allowErrno,
     publishFile,
@@ -156,6 +157,21 @@ export function withDirectoryLock<Result>(
 
 function storedRelease(store: string, id: string): ReleaseManifest {
     return verifyStoreRelease(store, path.join(store, id), id);
+}
+
+export function stageCopyInstaller(candidate: string, deployment: string) {
+    needsSessionUpgrade(deployment, releasePlatform());
+    assertRemovalSafe(path.join(deployment, "dist"));
+    const store = path.join(deployment, "state/releases");
+    mkdirSync(store, { recursive: true, mode: 0o700 });
+    return withDirectoryLock(
+        path.join(store, ".activating"),
+        () => {
+            const staged = stageRelease(candidate, store);
+            return path.join(store, staged.id);
+        },
+        "copy upgrade",
+    );
 }
 
 export function selectRelease(candidate: string | null, store = releaseStore()): ReleaseManifest {

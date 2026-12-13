@@ -67,8 +67,11 @@ async function startEnhanced() {
 function update(candidate: string | undefined) {
     if (!candidate) throw new Error("请提供已解压的新版看板目录。");
     const directory = resolve(candidate);
-    verifyRelease(directory, "linux-official");
-    if (needsRuntimeUpgrade(store)) installLinuxLauncher(directory);
+    const manifest = verifyRelease(directory, "linux-official");
+    if (needsRuntimeUpgrade(store)) {
+        installLinuxLauncher(directory);
+        return manifest.version;
+    }
     return selectRelease(directory, store).version;
 }
 

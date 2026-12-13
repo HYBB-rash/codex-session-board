@@ -46,7 +46,7 @@ case "$kind" in
     ready)
         sudo "$system_node" "$cli" update --in-place "$candidate"
         ;;
-    not-installed)
+    not-installed|upgrade-required)
         result="$(sudo "$system_node" "$cli" install --in-place)"
         printf '%s\n' "$result"
         if [[ "$("$system_node" -p 'JSON.parse(process.argv[1]).version' "$result")" != "$version" ]]; then
