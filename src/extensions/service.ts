@@ -1917,7 +1917,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function archiveBlocked(thread: Thread, record: CardRecord, live: boolean, editable: boolean) {
         if (!live) return offlineCardAccess.archiveReason;
         if (!editable) return "此会话当前只读";
-        if (record.execution && !record.execution.terminal) return "宿主尚未确认会话已终止";
+        if (record.execution && !record.execution.terminal)
+            return runtimeArchiveBlock(thread.status) ?? "宿主尚未确认会话已终止";
         return runtimeArchiveBlock(thread.status, undefined, record.execution);
     }
 

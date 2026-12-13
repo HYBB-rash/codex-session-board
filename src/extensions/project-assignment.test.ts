@@ -15,6 +15,7 @@ import {
 } from "./desktop/connection.js";
 import { matchesLocalProjectRoot } from "./desktop/main.js";
 import type { DesktopCommand } from "./desktop/world.js";
+import { fixtureHost } from "./fixture-host.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt } from "./ledger.js";
 import { type BoardService, createBoardService } from "./service.js";
 import { defaults } from "./settings.js";
@@ -87,9 +88,11 @@ function transportFixture(
     let currentProject = project;
     let accountId = "account";
     const rootChecked = deferred<void>();
+    const journal = fixtureHost();
     const desktop = createDesktopConnection({
         bootstrap: () => ({ catalogHostIds: [localHostId, remote] }),
         async sidebar(command) {
+            if (command.kind === "data-home") return `/fixture/${command.hostId}`;
             if (command.kind === "new") return open(command);
             if (command.kind === "local-project-root") {
                 const matches = await matchesLocalProjectRoot(command.cwd, command.roots);
@@ -118,7 +121,12 @@ function transportFixture(
             const message =
                 method === "thread/metadata/update"
                     ? update(packet.hostId, params.projectId)
-                    : { result: read(packet.hostId, method, params.archived) };
+                    : {
+                          result:
+                              method.startsWith("fs/") || method === "command/exec"
+                                  ? journal.files(method, params)
+                                  : read(packet.hostId, method, params.archived),
+                      };
             desktop.receive({
                 type: "mcp-response",
                 hostId: packet.hostId,
@@ -158,8 +166,15 @@ function transportFixture(
                 assert.equal(host, threadHost);
                 return { thread: structuredClone(thread) };
             case "thread/turns/list":
-                assert.equal(host, localHostId);
-                return page([{ id: "first-turn", status: "inProgress", items: [] }]);
+                return localDraft
+                    ? page([
+                          {
+                              id: "first-turn",
+                              status: "completed",
+                              items: [{ id: "user", type: "userMessage" }],
+                          },
+                      ])
+                    : page([]);
             default:
                 return assert.fail(`Unexpected fixture call ${method}`);
         }
