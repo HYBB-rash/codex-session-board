@@ -91,3 +91,9 @@ Chat 与 Work 各模拟一次第二页挂起时的窗口断线。离线快照隐
 ## 选中会话后的来源核对
 
 `9677c6e2` 的[桌面入口回归](../src/extensions/desktop/cloud-client-data.test.ts)模拟选中 Chat 后目录只返回同 ID 的 Work。修复前单条读取能返回该 Work，修复后读取、打开、归档正文和改名均未通过来源核对。请求携带 `expectedOrigin`，显式 `null` 表示 Chat，旧请求可省略该字段。新看板在已选中目标时传递它。原生动作发出后的并发变化仍由原生客户端裁定。
+
+## 隔离桌面入口
+
+`0e6561b5` 扩展[断网窗口探针](live/cloud-probe.mjs)。在 Fedora 45 的桌面 RPM `26.1209.21633-1` 上执行 `bash acceptance/live/cloud-probe.sh`，真实 `readStatus` 和本机 `readPage` 返回主机数组、条目数组和游标字段。合成登录的 Chat 和 Work 来源仍为 `not-attached`。
+
+随后在同一临时窗口替换目录返回值并注入查询缓存，通过打包后的桌面入口读取。重叠页有三个唯一身份，来源冲突只保留另外两条，重复游标保留三条并返回问题提示。使用 Chat 来源读取 Work 被拒。探查窗口未观察到新增 `chatgpt-` 查询 `fetch` 事件。这些输入由夹具控制，没有接触日用账号，不能证明线上实际分页分布或云端历史完整性。
