@@ -4,7 +4,6 @@ import type { CloudProject } from "../extensions/cloud-directory.js";
 import type { SortPreference } from "../extensions/column-sort.js";
 import type { BoardPriorityEdit } from "../extensions/priority-types.js";
 import type { RecoveringSession } from "../extensions/service.js";
-import type { TodoCard } from "../extensions/todo/service.js";
 import { createBoardArchive } from "./archive/controls";
 import type { DesktopResults } from "./archive/pilot";
 import type { BoardFilterMemory } from "./browse/filters";
@@ -65,9 +64,6 @@ export interface BoardSnapshot {
     pendingDrafts?: { project: string; requestId: string }[];
     columnSorts?: Record<string, SortPreference>;
     recentReplySort?: boolean;
-    todoSupported?: boolean;
-    todos?: TodoCard[];
-    todoHandoffs?: Record<string, string>;
 }
 
 export type BoardRequest = (

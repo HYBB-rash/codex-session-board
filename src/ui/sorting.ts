@@ -1,9 +1,5 @@
 import { errorText } from "../error-text.js";
-import {
-    type SortPreference,
-    sessionColumnSort,
-    todoSortColumn,
-} from "../extensions/column-sort.js";
+import { type SortPreference, sessionColumnSort } from "../extensions/column-sort.js";
 import { type PriorityFields, priorityLevels } from "../extensions/priority-types.js";
 import { isCloudState } from "../extensions/session-intent.js";
 import type { BoardSnapshot, BoardWritePorts } from "./controller";
@@ -60,7 +56,7 @@ function compareTime(first: SortableCard, second: SortableCard, preference: Sort
 const priorityRank = ({ priority }: PriorityFields) =>
     priority ? priorityLevels.indexOf(priority) : priorityLevels.length;
 
-export function sortColumnCards<Card extends SortableCard>(
+function sortColumnCards<Card extends SortableCard>(
     cards: Card[],
     preference: SortPreference,
     prioritySort: boolean,
@@ -181,7 +177,7 @@ export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
             const data = ports.snapshot();
             data.columnSorts = { ...previous, [state]: saved };
             const order = saved.direction === "asc" ? "旧的在前" : "新的在前";
-            const label = state === todoSortColumn ? "TODO" : data.states[state];
+            const label = data.states[state];
             ports.announce(`${label}已选择${timeLabels[saved.field]}，${order}。`);
         } catch (error) {
             ports.snapshot().columnSorts = previous;
