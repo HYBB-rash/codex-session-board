@@ -10,9 +10,9 @@ import { type BoardSession, sessionRevision } from "../../../ui/session.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { createTaskSidebarBoard } from "../task-sidebar.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
-import { createCloudBoard } from "./ports/window.js";
+import { createCloudBoard, withCloudBoard } from "./ports/window.js";
 
-function deferredCatalog() {
+function deferredCatalog(beforeLoad?: () => Promise<void> | undefined) {
     const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
     const local: BoardSession = {
         id: "native",
@@ -48,7 +48,10 @@ function deferredCatalog() {
     });
     const board = createCloudBoard(desktop, {
         owner: () => (enabled ? owner : undefined),
-        load: async () => ({}),
+        load: async () => {
+            await beforeLoad?.();
+            return {};
+        },
         async save() {},
     });
     const conversations = [
@@ -553,4 +556,144 @@ for (const { change, archived } of lostWriteCases) {
         assert.equal(journal, undefined);
         assert.equal(writes, 1);
     });
+}
+
+function pauseRead() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+        resolve = done;
+    });
+    return { resolve, promise };
+}
+
+async function blockedCloudRead() {
+    const entered = pauseRead();
+    const gate = pauseRead();
+    let paused = false;
+    const { board, base, owner, resolve } = deferredCatalog(() => {
+        if (!paused) return;
+        entered.resolve();
+        return gate.promise;
+    });
+    resolve();
+    await board.snapshot(base, true);
+    const [local] = base.sessions;
+    assert(local);
+    const ssh = {
+        ...local,
+        id: "ssh",
+        title: "SSH",
+        hostId: "remote-ssh:fixture",
+        accessId: "first",
+    };
+    const initial = {
+        ...base,
+        sessions: [local, ssh],
+        archivedSessions: [{ ...ssh, id: "archived" }],
+        recoveringSessions: [{ id: "recovery" }],
+    };
+    const current = { ...base, sessions: [local], archivedSessions: [], recoveringSessions: [] };
+    const offline = { ...current, sessions: [], accountScope: "", offline: true };
+    type Native = ReturnType<BoardService["snapshot"]>;
+    const listeners = new Set<(snapshot: Native) => void>();
+    let native = initial as unknown as Native;
+    const service = {
+        snapshot: () => native,
+        desktopSnapshot: async () => native,
+        cloudAccount: () => (native.accountScope === owner.accountScope ? owner : undefined),
+        accountScope: () => native.accountScope || undefined,
+        subscribe(listener: (value: Native) => void) {
+            listeners.add(listener);
+            listener(native);
+            return () => listeners.delete(listener);
+        },
+        async refresh() {},
+    } as unknown as BoardService;
+    return {
+        board,
+        service,
+        initial,
+        current,
+        offline,
+        pause() {
+            paused = true;
+            return entered.promise;
+        },
+        release: gate.resolve,
+        show(next: unknown) {
+            native = next as Native;
+            for (const listener of listeners) listener(native);
+        },
+    };
+}
+
+const turn = () => new Promise<void>((done) => setImmediate(done));
+
+test("sidebar withdrawal is independent of a blocked cloud ledger and retains other visits", async () => {
+    const hold = await blockedCloudRead();
+    const sidebar = createTaskSidebarBoard(hold.service, hold.board);
+    const renders: string[][] = [];
+    const close = sidebar.subscribe(
+        (data) => renders.push(data.sessions.map((row) => row.cloudSource ?? row.id)),
+        () => true,
+    );
+    try {
+        await turn();
+        assert.deepEqual(renders.at(-1), ["native", "ssh", "chat", "work"]);
+        const pending = hold.pause();
+        hold.show(hold.current);
+        await pending;
+        assert.deepEqual(renders.at(-1), ["native", "chat", "work"]);
+        hold.show(hold.offline);
+        assert.deepEqual(renders.at(-1), []);
+        hold.release();
+        await turn();
+        assert.deepEqual(renders.at(-1), []);
+    } finally {
+        close();
+        hold.release();
+    }
+});
+
+for (const action of ["desktop", "sidebar"] as const) {
+    for (const reason of ["disconnect", "rotation", "account"] as const) {
+        test(`${action} read cannot return stale native rows after ${reason} during a cloud read`, async () => {
+            const hold = await blockedCloudRead();
+            const ready = hold.pause();
+            const request = withCloudBoard(hold.board, hold.service, async () => assert.fail());
+            const pending =
+                action === "desktop"
+                    ? request("/api/sessions")
+                    : createTaskSidebarBoard(hold.service, hold.board).refresh();
+            await ready;
+            const next =
+                reason === "disconnect"
+                    ? hold.current
+                    : reason === "account"
+                      ? hold.offline
+                      : {
+                            ...hold.current,
+                            sessions: hold.initial.sessions.map((card) => ({
+                                ...card,
+                                accessId: "next",
+                            })),
+                        };
+            hold.show(next);
+            hold.release();
+            const result = (await pending) as ReturnType<
+                ReturnType<typeof createTaskSidebarBoard>["snapshot"]
+            >;
+            assert.deepEqual(
+                result.sessions.filter((card) => !card.cloudSource),
+                next.sessions,
+            );
+            assert.deepEqual(
+                result.sessions.flatMap((card) => (card.cloudSource ? [card.cloudSource] : [])),
+                reason === "account" ? [] : ["chat", "work"],
+            );
+            assert.deepEqual(result.archivedSessions, []);
+            assert.deepEqual(result.recoveringSessions, []);
+            assert.equal(result.accountScope, next.accountScope);
+        });
+    }
 }

@@ -1,6 +1,7 @@
 import type { CloudArchiveTurn } from "../extensions/desktop/cloud-mutation.js";
 import type { Card } from "../extensions/service.js";
 import { isCloudState } from "../extensions/session-intent.js";
+import type { BoardSnapshot } from "./controller";
 
 export function sessionDate(value?: number | null) {
     return value
@@ -23,6 +24,32 @@ export interface SessionAccess {
     accessId?: string;
     source?: string;
     cloudSource?: "chat" | "work" | "unknown";
+}
+
+type SessionRows = Pick<
+    BoardSnapshot,
+    "offline" | "accountScope" | "sessions" | "archivedSessions" | "recoveringSessions"
+>;
+
+export function withCloudRows<T extends SessionRows>(base: T, projected?: SessionRows) {
+    if (
+        !projected ||
+        base.offline ||
+        !base.accountScope ||
+        projected.accountScope !== base.accountScope
+    )
+        return base;
+    const cloud = (cards: BoardSession[] = []) => cards.filter((card) => card.source === "cloud");
+    return {
+        ...projected,
+        ...base,
+        sessions: [...base.sessions, ...cloud(projected.sessions)],
+        archivedSessions: [...(base.archivedSessions ?? []), ...cloud(projected.archivedSessions)],
+        recoveringSessions: [
+            ...(base.recoveringSessions ?? []),
+            ...(projected.recoveringSessions ?? []).filter((row) => row.cloudSource),
+        ],
+    };
 }
 
 export function sessionVisitKey({ id, accessId }: SessionAccess) {

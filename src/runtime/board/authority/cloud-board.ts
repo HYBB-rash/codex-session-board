@@ -71,7 +71,12 @@ import { readCloudIntent } from "../../../extensions/session-intent.js";
 import type { ConversationOpenAttempt, ConversationTarget } from "../../../navigation/contract.js";
 import { sameJsonValue } from "../../../object.js";
 import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../../ui/controller.js";
-import { type BoardSession, cloudSourceLabels, type sessionRevision } from "../../../ui/session.js";
+import {
+    type BoardSession,
+    cloudSourceLabels,
+    type sessionRevision,
+    withCloudRows,
+} from "../../../ui/session.js";
 import { withTimeout } from "../../requests.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { createCloudObservation } from "../cloud-observation.js";
@@ -1706,14 +1711,15 @@ export function withCloudBoard(
         const force = path === "/api/refresh";
         if (force) await request(path, body, origin);
         const base = force ? board.snapshot() : await board.desktopSnapshot();
+        if (!base.accountScope) return base;
+        const visit = cloud.generation();
         const data = await cloud.snapshot(base, force, Boolean(boardRoute));
-        return {
-            ...data,
-            ...(base.accountScope &&
-                base.accountScope === board.accountScope() && {
-                    cloudEnabled: Boolean(board.cloudAccount()),
-                }),
-        };
+        const current = board.snapshot();
+        if (current.offline || !current.accountScope) return current;
+        if (current.accountScope !== board.accountScope()) throw new Error("看板账号已变更");
+        const cloudEnabled = board.cloudAccount()?.accountScope === current.accountScope;
+        const projected = cloudEnabled && visit === cloud.generation() ? data : undefined;
+        return { ...withCloudRows(current, projected), cloudEnabled };
     }
 
     return async (path, body, origin) => {
