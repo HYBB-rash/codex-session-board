@@ -6,6 +6,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 import {
     captureWindow,
+    holdModelResponse,
     mark,
     scriptModelResponse,
     seedIdentity,
@@ -40,12 +41,14 @@ async function turnResponses(id) {
         );
 }
 
-async function verifyDrawerLogs(id) {
+export async function verifyTurnTraffic(id, expectedStarts) {
     const routed = await turnResponses(id);
     const starts = routed.filter((line) => line.includes("method=turn/start "));
-    assert.equal(starts.length, 2, "one setup turn and one drawer turn");
+    assert.equal(starts.length, expectedStarts, "unexpected native turn submissions");
     assert.ok(starts.every((line) => line.includes("errorCode=null")));
-    assert.equal(routed.filter((line) => line.includes("method=turn/interrupt ")).length, 0);
+    const interrupts = routed.filter((line) => line.includes("method=turn/interrupt "));
+    assert.equal(interrupts.length, 0);
+    return { starts: starts.length, interrupts: interrupts.length };
 }
 
 function holdReply(prompt, reply) {
@@ -90,8 +93,13 @@ async function verifyDrawerTurn(client, id, start, exercise) {
         const completed = await readTurn();
         assert.equal(completed.id, turn.id);
         assert.equal(completed.status, "completed");
-        await verifyDrawerLogs(id);
-        mark("native-drawer-continuity", { id, turnId: turn.id });
+        const traffic = await verifyTurnTraffic(id, 2);
+        mark("native-drawer-continuity", {
+            id,
+            turnId: turn.id,
+            status: completed.status,
+            ...traffic,
+        });
     } finally {
         release();
     }
@@ -175,6 +183,107 @@ async function nativeSearch(client, key) {
     await key(client, "Escape", 27);
     await until(() => client.evaluate(`!(${search})`), "native search dismissed");
     return true;
+}
+
+async function heldEscape(client) {
+    for (const [type, autoRepeat] of [
+        ["rawKeyDown", false],
+        ["rawKeyDown", true],
+        ["rawKeyDown", true],
+        ["keyUp", false],
+    ]) {
+        await client.send("Input.dispatchKeyEvent", {
+            type,
+            key: "Escape",
+            code: "Escape",
+            windowsVirtualKeyCode: 27,
+            autoRepeat,
+        });
+    }
+}
+
+async function verifyKeyboard(client, actions, id, checkTurn, readTurn) {
+    const { taskRoot, boardRoot, pageRoot, key, clickControl, visibleThread } = actions;
+    const trigger = `${taskRoot}.getElementById('board-expand')`;
+    const visible = `document.querySelector("${pageRoot}")?.checkVisibility({visibilityProperty:true})`;
+    assert.equal(
+        await nativeSearch(client, key),
+        true,
+        "native search before covering the session",
+    );
+    await clickControl(client, trigger);
+    await until(
+        () => client.evaluate(`${visible} && !!${boardRoot}?.getElementById('board')`),
+        "drawer owns the window",
+    );
+    assert.equal(await nativeSearch(client, key), false, "search leaked through the board");
+    for (const type of ["rawKeyDown", "keyUp"])
+        await client.send("Input.dispatchKeyEvent", {
+            type,
+            key: "b",
+            code: "KeyB",
+            modifiers: 2,
+            windowsVirtualKeyCode: 66,
+        });
+    await checkTurn();
+    assert.equal(await client.evaluate(`Boolean(${visible})`), true);
+    const running = await readTurn();
+    await heldEscape(client);
+    await until(
+        () => client.evaluate(`!${visible} && ${taskRoot}.activeElement === ${trigger}`),
+        "one Escape closed the drawer and returned focus",
+    );
+    await key(client, "Escape", 27);
+    await wait(350);
+    assert.equal((await readTurn()).id, running.id);
+    assert.equal((await readTurn()).status, "inProgress", "the covered Escape armed an interrupt");
+    await checkTurn();
+    assert.equal(await visibleThread(client), id);
+    assert.equal(
+        await client.evaluate("window.drawerProbe.input.textContent"),
+        "unsent drawer draft",
+    );
+    const traffic = await verifyTurnTraffic(id, 2);
+    assert.equal(await nativeSearch(client, key), true, "native search restored after closing");
+    mark("keyboard-boundary", {
+        id,
+        turn: running.id,
+        search: [true, false, true],
+        repeats: 2,
+        ...traffic,
+        status: running.status,
+    });
+}
+
+async function verifyRestoredStop(client, { visibleThread, startOrdinary, key }) {
+    await client.button("New chat");
+    await until(async () => (await visibleThread(client)) === null, "fresh native stop control");
+    const prompt = "stop this separate test turn using the official Escape shortcut";
+    holdModelResponse(prompt);
+    const id = await startOrdinary(client, prompt);
+    const readTurn = await turnReader(client, id);
+    const running = await readTurn();
+    assert.equal(running.status, "inProgress");
+    await key(client, "Escape", 27);
+    await wait(300);
+    assert.equal((await readTurn()).status, "inProgress");
+    await key(client, "Escape", 27);
+    const stopped = await until(async () => {
+        const turn = await readTurn();
+        return turn.status === "interrupted" && turn;
+    }, "intentional stop on the official surface");
+    assert.equal(stopped.id, running.id);
+    const responses = await turnResponses(id);
+    assert.equal(responses.filter((line) => line.includes("method=turn/start ")).length, 1);
+    const interrupts = responses.filter((line) => line.includes("method=turn/interrupt "));
+    assert.equal(interrupts.length, 1);
+    assert.match(interrupts[0], /errorCode=null/);
+    mark("native-stop-control", {
+        id,
+        turn: stopped.id,
+        status: stopped.status,
+        interrupts: interrupts.length,
+    });
 }
 
 async function escapeDrawer(client, actions, id, visible, readTurn) {
@@ -320,6 +429,8 @@ export async function verifyDrawer(client, actions) {
                 `window.drawerProbe = { input: ${editor}, sidebar: ${taskRoot}.host }; window.drawerProbe.input.focus()`,
             );
             await client.send("Input.insertText", { text: "unsent drawer draft" });
+            if (process.env.DRAWER_LIVE === "keyboard")
+                return verifyKeyboard(client, actions, id, checkTurn, readTurn);
             const positions = [];
             for (const [width, height] of [
                 [1024, 700],
@@ -333,4 +444,5 @@ export async function verifyDrawer(client, actions) {
                 await verifyContract(client, actions, id, checkTurn, positions, readTurn);
         },
     );
+    if (process.env.DRAWER_LIVE === "keyboard") await verifyRestoredStop(client, actions);
 }

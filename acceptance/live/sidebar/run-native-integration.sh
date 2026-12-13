@@ -1,9 +1,10 @@
 #!/usr/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-case "${1:?Select modes, drawer, contract, overlay, edit, navigation or shortcut}" in
+case "${1:?Select modes, drawer, contract, keyboard, overlay, edit, navigation or shortcut}" in
     modes) scenario=MODE_SELECTION_LIVE value=enhanced ;;
     drawer) scenario=DRAWER_LIVE value=pointer ;;
+    keyboard) scenario=DRAWER_LIVE value=keyboard ;;
     contract) scenario=DRAWER_LIVE value=contract ;;
     overlay) scenario=UI3_LIVE value=1 ;;
     edit) scenario=UI3_LIVE value=edit ;;

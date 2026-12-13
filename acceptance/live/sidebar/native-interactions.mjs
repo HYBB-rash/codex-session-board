@@ -8,6 +8,8 @@ import {
     until,
 } from "./native-composer-cdp.mjs";
 
+import { verifyTurnTraffic } from "./native-drawer.mjs";
+
 const require = createRequire(import.meta.url);
 const { windowRpc } = require("./dist/runtime/window-rpc.js");
 const { connectBoard } = require("./dist/compat/client.js");
@@ -217,6 +219,27 @@ async function pressModeShortcut(client, { modeShortcut }) {
     );
 }
 
+async function verifyHistoryEdit(client, controls, mode) {
+    const edit = `document.querySelector('[data-history-message-id] button[aria-label="Edit message"]')`;
+    const field = `document.querySelector('[data-history-message-id] [data-codex-escape-boundary] [contenteditable=true]')`;
+    await until(() => client.evaluate(`!!${edit}`), "native history edit button");
+    await controls.click(edit);
+    await until(
+        () => client.evaluate(`!!${field} && document.activeElement === ${field}`),
+        "history editor focused",
+    );
+    const draft = "未发送的历史编辑";
+    await client.send("Input.insertText", { text: draft });
+    await pressModeShortcut(client, controls);
+    assert.equal(await client.evaluate(`${controls.modeControl}.ariaLabel`), mode);
+    assert.ok(await client.evaluate(`${field}.textContent.includes('${draft}')`));
+    await controls.pressEscape();
+    await until(() => client.evaluate(`!${field}`), "history edit cancelled before focus mode");
+    assert.equal(await client.evaluate(`${board}.inert && !!${action("scrim")}`), true);
+    assert.equal(await client.evaluate(`document.body.innerText.includes('${draft}')`), false);
+    mark("history-escape", { mode, editing: false, focused: true, overlay: true });
+}
+
 async function verifyModeLock(client, controls, id, mode) {
     const title = `${root}?.querySelector('.card[data-id="${id}"] .card-title')`;
     await until(() => client.evaluate(`Boolean(${title})`), "session title");
@@ -232,6 +255,7 @@ async function verifyModeLock(client, controls, id, mode) {
         );
         mark("mode-locked", { id, mode, focused });
     }
+    await verifyHistoryEdit(client, controls, mode);
     await controls.pressEscape();
     assert.ok(await client.evaluate(`!${board}.inert && !!${action("scrim")}`));
     await controls.pressEscape();
@@ -274,6 +298,7 @@ export async function verifyEdits(client, id, controls) {
         mark("board-edit", { id, finish, version: current.version });
     }
     assert.equal(editingMode, mode, "unsaved edit allowed a mode switch");
+    mark("editor-traffic", { id, ...(await verifyTurnTraffic(id, 1)) });
     await click(control("board-collapse"));
     await until(() => client.evaluate(`!${board}`), "closed board after saving");
     await modeShortcut(client);
@@ -322,7 +347,13 @@ export async function verifyInteractions(client, id, controls) {
         assert.equal(completed.status, "completed");
         assert.equal(await client.evaluate(`${editor}.textContent`), draft);
         assert.ok(!modelSeen.some(({ input }) => JSON.stringify(input).includes(draft)));
-        mark("session-execution", { id, turn: turn.id, completed: true, unsent: true });
+        mark("session-execution", {
+            id,
+            turn: turn.id,
+            completed: true,
+            unsent: true,
+            ...(await verifyTurnTraffic(id, 2)),
+        });
     } finally {
         gate.resolve();
     }

@@ -759,7 +759,7 @@ try {
             editor,
             enhanced,
         });
-    } else if (["pointer", "contract"].includes(process.env.DRAWER_LIVE)) {
+    } else if (["pointer", "contract", "keyboard"].includes(process.env.DRAWER_LIVE)) {
         const { verifyDrawer } = await import("./native-drawer.mjs");
         await shell(client);
         await seedIdentity(client);
