@@ -1,0 +1,25 @@
+export const productModeAttribute = "data-codex-enhancer-product-mode";
+
+export type ProductMode = "work" | "codex";
+export type WindowMode = { native: ProductMode; enhancer: boolean };
+
+export function readProductMode(value: unknown): ProductMode | undefined {
+    return value === "work" || value === "codex" ? value : undefined;
+}
+
+export function observeProductMode(
+    current: WindowMode | undefined,
+    native: ProductMode,
+): WindowMode {
+    return current?.native === native ? current : { native, enhancer: false };
+}
+
+export function selectMode(
+    current: WindowMode,
+    target: ProductMode | "enhancer",
+    allowed: boolean,
+): WindowMode {
+    if (!allowed || (target !== "enhancer" && target !== current.native)) return current;
+    const enhancer = target === "enhancer";
+    return current.enhancer === enhancer ? current : { native: current.native, enhancer };
+}
