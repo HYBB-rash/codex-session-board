@@ -23,7 +23,7 @@
 
 [架构概念续审与验收](concept-boundaries-20261202.zh.md)记录本轮逐项保留的理由、TODO 选择和读取状态的简化，以及最终受验提交。
 
-2026 年 12 月 2 日，Linux 候选 `caef4751` 从原生编辑器保存 TODO，再从卡片运行。本机与 Linux SSH 的普通模式均从默认快速切到标准，保留 `low`；计划模式分别在本机和远端原生工作树采用快速，保留 `high` 和 `medium`。四次均在目标主机查到一轮、一条匹配客户端消息 ID 的用户消息。原始回执文件为 `candidate-caef4751-four-modes.json`，按次保存项目、最终目录、建会话设置及宿主首轮记录。本机使用回环模型服务，SSH 连接同机另一 Unix 账号。自动回归见 [TODO 启动与恢复测试](../src/extensions/todo/service.test.ts)和[卡片浏览器验收](board-interaction.test.mjs)。
+2026 年 12 月 2 日，Linux 候选 `caef4751` 从原生编辑器保存 TODO，再从卡片运行。本机与 Linux SSH 的普通模式均从默认快速切到标准，保留 `low`；计划模式分别在本机和远端原生工作树采用快速，保留 `high` 和 `medium`。四次均在目标主机查到一轮、一条匹配客户端消息 ID 的用户消息。原始回执文件为 `candidate-caef4751-four-modes.json`，按次保存项目、最终目录、建会话设置及宿主首轮记录。本机使用回环模型服务，SSH 连接同机另一 Unix 账号。自动回归见 TODO 启动与恢复测试（`90495545:src/extensions/todo/service.test.ts`）和[卡片浏览器验收](board-interaction.test.mjs)。
 
 `candidate-map.json` 登记共享操作、CLI 入口、交付目标和现场证据。`fixture` 表示已有覆盖该项的隔离夹具，`partial` 表示已有证据但仍有待核验断言，`pending` 表示尚无绑定的候选证据。共享操作执行 HTTP 与 MCP 的合成回执对照，各操作仍需核对表中记录的业务断言。
 
@@ -57,7 +57,7 @@ node --test dist/compat/entrypoints.test.js dist/migration/legacy.test.js \
 
 ## 原生 Composer
 
-[Fedora `26.1209` 的原生 TODO 验收](composer-native-20261213.zh.md)使用[已安装双入口](live/composer/run-installed-composer.sh)和[隔离副本](live/composer/run-native-composer.sh)。前者在空白测试账号中逐条运行 `.desktop` 的 `Exec` 命令，后者可在副本捕获自动提交和标注直发的原生回调。三种[运行场景](live/composer/native-composer-run.mjs)从卡片启动，在同一窗口的 App Server 读回首轮。
+使用[安装入口](live/composer/run-installed-composer.sh)和[隔离副本](live/composer/run-native-composer.sh)验证普通原生输入、编辑、附件、首发恰好一次、审批、停止和工作树。只在专用账号与目录操作。区分客户端已接受请求、持久轮次和看板状态。历史 [Fedora 编辑器回执](composer-native-20261213.zh.md)用于追溯旧行为。
 
 [原生窗口验收回执](composer-native-20261208.zh.md)记录两套官方构建的行为复验、独立接入实验和提交索引。
 
@@ -96,9 +96,9 @@ podman run --rm --pull=never --network=none --user 0:0 \
 
 [隔离副本](live/sidebar/run-native-sidebar.sh) 使用回环模型和参数 `<Desktop 版本> 1 1`，两版均有完整通过记录，覆盖侧栏、会话读写、新建、归档与恢复、多窗口重载及卸载还原。曾在恢复后打开会话或归档时超时，补充恢复后读回，仍有一次打开浮窗超时，重跑通过。当时的两个构建尚未适配原生 TODO 编辑器。
 
-使用同一份已核验的候选包和测试用户安装双入口。分别先开原版、先开增强版，重试同一入口和另一入口，并同时点击两个图标。确认原版窗口没有 Enhancer，增强版窗口可以打开看板和原生 TODO。核对协议回调、KDE Wayland 任务栏固定及窗口归属。
+用相同候选在隔离用户下分别启动官方和增强入口，检查重复启动、协议回调、KDE Wayland 窗口归属以及普通 Composer 的发送、编辑和停止。
 
-使用专用登录，在两版间往返读回同一批项目、本地会话、分区和远程连接。使用专用卡片验证打开会话、原生移卡及 TODO 保存重开，并从网页、CLI 和 MCP 读回。分别复验首次安装、旧原地卸载后迁移、更新、回退、未知 RPM 和卸载。记录两端读回和系统启动归档摘要。
+用受控会话核对主机独立性、四态与原生归档，从网页、CLI 和 MCP 读回同一记录。复验新装、旧补丁升级、兼容回退、未知 RPM 拒绝和卸载，逐项记录原件与恢复哈希。
 
 ## Windows 官方窗口
 

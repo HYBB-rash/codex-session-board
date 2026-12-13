@@ -2,14 +2,10 @@
 
 [English](composer.md) | 中文
 
-## 编辑器、功能会话与卡片
+## 操作归属
 
-持久卡片 ID 跨重开复用。每次打开都分配新的功能会话，避免同一张 TODO 在两个窗口共用原生草稿槽，也让旧编辑器的回执无法结清新会话。功能持有提交权期间，宿主的主按钮、回车和已覆盖的直发入口须遵守同一接管边界，否则保存 TODO 可能变成发送 Codex 消息。[契约](../../src/composer/contract.ts) · [真机验收](../../acceptance/README.md#原生-composer)
+[新建会话](../../src/extensions/desktop/world.ts)在当前窗口打开原生输入页。选择项目、登记项目或打开草稿都不能证明首发。编辑器负责输入、附件、回车、快捷键、工作树和发送。官方客户端处理审批、输入请求和停止。重挂侧栏或切换模式时不得替换编辑器或取走未发输入。[边界检查](../../scripts/check-composer-boundary.mjs)
 
-## 草稿的往返边界
+## 回执与恢复
 
-原生 schema 解释文档 JSON。正文、引用、附件和执行设置构成可往返的草稿，光标、选区、编辑历史与原生上传状态属于编辑器实例。附件路径绑定原主机。恢复要在异步读取后复核原草稿，避免覆盖用户在等待时输入的内容。释放提交权只使迟到结果失效，已经开始的原生设置或写入仍可完成。[原生绑定](../../src/installer/todo-native-composer.ts) · [TODO 接入](../../src/runtime/board/todo-composer.ts)
-
-保存时看板先接收草稿，再异步写入目标主机。关窗和看到卡片都早于持久化确认。验收要读回同一条记录的具体修订。卡片上的速度选择属于[运行认领](../../src/extensions/todo/run-claim.ts)，再次编辑保留已提交的速度。
-
-原生细粒度审批由多项独立开关共同决定。只记录模式名会丢失这些开关，执行时无法复原授权范围。[原生桥接](../../src/installer/todo-native-bridge.ts)在恢复时核对原值，[首轮请求](../../src/extensions/todo/execution.ts)沿用同一策略。无法核对时保留原修订。
+[发送观察](../../src/runtime/board/native-send.ts)按账号访问、连接、会话和原生请求核对。回执丢失时继续读回原会话，禁止自动重发。原生操作获准与执行终止分别取证。旧草稿和附件只经[独立工具](../../scripts/session-retirement.md)取回。[窗口验收](../../acceptance/README.md#原生-composer)

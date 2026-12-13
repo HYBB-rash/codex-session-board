@@ -2,14 +2,10 @@
 
 English | [中文](composer.zh.md)
 
-## Editor, feature session, and card
+## Action ownership
 
-The persistent card ID survives reopening. Each open gets a fresh feature session so two windows opening the same TODO have distinct native draft slots and receipts from the old editor cannot resolve the new session. While the feature holds submission rights, the main button, Enter, and covered direct-send actions must respect the same ownership boundary. Otherwise saving a TODO can send a Codex message. [Contract](../../src/composer/contract.ts) · [Native acceptance](../../acceptance/README.md#原生-composer)
+[Creating a session](../../src/extensions/desktop/world.ts) opens the native input surface in the current window. Choosing or registering a project and opening a draft cannot establish the first send. The editor owns input, attachments, Enter, shortcuts, worktrees and sending. The official client handles approvals, requests for input and stops. Sidebar remounts and mode changes preserve the editor and unsent input. [Boundary checks](../../scripts/check-composer-boundary.mjs)
 
-## Draft round-trip boundary
+## Receipts and recovery
 
-The native schema interprets the document JSON. Text, references, attachments, and execution settings round trip as draft data. The cursor, selection, undo history, and native upload state belong to the editor instance. Attachment paths belong to the original host. Restore rechecks the original draft after asynchronous reads to avoid overwriting text entered during the wait. Releasing submission rights invalidates late results. Native settings or writes already started can still complete. [Native binding](../../src/installer/todo-native-composer.ts) · [TODO integration](../../src/runtime/board/todo-composer.ts)
-
-The board accepts a draft before writing it to the target host asynchronously. The editor can close and the card can appear before the write is confirmed. Acceptance checks read the specific revision of the same record. The [run claim](../../src/extensions/todo/run-claim.ts) captures the speed picked on the card. Editing again preserves the committed speed.
-
-Native granular approval combines independent flags. Storing just the mode loses the information needed to reconstruct the scope of approval. The [native bridge](../../src/installer/todo-native-bridge.ts) checks the flags during restoration. The [first turn](../../src/extensions/todo/execution.ts) uses the same policy. A failed check preserves the previous revision.
+[Send observation](../../src/runtime/board/native-send.ts) binds the account visit, connection, session and native request. When a receipt goes missing, read the original session again without replay. Verify native acceptance and execution termination separately. Recover old drafts and attachments only through the [standalone tool](../../scripts/session-retirement.md). [Window acceptance](../../acceptance/README.md#原生-composer)

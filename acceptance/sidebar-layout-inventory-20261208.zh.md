@@ -2,7 +2,7 @@
 
 ## 基线
 
-盘点以 `39b3fb97` 为基线。副本和原地 Loader 通过 Electron preload 启动窗口宿主；官方窗口接入通过 CDP 安装 IPC shim 后执行同一份 preload。官方接入会核对看板入口，Linux 登录前没有工作区属于允许的等待状态。替换同文档 preload 会先停止原实例。Composer 编辑器另有按平台和归档摘要绑定的适配。[宿主入口](../src/runtime/preload.ts) · [官方连接](../src/installer/official/board.ts) · [Composer 安装器](../src/installer/todo-native.ts)
+盘点以 `39b3fb97` 为基线。副本和原地 Loader 通过 Electron preload 启动窗口宿主；官方窗口接入通过 CDP 安装 IPC shim 后执行同一份 preload。官方接入会核对看板入口，Linux 登录前没有工作区属于允许的等待状态。替换同文档 preload 会先停止原实例。Composer 编辑器另有按平台和归档摘要绑定的适配。[宿主入口](../src/runtime/preload.ts) · [官方连接](../src/installer/official/board.ts) · Composer 安装器（`90495545:src/installer/todo-native.ts`）
 
 | 能力 | 现有实现及边界 | 原生依赖、适配方式及限制 | 原有证据 |
 | --- | --- | --- | --- |
