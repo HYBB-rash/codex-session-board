@@ -13,6 +13,7 @@ import {
 } from "../../runtime/board/cloud-confirmation.js";
 import { createWindowWatches, fileWatchChannel } from "../../runtime/board/file-watches.js";
 import { logs, outputDir, stateDir } from "../paths.js";
+import { sessionProtocol } from "../release/manifest.js";
 import { boardUpdateStatus } from "../release/store.js";
 import { processLog } from "../system-files.js";
 import { attachOfficial, type CdpConnection, evaluate, withOfficialAttachment } from "./attach.js";
@@ -33,6 +34,7 @@ import { installSessionNotices, prepareSessionNotices } from "./notice-loader.js
 import { windowsProcessCreated } from "./windows.js";
 
 export interface BoardService {
+    sessionProtocol?: number;
     pid: number;
     appPid: number;
     port: number;
@@ -416,6 +418,7 @@ async function runOfficialBoard(): Promise<void> {
     const mounted = (window: string, boundPort: number) => {
         if (!ready) {
             writeBoard({
+                sessionProtocol,
                 pid: process.pid,
                 appPid: launch.pid,
                 port: boundPort,
@@ -457,9 +460,17 @@ export async function serveOfficialBoard(): Promise<void> {
     }
 }
 
+function currentService(appPid: number) {
+    const service = readBoard();
+    if (!service || service.appPid !== appPid || !boardRunning(service)) return;
+    if (service.sessionProtocol !== sessionProtocol)
+        throw new Error("请先保存输入并退出旧版增强窗口，再启动当前版本。");
+    return service;
+}
+
 export async function startOfficialBoard(appPid: number): Promise<BoardService> {
-    const active = readBoard();
-    if (active && active.appPid === appPid && boardRunning(active)) return active;
+    const active = currentService(appPid);
+    if (active) return active;
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const child = spawn(
         process.execPath,
@@ -473,10 +484,7 @@ export async function startOfficialBoard(appPid: number): Promise<BoardService> 
         },
     );
     child.unref();
-    const service = await pollOfficial(30000, () => {
-        const current = readBoard();
-        return current?.appPid === appPid && boardRunning(current) ? current : undefined;
-    });
+    const service = await pollOfficial(30000, () => currentService(appPid));
     if (!service) throw new Error(`看板服务没有启动，请查看 ${logPath}`);
     return service;
 }

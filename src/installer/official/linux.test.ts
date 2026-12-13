@@ -99,7 +99,7 @@ function linuxRpmFixture(context: TestContext) {
     const processes = load("./linux-process.js") as typeof import("./linux-process.js");
     context.mock.method(inPlace, "inPlaceStatus", () => ({ kind: "not-installed" }));
     context.mock.method(target, "requireCompatibleRpm", () => {});
-    context.mock.method(processes, "linuxDesktopProcesses", () => []);
+    const running = context.mock.method(processes, "linuxDesktopProcesses", () => []);
     const files = load("node:fs") as typeof import("node:fs");
     const read = files.readFileSync;
     context.mock.method(files, "readFileSync", (...args: Parameters<typeof read>) =>
@@ -110,6 +110,7 @@ function linuxRpmFixture(context: TestContext) {
     assert.equal(installer.linuxOfficialRoot, root);
     return {
         install: () => installer.installLinuxLauncher(root),
+        running,
         launcher: load("./launch.js") as typeof import("./launch.js"),
         commands: load("node:child_process") as typeof import("node:child_process"),
     };
@@ -230,4 +231,21 @@ test("the stock RPM uses the XDG profile even when the old launcher override is 
         CODEX_ELECTRON_USER_DATA_PATH: "/tmp/old",
     };
     assert.equal(linuxDataDir(), "/tmp/example/Codex");
+});
+
+test("a running enhanced RPM window blocks launcher replacement before touching the installation", {
+    skip: process.platform !== "linux",
+}, (context) => {
+    const { install, running } = linuxRpmFixture(context);
+    running.mock.mockImplementation(() => [
+        {
+            args: ["--class=codex-enhancer"],
+            pid: 22,
+            created: "fixture",
+            parent: 1,
+            group: 22,
+            binary: "ChatGPT",
+        },
+    ]);
+    assert.throws(install, /完全退出/);
 });

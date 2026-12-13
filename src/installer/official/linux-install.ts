@@ -5,11 +5,14 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { inPlaceStatus } from "../in-place/index.js";
 import { requireCompatibleRpm } from "../in-place/target.js";
+import { officialBinary } from "../official-rpm.js";
+import { assertRemovalSafe } from "../protected-data.js";
 import { verifyRelease } from "../release/manifest.js";
 import { selectRelease } from "../release/store.js";
 import { publishFile, withTemporaryDirectorySync } from "../system-files.js";
 import { linuxEnhancedId, linuxStockId } from "./linux-launch.js";
 import { migrateLinuxBoard } from "./linux-migration.js";
+import { linuxDesktopProcesses } from "./linux-process.js";
 
 const { XDG_DATA_HOME: xdg } = process.env;
 const data = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".local/share");
@@ -52,7 +55,17 @@ function replace(target: string, contents: string) {
     }
 }
 
+function requireEnhancedExit() {
+    if (
+        linuxDesktopProcesses(officialBinary).some(({ args }) =>
+            args.includes(`--class=${linuxEnhancedId}`),
+        )
+    )
+        throw new Error("请先保存输入并完全退出 Codex 增强版。");
+}
+
 export function installLinuxLauncher(candidate: string) {
+    requireEnhancedExit();
     const state = join(linuxOfficialRoot, "state");
     const stock = join(applications, `${linuxStockId}.desktop`);
     const enhanced = join(applications, `${linuxEnhancedId}.desktop`);
@@ -69,6 +82,7 @@ export function installLinuxLauncher(candidate: string) {
     migrateLinuxBoard(state);
     const dist = join(linuxOfficialRoot, "dist");
     if (join(candidate, "dist") !== dist) {
+        assertRemovalSafe(dist);
         withTemporaryDirectorySync(join(linuxOfficialRoot, ".install-"), (staging) => {
             const files = join(staging, "dist");
             cpSync(join(candidate, "dist"), files, { recursive: true });
@@ -94,6 +108,9 @@ export function removeLegacyEntry(directory: string) {
 }
 
 export function uninstallLinuxLauncher(): void {
+    requireEnhancedExit();
+    assertRemovalSafe(join(linuxOfficialRoot, "dist"));
+    assertRemovalSafe(join(linuxOfficialRoot, "state", "releases"));
     const entries = [linuxEnhancedId, linuxStockId].map((id) =>
         join(applications, `${id}.desktop`),
     );

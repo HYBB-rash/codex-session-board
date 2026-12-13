@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { IN_PLACE_APP, IN_PLACE_ROOT, inPlaceLoader } from "../constants.js";
 import { sha256 } from "../file-hash.js";
 import { inPlaceReleaseStore, inPlaceUserDirectory } from "../paths.js";
+import { assertRemovalSafe } from "../protected-data.js";
 import { verifyRelease } from "../release/manifest.js";
 import { activeRelease, needsRuntimeUpgrade, selectRelease } from "../release/store.js";
 import { hasRetiredRenderer } from "../startup-archive.js";
@@ -392,6 +393,7 @@ export function purgeInPlaceData(): boolean {
     if (!info) return false;
     if (!info.isDirectory() || info.uid !== process.getuid?.())
         throw new Error("当前用户的看板数据路径无法核对");
+    assertRemovalSafe(directory);
     fs.rmSync(directory, { recursive: true });
     return true;
 }

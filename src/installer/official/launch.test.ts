@@ -547,3 +547,20 @@ test("Windows refuses stale launch and port ownership before and after attachmen
     assert.equal(await app.stopOfficial(), false);
     assert.equal(fs.existsSync(app.receipt), true);
 });
+
+test("a running legacy window cannot be adopted or force-closed by the new service", {
+    skip: process.platform === "win32",
+}, async (context) => {
+    const app = officialFixture(context);
+    app.writeReceipt(process.pid);
+    const board = path.join(app.directory, "board.json");
+    const receipt = JSON.stringify({
+        pid: process.pid,
+        appPid: process.pid,
+        port,
+        startedAt: "fixture",
+    });
+    fs.writeFileSync(board, receipt);
+    await assert.rejects(app.startOfficialBoard(process.pid), /退出旧版/);
+    assert.equal(fs.readFileSync(board, "utf8"), receipt);
+});
