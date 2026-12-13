@@ -1,6 +1,7 @@
 import type { BoardService } from "../../extensions/service.js";
 import { isRecord } from "../../object.js";
 import type { BoardSnapshot } from "../../ui/controller.js";
+import { withCloudRows } from "../../ui/session.js";
 import type { CloudBoard } from "./authority/ports/window.js";
 
 type BaseSnapshot = ReturnType<BoardService["snapshot"]>;
@@ -14,15 +15,20 @@ export function createTaskSidebarBoard(
         BoardService,
         "accountScope" | "cloudAccount" | "snapshot" | "subscribe" | "refresh" | "request"
     >,
-    cloud: Pick<CloudBoard, "snapshot" | "subscribe" | "owns" | "open" | "edit">,
+    cloud: Pick<CloudBoard, "snapshot" | "subscribe" | "owns" | "open" | "edit" | "generation">,
 ) {
     const cloudEnabled = (scope: string) => board.cloudAccount()?.accountScope === scope;
     function enabled(snapshot: BaseSnapshot) {
         return cloudEnabled(snapshot.accountScope);
     }
 
-    function read(snapshot: TaskSidebarSnapshot): Promise<TaskSidebarSnapshot> {
-        return cloud.snapshot(snapshot, false, true);
+    async function read(snapshot: TaskSidebarSnapshot): Promise<TaskSidebarSnapshot> {
+        const visit = cloud.generation();
+        const merged = await cloud.snapshot(snapshot, false, true);
+        const current = board.snapshot();
+        return visit && enabled(current) && visit === cloud.generation()
+            ? withCloudRows(current, merged)
+            : current;
     }
 
     return {
@@ -31,10 +37,12 @@ export function createTaskSidebarBoard(
         snapshot: (): TaskSidebarSnapshot => board.snapshot(),
         subscribe(accept: (snapshot: TaskSidebarSnapshot) => void, visible: () => boolean) {
             let generation = 0;
-            let displayedScope: string | undefined;
+            let displayed: TaskSidebarSnapshot | undefined;
+            let displayedVisit: string | undefined;
             let latest: BaseSnapshot | undefined;
-            const publish = (snapshot: TaskSidebarSnapshot) => {
-                displayedScope = snapshot.accountScope;
+            const publish = (snapshot: TaskSidebarSnapshot, visit?: string) => {
+                displayed = snapshot;
+                displayedVisit = visit;
                 accept(snapshot);
             };
             const update = (snapshot: BaseSnapshot) => {
@@ -45,13 +53,15 @@ export function createTaskSidebarBoard(
                     publish(snapshot);
                     return;
                 }
-                if (displayedScope !== snapshot.accountScope) publish(snapshot);
+                const visit = cloud.generation();
+                const retained = visit && visit === displayedVisit ? displayed : undefined;
+                publish(withCloudRows(snapshot, retained), visit);
                 void read(snapshot).then(
                     (merged) => {
-                        if (request === generation && available()) publish(merged);
+                        if (request === generation && available()) publish(merged, visit);
                     },
                     () => {
-                        if (request === generation && available()) publish(snapshot);
+                        if (request === generation && available()) publish(board.snapshot());
                     },
                 );
             };
