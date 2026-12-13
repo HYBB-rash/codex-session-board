@@ -71,6 +71,7 @@ function fixture(
         issues: [],
     };
     const calls: string[] = [];
+    let scans = 0;
     let enabled = true;
     const desktop = createDesktopConnection({
         bootstrap: () => null,
@@ -93,11 +94,15 @@ function fixture(
             checkSave?.(id);
             records[id] = record;
         },
-        readClientDirectory: async () => structuredClone(directory),
+        readClientDirectory: async () => {
+            scans++;
+            return structuredClone(directory);
+        },
     });
     return {
         board,
         calls,
+        scans: () => scans,
         records,
         disable() {
             enabled = false;
@@ -466,4 +471,24 @@ test("a delayed peer confirmation cannot rename a reconnected client's card", as
         });
     await assert.rejects(edit(original), /已更新/);
     assert.equal((await edit(current)).session.note, "new");
+});
+
+test("idle timer skips full directory reads, but native events and bounded reconciliation still work", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { board, scans, rows } = fixture();
+    await board.observeInBackground("timer");
+    for (let i = 0; i < 7; i++) {
+        t.mock.timers.tick(4000);
+        await board.observeInBackground("timer");
+    }
+    assert.equal(scans(), 1);
+    rows(complete);
+    await board.observeInBackground();
+    assert.equal(scans(), 2);
+    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, true);
+    rows(summary);
+    t.mock.timers.tick(32000);
+    await board.observeInBackground("timer");
+    assert.equal(scans(), 3);
+    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, false);
 });

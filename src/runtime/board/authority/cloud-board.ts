@@ -133,6 +133,21 @@ interface Visit {
     error?: string;
 }
 
+function needsReconciliation(active: Visit, now: number) {
+    const elapsed = now - active.client.checkedAt;
+    return (
+        !active.catalog ||
+        active.client.offline ||
+        elapsed < 0 ||
+        elapsed >= 30000 ||
+        active.catalog.cloudSync?.state === "running" ||
+        active.turnRetries.size > 0 ||
+        active.unsettled.size > 0 ||
+        active.submittedDrafts.size > 0 ||
+        Boolean(active.error)
+    );
+}
+
 function forgetListedDrafts(active: Visit, rows: readonly CloudConversation[]) {
     for (const { id } of rows) active.submittedDrafts.delete(id);
 }
@@ -1332,10 +1347,11 @@ export function createCloudBoard(
         sync: () => {
             current();
         },
-        async observeInBackground() {
+        async observeInBackground(source?: "timer") {
             const active = current();
             if (!active) return;
-            await refreshClient(active);
+            if (source !== "timer" || needsReconciliation(active, clock()))
+                await refreshClient(active);
             if (current() === active && !active.client.offline)
                 await active.observation.runSubmissions();
         },

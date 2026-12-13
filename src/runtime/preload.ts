@@ -475,7 +475,7 @@ function startSessionServices(
     signal.addEventListener("abort", stopChanges, { once: true });
     recent = connectResults(board, signal, () => activeBoard()?.owner);
     relay(board, signal);
-    observeDesktop(desktop, board, sends, cloud.observeInBackground, signal);
+    observeDesktop(desktop, board, sends, () => cloud.observeInBackground("timer"), signal);
     return {
         fetchState: () => ipcRenderer.invoke("codex-enhancer:ui-items"),
         subscribe(listener, uiSignal) {
