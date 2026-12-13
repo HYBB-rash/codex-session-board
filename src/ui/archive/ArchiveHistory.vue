@@ -35,7 +35,7 @@
                     <div class="meta">
                         {{ archiveDate(session) }}
                         <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
-                        <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · 上次确认，云端待核对</span>
+                        <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · 上次确认，客户端待核对</span>
                         <span v-else-if="session.cloudSource && !session.canOpen"> · 客户端尚未加载正文</span>
                         <span v-else-if="!session.canOpen"> · 上次确认，主机暂不可用</span>
                     </div>
@@ -52,7 +52,7 @@
         </ul>
         <button v-if="cloudStatus() === 'more'" ref="moreButton" type="button" class="quiet"
                 :disabled="loadingArchive" @click="readCloudPage(true)">
-            {{ loadingArchive ? "正在读取云端归档…" : "加载更多云端归档" }}
+            {{ loadingArchive ? "正在读取 ChatGPT 归档…" : "加载更多 ChatGPT 归档" }}
         </button>
     </template>
 </dialog>

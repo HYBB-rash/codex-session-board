@@ -150,7 +150,7 @@
         <details class="board-help">
             <summary>使用说明与连接帮助</summary>
             <p class="foot" id="foot">
-                拖动卡片修改状态。点卡片标题右侧的对钩归档会话。新建会话只打开输入页，不发送输入。
+                Codex 会话按执行情况归列，可在允许时搁置或恢复自动管理。Chat 和 Work 可手动调整四种状态。点标题右侧的对钩归档会话。新建只打开输入页。
             </p>
             <button id="connection-help" class="quiet" type="button" @click="recovery?.showModal()">
                 连接帮助
@@ -204,16 +204,15 @@
         @keydown.esc.capture="board?.assignment.guardCancel($event)"
         @close="board?.assignment.closed()">
         <form id="assignment-form" @submit.prevent="board?.assignment.submit()">
-            <h2 id="assignment-title">{{ board?.assignment.view.cloud ? "调整云端会话项目" : "确认新会话的项目归属" }}</h2>
+            <h2 id="assignment-title">确认新会话的项目归属</h2>
             <p id="assignment-thread" class="dialog-title muted-caption">{{ board?.assignment.view.thread }}</p>
             <template v-if="board?.assignment.view.active">
-                <label for="assignment-project">{{ board.assignment.view.cloud ? "目标位置" : "归入项目" }}</label>
+                <label for="assignment-project">归入项目</label>
                 <Selection id="assignment-project" label="目标项目" placeholder="选择目标位置" :options="board.assignment.view.options"
                            :selected="board.assignment.view.project" :search="projectSearch" :required="true"
-                           :disabled="board.assignment.saving() || board.assignment.view.loading" @choose="board.assignment.choose($event)" />
+                           :disabled="board.assignment.saving()" @choose="board.assignment.choose($event)" />
             </template>
-            <p v-if="board?.assignment.view.loading" class="reason">正在向 App 核对可选项目。</p>
-            <p v-if="!board?.assignment.view.cloud" class="reason">
+            <p class="reason">
                 请核对这是你刚发送第一句话的会话。这里只登记项目，不发送消息；失败后仍处理同一会话。
             </p>
             <div id="assignment-error" class="notice" role="alert">{{ board?.assignment.view.error }}</div>
@@ -222,8 +221,8 @@
                     type="button" id="assignment-cancel" :disabled="board?.assignment.saving()"
                     @click="!board?.assignment.saving() && closeDialog($event)">取消</button>
                 <button
-                    type="submit" id="assignment-save" class="primary" :disabled="board?.assignment.saving() || board?.assignment.view.loading || Boolean(board?.assignment.view.cloud && board?.assignment.view.error)">
-                    {{ board?.assignment.view.cloud ? "确认调整" : "确认归入项目" }}
+                    type="submit" id="assignment-save" class="primary" :disabled="board?.assignment.saving()">
+                    确认归入项目
                 </button>
             </div>
         </form>
@@ -308,7 +307,7 @@ import SessionEditor from "./edit/SessionEditor.vue";
 import type { BoardPageOptions } from "./mount";
 import ReplyPreview from "./preview/ReplyPreview.vue";
 import ProjectManager from "./projects/ProjectManager.vue";
-import { sessionDate } from "./session";
+import { cloudSourceLabels, sessionDate } from "./session";
 import { Selection } from "./shared/selection";
 
 interface BoardPageProps extends BoardPageOptions {
@@ -318,7 +317,7 @@ interface BoardPageProps extends BoardPageOptions {
 }
 
 const newSessionSources = [
-    { id: "codex", name: "Codex" }, { id: "chat", name: "ChatGPT Chat" }, { id: "work", name: "云端 Work" },
+    { id: "codex", name: "Codex" }, { id: "chat", name: cloudSourceLabels.chat }, { id: "work", name: cloudSourceLabels.work },
 ] as const;
 
 const props = defineProps<BoardPageProps>();

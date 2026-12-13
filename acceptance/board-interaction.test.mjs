@@ -1965,8 +1965,7 @@ function isolatedWebHost() {
         loading: false,
         issues: [],
         drafts: [],
-        projectMoves: [],
-        projectTargets: undefined,
+        projectRequests: [],
     };
     const todo = {
         id: "todo-1",
@@ -2035,18 +2034,8 @@ function isolatedWebHost() {
             cloud.drafts.push(body);
             return true;
         },
-        "/api/cloud-project-targets": (body) => {
-            requireInBrowser(
-                body.id === card.id && body.sectionVersion === card.sectionVersion,
-                "project lookup lost its card confirmation",
-            );
-            return cloud.projectTargets;
-        },
-        "/api/cloud-project-move": (body) => {
-            const request = Promise.withResolvers();
-            cloud.projectMoves.push({ ...request, body });
-            return request.promise;
-        },
+        "/api/cloud-project-targets": (body) => cloud.projectRequests.push(body),
+        "/api/cloud-project-move": (body) => cloud.projectRequests.push(body),
         "/api/cloud-rename": (body) => {
             const request = Promise.withResolvers();
             renames.push({ ...request, body });
@@ -3520,7 +3509,7 @@ async function cloudArchiveReturnFixture(mount) {
     requireInBrowser(
         !chatButton.disabled &&
             chatRow.querySelector("button:last-child").disabled &&
-            chatRow.textContent.includes("云端待核对"),
+            chatRow.textContent.includes("客户端待核对"),
         "cached archived Chat lost its read-only open action or its status",
     );
     chatButton.click();
@@ -3548,7 +3537,7 @@ async function cloudArchiveReturnFixture(mount) {
         () =>
             history.textContent.includes("已读取的归档会话中没有匹配结果") &&
             Array.from(history.querySelectorAll("button")).find((button) =>
-                button.textContent.includes("加载更多云端归档"),
+                button.textContent.includes("加载更多 ChatGPT 归档"),
             ),
         "partial archive search treated the first page as the full history",
     );
@@ -4115,7 +4104,7 @@ async function cloudRecentFixture(mount, connect) {
     );
     requireInBrowser(
         workResult.textContent.includes("会话已恢复") &&
-            workResult.textContent.includes("云端 Work") &&
+            workResult.textContent.includes("ChatGPT Work") &&
             find(".recent-rows").children.length === 2 &&
             writes.length === 2 &&
             !find(".recent-bubble"),
@@ -4362,22 +4351,11 @@ test("choosing Chat or Work inherits a cloud project while Codex remains the def
 test("Chat and Work open default drafts during loading and an open picker receives confirmed projects", (context) =>
     isolatedWebCheck(context, earlyCloudDraft));
 
-async function moveCloudProject(host) {
+async function nativeCloudProjects(host) {
     const find = (selector) => document.querySelector(selector);
-    const action = () => find('[data-action="assign-project"]:enabled');
-    const picker = () => find("#project-assignment[open] #assignment-project:enabled");
     const card = host.card;
     host.cloud.enabled = true;
-    host.cloud.projects = [
-        { id: "g-p-old", title: "原项目" },
-        { id: "g-p-allowed", title: "可用项目" },
-        { id: "g-p-private", title: "受限项目" },
-    ];
-    host.cloud.projectTargets = {
-        current: "g-p-old",
-        projects: [host.cloud.projects[1]],
-        canRemove: true,
-    };
+    host.cloud.projects = [{ id: "g-p-old", title: "原项目" }];
     Object.assign(card, {
         source: "cloud",
         cloudSource: "work",
@@ -4386,102 +4364,34 @@ async function moveCloudProject(host) {
         canChangeCloudProject: true,
     });
     find("#refresh").click();
-
-    async function open() {
-        (await until(action, "cloud card has no project action")).click();
-        const menu = await until(() => {
-            const field = picker();
-            return (
-                field?.getAttribute("aria-label")?.includes("选择目标位置") &&
-                choiceValues(field).length &&
-                field
-            );
-        }, "App destinations did not appear");
-        requireInBrowser(
-            choiceValues(menu).join(",") === "cloud-default,g-p-allowed" &&
-                menu.dataset.value === "",
-            "ineligible destinations were selectable",
-        );
-        return menu;
-    }
-
-    const unchosen = await open();
-    find("#assignment-save").click();
     await until(
-        () => unchosen.getAttribute("aria-invalid") === "true" && unchosen.matches(":focus"),
-        "required assignment did not block submit and focus the picker",
+        () => find(`article[data-id="${card.id}"]`)?.textContent.includes("原项目"),
+        "Work project missing",
     );
-    requireInBrowser(host.cloud.projectMoves.length === 0, "empty assignment submitted");
-    chooseOption(unchosen, "g-p-allowed");
-    await until(
-        () => unchosen.dataset.value === "g-p-allowed",
-        "assignment did not select the project",
-    );
-    find("#assignment-save").click();
-    const move = await until(() => host.cloud.projectMoves[0], "move was not dispatched");
     requireInBrowser(
-        move.body.id === card.id &&
-            move.body.projectId === "g-p-allowed" &&
-            move.body.previousProjectId === "g-p-old" &&
-            move.body.sectionVersion === card.sectionVersion,
-        "move used the wrong source or destination",
+        !find('[data-action="assign-project"]') && !host.cloud.projectRequests.length,
+        "obsolete capability exposed the unsupported move or prefetched projects",
     );
-    await until(
-        () => find(`article[data-id="${card.id}"]`).textContent.includes("可用项目"),
-        "selected destination did not appear before the receipt",
-    );
-    move.resolve({ status: "rejected", message: "App 拒绝了这次调整" });
-    await until(
-        () => find(`article[data-id="${card.id}"]`).textContent.includes("原项目") && action(),
-        "rejected project move did not restore the prior card",
-    );
-
-    const previousVisit = await open();
-    chooseOption(previousVisit, "g-p-allowed");
-    await until(() => previousVisit.dataset.value === "g-p-allowed", "no project selected");
-    find("#assignment-save").click();
-    const retired = await until(() => host.cloud.projectMoves[1], "old visit move did not submit");
-    await until(
-        () => find(`article[data-id="${card.id}"]`).textContent.includes("可用项目"),
-        "old visit move did not project before retirement",
-    );
-    card.sectionVersion = "returned-workspace";
-    find("#refresh").click();
-    await until(
-        () => find(`article[data-id="${card.id}"]`).textContent.includes("原项目"),
-        "old visit move covered the new visit's card",
-    );
-    retired.resolve({ status: "confirmed", row: { projectId: "g-p-allowed" } });
-    await until(action, "the current visit's project button did not return");
     requireInBrowser(
-        find(`article[data-id="${card.id}"]`).textContent.includes("原项目") &&
-            !find("#feedback").textContent.includes("已调整项目"),
-        "late confirmation projected or reported success on the current visit",
+        find(`article[data-id="${card.id}"]`).textContent.includes("ChatGPT Work"),
+        "Work badge asserted an execution location",
     );
-
-    const defaultPicker = await open();
-    chooseOption(defaultPicker, "cloud-default");
-    await until(
-        () => defaultPicker.dataset.value === "cloud-default",
-        "assignment did not select the default workspace",
+    find("#new-session").click();
+    const source = await until(
+        () => find("#new-target[open] #new-source"),
+        "source picker unavailable",
     );
-    find("#assignment-save").click();
-    const remove = await until(() => host.cloud.projectMoves[2], "remove was not dispatched");
+    chooseOption(source, "work");
+    await until(() => source.textContent.includes("ChatGPT Work"), "Work draft label missing");
     requireInBrowser(
-        remove.body.projectId === null && remove.body.sectionVersion === card.sectionVersion,
-        "default workspace removal lost its destination or current confirmation",
+        choiceValues(find("#new-project")).includes("g-p-old") &&
+            !host.cloud.projectRequests.length,
+        "existing Work project was not available locally",
     );
-    Object.assign(card, { projectId: null, cloudProject: undefined });
-    remove.resolve({ status: "confirmed", row: { projectId: null } });
-    await until(
-        () => !find(`article[data-id="${card.id}"]`).textContent.includes("原项目") && action(),
-        "confirmed removal retained the old project",
-    );
-    requireInBrowser(host.cloud.projectMoves.length === 3, "a write was replayed");
 }
 
-test("cloud project adjustment respects App destinations and restores a rejected move", (context) =>
-    isolatedWebCheck(context, moveCloudProject));
+test("ChatGPT project browsing and new drafts keep project moves in the native client", (context) =>
+    isolatedWebCheck(context, nativeCloudProjects));
 
 async function assignCodexProject(host) {
     const { card, projects } = host;

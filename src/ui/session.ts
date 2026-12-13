@@ -52,7 +52,7 @@ export interface BoardSession
 
 export const cloudSourceLabels = {
     chat: "ChatGPT Chat",
-    work: "云端 Work",
+    work: "ChatGPT Work",
     unknown: "来源待确认",
 };
 

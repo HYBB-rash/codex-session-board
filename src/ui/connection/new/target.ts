@@ -385,12 +385,12 @@ export function createBoardNewTarget(
         }
         if (!view.cloudEnabled) {
             dialog.close();
-            return ports.announce("当前工作区的云端会话未启用。", true);
+            return ports.announce("当前工作区未启用 Chat 和 Work 会话。", true);
         }
         const selected = view.project;
         if (selected && !snapshot.cloudProjects?.some(({ id }) => id === selected)) {
             dialog.close();
-            return ports.announce("云端项目已不可用，请重新选择。", true);
+            return ports.announce("ChatGPT 项目已不可用，请重新选择。", true);
         }
         cloudOptions(selected);
     }

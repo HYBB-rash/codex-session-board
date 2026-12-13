@@ -35,7 +35,7 @@
         <summary class="task-disclosure">
             <span>{{ group.label }}</span><small class="task-count">{{ group.sessions.length }}</small>
         </summary>
-        <p v-if="!group.sessions.length" class="task-hint">暂无任务</p>
+        <p v-if="!group.sessions.length" class="task-hint">暂无会话</p>
         <ul v-else class="task-list">
             <li v-for="card in group.sessions" :key="card.id" data-side-chat-host>
                 <div class="task-row">
@@ -305,7 +305,7 @@ async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
 }
 
 function cachedLabel(card: BoardSession) {
-    if (card.cloudSource) return "上次确认，云端待核对";
+    if (card.cloudSource) return "上次确认，客户端待核对";
     return card.taskStateConfirmedAt
         ? `离线，确认于 ${new Date(card.taskStateConfirmedAt * 1000).toLocaleString()}`
         : "离线，尚未确认";

@@ -40,7 +40,7 @@ export function localProjectFacts(project: CatalogProject): ProjectFacts {
 }
 
 export function cloudProjectFacts({ id, title }: CloudProject): ProjectFacts {
-    return { id, name: title, host: { id: "cloud", name: "云端" }, description: "" };
+    return { id, name: title, host: { id: "cloud", name: "ChatGPT" }, description: "" };
 }
 
 export function nativeProjectFacts(
