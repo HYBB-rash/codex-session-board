@@ -1,6 +1,6 @@
 # Codex Desktop 事件覆盖、执行权威与看板同步调查
 
-2026 年 12 月 14 日，上海时间。受验代码 `1e7983ad`，Linux 官方 RPM `26.1209.21633-1`。本文供下一阶段决策，未改产品、日用安装、真实会话或原账本。实验材料提交 `369c8deb`。目标行为以[产品原则](../docs/product-principles.zh.md)为准。
+2026 年 12 月 14 日，上海时间。受验代码 `1e7983ad`，Linux 官方 RPM `26.1209.21633-1`。本文供下一阶段决策，未改产品、日用安装或原账本。实验材料提交 `369c8deb`，授权后补验 `8dd38dc0`。日用 daemon 握手对进程元数据的影响见[接入复验](#daemon-observation)。目标行为以[产品原则](../docs/product-principles.zh.md)为准。
 
 ## 决策摘要
 
@@ -15,9 +15,11 @@
 | 如何防止误覆盖 | 先验证观察者、轮次、顺序和证据强度，再允许条件提交。非执行端的 `notLoaded + interrupted` 不能独自终结一轮。来自同一路径的多次相同读数不能提升证明力。 |
 | 账本如何改 | 保留每个权威范围内的一份账本和版本竞争。增加证据来源与终止依据，区分人工决定、已确认事实、临时核对和操作资格。另设受约束的错误记录纠正流程。 |
 | 可以自行修复什么 | 成功后重复读取、核对中间值外泄、通知遗漏与合并、跨路由错误提交。全宿主执行者定位、通用事件回放、稳定的跨版本私有 Desktop 接口仍受上游能力约束。 |
-| 方案选择 | 复用窗口消息和原生客户端，按连接代次收集事件、按会话合并、核对后一次发布。对已有且能证明归属的其他官方执行端，可选只读观察。禁止靠批量 `resume`、标题或常驻新服务补齐。 |
+| 方案选择 | 复用窗口消息和原生客户端，按连接代次收集事件、按会话合并、核对后一次发布。暂不让 Enhancer 以新客户端自动接入已有 daemon。禁止靠批量 `resume`、标题或常驻新服务补齐。 |
 
 **最影响决策的反例来自真实 Desktop 和独立 CLI。** CLI 请求尚在测试提供方等待，Desktop 两次把同轮读成中断，正式增强入口返回「已阻塞、可归档」。同一时间，连接 CLI 已有守护进程读到进行中。放行后同轮正常完成，Desktop 读到完成，看板仍在恢复区。单纯降低扫描频率会减少触发机会，保留同一错误提交条件。只做界面防抖也会保留错误的管理资格。
+
+**补验改变了对额外连接的建议。** 同一版本、同一 SSH 目标，转接到现有执行进程能看见等待输入，另起进程会报中断。新增普通观察连接即使只读列表，`initialize` 也会改写服务进程共享的 User-Agent 后缀。隔离提供方在探针断开后仍收到了该后缀。首版应优先复用已初始化的官方连接，对尚未覆盖的执行端允许延迟发现并保留补查。
 
 ## 证据、版本与方法
 
@@ -29,7 +31,7 @@
 | 系统与程序 | Fedora 45 x86_64，Node `24.23.0`，`rpm -V chatgpt` 成功且无差异。RPM `/usr/lib/chatgpt/resources/codex` 为 `0.177.0-alpha.2.1`，PATH 上独立 CLI 为 `0.177.3`。未替换二者。 |
 | 用户级安装 | 指针指向 `0.9.26-local.20261213180111389941947`，`release.json` 摘要 `423476a699179a4ac740ed27c6865b608db787b056543fda1274b5548c74102f` 与指针一致。两份 `dist` 各 301 个文件，299 个逐字节相同，包括 service、connection、preload、inject。差异为 `board-assets/version.txt` 及 `extensions/preview.js` 的打包路径，后者将 `../../../node_modules/` 归一到 `node_modules/` 后相同。 |
 | 上游 | [官方指南](https://developers.openai.com/codex/app-server/)、[上游目录](https://github.com/openai/codex/tree/main/codex-rs/app-server)、[同版标签对应提交](https://github.com/openai/codex/tree/39d015fba8c5c9c732be87450a28062a3d51ca1f/codex-rs)。`generate-ts` 默认输出 817 份 `.ts` 与该提交的 `app-server-protocol/schema/typescript` 逐文件一致。含实验能力输出 998 份。这能核对协议形状，不能证明二进制全部构建选项。 |
-| 版本分界 | 另取 [main 快照 `31cc1e26`](https://github.com/openai/codex/blob/31cc1e26364623a7c47959bfba8cd4a03337f9f5/codex-rs/app-server/README.md#rejoining-a-running-thread)。它已说明运行中恢复会尽力补发未完成 Item，仍有状态归一化代码。没有把新版补发行为下推到 RPM。独立 CLI 仅报告实测路径，未把其实现当作桌面标签。 |
+| 版本分界 | 另取 [main 快照 `31cc1e26`](https://github.com/openai/codex/blob/31cc1e26364623a7c47959bfba8cd4a03337f9f5/codex-rs/app-server/README.md#rejoining-a-running-thread)。它已说明运行中恢复会尽力补发未完成 Item，仍有状态归一化代码。没有把新版补发行为下推到 RPM。补取 [CLI 0.177.3 标签 `58a34cde`](https://github.com/openai/codex/tree/58a34cdec07973026e933ce8ee6d436df11d22b9/codex-rs)。两标签的 App Server、协议、传输和 daemon 的 `src`，以及 `app_server_proxy.rs`、`login/src/auth/default_client.rs` 零差异。其他目录及编译选项不能据此等同。 |
 | 隔离 | [启动器](../docs/research/codex-events-20261214/run.sh)复用仓库的[跨路由隔离方法](live/run-cross-route.sh)和[原生 Composer 夹具](live/composer/native-composer-cdp.mjs)。App Server 在独立网络、挂载、PID 和用户命名空间运行，临时 HOME 覆盖原目录，仅回环，SSH 使用一次性密钥。Desktop 在断网 rootless Podman、空白 tester、Xvfb、D-Bus 内使用原 RPM 文件副本、RPM 数据库副本及正式 `official install-launcher` / `official start`。 |
 | 判断依据 | 提供方收到请求后由脚本控制放行，正常 SSE 响应、实际工具请求与回答、HTTP 500、主动 `turn/interrupt`、专用进程退出均有外部刺激。对照各端读回、事件、测试 rollout 记录种类和生产服务投影。模型名称仅为夹具参数，未向在线模型发请求，未使用日用登录。 |
 
@@ -40,6 +42,8 @@
 | I | [版本、摘要、方法和原生资产定位](../docs/research/codex-events-20261214/receipts/inventory.json) · [生成器](../docs/research/codex-events-20261214/inventory.py)。`default-ts` 指默认生成文件出现该名称，不保证免协商。 |
 | W | [协议和生命周期逐事件记录](../docs/research/codex-events-20261214/receipts/wire.jsonl) · [场景](../docs/research/codex-events-20261214/wire.mjs) · [连接与历史取样](../docs/research/codex-events-20261214/client.mjs)。A、O、W 是同一 WebSocket Server 的不同客户端，W 禁用实验能力并排除 `thread/started`。B 为另一本机 stdio 进程，S 为回环 SSH 上的独立 stdio 进程。 |
 | D | [正式窗口和 CLI](../docs/research/codex-events-20261214/receipts/desktop.jsonl) · [双窗口探针](../docs/research/codex-events-20261214/desktop.mjs)。D 中 1、2 表示两个真实窗口。使用合成账号上下文，业务刺激通过原生 RPC 送入。看板样本由已连服务的公开 `/api/sessions` 取得，会引发核对。 |
+| H | [本机已有 daemon 的一次成功探测](../docs/research/codex-events-20261214/receipts/existing-daemon.json) · [加入隔离限制后的探针](../docs/research/codex-events-20261214/existing-daemon.mjs)。不保存任何真实 ID、路径或进程号。只核对本机端点能力。 |
+| U | [隔离 Unix 连接、请求头、同版 SSH 对照与重新接入](../docs/research/codex-events-20261214/receipts/daemon.jsonl) · [脚本](../docs/research/codex-events-20261214/daemon.mjs)。在私有 HOME、`/tmp` 和回环网络，用独立 CLI `app-server --listen unix://` 建立专用运行时，不注册托管服务。 |
 | R | [同秒、读状态、同一看板双路由](../docs/research/codex-events-20261214/receipts/coverage.jsonl) · [脚本](../docs/research/codex-events-20261214/coverage.mjs)。本机和 SSH 访问同一临时 HOME。 |
 | P | [稳定负载与延迟屏障](../docs/research/codex-events-20261214/receipts/board.jsonl) · [脚本](../docs/research/codex-events-20261214/board.mjs)。目录与轮次合成，宿主文件走真实请求。 |
 | C | [本机](../docs/research/codex-events-20261214/receipts/compare.jsonl) · [回环 SSH](../docs/research/codex-events-20261214/receipts/compare-ssh.jsonl) · [同负载对照原型](../docs/research/codex-events-20261214/compare.mjs)。W、R、P、C 的生产看板由[测试端口](../docs/research/codex-events-20261214/service.mjs)连接，复用真实 `createDesktopConnection`、`createBoardService` 和宿主存储，替身提供账号、原生侧栏、设置和空安装账本。 |
@@ -97,8 +101,8 @@
 |---|---|---|
 | 同一 App Server，同一或多个连接 | [隔离] W A 与 O 读到一致的 active。同一进程的普通状态广播可唤醒未订阅方。 | 用当前连接定点读。收到广播不等于持有 Turn 订阅或获得管理授权。 |
 | 同一 Desktop 的两个窗口 | [桌面] D 2–82 两窗口可读同轮，窗口 2 发下一轮，窗口 1 读到新轮。D 410–432 重启测试服务后两端换成 PID 1582，原生 client 均换代。 | 复用窗口持有的 ready client。按文档、账号、host 和 client 实例隔离权限。共进程是此次结果，不能假设其他窗口必定共享。 |
-| 独立本机进程、CLI、Desktop | [桌面 / 隔离] 共享 HOME 仍可矛盾。W 462–493 证明 A 卸载后 B 可接新一轮，此时 A 又成为误报方。 | 可查询当前已连端。可选连接已存在且授权的官方 daemon。嵌入式 CLI、私有 stdio 未必有可复用端点。 |
-| SSH 访问同源历史 | [隔离] 真 SSH 到同一 Unix 用户，另起 App Server 的 S 不共享 A 的执行。SSH 若转到同一已有服务，按同进程处理，需证明。 | 同源探针只授权共享管理路径。SSH 自身的正向执行证据可以使用，弱负向结论不能覆盖本机，反向同理。 |
+| 独立本机进程、CLI、Desktop | [桌面 / 隔离] 共享 HOME 仍可矛盾。W 462–493 证明 A 卸载后 B 可接新一轮，此时 A 又成为误报方。 | 可查询当前已连端。H 验证了另一个可达的 Unix 端点，U 验证了新增连接的副作用。嵌入式 CLI、私有 stdio 未必有可复用端点。 |
+| SSH 访问同源历史 | [隔离] W 及 U。到同一 Unix 用户，另起 App Server 不共享 A 的执行。用官方 `proxy` 转到同一服务则可见活动与等待标志。 | 同源探针只授权共享管理路径。SSH 自身的正向执行证据可以使用，弱负向结论不能覆盖本机，反向同理。 |
 | SSH 独立 HOME 或复制品 | [源码] 身份相同也须检查当前两端共享和账号。见[跨路由旧验收](cross-route-authority.zh.md)和 `discovery.test.ts`。 | 独立身份独立管理，复制品证据冲突暂停受影响写入。本轮未复跑异机复制场景。 |
 | 不同设备 | [推断] 连同一运行时有机会看到同一执行，分别启动进程则存在 W 的风险。 | 不按设备数投票。不在设备间转交权限。[未知] 真实异机、跨版、跨时钟和高延迟链路。 |
 | Remote Control | [源码 / 未知] 这是连接到某运行时的传输。W 12 只读到 disabled、无已配对环境。状态变化不证明目标会话由该端执行。 | 现有 `supportsTaskWrites` 只允许本机和 SSH。RC 只沿用已核实的发现和读取，未证明共享、写入和重放时不升权。 |
@@ -106,6 +110,42 @@
 [协议 / 源码] [指南的传输说明](https://developers.openai.com/codex/app-server/)列出 stdio、WS 和 Unix。可用 `thread/loaded/list` 找本端候选，用 `thread/read`、倒序 `thread/turns/list` 验证具体轮次。`server/diagnostics` 是实验性本端 PID 诊断，`initialize` 的 home、平台和用户代理也只描述本连接。未发现按 Thread/Turn 返回全宿主执行实例、自动附着任意 stdio 或枚举全部运行时的官方方法。PID 可重用、跨命名空间会重号。CLI [proxy](https://github.com/openai/codex/blob/39d015fba8c5c9c732be87450a28062a3d51ca1f/codex-rs/cli/src/app_server_proxy.rs)转接指定 Unix socket 的字节，仍需 WebSocket 握手与初始化。它不能把正在执行的任务迁到另一个实例。不要为观察启动、重启、配对或切换 daemon。
 
 [源码 / 隔离] 本地历史有[跨进程写锁](https://github.com/openai/codex/blob/39d015fba8c5c9c732be87450a28062a3d51ca1f/codex-rs/rollout/src/writer_lock.rs#L45)。[原生归档](https://github.com/openai/codex/blob/39d015fba8c5c9c732be87450a28062a3d51ca1f/codex-rs/thread-store/src/local/archive_thread.rs#L24)也获取该锁。W 35、79、462 中另一端对运行中及已完成但仍加载的线程恢复都得到 `-32600` 和 `active writer`，W 397–399 在**空闲测试线程**从 B 归档也被拒绝。锁能拒绝业务操作，但持锁可持续到空闲，锁文件存在不能识别在途轮次。未对执行中的会话发起归档，未证明原生系统会实际归档在途任务。错误的 `canArchive` 已经违反资格边界。不能用试归档、试恢复或竞争锁当作只读探测。
+
+<a id="daemon-observation"></a>
+
+### 授权后复验　现有 daemon 可接入，普通握手有跨客户端副作用
+
+**H，日用端点。** 12 月 14 日 03:37（上海时间），本机默认控制路径指向同一 Unix 用户的私有套接字。先检查目录与套接字权限，用 `SO_PEERCRED` 核对实际对端用户、PID 和 `/proc/<pid>/exe` 的摘要。它匹配 I 中独立 CLI 的 `09896056…`。官方 `codex app-server daemon version` 返回 `running`，CLI、受管程序和服务版本均为 `0.177.3`。成功探针核对 `initialize` 的 home 与版本、`server/diagnostics` 的进程号，再调用一次 `thread/loaded/list(limit=1)`，只验证返回结构，不记录 ID 和数量。没有查询账号、会话详情、轮次或账本，没有启动、重启、恢复线程或发送业务操作。PID、程序和 home 一致仍不能证明其持有某条会话，也不证明账号或写权限。
+
+**探测影响与限制。** 早期探针有本地进程退出、握手超时和一次完成初始化后因版本解析而停止的情况。H 只保存成功样本。按官方[版本解析实现](https://github.com/openai/codex/blob/58a34cdec07973026e933ce8ee6d436df11d22b9/codex-rs/app-server-daemon/src/client.rs#L174)改为取首个斜杠后的版本。H 与 U 中客户端主动关闭后均报告 WebSocket `1006`，没有完整双向关闭确认。关闭码不能推翻关闭前的成功读回，也不能据以判断执行中断。
+
+[源码] 进一步检查[初始化处理](https://github.com/openai/codex/blob/58a34cdec07973026e933ce8ee6d436df11d22b9/codex-rs/app-server/src/request_processors/initialize_processor.rs#L121)第 17、121–193 行及[请求头构造](https://github.com/openai/codex/blob/58a34cdec07973026e933ce8ee6d436df11d22b9/codex-rs/login/src/auth/default_client.rs#L152)发现，普通 `clientInfo.name` 会进入设置全局 originator 的逻辑，已有 originator 时该设置可被忽略，**共享 `USER_AGENT_SUFFIX` 仍会写入客户端名称和版本**。握手还涉及初始化统计和首次网关登录策略。内置的两种非发起方名称是实现细节，不能当作第三方只读角色或借用。探针发现此问题后停止接入日用端，交付的脚本增加了隔离环境限制。
+
+[隔离] U 3–63。回环提供方直接检查收到的 HTTP User-Agent，仅记录后缀中是否包含两个测试客户端的标识。探针使用普通名称 `event-lab`，只做 H 所列握手和读取，进程退出后才发送下一轮。以下请求都由最初的执行客户端发出。
+
+| 请求时点 | 原客户端后缀 | 探针后缀 |
+|---|---|---|
+| 主客户端首次请求 | 有 | 无 |
+| 运行官方 `daemon version` 后 | 有 | 无 |
+| 额外探针断开，同会话再发 | 无 | 有 |
+| 原客户端另建会话再发 | 无 | 有 |
+| 原客户端用自身身份再初始化一条连接后 | 有 | 无 |
+
+**对日用环境的判断。** H 使用同一普通客户端身份，按源码进入上述写入分支。该进程的后续请求可能携带 `event-lab; 1`，直到其他普通客户端再次初始化或进程自然结束。没有截取真实用户的请求头，无法证明是否有真实请求受影响或后缀何时被覆盖。没有冒用原客户端身份或重启日用服务来改回。U 证明了共享元数据变化，未证明改变了模型输出、账号或任何真实任务的执行。官方版本命令在 U 上也返回 `running`，即使实验是直接启动的 Unix 服务，单个 `running` 不能证明托管方式或线程归属。
+
+**U，同版同主机 SSH 对照。** 两种 SSH 方式都连接临时用户，都运行同一个 `0.177.3` 文件。`via-ssh` 使用 `app-server proxy` 到已有 Unix 进程 28，`independent` 用 `app-server --stdio` 另起进程 391。这些 PID 仅在隔离命名空间内有效。两次独立运行均通过复核，表中是留档的 `t8/r9`。
+
+| 相对时点与外部证据 | 连接执行进程 | 同宿主独立进程 |
+|---|---|---|
+| U 86–98，提供方在 1064.60 ms 持有响应 | 有 active 广播，读回 `active/inProgress` | 无该轮广播，`notLoaded/interrupted` |
+| U 99–109，提供方下发输入请求，原客户端尚未回答 | 1474.70 ms 收到 `waitingOnUserInput`，后加入者主动读也有该标志 | `notLoaded/interrupted` |
+| U 110–121，原客户端回答，提供方收到下一请求并继续等待 | 标志清空，同轮仍 `inProgress` | `notLoaded/interrupted` |
+| U 122–138，放行最终结果，历史出现 `task_complete` | 2075.31 ms 收到 idle，读回 `completed` | 同轮也读到 `completed` |
+| U 139–164，原客户端断开，两观察者仍连接 | 配置 2 秒卸载，约 2003 ms 后收到 `notLoaded`，历史仍 `completed` | 未为此路径单独补读卸载时刻 |
+
+U 的代理观察者收到了 5 次状态变化，未收到该轮 Turn、Item 明细或待答请求，独立进程收到 0 次状态变化。原客户端独自回答。四次新连接分别在执行、等待、已完成且仍加载、已卸载时接入，先观察 200 ms，均无目标线程旧事件。`loaded/list` 前三次有该 ID，第四次没有，凭已知 ID 仍可查到完成边界。读取未阻止本次卸载，符合[按订阅与活跃状态决定卸载](https://github.com/openai/codex/blob/58a34cdec07973026e933ce8ee6d436df11d22b9/codex-rs/app-server/src/request_processors/thread_lifecycle.rs#L67)的实现。这里测了主动连接和遗失事件后的读取，没有验证托管 daemon 自动续跑或异机链路。
+
+**接入条件 [推断]。** 优先复用原客户端已有连接。只读方法白名单能约束观察者发出的业务调用，无法消除初始化副作用。额外接入先留在隔离实验，需有明确的非干扰握手或已初始化的授权转发能力，再核实账号、宿主、实例代次和具体轮次。重新接入先监听并缓冲，再取本端已加载候选、上次未决及断线前活跃 ID，结合缺口期目录和有预算的历史复核。只查已加载集会漏掉缺口内已完成并卸载的任务。
 
 ### 什么证据足以更新账本
 
@@ -166,7 +206,7 @@
 
 | 操作 | 结果与副作用 |
 |---|---|
-| 初始化或新连接 | 能收到本实例的部分广播。没有普通 Thread 全量明细订阅。W 437 新客户端 Z 初始化后未收到已经发生的开始事件。 |
+| 初始化或新连接 | 能收到本实例的部分广播。没有普通 Thread 全量明细订阅。W 437 与 U 的新连接未收到已经发生的开始事件。普通 `initialize` 会写进程共享的[客户端元数据](#daemon-observation)。 |
 | `thread/start`、`thread/fork` | 创建并附着创建连接。W 393 fork 后退订结果为 `unsubscribed`。新建尚无输入时，另一连接立即恢复在本次报 `-32600`，不能把创建回执当成首轮已持久化。 |
 | `thread/list`、`thread/loaded/list`、`thread/read`、`thread/turns/list` | 只列举或读取。O 连续进行这些读取并查分页时间线，`thread/unsubscribe` 返回 `notSubscribed`，未收到该轮明细。`includeTurns:true` 是重历史读取，不能用来附着。 |
 | `turn/start` | W 388 未订阅的 O 在同实例已加载线程发起下一轮，A 收到明细，O 未见该轮 Turn 通知，退订仍为 `notSubscribed`。能发起不表示一定订阅。 |
@@ -389,12 +429,14 @@ sequenceDiagram
 2. 隔离核对任务与已发布快照。按 P 重放两道屏障，要求 33 条稳定会话中无一无故退回，单条人为故障只隔离该条。另测离线立即隐藏、错误账号回执失效、编辑中重核、丢回执、抽屉收起、浮窗还焦与窗口替换。不得以延长旧数据展示来掩盖真实冲突。
 3. 接入已有消息，开启合并和按需补读。受验构建可试用内部订阅及时间线，缺能力时降级到安全读取。撤销已经确认条目的固定 4 秒轮次复读。为补偿设置独立队列和最老未核实时间，记录目录覆盖、目标读取、未决、误归列和不一致原因。先观察真实负载再选择周期。回滚调度可以恢复巡检，不能恢复弱证据写入。
 
-**需要产品负责人决定的两项取舍**
+**授权后的方案取舍**
 
-| 决策 | 推荐 | 会改变设计的条件 |
+2026 年 12 月 14 日获准试验已有 daemon，并按安全优先的方向处理未覆盖来源与旧误判。下表给出补验后的建议。本轮限于调查，不设发现时限、生产迁移版本或回写范围。
+
+| 决策 | 当前处理 | 会改变设计的条件 |
 |---|---|---|
-| 外部执行要求多快可见，是否允许访问已存在的官方 daemon | 首版默认只复用 Desktop 和已核实的路由。对目标可证明、权限独立确认的现有官方 daemon，另做可关的只读试点。绝不自动启动、重启、恢复会话或接管请求。 | 如果所有设备、所有在途阶段都要求秒级且无遗漏，必须扩大已授权执行端覆盖或获得上游统一事件源。对不可达实例，现有证据不支持该承诺。 |
-| 未覆盖来源可以接受多长的发现延迟，旧弱终态如何修正 | 优先防止错误授权。允许未证实者仅该条恢复，保持低频目录与轮转尾部复核。已知错误用留痕的按版更正，无法核实者不给自动更正。 | 若要求完全取消巡检，需上游提供能覆盖外部写入和回退的版本或可续读日志。若要自动纠正既有账本，还需指定可写版本范围和旧记录的处理授权。 |
+| 外部执行与已有 daemon | 允许核实已存在且有授权的端点。H、U 表明可接入，新增普通连接会改变共享请求头。首版复用已有的原生连接，额外观察暂不默认接入。不得为观察启动、重启、恢复会话或接管请求。 | 官方提供不改变其他客户端行为的观察方式，或可复用已初始化且能证明执行归属的原生通道时，再评估扩大实时覆盖。 |
+| 未覆盖来源的延迟与旧弱终态 | 接受延迟发现，保留低频目录、未决补查与轮转尾部复核。按最老未核实时间、连续失败和扫描预算衡量覆盖，不把 C 的 12 秒当承诺。证据不足只隔离该条并暂停相关操作。旧误判须能追溯弱读来源，有同轮强反证，按最新版本留痕更正。缺来源、有人为决定或未决操作时不自动回写。本轮未迁移任何记录。 | 取消巡检需要能覆盖跨进程写入和历史回退的版本或可续读日志。未来迁移须先确认哪些旧写端仍能污染记录、哪些记录有足够证据，不能按时间或版本号批量翻转。 |
 
 **尚未覆盖。** 无线上账号或真实在线模型、真实人类点击审批、托管审批全部类型、物理跨设备、异机 SSH/WAN、已配对 Remote Control、CLI 全部启动模式、桌面关最后一窗、系统休眠、托管 daemon 自动续跑、其他 RPM、macOS 和 Windows 结论。可在两台专用设备上用同一接入端与各自独立进程交叉试验，记录目标端身份、事件、时间线、只读与写操作授权，断网后再换代重连。若官方提供可发现的每轮执行端、跨实例变更序列或带明确终止来源的稳定字段，应重评额外观察连接和历史抽检。线上实测以前，不给出真实设备发现时限或资源节省比例。
 
@@ -408,7 +450,11 @@ python3 -B "$lab/verify.py"
 jq -c 'select(.op=="board" or .op=="other-writer")' "$lab/receipts/wire.jsonl"
 jq -c 'select(.op=="desktop-board" or .phase=="proxy")' "$lab/receipts/desktop.jsonl"
 jq -c 'select(.op=="cost" or .op=="outcome")' "$lab/receipts/compare-ssh.jsonl"
+jq . "$lab/receipts/existing-daemon.json"
+jq -c 'select(.op=="provider" or .op=="bootstrap" or .op=="audit")' "$lab/receipts/daemon.jsonl"
 ```
+
+H 只供离线核对。U 的 `daemon` 模式在临时命名空间重跑同样的套接字探测和业务场景，需要 I 中与摘要一致的完整 CLI、Linux `SO_PEERCRED` 和仓库 `node_modules/undici`（本次 `7.30.2`），不依赖日用 daemon。`verify.py` 检查 U 的实验回执，不对 H 的历史现场独立背书。禁止在日用进程直接重放实验握手。
 
 复跑需要受验 Fedora 程序、可用的非特权用户命名空间、OpenSSH、`ip`、`setpriv`、Python 3.11+、Node 24 和构建依赖。Desktop 还需完整 standalone CLI 包、Podman 与带 `tester`、Xvfb、D-Bus、Python、Fedora RPM 运行依赖的本地镜像。本次镜像 `localhost/enhancer-smoke-fedora45:41126`，ID `fe7e6381d7055d12d791705d2a08a27036b77bd5ed7e97062326c82102103154`。可用 `LAB_IMAGE` 指定预备好的同等测试镜像。只有 `desktop` 用到它，入口在客体内建立，容器退出销毁。**仅通过 `run.sh` 在独立环境运行这些业务实验**，脚本含在实验进程内停止、回退、归档、模拟批准和强制退出。`run.sh` 只挂载临时副本、只读程序和软件包登记资料，不挂载日用 HOME。未提供受信的同版构建或镜像时，仍可离线查证回执。
 
@@ -426,7 +472,7 @@ ln -s "$PWD/node_modules" "$BUILD_ROOT/node_modules"
     npm run build
     node --test dist/extensions/{activity,lifecycle,discovery,desktop/connection,side-chat-scan}.test.js
 )
-for mode in wire coverage board desktop compare compare-ssh; do
+for mode in wire coverage board desktop compare compare-ssh daemon; do
     bash "$lab/run.sh" "$mode" > "$work/receipts/$mode.jsonl"
 done
 python3 -B "$lab/verify.py" "$work/receipts"
@@ -434,7 +480,7 @@ python3 -B "$lab/verify.py" "$work/receipts"
 
 上面复用了本次已有的 `node_modules`，全新环境可在解包目录用 `npm ci --ignore-scripts` 取得锁定依赖，若本机构建工具需要安装步骤须另行准备。仅汇总现象时可以分开运行各场景。此处 161 项定向测试全部通过，表明基线回归与新反例能同时成立。两轮比较的触发时机有波动，报告以仓库内这组记录为准。同秒碰撞和屏障要求命中时间窗口，若机器负载使其未命中，查看时间戳与原始行再判定。没有以旧回执替代新环境验证。
 
-核对官方实现与安装文件可用以下命令。`inventory.py` 只输出版本摘要、方法名称和原生代码定位，读文件时不会加载安装件的登录资料。日用安装仅核对发行指针与程序字节，未探查当前进程实际加载版本。
+核对官方实现与安装文件可用以下命令。`inventory.py` 只输出版本摘要、方法名称和原生代码定位，读文件时不会加载安装件的登录资料。日用 Desktop 增强安装仅核对发行指针与程序字节，未探查当前窗口实际加载版本。H 另核实了本机独立 daemon 的程序。
 
 ```bash
 lab="$PWD/docs/research/codex-events-20261214"
@@ -442,6 +488,10 @@ src=$(mktemp -d)
 git clone --depth 1 --filter=blob:none --sparse --branch rust-v0.177.0-alpha.2.1 \
     https://github.com/openai/codex.git "$src/upstream"
 git -C "$src/upstream" sparse-checkout set codex-rs/{app-server,app-server-protocol,app-server-transport,app-server-daemon,thread-store,rollout,cli/src}
+git -C "$src/upstream" fetch --depth=1 --filter=blob:none origin refs/tags/rust-v0.177.3:refs/tags/rust-v0.177.3
+git -C "$src/upstream" diff --exit-code 39d015fba8c5c9c732be87450a28062a3d51ca1f \
+    58a34cdec07973026e933ce8ee6d436df11d22b9 -- \
+    codex-rs/{app-server/src,app-server-protocol/src,app-server-transport/src,app-server-daemon/src,login/src/auth/default_client.rs,cli/src/app_server_proxy.rs}
 python3 -B "$lab/inventory.py" "$src/upstream" > "$src/inventory.json"
 diff -u "$lab/receipts/inventory.json" "$src/inventory.json"
 /usr/lib/chatgpt/resources/codex app-server generate-ts --experimental --out "$src/types"
