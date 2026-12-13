@@ -634,13 +634,10 @@ export function startBoardPage(
         if (openingConnectionSettings || filtersLocked() || !nativeConnections()) return;
         openingConnectionSettings = true;
         try {
-            const result = (await request("/api/ssh-setup", { action: "status" })) as {
-                state: string;
-                message?: string;
-            };
-            if (result.state === "applied") announce(result.message || "");
-        } catch {
-            return;
+            const result = (await request("/api/ssh-setup", {})) as { opened?: boolean };
+            if (result.opened === true) announce("已打开 Codex 远程连接设置");
+        } catch (error) {
+            if (!lifetime.signal.aborted) announce(errorText(error), true);
         } finally {
             openingConnectionSettings = false;
             void load();

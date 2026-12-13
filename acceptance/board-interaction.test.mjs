@@ -4982,3 +4982,44 @@ async function stalePriorityReceipt(mount) {
 
 test("optimistic priority and late receipts stay with the original host and visit", (context) =>
     desktopBoardCheck(context, stalePriorityReceipt, [priorityFixtureCards, openPriority]));
+
+async function nativeSettingsFixture(mount) {
+    const host = isolatedWebHost();
+    host.health.nativeConnections = true;
+    const calls = [];
+    const settings = Promise.withResolvers();
+    const request = (path, body) => {
+        if (path === "/api/ssh-setup") {
+            calls.push(body);
+            return settings.promise;
+        }
+        return fetch(path, { body: JSON.stringify(body) }).then((response) => response.json());
+    };
+    const panel = document.querySelector("main");
+    const unmount = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    try {
+        const button = await until(
+            () => root.querySelector("#ssh-settings:not([hidden])"),
+            "missing remote settings",
+        );
+        button.click();
+        button.click();
+        await until(() => calls.length, "settings did not open");
+        requireInBrowser(
+            calls.length === 1 && !Object.keys(calls[0]).length,
+            "settings sent a fictitious operation",
+        );
+        settings.resolve({ ok: true, opened: true });
+        await until(
+            () => root.querySelector("#feedback").textContent.includes("已打开 Codex 远程连接设置"),
+            "opening settings did not report its effect",
+        );
+    } finally {
+        settings.resolve({ ok: true, opened: true });
+        unmount();
+    }
+}
+
+test("remote settings open once without sending a fictitious status action", (context) =>
+    desktopBoardCheck(context, nativeSettingsFixture, []));

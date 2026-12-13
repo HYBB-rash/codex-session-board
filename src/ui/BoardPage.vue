@@ -49,7 +49,7 @@
                     type="button"
                     :hidden="!board?.sshSettings.available()"
                     @click="board?.sshSettings.open()">
-                    Codex 远程连接
+                    打开 Codex 远程连接设置
                 </button>
                 <button
                     v-if="install"
