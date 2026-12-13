@@ -29,7 +29,7 @@ node dist/migration/retirement.js inspect plan.json
 
 ## Sealing and retrieval
 
-Save or export all unsaved, failed and recovering edits in each old window. Verify retrieval of both text and attachments. Pause all affected windows, old writers on other devices, claims and auxiliary calls. Set the two boolean fields to `true` only after confirming that drafts are safe and writes have stopped. The tool depends on operator confirmation. It cannot read other processes’ memory or prove that other devices are idle. Limit uncertain installations to inspection.
+Save or export all unsaved, failed and recovering edits in each old window. Verify retrieval of both text and attachments. Pause all affected windows, old writers on other devices, claims and auxiliary calls. Set the two boolean fields to `true` only after confirming that drafts are safe and writes have stopped. The tool depends on operator confirmation. It cannot read other processes’ memory or prove that other devices are idle. With live writers, use `node dist/migration/retirement.js backup plan.json` to make a recovery copy. It checks all files before and after the copy and performs a restore drill. A changing source fails the check. A copy with `cutover=false` permits separate restore and verification only. Repeat the inventory and seal after stopping the writers.
 
 ```sh
 node dist/migration/retirement.js seal plan.json
