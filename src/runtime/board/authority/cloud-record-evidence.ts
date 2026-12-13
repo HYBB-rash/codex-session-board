@@ -18,6 +18,7 @@ type Evidence = {
     visit: Visit;
     activity: CloudActivity | null;
     running?: boolean;
+    origin?: CloudConversation["origin"];
 };
 type ThreadRead = {
     sequence: number;
@@ -29,12 +30,12 @@ type Workspace = Map<ThreadId, ThreadRead>;
 type Visit = { workspace: Workspace; since: number; directorySequence: number };
 type DocumentAccess = { scope: string; visit?: Visit };
 
-function matchesDetail(
-    previous: Evidence | undefined,
-    activity: CloudActivity | null,
-    running: boolean,
-) {
-    return previous?.running === running && sameJsonValue(previous.activity, activity);
+function matchesObservation(previous: Evidence, row: CloudConversation) {
+    return (
+        (previous.origin === undefined || previous.origin === row.origin) &&
+        (previous.running === undefined || previous.running === cloudConversationRunning(row)) &&
+        sameJsonValue(previous.activity, row.activity ?? null)
+    );
 }
 
 function hasSettledExecution(thread: ThreadRead, activity?: CloudActivity | null) {
@@ -119,7 +120,11 @@ export function createCloudRecordEvidence() {
             workspace.get(id) === thread &&
             thread.sequence <= started;
 
-        function grant(activity: CloudActivity | null, running?: boolean) {
+        function grant(
+            activity: CloudActivity | null,
+            origin?: CloudConversation["origin"],
+            running?: boolean,
+        ) {
             const token = { id: randomUUID(), since: owner.since, at: Date.now() / 1000 };
             thread.sequence = started;
             thread.evidence = {
@@ -127,6 +132,7 @@ export function createCloudRecordEvidence() {
                 visit: owner,
                 activity,
                 ...(running !== undefined && { running }),
+                ...(origin !== undefined && { origin }),
             };
             return token;
         }
@@ -140,12 +146,19 @@ export function createCloudRecordEvidence() {
                     return row;
                 }
                 const activity = row.activity ?? null;
-                const running = cloudConversationRunning(row);
-                if (issue) return { ...row, recordEvidence: grant(activity, running) };
-                if (!matchesDetail(thread.evidence, activity, running)) delete thread.evidence;
+                if (issue)
+                    return {
+                        ...row,
+                        recordEvidence: grant(activity, row.origin, cloudConversationRunning(row)),
+                    };
+                if (
+                    thread.evidence?.running === undefined ||
+                    !matchesObservation(thread.evidence, row)
+                )
+                    delete thread.evidence;
                 return row;
             },
-            loaded(activity: CloudActivity | null) {
+            loaded(activity: CloudActivity | null, origin?: CloudConversation["origin"]) {
                 if (
                     !activity?.phase ||
                     !current() ||
@@ -153,7 +166,7 @@ export function createCloudRecordEvidence() {
                     !hasSettledExecution(thread, activity)
                 )
                     return activity;
-                return { ...activity, recordEvidence: grant(activity) };
+                return { ...activity, recordEvidence: grant(activity, origin) };
             },
         };
     }
@@ -176,6 +189,10 @@ export function createCloudRecordEvidence() {
             Date.now() - evidence.token.at * 1000 > nativeRequestTimeoutMs
         )
             throw new Error("云端会话缺少当前原生轮次证据，请重新核对");
+        const { record } = update;
+        const origin = object<"cloudOrigin">(record)?.cloudOrigin;
+        if (origin !== undefined && evidence.origin !== undefined && origin !== evidence.origin)
+            throw new Error("原生会话来源已变更，请重新核对");
         const result = save({ ...update, lifecycle: verifiedLifecycle(input, evidence) });
         delete thread.evidence;
         return result;
@@ -214,9 +231,7 @@ export function createCloudRecordEvidence() {
                 row.archived ||
                 !writableCloudOrigin(row.origin) ||
                 !row.activity?.phase ||
-                (thread.evidence.running !== undefined &&
-                    thread.evidence.running !== cloudConversationRunning(row)) ||
-                !sameJsonValue(thread.evidence.activity, row.activity)
+                !matchesObservation(thread.evidence, row)
             )
                 delete thread.evidence;
         }
@@ -226,7 +241,10 @@ export function createCloudRecordEvidence() {
                 return row;
             if (owner.workspace.get(row.id)?.evidence?.running !== undefined) return row;
             if (issued >= 96) return row;
-            const observed = begin(scope, row.id, document, started).loaded(row.activity);
+            const observed = begin(scope, row.id, document, started).loaded(
+                row.activity,
+                row.origin,
+            );
             if (!observed?.recordEvidence) return row;
             issued++;
             return { ...row, recordEvidence: observed.recordEvidence };

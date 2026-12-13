@@ -93,7 +93,9 @@ export function parseCloudWrite(id: ThreadId, input: Record<string, unknown>): C
     throw new Error("Invalid App cloud conversation change");
 }
 
-export function writableCloudOrigin(origin: string | null): boolean {
+export type WritableCloudOrigin = "tpp" | null;
+
+export function writableCloudOrigin(origin: string | null): origin is WritableCloudOrigin {
     return origin === null || origin === "tpp";
 }
 

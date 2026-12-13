@@ -340,3 +340,63 @@ test("continuous directory churn publishes summaries only and never retries inde
     assert.equal(stable.sessions[0].id, key(id));
     assert.deepEqual(client.saves, [key(id)]);
 });
+
+for (const reset of ["refresh", "reconnect", "workspace round trip"]) {
+    test(`a different origin cannot take over a confirmed ID after ${reset}`, async () => {
+        const { client, board, snapshot } = clientDirectory(owner);
+        const original = { ...chat, asyncStatus: 3, displayTitle: "Chat only" };
+        client.pages = [[original]];
+        client.queries = [runningDetail(original)];
+        const [saved] = (await snapshot()).sessions;
+        const ledger = structuredClone(client.records);
+        if (reset === "reconnect") {
+            client.online = false;
+            assert.deepEqual((await snapshot()).sessions, []);
+            client.online = true;
+        }
+        if (reset === "workspace round trip") {
+            client.owner = workspace("away");
+            client.pages = [[]];
+            await snapshot();
+            client.owner = owner;
+        }
+        const collision = { ...entry(id, "work", "unrelated"), asyncStatus: 3 };
+        client.pages = [[collision, work], [work]];
+        client.queries = [runningDetail(collision)];
+        const conflict = await snapshot();
+        assert.deepEqual(conflict.sessions, []);
+        assert.match(conflict.cloudIssues.join(), /冲突/);
+        assert(!JSON.stringify(conflict).includes("unrelated"));
+        assert(activeIdentities(conflict, owner.accountScope).has(key(other)));
+        await assert.rejects(board.verifyEdit(saved.id));
+        assert.deepEqual(client.records, ledger);
+        client.pages = [[work, original]];
+        client.queries = [runningDetail(original)];
+        const recovered = await snapshot();
+        assert.deepEqual(recovered.cloudIssues, []);
+        assert.equal(recovered.sessions[0].cloudSource, "chat");
+        assert.equal(recovered.sessions[0].version, saved.version);
+        assert.deepEqual(client.saves, [saved.id]);
+    });
+}
+
+test("neither a draft acknowledgement nor a stale detail overrides a conflicting client origin", async () => {
+    const { client, board, snapshot } = clientDirectory(owner);
+    const draft = { mode: "chat", draftId: `local-chatgpt:${third}`, projectId: null };
+    const generation = board.generation();
+    assert.equal(board.followSubmission(generation, id, draft), true);
+    const collision = { ...entry(id, "work"), asyncStatus: 3 };
+    client.pages = [[collision, work]];
+    client.queries = [runningDetail(collision)];
+    const conflict = await snapshot();
+    assert.deepEqual(conflict.sessions, []);
+    assert.deepEqual(client.saves, []);
+    assert.equal(conflict.recoveringSessions.find((row) => row.id === key(id)).cloudSource, "chat");
+    const original = { ...chat, asyncStatus: 3 };
+    client.pages = [[original]];
+    client.queries = [runningDetail(original)];
+    assert.equal((await snapshot()).sessions[0].id, key(id));
+    client.pages = [[collision]];
+    client.queries = [runningDetail(collision)];
+    await assert.rejects(board.verifyEdit(key(id)));
+});

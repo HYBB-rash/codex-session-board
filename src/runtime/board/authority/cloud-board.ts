@@ -695,6 +695,51 @@ export function createCloudBoard(
         return true;
     }
 
+    function clientRecord(active: Visit, row: CloudConversation, record: CardRecord) {
+        if (!active.client) return record;
+        if (!writableCloudOrigin(row.origin)) throw new Error(waitingForClient);
+        return { ...record, cloudOrigin: row.origin };
+    }
+
+    function sameClientSession(row: CloudConversation, exact: CloudConversation) {
+        return row.id === exact.id && row.origin === exact.origin;
+    }
+
+    function matchesClientRecord(row: CloudConversation, record?: CardRecord) {
+        return record?.cloudOrigin === undefined || record.cloudOrigin === row.origin;
+    }
+
+    function requireClientRead(row: CloudConversation, exact: CloudConversation) {
+        if (!sameClientSession(row, exact)) throw new Error(waitingForClient);
+        if (
+            !exact.archived &&
+            (!exact.activity?.phase || exact.activity.phase.key !== row.activity?.phase?.key)
+        )
+            throw new Error(waitingForClient);
+    }
+
+    function isolateClientOrigins(
+        active: Visit,
+        directory: ClientDirectory,
+        saved: Record<string, CardRecord>,
+    ) {
+        const known = new Map(active.submittedDrafts);
+        for (const row of visibleCloudConversations(active)) known.set(row.id, row);
+        const conflicts = new Set(directory.conflicts);
+        directory.conversations = directory.conversations.filter((row) => {
+            const previous = known.get(row.id);
+            const record = saved[cardId(active.owner.accountScope, row.id)];
+            if ((!previous || sameClientSession(previous, row)) && matchesClientRecord(row, record))
+                return true;
+            conflicts.add(row.id);
+            return false;
+        });
+        if (conflicts.size > directory.conflicts.length) {
+            directory.issues.push("客户端会话来源与已确认身份冲突，等待重新核对");
+            directory.conflicts = [...conflicts];
+        }
+    }
+
     async function confirmClientTurn(
         active: Visit,
         row: CloudConversation,
@@ -704,7 +749,12 @@ export function createCloudBoard(
             const exact = row.recordEvidence
                 ? row
                 : await desktop.cloud({ action: "read", id: row.id, evidence: true }, active.owner);
-            if (!available() || !sameJsonValue(exact.activity, row.activity) || exact.archived)
+            if (
+                !available() ||
+                !sameClientSession(row, exact) ||
+                !sameJsonValue(exact.activity, row.activity) ||
+                exact.archived
+            )
                 return false;
             return await recordObservation(active, exact, active.since, available);
         } catch {
@@ -744,11 +794,11 @@ export function createCloudBoard(
     async function recordClientTurns(
         active: Visit,
         rows: CloudConversation[],
+        saved: Record<string, CardRecord>,
         available: () => boolean,
         manual: boolean,
     ) {
         const scope = active.owner.accountScope;
-        const saved = await ports.load(scope);
         const previous = active.turnRetries;
         active.turnRetries = new Map();
         for (const row of rows) {
@@ -827,6 +877,9 @@ export function createCloudBoard(
                 if (directory.coverage === "offline") return disconnectClient(active, directory);
                 await reconcileWrites(active, directory, newerRows);
                 if (!available()) return;
+                const saved = await ports.load(active.owner.accountScope);
+                if (!available()) return;
+                isolateClientOrigins(active, directory, saved);
                 client.unavailable = retainMissing(directory, previous);
                 forgetListedDrafts(active, directory.conversations);
                 active.catalog = {
@@ -838,7 +891,7 @@ export function createCloudBoard(
                     client.offline = false;
                     ports.publishGeneration?.(active.generation);
                 }
-                await recordClientTurns(active, directory.conversations, available, manual);
+                await recordClientTurns(active, directory.conversations, saved, available, manual);
             })
             .catch((error: unknown) => {
                 if (!available()) return;
@@ -1149,12 +1202,13 @@ export function createCloudBoard(
         available: () => boolean,
         accept?: (before: CardRecord | undefined) => boolean,
     ) {
-        if (!row.activity || row.archived || !writableCloudOrigin(row.origin)) return false;
+        if (!observableClientRow(row)) return false;
         const account = active.owner.accountScope;
         const id = cardId(account, row.id);
         const before = (await ports.load(account))[id];
         assertVisit(active);
-        if (!available() || accept?.(before) === false) return false;
+        if (!available() || !matchesClientRecord(row, before) || accept?.(before) === false)
+            return false;
         if (!observationCanCommit(active, row.id, row.activity, before)) return false;
         const observedSince = row.recordEvidence?.since ?? since;
         const next = observeCloudRecord(before, row.activity, observedSince);
@@ -1163,7 +1217,7 @@ export function createCloudBoard(
                 account,
                 id,
                 expected: before?.version ?? 0,
-                record: next,
+                record: clientRecord(active, row, next),
                 lifecycle: { kind: "observe", activity: row.activity, since: observedSince },
                 evidence: row.recordEvidence?.id,
             });
@@ -1280,12 +1334,7 @@ export function createCloudBoard(
                 throw error;
             });
         assertVisit(active);
-        if (
-            active.client &&
-            !exact.archived &&
-            (!exact.activity?.phase || exact.activity.phase.key !== row.activity?.phase?.key)
-        )
-            throw new Error(waitingForClient);
+        if (active.client) requireClientRead(row, exact);
         if (await observeAccessInterruption(active, exact, available))
             throw new Error(cloudInterruptionPending);
         const cachedTarget = cached && cachedOnlyConversations(active).includes(row);
@@ -1459,10 +1508,13 @@ export function createCloudBoard(
         return true;
     }
 
+    function newestTimestamp(previous: number | null, current: number | null) {
+        return (previous ?? 0) > (current ?? 0) ? previous : current;
+    }
+
     function applyPeerConfirmation(active: Visit, { row, revision }: CloudConfirmation) {
-        const previous = (active.catalog?.conversations ?? active.recent)?.find(
-            (entry) => entry.id === row.id,
-        );
+        const previous = observedConversation(active, row.id);
+        if (active.client && (!previous || !sameClientSession(previous, row))) return;
         const next = previous
             ? {
                   ...previous,
@@ -1470,10 +1522,7 @@ export function createCloudBoard(
                   archived: row.archived,
                   archiveConfirmedAt: row.archiveConfirmedAt,
                   projectId: row.projectId,
-                  updatedAt:
-                      (previous.updatedAt ?? 0) > (row.updatedAt ?? 0)
-                          ? previous.updatedAt
-                          : row.updatedAt,
+                  updatedAt: newestTimestamp(previous.updatedAt, row.updatedAt),
               }
             : row;
         if (!acceptConfirmation(active, { row: next, revision })) return;
@@ -1888,7 +1937,11 @@ export function createCloudBoard(
                 id,
                 expected: previous.version,
                 evidence: verified.exact.recordEvidence?.id,
-                record: { ...previous, version: previous.version + 1, priority: input.value },
+                record: clientRecord(active, verified.exact, {
+                    ...previous,
+                    version: previous.version + 1,
+                    priority: input.value,
+                }),
             });
             assertVisit(active);
             return { ok: true };
@@ -1959,7 +2012,7 @@ export function createCloudBoard(
                 account,
                 id,
                 expected: previous.version,
-                record,
+                record: clientRecord(active, exact, record),
                 ...(lifecycle && { lifecycle }),
                 evidence: exact.recordEvidence?.id,
             });
