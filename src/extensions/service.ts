@@ -3029,7 +3029,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     type DraftPresenter = {
-        show(): void | Promise<void>;
+        show(connection: HostConnection): void | Promise<void>;
         owner?: { route: string; close(): void };
     };
 
@@ -3046,10 +3046,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (row) => row.hostId === hostId && row.threadId === draft.threadId,
         );
         if (!card) return { ...pending, error: "原会话尚未读回，请核对连接后刷新" };
+        const connection = captureCardRoute(card);
         await open(card.id, presenter !== undefined, presenter?.owner?.route);
-        await freshContext(owner);
+        await verifyConnection(connection, owner);
         await persistDraft({ ...draft, stage: "opened" });
-        await presenter?.show();
+        await presenter?.show(connection);
         return { ok: true as const, requestId };
     }
 
@@ -3077,7 +3078,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 reportFailure("board-new-project-assignment-failed"),
             );
         }
-        if (presenter && result !== "registration") await presenter.show();
+        if (presenter && result !== "registration") await presenter.show(connection);
         else (presenter?.owner?.close ?? ports.closePage)();
         return {
             ok: true as const,

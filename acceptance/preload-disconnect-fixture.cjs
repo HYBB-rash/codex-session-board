@@ -60,6 +60,13 @@ function read(hostId, { method, params }) {
         case "thread/read":
             return { thread: thread(hostId) };
         case "project/list":
+            return {
+                data:
+                    hostId === ssh
+                        ? [{ id: "remote-project", name: "Fixture", roots: [{ path: "/fixture" }] }]
+                        : [],
+                nextCursor: null,
+            };
         case "thread/loaded/list":
         case "thread/turns/list":
             return { data: [], nextCursor: null };
@@ -81,8 +88,20 @@ function desktop(command) {
             return { kind: "available", links: [] };
         case "project-registry":
             return { entries: [], canCreate: true, canEdit: true, canRemove: true };
-        case "watch-workspace":
+        case "watch-workspace": {
+            const board = document.querySelector(
+                `[data-codex-enhancer-workspace-watch="${command.id}"]`,
+            );
+            board.setAttribute(
+                "data-codex-enhancer-workspace-navigation",
+                JSON.stringify({ page: { kind: "draft" }, reason: "initial" }),
+            );
+            board.dispatchEvent(new Event("codex-enhancer:workspace-navigation"));
             return true;
+        }
+        case "new":
+            opened = [command.hostId, command.projectId];
+            return "composer";
         case "watch-main-conversation":
             document
                 .querySelector(`[data-codex-enhancer-main-watch="${command.id}"]`)
@@ -114,7 +133,7 @@ const ipc = {
         if (value?.error) errors.add(value.error);
     },
     sendSync: () => ({ catalogHostIds: online ? ["local", ssh] : ["local"] }),
-    async invoke(channel, input) {
+    async invoke(channel, input, update) {
         switch (channel) {
             case "codex-enhancer:ui-items":
                 return {
@@ -141,6 +160,7 @@ const ipc = {
             case "codex-enhancer:board-config":
                 return { taskSidebar: true };
             case "codex-enhancer:board-ledger":
+                if (update) return { committed: true, ledger: update.next };
                 return { batches: [], columnSorts: {} };
             case "codex-enhancer:board-records":
                 return { records: {}, legacyCachedCards: [] };
@@ -228,6 +248,54 @@ async function disconnect(hostId, focused) {
         if (panel().inert) toggle().click();
         overlay().click();
     }
+}
+
+async function disconnectDraft() {
+    await connection(true);
+    const drawer = panel();
+    const composer = document.createElement("div");
+    composer.className = "ProseMirror";
+    composer.contentEditable = "true";
+    document.querySelector("main").append(composer);
+    root().getElementById("new-session").click();
+    const host = await until(
+        () => root().querySelector("#new-target[open] #new-host"),
+        "new host picker",
+    );
+    host.click();
+    const option = await until(
+        () =>
+            root()
+                .getElementById(host.getAttribute("aria-controls"))
+                ?.querySelector(`[data-option-id="host:${ssh}"]`),
+        "SSH draft option",
+    );
+    option.click();
+    await until(() => host.dataset.value === `host:${ssh}`, "SSH host selected");
+    const submit = await until(
+        () => root().querySelector("#new-target-open:enabled"),
+        "SSH draft submit",
+    );
+    submit.click();
+    const focus = await until(toggle, "draft focus control");
+    check("SSH draft uses selected host and project", opened, [ssh, "remote-project"]);
+    composer.textContent = "unsent remote draft";
+    focus.click();
+    check("SSH draft focused", drawer.inert, true);
+    await connection(false);
+    check(
+        "SSH draft released",
+        !overlay() && !toggle() && !drawer.inert && root().activeElement?.id === "refresh",
+        true,
+    );
+    check(
+        "SSH draft preserved",
+        [composer.isConnected, composer.textContent],
+        [true, "unsent remote draft"],
+    );
+    composer.remove();
+    await connection(true);
+    check("reconnection does not reopen a revoked draft", !overlay() && panel() === drawer, true);
 }
 
 async function disconnectWhileOpening() {
@@ -380,6 +448,7 @@ async function run(entry) {
         await disconnect(ssh, focused);
     }
     await disconnectWhileOpening();
+    await disconnectDraft();
     window.__codexEnhancerHost.stop();
     check("timers after shutdown", intervals(), []);
 }

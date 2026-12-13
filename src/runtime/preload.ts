@@ -14,6 +14,7 @@ import {
     cardThread,
     createDesktopConnection,
     type DesktopConnection,
+    type HostConnection,
     isCurrentConnection,
     isThreadId,
     type WindowRequest,
@@ -329,15 +330,15 @@ async function presentDraft(
     body: object | undefined,
     route: string | undefined,
     close: () => void,
-    show: () => Promise<void>,
+    show: (connection: HostConnection) => Promise<void>,
 ) {
     if (panel.hasAttribute(boardNewConversation)) throw new Error("新会话正在打开");
     const ready = () => panel.removeAttribute(boardNewConversation);
     const finish =
-        <T>(action: () => T) =>
-        () => {
+        <Args extends unknown[], T>(action: (...args: Args) => T) =>
+        (...args: Args) => {
             ready();
-            return action();
+            return action(...args);
         };
     panel.setAttribute(boardNewConversation, "");
     try {
@@ -563,6 +564,24 @@ function startSessionServices(
                         new CustomEvent("codex-enhancer:todo-draft-write", { detail: write }),
                     ),
             );
+            function watchOverlay(connection?: HostConnection) {
+                if (connection) desktop.assertCurrent(connection);
+                const generation = connection ? undefined : cloud.generation();
+                const check = () => {
+                    const current = connection
+                        ? isCurrentConnection(desktop, connection)
+                        : generation && cloud.generation() === generation;
+                    if (current) return;
+                    layout.closeConversation();
+                    panel.firstElementChild?.shadowRoot
+                        ?.getElementById("refresh")
+                        ?.focus({ preventScroll: true });
+                };
+                page.checkOverlay = check;
+                return () => {
+                    if (page.checkOverlay === check) delete page.checkOverlay;
+                };
+            }
             const feature = bindBoardNavigation(layout, {
                 async request(path, body, origin) {
                     const owner = workspace?.id;
@@ -578,18 +597,24 @@ function startSessionServices(
                                 projectId?: unknown;
                             };
                             const draft = parseCloudDraftTarget(mode, projectId);
-                            const opened = await layout.openConversation(
-                                () => cloud.openDraft(draft, pageId, owner),
-                                panel.firstElementChild?.shadowRoot?.getElementById(
-                                    "new-session",
-                                ) ?? undefined,
-                                { draft: "new" },
-                            );
-                            return opened === "opened";
+                            return feature.showDraft({
+                                watch: () => watchOverlay(),
+                                navigate: () => cloud.openDraft(draft, pageId, owner),
+                            });
                         }
                         case "/api/new":
-                            return presentDraft(panel, board, body, owner, layout.close, () =>
-                                feature.showDraft(origin),
+                            return presentDraft(
+                                panel,
+                                board,
+                                body,
+                                owner,
+                                layout.close,
+                                async (connection) => {
+                                    await feature.showDraft({
+                                        origin,
+                                        watch: () => watchOverlay(connection),
+                                    });
+                                },
                             );
                         case "/api/todo/open":
                             return todo.open(body, origin, owner);
@@ -602,25 +627,9 @@ function startSessionServices(
                     const connection = cloud.owns(id)
                         ? undefined
                         : desktop.capture(cardThread(id).hostId);
-                    const generation = connection ? undefined : cloud.generation();
-                    page.checkOverlay = () => {
-                        if (attempt.signal.aborted) return;
-                        const current = connection
-                            ? isCurrentConnection(desktop, connection)
-                            : generation && cloud.generation() === generation;
-                        if (current) return;
-                        layout.closeConversation();
-                        panel.firstElementChild?.shadowRoot
-                            ?.getElementById("refresh")
-                            ?.focus({ preventScroll: true });
-                    };
-                    attempt.signal.addEventListener(
-                        "abort",
-                        () => {
-                            delete page.checkOverlay;
-                        },
-                        { once: true },
-                    );
+                    attempt.signal.addEventListener("abort", watchOverlay(connection), {
+                        once: true,
+                    });
                     if (!connection) return cloud.open(id, workspace?.id, attempt);
                     return board.openBesideBoard(id, async (target) => {
                         attempt.signal.throwIfAborted();

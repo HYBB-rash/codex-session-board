@@ -32,13 +32,26 @@ export function bindBoardNavigation(layout: NavigationLayout, ports: BoardNaviga
     return {
         request: ports.request,
         conversation,
-        async showDraft(origin?: HTMLElement) {
+        async showDraft({
+            watch,
+            navigate,
+            origin,
+        }: {
+            watch(): () => void;
+            navigate?(): Promise<unknown>;
+            origin?: HTMLElement | undefined;
+        }) {
+            let release: (() => void) | undefined;
             const result = await layout.openConversation(
-                async () => {},
+                async () => {
+                    release = watch();
+                    return navigate?.();
+                },
                 origin ?? ports.findTrigger("#new-session") ?? undefined,
-                { draft: "new" },
+                { draft: "new", closed: () => release?.() },
             );
             if (result === "unavailable") throw new Error("当前 Codex 窗口未提供会话区域。");
+            return result === "opened";
         },
     };
 }
