@@ -180,7 +180,9 @@ async function seedIdentity(client, worktreePicker = false) {
         "native shell",
         30000,
     );
-    return call(async (worktreePicker) => {
+    const offlineNavigation =
+        process.env.UI3_LIVE === "0" || process.env.MODE_SHORTCUT_LIVE === "1";
+    const seed = async ({ worktreePicker, offlineNavigation }) => {
         function scopeFromHooks(fiber) {
             for (let hook = fiber.memoizedState; hook; hook = hook.next) {
                 const { memoizedState: state } = hook;
@@ -234,19 +236,36 @@ async function seedIdentity(client, worktreePicker = false) {
         const a = loader(candidates[0]);
         const accountId = "00000000-0000-0000-0000-000000000001";
         const userId = "offline-composer-fixture-user";
-        const native = scope.get(a.PO);
-        window.restoreAcceptanceAccount ??= () => scope.set(a.PO, native);
-        scope.set(a.PO, {
-            ...native,
-            authenticatedAccountId: accountId,
-            authenticatedUserId: userId,
-            userId,
-        });
+        if (offlineNavigation) {
+            // A simulated sign-out at Send revokes the overlay. Keep native loopback dispatch on its API key.
+            if (!window.restoreAcceptanceAccount) {
+                const read = scope.get;
+                scope.get = function (atom, ...args) {
+                    if (atom === a.chatGptAuthenticatedAccountId$) return accountId;
+                    if (atom === a.chatGptAuthenticatedUserId$) return userId;
+                    return read.call(this, atom, ...args);
+                };
+                window.restoreAcceptanceAccount = () => {
+                    scope.get = read;
+                    delete window.restoreAcceptanceAccount;
+                };
+            }
+        } else {
+            const native = scope.get(a.PO);
+            window.restoreAcceptanceAccount ??= () => scope.set(a.PO, native);
+            scope.set(a.PO, {
+                ...native,
+                authenticatedAccountId: accountId,
+                authenticatedUserId: userId,
+                userId,
+            });
+        }
         return {
             accountId: scope.get(a.chatGptAuthenticatedAccountId$),
             userId: scope.get(a.chatGptAuthenticatedUserId$),
         };
-    }, worktreePicker);
+    };
+    return call(seed, { worktreePicker, offlineNavigation });
 }
 
 export { connect, mark, model, modelSeen, seedIdentity, targets, until };

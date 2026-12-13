@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import {
     captureWindow,
@@ -215,7 +216,6 @@ async function confirmFirstTurn(client, text, request, previous) {
         }),
     );
     try {
-        await client.evaluate("window.restoreAcceptanceAccount()");
         await client.button("Send");
         const promoted = await until(
             () =>
@@ -225,7 +225,6 @@ async function confirmFirstTurn(client, text, request, previous) {
             "native draft promoted to formal conversation",
         );
         const { threadId } = promoted.page.conversation;
-        await seedIdentity(client);
         const active = await until(async () => {
             const { sessions } = await request("/api/refresh", {});
             return sessions.find(({ id, state }) => id === threadId && state === "in_progress");
@@ -348,7 +347,24 @@ async function sendBoardDraft(client, view) {
         ),
         true,
     );
-    mark("board-draft-promotion", { promoted, samePanel: true, sameScrim: true });
+    const threadId = promoted.page.conversation.threadId;
+    const dispatches = (await readFile("logs/desktop.log", "utf8"))
+        .split("\n")
+        .filter(
+            (line) =>
+                line.startsWith("[AppServerConnection] response_routed") &&
+                line.includes(`conversationId=${threadId} `) &&
+                line.includes("method=turn/start "),
+        );
+    assert.equal(dispatches.length, 1);
+    assert.ok(dispatches[0].includes("errorCode=null"));
+    mark("board-draft-promotion", {
+        promoted,
+        samePanel: true,
+        sameScrim: true,
+        dispatches: dispatches.length,
+        identity: "isolated account atoms",
+    });
 }
 
 async function leaveByNativeNavigation(client, thread, unsent) {
