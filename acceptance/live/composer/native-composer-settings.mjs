@@ -1,92 +1,109 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { mark, until } from "./native-composer-cdp.mjs";
-import {
-    board,
-    boardOpen,
-    editTodo,
-    evaluate,
-    focus,
-    newTodo,
-    pressEnter,
-    ready,
-    record,
-    saveButton,
-    scrim,
-    todoStore,
-    type,
-    ui,
-} from "./native-composer-ui.mjs";
+import { button, call, editor, evaluate, focus, send } from "./native-composer-ui.mjs";
 
-async function restorePermissions(card) {
-    const first = await record(card, 1);
-    first.input.settings.permission.mode = "full-access";
-    first.input.settings.permission.approvalPolicy = "never";
-    await writeFile(`${await todoStore()}/${card}.1.json`, JSON.stringify(first));
-    await editTodo(card);
-    await ready();
-    assert.ok(await evaluate(`document.body.innerText.includes('Full access')`));
+const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+async function selectModelAndEffort() {
+    const slider = `[...document.querySelectorAll('[role=slider]')].find(x=>x.checkVisibility())`;
+    await button(process.env.APP_BUILD === "26.1209.32027" ? "6.3 Astra" : "6.2 Sol");
+    await until(() => evaluate(`Boolean(${slider})`), "native model menu");
+    await button("6.1 Sol");
+    await until(
+        () => evaluate("document.body.innerText.includes('6.1 Sol Light')"),
+        "alternate model selected",
+    );
+    await evaluate(`${slider}.focus()`);
+    for (const type of ["rawKeyDown", "keyUp"])
+        await send("Input.dispatchKeyEvent", {
+            type,
+            key: "ArrowRight",
+            code: "ArrowRight",
+            windowsVirtualKeyCode: 39,
+        });
+    await until(
+        () => evaluate(`${slider}?.getAttribute('aria-valuenow') === '1'`),
+        "medium effort selected",
+    );
     await focus();
-    await type(" after reopen");
-    await pressEnter();
-    await until(() => evaluate(`!${scrim}`), "save restored permissions");
-    const restored = await record(card, 2);
-    assert.equal(restored.input.settings.permission.mode, "full-access");
-    assert.equal(restored.input.settings.permission.approvalPolicy, "never");
-    mark("permission-setting-restored", restored.input.settings.permission);
-    return restored;
 }
 
-async function rejectUnavailableWorktree(card, recorded) {
-    recorded.input.settings.worktree = {
-        startingState: { type: "branch", branchName: "main" },
-        environmentConfigPath: null,
-    };
-    const path = `${await todoStore()}/${card}.2.json`;
-    const savedBytes = JSON.stringify(recorded);
-    await writeFile(path, savedBytes);
-    await boardOpen();
+async function dropFile(point, fixture) {
+    for (const type of ["dragEnter", "dragOver", "drop"])
+        await send("Input.dispatchDragEvent", {
+            type,
+            ...point,
+            data: { items: [], files: [fixture], dragOperationsMask: 1 },
+        });
+}
+
+export async function prepareAttachments() {
+    await selectModelAndEffort();
+    await button("Add files and more");
+    await sleep(350);
+    await button("Plan mode");
     await until(
-        () => evaluate(`${ui(`[data-todo-id="${card}"]`)}?.textContent.includes('after reopen')`),
-        "board displays the latest saved revision",
-    );
-    await editTodo(card);
-    const message = await until(
         () =>
             evaluate(
-                `(() => {
-                    const feedback = ${ui("#feedback")}?.textContent;
-                    return feedback?.includes("原生输入栏未能恢复工作树设置") ? feedback : null;
-                })()`,
+                `!![...document.querySelectorAll('button[aria-label="Plan"]')].find(x=>x.checkVisibility())`,
             ),
-        "unsupported worktree reports partial restore",
+        "native Plan mode enabled",
     ).catch(async (error) => {
-        mark("worktree-restore-diagnostic", await evaluate(`${ui("#feedback")}?.textContent`));
+        mark("plan-diagnostic", await evaluate(`document.body.innerText`));
         throw error;
     });
-    assert.match(message, /草稿可能只恢复了一部分/);
-    assert.equal(await evaluate(`Boolean(${saveButton})`), false);
-    assert.equal(await readFile(path, "utf8"), savedBytes);
-    await assert.rejects(readFile(`${await todoStore()}/${card}.3.json`), { code: "ENOENT" });
-    mark("worktree-setting-unavailable", {
-        reportedPartialRestore: true,
-        savedRevisionUnchanged: true,
-    });
-}
-
-async function replaySettings() {
-    await newTodo();
     await focus();
-    await type("legacy settings in an isolated projectless profile");
-    await until(() => evaluate(`!${saveButton}.disabled`), "save settings fixture");
-    await evaluate(`${saveButton}.click()`);
-    await until(() => evaluate(`!${scrim}`), "save closes settings fixture");
-    await boardOpen();
-    const card = await until(
-        () => evaluate(`${board}?.querySelector('[data-todo-id]')?.getAttribute('data-todo-id')`),
-        "settings fixture card",
-    );
-    await rejectUnavailableWorktree(card, await restorePermissions(card));
+    await pasteImage();
+    await verifyFile();
+    return { png, file: fixture };
 }
 
-export { replaySettings };
+async function pasteImage() {
+    await call((base64) => {
+        const editable = [
+            ...document.querySelectorAll(".ProseMirror[contenteditable=true]"),
+        ].findLast((x) => x.checkVisibility());
+        const transfer = new DataTransfer();
+        transfer.items.add(
+            new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], "fixture.png", {
+                type: "image/png",
+            }),
+        );
+        editable.dispatchEvent(
+            new ClipboardEvent("paste", {
+                bubbles: true,
+                cancelable: true,
+                clipboardData: transfer,
+            }),
+        );
+    }, png);
+}
+
+const fixture = "/home/tester/composer-fixture.txt";
+
+async function verifyFile() {
+    const image = () =>
+        evaluate(
+            `[...document.querySelectorAll('img')].some(x=>x.checkVisibility() && /^(blob:|data:image)/.test(x.src))`,
+        );
+    await until(image, "visible native attached image");
+    const fileBytes = "real file attachment in isolated profile";
+    await writeFile(fixture, fileBytes, { flag: "wx" });
+    const point = await evaluate(
+        `(() => {const rect=${editor}.getBoundingClientRect();return {x:rect.x + rect.width/2, y:rect.y + rect.height/2}})()`,
+    );
+    await dropFile(point, fixture);
+    const fileChip = () =>
+        evaluate(
+            `Boolean(document.querySelector('button[aria-label="Remove composer-fixture.txt"]'))`,
+        );
+    await until(fileChip, "visible native file chip");
+    await button("Remove composer-fixture.txt");
+    await until(async () => !(await fileChip()), "native file chip removed");
+    assert.ok(await image());
+    await dropFile(point, fixture);
+    await until(fileChip, "native file chip reattached");
+    mark("ordinary-attachments", { image: true, file: true, plan: true });
+}

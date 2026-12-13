@@ -69,7 +69,7 @@ const argumentsByAction: Record<string, object> = {
         token: "consent",
     },
     Connect: { hostId: "remote-ssh-discovered:test" },
-    SshSetup: { action: "status" },
+    SshSetup: {},
     Refresh: {},
     PluginUpdateStatus: {},
     PluginUpdateStart: {},
@@ -196,7 +196,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     };
     const previous = {
         ...example,
-        states: { ...example.states, to_archive: "待归档" },
+        states: example.states,
         health: {
             ...example.health,
             sideChatCoverage: "confirmed",
@@ -206,7 +206,7 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
         },
         sessions: example.sessions.map((card) => ({
             ...card,
-            state: "to_archive",
+            state: "review",
             sectionVersion: "current-position",
             projectAssignmentRevision: "live-confirmation",
             sideChatActivity: liveSideChat,
@@ -226,7 +226,12 @@ test("offline account-specific snapshots never reissue writes or previews", asyn
     const legacy = JSON.stringify({
         accountKey: "test-account",
         cachedAt: Date.now(),
-        data: previous,
+        data: {
+            ...previous,
+            states: { ...example.states, to_archive: "待归档" },
+            sessions: previous.sessions.map((row) => ({ ...row, state: "to_archive" })),
+            todos: [{ preview: "old draft" }],
+        },
     });
     writeFileSync(legacyCache, legacy, { mode: 0o600 });
     const client = await connectBoard(directory);
@@ -648,7 +653,24 @@ test("migrate-sections retains the source and refuses to overwrite an existing o
     const input = JSON.stringify({
         native_sections: true,
         data_dir: "saved",
-        status_sections: { completed: "old", review: "live" },
+        status_sections: {
+            completed: "old",
+            review: "live",
+            unknown: "unknown",
+            todo: "old draft",
+            to_archive: "historic",
+        },
+        taskState: "host",
+        taskSidebar: true,
+        mode: "legacy",
+        legacyMode: true,
+        fourColumns: true,
+        recentResults: true,
+        recentReplySort: true,
+        projectManagement: true,
+        todoSupported: true,
+        todos: [{ preview: "retired" }],
+        todoHandoffs: {},
     });
     writeFileSync(source, input);
     const binary = join(assetsDirectory, "..", "bin", "codex-session-board.js");
@@ -661,9 +683,24 @@ test("migrate-sections retains the source and refuses to overwrite an existing o
             "--output",
             output,
         ]);
-    assert.deepEqual(JSON.parse((await run()).stdout).removedStates, ["completed"]);
+    assert.deepEqual(JSON.parse((await run()).stdout).removedStates, [
+        "completed",
+        "unknown",
+        "todo",
+        "to_archive",
+    ]);
     assert.equal(readFileSync(source, "utf8"), input);
-    assert.deepEqual(JSON.parse(readFileSync(output, "utf8")).status_sections, { review: "live" });
+    const exported = JSON.parse(readFileSync(output, "utf8"));
+    assert.deepEqual(exported, {
+        status_sections: { review: "live" },
+        native_sections: true,
+        data_dir: join(directory, "saved"),
+        taskState: "migration",
+        mode: "four",
+        recentResults: true,
+        recentReplySort: true,
+        projectManagement: true,
+    });
     await assert.rejects(run(), /EEXIST/);
 });
 
@@ -715,4 +752,119 @@ test("CLI migrate imports a live SQLite WAL and refuses an existing destination"
     await assert.rejects(run(), /已经存在/);
     const { note: originalNote } = database.prepare("SELECT note FROM fixture").get() ?? {};
     assert.equal(originalNote, "saved");
+});
+
+test("shared operation schemas describe actual navigation and only supported Codex intents", async (test) => {
+    const calls: unknown[][] = [];
+    const { directory } = await fixture(test, async (path, body) => {
+        calls.push([path, body]);
+        return { ok: true, opened: true };
+    });
+    const client = await connectBoard(directory);
+    const answer = mcp(client.request);
+    const { tools } = (await answer("tools/list")) as {
+        tools: {
+            name: string;
+            title: string;
+            annotations: { readOnlyHint: boolean };
+            inputSchema: object;
+        }[];
+    };
+    const find = (name: string) => tools.find((tool) => tool.name === name);
+    assert.equal(find("board_open")?.annotations.readOnlyHint, false);
+    assert.match(find("board_open")?.title ?? "", /关闭看板/);
+    assert.match(find("board_connect")?.title ?? "", /打开.*设置/);
+    assert.match(find("board_ssh_setup")?.title ?? "", /打开.*设置/);
+    assert.doesNotMatch(
+        JSON.stringify(find("board_update")?.inputSchema),
+        /cloudState|set-cloud-state/,
+    );
+    const call = (name: string, args: object) => answer("tools/call", { name, arguments: args });
+    for (const action of ["status", "preview", "apply", "decline", "restore", "recheck"]) {
+        await assert.rejects(client.request("/api/ssh-setup", { action }), /设置/);
+        assert.equal(
+            ((await call("board_ssh_setup", { action })) as { isError?: boolean }).isError,
+            true,
+        );
+    }
+    const cloud = { ...state, intent: "set-cloud-state", cloudState: "review" };
+    await assert.rejects(client.request("/api/state", cloud), /参数无效/);
+    assert.equal(((await call("board_update", cloud)) as { isError?: boolean }).isError, true);
+    assert.deepEqual(calls, []);
+    const opened = await call("board_ssh_setup", {});
+    assert.deepEqual(opened, expectedToolResult("SshSetup", { ok: true, opened: true }));
+    assert.deepEqual(calls, [["/api/ssh-setup", {}]]);
+});
+
+test("retired private routes and sort requests never reach an authorized board", async (test) => {
+    let forwarded = 0;
+    const { directory, url } = await fixture(test, async () => {
+        forwarded++;
+        return example;
+    });
+    const client = await connectBoard(directory);
+    const answer = mcp(client.request);
+    const { requestToken } = (await (await fetch(new URL("/api/info", url))).json()) as {
+        requestToken: string;
+    };
+    const headers = { "X-CSRF-Token": requestToken };
+    const retired = { id: "old", kind: "todo", recordKey: "todo.old" };
+    const call = async (name: string, payload: object) => {
+        const result = (await answer("tools/call", { name, arguments: payload })) as {
+            isError?: boolean;
+            content: { text: string }[];
+        };
+        assert.equal(result.isError, true);
+        assert.match(result.content[0]?.text ?? "", /已退役/);
+    };
+    for (const name of ["open", "options", "run", "delete", "delete-status", "reconcile"]) {
+        const path = `/api/todo/${name}`;
+        assert.equal((await post(url, path, retired)).status, 403);
+        assert.equal((await post(url, path, retired, headers)).status, 410);
+        await assert.rejects(client.request(path, retired), /已退役/);
+        await call(`board_todo_${name.replaceAll("-", "_")}`, retired);
+    }
+    for (const body of [retired, { ...retired, kind: "session" }]) {
+        assert.equal((await post(url, "/api/priority", body, headers)).status, 410);
+        await call("board_priority", body);
+    }
+    const sort = { state: "todo", field: "updated_at", direction: "asc", version: 0 };
+    await assert.rejects(client.request("/api/column-sort", sort), /已退役/);
+    await call("board_sort", sort);
+    assert.equal(forwarded, 0);
+});
+
+test("incompatible replies expose no draft text to HTTP, MCP metadata, MCP text or CLI scan", async (test) => {
+    const legacy = { todos: [{ preview: "private-retired-draft" }], todoSupported: false };
+    let extra: object = legacy;
+    const { directory } = await fixture(test, async () => ({ ...example, ...extra }));
+    const client = await connectBoard(directory);
+    const direct = mcp(async () => ({ ...example, ...extra }));
+    const binary = join(assetsDirectory, "..", "bin", "codex-session-board.js");
+    await assert.rejects(
+        exec(process.execPath, [binary, "--state-dir", directory, "scan"]),
+        (error: Error & { stdout?: string }) => {
+            assert.equal(error.stdout, "");
+            assert.match(error.message, /不兼容/);
+            assert.doesNotMatch(error.message, /private-retired-draft/);
+            return true;
+        },
+    );
+    for (const invalid of [
+        legacy,
+        { todoHandoffs: {} },
+        { columnSorts: { todo: {} } },
+        { states: { completed: "已完成" } },
+        { sessions: [{ priorityRevision: { recordKey: "todo.old" } }] },
+    ]) {
+        extra = invalid;
+        await assert.rejects(client.request("/api/sessions"), /不兼容/);
+        await assert.rejects(client.request("/api/refresh", {}), /不兼容/);
+        for (const name of ["board_snapshot", "board_refresh"]) {
+            const response = (await direct("tools/call", { name })) as { isError?: boolean };
+            assert.equal(response.isError, true);
+            assert.deepEqual(Object.keys(response).sort(), ["content", "isError"]);
+            assert.doesNotMatch(JSON.stringify(response), /private-retired-draft/);
+        }
+    }
 });

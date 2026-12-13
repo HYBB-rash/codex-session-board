@@ -1,30 +1,30 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { mark, modelSeen, until } from "./native-composer-cdp.mjs";
+import { mark, openDrawer, seedIdentity, until } from "./native-composer-cdp.mjs";
 import {
-    board,
-    boardOpen,
     button,
     editorText,
-    editTodo,
     evaluate,
+    first,
     focus,
     pressEnter,
     ready,
-    record,
-    saveButton,
-    scrim,
     type,
-    ui,
 } from "./native-composer-ui.mjs";
 
 const projectName = "ComposerProject";
 const project = join(homedir(), "ChatGPT", projectName);
-const text = "real native worktree setting round trip";
+const board = `document.querySelector('[data-codex-enhancer-wide-board]')?.firstElementChild?.shadowRoot`;
+const ui = (selector) => `${board}?.querySelector(${JSON.stringify(selector)})`;
+const git = (path, ...args) =>
+    execFileSync("git", ["-C", path, ...args], { encoding: "utf8" }).trim();
 
 async function createGitProject() {
+    assert.equal(homedir(), "/home/tester");
+    await assert.rejects(lstat(project), { code: "ENOENT" });
     await button("Add new project");
     await until(
         () => evaluate(`document.body.innerText.includes('Choose the type of project to create')`),
@@ -41,9 +41,11 @@ async function createGitProject() {
     await until(trust, "native trust confirmation for the isolated project");
     await button("Trust folder");
     await until(async () => !(await trust()), "native project created");
-    const git = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8" });
-    git("init", "--initial-branch=main");
+    assert.equal(await realpath(project), project);
+    await assert.rejects(lstat(join(project, ".git")), { code: "ENOENT" });
+    git(project, "init", "--initial-branch=main");
     git(
+        project,
         "-c",
         "user.name=Offline fixture",
         "-c",
@@ -53,17 +55,17 @@ async function createGitProject() {
         "-m",
         "fixture",
     );
-    assert.equal(git("rev-parse", "--show-toplevel").trim(), project);
+    assert.equal(git(project, "rev-parse", "--show-toplevel"), project);
 }
 
-async function openProjectTodo() {
+async function openProjectDraft() {
     await until(
         () => evaluate(`Boolean(document.querySelector('[data-codex-enhancer-product-mode]'))`),
         "board remounted after project creation",
     );
-    await boardOpen();
-    await until(() => evaluate(`${ui("#new-todo")}?.disabled===false`), "enabled project TODO");
-    await evaluate(`${ui("#new-todo")}.click()`);
+    await openDrawer(first);
+    await until(() => evaluate(`${ui("#new-session")}?.disabled===false`), "enabled new Session");
+    await evaluate(`${ui("#new-session")}.click()`);
     await until(
         () => evaluate(`${ui("#new-project")}?.checkVisibility()`),
         "visible project picker",
@@ -78,6 +80,13 @@ async function openProjectTodo() {
         "chosen project",
     );
     await evaluate(`${ui("#new-target-open")}.click()`);
+    await until(
+        () =>
+            evaluate(
+                `!!document.querySelector('[data-codex-enhancer-conversation-scrim]') && !document.querySelector('[data-codex-enhancer-conversation-loading]')`,
+            ),
+        "new native session",
+    );
     await ready();
 }
 
@@ -92,39 +101,33 @@ async function selectNativeWorktree() {
     await until(async () => (await editorText()) === "", "native worktree command consumed");
 }
 
-async function roundTripWorktree() {
+export async function prepareWorktree() {
+    await seedIdentity(first);
     await createGitProject();
-    await openProjectTodo();
+    await openProjectDraft();
     await selectNativeWorktree();
-    await focus();
-    await type(text);
-    await until(() => evaluate(`!${saveButton}.disabled`), "native worktree TODO can save");
-    await evaluate(`${saveButton}.click()`);
-    await until(() => evaluate(`!${scrim}`), "initial worktree TODO published");
-    await boardOpen();
-    const card = await until(
-        () => evaluate(`${board}?.querySelector('[data-todo-id]')?.getAttribute('data-todo-id')`),
-        "worktree TODO card",
+
+    assert.deepEqual(
+        git(project, "worktree", "list", "--porcelain")
+            .split("\n")
+            .filter((line) => line.startsWith("worktree ")),
+        [`worktree ${project}`],
     );
-    const initial = await record(card, 1);
-    assert.equal(initial.input.cwd, project);
-    assert.deepEqual(initial.input.settings.worktree, {
-        startingState: { type: "branch", branchName: "main" },
-        environmentConfigPath: null,
-    });
-    mark("native-worktree-saved", initial.input.settings.worktree);
-    await editTodo(card);
-    await ready();
-    assert.equal(await editorText(), text);
-    await focus();
-    await type(" second revision");
-    await pressEnter();
-    await until(() => evaluate(`!${scrim}`), "reopened worktree TODO published");
-    const next = await record(card, 2);
-    assert.ok(next.input.text.includes("second revision"));
-    assert.deepEqual(next.input.settings.worktree, initial.input.settings.worktree);
-    assert.equal(modelSeen.length, 0);
-    mark("native-worktree-reopened-and-saved", next.input.settings.worktree);
+    return project;
 }
 
-export { createGitProject, openProjectTodo, project, roundTripWorktree, selectNativeWorktree };
+export async function proveWorktree({ cwd, projectId }) {
+    assert.notEqual(cwd, project);
+    const trees = git(project, "worktree", "list", "--porcelain")
+        .split("\n")
+        .filter((line) => line.startsWith("worktree "));
+    assert.deepEqual(trees, [`worktree ${project}`, `worktree ${cwd}`]);
+    assert.equal(
+        git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+        join(project, ".git"),
+    );
+    assert.equal(git(cwd, "rev-parse", "HEAD"), git(project, "rev-parse", "main"));
+    assert.equal(git(project, "branch", "--show-current"), "main");
+    assert.equal(git(project, "status", "--porcelain"), "");
+    mark("ordinary-worktree", { trees, projectId });
+}

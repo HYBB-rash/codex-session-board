@@ -101,7 +101,6 @@ const desktop = createDesktopConnection({
     sidebar: async ({ kind }) => {
         if (kind === "context") return owner;
         if (kind === "side-chat-links") return { kind: "available", links: [] };
-        if (kind === "todo-native-status") return false;
         assert.equal(kind, "data-home");
         return home;
     },

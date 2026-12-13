@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { createDesktopConnection } from "../dist/extensions/desktop/connection.js";
 import { createBoardRecords } from "../dist/extensions/records.js";
 import { createBoardService } from "../dist/extensions/service.js";
-import { defaults } from "../dist/extensions/settings.js";
+import { readSettings } from "../dist/extensions/settings.js";
 import { boardStorageChannels } from "../dist/runtime/board/authority/storage.js";
 
 const threadId = "00000000-0000-4000-8000-000000000001";
@@ -157,8 +157,8 @@ export function createBoardFixture(directory, states, hooks = {}) {
             writeLedger: async (key, update) => ledger(key, update),
             settleLedger: async (key, settlement) =>
                 storage.get("codex-enhancer:board-ledger-settlement")(key, settlement),
-            settings: async () => ({ ...defaults, taskState: "host", ...hooks.settings }),
-            closePage: () => assert.fail("模型路径意外关闭看板"),
+            settings: async () => readSettings({ taskState: "host", ...hooks.settings }),
+            closePage: hooks.closePage ?? (() => assert.fail("模型路径意外关闭看板")),
             authority: (key) => assert.equal(key, account),
             updateStatus: async () => assert.fail("模型路径意外尝试更新"),
             proof: () => {},

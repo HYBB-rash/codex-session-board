@@ -1,7 +1,7 @@
-import { columnSortValues, todoSortColumn } from "../extensions/column-sort.js";
+import { columnSortValues } from "../extensions/column-sort.js";
 import { labels } from "../extensions/placement.js";
 import { projectActions } from "../extensions/project-management-types.js";
-import { cloudStates, sessionIntents } from "../extensions/session-intent.js";
+import { sessionIntents } from "../extensions/session-intent.js";
 
 export type Schema = {
     type: string | readonly string[];
@@ -60,8 +60,7 @@ const byId = requiredText("id");
 const editCard = fields(
     {
         ...cardVersion,
-        intent: oneOf(...sessionIntents, "set-cloud-state"),
-        cloudState: oneOf(...cloudStates),
+        intent: oneOf(...sessionIntents),
         note: { ...text, maxLength: 2000 },
         deferReason: { ...text, maxLength: 2000 },
     },
@@ -69,7 +68,7 @@ const editCard = fields(
 );
 const sortColumn = fields(
     {
-        state: oneOf(...states, todoSortColumn),
+        state: oneOf(...states),
         field: oneOf(...columnSortValues.field),
         direction: oneOf(...columnSortValues.direction),
         version: integer,
@@ -98,18 +97,10 @@ const changeProject = fields(
     },
     ["action", "operationId"],
 );
-const setupConnection = fields(
-    {
-        action: oneOf("status", "preview", "apply", "decline", "restore", "recheck"),
-        target: requiredText("hostname", "user", "port", "directory"),
-        ...textFields("previewId", "targetId", "alias"),
-    },
-    ["action"],
-);
 
 const definitions: Record<string, Definition> = {
     Snapshot: ["GET", "/api/sessions", "读取会话状态"],
-    Update: ["POST", "/api/state", "提交会话操作意图", editCard],
+    Update: ["POST", "/api/state", "提交 Codex 会话备注、搁置或恢复自动管理意图", editCard],
     Sort: ["POST", "/api/column-sort", "设置栏目排序", sortColumn],
     ReplySortScope: [
         "POST",
@@ -130,7 +121,7 @@ const definitions: Record<string, Definition> = {
     ArchiveRead: ["POST", "/api/archive-read", "读取已归档会话", byId, true],
     ArchiveRestore: ["POST", "/api/archive-restore", "恢复已归档会话", byId],
     ArchiveBatchCheck: ["POST", "/api/archive-batches/check", "核对原生归档结果", byId, true],
-    Open: ["POST", "/api/open", "打开已有会话", byId, true],
+    Open: ["POST", "/api/open", "在 Codex 中打开已有会话并关闭看板", byId],
     PreviewReply: ["POST", "/api/preview-reply", "预览最近一条完整回复", byId, true],
     New: ["POST", "/api/new", "打开新建会话页", newSession],
     NewReset: ["POST", "/api/new/reset", "确认已核对新建结果", resetDraft],
@@ -144,8 +135,8 @@ const definitions: Record<string, Definition> = {
         true,
     ],
     ProjectSubmit: ["POST", "/api/projects/submit", "执行已确认的项目操作", changeProject],
-    Connect: ["POST", "/api/connect", "连接已登记的远程主机", requiredText("hostId")],
-    SshSetup: ["POST", "/api/ssh-setup", "设置远程新建连接", setupConnection],
+    Connect: ["POST", "/api/connect", "核对主机并打开 Codex 远程连接设置", requiredText("hostId")],
+    SshSetup: ["POST", "/api/ssh-setup", "打开 Codex 远程连接设置并关闭看板"],
     Refresh: ["POST", "/api/refresh", "重新发现"],
     PluginUpdateStatus: ["GET", "/api/plugin-update", "读取插件更新状态"],
     PluginUpdateStart: ["POST", "/api/plugin-update", "检查并安装本机插件候选版"],

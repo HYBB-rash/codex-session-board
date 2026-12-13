@@ -5,6 +5,7 @@ import { hostUnavailableError } from "./board-availability.js";
 import { jsonRequest } from "./http-request.js";
 import type { BoardRequest } from "./operations.js";
 import { object } from "./operations.js";
+import { publicResult } from "./protocol.js";
 import {
     expectedServiceBuild,
     readServiceIdentity,
@@ -47,7 +48,7 @@ async function fetchLocal(path: string, receipt: Receipt, body?: object): Promis
         const message = object<"error">(result)?.error;
         throw new Error(typeof message === "string" ? message : "看板操作失败");
     }
-    return result;
+    return publicResult(path, result);
 }
 
 async function discoverBoard(stateDir: string) {

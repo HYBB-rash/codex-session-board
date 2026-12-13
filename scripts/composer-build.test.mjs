@@ -184,7 +184,7 @@ test("draft slot assignment and automatic submit can move independently of Compo
     const report = compareBuildIndexes(index, candidate);
     for (const [capability, role, id] of [
         ["open-and-ready", "draftIdentity", "route"],
-        ["take-over-submission", "automaticSubmission", "automatic"],
+        ["native-submission", "automaticSubmission", "automatic"],
     ]) {
         const records = index.records.filter(({ roles }) => roles.includes(role));
         assert.deepEqual(

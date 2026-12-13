@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
-if (!existsSync("release.json")) {
+const sourceBuild = !existsSync("release.json");
+if (sourceBuild) {
     const build = spawnSync(process.execPath, ["scripts/build.mjs"], { stdio: "inherit" });
     if (build.status !== 0) process.exit(build.status ?? 1);
 }
@@ -13,6 +14,7 @@ const tests = spawnSync(
         "acceptance/session-directory.test.mjs",
         "acceptance/cloud-management.test.mjs",
         "acceptance/window-interaction.test.mjs",
+        ...(sourceBuild ? ["acceptance/live/composer/native-composer-proof.test.mjs"] : []),
         "scripts/check-tsx-render.test.mjs",
         "scripts/format-tsx.test.mjs",
         "scripts/check-composer-boundary.test.mjs",

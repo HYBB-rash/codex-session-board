@@ -142,14 +142,18 @@ async function waitForAutomaticReadback({ id, saved, nextTurn }) {
     assert.equal(stores.length, 1);
     const version = saved.version + 1;
     const file = `state/codex-home/${stores[0]}/${id}.${version}.json`;
-    const { record } = await until(
+    const revision = await until(
         async () => JSON.parse(await readFile(file, "utf8")),
         "automatic host revision before any board request",
         45000,
     );
+    assert.equal(revision.schemaVersion, 2);
+    assert.equal(revision.record, undefined);
+    const record = revision.session;
     assert.equal(record.version, version);
     assert.equal(record.execution.turnId, nextTurn);
     assert.equal(record.execution.state, "review");
+    assert.equal(record.execution.termination, "completed");
     assert.equal(record.note, noteFor("new-turn"));
     mark("cold-restart-automatic-readback", { id, version, nextTurn });
 }

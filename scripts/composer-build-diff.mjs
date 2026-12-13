@@ -53,7 +53,7 @@ const capabilities = {
         roles: ["startup", "rendererEntry", "composer", "draftIdentity"],
         rerun: ["open editor on the owning route", "ready before interaction", "two windows"],
     },
-    "read-and-restore-draft": {
+    "native-input": {
         roles: [
             "composer",
             "attachmentPicker",
@@ -63,13 +63,13 @@ const capabilities = {
             "environment",
         ],
         rerun: [
-            "document and text round trip",
-            "attachment pickup and restore",
-            "settings restore",
-            "stale draft and partial restoration",
+            "native editing and file mentions",
+            "native attachment paste, drop and removal",
+            "native model, mode and permission controls",
+            "native project and worktree selection",
         ],
     },
-    "take-over-submission": {
+    "native-submission": {
         roles: ["composer", "annotation", "automaticSubmission"],
         rerun: [
             "Enter",
@@ -77,16 +77,16 @@ const capabilities = {
             "automatic submission",
             "annotation direct submission",
             "ordinary conversation submission",
-            "save failure retains input",
+            "one App Server turn per accepted first message",
         ],
     },
-    "observe-release-and-reopen": {
+    "native-draft-continuity": {
         roles: ["composer", "rendererEntry"],
         rerun: [
-            "repeat bind and editor replacement",
-            "release while saving",
-            "late receipt after reopening",
-            "one owner per editor",
+            "window reattachment and editor replacement",
+            "close the drawer with an unsent draft",
+            "edit and submit after reopening",
+            "preserve independent native window input",
         ],
     },
 };

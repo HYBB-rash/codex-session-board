@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { activePlacement } from "../../extensions/placement.js";
 import { sha256 } from "../../installer/file-hash.js";
 import { writePrivateFile } from "../../installer/system-files.js";
 import { object } from "../operations.js";
@@ -23,17 +24,27 @@ export function migrateSections(source: string, output: string) {
     const config = object<"status_sections" | "native_sections" | "legacy_mode" | "data_dir">(
         JSON.parse(input.toString("utf8")),
     );
-    const sectionMap = object<"completed">(config?.status_sections);
+    const sectionMap = object(config?.status_sections);
     if (config?.native_sections !== true || config.legacy_mode === true || !sectionMap) {
         throw new Error("分区迁移要求旧原生分区配置");
     }
-    const removedStates = Object.hasOwn(sectionMap, "completed") ? ["completed"] : [];
-    delete sectionMap.completed;
+    const removedStates = Object.keys(sectionMap).filter((key) => !activePlacement(key));
+    for (const name of removedStates) Reflect.deleteProperty(sectionMap, name);
+    for (const name of [
+        "taskSidebar",
+        "legacyMode",
+        "fourColumns",
+        "todoSupported",
+        "todos",
+        "todoHandoffs",
+    ])
+        Reflect.deleteProperty(config, name);
     const dataDirectory = config.data_dir;
     if (typeof dataDirectory === "string" && dataDirectory.trim()) {
         config.data_dir = resolve(dirname(source), dataDirectory);
     }
-    writePrivateFile(output, `${JSON.stringify(config, null, 2)}\n`);
+    const historical = { ...config, mode: "four", taskState: "migration" };
+    writePrivateFile(output, `${JSON.stringify(historical, null, 2)}\n`);
     return {
         source,
         target: output,

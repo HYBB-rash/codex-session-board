@@ -528,7 +528,10 @@ async function verifyHostRecovery(client, request, card, unaffected) {
     assert.match(accountScope, /^[a-f0-9]{64}$/);
     const ledger = join("state", "codex-home", `enhancer-tasks-v1-${accountScope}`);
     const prior = JSON.parse(await readFile(join(ledger, `${id}.${version}.json`), "utf8"));
-    assert.equal(prior.record.title, undefined);
+    assert.equal(prior.schemaVersion, 2);
+    assert.equal(prior.record, undefined);
+    assert.equal(prior.session.title, undefined);
+    assert.equal(prior.session.execution.termination, "completed");
     const nextFile = join(ledger, `${id}.${version + 1}.json`);
     await verifyHostLedgerIdentity(request, card, ledger, nextFile);
     await writeFile(nextFile, "damaged fixture revision", { flag: "wx" });
@@ -550,7 +553,11 @@ async function verifyHostRecovery(client, request, card, unaffected) {
     const note = "verified task after recovery";
     await writeFile(
         nextFile,
-        JSON.stringify({ ...prior, record: { ...prior.record, note, version: version + 1 } }),
+        JSON.stringify({
+            ...prior,
+            operation: crypto.randomUUID(),
+            session: { ...prior.session, note, version: version + 1 },
+        }),
     );
     await client.evaluate(`(${entry}).open = true; (${entry}).querySelector('button').click()`);
     await until(
@@ -596,11 +603,11 @@ async function verifyHostLedgerIdentity(request, card, ledger, nextFile) {
     mark("native-host-ledger-identity-changed", { rejected: true, version });
 }
 
-async function verifyNativeStop(client) {
+async function verifyNativeStop(client, trusted) {
     await client.evaluate("window.restoreAcceptanceAccount()");
     await client.button("New chat");
     await until(async () => (await visibleThread(client)) === null, "fresh native stop session");
-    const prompt = "isolated native interruption fixture";
+    const prompt = `isolated native interruption fixture ${trusted ? "pointer" : "script"}`;
     holdModelResponse(prompt);
     const id = await startOrdinary(client, prompt);
     await seedIdentity(client);
@@ -612,7 +619,8 @@ async function verifyNativeStop(client) {
     }, "host readback was active");
     const stop = `[...document.querySelectorAll('button')].find(b => b.checkVisibility() && /^(Stop|Stop response|Interrupt)$/i.test(b.getAttribute('aria-label') ?? ''))`;
     await until(() => client.evaluate(`Boolean(${stop})`), "native stop button");
-    await client.evaluate(`${stop}.click()`);
+    if (trusted) await clickControl(client, stop);
+    else await client.evaluate(`${stop}.click()`);
     await until(async () => {
         const latest = await readFile("logs/desktop.log", "utf8");
         return latest
@@ -625,10 +633,22 @@ async function verifyNativeStop(client) {
                     line.includes("errorCode=null"),
             );
     }, "native interruption was accepted");
+    const expected = trusted ? "review" : "blocked";
     const pending = await until(async () => {
         const snapshot = await request("/api/refresh", {});
-        return snapshot.sessions.find((card) => card.id === id && card.state === "blocked");
-    }, "unattributed native interruption becomes Blocked");
+        return snapshot.sessions.find((card) => card.id === id && card.state === expected);
+    }, `native stop reaches ${expected}`);
+    assert.equal(pending.archiveTurnId, running.archiveTurnId);
+    const file = join(
+        "state",
+        "codex-home",
+        `enhancer-tasks-v1-${pending.accountScope}`,
+        `${id}.${pending.version}.json`,
+    );
+    const { schemaVersion, session } = JSON.parse(await readFile(file, "utf8"));
+    assert.equal(schemaVersion, 2);
+    assert.equal(session.execution.termination, trusted ? "user-stop" : "interrupted");
+    assert.equal(session.execution.turnId, running.archiveTurnId);
     assert.equal(pending.canDefer, true);
     assert.equal(pending.canArchive, true);
     const deferred = await request("/api/state", {
@@ -652,7 +672,7 @@ async function verifyNativeStop(client) {
         attemptId: crypto.randomUUID(),
     });
     assert.equal(archived.item.status, "archived");
-    mark("native-stop-without-attribution", {
+    mark(trusted ? "native-stop-with-owner-receipt" : "native-stop-without-attribution", {
         id,
         previousState: running.state,
         state: pending.state,
@@ -725,20 +745,29 @@ async function run(client) {
     await boardDropdown(client);
     mark("native-dropdowns", { sidebarTab: true, boardEscape: true, outsideFocus: true });
     await nativeSidebarReplacement(client);
-    if (process.env.HOST_TASKS_LIVE === "1") await verifyNativeStop(client);
-    const lifecycle = process.env.LIFECYCLE_LIVE;
-    if (lifecycle && lifecycle !== "0") {
-        for (const mode of lifecycle === "1" ? ["approval", "input", "failure"] : [lifecycle]) {
-            await client.evaluate("window.restoreAcceptanceAccount()");
-            await client.button("New chat");
-            await until(
-                async () => (await visibleThread(client)) === null,
-                "new lifecycle session",
-            );
-            const start = (prompt) => startOrdinary(client, prompt);
-            if (mode === "failure") await verifyNativeFailure(client, start);
-            else await verifyNativeWaiting(client, mode, start);
+    if (process.env.HOST_TASKS_LIVE === "1") await verifyNativeStop(client, false);
+}
+
+async function lifecycleTest(client, lifecycle) {
+    await shell(client);
+    await seedIdentity(client);
+    await enterEnhancer(client);
+    const modes =
+        lifecycle === "1" || lifecycle === "lifecycle"
+            ? ["approval", "input", "failure", "stop"]
+            : [lifecycle];
+    for (const mode of modes) {
+        if (mode === "stop") {
+            await verifyNativeStop(client, false);
+            await verifyNativeStop(client, true);
+            continue;
         }
+        await client.evaluate("window.restoreAcceptanceAccount()");
+        await client.button("New chat");
+        await until(async () => (await visibleThread(client)) === null, "new lifecycle session");
+        const start = (prompt) => startOrdinary(client, prompt);
+        if (mode === "failure") await verifyNativeFailure(client, start);
+        else await verifyNativeWaiting(client, mode, start);
     }
 }
 
@@ -760,6 +789,8 @@ try {
             editor,
             enhanced,
         });
+    } else if (process.env.LIFECYCLE_LIVE && process.env.LIFECYCLE_LIVE !== "0") {
+        await lifecycleTest(client, process.env.LIFECYCLE_LIVE);
     } else if (["pointer", "contract", "keyboard"].includes(process.env.DRAWER_LIVE)) {
         const { verifyDrawer } = await import("./native-drawer.mjs");
         await shell(client);
