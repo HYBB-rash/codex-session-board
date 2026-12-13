@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cloudConversation } from "../cloud-directory.js";
-import { cloudWorld } from "./cloud.js";
+import { cloudWorld, parseCloudRequest } from "./cloud.js";
 
 const work = cloudConversation({
     id: "10000000-0000-4000-8000-000000000000",
@@ -17,10 +17,12 @@ test("project selection never prefetches permissions or dispatches a move", asyn
         () => {},
         async () => assert.fail(),
     ] as const;
+    const lookup = { ...owner, action: "project-targets" };
     await assert.rejects(
-        cloudWorld({ ...owner, action: "project-targets" }, ...ports),
+        cloudWorld(lookup as unknown as Parameters<typeof cloudWorld>[0], ...ports),
         /客户端原生菜单/,
     );
+    assert.throws(() => parseCloudRequest(lookup));
     const result = await cloudWorld(
         {
             ...owner,

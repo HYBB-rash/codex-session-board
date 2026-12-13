@@ -5,10 +5,10 @@ import type { ClientDirectory } from "../../../extensions/desktop/cloud-client-d
 import { createDesktopConnection } from "../../../extensions/desktop/connection.js";
 import { encodeCloudCardId } from "../../../extensions/desktop/identity.js";
 import type { CardRecord } from "../../../extensions/records.js";
-import type { RecoveringSession } from "../../../extensions/service.js";
+import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
 import type { BoardSession } from "../../../ui/session.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
-import { createCloudBoard } from "./cloud-board.js";
+import { createCloudBoard, withCloudBoard } from "./cloud-board.js";
 
 const owner = { accountId: "workspace", userId: "user", accountScope: "a".repeat(64) };
 const base = {
@@ -118,6 +118,31 @@ function fixture(
     };
 }
 
+test("retired ChatGPT project requests cannot look up targets, dispatch moves or touch the native directory", async () => {
+    const { board, snapshot, calls, records, scans } = fixture();
+    const [card] = (await snapshot()).sessions;
+    assert(card);
+    const request = withCloudBoard(
+        board,
+        {} as BoardService,
+        async () => assert.fail("unexpected fallback"),
+        "board",
+    );
+    const input = {
+        id: card.id,
+        sectionVersion: card.sectionVersion,
+        projectId: "g-p-new",
+        previousProjectId: null,
+    };
+    for (const path of ["/api/cloud-project-targets", "/api/cloud-project-move"]) {
+        await assert.rejects(request(path, input), /操作暂不可用/);
+    }
+    assert.equal("projectTargets" in board, false);
+    assert.deepEqual(calls, []);
+    assert.equal(scans(), 1);
+    assert.deepEqual(records, {});
+});
+
 test("client summaries are manageable before loading and after losing detail", async () => {
     const { snapshot, board, calls, rows, records, offline } = fixture();
     const cold = await snapshot();
@@ -133,7 +158,7 @@ test("client summaries are manageable before loading and after losing detail", a
     assert(card);
     assert.equal(card.state, "review");
     assert.equal(card.canArchive, true);
-    assert.equal(card.canChangeCloudProject, false);
+    assert.equal(Object.hasOwn(card, "canChangeCloudProject"), false);
     assert.deepEqual(calls, ["read"]);
     rows(summary);
     await board.verifyEdit(card.id);

@@ -47,7 +47,6 @@ export interface BoardSession
     cloudWriteRetry?: true;
     canVerifyCloudEdit?: true;
     canRename?: boolean;
-    canChangeCloudProject?: boolean;
     placementReason?: string;
     archivedAt?: number | undefined;
     archiveConfirmedAt?: number;

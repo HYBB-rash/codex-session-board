@@ -10,7 +10,6 @@ import type {
     CloudRequest,
 } from "../../../extensions/desktop/cloud.js";
 import type { HistoryBatch, HistoryCommand } from "../../../extensions/desktop/cloud-history.js";
-import type { CloudProjectTargets } from "../../../extensions/desktop/cloud-project-actions.js";
 import {
     accountKey,
     cloudThreadId,
@@ -299,12 +298,6 @@ export function createCloudHost(
                 switch (cloud.action) {
                     case "client-directory":
                         return readClientDirectory(scope, sender, send, current, cloud.batch);
-                    case "project-targets":
-                        return refresh.detail(
-                            scope,
-                            () => send() as Promise<CloudProjectTargets>,
-                            current,
-                        );
                     case "archive-transcript":
                         return refresh.detail(scope, send, current);
                     case "read":
