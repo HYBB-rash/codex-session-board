@@ -63,6 +63,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { errorText } from "../../error-text";
+import { isCloudState } from "../../extensions/session-intent.js";
 import { type BoardSession, canChooseSessionState } from "../session";
 import { type Choice, Selection } from "../shared/selection";
 import { failedEdit, readDraft, writeDraft } from "./drafts";
@@ -83,7 +84,7 @@ const state = ref("");
 const stateOptions = computed((): Choice[] => {
     const card = session.value;
     if (!card) return [];
-    const options = Object.entries(states.value).map(([id, name]) => ({ id, name, disabled: !canChooseSessionState(card, id) }));
+    const options = Object.entries(states.value).filter(([id]) => isCloudState(id)).map(([id, name]) => ({ id, name, disabled: !canChooseSessionState(card, id) }));
     if (card.lifecycleManaged || card.cloudSource) options.unshift({ id: "auto", name: "自动归列", disabled: Boolean(card.cloudManaged && !card.cloudExecution) });
     return options;
 });
@@ -178,6 +179,11 @@ function closed() {
     const edit = active.value;
     active.value = undefined;
     awaitingRename.value = undefined;
+    title.value = "";
+    notice.value = "";
+    editedNote.value = undefined;
+    editedDeferReason.value = undefined;
+    retained = null;
     if (edit) edit.ports.closed(edit.card);
 }
 
@@ -278,7 +284,7 @@ async function submit(action: "save" | "refresh") {
 
 async function saveEdit(edit: Edit, reason: string | undefined) {
     const { card, ports } = edit;
-    const current = () => !props.confirmBeforeClose || active.value?.visit === edit.visit;
+    const current = () => ports.present(card) && (!props.confirmBeforeClose || active.value?.visit === edit.visit);
     const stateChoice = state.value;
     const content = note.value;
     const target = card.lifecycleManaged ? (stateChoice === "auto" ? null : stateChoice) : undefined;

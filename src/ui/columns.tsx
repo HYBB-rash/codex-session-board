@@ -17,7 +17,6 @@ export interface BoardModel {
     unread: boolean;
     unplaced: BoardSession[];
     searching: boolean;
-    legacyMode: boolean;
     busy: boolean;
     selectedId: string | undefined;
     savingSessionId: string | undefined;

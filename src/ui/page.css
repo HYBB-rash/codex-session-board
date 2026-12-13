@@ -619,9 +619,6 @@ input[type="search"] {
 .column.blocked {
     --accent: var(--danger);
 }
-.column.completed {
-    --accent: var(--ink);
-}
 .column.drop-target {
     background: var(--subtle);
 }

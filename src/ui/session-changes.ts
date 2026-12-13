@@ -2,12 +2,15 @@ import { shallowRef } from "vue";
 import type { BoardPriorityEdit, PriorityFields } from "../extensions/priority-types.js";
 import type { BoardSnapshot } from "./controller";
 import type { ProjectProjection } from "./projects/optimistic";
-import type { BoardSession } from "./session";
+import type { BoardSession, SessionAccess } from "./session";
 
-export function matchesSession(left: BoardSession, right?: BoardSession) {
+export function matchesSession(left: SessionAccess, right?: SessionAccess) {
     return (
         right?.id === left.id &&
         right.accountScope === left.accountScope &&
+        right.accessId === left.accessId &&
+        right.cloudSource === left.cloudSource &&
+        right.source === left.source &&
         (right.hostId || "local") === (left.hostId || "local") &&
         (right.threadId || right.id) === (left.threadId || left.id)
     );
@@ -25,7 +28,6 @@ type SessionPatch = Partial<
         | "deferReason"
         | "title"
         | "projectId"
-        | "cloudProject"
         | "archived"
         | "archivedAt"
         | "archiveRestorePending"

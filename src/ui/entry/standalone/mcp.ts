@@ -32,13 +32,17 @@ window.boardOpenLink = async (url) => {
 
 mountBoardPage(
     document.body,
-    async (path, body) => {
+    async (path, body, _origin, signal) => {
         await connection;
+        signal?.throwIfAborted();
         const operation = __BOARD_OPERATIONS__.find(
             (item) => item.path === path && item.method === (body === undefined ? "GET" : "POST"),
         );
         if (!operation) throw new Error("未知看板操作");
-        const result = await app.callServerTool({ name: operation.tool, arguments: { ...body } });
+        const result = await app.callServerTool(
+            { name: operation.tool, arguments: { ...body } },
+            signal && { signal },
+        );
         const text = result.content?.find((item) => item.type === "text")?.text;
         if (result.isError) throw new Error(text || "看板操作失败");
         const field = privateResultField(operation.action);

@@ -35,7 +35,7 @@
                     <div class="meta">
                         {{ archiveDate(session) }}
                         <span v-if="session.checkedAt"> · 核对于 {{ date(session.checkedAt) }}</span>
-                        <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · 上次确认，云端待核对</span>
+                        <span v-if="session.cloudSource && session.presence === 'cachedUnknown'"> · 上次确认，客户端待核对</span>
                         <span v-else-if="session.cloudSource && !session.canOpen"> · 客户端尚未加载正文</span>
                         <span v-else-if="!session.canOpen"> · 上次确认，主机暂不可用</span>
                     </div>
@@ -52,18 +52,19 @@
         </ul>
         <button v-if="cloudStatus() === 'more'" ref="moreButton" type="button" class="quiet"
                 :disabled="loadingArchive" @click="readCloudPage(true)">
-            {{ loadingArchive ? "正在读取云端归档…" : "加载更多云端归档" }}
+            {{ loadingArchive ? "正在读取 ChatGPT 归档…" : "加载更多 ChatGPT 归档" }}
         </button>
     </template>
 </dialog>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import type { ArchiveTranscript } from "../../extensions/archive-transcript.js";
 import { withInFlight } from "../../runtime/requests.js";
 import type { CloudHistoryStatus } from "../controller";
 import { type BoardSession, cloudSourceLabels } from "../session";
+import { matchesSession } from "../session-changes";
 import SideChatActivity from "../shared/card/SideChatActivity";
 import type { ResultTarget } from "./recent-results";
 
@@ -75,10 +76,10 @@ const props = defineProps<{
     busy(session: BoardSession): boolean;
     date(timestamp?: number): string;
     project(session: BoardSession): string | undefined;
-    read(id: string): Promise<unknown>;
+    read(id: string, signal: AbortSignal): Promise<unknown>;
     restore(session: BoardSession, inline: () => boolean): Promise<string | undefined>;
 }>();
-type Reading = { session: BoardSession; turns?: ArchiveTranscript["turns"]; loading: boolean; scroll: number };
+type Reading = { request: AbortController; session: BoardSession; turns?: ArchiveTranscript["turns"]; loading: boolean; scroll: number };
 const dialog = ref<HTMLDialogElement>();
 const query = ref("");
 const moreButton = ref<HTMLButtonElement>();
@@ -89,9 +90,15 @@ const message = ref("");
 const restoring = reactive(new Set<string>());
 let visit = 0;
 
-const selectedActivity = computed(() => props.sessions().find((session) =>
-    session.id === reading.value?.session.id && session.accountScope === reading.value?.session.accountScope,
-)?.sideChatActivity);
+const selected = computed(() => {
+    const current = reading.value;
+    return current && props.sessions().find((session) => matchesSession(current.session, session));
+});
+const selectedActivity = computed(() => selected.value?.sideChatActivity);
+watch(selected, (session) => {
+    if (reading.value && !session?.canOpen) void returnToHistory();
+}, { flush: "sync" });
+onBeforeUnmount(back);
 const readerAssistantLabel = computed(() => {
     const source = reading.value?.session.cloudSource;
     return source ? cloudSourceLabels[source] : "Codex";
@@ -126,6 +133,7 @@ const matches = computed(() => {
 
 function back() {
     visit++;
+    reading.value?.request.abort();
     reading.value = undefined;
     message.value = "";
 }
@@ -179,15 +187,18 @@ function focusArchiveRow(history: HTMLDialogElement, id: string) {
 }
 
 async function open(session: BoardSession) {
-    const current = reactive<Reading>({ session, loading: true, scroll: dialog.value?.scrollTop ?? 0 });
+    if (!props.sessions().some((row) => matchesSession(session, row) && row.canOpen)) return;
+    reading.value?.request.abort();
+    const request = new AbortController();
+    const current = reactive<Reading>({ request, session, loading: true, scroll: dialog.value?.scrollTop ?? 0 });
     reading.value = current;
     message.value = "";
     void nextTick(() => {
         if (reading.value === current) readerBack.value?.focus();
     });
     try {
-        const result = await props.read(session.id) as ArchiveTranscript;
-        current.turns = result.turns;
+        const result = await props.read(session.id, request.signal) as ArchiveTranscript;
+        if (reading.value === current && selected.value?.canOpen) current.turns = result.turns;
     } catch (error) {
         if (reading.value === current)
             message.value = error instanceof Error ? error.message : String(error);

@@ -96,15 +96,16 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
 
     async function restore(account: AccountResults, target: ResultTarget, inline: () => boolean) {
         if (!owns(account) || account.restoring.has(target.id)) return;
-        account.restoring.add(target.id);
+        account.restoring.set(target.id, target);
+        const current = () => owns(account) && account.restoring.get(target.id) === target;
         try {
             const result = await run(account, "/api/archive-restore", { id: target.id });
-            if (!owns(account)) return;
+            if (!current()) return;
             return recordRestore(account, target, restoreOutcome(result), inline());
         } catch (error) {
-            return owns(account) ? `未能确认恢复结果。${errorText(error)}` : undefined;
+            return current() ? `未能确认恢复结果。${errorText(error)}` : undefined;
         } finally {
-            account.restoring.delete(target.id);
+            if (current()) account.restoring.delete(target.id);
         }
     }
 
@@ -148,6 +149,7 @@ export function bindDesktopResults(results: WindowResults, ports: ResultPorts) {
         const outcome = await submit()
             .then((reply) => cloudArchiveOutcome(reply, current))
             .catch(() => undefined);
+        if (!owns(account) || account.cloudArchives.get(attempt.target.id) !== current) return {};
         return outcome ? settleCloud(account, current, outcome) : { unconfirmed: true };
     }
 

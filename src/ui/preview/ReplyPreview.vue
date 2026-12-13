@@ -34,7 +34,7 @@
             id="reply-open"
             class="primary"
             type="button"
-            :disabled="reading?.session.canOpen === false"
+            :disabled="!reading || reading.session.canOpen === false"
             @click="enterSession">
             进入原会话 ↗
         </button>
@@ -47,17 +47,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, shallowRef } 
 import type { previewReply } from "../../extensions/preview.js";
 import { cardSelector, type PreviewSession, sessionDate } from "../session";
 
+import { matchesSession } from "../session-changes";
+
 interface PreviewDependencies {
-    read(id: string): Promise<unknown>;
+    read(id: string, signal: AbortSignal): Promise<unknown>;
     openSession(id: string): Promise<boolean | undefined>;
     openLink(url: string): void;
     canDismiss(): boolean;
-    canRead(id: string): boolean;
+    canRead(session: PreviewSession): boolean;
 }
 const props = defineProps<{ dependencies: PreviewDependencies; root: ShadowRoot | Document }>();
 type ReplyResult = Awaited<ReturnType<typeof previewReply>>;
 interface Reading {
     session: PreviewSession;
+    request: AbortController;
     observedTurnId: string | undefined;
     reply?: ReplyResult | null;
     newer?: boolean;
@@ -95,8 +98,9 @@ function align() {
 function update(sessions: PreviewSession[]) {
     const current = reading.value;
     if (!current) return;
-    current.session =
-        sessions.find((session) => session.id === current.session.id) || current.session;
+    const next = sessions.find((session) => matchesSession(current.session, session));
+    if (!next || next.canOpen === false) return close(false, true);
+    current.session = next;
     checkNewReply(current);
 }
 function checkNewReply(current: Reading) {
@@ -119,8 +123,10 @@ function validReply(value: unknown): value is ReplyResult {
     );
 }
 async function open(session: PreviewSession, focus = false) {
-    if (!props.dependencies.canRead(session.id)) return;
-    const current = reactive<Reading>({ session, observedTurnId: session.previewTurnId });
+    if (!props.dependencies.canRead(session)) return;
+    reading.value?.request.abort();
+    const request = new AbortController();
+    const current = reactive<Reading>({ session, observedTurnId: session.previewTurnId, request });
     reading.value = current;
     align();
     await nextTick();
@@ -129,7 +135,7 @@ async function open(session: PreviewSession, focus = false) {
     if (focus)
         reader.value?.querySelector<HTMLElement>("#reply-close")?.focus({ preventScroll: true });
     try {
-        const result = await props.dependencies.read(session.id);
+        const result = await props.dependencies.read(session.id, request.signal);
         if (reading.value !== current) return;
         current.reply = validReply(result) ? { ...result } : null;
         checkNewReply(current);
@@ -137,20 +143,21 @@ async function open(session: PreviewSession, focus = false) {
         if (reading.value === current) current.reply = null;
     }
 }
-function close(restoreFocus = false) {
+function close(restoreFocus = false, withdrawn = false) {
     const current = reading.value;
     if (!current) return;
     const restore =
         restoreFocus ||
         reader.value?.contains(props.root.activeElement) ||
         document.activeElement === document.body;
+    current.request.abort();
     reading.value = undefined;
     if (!restore) return;
     const title = props.root.querySelector<HTMLButtonElement>(
         `${cardSelector(current.session.id)} .card-title`,
     );
     const target =
-        title && !title.disabled && title.checkVisibility()
+        !withdrawn && title && !title.disabled && title.checkVisibility()
             ? title
             : props.root.getElementById("host-filter");
     target?.focus({ preventScroll: true });
@@ -211,6 +218,10 @@ onMounted(() => {
     if (body.value) body.value.tabIndex = 0;
     body.value?.addEventListener("click", openLink, { signal });
 });
-onBeforeUnmount(() => lifetime.abort());
+onBeforeUnmount(() => {
+    reading.value?.request.abort();
+    reading.value = undefined;
+    lifetime.abort();
+});
 defineExpose({ selectedId, open, update });
 </script>

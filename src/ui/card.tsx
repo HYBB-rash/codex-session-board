@@ -97,7 +97,7 @@ function CardFooter({
                         data-action="assign-project"
                         disabled={model.busy}
                         onClick={() => dependencies.assign(session)}>
-                        {session.source === "cloud" ? "调整项目" : "归入项目"}
+                        归入项目
                     </button>
                 )}
                 {session.archiveRestorePending && (

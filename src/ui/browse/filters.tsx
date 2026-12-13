@@ -80,7 +80,7 @@ export function createBoardFilters(
         if (key === catalogKey) return catalogOptions;
         const options: Choice[] = [{ id: "all", name: "全部项目" }];
         if (host !== "all") options.push({ id: "default", name: "默认工作区" });
-        if (cloud) options.push({ id: cloudDefaultProject, name: "云端默认工作区" });
+        if (cloud) options.push({ id: cloudDefaultProject, name: "ChatGPT 默认工作区" });
         options.push(
             ...projectChoices(
                 items.map((item) => localProjectFacts(item)),
@@ -372,7 +372,7 @@ export function createBoardFilters(
                         type="button"
                         disabled={view.locked || loadingCloud.value}
                         onClick={loadOlderCloudPage}>
-                        {loadingCloud.value ? "正在读取云端会话…" : "加载更多云端会话"}
+                        {loadingCloud.value ? "正在读取 ChatGPT 会话…" : "加载更多 ChatGPT 会话"}
                     </button>
                 )}
                 <span

@@ -37,7 +37,6 @@
         ]"
         :data-state="column.state"
         :aria-label="column.label"
-        :data-mode="column.todo ? undefined : model.legacyMode ? 'legacy' : 'native'"
         v-on="column.todo ? {} : columnDrag(column.state)">
         <div class="column-heading">
             <h2>{{ column.label }}</h2>

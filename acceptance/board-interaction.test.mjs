@@ -642,7 +642,8 @@ async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
     find('article.card [data-action="adjust"]').click();
     const dialog = await until(() => find("#editor[open]"), "editor did not open");
     const note = dialog.querySelector("#note");
-    note.value = "尚待核对的备注草稿";
+    const draft = "尚待核对的备注草稿";
+    note.value = draft;
     note.dispatchEvent(new child.Event("input", { bubbles: true }));
     const release = holdUpdate();
     dialog.querySelector("#save").click();
@@ -650,22 +651,20 @@ async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
         () =>
             calls.length === 3 &&
             !find("#editor[open]") &&
-            find(".card").textContent.includes(note.value),
+            !note.value &&
+            find(".card").textContent.includes(draft),
         "optimistic edit did not close the form and show its note",
     );
     release("stale");
     await until(
         () =>
             find("#feedback.error")?.textContent.includes("草稿已保留") &&
-            !find(".card").textContent.includes(note.value),
+            !find(".card").textContent.includes(draft),
         "failed edit did not restore its note",
     );
     find('article.card [data-action="adjust"]').click();
     const reopened = await until(() => find("#editor[open]"), "failed draft could not be reopened");
-    requireInBrowser(
-        reopened.querySelector("#note").value === "尚待核对的备注草稿",
-        "editor replaced the draft",
-    );
+    requireInBrowser(reopened.querySelector("#note").value === draft, "editor replaced the draft");
     requireQuietPlacement(find);
 }
 
@@ -1511,7 +1510,6 @@ function visibilitySnapshot(stage) {
     };
     const remote = { hostId: "remote-ssh:fixture", hostLabel: "测试主机", remote: true };
     return {
-        fourColumns: true,
         states: { in_progress: "进行中", review: "待审阅", deferred: "待处理", blocked: "已阻塞" },
         sessions: [
             session(1, stage === 2 ? "review" : "in_progress"),
@@ -1965,8 +1963,7 @@ function isolatedWebHost() {
         loading: false,
         issues: [],
         drafts: [],
-        projectMoves: [],
-        projectTargets: undefined,
+        projectRequests: [],
     };
     const todo = {
         id: "todo-1",
@@ -2014,7 +2011,6 @@ function isolatedWebHost() {
             return {
                 accountScope: account.scope,
                 states: { review: "待审阅", in_progress: "进行中" },
-                fourColumns: sessions.some(({ state }) => state === null),
                 sessions,
                 health,
                 projectCatalog: { loaded: true, items: projects },
@@ -2035,18 +2031,8 @@ function isolatedWebHost() {
             cloud.drafts.push(body);
             return true;
         },
-        "/api/cloud-project-targets": (body) => {
-            requireInBrowser(
-                body.id === card.id && body.sectionVersion === card.sectionVersion,
-                "project lookup lost its card confirmation",
-            );
-            return cloud.projectTargets;
-        },
-        "/api/cloud-project-move": (body) => {
-            const request = Promise.withResolvers();
-            cloud.projectMoves.push({ ...request, body });
-            return request.promise;
-        },
+        "/api/cloud-project-targets": (body) => cloud.projectRequests.push(body),
+        "/api/cloud-project-move": (body) => cloud.projectRequests.push(body),
         "/api/cloud-rename": (body) => {
             const request = Promise.withResolvers();
             renames.push({ ...request, body });
@@ -2076,7 +2062,9 @@ function isolatedWebHost() {
     window.fetch = async (path, options) => {
         if (!Object.hasOwn(routes, path)) return original(path, options);
         const body = options?.body && JSON.parse(options.body);
-        return Response.json(await routes[path](body));
+        const result = routes[path](body);
+        if (path === "/api/preview-reply") previewReads.at(-1).signal = options.signal;
+        return Response.json(await result);
     };
     return {
         card,
@@ -3265,7 +3253,7 @@ async function disconnectedEditorFixture(mount) {
                 deferred: "待处理",
                 blocked: "已阻塞",
             },
-            sessions: connected ? [remote, local] : [local],
+            sessions: connected ? [{ ...remote }, local] : [local],
             health: {
                 connected: true,
                 nativeVerified: true,
@@ -3305,6 +3293,28 @@ async function disconnectedEditorFixture(mount) {
         root.querySelector("#refresh").click();
         const field = await openRemoteNote(root, title);
         requireInBrowser(field.value === "断线前的备注", "lost unsent remote note");
+        remote.accessId = "replacement";
+        root.querySelector("#refresh").click();
+        await until(
+            () => !root.querySelector("#editor[open]"),
+            "same-ID reconnection retained old editor",
+        );
+        requireInBrowser(
+            !root.querySelector("#note").value && !root.querySelector("#notice").textContent,
+            "hidden editor retained data in revoked DOM",
+        );
+        const localTitle = () =>
+            [...root.querySelectorAll(".card-title")].find((item) =>
+                item.textContent.includes(local.title),
+            );
+        await enterRemoteNote(root, localTitle);
+        connected = false;
+        root.querySelector("#refresh").click();
+        await until(() => !title(), "remote did not disconnect");
+        requireInBrowser(
+            root.querySelector("#editor[open] #note")?.value === "断线前的备注",
+            "neighbor withdrawal disrupted the active editor",
+        );
     } finally {
         unmount();
     }
@@ -3518,7 +3528,7 @@ async function cloudArchiveReturnFixture(mount) {
     requireInBrowser(
         !chatButton.disabled &&
             chatRow.querySelector("button:last-child").disabled &&
-            chatRow.textContent.includes("云端待核对"),
+            chatRow.textContent.includes("客户端待核对"),
         "cached archived Chat lost its read-only open action or its status",
     );
     chatButton.click();
@@ -3546,7 +3556,7 @@ async function cloudArchiveReturnFixture(mount) {
         () =>
             history.textContent.includes("已读取的归档会话中没有匹配结果") &&
             Array.from(history.querySelectorAll("button")).find((button) =>
-                button.textContent.includes("加载更多云端归档"),
+                button.textContent.includes("加载更多 ChatGPT 归档"),
             ),
         "partial archive search treated the first page as the full history",
     );
@@ -3636,7 +3646,6 @@ async function olderCloudSearchFixture(mount) {
         cloudEnabled: true,
         cloudIssues: [],
         cloudActiveStatus: "more",
-        fourColumns: false,
         health: {},
         projectCatalog: { loaded: true, items: [] },
     };
@@ -4113,7 +4122,7 @@ async function cloudRecentFixture(mount, connect) {
     );
     requireInBrowser(
         workResult.textContent.includes("会话已恢复") &&
-            workResult.textContent.includes("云端 Work") &&
+            workResult.textContent.includes("ChatGPT Work") &&
             find(".recent-rows").children.length === 2 &&
             writes.length === 2 &&
             !find(".recent-bubble"),
@@ -4360,22 +4369,11 @@ test("choosing Chat or Work inherits a cloud project while Codex remains the def
 test("Chat and Work open default drafts during loading and an open picker receives confirmed projects", (context) =>
     isolatedWebCheck(context, earlyCloudDraft));
 
-async function moveCloudProject(host) {
+async function nativeCloudProjects(host) {
     const find = (selector) => document.querySelector(selector);
-    const action = () => find('[data-action="assign-project"]:enabled');
-    const picker = () => find("#project-assignment[open] #assignment-project:enabled");
     const card = host.card;
     host.cloud.enabled = true;
-    host.cloud.projects = [
-        { id: "g-p-old", title: "原项目" },
-        { id: "g-p-allowed", title: "可用项目" },
-        { id: "g-p-private", title: "受限项目" },
-    ];
-    host.cloud.projectTargets = {
-        current: "g-p-old",
-        projects: [host.cloud.projects[1]],
-        canRemove: true,
-    };
+    host.cloud.projects = [{ id: "g-p-old", title: "原项目" }];
     Object.assign(card, {
         source: "cloud",
         cloudSource: "work",
@@ -4384,102 +4382,34 @@ async function moveCloudProject(host) {
         canChangeCloudProject: true,
     });
     find("#refresh").click();
-
-    async function open() {
-        (await until(action, "cloud card has no project action")).click();
-        const menu = await until(() => {
-            const field = picker();
-            return (
-                field?.getAttribute("aria-label")?.includes("选择目标位置") &&
-                choiceValues(field).length &&
-                field
-            );
-        }, "App destinations did not appear");
-        requireInBrowser(
-            choiceValues(menu).join(",") === "cloud-default,g-p-allowed" &&
-                menu.dataset.value === "",
-            "ineligible destinations were selectable",
-        );
-        return menu;
-    }
-
-    const unchosen = await open();
-    find("#assignment-save").click();
     await until(
-        () => unchosen.getAttribute("aria-invalid") === "true" && unchosen.matches(":focus"),
-        "required assignment did not block submit and focus the picker",
+        () => find(`article[data-id="${card.id}"]`)?.textContent.includes("原项目"),
+        "Work project missing",
     );
-    requireInBrowser(host.cloud.projectMoves.length === 0, "empty assignment submitted");
-    chooseOption(unchosen, "g-p-allowed");
-    await until(
-        () => unchosen.dataset.value === "g-p-allowed",
-        "assignment did not select the project",
-    );
-    find("#assignment-save").click();
-    const move = await until(() => host.cloud.projectMoves[0], "move was not dispatched");
     requireInBrowser(
-        move.body.id === card.id &&
-            move.body.projectId === "g-p-allowed" &&
-            move.body.previousProjectId === "g-p-old" &&
-            move.body.sectionVersion === card.sectionVersion,
-        "move used the wrong source or destination",
+        !find('[data-action="assign-project"]') && !host.cloud.projectRequests.length,
+        "obsolete capability exposed the unsupported move or prefetched projects",
     );
-    await until(
-        () => find(`article[data-id="${card.id}"]`).textContent.includes("可用项目"),
-        "selected destination did not appear before the receipt",
-    );
-    move.resolve({ status: "rejected", message: "App 拒绝了这次调整" });
-    await until(
-        () => find(`article[data-id="${card.id}"]`).textContent.includes("原项目") && action(),
-        "rejected project move did not restore the prior card",
-    );
-
-    const previousVisit = await open();
-    chooseOption(previousVisit, "g-p-allowed");
-    await until(() => previousVisit.dataset.value === "g-p-allowed", "no project selected");
-    find("#assignment-save").click();
-    const retired = await until(() => host.cloud.projectMoves[1], "old visit move did not submit");
-    await until(
-        () => find(`article[data-id="${card.id}"]`).textContent.includes("可用项目"),
-        "old visit move did not project before retirement",
-    );
-    card.sectionVersion = "returned-workspace";
-    find("#refresh").click();
-    await until(
-        () => find(`article[data-id="${card.id}"]`).textContent.includes("原项目"),
-        "old visit move covered the new visit's card",
-    );
-    retired.resolve({ status: "confirmed", row: { projectId: "g-p-allowed" } });
-    await until(action, "the current visit's project button did not return");
     requireInBrowser(
-        find(`article[data-id="${card.id}"]`).textContent.includes("原项目") &&
-            !find("#feedback").textContent.includes("已调整项目"),
-        "late confirmation projected or reported success on the current visit",
+        find(`article[data-id="${card.id}"]`).textContent.includes("ChatGPT Work"),
+        "Work badge asserted an execution location",
     );
-
-    const defaultPicker = await open();
-    chooseOption(defaultPicker, "cloud-default");
-    await until(
-        () => defaultPicker.dataset.value === "cloud-default",
-        "assignment did not select the default workspace",
+    find("#new-session").click();
+    const source = await until(
+        () => find("#new-target[open] #new-source"),
+        "source picker unavailable",
     );
-    find("#assignment-save").click();
-    const remove = await until(() => host.cloud.projectMoves[2], "remove was not dispatched");
+    chooseOption(source, "work");
+    await until(() => source.textContent.includes("ChatGPT Work"), "Work draft label missing");
     requireInBrowser(
-        remove.body.projectId === null && remove.body.sectionVersion === card.sectionVersion,
-        "default workspace removal lost its destination or current confirmation",
+        choiceValues(find("#new-project")).includes("g-p-old") &&
+            !host.cloud.projectRequests.length,
+        "existing Work project was not available locally",
     );
-    Object.assign(card, { projectId: null, cloudProject: undefined });
-    remove.resolve({ status: "confirmed", row: { projectId: null } });
-    await until(
-        () => !find(`article[data-id="${card.id}"]`).textContent.includes("原项目") && action(),
-        "confirmed removal retained the old project",
-    );
-    requireInBrowser(host.cloud.projectMoves.length === 3, "a write was replayed");
 }
 
-test("cloud project adjustment respects App destinations and restores a rejected move", (context) =>
-    isolatedWebCheck(context, moveCloudProject));
+test("ChatGPT project browsing and new drafts keep project moves in the native client", (context) =>
+    isolatedWebCheck(context, nativeCloudProjects));
 
 async function assignCodexProject(host) {
     const { card, projects } = host;
@@ -4520,18 +4450,22 @@ async function assignCodexProject(host) {
         return write;
     }
 
+    card.accessId = "first";
     card.projectAssignmentRevision = "before-reconnect";
     refresh();
     const stale = await submit("before-reconnect");
     await until(() => displayed()?.textContent.includes(label), "missing optimistic assignment");
+    card.accessId = "second";
     card.projectAssignmentRevision = "after-reconnect";
     refresh();
     await until(() => !displayed()?.textContent.includes(label), "old assignment covered new card");
     stale.resolve({ ok: true });
     await until(action, "old receipt removed the current assignment action");
+    await sleep(40);
     requireInBrowser(
-        !displayed()?.textContent.includes(label),
-        "old receipt restored the assignment",
+        !displayed()?.textContent.includes(label) &&
+            !document.querySelector("#feedback").textContent.includes("已分配项目"),
+        "old receipt restored or reported a retired assignment",
     );
     const fresh = await submit("after-reconnect");
     card.projectId = projectId;
@@ -4734,6 +4668,17 @@ async function sessionLinkCopiesWithoutOpeningCard(host) {
         host.previewReads.length === 0 && host.sessions.length === 2,
         "copy changed or opened a card",
     );
+    remoteCopy().click();
+    await until(() => dialog.open, "second copy attempt missing");
+    host.sessions.pop();
+    find("#refresh").click();
+    await until(
+        () => !dialog.open && !field.value && !remoteCopy(),
+        "withdrawn session retained its copy dialog",
+    );
+    host.sessions.push(remote);
+    find("#refresh").click();
+    await until(() => remoteCopy() && !remoteCopy().disabled, "reconnected link missing");
     host.failSnapshots(true);
     find("#refresh").click();
     await until(
@@ -5098,3 +5043,236 @@ async function explicitSyncFixture(mount) {
 }
 test("explicit history sync can stop and resume from its visible directory count", (context) =>
     desktopBoardCheck(context, explicitSyncFixture, []));
+
+async function withdrawnPreview(host) {
+    const find = (selector) => document.querySelector(selector);
+    const card = host.card;
+    const neighbor = { ...card, id: "neighbor", title: "仍在线会话" };
+    host.sessions.push(neighbor);
+    Object.assign(card, {
+        title: "远端预览标题",
+        hostId: "remote-ssh:fixture",
+        remote: true,
+        accessId: "first",
+    });
+    const target = () => find(`[data-id="${card.id}"] .card-title`);
+    const refresh = () => find("#refresh").click();
+    refresh();
+    (
+        await until(() => target()?.textContent.includes(card.title) && target(), "remote missing")
+    ).click();
+    const reply = {
+        turnId: "one",
+        html: '<a href="https://example.org/">专属正文</a>',
+        inProgress: false,
+    };
+    (await until(() => host.previewReads[0], "missing preview request")).resolve(reply);
+    await until(() => find("#reply-text a"), "preview body missing");
+    find("#filter-toggle").click();
+    const search = find("#search");
+    search.value = neighbor.title;
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => !target() && find('[data-id="neighbor"]'), "filter did not hide target");
+    card.version++;
+    neighbor.title += "筛选后";
+    refresh();
+    await until(
+        () => find('[data-id="neighbor"]').textContent.includes(neighbor.title),
+        "filtered reload missing",
+    );
+    requireInBrowser(find("#reply-text a"), "filtering or an edit withdrew the preview");
+    host.sessions.shift();
+    refresh();
+    await until(() => find("#reply-reader").hidden, "withdrawal left preview visible");
+    requireInBrowser(
+        !find("#reply-text").textContent &&
+            !find("#reply-title").textContent &&
+            !find("#reply-text a"),
+        "withdrawn preview retained content",
+    );
+    host.sessions.unshift(card);
+    find("#filter-toggle").click();
+    refresh();
+    (await until(target, "same host could not rejoin")).click();
+    const pending = await until(() => host.previewReads[1], "second preview missing");
+    card.accessId = "second";
+    refresh();
+    await until(() => find("#reply-reader").hidden, "new connection retained an old read");
+    requireInBrowser(pending.signal?.aborted, "withdrawn preview fetch remained live");
+    pending.resolve(reply);
+    await sleep(80);
+    requireInBrowser(
+        !find("#reply-text a") && target() && find('[data-id="neighbor"]'),
+        "late preview crossed connection generations",
+    );
+}
+
+test("a withdrawn host loses reply access even during filtering and same-ID reconnection", (context) =>
+    isolatedWebCheck(context, withdrawnPreview));
+
+async function withdrawnHistory(mount) {
+    const panel = document.querySelector("main");
+    const neighbor = { ...initialCard(), archived: true, title: "本机归档" };
+    const remote = {
+        ...neighbor,
+        title: "远端归档",
+        id: "remote",
+        hostId: "remote-ssh:fixture",
+        remote: true,
+        accessId: "first",
+    };
+    let archivedSessions = [remote, neighbor];
+    const reads = [];
+    const unmount = mount(
+        panel,
+        async (path) => {
+            if (path === "/api/archive-read") {
+                const pending = Promise.withResolvers();
+                reads.push(pending);
+                return pending.promise;
+            }
+            return {
+                accountScope: "scope",
+                states: {},
+                sessions: [],
+                archivedSessions,
+                health: {},
+                projectCatalog: { loaded: true, items: [] },
+            };
+        },
+        () => {},
+        { open() {}, close() {} },
+    );
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const history = () => find(".archive-history");
+    const open = () => find('[data-archive-id="remote"] button');
+    const refresh = () => find("#refresh").click();
+    const reply = {
+        turns: [
+            { id: "turn", messages: [{ id: "message", role: "agentMessage", text: "旧归档正文" }] },
+        ],
+    };
+    try {
+        (await until(() => find("#archive-history-open"), "history missing")).click();
+        (await until(open, "remote archive missing")).click();
+        (await until(() => reads[0], "archive read missing")).resolve(reply);
+        await until(() => history().textContent.includes("旧归档正文"), "archive missing text");
+        archivedSessions = [neighbor];
+        refresh();
+        await until(
+            () => history().textContent.includes(neighbor.title),
+            "withdrawal failed to restore online history",
+        );
+        requireInBrowser(
+            !history().textContent.includes(remote.title) &&
+                !history().textContent.includes("旧归档正文"),
+            "archive retained stale content",
+        );
+        archivedSessions = [remote, neighbor];
+        refresh();
+        (await until(open, "remote archive did not reconnect")).click();
+        const held = await until(() => reads[1], "second archive read missing");
+        archivedSessions = [{ ...remote, accessId: "second" }, neighbor];
+        refresh();
+        await until(open, "new generation did not retire the archive read");
+        held.resolve(reply);
+        await sleep(80);
+        requireInBrowser(
+            !history().textContent.includes("旧归档正文") &&
+                history().textContent.includes(neighbor.title),
+            "late archive crossed connection generations",
+        );
+    } finally {
+        unmount();
+    }
+}
+
+test("a withdrawn host loses archived content and late transcript access independently", (context) =>
+    desktopBoardCheck(context, withdrawnHistory, []));
+
+async function withdrawnRecent(mount, connect) {
+    const host = recentFixture(mount, connect);
+    const { sessions, writes, find } = host;
+    const cloud = {
+        ...initialCard(),
+        id: "work-revoked",
+        title: "工作区专属结果",
+        source: "cloud",
+        cloudSource: "work",
+        canArchive: true,
+        accessId: "first",
+    };
+    sessions.push(cloud);
+    const close = host.open();
+    const submit = (id) => find(`[data-id="${id}"] [data-action="archive"]:enabled`);
+    try {
+        for (const [index, card] of [host.primary, cloud].entries()) {
+            (await until(() => submit(card.id), "archive target missing")).click();
+            (await until(() => writes[index], "archive request missing")).resolve({
+                item: { id: card.id, status: "rejected" },
+            });
+            await until(
+                () => find(".recent-bubble")?.textContent.includes(card.title),
+                "recent bubble missing",
+            );
+        }
+        (await until(() => submit(cloud.id), "retry unavailable")).click();
+        const held = await until(() => writes[2], "retry not sent");
+        sessions.pop();
+        find("#refresh").click();
+        const stale = () =>
+            [".recent-bubble", ".recent-announcement", ".recent-rows"].some((selector) =>
+                find(selector)?.textContent.includes(cloud.title),
+            );
+        await until(() => !stale(), "withdrawn client retained recent content");
+        sessions.push({ ...cloud, accessId: "second" });
+        find("#refresh").click();
+        held.resolve({ item: { id: cloud.id, status: "rejected" } });
+        await until(() => submit(cloud.id), "reconnected session remained unavailable");
+        requireInBrowser(
+            !stale() && find(".recent-rows").textContent.includes(host.primary.title),
+            "old receipt leaked or online result lost",
+        );
+    } finally {
+        close();
+    }
+}
+
+test("a withdrawn client retires recent rows, announcements and late bubbles without losing local results", (context) =>
+    desktopBoardCheck(context, withdrawnRecent, [recentFixture]));
+
+for (const issues of [0, 3]) {
+    test(`the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with ${issues} independent failures`, async (context) => {
+        const built = await build({
+            configFile: fileURLToPath(
+                new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
+            ),
+            logLevel: "error",
+            build: {
+                write: false,
+                lib: { entry: "acceptance/board-interaction-publishing.mjs", formats: ["es"] },
+            },
+        });
+        const chunk = [built]
+            .flat()
+            .at(-1)
+            .output.find((entry) => entry.type === "chunk");
+        const html = `<!doctype html><meta charset="utf-8"><output>waiting</output>
+<script type="module">
+const result = document.querySelector("output");
+import("/publication.js").then((board) => board.exercise(${issues})).then(
+    () => result.textContent = "passed",
+    (cause) => result.textContent = cause.message,
+);
+</script>`;
+        const server = createServer((request, response) => {
+            if (request.url === "/")
+                return response.setHeader("Content-Type", "text/html; charset=utf-8").end(html);
+            if (request.url === "/publication.js")
+                return response.setHeader("Content-Type", "text/javascript").end(chunk.code);
+            return response.writeHead(404).end();
+        });
+        await runBrowserFixture(context, server, 12000);
+    });
+}

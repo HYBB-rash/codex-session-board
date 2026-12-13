@@ -140,8 +140,8 @@ function projectDetails(
 
 function presentCloudProject(session: BoardSession, loading: boolean): ProjectTag {
     const pending = Boolean(session.projectId && !session.cloudProject);
-    const unknownProject = loading ? "云端项目资料读取中" : "云端项目不可见";
-    const label = session.cloudProject ?? (pending ? unknownProject : "云端默认工作区");
+    const unknownProject = loading ? "ChatGPT 项目资料读取中" : "ChatGPT 项目不可见";
+    const label = session.cloudProject ?? (pending ? unknownProject : "ChatGPT 默认工作区");
     return { label, summary: label, pending, info: [label] };
 }
 

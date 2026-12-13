@@ -35,7 +35,7 @@
         <summary class="task-disclosure">
             <span>{{ group.label }}</span><small class="task-count">{{ group.sessions.length }}</small>
         </summary>
-        <p v-if="!group.sessions.length" class="task-hint">暂无任务</p>
+        <p v-if="!group.sessions.length" class="task-hint">暂无会话</p>
         <ul v-else class="task-list">
             <li v-for="card in group.sessions" :key="card.id" data-side-chat-host>
                 <div class="task-row">
@@ -50,7 +50,7 @@
                         :title="card.title"
                         @dragstart="startDrag(card, $event)"
                         @dragend="endDrag()"
-                        @click="open(card.id)">
+                        @click="open(card)">
                         <span class="task-title-text">{{ card.title }}</span>
                         <small v-if="showProjectNames" class="task-project-name">{{ projectName(card) }}</small>
                     </button>
@@ -78,7 +78,7 @@ import { computed, nextTick, onMounted, onUnmounted, type Ref, ref, shallowRef, 
 import { errorText } from "../../../error-text";
 import { cloudProjectKey } from "../../../extensions/cloud-directory";
 import type { MainConversation } from "../../../extensions/desktop/main-conversation";
-import { visibleStates } from "../../../extensions/placement";
+import { labels } from "../../../extensions/placement";
 import type { TaskSidebarBoard } from "../../../runtime/board/task-sidebar";
 import { cloudProjectFacts, localProjectFacts, projectChoices, projectSearch } from "../../browse/project-choices";
 import {
@@ -112,13 +112,14 @@ watch(() => model.value?.accountScope, (next, previous) => {
 const openByStatus = ref<Record<string, boolean>>({});
 const showEnhancer = computed(() => active.value);
 const loading = ref("正在读取会话…");
-const message = ref("");
+const failure = shallowRef<{ card: BoardSession; message: string }>();
+const message = computed(() => failure.value && current(failure.value.card) ? failure.value.message : "");
 const editor = useTemplateRef("editor");
 const taskList = useTemplateRef("taskList");
 const dragged = shallowRef<BoardSession>();
 const destination = ref<string>();
 const deferring = ref(false);
-const taskStates = computed(() => model.value?.states ?? visibleStates("four"));
+const taskStates = computed(() => model.value?.states ?? labels);
 let stop: (() => void) | undefined;
 let opening = 0;
 
@@ -152,7 +153,7 @@ const groups = computed(() => {
     const snapshot = projected.value;
     if (!snapshot) return [];
     const sessions = sessionsInSidebarScope(snapshot.sessions, scope.value, currentSession.value);
-    const { columns, unplaced } = groupSessionColumns(snapshot, sessions, true);
+    const { columns, unplaced } = groupSessionColumns(snapshot, sessions);
     return unplaced.length
         ? [...columns, { state: "", label: "未归列会话", sessions: unplaced }]
         : columns;
@@ -192,15 +193,16 @@ function rememberGroup(state: string, event: Event) {
     if (group.isConnected) openByStatus.value[state] = group.open;
 }
 
-async function open(id: string) {
+async function open(card: BoardSession) {
+    if (!current(card)) return;
     const scope = model.value?.accountScope;
     const attempt = ++opening;
-    message.value = "";
+    failure.value = undefined;
     try {
-        await board.open(id);
+        await board.open(card.id);
     } catch (error) {
         if (scope && board.accountScope() === scope && attempt === opening && showEnhancer.value)
-            message.value = errorText(error);
+            failure.value = { card, message: errorText(error) };
     }
 }
 
@@ -217,7 +219,7 @@ function startDrag(card: BoardSession, event: DragEvent) {
         event.preventDefault();
         return;
     }
-    message.value = "";
+    failure.value = undefined;
     dragged.value = card;
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-codex-enhancer-task", card.id);
@@ -266,14 +268,15 @@ function drop(state: string, event: DragEvent) {
         return;
     }
     void save(card, stateEdit(card, state)).catch((error) => {
-        if (!sameAccount(card)) return;
-        message.value = errorText(error);
+        if (!current(card)) return;
+        failure.value = { card, message: errorText(error) };
         void board.refresh().catch(() => undefined);
     });
 }
 
-function sameAccount(card: BoardSession) {
-    return model.value?.accountScope === card.accountScope;
+function current(card: BoardSession) {
+    return model.value?.accountScope === card.accountScope &&
+        model.value?.sessions.some((row) => !row.archived && matchesSession(card,row)) === true;
 }
 
 function sidebarElement<ElementType extends HTMLElement>(selector: string) {
@@ -282,7 +285,7 @@ function sidebarElement<ElementType extends HTMLElement>(selector: string) {
 }
 
 async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
-    if (!sameAccount(card)) throw new Error("当前无法保存，请刷新后重试。");
+    if (!current(card)) throw new Error("当前无法保存，请刷新后重试。");
     if (edit.state) openByStatus.value[edit.state] = true;
     await saveSessionEdit({
         changes,
@@ -291,44 +294,43 @@ async function save(card: BoardSession, edit: ReturnType<typeof stateEdit>) {
         invalidateSnapshot() {},
         load: async () => {
             try {
+                const before = model.value;
                 const snapshot = await board.refresh();
-                if (sameAccount(card) && snapshot.accountScope === card.accountScope)
+                if (before === model.value && current(card) && snapshot.accountScope === card.accountScope)
                     model.value = snapshot;
             } catch {}
         },
         accept(confirmed) {
-            if (!model.value || !sameAccount(card)) return;
+            if (!model.value || !current(card)) return;
             model.value = { ...model.value, sessions: model.value.sessions.map((row) =>
-                row.id === confirmed.id ? confirmed : row) };
+                matchesSession(confirmed, row) ? confirmed : row) };
         },
     }, card, edit);
 }
 
 function cachedLabel(card: BoardSession) {
-    if (card.cloudSource) return "上次确认，云端待核对";
+    if (card.cloudSource) return "上次确认，客户端待核对";
     return card.taskStateConfirmedAt
         ? `离线，确认于 ${new Date(card.taskStateConfirmedAt * 1000).toLocaleString()}`
         : "离线，尚未确认";
 }
 
 const editorPorts: EditorPorts = {
-    present: (card) => model.value?.sessions.some((row) => !row.archived && matchesSession(card, row)) === true,
+    present: current,
     save,
     async refresh(card) {
         const snapshot = await board.refresh();
-        const next = snapshot.sessions.find(({ id, accountScope }) =>
-            id === card.id && accountScope === card.accountScope,
-        );
+        const next = snapshot.sessions.find((row) => matchesSession(card,row));
         if (!next || !writable(next)) throw new Error("这条会话暂不可修改，请检查主机连接");
         return next;
     },
     failed(text, card) {
-        if (sameAccount(card)) message.value = text;
+        if (current(card)) failure.value = { card, message: text };
     },
     async closed(card) {
         deferring.value = false;
         await nextTick();
-        if (!sameAccount(card)) return;
+        if (!current(card)) return;
         const title = sidebarElement<HTMLButtonElement>(`[data-task-id="${CSS.escape(card.id)}"]`);
         (title?.closest("details[open]") ? title : sidebarElement<HTMLButtonElement>("#sidebar-project-scope"))?.focus();
     },
@@ -340,16 +342,16 @@ onMounted(() => {
             opening++;
             endDrag();
             deferring.value = false;
-            message.value = "";
+            failure.value = undefined;
             scope.value = "all";
             openByStatus.value = {};
         }
         if (!board.cloudEnabled(snapshot.accountScope) && model.value?.cloudProjects?.some(
             ({id}) => scope.value === projectScope(cloudProjectKey(id)),
         )) scope.value = "all";
-        if (dragged.value && !snapshot.sessions.some(({id}) => id === dragged.value?.id))
-            endDrag();
         model.value = snapshot;
+        if (dragged.value && !current(dragged.value)) endDrag();
+        if (failure.value && !current(failure.value.card)) failure.value = undefined;
     }, () => active.value);
 });
 onUnmounted(() => {
