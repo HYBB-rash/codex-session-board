@@ -234,10 +234,27 @@ export function cardThread(id: string): ThreadRef {
 }
 
 export function interactiveThread(thread: Thread): boolean {
-    if (thread.ephemeral || !isThreadId(thread.id)) return false;
+    return isThreadId(thread?.id) && interactiveSource(thread);
+}
+
+export function interactiveSource(thread: Thread) {
     return (
-        thread.source === undefined ||
-        (typeof thread.source === "string" && interactiveSources.includes(thread.source))
+        !thread.ephemeral &&
+        (thread.source === undefined ||
+            (typeof thread.source === "string" && interactiveSources.includes(thread.source)))
+    );
+}
+
+export function validThreadSummary(thread: Thread) {
+    const flags = thread.status?.activeFlags;
+    return (
+        typeof thread.status?.type === "string" &&
+        (flags == null || Array.isArray(flags)) &&
+        (thread.name == null || typeof thread.name === "string") &&
+        (thread.preview == null || typeof thread.preview === "string") &&
+        typeof thread.cwd === "string" &&
+        Number.isFinite(thread.updatedAt) &&
+        Number.isFinite(thread.createdAt)
     );
 }
 

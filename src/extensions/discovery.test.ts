@@ -5201,3 +5201,54 @@ test("remote cache survives removal, a failed scan, reconnect, and a confirmed a
     assert.equal(remoteCard(), undefined);
     assert.deepEqual(service.snapshot().archivedSessions, []);
 });
+
+test("one malformed Codex row cannot end a page or authorize a damaged summary", async (context) => {
+    const { native, service, settings } = fixture(context);
+    settings.taskState = "host";
+    await mkdir(join(await taskFilesFixture(context, native), "one"));
+    native.history = () => [];
+    const entry = (id: ThreadId) => row(id, { status: { type: "idle" } });
+    native.read = (_host, id) => entry(id);
+    const pages: unknown[][] = [
+        [null, entry(first)],
+        [{ ...entry(second), status: null }, entry(vscode)],
+    ];
+    native.list = (_host, { archived, cursor }) => ({
+        data: (archived ? [] : pages[cursor ? 1 : 0]) as Thread[],
+        nextCursor: archived || cursor ? null : "tail",
+    });
+    await service.refresh();
+    const { sessions, recoveringSessions, health } = service.snapshot();
+    assert.deepEqual(sessions.map(({ id }) => id).sort(), [first, vscode]);
+    assert.deepEqual(
+        recoveringSessions.map(({ id }) => id),
+        [second],
+    );
+    assert.equal(health.scanComplete, false);
+    assert.match(health.error ?? "", /无效/);
+    await assert.rejects(service.request("/api/open", { id: second }));
+    pages[0] = [entry(vscode), entry(second)];
+    pages[1] = [entry(first), entry(second)];
+    await service.refresh();
+    const ready = service.snapshot();
+    assert.equal(ready.health.scanComplete, true);
+    assert.deepEqual(ready.recoveringSessions, []);
+    assert.deepEqual(ready.sessions.map(({ id }) => id).sort(), [first, second, vscode]);
+});
+
+test("the newer Codex summary wins when an updated thread moves across page boundaries", async (context) => {
+    const { native, service } = fixture(context);
+    const older = row(first, { name: "first page", updatedAt: 11 });
+    const newer = row(first, { name: "changed", updatedAt: 15 });
+    for (const reverse of [false, true]) {
+        native.list = (_host, { archived, cursor }) => ({
+            data: archived ? [] : [Boolean(cursor) === reverse ? older : newer],
+            nextCursor: archived || cursor ? null : "tail",
+        });
+        await service.refresh();
+        assert.deepEqual(
+            service.snapshot().sessions.map((card) => card.title),
+            ["changed"],
+        );
+    }
+});

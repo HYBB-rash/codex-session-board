@@ -37,6 +37,7 @@ import {
     type HostId,
     type HostProject,
     hostManagementError,
+    interactiveSource,
     interactiveThread,
     isCurrentConnection,
     isDefiniteNativeWriteFailure,
@@ -53,6 +54,7 @@ import {
     type ThreadId,
     type Turn,
     toProjectValue,
+    validThreadSummary,
 } from "./desktop/connection.js";
 import { type SessionLink, sessionLinkUrl } from "./desktop/session-link.js";
 import {
@@ -168,6 +170,7 @@ interface BoardPorts {
 
 interface HostSnapshot {
     active: Map<ThreadId, Thread>;
+    incomplete: Map<ThreadId, string>;
     scanWrites?: Set<ThreadId>;
     archived: Map<ThreadId, Thread>;
     currentActive: Set<ThreadId>;
@@ -302,6 +305,7 @@ function bindAccountVisit(context: SidebarContext, visit: string): BoardAccountC
 
 const newHostSnapshot = (previous?: HostSnapshot): HostSnapshot => ({
     active: new Map(),
+    incomplete: new Map(),
     archived: previous?.archived ?? new Map(),
     currentActive: new Set(),
     projects: previous?.projects ?? new Map(),
@@ -1281,20 +1285,37 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
     }
 
+    function collectThread(
+        rows: Map<ThreadId, Thread>,
+        thread: Thread,
+        invalid: (thread?: Thread) => void,
+    ) {
+        if (!thread) return invalid();
+        if (!interactiveSource(thread)) return;
+        if (!isThreadId(thread.id)) return invalid();
+        if (!validThreadSummary(thread)) return invalid(thread);
+        const previous = rows.get(thread.id);
+        if (!previous || thread.updatedAt > previous.updatedAt) rows.set(thread.id, thread);
+    }
+
     async function listedThreads(
         connection: HostConnection,
         archived: boolean,
         rows = new Map<ThreadId, Thread>(),
+        invalid: (thread?: Thread) => void = () => {
+            throw new Error("Codex 会话目录记录无效");
+        },
     ) {
         for await (const { data } of threadPages(connection, archived))
-            for (const thread of data)
-                if (interactiveThread(thread) && !rows.has(thread.id)) rows.set(thread.id, thread);
+            for (const thread of data) collectThread(rows, thread, invalid);
         return rows;
     }
 
     async function listedThread(connection: HostConnection, archived: boolean, id: ThreadId) {
         for await (const { data } of threadPages(connection, archived, id)) {
-            const thread = data.find((row) => row.id === id && interactiveThread(row));
+            const thread = data.find(
+                (row) => interactiveThread(row) && row.id === id && validThreadSummary(row),
+            );
             if (thread) return thread;
         }
         return undefined;
@@ -1365,17 +1386,26 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function readActive(connection: HostConnection, host: HostSnapshot): Promise<void> {
         try {
-            await listedThreads(connection, false, host.active);
-            host.scanComplete = true;
+            await listedThreads(connection, false, host.active, (thread) => {
+                host.error = "Codex 会话目录含无效记录，等待重新核对";
+                if (thread)
+                    host.incomplete.set(
+                        thread.id,
+                        typeof thread.name === "string" ? thread.name : thread.id,
+                    );
+            });
+            host.scanComplete = !host.error;
         } catch (error) {
-            if (!host.active.size) throw error;
+            if (!host.active.size && !host.incomplete.size) throw error;
             host.error = errorText(error);
         }
     }
 
     async function refreshArchives(connection: HostConnection, host: HostSnapshot): Promise<void> {
         try {
-            const archived = await listedThreads(connection, true);
+            const archived = await listedThreads(connection, true, new Map(), () => {
+                host.archiveError = "Codex 归档目录含无效记录，等待重新核对";
+            });
             await verifyConnection(connection);
             acceptArchiveDirectory(host, archived);
         } catch (error) {
@@ -2088,12 +2118,39 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
+    function incompleteSessions(cards: Card[]) {
+        const pending: RecoveringSession[] = [];
+        if (![...runtime.hosts.values()].some((host) => host.incomplete.size)) return pending;
+        const known = new Set(cards.map(({ id }) => id));
+        const hidden = todos.hiddenThreads();
+        for (const [route, host] of runtime.hosts) {
+            if (!isLive(host)) continue;
+            for (const [threadId, title] of host.incomplete) {
+                const hostId = canonicalSessionHost(route, threadId);
+                const id = encodeCardId(hostId, threadId);
+                if (known.has(id) || hidden.has(id)) continue;
+                known.add(id);
+                pending.push({
+                    id,
+                    threadId,
+                    title,
+                    hostId,
+                    hostLabel: hostLabel(hostId),
+                    reason: "会话目录记录无效，等待重新核对",
+                    lastState: null,
+                });
+            }
+        }
+        return pending;
+    }
+
     function snapshot() {
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
         const boardSessions: Card[] = [];
-        const recoveringSessions: RecoveringSession[] = [];
-        for (const card of visibleSessions(states)) {
+        const visible = visibleSessions(states);
+        const recoveringSessions = incompleteSessions(visible);
+        for (const card of visible) {
             const reason = recoveryReason(card);
             if (!reason) boardSessions.push(snapshotSession(card));
             else {
