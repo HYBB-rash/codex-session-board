@@ -21,7 +21,10 @@ REQUIRED_FILES = {
     "dist/board-assets/manifest.webmanifest", "dist/board-assets/mcp.html",
     "dist/board-assets/sw.js", "dist/board-assets/version.txt",
     "dist/compat/entrypoints.test.js", "dist/migration/legacy.test.js",
-    "dist/migration/legacy.js",
+    "dist/migration/legacy.js", "dist/migration/retirement.js", "dist/migration/retirement-guard.js",
+    "scripts/session-retirement.md", "scripts/session-retirement.zh.md",
+    "acceptance/session-assets.test.mjs", "acceptance/board-interaction-publishing.mjs",
+    "dist/extensions/discovery.test.js", "dist/runtime/board/observation.test.js",
 }
 DELIVERY_DOCS = {
     "session-board-host-tasks.md", "session-board-native-checkpoint.md",
@@ -40,9 +43,16 @@ FORBIDDEN_FILE = re.compile(
 )
 
 
+RETIRED_RUNTIME = re.compile(
+    r"^(?:src|dist)/(?:extensions/(?:session-authority/(?:ports/)?)?todo(?:[./-]|$)"
+    r"|installer/(?:todo-native|official/todo\.)|composer/contract\.|runtime/composer-access\."
+    r"|runtime/board/(?:composer-(?:access|example)|todo-composer)\.|ui/(?:.*/)?todo)", re.IGNORECASE,
+)
+
+
 def unexpected_entry(name):
     parts = PurePosixPath(name).parts
-    if parts[:2] == LIVE_ACCEPTANCE_PATH:
+    if RETIRED_RUNTIME.match(name) or parts[:2] == LIVE_ACCEPTANCE_PATH:
         return True
     if set(piece.lower() for piece in parts) & FORBIDDEN_PATHS:
         return True

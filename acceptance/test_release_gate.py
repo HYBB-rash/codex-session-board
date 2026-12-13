@@ -6,6 +6,9 @@ from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+
+import release_gate
 
 from delivery_checks import CONTENTS, EXCLUSIONS, INTEGRITY, REQUIRED_FILES, delivery_checks
 from release_gate import INSTALLATION_ASSERTIONS, PLATFORMS, archive_arguments, delivery_results, evaluate, tap_results
@@ -189,6 +192,24 @@ class ReleaseGateTests(unittest.TestCase):
             [("passing", "pass"), ("failing", "fail"), ("skipped", "skip"), ("todo", "skip")],
         )
 
+    @patch("release_gate.execute")
+    def test_missing_mandatory_tap_result_cannot_vanish_from_gate(self, run):
+        run.return_value.stdout = "ok 1 - unrelated\n1..1"
+        run.return_value.returncode = 0
+        records, errors = release_gate.node_results(self.root, "node", {"entry"}, {
+            "entry": {"file": "src/extensions/discovery.test.ts", "test": "required"},
+        })
+        self.assertEqual(records, {"entry": "fail"})
+        self.assertIn("required", errors[0])
+
+    def test_current_gate_uses_execution_withdrawal_and_retirement_regressions(self):
+        goals, tests = release_gate.acceptance_scope_at(release_gate.ROOT)
+        self.assertTrue({"session-lifecycle", "execution-observation", "client-withdrawal",
+                         "retired-data", "native-composer", "chat-work"} <= set(goals))
+        self.assertTrue({"weak-observer", "terminal-failure", "session-publication", "event-lifetime",
+                         "priority-receipt", "withdraw-preview", "session-only-assets", "session-only-api",
+                         "historical-v2", "historical-v7", "historical-v8", "published-0", "published-3"} <= tests.keys())
+
     def test_archive_platform_options_cannot_repeat(self):
         with self.assertRaisesRegex(ValueError, "唯一"):
             archive_arguments(["macos-arm64=first", "macos-arm64=second"])
@@ -323,6 +344,10 @@ class DeliveryChecksTests(unittest.TestCase):
 
     def test_injected_data_paths_and_missing_or_corrupt_checksum_are_rejected(self):
         added = {
+            "dist/extensions/session-authority/todo-store.js", "src/runtime/board/todo-composer.ts",
+            "src/installer/todo-native-bridge.ts", "dist/extensions/todo/recovery.js",
+            "src/composer/contract.ts", "dist/extensions/todo-store.js", "dist/ui/TodoCard.vue",
+            "dist/runtime/board/composer-access.js", "src/runtime/board/composer-example.ts",
             "node_modules/dependency", "dist/board-assets/config.json", "dist/db/status.sqlite3-wal",
             "state/session-board/records.json", "src/ui/previous.png", "docs/fixture.jsonl",
             "dist/cache", "acceptance/__pycache__", "acceptance/.untracked/snapshot", "unexpected.txt",

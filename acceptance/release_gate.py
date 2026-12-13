@@ -15,14 +15,14 @@ from release_identity import (
 ROOT = Path(__file__).resolve().parents[1]
 MAX_AGE = timedelta(days=30)
 COPY_ASSERTIONS = (
-    "从发行包安装并重启独立副本，沿用副本已有登录、项目及本机和远程连接，独立验回原生移卡。",
+    "从发行包安装并重启独立副本，沿用副本已有登录、项目及本机和远程连接，独立验回所属主机四态和原生位置不变。",
     "从已安装入口更新并重启读回新版，回退再重启后验回原生位置及看板数据。",
     "卸载后验回原客户端及日用配置，确认副本和原地模式的服务、数据与卸载范围相互独立。",
 )
 INSTALLATION_ASSERTIONS = {
     ("copy", "linux-x86_64"): COPY_ASSERTIONS,
     ("in-place", "linux-x86_64"): (
-        "在真实隔离 RPM 上从原图标启动，沿用原登录、项目、会话和连接，经现有本机及远程连接移卡后独立验回。",
+        "在真实隔离 RPM 上从原图标启动，沿用原登录、项目、会话和连接，经现有本机及远程连接独立验回四态、归档结果及原生位置。",
         "核对安装权限、备份及回执，演练写入失败、中断、重复安装及与重装竞争，核实安全恢复和未知改动保护。",
         "从原地模式更新、重启及回退看板，验回原生位置和保留的数据。",
         "复验不兼容构建及 RPM 更新、同版重装、启动入口改名、离线登录场景，核实停用看板并提示，原 Codex 能启动。",
@@ -31,11 +31,15 @@ INSTALLATION_ASSERTIONS = {
     ("copy", "macos-arm64"): COPY_ASSERTIONS,
     ("in-place", "macos-arm64"): (
         "在真实 Mac 上原地安装并从原图标启动，验回原应用身份、已授系统权限、登录、项目及现有连接。",
-        "从原地看板经窗口既有本机及远程连接移卡，在原生侧栏确认，并分别从实际主机独立验回。",
+        "从原地看板经窗口既有本机及远程连接编辑会话，验回原生位置不变，并分别从实际主机独立验回版本和状态。",
         "看板更新和回退后可正常启动。Codex 更新覆盖 Loader 时停用看板和后台写入，并提示恢复方法。",
         "卸载后验回官方签名、应用元数据和原启动入口，核对配置与用户业务结果。",
     ),
 }
+for mode, clauses in INSTALLATION_ASSERTIONS.items():
+    INSTALLATION_ASSERTIONS[mode] = (*clauses,
+        "从含旧补丁版本用已验证的原件重建，拒绝缺失或篡改的原件。验回官方和增强入口、无旧接管和普通首发恰好一次。",
+    )
 ACCEPTANCE_TEST_FILES = {
     "acceptance/public-operations.test.mjs": {
         "mcp-shared-board-state": "MCP App and the web page read each other's saved board state",
@@ -43,12 +47,15 @@ ACCEPTANCE_TEST_FILES = {
         "mcp-inline-app-resources": "the MCP resource bundles its SDK and styles without linked scripts or frames",
         "manual-follow-up-recovery": "new-input notices survive incomplete observations and clear only on manual confirmation",
         "manual-change-history": "manual confirmations append durable change records and rejected saves leave them alone",
-        "automatic-change-history": "confirmed automatic phases append their reasons once without replacing the saved note",
+        "automatic-change-history": "verified phases append once while legacy sections and stored notes remain intact",
         "disabled-titles-preserve-save": "disabling title sync still saves state and never renames",
         "launcher-passes-arguments-directly": "the client launcher passes the argument array without a shell",
         "loopback-token-rejects-untrusted-writes": "only loopback and same-origin token-authorized writes reach the board",
     },
     "acceptance/board-interaction.test.mjs": {
+        **{f"published-{issues}": (
+            f"the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with {issues} independent failures"
+        ) for issues in (0, 3)},
         "title-drag-control-isolation": "dragging the card title suppresses preview and navigation without disabling nearby controls",
     },
 }
@@ -70,6 +77,16 @@ def acceptance_scope_at(root):
     checks = candidate.get("goal_checks")
     need(isinstance(checks, dict) and checks, "候选清单缺少现场验收范围")
     node_tests = dict(ACCEPTANCE_TESTS)
+    for name, reference in candidate["evidence"].items():
+        if "test" not in reference:
+            continue
+        need(name not in node_tests, f"自动检查重复 {name}")
+        node_tests[name] = reference
+    for version in (2, 4, 7, 8):
+        node_tests[f"historical-v{version}"] = {
+            "file": "src/extensions/discovery.test.ts",
+            "test": f"an older false interruption at v{version} needs the same input, official branch and durable completion",
+        }
     providers = {"gate-tests", *node_tests, *DELIVERY_CHECKS}
     need(len(providers) == 1 + len(node_tests) + len(DELIVERY_CHECKS), "自动检查入口重复")
     return tuple(checks), node_tests
@@ -96,7 +113,7 @@ def node_results(root, node, requested, tests):
     for identifier in sorted(requested & tests.keys()):
         reference = tests[identifier]
         file = Path(reference["file"])
-        if identifier in ACCEPTANCE_TESTS:
+        if str(file) in {*ACCEPTANCE_TEST_FILES, "acceptance/session-assets.test.mjs"}:
             compiled = root / file
         else:
             need(not file.is_absolute() and file.is_relative_to("src") and ".." not in file.parts, "Node 测试源码路径无效")
@@ -111,8 +128,9 @@ def node_results(root, node, requested, tests):
             need(test not in native, f"重复的 Node 断言结果 {test}")
             native[test] = status
         for test, identifier in required:
-            if test in native:
-                records[identifier] = native[test]
+            records[identifier] = native.get(test, "fail")
+            if test not in native:
+                errors.append(f"Node 测试缺少断言 {test}")
         if process.returncode:
             errors.append(f"Node 测试失败 {path.relative_to(root)}")
     return records, errors
@@ -335,7 +353,9 @@ def main(argv=None):
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if report["releaseReady"]:
         return 0
-    return 1 if report.get("error") or report.get("errors") or report.get("archiveErrors") or any(
+    return 1 if report.get("error") or report.get("errors") or report.get("archiveErrors") or (
+        "fail" in report.get("automated", {}).values()
+    ) or any(
         row["status"] == "fail" for section in ("checks", "installations") for row in report.get(section, [])
     ) else 2
 
