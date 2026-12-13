@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { cloudConversation } from "../../../extensions/cloud-directory.js";
+import type {
+    HistoryBatch,
+    HistoryPageRequest,
+} from "../../../extensions/desktop/cloud-history.js";
+import { cloudCatalogueStore } from "./cloud-catalog-store.js";
+import { createHistorySync } from "./cloud-history-sync.js";
+
+function fixture(t: TestContext) {
+    const dir = mkdtempSync(join(tmpdir(), "sync-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const catalogue = cloudCatalogueStore(dir);
+    const scope = "b".repeat(64);
+    const reopen = () => createHistorySync(dir, catalogue);
+    return { scope, reopen, catalogue };
+}
+const one = cloudConversation({
+    id: crypto.randomUUID(),
+    is_archived: false,
+    title: "Work",
+    conversation_origin: "tpp",
+});
+const two = cloudConversation({ id: crypto.randomUUID(), is_archived: false, title: "Chat" });
+const empty: HistoryBatch = { rows: [], projects: [], next: null, conflicts: [], skipped: 0 };
+test("sync checkpoints survive throttling, overlap and restart across history, archive and project pages", async (t) => {
+    const { scope, reopen, catalogue } = fixture(t);
+    const first = reopen();
+    const pages: HistoryPageRequest[] = [];
+    let count = 0;
+    const access = {
+        current() {},
+        stop() {},
+        async read(page: HistoryPageRequest) {
+            pages.push(page);
+            if (count++ === 0) return { ...empty, rows: [one], next: 1 };
+            if (count === 2) throw Error("429");
+            if (page.kind === "history" && !page.archived) return { ...empty, rows: [two, one] };
+            if (page.kind === "projects")
+                return { ...empty, projects: [{ id: "g-p-one", title: "one" }] };
+            if (page.kind === "project")
+                return { ...empty, rows: [{ ...two, projectId: page.projectId }] };
+            return empty;
+        },
+    };
+    await first.run(scope, "start", access);
+    assert.match(first.progress(scope)?.message ?? "", /限流/);
+    assert.equal(catalogue.snapshot(scope)?.conversations.length, 1);
+    const next = reopen();
+    assert.equal(next.progress(scope)?.state, "paused");
+    await next.run(scope, "resume", access);
+    assert.deepEqual(pages[1], pages[2]);
+    assert.equal(next.progress(scope)?.count, 2);
+    assert.equal(next.progress(scope)?.requests, 6);
+    assert.equal(catalogue.snapshot(scope)?.conversations[1]?.projectId, "g-p-one");
+    assert.equal(next.progress("a".repeat(64)), undefined);
+});
+for (const action of ["cancel", "switch"])
+    test(`${action} rejects a late history page`, async (t) => {
+        const { scope, reopen, catalogue } = fixture(t);
+        const sync = reopen();
+        let active = true;
+        let release!: (page: HistoryBatch) => void;
+        const held = new Promise<HistoryBatch>((resolve) => {
+            release = resolve;
+        });
+        const pending = sync.run(scope, "start", {
+            current() {
+                if (!active) throw Error("工作区已变更");
+            },
+            stop() {},
+            read: () => held,
+        });
+        if (action === "cancel") sync.stop(scope);
+        else active = false;
+        release({ ...empty, rows: [one] });
+        await pending;
+        assert.equal(catalogue.snapshot(scope), null);
+        assert.equal(sync.progress(scope)?.state, "paused");
+    });
+test("a looping project cursor suspends the scan without claiming completion", async (t) => {
+    const { scope, reopen } = fixture(t);
+    const sync = reopen();
+    await sync.run(scope, "start", {
+        current() {},
+        stop() {},
+        async read(page) {
+            return page.kind === "projects"
+                ? { ...empty, next: page.cursor === "one" ? "two" : "one" }
+                : empty;
+        },
+    });
+    assert.equal(sync.progress(scope)?.state, "paused");
+    assert.match(sync.progress(scope)?.message ?? "", /游标/);
+});
