@@ -101,7 +101,6 @@ export async function changeWithClient(
         const before = await read();
         check();
         if (matchesCloudChange(change, before)) return { status: "confirmed", row: before };
-        if (!before.archived && !before.activity?.phase) throw new Error(waitingForClient);
         if (change.kind === "archive" && change.archived && !change.turn)
             throw new Error(waitingForClient);
         const message = validateCloudChange(change, before);

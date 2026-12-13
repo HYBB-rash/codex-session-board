@@ -53,13 +53,18 @@ function hasSettledExecution(thread: ThreadRead, activity?: CloudActivity | null
     return true;
 }
 
+function editableActivity(thread: ThreadRead, row: CloudConversation) {
+    return thread.interruption ? null : (row.activity ?? null);
+}
+
 function acceptsDetail(thread: ThreadRead, row: CloudConversation) {
     if (row.archived || !writableCloudOrigin(row.origin)) {
         thread.inactive = true;
         return false;
     }
     delete thread.inactive;
-    return hasSettledExecution(thread, row.activity) && Boolean(row.activity?.phase);
+    hasSettledExecution(thread, row.activity);
+    return true;
 }
 
 export function createCloudRecordEvidence() {
@@ -145,7 +150,7 @@ export function createCloudRecordEvidence() {
                     delete thread.evidence;
                     return row;
                 }
-                const activity = row.activity ?? null;
+                const activity = editableActivity(thread, row);
                 if (issue)
                     return {
                         ...row,
@@ -274,11 +279,11 @@ export function createCloudRecordEvidence() {
 function verifiedLifecycle(input: unknown, { activity, running, token }: Evidence) {
     if (input === undefined && running !== undefined) return undefined;
     const request = object<"kind" | "intent" | "reason" | "state">(input);
-    if (request?.kind === "observe" && activity)
+    if (request?.kind === "observe" && activity?.phase)
         return { kind: "observe", activity, since: token.since };
     if (request?.kind === "place" && running !== undefined)
         return { kind: "place", state: request.state, reason: request.reason, at: token.at };
-    if (request?.kind === "intent" && running !== undefined)
+    if (request?.kind === "intent" && activity?.phase && running !== undefined)
         return {
             kind: "intent",
             intent: request.intent,

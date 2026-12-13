@@ -5,6 +5,7 @@ export type SessionIntent = (typeof sessionIntents)[number];
 
 export function readSessionIntent(value: unknown): SessionIntent {
     const input = object<"intent" | "state" | "deferReason" | "note">(value);
+    if (input && Object.hasOwn(input, "cloudState")) throw new Error("会话操作参数无效");
     const intent = input?.intent;
     if (intent !== "save-note" && intent !== "defer" && intent !== "resume-automatic")
         throw new Error("请提交会话操作意图");
@@ -26,4 +27,12 @@ export const cloudStates = ["in_progress", "review", "deferred", "blocked"] as c
 export type CloudState = (typeof cloudStates)[number];
 export function isCloudState(value: unknown): value is CloudState {
     return cloudStates.some((state) => state === value);
+}
+
+export function readCloudIntent(input: object) {
+    const { cloudState, ...rest } = object<"intent" | "cloudState" | "deferReason">(input) ?? {};
+    if (rest.intent !== "set-cloud-state") return { intent: readSessionIntent(input) };
+    if (!isCloudState(cloudState)) throw new Error("云端管理状态无效");
+    readSessionIntent({ ...rest, intent: cloudState === "deferred" ? "defer" : "save-note" });
+    return { intent: "set-cloud-state" as const, cloudState };
 }

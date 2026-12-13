@@ -28,6 +28,8 @@ export interface BoardSession
     source?: string;
     cloudSource?: "chat" | "work" | "unknown";
     cloudProject?: string;
+    cloudManaged?: true;
+    cloudExecution?: "in_progress" | "review" | "blocked";
     cloudArchiveTurn?: CloudArchiveTurn;
     confirmedCloudTitle?: string;
     cloudWriteRetry?: true;

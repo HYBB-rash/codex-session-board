@@ -380,7 +380,9 @@ function simulatedDesktop(
     cloud: ReturnType<typeof createBoardAuthority>["cloud"],
     document: object,
     owner: () => Identity["owner"],
-    conversation: () => ReturnType<typeof detailRow>,
+    conversation: () =>
+        | ReturnType<typeof detailRow>
+        | Omit<ReturnType<typeof detailRow>, "activity">,
 ) {
     return createDesktopConnection({
         bootstrap: () => null,
@@ -415,6 +417,7 @@ function ledgerView(
     { storage, cloud }: ReturnType<typeof createBoardAuthority>,
     origin: null | "tpp",
     receipt?: () => Promise<void>,
+    summaryOnly = false,
 ) {
     const document = {};
     const records = storage.get(channel);
@@ -425,7 +428,10 @@ function ledgerView(
         cloud,
         document,
         () => active.owner,
-        () => ({ ...detailRow(origin), archived }),
+        () => {
+            const { activity, ...row } = detailRow(origin);
+            return summaryOnly ? { ...row, archived } : { ...row, activity, archived };
+        },
     );
     const access = (input: unknown) =>
         records(async () => active.owner, input, undefined, document);
@@ -439,7 +445,12 @@ function ledgerView(
     });
     const base = () => ({
         accountScope: active.scope,
-        states: { review: "Review", deferred: "Deferred" },
+        states: {
+            review: "Review",
+            deferred: "Deferred",
+            in_progress: "Running",
+            blocked: "Blocked",
+        },
         sessions: [] as BoardSession[],
         archivedSessions: [] as BoardSession[],
     });
@@ -601,3 +612,34 @@ test("a detail receipt cannot bind the opposite origin to a newly saved record",
     );
     assert.equal(disk(), before);
 });
+
+for (const [view, origin] of views) {
+    test(`${view} keeps all directory-only choices and metadata through restart without archive authority`, async (t) => {
+        const directory = installation(t);
+        saveCloudWorkspace(directory, current.scope, true);
+        const reopen = () =>
+            ledgerView(createBoardAuthority(directory, "desktop"), origin, undefined, true);
+        const first = reopen();
+        const initial = await first.show();
+        assert.equal(initial.state, "review");
+        assert.ok(initial.priorityRevision);
+        await first.board.priority(initial.id, {
+            ...initial.priorityRevision,
+            accountScope: current.scope,
+            kind: "cloud",
+            value: "high",
+        });
+        for (const cloudState of ["in_progress", "deferred", "review", "blocked"]) {
+            const card = await first.show();
+            await first.edit(card, { intent: "set-cloud-state", cloudState, note: "keep" });
+            const saved = await reopen().show();
+            assert.equal(saved.state, cloudState);
+            assert.equal(saved.note, "keep");
+            assert.equal(saved.priority, "high");
+            assert.equal(saved.manual, true);
+            assert.equal(saved.canArchive, false);
+            assert.equal(saved.canDefer, true);
+            await assert.rejects(first.edit(card, { intent: "save-note", note: "stale" }));
+        }
+    });
+}

@@ -232,8 +232,7 @@ export async function cloudWorld(
             return data.read(command.id, command.expectedOrigin);
     }
     const row = data.read(command.id, command.expectedOrigin);
-    if (row.archived || row.projectId !== command.projectId || !row.activity?.phase)
-        throw new Error(waitingForClient);
+    if (row.archived || row.projectId !== command.projectId) throw new Error(waitingForClient);
     const path = clientRoute(resolve(cloudRouteMarkers), command.id, command.projectId);
     current();
     await navigate(path, command.boardRoute);

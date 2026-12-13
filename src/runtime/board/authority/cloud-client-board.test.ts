@@ -115,11 +115,12 @@ function fixture(
     };
 }
 
-test("client-only sessions recover without historical placement and lose edit access when the detail disappears", async () => {
+test("client summaries are manageable before loading and after losing detail", async () => {
     const { snapshot, board, calls, rows, records, offline } = fixture();
     const cold = await snapshot();
-    assert.deepEqual(cold.sessions, []);
-    assert.equal(cold.recoveringSessions[0]?.title, "Work");
+    assert.equal(cold.sessions[0]?.state, "review");
+    assert.equal(cold.sessions[0]?.canArchive, false);
+    assert.deepEqual(cold.recoveringSessions, []);
     assert.deepEqual(calls, []);
     rows(complete);
     await board.observeInBackground();
@@ -132,11 +133,11 @@ test("client-only sessions recover without historical placement and lose edit ac
     assert.equal(card.canChangeCloudProject, false);
     assert.deepEqual(calls, ["read"]);
     rows(summary);
-    await assert.rejects(board.verifyEdit(card.id), /等待客户端/);
+    await board.verifyEdit(card.id);
     const stale = await snapshot();
-    assert.deepEqual(stale.sessions, []);
-    assert.equal(stale.recoveringSessions[0]?.lastState, "review");
-    await assert.rejects(board.open(card.id), /等待客户端/);
+    assert.equal(stale.sessions[0]?.state, "review");
+    assert.equal(stale.sessions[0]?.canArchive, false);
+    assert.deepEqual(stale.recoveringSessions, []);
     rows();
     assert.equal((await snapshot()).recoveringSessions.length, 1);
     offline();
@@ -225,7 +226,7 @@ for (const resume of ["manual", "reconnect", "new turn", "timer"]) {
     });
 }
 
-test("after client reconnect a verified Chat session returns while Work waits for current evidence", async () => {
+test("after client reconnect both sessions return but only current evidence permits archive", async () => {
     const { snapshot, board, records, rows, offline } = fixture();
     const chat = completeChat();
     rows(complete, chat);
@@ -246,13 +247,11 @@ test("after client reconnect a verified Chat session returns while Work waits fo
     const partial = await snapshot();
     assert.deepEqual(
         partial.sessions.map((item) => item.id),
-        [ready.id],
+        [ready.id, work.id],
     );
-    const [missing] = partial.recoveringSessions;
-    assert.equal(missing?.id, work.id);
-    assert.equal(missing?.lastState, work.state);
-    assert.ok(missing?.confirmedAt);
-    await assert.rejects(board.open(work.id), /等待客户端/);
+    assert.deepEqual(partial.recoveringSessions, []);
+    assert.equal(partial.sessions[1]?.canArchive, false);
+    await board.verifyEdit(work.id);
     rows(complete, chat);
     const current = await snapshot();
     assert.deepEqual(current.recoveringSessions, []);
@@ -341,7 +340,18 @@ test("an older detail cannot replace a newer displayed Work turn when the user l
     const latest = records[card.id];
     assert.equal(latest?.execution?.turnId, next);
     const stale = await observe(complete);
-    assert.equal(stale.recoveringSessions[0]?.lastState, "in_progress");
+    assert.equal(stale.sessions[0]?.state, "in_progress");
+    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, false);
+    assert.ok(card.cloudArchiveTurn);
+    await assert.rejects(
+        board.changeConversation(
+            card,
+            { kind: "archive", archived: true, updatedAt: 20, turn: card.cloudArchiveTurn },
+            crypto.randomUUID(),
+        ),
+        /失效|核对/,
+    );
+    await board.verifyEdit(card.id);
     assert.equal(records[card.id], latest);
     assert.equal((await observe(running)).sessions[0]?.state, "in_progress");
     assert.equal(records[card.id], latest);
@@ -403,7 +413,7 @@ test("an archive receipt survives a missing client page without permitting unver
     rows(summary);
     const restored = await snapshot();
     assert.deepEqual(restored.archivedSessions, []);
-    assert.equal(restored.recoveringSessions[0]?.id, receipt.id);
+    assert.equal(restored.sessions[0]?.id, receipt.id);
 });
 
 for (const mode of ["chat", "work"] as const) {

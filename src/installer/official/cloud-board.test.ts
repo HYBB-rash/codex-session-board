@@ -632,7 +632,7 @@ for (const unavailable of ["archived", "interrupted"] as const) {
                           unattributedInterruptionAt: 100,
                       },
                   };
-        assert.equal(await read(blocked), undefined);
+        assert.equal(Boolean(await read(blocked)), unavailable === "interrupted");
         const write = {
             account: scope,
             id: encodeCloudCardId(scope, boardId),
@@ -641,7 +641,7 @@ for (const unavailable of ["archived", "interrupted"] as const) {
         };
         native.push(account);
         await assert.rejects(request(records, { ...write, evidence: old.id }), /原生.*证据/);
-        if (unavailable === "interrupted") assert.equal(await read(row), undefined);
+        if (unavailable === "interrupted") assert.ok(await read(row));
         const completed = {
             ...runningObservation,
             replyAt: 101,
@@ -1260,7 +1260,7 @@ test("cloud catalogue replies retain their time through summary reads and can be
     });
 });
 
-test("a client summary neither authorizes an edit nor leaves its previous detail proof valid", async (t) => {
+test("a client summary authorizes placement but cannot renew previous detail evidence", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "client-summary-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const { native, request } = fixture(directory);
@@ -1274,7 +1274,7 @@ test("a client summary neither authorizes an edit nor leaves its previous detail
         account,
     );
     await request(workspace, enableCloud);
-    assert.equal(((await request(desktop, detail)) as CloudConversation).recordEvidence, undefined);
+    assert.ok(((await request(desktop, detail)) as CloudConversation).recordEvidence);
     const proof = ((await request(desktop, detail)) as CloudConversation).recordEvidence;
     assert(proof);
     await request(desktop, { ...account, kind: "cloud", action: "client-directory" });

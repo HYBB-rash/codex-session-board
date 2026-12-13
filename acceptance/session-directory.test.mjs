@@ -44,7 +44,9 @@ test("the current window keeps Codex and client identities separate across page 
         const result = await snapshot(true, codex);
         assert.deepEqual(result.cloudIssues, []);
         assert.deepEqual(activeIdentities(result, owner.accountScope), expected);
-        const sources = result.recoveringSessions.map((row) => [row.id, row.cloudSource]);
+        const sources = result.sessions
+            .filter((row) => row.cloudSource)
+            .map((row) => [row.id, row.cloudSource]);
         assert.deepEqual(
             new Map(sources),
             new Map([
@@ -88,7 +90,7 @@ test("returning to the first workspace cannot admit its retired second page", as
     const current = await snapshot(false);
     assert.deepEqual(current.cloudIssues, []);
     assert.deepEqual(activeIdentities(current, owner.accountScope), new Set([key(id)]));
-    assert.equal(current.recoveringSessions[0]?.title, "current");
+    assert.equal(current.sessions[0]?.title, "current");
     assert.deepEqual(client.saves, []);
     assert.notEqual(board.generation(), retired);
 });
@@ -180,7 +182,7 @@ for (const [mode, row] of [
         client.pages = [[{ ...row, asyncStatus: 3 }]];
         const listed = await snapshot();
         assert.deepEqual(activeIdentities(listed, owner.accountScope), expected);
-        assert.deepEqual(listed.sessions, []);
+        assert.equal(listed.sessions[0]?.state, "review");
         assert.deepEqual(client.saves, []);
         client.queries = [runningDetail(row)];
         for (let i = 0; i < 2; i++) {
@@ -210,10 +212,7 @@ test("overlap at any position keeps the latest client summary and a single card 
                 activeIdentities(result, owner.accountScope),
                 new Set([key(id), key(other), key(third)]),
             );
-            assert.equal(
-                result.recoveringSessions.find((row) => row.id === key(id)).title,
-                "latest",
-            );
+            assert.equal(result.sessions.find((row) => row.id === key(id)).title, "latest");
         }
     }
 });
@@ -269,7 +268,10 @@ for (const failure of ["repeated cursor", "read error"]) {
             activeIdentities(partial, owner.accountScope),
             new Set([key(id), key(other), key(third)]),
         );
-        assert.deepEqual(partial.sessions, []);
+        assert.deepEqual(
+            partial.sessions.map((row) => row.id),
+            [key(other), key(third)],
+        );
         assert.equal(
             partial.recoveringSessions.find((row) => row.id === before.id).lastState,
             "in_progress",
@@ -310,7 +312,7 @@ test("a changed client revision restarts at the head once and distinguishes rows
     );
     assert.deepEqual(
         result.sessions.map((row) => row.id),
-        [key(id)],
+        [key(id), key(third)],
     );
     assert.deepEqual(client.saves, [key(id)]);
     assert.match(result.cloudIssues.join(), /核对/);
@@ -364,7 +366,10 @@ for (const reset of ["refresh", "reconnect", "workspace round trip"]) {
         client.pages = [[collision, work], [work]];
         client.queries = [runningDetail(collision)];
         const conflict = await snapshot();
-        assert.deepEqual(conflict.sessions, []);
+        assert.deepEqual(
+            conflict.sessions.map((row) => row.id),
+            [key(other)],
+        );
         assert.match(conflict.cloudIssues.join(), /冲突/);
         assert(!JSON.stringify(conflict).includes("unrelated"));
         assert(activeIdentities(conflict, owner.accountScope).has(key(other)));
@@ -374,8 +379,8 @@ for (const reset of ["refresh", "reconnect", "workspace round trip"]) {
         client.queries = [runningDetail(original)];
         const recovered = await snapshot();
         assert.deepEqual(recovered.cloudIssues, []);
-        assert.equal(recovered.sessions[0].cloudSource, "chat");
-        assert.equal(recovered.sessions[0].version, saved.version);
+        assert.equal(recovered.sessions.find((row) => row.id === saved.id).cloudSource, "chat");
+        assert.equal(recovered.sessions.find((row) => row.id === saved.id).version, saved.version);
         assert.deepEqual(client.saves, [saved.id]);
     });
 }
@@ -389,7 +394,10 @@ test("neither a draft acknowledgement nor a stale detail overrides a conflicting
     client.pages = [[collision, work]];
     client.queries = [runningDetail(collision)];
     const conflict = await snapshot();
-    assert.deepEqual(conflict.sessions, []);
+    assert.deepEqual(
+        conflict.sessions.map((row) => row.id),
+        [key(other)],
+    );
     assert.deepEqual(client.saves, []);
     assert.equal(conflict.recoveringSessions.find((row) => row.id === key(id)).cloudSource, "chat");
     const original = { ...chat, asyncStatus: 3 };
@@ -474,8 +482,9 @@ for (const mode of ["chat", "work"]) {
             false,
         );
         assert.equal(partial.sessions[0].title, "current");
-        assert.equal(partial.recoveringSessions[0].lastState, "in_progress");
-        await assert.rejects(board.open(key(other)));
+        assert.equal(partial.sessions[1].state, "in_progress");
+        assert.equal(partial.sessions[1].canArchive, false);
+        await board.verifyEdit(key(other));
         held.resolve([entry(third, mode)]);
         await assert.rejects(late, /工作区已变更/);
         assert.deepEqual(await snapshot(false), partial);
