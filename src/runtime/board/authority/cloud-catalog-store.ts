@@ -15,17 +15,19 @@ import {
     type CloudChange,
     matchesCloudChange,
 } from "../../../extensions/desktop/cloud-mutation.js";
-import type { ThreadId } from "../../../extensions/desktop/identity.js";
+import { isThreadId, type ThreadId } from "../../../extensions/desktop/identity.js";
 import { allowErrno, atomicWrite, withRecordLock } from "../../../installer/system-files.js";
 import { object } from "../../../object.js";
 import { runBoardStorageWrite } from "./storage-worker.js";
 
 export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "projects"> & {
     checkedAt: number;
+    conflicts?: ThreadId[];
 };
 type CatalogueState = CloudCatalogueSnapshot & { confirmedAt: Record<string, number> };
 
 type CatalogueWrite =
+    | { kind: "merge"; input: CloudCatalogueSnapshot; explicit: boolean }
     | { kind: "snapshot"; input: CloudCatalogueSnapshot }
     | { kind: "confirm"; id: ThreadId; value: unknown; change: CloudChange }
     | {
@@ -47,6 +49,7 @@ function cachedConversation(value: unknown, persisted = false) {
         gizmo_id: row?.projectId,
         create_time: row?.createdAt,
         update_time: row?.updatedAt,
+        is_read_only: row?.nativeReadOnly,
     });
     const activity = object<"replyAt">(row?.activity);
     const replyAt = activity?.replyAt !== undefined ? activity.replyAt : row?.recentReplyAt;
@@ -85,7 +88,72 @@ function catalogue(value: unknown, persisted = false): CloudCatalogueSnapshot {
         new Set(directories.map(({ id }) => id)).size !== directories.length
     )
         throw new Error("云端目录快照含重复 ID");
-    return { checkedAt, conversations: cards, projects: directories };
+    const { conflicts } = object(value) ?? {};
+    if (conflicts !== undefined && (!Array.isArray(conflicts) || !conflicts.every(isThreadId)))
+        throw new Error("云端目录冲突记录无效");
+    return {
+        checkedAt,
+        conversations: cards,
+        projects: directories,
+        ...(Array.isArray(conflicts) && conflicts.length && { conflicts }),
+    };
+}
+
+function nextSummary(
+    previous: CloudConversation | undefined,
+    row: CloudConversation,
+    explicit: boolean,
+) {
+    if (!previous) return row;
+    if ((previous.updatedAt ?? 0) > (row.updatedAt ?? 0)) return previous;
+    if (
+        !explicit &&
+        previous.archived &&
+        !row.archived &&
+        (row.updatedAt ?? 0) <= (previous.updatedAt ?? 0)
+    )
+        return previous;
+    return retainCloudArchiveConfirmation(
+        retainCloudReplyTime(
+            { ...row, createdAt: row.createdAt ?? previous.createdAt },
+            cloudReplyTime(previous),
+        ),
+        previous.archiveConfirmedAt,
+    );
+}
+
+function mergeDirectory(
+    file: string,
+    cached: CatalogueState | null,
+    batch: CloudCatalogueSnapshot,
+    explicit: boolean,
+) {
+    const next = catalogue(batch);
+    const rows = new Map(cached?.conversations.map((row) => [row.id, row]));
+    const projects = new Map(cached?.projects.map((project) => [project.id, project]));
+    const conflicts = new Set(cached?.conflicts);
+    const confirmedAt = cached?.confirmedAt ?? {};
+    for (const row of next.conversations) {
+        if ((confirmedAt[row.id] ?? 0) >= next.checkedAt) continue;
+        const previous = rows.get(row.id);
+        if (previous && previous.origin !== row.origin) {
+            conflicts.add(row.id);
+            continue;
+        }
+        conflicts.delete(row.id);
+        rows.set(row.id, nextSummary(previous, row, explicit));
+    }
+    for (const id of next.conflicts ?? []) conflicts.add(id);
+    for (const project of next.projects) projects.set(project.id, project);
+    const merged = {
+        checkedAt: cached?.checkedAt ?? next.checkedAt,
+        conversations: [...rows.values()],
+        projects: [...projects.values()],
+        confirmedAt,
+        ...(conflicts.size && { conflicts: [...conflicts] }),
+    };
+    if (!isDeepStrictEqual(merged, cached))
+        atomicWrite(file, { ...merged, checkedAt: Math.max(merged.checkedAt, next.checkedAt) });
 }
 
 function saveRow(file: string, cached: CatalogueState, row: CloudConversation, verifiedAt: number) {
@@ -199,6 +267,9 @@ function catalogueStorage(directory: string) {
             withRecordLock(file, () => {
                 const cached = load(file);
                 switch (update.kind) {
+                    case "merge":
+                        mergeDirectory(file, cached, update.input, update.explicit);
+                        break;
                     case "confirm":
                         return saveConfirmation(file, cached, update);
                     case "observe":
@@ -239,8 +310,11 @@ export function cloudCatalogueStore(directory: string) {
         snapshot(scope: string): CloudCatalogueSnapshot | null {
             const cached = load(fileFor(scope));
             if (!cached) return null;
-            const { checkedAt, conversations, projects } = cached;
-            return { checkedAt, conversations, projects };
+            const { confirmedAt: _stamps, ...snapshot } = cached;
+            return snapshot;
+        },
+        merge(scope: string, input: CloudCatalogueSnapshot, explicit = false) {
+            write(scope, { kind: "merge", input, explicit });
         },
         saveSnapshot(scope: string, input: CloudCatalogueSnapshot) {
             write(scope, { kind: "snapshot", input });
