@@ -390,7 +390,6 @@ test("the desktop window uses only the client directory for passive refresh, sor
     const ready = await board.snapshot(base, true, true);
     const card = ready.sessions[0];
     assert(card);
-    board.setReplyTargets(owner.accountScope, [card.id]);
     await board.observeInBackground();
     await board.archivedPage(owner.accountScope);
     assert.deepEqual(calls, ["client-directory", "client-directory", "client-directory"]);

@@ -8,14 +8,11 @@ import type {
 import {
     type CloudConversation,
     type CloudDirectory,
-    type CloudHistoryWindow,
     type CloudProject,
     cloudProjectKey,
     cloudReplyTime,
     isCloudProjectId,
-    retainCloudArchiveConfirmation,
     retainCloudReplyTime,
-    sameCloudTime,
 } from "../../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../../extensions/cloud-rate-limit.js";
 import {
@@ -68,7 +65,6 @@ import {
     resolvesCloudInterruption,
     wasCloudRunning,
 } from "../../../extensions/lifecycle.js";
-import { cachedCardPresence } from "../../../extensions/placement.js";
 import { type CloudPriorityEdit, isPriority } from "../../../extensions/priority-types.js";
 import type { CardRecord, CloudRecordWrite } from "../../../extensions/records.js";
 import type { BoardService, RecoveringSession } from "../../../extensions/service.js";
@@ -85,7 +81,6 @@ import {
     cloudReadRateLimitMessage,
     createCloudReadCooldown,
 } from "../cloud-read-cooldown.js";
-import type { CloudCatalogueSnapshot } from "./cloud-catalog-store.js";
 import type { PendingCloudWrite } from "./cloud-write-journal.js";
 
 type Owner = DesktopAccount & { accountScope: string };
@@ -133,17 +128,9 @@ interface Visit {
     observation: ReturnType<typeof createCloudObservation>;
     recovering: Map<ThreadId, CloudInterruption>;
     cooldown: CloudReadCooldown;
-    replyTargets: Set<ThreadId>;
     catalog?: CloudDirectory;
-    cached?: CloudCatalogueSnapshot;
     replyTimes: Map<ThreadId, number | null>;
-    catalogComplete?: true;
     recent?: CloudConversation[];
-    activeNextOffset?: number | null;
-    activePageRead?: Promise<void>;
-    recentProjects?: CloudProject[];
-    archivedHistory?: CloudHistoryWindow;
-    archivedPageRead?: Promise<void>;
     catalogRead?: CatalogRead;
     error?: string;
 }
@@ -407,18 +394,12 @@ function projectSnapshot<T extends Snapshot>(
     const cloud = live.filter((row) => !recovering(row)).map((row) => project(row, writes, true));
     for (const row of active.submittedDrafts.values())
         if (!recovering(row)) cloud.push(project(row, false));
-    const currentIds = new Set([...live.map(({ id }) => id), ...active.submittedDrafts.keys()]);
-    for (const row of cachedOnlyConversations(active)) {
-        if (currentIds.has(row.id) || recovering(row)) continue;
-        const canVerify = writes && canVerifySavedCloudCard(active, row);
-        cloud.push(projectCachedCard(project(row, canVerify), row, active, writes));
-    }
     return {
         ...base,
         cloudLoading,
         ...(catalog?.cloudSync && !active.client?.offline && { cloudSync: catalog.cloudSync }),
-        cloudArchiveStatus: historyStatus(active, active.archivedHistory?.nextOffset),
-        cloudActiveStatus: historyStatus(active, active.activeNextOffset),
+        cloudArchiveStatus: historyStatus(active),
+        cloudActiveStatus: historyStatus(active),
         cloudIssues: [...(catalog?.issues ?? []), active.error, active.observation.error()].filter(
             (error): error is string => Boolean(error),
         ),
@@ -432,75 +413,14 @@ function projectSnapshot<T extends Snapshot>(
     };
 }
 
-function historyStatus(active: Visit, nextOffset?: number | null): CloudHistoryStatus {
-    if (active.catalogComplete && !active.catalog?.conflicts.length) return "complete";
-    if (!active.catalogComplete && nextOffset != null) return "more";
+function historyStatus(active: Visit): CloudHistoryStatus {
     return active.catalogRead ? "loading" : "incomplete";
 }
-
 function visibleCloudConversations(active: Visit) {
-    const live = active.catalog?.conversations ?? active.recent ?? [];
-    const archived = active.archivedHistory?.rows;
-    if (!archived?.length) return live;
-    const ids = new Set(live.map(({ id }) => id));
-    return [...live, ...archived.filter(({ id }) => !ids.has(id))];
+    return active.catalog?.conversations ?? active.recent ?? [];
 }
-
 function visibleCloudProjects(active: Visit) {
-    const current = active.catalog?.projects ?? active.recentProjects ?? [];
-    const saved =
-        active.catalogComplete || active.recentProjects ? undefined : active.cached?.projects;
-    if (!saved?.length) return current;
-    const known = new Set(current.map(({ id }) => id));
-    return [...current, ...saved.filter(({ id }) => !known.has(id))];
-}
-
-function projectCachedCard(
-    card: BoardSession,
-    row: CloudConversation,
-    active: Visit,
-    writes: boolean,
-): BoardSession {
-    const canEdit = writes && canVerifySavedCloudCard(active, row) && !row.archived;
-    const checkedAt = active.cached?.checkedAt;
-    if (!canEdit) delete card.priorityRevision;
-    delete card.sessionLink;
-    return {
-        ...card,
-        ...cachedCardPresence,
-        readOnly: !canEdit,
-        canArchive: card.canArchive === true && row.updatedAt !== null,
-        canDefer: canEdit,
-        canRename: false,
-        canChangeCloudProject: false,
-        ...(canEdit && { canVerifyCloudEdit: true as const }),
-        ...(checkedAt && { checkedAt: checkedAt / 1000 }),
-    };
-}
-
-function canVerifySavedCloudCard(active: Visit, row: CloudConversation) {
-    return writableCloudOrigin(row.origin) && !active.cooldown.paused();
-}
-
-function canChangeSavedArchive(
-    active: Visit,
-    row: CloudConversation,
-    change: Extract<CloudChange, { kind: "archive" }>,
-) {
-    if (row.archived === change.archived || !canVerifySavedCloudCard(active, row)) return false;
-    return (
-        !change.archived ||
-        (!cloudConversationRunning(row) &&
-            row.updatedAt !== null &&
-            sameCloudTime(row.updatedAt, change.updatedAt))
-    );
-}
-
-function cachedOnlyConversations(active: Visit) {
-    const rows = active.cached?.conversations ?? [];
-    if (!active.catalogComplete) return rows;
-    const conflicts = new Set(active.catalog?.conflicts);
-    return rows.filter(({ id }) => conflicts.has(id));
+    return active.catalog?.projects ?? [];
 }
 
 type CloudEdit = Partial<ReturnType<typeof sessionRevision>> &
@@ -594,7 +514,6 @@ export function createCloudBoard(
             deferredConfirmations: new Map(),
             submittedDrafts: new Map(),
             recovering: new Map(),
-            replyTargets: new Set(),
             replyTimes: new Map(),
             observation: createCloudObservation(
                 {
@@ -677,21 +596,9 @@ export function createCloudBoard(
             throw new Error("App 账号已变更，请刷新");
     }
 
-    async function confirmDraftProject(active: Visit, projectId: string) {
-        const matches = ({ id }: CloudProject) => id === projectId;
-        const unavailable = "云端项目已不可用，请刷新后重新选择";
-        if ((active.catalog?.projects ?? active.recentProjects)?.some(matches)) return;
-        if (!visibleCloudProjects(active).some(matches)) throw new Error(unavailable);
-        if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
-        try {
-            const projects = await desktop.cloud({ action: "projects" }, active.owner);
-            assertVisit(active);
-            if (!projects.some(matches)) throw new Error(unavailable);
-        } catch (error) {
-            assertVisit(active);
-            if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
-            throw error;
-        }
+    function confirmDraftProject(active: Visit, projectId: string) {
+        if (!visibleCloudProjects(active).some((row) => row.id === projectId))
+            throw new Error("云端项目已不可用，请刷新后重新选择");
     }
 
     function noteCatalogueLimit(active: Visit, error: unknown) {
@@ -965,10 +872,7 @@ export function createCloudBoard(
     }
 
     function observedConversation(active: Visit, id: ThreadId) {
-        return (
-            (active.catalog?.conversations ?? active.recent)?.find((row) => row.id === id) ??
-            active.archivedHistory?.rows.find((row) => row.id === id)
-        );
+        return visibleCloudConversations(active).find((row) => row.id === id);
     }
 
     function prepareObservation(active: Visit, id: ThreadId) {
@@ -1206,32 +1110,24 @@ export function createCloudBoard(
         if (active.unsettled.get(row.id) === pending) active.unsettled.delete(row.id);
     }
 
-    function target(id: string, allowCached = false) {
+    function target(id: string) {
         const active = current();
         if (!active) throw new Error("当前工作区没有此云端会话");
         const matches = (item: CloudConversation) =>
             cardId(active.owner.accountScope, item.id) === id;
-        const live =
+        const row =
             visibleCloudConversations(active).find(matches) ??
             [...active.submittedDrafts.values()].find(matches);
-        const cached =
-            !live && allowCached ? cachedOnlyConversations(active).find(matches) : undefined;
-        const row = live ?? cached;
         if (!row) throw new Error("当前工作区没有此云端会话");
         if (active.client?.unavailable.has(row.id)) throw new Error("等待客户端重新确认会话信息");
         const reason = recoveryReason(active, row);
         if (reason) throw new Error(reason);
-        return { active, row, cached: cached !== undefined };
+        return { active, row };
     }
 
-    async function readAccessTarget(
-        active: Visit,
-        row: CloudConversation,
-        cached: boolean,
-        evidence?: true,
-    ) {
+    async function readAccessTarget(active: Visit, row: CloudConversation, evidence?: true) {
         if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
-        let { available } = prepareObservation(active, row.id);
+        const { available } = prepareObservation(active, row.id);
         const exact = await desktop
             .cloud(
                 { action: "read", ...clientSelection(active, row), ...(evidence && { evidence }) },
@@ -1246,12 +1142,6 @@ export function createCloudBoard(
         if (active.client) requireClientRead(row, exact);
         if (!active.client && (await observeAccessInterruption(active, exact, available)))
             throw new Error(cloudInterruptionPending);
-        const cachedTarget = cached && cachedOnlyConversations(active).includes(row);
-        if (available() && (cachedTarget || (exact.archived && !row.archived))) {
-            acceptExactRow(active, exact);
-            available = prepareObservation(active, row.id).available;
-            publish();
-        }
         return { exact, available };
     }
 
@@ -1269,10 +1159,8 @@ export function createCloudBoard(
     }
 
     function editableTarget(id: string) {
-        const selected = target(id, true);
+        const selected = target(id);
         const { active, row } = selected;
-        if (selected.cached && !canVerifySavedCloudCard(active, row))
-            throw new Error("当前无法编辑此云端会话，请刷新后重试");
         assertEditableRow(active, row);
         return selected;
     }
@@ -1287,9 +1175,9 @@ export function createCloudBoard(
 
     async function verifyEditableTarget(
         id: string,
-        { active, row, cached }: ReturnType<typeof editableTarget>,
+        { active, row }: ReturnType<typeof editableTarget>,
     ) {
-        const { exact, available } = await readAccessTarget(active, row, cached, true);
+        const { exact, available } = await readAccessTarget(active, row, true);
         assertEditableRow(active, exact);
         function requireCurrent() {
             assertVisit(active);
@@ -1302,9 +1190,9 @@ export function createCloudBoard(
         return { exact, requireCurrent };
     }
 
-    async function conversationForOpen(active: Visit, row: CloudConversation, cached: boolean) {
+    async function conversationForOpen(active: Visit, row: CloudConversation) {
         if (active.submittedDrafts.has(row.id)) return row;
-        const { exact, available } = await readAccessTarget(active, row, cached);
+        const { exact, available } = await readAccessTarget(active, row);
         if (!available()) throw new Error("云端会话在核对期间已变更，请重试");
         return exact;
     }
@@ -1331,18 +1219,10 @@ export function createCloudBoard(
     }
 
     function writeTarget(card: CloudCardConfirmation, change: CloudChange) {
-        const archive = change.kind === "archive" ? change : undefined;
-        const result = target(card.id, archive !== undefined);
+        const result = target(card.id);
         if (!result.active.client) requireCloudCardVisit(result.active, card);
         if (result.active.submittedDrafts.has(result.row.id))
             return { status: "rejected" as const, message: "请等 App 同步新会话后再修改云端信息" };
-        if (result.cached && archive && !canChangeSavedArchive(result.active, result.row, archive))
-            return {
-                status: "rejected" as const,
-                message: archive.archived
-                    ? "当前无法归档此云端会话，请刷新后重试"
-                    : "当前无法恢复此云端会话，请刷新后重试",
-            };
         const message = cloudMutationAccessError(change, result.row);
         if (message) return { status: "rejected" as const, message };
         return result;
@@ -1376,12 +1256,12 @@ export function createCloudBoard(
     ): Promise<CloudWriteResult> {
         const selected = writeTarget(card, change);
         if ("status" in selected) return selected;
-        const { active, row, cached } = selected;
+        const { active, row } = selected;
         if (active.client) await verifyNativeAction(active, card, row, change);
         const blocking = blockingWrite(active, row.id, change);
         if (blocking) return concurrentCloudWrite(change, blocking);
         active.writing.set(row.id, change);
-        if (!cached) active.catalogRead?.newerRows.set(row.id, row);
+        active.catalogRead?.newerRows.set(row.id, row);
         try {
             const result = await dispatchConversationChange(active, row, boardRoute, change);
             assertVisit(active);
@@ -1506,61 +1386,14 @@ export function createCloudBoard(
         }
     }
 
-    function appendActiveHistory(active: Visit, page: CloudHistoryWindow) {
-        const known = new Set(visibleCloudConversations(active).map(({ id }) => id));
-        const rows = active.catalog?.conversations ?? active.recent ?? [];
-        rows.push(...page.rows.filter(({ id }) => !known.has(id)));
-        if (!active.catalog) active.recent = rows;
-        active.activeNextOffset = page.nextOffset;
-    }
-
-    async function readHistoryPage(active: Visit, archived: boolean, offset: number) {
-        if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
-        try {
-            const page = await desktop.cloud({ action: "history", archived, offset }, active.owner);
-            assertVisit(active);
-            if (active.catalogComplete) return;
-            forgetListedDrafts(active, page.rows);
-            if (archived) {
-                const rows = new Map(
-                    (active.archivedHistory?.rows ?? []).map((row) => [row.id, row]),
-                );
-                for (const row of page.rows) rows.set(row.id, row);
-                active.archivedHistory = { ...page, rows: [...rows.values()] };
-            } else appendActiveHistory(active, page);
-            publish();
-        } catch (error) {
-            assertVisit(active);
-            if (noteCatalogueLimit(active, error)) throw new Error(cloudReadRateLimitMessage);
-            throw error;
-        }
-    }
-
-    function loadHistoryPage(
-        scope: unknown,
-        archived: boolean,
-        cursor: (active: Visit) => number | null | undefined,
-    ) {
+    function recheckDirectory(scope: unknown) {
         const active = current();
-        if (!active || active.owner.accountScope !== scope || active.catalogComplete) return;
-        if (active.client) return refreshClient(active);
-        const key = archived ? "archivedPageRead" : "activePageRead";
-        if (active[key]) return active[key];
-        const offset = cursor(active);
-        if (offset == null) return;
-        active[key] = readHistoryPage(active, archived, offset).finally(() => {
-            delete active[key];
-        });
-        return active[key];
+        if (active?.owner.accountScope === scope && active) return refreshClient(active);
+        return;
     }
 
     function rememberSubmittedDraft(active: Visit, id: ThreadId, draft: CloudDraftTarget) {
-        if (
-            active.submittedDrafts.has(id) ||
-            observedConversation(active, id) ||
-            cachedOnlyConversations(active).some((row) => row.id === id)
-        )
-            return false;
+        if (active.submittedDrafts.has(id) || observedConversation(active, id)) return false;
         const at = clock() / 1000;
         active.submittedDrafts.set(id, {
             id,
@@ -1646,29 +1479,6 @@ export function createCloudBoard(
             visit = undefined;
             ports.publishGeneration?.();
         },
-        followVisibleConversation(target?: { accountScope: string; threadId: ThreadId }) {
-            const active = current();
-            if (!active) return;
-            if (active.client) return;
-            if (target?.accountScope !== active.owner.accountScope) {
-                active.observation.followVisibleConversation();
-                return;
-            }
-            const id = target.threadId;
-            const row = observedConversation(active, id);
-            if (
-                active.submittedDrafts.has(id) ||
-                (row &&
-                    (row.projectId !== null ||
-                        row.historyHasNoGizmo ||
-                        row.activity !== undefined ||
-                        active.catalogComplete))
-            ) {
-                active.observation.followVisibleConversation();
-                return;
-            }
-            active.observation.followVisibleConversation(id);
-        },
         followSubmission(generation: string, id: ThreadId, draft?: SubmittedCloudDraft) {
             const active = current();
             if (active?.generation !== generation || active.client?.offline) return false;
@@ -1698,27 +1508,13 @@ export function createCloudBoard(
                 previouslyRunning,
             );
         },
-        setReplyTargets(account: unknown, ids: string[]) {
-            const visit = current();
-            if (!visit || visit.owner.accountScope !== account) return;
-            const targets = new Set<ThreadId>();
-            for (const key of ids) {
-                const id = cloudThreadId(visit.owner.accountScope, key);
-                if (id) targets.add(id);
-            }
-            visit.replyTargets = targets;
-        },
         async snapshot<T extends Snapshot>(base: T, force: boolean, writes = false) {
             const active = current();
             if (!active || active.owner.accountScope !== base.accountScope) return base;
             if (!active.client) throw new Error("未接入客户端目录");
             return clientSnapshot(active, active.client, base, force, writes);
         },
-        archivedPage(scope: unknown, next = false) {
-            return loadHistoryPage(scope, true, ({ archivedHistory }) =>
-                next ? archivedHistory?.nextOffset : archivedHistory ? null : 0,
-            );
-        },
+        archivedPage: recheckDirectory,
         async archivedEntry(scope: unknown, key: string) {
             const active = current();
             if (!active || active.owner.accountScope !== scope)
@@ -1743,7 +1539,7 @@ export function createCloudBoard(
             return row.archived ? "archived" : "active";
         },
         async archiveTranscript(id: string) {
-            const { active, row, cached } = target(id, true);
+            const { active, row } = target(id);
             if (!row.archived) throw new Error("当前云端会话不在归档历史中");
             if (active.cooldown.paused()) throw new Error(cloudReadRateLimitMessage);
             const { available } = prepareObservation(active, row.id);
@@ -1753,13 +1549,8 @@ export function createCloudBoard(
                     active.owner,
                 );
                 assertVisit(active);
-                if (cached && available() && cachedOnlyConversations(active).includes(row)) {
-                    acceptExactRow(
-                        active,
-                        retainCloudArchiveConfirmation(result.row, row.archiveConfirmedAt),
-                    );
-                    publish();
-                }
+                if (!available() || !sameClientSession(row, result.row))
+                    throw new Error("归档会话已变更，请重新核对");
                 return result.transcript;
             } catch (error) {
                 assertVisit(active);
@@ -1767,9 +1558,7 @@ export function createCloudBoard(
                 throw error;
             }
         },
-        nextActivePage(scope: unknown) {
-            return loadHistoryPage(scope, false, ({ activeNextOffset }) => activeNextOffset);
-        },
+        nextActivePage: recheckDirectory,
         async projectTargets(card: CloudCardConfirmation) {
             const { active, row } = editableTarget(card.id);
             requireCloudCardVisit(active, card);
@@ -1785,7 +1574,7 @@ export function createCloudBoard(
             const active = current();
             if (!active || active.client?.offline)
                 throw new Error("当前工作区的云端会话未启用或已离线");
-            if (draft.projectId) await confirmDraftProject(active, draft.projectId);
+            if (draft.projectId) confirmDraftProject(active, draft.projectId);
             assertVisit(active);
             await desktop.cloud(
                 {
@@ -1839,14 +1628,14 @@ export function createCloudBoard(
             boardRoute?: string,
             attempt?: ConversationOpenAttempt,
         ): Promise<ConversationTarget> {
-            const { active, row, cached } = target(id, true);
+            const { active, row } = target(id);
             const navigate = async (): Promise<ConversationTarget> => {
                 requireOpenTarget(active, row);
-                const latest = await conversationForOpen(active, row, cached);
+                const latest = await conversationForOpen(active, row);
                 attempt?.signal.throwIfAborted();
                 assertVisit(active);
                 requireOpenTarget(active, latest);
-                requireOpenTarget(active, target(id, true).row);
+                requireOpenTarget(active, target(id).row);
                 const { projectId } = latest;
                 await desktop.cloud(
                     {
@@ -2049,7 +1838,7 @@ export function withCloudBoard(
     return async (path, body, origin) => {
         if (path === "/api/cloud-archive-page" && boardRoute) {
             const page = body as { accountScope?: unknown; next?: unknown } | undefined;
-            return cloud.archivedPage(page?.accountScope, page?.next === true);
+            return cloud.archivedPage(page?.accountScope);
         }
         if (path === "/api/cloud-active-page" && boardRoute)
             return cloud.nextActivePage(
@@ -2070,12 +1859,10 @@ async function updateCloudReplyScope(cloud: CloudBoard, request: BoardRequest, b
     const ids: unknown = typeof input?.ids === "string" ? JSON.parse(input.ids) : null;
     if (!Array.isArray(ids) || ids.length > 20000 || !ids.every((id) => typeof id === "string"))
         return request("/api/reply-sort-scope", body);
-    const cloudIds = ids.filter(cloud.owns);
     const localIds = ids.filter((id) => !cloud.owns(id));
     const result = await request("/api/reply-sort-scope", {
         ...input,
         ids: JSON.stringify(localIds),
     });
-    cloud.setReplyTargets(input.accountScope, cloudIds);
     return result;
 }
