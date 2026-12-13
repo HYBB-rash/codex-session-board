@@ -134,3 +134,34 @@ test("attaching session notices leaves an active native draft in place", async (
     });
     assert.deepEqual(calls, ["Runtime.evaluate", "Runtime.evaluate"]);
 });
+
+test("an overlapping Mac notice module can have distinct exact variants in the two chunks", () => {
+    const variants = noticeFactories([
+        [
+            chunk("resume(){return 1},notice(){return 0}"),
+            chunk("resume(){return 3},notice(){return 2}"),
+        ],
+        [chunk("resume(){return 2}"), chunk("resume(){return 4}")],
+    ]);
+    const result = runInNewContext(`(() => {
+        let i = {};
+        const u = {m:i};
+        const window = {};
+        ${noticeCondition(variants, "fixture")};
+        u.m.resume = {resume(){return 1}}.resume;
+        const first=i.resume();
+        u.m.resume = {resume(){return 2}}.resume;
+        const second=i.resume();
+        u.m.resume = {resume(){return 9}}.resume;
+        return [first,second,i.resume()];
+    })()`);
+    assert.deepEqual(Array.from(result), [3, 4, 9]);
+    assert.throws(
+        () =>
+            noticeFactories([
+                [before, after],
+                [before, chunk("notice(){return 3}")],
+            ]),
+        /Conflicting/,
+    );
+});

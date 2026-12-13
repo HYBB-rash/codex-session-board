@@ -20,36 +20,53 @@ function modules(source: string): Record<string, () => unknown> {
     return runInNewContext(`(${body})`, undefined, { timeout: 1000 }) as ReturnType<typeof modules>;
 }
 
-export function noticeFactories(entries: readonly (readonly [string, string])[]) {
-    const patches = new Map<string, readonly [string, string]>();
-    for (const [source, updated] of entries) {
-        const original = modules(source);
-        const changed = Object.entries(modules(updated)).filter(
-            ([id, factory]) => original[id]?.toString() !== factory.toString(),
-        );
-        const patch = changed[0];
-        if (changed.length !== 1 || !patch)
-            throw new Error("Unexpected number of session notice factories");
-        const [id, factory] = patch;
+function addNoticeChunk(
+    patches: Map<string, Map<string, string>>,
+    source: string,
+    updated: string,
+) {
+    const original = modules(source);
+    let changed = false;
+    for (const [id, factory] of Object.entries(modules(updated))) {
         const before = original[id]?.toString();
-        if (!before || patches.has(id)) throw new Error("Invalid session notice factory");
-        patches.set(id, [before, factory.toString()]);
+        const after = factory.toString();
+        if (!before) throw new Error("Invalid session notice factory");
+        if (before === after) continue;
+        const variants = patches.get(id) ?? new Map<string, string>();
+        if (variants.has(before) && variants.get(before) !== after)
+            throw new Error("Conflicting session notice factories");
+        variants.set(before, after);
+        patches.set(id, variants);
+        changed = true;
     }
+    if (!changed) throw new Error("Unexpected unchanged session notice factory");
+}
+
+export function noticeFactories(entries: readonly (readonly [string, string])[]) {
+    const patches = new Map<string, Map<string, string>>();
+    for (const [source, updated] of entries) {
+        addNoticeChunk(patches, source, updated);
+    }
+    if (!patches.size || patches.size !== entries.length)
+        throw new Error("Invalid session notice module count");
     return patches;
 }
 
 export function noticeCondition(patches: ReturnType<typeof noticeFactories>, receipt: string) {
-    const factories = [...patches].map(
-        ([id, [before, after]]) =>
-            `[${JSON.stringify(id)}, [${JSON.stringify(before)}, Object.values({${after}})[0]]]`,
-    );
+    const factories = [...patches].map(([id, variants]) => {
+        const matches = [...variants].map(
+            ([before, after]) => `[${JSON.stringify(before)}, Object.values({${after}})[0]]`,
+        );
+        return `[${JSON.stringify(id)}, new Map([${matches.join(",")}])]`;
+    });
     return `(() => {
         const patches = new Map([${factories.join(",")}]);
         u.m = i = new Proxy(i, {
             set(target, key, factory) {
-                const patch = patches.get(key);
-                const matches = patch && typeof factory === "function" && Function.prototype.toString.call(factory) === patch[0];
-                return Reflect.set(target, key, matches ? patch[1] : factory);
+                const variants = patches.get(key);
+                if (!variants || typeof factory !== "function") return Reflect.set(target, key, factory);
+                const patched = variants.get(Function.prototype.toString.call(factory));
+                return Reflect.set(target, key, patched ?? factory);
             }
         });
         ${receiptField} = ${JSON.stringify(receipt)};
