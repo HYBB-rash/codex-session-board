@@ -27,7 +27,10 @@ function observation(turnId) {
     const activity = { turnId, replyAt: null, phase };
     const record = observeCloudRecord(undefined, activity, 0);
     assert(record);
-    return { record, lifecycle: { kind: "observe", activity, since: 0 } };
+    return {
+        record: { ...record, cloudOrigin: null },
+        lifecycle: { kind: "observe", activity, since: 0 },
+    };
 }
 
 function projectJournal(name) {
@@ -80,6 +83,13 @@ if (process.argv[2] === "--commit") {
         } finally {
             lock.close();
         }
+        const missingOrigin = observation("unbound");
+        delete missingOrigin.record.cloudOrigin;
+        const writer = boardStorageChannels(directory, "official").get(`codex-enhancer:${channel}`);
+        assert.throws(
+            () => writer({ account: scope, id: key(1), expected: 0, ...missingOrigin }),
+            /无效的会话生命周期提交/,
+        );
         const outcome = await Promise.all([
             commit(key(1), "first"),
             commit(key(1), "second"),
