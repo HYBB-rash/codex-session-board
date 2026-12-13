@@ -103,7 +103,10 @@ export function bindInteractions(
     const cover = useEscapeBoundary(signal);
     bindCommandEvents(signal, current);
     const activate = (event: Event) => modeActivation(event, current, actions.modeControl);
-    function release() {
+    let consumedEscape = false;
+    function release(event: Event) {
+        if (consumedEscape && event.type === "keyup") consume(event);
+        consumedEscape = false;
         cover.hold(false);
     }
     function handle(event: KeyboardEvent) {
@@ -118,6 +121,8 @@ export function bindInteractions(
         const { owner, allowed } = decideInteraction(current(event), "escape");
         if (owner === "native") return;
         cover.hold(true);
+        consumedEscape =
+            !allowed || dismissible(owner) || owner === "editor" || owner === "board-popup";
         if (!allowed || event.repeat) return consume(event);
         if (dismissible(owner)) {
             consume(event);
@@ -131,7 +136,7 @@ export function bindInteractions(
     window.addEventListener(
         "keyup",
         (event) => {
-            if (event.key === "Escape" && cover.held) release();
+            if (event.key === "Escape" && cover.held) release(event);
         },
         options,
     );

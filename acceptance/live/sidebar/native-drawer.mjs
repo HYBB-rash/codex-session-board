@@ -202,6 +202,35 @@ async function heldEscape(client) {
     }
 }
 
+async function verifyBoardInput(client, { key, boardRoot, clickControl }) {
+    const search = `${boardRoot}.getElementById('search')`;
+    await clickControl(client, `${boardRoot}.getElementById('filter-toggle')`);
+    await until(() => client.evaluate(`${boardRoot}.activeElement === ${search}`), "board input");
+    await client.send("Input.insertText", { text: "Prepare" });
+    await client.evaluate(`${search}.select()`);
+    const chord = async (key, code, windowsVirtualKeyCode) => {
+        for (const type of ["rawKeyDown", "keyUp"])
+            await client.send("Input.dispatchKeyEvent", {
+                type,
+                key,
+                code,
+                modifiers: 2,
+                windowsVirtualKeyCode,
+            });
+    };
+    await chord("c", "KeyC", 67);
+    await key(client, "End", 35);
+    await chord("v", "KeyV", 86);
+    await until(
+        () => client.evaluate(`${search}.value === 'PreparePrepare'`),
+        "copy and paste stayed inside the drawer",
+    );
+    await chord("Enter", "Enter", 13);
+    await chord("n", "KeyN", 78);
+    await chord("b", "KeyB", 66);
+    assert.equal(await client.evaluate(`${boardRoot}.activeElement === ${search}`), true);
+}
+
 async function verifyKeyboard(client, actions, id, checkTurn, readTurn) {
     const { taskRoot, boardRoot, pageRoot, key, clickControl, visibleThread } = actions;
     const trigger = `${taskRoot}.getElementById('board-expand')`;
@@ -217,14 +246,7 @@ async function verifyKeyboard(client, actions, id, checkTurn, readTurn) {
         "drawer owns the window",
     );
     assert.equal(await nativeSearch(client, key), false, "search leaked through the board");
-    for (const type of ["rawKeyDown", "keyUp"])
-        await client.send("Input.dispatchKeyEvent", {
-            type,
-            key: "b",
-            code: "KeyB",
-            modifiers: 2,
-            windowsVirtualKeyCode: 66,
-        });
+    await verifyBoardInput(client, actions);
     await checkTurn();
     assert.equal(await client.evaluate(`Boolean(${visible})`), true);
     const running = await readTurn();
