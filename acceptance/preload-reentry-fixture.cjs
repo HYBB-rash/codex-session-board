@@ -36,7 +36,28 @@ function check(name, actual, expected) {
     ipcRenderer.send("fixture:check", observation);
 }
 
+const interactionListeners = new Map();
+function watchInteractions(target, types) {
+    const add = target.addEventListener.bind(target);
+    target.addEventListener = (type, listener, options) => {
+        if (types.includes(type)) {
+            interactionListeners.set(listener, type);
+            options?.signal?.addEventListener(
+                "abort",
+                () => interactionListeners.delete(listener),
+                { once: true },
+            );
+        }
+        return add(type, listener, options);
+    };
+}
 function observeResources() {
+    watchInteractions(window, ["keydown", "keyup"]);
+    watchInteractions(document, [
+        "codex-enhancer:can-switch-mode",
+        "codex-enhancer:can-search",
+        "codex-enhancer:can-navigate",
+    ]);
     for (const channel of channels) ipcRenderer.on(channel, () => unrelated.push(channel));
     const timeout = window.setTimeout.bind(window);
     const cancel = window.clearTimeout.bind(window);
@@ -212,8 +233,40 @@ async function remountUi() {
             ],
             [1, 1, true],
         );
+        const root = document.querySelector(page).firstElementChild.shadowRoot;
+        const editor = document.createElement("dialog");
+        root.append(editor);
+        editor.showModal();
+        runtime.unmountUi();
+        const permits = () =>
+            document.documentElement.dispatchEvent(
+                new Event("codex-enhancer:can-switch-mode", { cancelable: true }),
+            );
+        check(
+            `mounted input boundary ${i}`,
+            [editor.isConnected, permits(), ...[...interactionListeners.values()].sort()],
+            [
+                true,
+                false,
+                "codex-enhancer:can-navigate",
+                "codex-enhancer:can-search",
+                "codex-enhancer:can-switch-mode",
+                "keydown",
+                "keyup",
+            ],
+        );
+        editor.close();
         runtime.unmountUi();
         runtime.unmountUi();
+        check(
+            `unmounted input boundary ${i}`,
+            [
+                permits(),
+                interactionListeners.size,
+                document.documentElement.hasAttribute("data-codex-escape-boundary"),
+            ],
+            [true, 0, false],
+        );
         retired.push(surface);
         await write(id);
         check(

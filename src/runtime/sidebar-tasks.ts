@@ -2,6 +2,7 @@
 
 import { labels, oldArchiveSection } from "../extensions/placement.js";
 import type { MountSidebarTaskView } from "../sidebar/contract.js";
+import { sidebarInputBoundary } from "./interactions.js";
 
 export const sidebarScrollMarker = "data-app-action-sidebar-scroll";
 export const sidebarScroll = `[${sidebarScrollMarker}]`;
@@ -156,6 +157,7 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
                 if (!signal.aborted) container.toggleAttribute(taskView, hidden);
             },
         });
+        const stopInput = sidebarInputBoundary(container);
         return {
             container,
             handle,
@@ -164,6 +166,7 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
             },
             release() {
                 try {
+                    stopInput?.();
                     unmount();
                 } finally {
                     remove();

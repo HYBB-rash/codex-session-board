@@ -1116,7 +1116,6 @@ const modules = [
     "./requests.js",
     "./conversation-actions.js",
     "../extensions/placement.js",
-    "./sidebar-tasks.js",
     "../sidebar/examples/section-toggle.js",
     "../extensions/desktop/identity.js",
     "../extensions/encoding.js",
@@ -1126,6 +1125,7 @@ const modules = [
     "../navigation/interaction.js",
     "../extensions/desktop/mode-commands.js",
     "./interactions.js",
+    "./sidebar-tasks.js",
 ];
 const sources = Object.fromEntries(
     await Promise.all(

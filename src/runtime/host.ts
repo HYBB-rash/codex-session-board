@@ -21,7 +21,7 @@ import type {
 import { decideInteraction, type Interaction } from "../navigation/interaction.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
-import { bindInteractions, consume, interactionState } from "./interactions.js";
+import { bindInteractions, consume, containEscape, interactionState } from "./interactions.js";
 import { createModeMenu } from "./mode-menu.js";
 import { bindWorkspaceNavigation } from "./navigation-access.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
@@ -1038,6 +1038,7 @@ function watchWorkspace(host: HostState, page: HostedPage) {
 function createPage(host: HostState, id: string, origin?: HTMLElement): HostedPage {
     const panel = document.createElement("section");
     panel.setAttribute("data-codex-character-input-boundary", "");
+    panel.addEventListener("keydown", containEscape);
     (document.body ?? document.documentElement).append(panel);
     const workspace = bindWorkspaceNavigation(panel, !!origin, host.options.openTarget);
     const page: HostedPage = { id, panel, workspace, unmount: undefined };
@@ -1199,22 +1200,6 @@ function handleClick(host: HostState, event: MouseEvent): void {
     else closePage(host, "target-changed");
 }
 
-function blockNativeModeActivation(host: HostState, event: Event): void {
-    if (
-        event instanceof KeyboardEvent &&
-        !["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)
-    )
-        return;
-    if (allowed(host, "switch-mode")) return;
-    const control = nativeModeControl(!!host.page?.drawer);
-    if (!control) return;
-    const menuId = control.getAttribute("aria-controls");
-    const menu = menuId ? document.getElementById(menuId) : null;
-    const path = event.composedPath();
-    if (!path.includes(control) && !(menu?.matches('[role="menu"]') && path.includes(menu))) return;
-    consume(event);
-}
-
 function reportMissing(host: HostState): void {
     if (host.sawMount) {
         host.sawMount = false;
@@ -1351,6 +1336,7 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
     const { signal } = events;
     const host: HostState = {
         cover: bindInteractions(signal, (event) => currentInteraction(host, event), {
+            modeControl: () => nativeModeControl(!!host.page?.drawer),
             board: () => closePage(host),
             drawer: () => collapseBoard(host),
             conversation: () => dismissConversation(host),
@@ -1413,11 +1399,6 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
             capture: true,
             signal,
         });
-        for (const type of ["pointerdown", "click", "keydown"] as const)
-            window.addEventListener(type, (event) => blockNativeModeActivation(host, event), {
-                capture: true,
-                signal,
-            });
         window.addEventListener("resize", () => render(host), { signal });
         document.addEventListener("visibilitychange", () => render(host), { signal });
         if (owner) owner.addEventListener("abort", stopWatching, { once: true, signal });

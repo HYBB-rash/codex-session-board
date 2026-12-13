@@ -51,6 +51,8 @@ function identifyPopup(state: InteractionState, event: KeyboardEvent, root?: Sha
 }
 
 function shortcut(event: KeyboardEvent) {
+    if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) return "switch-mode";
     if (event.key === "Escape") return "escape";
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
@@ -70,12 +72,74 @@ function dismissible(owner: string): owner is keyof Dismissals {
     return owner === "board" || owner === "drawer" || owner === "conversation" || owner === "focus";
 }
 
+function modeActivation(
+    event: Event,
+    current: () => InteractionState,
+    controlForWindow: () => HTMLButtonElement | undefined,
+) {
+    const path = event.composedPath();
+    if (
+        !path.some(
+            (node) =>
+                node instanceof Element && node.matches("button[aria-haspopup=menu], [role=menu]"),
+        )
+    )
+        return;
+    const control = controlForWindow();
+    if (!control) return;
+    const menuId = control.getAttribute("aria-controls");
+    const menu = menuId ? document.getElementById(menuId) : null;
+    if (!path.includes(control) && !(menu?.matches('[role="menu"]') && path.includes(menu))) return;
+    if (event instanceof KeyboardEvent && event.repeat && ["Enter", " "].includes(event.key))
+        return consume(event);
+    if (!decideInteraction(current(), "switch-mode").allowed) consume(event);
+}
+
 export function bindInteractions(
     signal: AbortSignal,
     current: (event?: KeyboardEvent) => InteractionState,
-    dismiss: Dismissals,
+    actions: Dismissals & { modeControl(): HTMLButtonElement | undefined },
 ) {
     const cover = useEscapeBoundary(signal);
+    bindCommandEvents(signal, current);
+    const activate = (event: Event) => modeActivation(event, current, actions.modeControl);
+    function release() {
+        cover.hold(false);
+    }
+    function handle(event: KeyboardEvent) {
+        const action = shortcut(event);
+        if (!action) return;
+        if (action === "switch-mode") return activate(event);
+        if (action === "escape") return dispatchEscape(event);
+        if (!decideInteraction(current(), action).allowed) consume(event);
+    }
+    function dispatchEscape(event: KeyboardEvent) {
+        if (event.repeat && cover.held) return consume(event);
+        const { owner, allowed } = decideInteraction(current(event), "escape");
+        if (owner === "native") return;
+        cover.hold(true);
+        if (!allowed || event.repeat) return consume(event);
+        if (dismissible(owner)) {
+            consume(event);
+            actions[owner]();
+        }
+    }
+    const options = { capture: true, signal };
+    window.addEventListener("pointerdown", activate, options);
+    window.addEventListener("click", activate, options);
+    window.addEventListener("keydown", handle, options);
+    window.addEventListener(
+        "keyup",
+        (event) => {
+            if (event.key === "Escape" && cover.held) release();
+        },
+        options,
+    );
+    window.addEventListener("blur", release, { signal });
+    return cover.set;
+}
+
+function bindCommandEvents(signal: AbortSignal, current: () => InteractionState) {
     for (const action of Object.keys(commandEvents) as (keyof typeof commandEvents)[]) {
         document.addEventListener(
             commandEvents[action],
@@ -90,34 +154,41 @@ export function bindInteractions(
         () => document.documentElement?.dispatchEvent(new Event(stopCommands)),
         { once: true },
     );
-    function release() {
-        cover.hold(false);
-    }
-    function handle(event: KeyboardEvent) {
-        const action = shortcut(event);
-        if (!action || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-        if (action === "escape" && cover.held && event.repeat) return consume(event);
-        const { owner, allowed } = decideInteraction(current(event), action);
-        if (!allowed) return consume(event);
-        if (action !== "escape" || owner === "native") return;
-        cover.hold(true);
-        if (event.repeat) return consume(event);
-        if (dismissible(owner)) {
-            consume(event);
-            dismiss[owner]();
-        }
-    }
-    const options = { capture: true, signal };
-    window.addEventListener("keydown", handle, options);
-    window.addEventListener(
-        "keyup",
+}
+
+export function sidebarInputBoundary(container: HTMLElement) {
+    const root = container.shadowRoot;
+    if (!root) return;
+    container.setAttribute("data-codex-character-input-boundary", "");
+    const boundaries = new AbortController();
+    container.addEventListener(
+        "keydown",
         (event) => {
-            if (event.key === "Escape" && cover.held) release();
+            if (container.hasAttribute(escapeBoundary)) containEscape(event);
         },
-        options,
+        { signal: boundaries.signal },
     );
-    window.addEventListener("blur", release, { signal });
-    return cover.set;
+    root.addEventListener(
+        "beforetoggle",
+        () =>
+            queueMicrotask(() => {
+                if (!boundaries.signal.aborted)
+                    container.toggleAttribute(
+                        escapeBoundary,
+                        !!root.querySelector("dialog[open],:popover-open"),
+                    );
+            }),
+        { capture: true, signal: boundaries.signal },
+    );
+    return () => {
+        boundaries.abort();
+        container.removeAttribute(escapeBoundary);
+        container.removeAttribute("data-codex-character-input-boundary");
+    };
+}
+
+export function containEscape(event: KeyboardEvent) {
+    if (event.key === "Escape") event.stopPropagation();
 }
 
 function useEscapeBoundary(signal: AbortSignal) {
