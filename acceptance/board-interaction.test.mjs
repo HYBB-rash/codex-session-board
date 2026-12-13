@@ -4830,6 +4830,7 @@ async function retiredDraftSurface(mount) {
         status: "preparing",
         attachmentCount: 0,
     };
+    card.priorityRevision = { recordKey: `todo.${legacy.id}`, version: 1, editScope: "retired" };
     const draft = Promise.withResolvers();
     const calls = [];
     let reads = 0;
@@ -4874,6 +4875,10 @@ async function retiredDraftSurface(mount) {
             "legacy snapshot recreated a retired draft surface",
         );
         requireInBrowser(
+            !find('.card [data-action="priority"]'),
+            "retired handoff key enabled a write",
+        );
+        requireInBrowser(
             root.querySelectorAll(".column").length === 4 &&
                 find("#column-in_progress .column-count").textContent.trim() === "0" &&
                 root.querySelectorAll(".card").length === 1,
@@ -4916,3 +4921,64 @@ async function retiredDraftSurface(mount) {
 
 test("retired draft data and events cannot create a column, start work or duplicate an ordinary composer open", (context) =>
     desktopBoardCheck(context, retiredDraftSurface, []));
+
+async function stalePriorityReceipt(mount) {
+    const host = isolatedWebHost();
+    priorityFixtureCards(host);
+    host.card.accessId = "before";
+    const second = {
+        ...host.card,
+        id: "second-host-id",
+        accessId: "second",
+        hostId: "remote-ssh:second",
+    };
+    host.sessions.push(second);
+    const save = Promise.withResolvers();
+    let count = 0;
+    const request = (path, body) => {
+        if (path === "/api/priority") {
+            count++;
+            return save.promise;
+        }
+        return fetch(path, { body: JSON.stringify(body) }).then((response) => response.json());
+    };
+    const panel = document.querySelector("main");
+    const unmount = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (id) => root.querySelector(`[data-id="${id}"] .priority-entry`);
+    try {
+        const original = await until(() => find(host.card.id), "missing first session");
+        openPriority(root, original).click();
+        await until(
+            () => original.dataset.priority === "high" && count === 1,
+            "missing optimistic edit",
+        );
+        requireInBrowser(!find(second.id).dataset.priority, "priority escaped to another host");
+        host.card.accessId = "replacement";
+        host.card.title = "重连后的会话";
+        root.querySelector("#refresh").click();
+        const next = await until(
+            () =>
+                find(host.card.id)?.closest(".card").textContent.includes(host.card.title) &&
+                find(host.card.id),
+            "replacement session unavailable",
+        );
+        requireInBrowser(
+            !next.dataset.priority && !original.isConnected,
+            "old priority survived the visit",
+        );
+        save.resolve({ ok: true });
+        await sleep(100);
+        requireInBrowser(
+            !next.dataset.priority &&
+                !root.querySelector("#feedback").textContent.includes("已保存优先级"),
+            "stale receipt confirmed a replacement session",
+        );
+    } finally {
+        save.resolve({ ok: true });
+        unmount();
+    }
+}
+
+test("optimistic priority and late receipts stay with the original host and visit", (context) =>
+    desktopBoardCheck(context, stalePriorityReceipt, [priorityFixtureCards, openPriority]));

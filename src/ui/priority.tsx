@@ -1,9 +1,5 @@
 import { computed, defineComponent, type PropType, ref, useId, watch } from "vue";
-import {
-    type Priority,
-    type PriorityFields,
-    priorityLevels,
-} from "../extensions/priority-types.js";
+import { type Priority, priorityLevels } from "../extensions/priority-types.js";
 import type { BoardControls } from "./columns";
 import type { BoardSession } from "./session";
 import { DropdownArrow, RadioMenu, usePositionedMenu } from "./shared/positioned-menu";
@@ -12,11 +8,8 @@ const labels = { high: "高", medium: "中", low: "低" };
 const levels = [...priorityLevels, null].map((id) => ({ id, name: id ? labels[id] : "未设置" }));
 
 type PrioritySave = BoardControls["savePriority"];
-type PriorityCard = PriorityFields &
-    Pick<BoardSession, "id" | "hostId" | "threadId" | "title" | "cloudSource">;
-
 const priorityText = (priority: Priority) => `优先级: ${priority ? labels[priority] : "未设置"}`;
-function priorityTarget(card: PriorityCard) {
+function priorityTarget(card: BoardSession) {
     const record = card.priorityRevision?.recordKey;
     if (card.cloudSource)
         return record === card.id && card.cloudSource !== "unknown"
@@ -29,7 +22,7 @@ function priorityTarget(card: PriorityCard) {
 }
 
 interface PriorityFieldProps {
-    card: PriorityCard;
+    card: BoardSession;
     save: PrioritySave | null;
 }
 
@@ -62,7 +55,7 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
         saving.value = true;
         error.value = "";
         try {
-            const failure = await save(attempted);
+            const failure = await save(attempted, props.card);
             if (!failure) attempted = undefined;
             else if ((props.card.priority ?? null) !== value) error.value = failure;
         } finally {
@@ -74,7 +67,7 @@ function usePrioritySave(props: Readonly<PriorityFieldProps>) {
 
 export const PriorityField = defineComponent({
     props: {
-        card: { type: Object as PropType<PriorityCard>, required: true },
+        card: { type: Object as PropType<BoardSession>, required: true },
         save: { type: [Function, null] as PropType<PrioritySave | null>, required: true },
     },
     setup(props) {

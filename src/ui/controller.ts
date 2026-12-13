@@ -26,8 +26,8 @@ import {
 } from "./session";
 import {
     createSessionChanges,
+    matchesPriority,
     matchesSession,
-    priorityConfirmed,
     projectPriority,
 } from "./session-changes";
 import { createSessionLinkCopy } from "./session-link";
@@ -186,34 +186,64 @@ export function startBoardPage(
         return { enabled: () => enabled, toggle };
     }
 
-    async function savePriority(edit: BoardPriorityEdit): Promise<string | undefined> {
+    async function recheckPriority(
+        current: () => BoardSession | undefined,
+        edit: BoardPriorityEdit,
+        error: unknown,
+    ) {
+        if (!current()) return;
+        await reload();
+        const row = current();
+        if (!row) return;
+        if (
+            matchesPriority(row, edit) &&
+            (row.priorityRevision?.version ?? 0) > edit.version &&
+            (row.priority ?? null) === edit.value
+        )
+            return;
+        const message = `未能确认优先级已保存。${errorText(error)}`;
+        announce(message, true);
+        return message;
+    }
+
+    async function savePriority(
+        edit: BoardPriorityEdit,
+        card: BoardSession,
+    ): Promise<string | undefined> {
         const { accountScope } = snapshot();
-        if (!accountScope || !openConversation || filtersLocked())
+        function current() {
+            if (lifetime.signal.aborted || snapshot().accountScope !== accountScope) return;
+            const row = sessionById(card.id);
+            return matchesSession(card, row) ? row : undefined;
+        }
+        const live = current();
+        if (
+            !accountScope ||
+            !openConversation ||
+            filtersLocked() ||
+            !live ||
+            !matchesPriority(live, edit) ||
+            live.priorityRevision?.version !== edit.version
+        )
             return "当前无法保存优先级，请稍后重试。";
         let finish: () => void;
         try {
-            finish = changes.priority(accountScope, edit);
+            finish = changes.priority(accountScope, card, edit);
         } catch (error) {
             return errorText(error);
         }
         invalidateSnapshot();
         try {
             const result = await request("/api/priority", { ...edit, accountScope });
+            if (!current()) return;
             if ((result as { ok?: boolean } | null)?.ok !== true)
                 throw new Error("优先级写入需要重新核对。");
             invalidateSnapshot();
-            if (snapshot().accountScope === accountScope)
-                accepted.value = projectPriority(snapshot(), edit, true);
+            accepted.value = projectPriority(snapshot(), card, edit, true);
             announce("已保存优先级");
             void load();
         } catch (error) {
-            await reload();
-            const confirmed = priorityConfirmed(snapshot(), edit, accountScope);
-            if (!confirmed) {
-                const message = `未能确认优先级已保存。${errorText(error)}`;
-                announce(message, true);
-                return message;
-            }
+            return await recheckPriority(current, edit, error);
         } finally {
             finish();
             await nextTick();

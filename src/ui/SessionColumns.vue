@@ -2,7 +2,7 @@
 <Teleport :to="layout.unplacedCards">
     <SessionCard
         v-for="session in model.unplaced"
-        :key="session.id"
+        :key="JSON.stringify([session.id,session.accessId])"
         :session="session"
         :model="model"
         :dependencies="dependencies"/>
@@ -56,7 +56,7 @@
         <div class="cards">
             <SessionCard
                 v-for="session in column.sessions"
-                :key="session.id"
+                :key="JSON.stringify([session.id,session.accessId])"
                 :session="session"
                 :time-field="column.effectiveField"
                 :model="model"

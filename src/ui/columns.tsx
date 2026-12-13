@@ -24,7 +24,7 @@ export interface BoardModel {
 export interface BoardDependencies {
     canSort: SortMenuProps["canChange"];
     saveSort: SortMenuProps["save"];
-    savePriority: (edit: BoardPriorityEdit) => Promise<string | undefined>;
+    savePriority: (edit: BoardPriorityEdit, card: BoardSession) => Promise<string | undefined>;
     date: (value: number) => string;
     project: (session: BoardSession) => ProjectTag;
     actions: ReturnType<typeof createBoardArchive>["cardActions"];
