@@ -257,3 +257,27 @@ test("the Linux copy installer promotes the selected files and retains the immut
     replaceCopyInstaller(deployment);
     assert.equal(activeRelease(store)?.version, "1.0.0");
 });
+
+test("a session-only marker cannot bless a repackaged retired runtime", (context) => {
+    const root = fixture(scratch(context), "1.0.0");
+    const dist = path.join(root, "dist");
+    for (const name of [
+        "composer/contract.js",
+        "extensions/todo/core.js",
+        "extensions/session-authority/todo-store.js",
+        "runtime/board/todo-composer.js",
+        "runtime/board/composer-example.js",
+        "runtime/board/composer-access.js",
+        "ui/todo-run-settings.js",
+    ]) {
+        const file = path.join(dist, name);
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, "obsolete");
+        assert.throws(
+            () => versionManifest(dist, "1.0.0", releasePlatform()),
+            /session-only/,
+            name,
+        );
+        rmSync(file);
+    }
+});

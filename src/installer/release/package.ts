@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+    cpSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { sha256File } from "../asar.js";
@@ -25,6 +33,10 @@ const acceptanceFiles = [
     "scripts",
 ];
 
+function hasEntries(source: string) {
+    return !lstatSync(source).isDirectory() || readdirSync(source).length > 0;
+}
+
 function packageAcceptance(directory: string): void {
     const liveAcceptance = path.join(root, "acceptance", "live");
     for (const file of acceptanceFiles) {
@@ -36,7 +48,8 @@ function packageAcceptance(directory: string): void {
                     source !== liveAcceptance &&
                     !["node_modules", "__pycache__"].includes(name) &&
                     !name.startsWith(".") &&
-                    !lstatSync(source).isSymbolicLink()
+                    !lstatSync(source).isSymbolicLink() &&
+                    hasEntries(source)
                 );
             },
         });
@@ -64,7 +77,7 @@ export function packageRelease(
     return withTemporaryDirectorySync(path.join(tmpdir(), "session-board-package-"), (work) => {
         const directory = path.join(work, name);
         mkdirSync(directory);
-        cpSync(outputDir, path.join(directory, "dist"), { recursive: true });
+        cpSync(outputDir, path.join(directory, "dist"), { recursive: true, filter: hasEntries });
         const versionFile = path.join(directory, "dist", "board-assets", "version.txt");
         if (existsSync(versionFile)) writeFileSync(versionFile, `${version}\n`);
         packagePlugin(directory, version);
@@ -72,16 +85,6 @@ export function packageRelease(
         const installGuide = path.join(root, "scripts", "package-install.md");
         if (existsSync(installGuide)) cpSync(installGuide, path.join(directory, "INSTALL.md"));
         const manifest = versionManifest(path.join(directory, "dist"), version, platform);
-        if (
-            manifest.files.some(({ path }) =>
-                /^(?:composer\/|ui\/todo(?:s|-[^/]+)\.|extensions\/(?:todo\/|session-authority\/(?:ports\/todo\.|todo-store\.))|runtime\/(?:board\/todo-composer|composer-access)\.)/.test(
-                    path,
-                ),
-            )
-        )
-            throw new Error(
-                "retired session management files remained in dist; rebuild in a clean directory",
-            );
         if (platform === "linux-x86_64") manifest.inPlaceProtocol = inPlaceReleaseProtocol;
         writeFileSync(releaseManifestPath(directory), `${JSON.stringify(manifest, null, 2)}\n`);
         mkdirSync(output, { recursive: true });

@@ -133,7 +133,8 @@ function verifiedContents(
 }
 
 function requireSessionRuntime(manifest: ReleaseManifest) {
-    const retired = /^installer\/(?:todo-native|official\/todo\.)/;
+    const retired =
+        /^(?:installer\/(?:todo-native|official\/todo\.)|extensions\/(?:session-authority\/(?:ports\/)?)?todo[./-]|composer\/|runtime\/(?:composer-access|board\/(?:todo-composer|composer-access|composer-example))\.|ui\/(?:.*\/)?todo)/i;
     if (
         manifest.sessionProtocol !== sessionProtocol ||
         manifest.files.some((file) => retired.test(file.path))
