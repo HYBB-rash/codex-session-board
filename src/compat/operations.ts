@@ -52,6 +52,10 @@ function matches(schema: Schema, value: unknown): boolean {
 }
 
 export function argumentsFor(operation: Operation, payload: unknown): object | undefined {
-    if (!matches(operation.schema, payload)) throw new Error(`看板参数无效 ${operation.tool}`);
+    if (!matches(operation.schema, payload)) {
+        if (operation.action === "SshSetup")
+            throw new Error("旧版连接操作已停用，请更新客户端后打开 Codex 远程连接设置");
+        throw new Error(`看板参数无效 ${operation.tool}`);
+    }
     return operation.method === "POST" ? (payload as object) : undefined;
 }

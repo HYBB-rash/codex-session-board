@@ -69,7 +69,7 @@ const argumentsByAction: Record<string, object> = {
         token: "consent",
     },
     Connect: { hostId: "remote-ssh-discovered:test" },
-    SshSetup: { action: "status" },
+    SshSetup: {},
     Refresh: {},
     PluginUpdateStatus: {},
     PluginUpdateStart: {},
@@ -715,4 +715,46 @@ test("CLI migrate imports a live SQLite WAL and refuses an existing destination"
     await assert.rejects(run(), /已经存在/);
     const { note: originalNote } = database.prepare("SELECT note FROM fixture").get() ?? {};
     assert.equal(originalNote, "saved");
+});
+
+test("shared operation schemas describe actual navigation and only supported Codex intents", async (test) => {
+    const calls: unknown[][] = [];
+    const { directory } = await fixture(test, async (path, body) => {
+        calls.push([path, body]);
+        return { ok: true, opened: true };
+    });
+    const client = await connectBoard(directory);
+    const answer = mcp(client.request);
+    const { tools } = (await answer("tools/list")) as {
+        tools: {
+            name: string;
+            title: string;
+            annotations: { readOnlyHint: boolean };
+            inputSchema: object;
+        }[];
+    };
+    const find = (name: string) => tools.find((tool) => tool.name === name);
+    assert.equal(find("board_open")?.annotations.readOnlyHint, false);
+    assert.match(find("board_open")?.title ?? "", /关闭看板/);
+    assert.match(find("board_connect")?.title ?? "", /打开.*设置/);
+    assert.match(find("board_ssh_setup")?.title ?? "", /打开.*设置/);
+    assert.doesNotMatch(
+        JSON.stringify(find("board_update")?.inputSchema),
+        /cloudState|set-cloud-state/,
+    );
+    const call = (name: string, args: object) => answer("tools/call", { name, arguments: args });
+    for (const action of ["status", "preview", "apply", "decline", "restore", "recheck"]) {
+        await assert.rejects(client.request("/api/ssh-setup", { action }), /设置/);
+        assert.equal(
+            ((await call("board_ssh_setup", { action })) as { isError?: boolean }).isError,
+            true,
+        );
+    }
+    const cloud = { ...state, intent: "set-cloud-state", cloudState: "review" };
+    await assert.rejects(client.request("/api/state", cloud), /参数无效/);
+    assert.equal(((await call("board_update", cloud)) as { isError?: boolean }).isError, true);
+    assert.deepEqual(calls, []);
+    const opened = await call("board_ssh_setup", {});
+    assert.deepEqual(opened, expectedToolResult("SshSetup", { ok: true, opened: true }));
+    assert.deepEqual(calls, [["/api/ssh-setup", {}]]);
 });
