@@ -191,7 +191,6 @@ export function watchWorkspaceRoute(
     id: string,
     submittedCloudId?: SubmittedCloudId,
     retireOnNavigation = true,
-    protectModeCommands?: (anchor: Element) => (() => void) | undefined,
 ): boolean {
     const anchor = document.querySelector(`[${workspaceWatch}="${id}"]`);
     if (!anchor || !router.state?.location || !router.subscribe) return false;
@@ -226,22 +225,11 @@ export function watchWorkspaceRoute(
         publish(state, reason);
     });
     if (typeof stop !== "function") return false;
-    let releaseModeCommands: (() => void) | undefined;
-    try {
-        releaseModeCommands = protectModeCommands?.(anchor);
-    } catch (error) {
-        stop();
-        throw error;
-    }
     anchor.addEventListener(
         stopWorkspaceWatch,
         () => {
             active = false;
-            try {
-                stop();
-            } finally {
-                releaseModeCommands?.();
-            }
+            stop();
         },
         { once: true },
     );

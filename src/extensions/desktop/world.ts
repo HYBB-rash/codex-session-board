@@ -773,6 +773,7 @@ function desktopAccount(modules: DesktopModules, scope: DesktopScope) {
 function watchMain(modules: DesktopModules, id: string) {
     const anchor = document.querySelector(`[${mainWatchAnchor}="${id}"]`);
     if (!anchor) return false;
+    protectWindowCommands(modules);
     const atoms = desktopAccountAtoms(modules);
     const mode: { lP?: DesktopAtom<unknown> } = exported(
         modules,
@@ -1136,22 +1137,25 @@ function cloudDraftResolver(modules: DesktopModules) {
     }
 }
 
+function protectWindowCommands(modules: DesktopModules) {
+    const registry = exported(
+        modules,
+        ["chat-search-command-menu", '"keyboard_shortcut"', "aP:function", "zf:function"],
+        false,
+    );
+    protectNativeModeCommands(document.documentElement, registry);
+}
+
 async function watchDesktopWorkspace(id: string, retireOnNavigation: boolean) {
     const modules = await loadedModules().catch(() => undefined);
-    const registry = modules
-        ? exported(
-              modules,
-              ["chat-search-command-menu", '"keyboard_shortcut"', "aP:function", "zf:function"],
-              false,
-          )
-        : {};
-    return watchWorkspaceRoute(
+    const watching = watchWorkspaceRoute(
         desktopRouter(),
         id,
         modules && cloudDraftResolver(modules),
         retireOnNavigation,
-        (anchor) => protectNativeModeCommands(anchor, registry),
     );
+    if (watching && modules) protectWindowCommands(modules);
+    return watching;
 }
 
 export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
