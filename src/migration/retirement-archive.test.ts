@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import {
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    statSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
+import { basename, join } from "node:path";
+import { type TestContext, test } from "node:test";
+import {
+    inspectInstallation,
+    restore,
+    seal,
+    summary,
+    verifyArchive,
+} from "./retirement-archive.js";
+import { inventory } from "./retirement-files.js";
+import { attachment, oldInstallation } from "./retirement-fixture.js";
+
+function stopped(t: TestContext) {
+    return {
+        ...oldInstallation(t),
+        draftsExported: true,
+        writersStopped: true,
+        disconnected: ["remote-ssh-lab"],
+    };
+}
+
+test("read-only inspection distinguishes unknown remote scopes and refuses uncertain cutovers", (t) => {
+    const sample = stopped(t);
+    assert.equal(inspectInstallation(sample).clients[0]?.status, "pending-connection");
+    assert.throws(() => seal({ ...sample, draftsExported: false }));
+    assert.throws(() => seal({ ...sample, writersStopped: false }));
+    assert.equal(existsSync(sample.archive), false);
+    const missing = join(sample.root, "offline");
+    assert.throws(() => inspectInstallation({ ...sample, home: missing }));
+    mkdirSync(missing);
+    const empty = inspectInstallation({ ...sample, home: missing, board: undefined });
+    assert.equal(empty.status, "verified-empty");
+    assert.equal(empty.clients[0]?.status, "pending-connection");
+});
+
+test("a sealed journal can be recovered byte for byte without a live source or a working tree", (t) => {
+    const sample = stopped(t);
+    const before = inventory(sample);
+    const { directory, result } = seal(sample);
+    const stats = summary(result, "verified");
+    assert.equal(stats.status, "verified");
+    assert.equal(stats.blobs, 1);
+    assert.equal(seal(sample).directory, directory);
+    assert.equal(readdirSync(sample.archive).length, 1);
+    assert.equal(statSync(directory).mode & 0o777, 0o700);
+    assert.equal(statSync(join(directory, "contents/index.json")).mode & 0o777, 0o600);
+    assert.deepEqual(inventory(sample), before);
+    assert.equal(readFileSync(join(sample.cwd, "user-file"), "utf8"), "not committed");
+    unlinkSync(join(sample.todos, sample.blob));
+    const target = join(sample.root, "drill");
+    assert.deepEqual(restore(directory, target), stats);
+    assert.deepEqual(
+        readFileSync(join(target, "snapshot", basename(sample.todos), sample.blob)),
+        attachment,
+    );
+    assert.equal(existsSync(join(target, "snapshot/auth.json")), false);
+    assert.equal(existsSync(join(target, "snapshot/worktrees")), false);
+    assert.throws(() => restore(directory, target));
+    assert.throws(() => restore(directory, join(sample.home, "import")));
+});
+
+test("a malformed revision is preserved with a warning and cannot become a successful migration", (t) => {
+    const sample = stopped(t);
+    const file = `${sample.id}.6.json`;
+    writeFileSync(join(sample.todos, file), "bad-json");
+    const { result, directory } = seal(sample);
+    assert.equal(summary(result, "verified").status, "needs-review");
+    assert.equal(
+        readFileSync(join(directory, "contents/snapshot", basename(sample.todos), file), "utf8"),
+        "bad-json",
+    );
+});
+
+test("verification and repeated publication reject damaged or occupied private archives", (t) => {
+    const sample = stopped(t);
+    const { directory } = seal(sample);
+    const file = join(directory, "contents/snapshot", basename(sample.todos), sample.blob);
+    writeFileSync(file, "edited");
+    assert.throws(() => verifyArchive(directory));
+    assert.throws(() => seal(sample));
+    assert.ok(readdirSync(sample.archive).some((name) => name.startsWith("failed-")));
+    assert.equal(readFileSync(file, "utf8"), "edited");
+    assert.deepEqual(readFileSync(join(sample.todos, sample.blob)), attachment);
+});
+
+test("a cache mapping without its original host journal cannot be counted as empty", (t) => {
+    const sample = stopped(t);
+    const missing = join(sample.root, "new-home");
+    mkdirSync(missing);
+    const result = inspectInstallation({ ...sample, home: missing });
+    assert.equal(result.status, "needs-review");
+    assert.equal(result.accounts[0]?.status, "needs-review");
+    assert.ok(result.problems > 0);
+});
+
+test("receipt metadata is protected along with the contents and index", (t) => {
+    const { directory } = seal(stopped(t));
+    const path = join(directory, "contents/manifest.json");
+    const data = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...data, createdAt: "altered" }));
+    assert.throws(() => verifyArchive(directory));
+});
