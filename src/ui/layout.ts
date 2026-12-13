@@ -18,6 +18,7 @@ function requiredElement<Element extends HTMLElement = HTMLElement>(
 }
 
 function captureScroll(cards: HTMLElement) {
+    if (!cards.getClientRects().length) return () => {};
     const top = cards.scrollTop;
     const bounds = cards.getBoundingClientRect();
     const anchor =
@@ -35,6 +36,47 @@ function captureScroll(cards: HTMLElement) {
         if (anchor)
             next.scrollTop +=
                 anchor.getBoundingClientRect().top - next.getBoundingClientRect().top - offset;
+    };
+}
+
+function collectRecovering(
+    cards: HTMLElement,
+    recovering: ReadonlySet<string>,
+    missing: Set<string>,
+) {
+    if (!recovering.size || !cards.scrollTop) return;
+    for (const card of cards.querySelectorAll(".card[data-id]")) {
+        const id = card.getAttribute("data-id");
+        if (id && recovering.has(id)) missing.add(id);
+    }
+}
+
+function trackColumnScroll() {
+    const pending = new WeakMap<
+        HTMLElement,
+        {
+            restore: ReturnType<typeof captureScroll>;
+            applied: number;
+            missing: Set<string>;
+        }
+    >();
+    return (cards: HTMLElement, recovering: ReadonlySet<string>, reset: boolean) => {
+        if (reset) {
+            pending.delete(cards);
+            return undefined;
+        }
+        const prior = pending.get(cards);
+        const retained =
+            prior && (prior.applied === cards.scrollTop || !cards.getClientRects().length);
+        const restore = retained ? prior.restore : captureScroll(cards);
+        const missing = retained ? prior.missing : new Set<string>();
+        collectRecovering(cards, recovering, missing);
+        return (next: HTMLElement) => {
+            restore(next);
+            if ([...missing].some((id) => recovering.has(id)))
+                pending.set(next, { restore, applied: next.scrollTop, missing });
+            else pending.delete(next);
+        };
     };
 }
 
@@ -157,6 +199,7 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         ...viewport.querySelectorAll<HTMLElement>(".card"),
         ...unplacedCards.querySelectorAll<HTMLElement>(".card"),
     ];
+    const trackScroll = trackColumnScroll();
     const columnCards = (column: HTMLElement) => requiredElement(column, ".cards");
     const fallback = () =>
         unplaced.hidden ? requiredElement(filters, "#host-filter") : unplacedSummary;
@@ -184,9 +227,11 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
                 const state = column.getAttribute("data-state");
                 return [
                     state,
-                    (state ?? undefined) === resetState
-                        ? undefined
-                        : captureScroll(columnCards(column)),
+                    trackScroll(
+                        columnCards(column),
+                        model.recovering,
+                        (state ?? undefined) === resetState,
+                    ),
                 ];
             }),
         );

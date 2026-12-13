@@ -131,6 +131,7 @@ interface BoardDrawer {
     origin: HTMLElement;
     style: HTMLStyleElement;
     focus?: HTMLElement;
+    restoreScroll?: () => void;
     stopWatching(): void;
 }
 
@@ -996,10 +997,25 @@ function rememberDrawerFocus({ panel, drawer, workspace }: HostedPage) {
     );
 }
 
+function rememberDrawerScroll(panel: HTMLElement) {
+    const root = panel.firstElementChild?.shadowRoot;
+    const panes = [
+        panel,
+        ...(root?.querySelectorAll<HTMLElement>("#board-viewport, .cards") ?? []),
+    ];
+    const offsets = panes.map((pane) => ({ pane, left: pane.scrollLeft, top: pane.scrollTop }));
+    return () => {
+        for (const { pane, left, top } of offsets) {
+            if (pane.isConnected) pane.scrollTo({ left, top, behavior: "instant" });
+        }
+    };
+}
+
 function collapseBoard(host: HostState) {
     const page = host.page;
     if (!page?.drawer || !allowed(host, "collapse")) return;
     const { panel, drawer } = page;
+    drawer.restoreScroll = rememberDrawerScroll(panel);
     const focus = panel.firstElementChild?.shadowRoot?.activeElement;
     if (isHtmlElement(focus) && focus.id !== BOARD_COLLAPSE) drawer.focus = focus;
     delete host.page;
@@ -1050,6 +1066,8 @@ function createPage(host: HostState, id: string, origin?: HTMLElement): HostedPa
 
 function revealDrawer(panel: HTMLElement, drawer: BoardDrawer) {
     const root = panel.firstElementChild?.shadowRoot;
+    drawer.restoreScroll?.();
+    delete drawer.restoreScroll;
     const focus = drawer.focus;
     if (focus?.isConnected && focus.checkVisibility({ visibilityProperty: true }))
         focus.focus({ preventScroll: true });

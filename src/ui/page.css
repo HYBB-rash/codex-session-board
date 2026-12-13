@@ -776,6 +776,7 @@ dialog {
     content: "✓" / "";
 }
 .cards {
+    overflow-anchor: none;
     flex: 1;
     min-height: 0;
     gap: 10px;
