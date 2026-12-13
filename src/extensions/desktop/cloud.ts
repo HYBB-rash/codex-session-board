@@ -13,6 +13,7 @@ import type { ClientCatalog } from "./cloud-client-catalog.js";
 import { type ClientDirectory, readClientData, waitingForClient } from "./cloud-client-data.js";
 import type { CloudClientProbe } from "./cloud-client-probe.js";
 import { type CloudDraftRequest, parseCloudDraft } from "./cloud-composer.js";
+import type { HistoryCommand } from "./cloud-history.js";
 import { type CloudWrite, type CloudWriteResult, parseCloudWrite } from "./cloud-mutation.js";
 import { changeWithClient, nativeProjectOnly } from "./cloud-native-actions.js";
 import type { CloudProjectTargets } from "./cloud-project-actions.js";
@@ -43,7 +44,7 @@ export type CloudRequest =
     | CloudDraftRequest
     | (CloudWrite & ClientSelection);
 
-export type CloudCommand = DesktopAccount & { kind: "cloud" } & CloudRequest;
+export type CloudCommand = DesktopAccount & { kind: "cloud" } & (CloudRequest | HistoryCommand);
 
 export interface CloudReplies {
     directory: CloudDirectoryScan;
@@ -186,7 +187,15 @@ export function clientRoute(
 export async function cloudWorld(
     command: Exclude<
         CloudCommand,
-        { action: "new" | "loaded-activity" | "submitted-activity" | "client-probe" }
+        {
+            action:
+                | "new"
+                | "loaded-activity"
+                | "submitted-activity"
+                | "client-probe"
+                | "sync-page"
+                | "stop-sync";
+        }
     >,
     scope: DesktopScope,
     resolve: (markers: string[]) => Record<string, unknown>,

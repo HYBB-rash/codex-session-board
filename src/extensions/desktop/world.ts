@@ -14,6 +14,7 @@ import type { TodoComposerBinding } from "../todo/types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
+import { historyCommand } from "./cloud-history.js";
 import {
     type LoadedConversationAtoms,
     readLoadedCloudActivity,
@@ -1026,6 +1027,14 @@ async function desktopCloudCommand(
     };
     try {
         current();
+        if (command.action === "sync-page" || command.action === "stop-sync")
+            return await historyCommand(
+                command,
+                account,
+                (markers) => exported(modules, markers),
+                current,
+                lifetime.signal,
+            );
         if (command.action === "loaded-activity")
             return await visibleCloudActivity(command, modules, scope, lifetime, current);
         if (command.action === "submitted-activity") {

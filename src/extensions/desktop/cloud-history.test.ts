@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type HistoryPageRequest, readHistoryBatch } from "./cloud-history.js";
+
+const owner = { accountId: "workspace", userId: "user" };
+const item = {
+    id: crypto.randomUUID(),
+    title: "History",
+    is_archived: false,
+    conversation_origin: "tpp",
+    mapping: "private",
+    update_time: 20,
+};
+const active = { kind: "history", archived: false, offset: 0 } as const;
+function read(page: HistoryPageRequest, value: unknown, paths: string[] = []) {
+    return readHistoryBatch(
+        page,
+        owner,
+        {
+            async safeGet(path, input) {
+                paths.push(path);
+                assert.deepEqual(input.expectedIdentity, owner);
+                assert.equal(input.signal.aborted, false);
+                return value;
+            },
+        },
+        () => {},
+        new AbortController().signal,
+    );
+}
+
+test("explicit history scans request only directory metadata and advance by server pages", async () => {
+    const paths: string[] = [];
+    const batch = await read(active, { items: [item, item], offset: 0, limit: 2, total: 4 }, paths);
+    assert.equal(batch.rows.length, 1);
+    assert.equal(batch.next, 2);
+    assert.ok(!JSON.stringify(batch).includes("private"));
+    await read(
+        { ...active, archived: true },
+        { items: [{ ...item, is_archived: true }], offset: 0, limit: 1, total: 1 },
+        paths,
+    );
+    const project = { id: "g-p-abc", display: { name: "Project" } };
+    const projects = await read(
+        { kind: "projects", cursor: null },
+        { items: [{ gizmo: { gizmo: project } }], cursor: "page2" },
+        paths,
+    );
+    assert.deepEqual(projects.projects, [{ id: project.id, title: "Project" }]);
+    const nested = await read(
+        { kind: "project", projectId: project.id, cursor: null },
+        { items: [item], cursor: null },
+        paths,
+    );
+    assert.equal(nested.rows[0]?.projectId, project.id);
+    assert.deepEqual(paths, [
+        "/conversations",
+        "/conversations",
+        "/gizmos/snorlax/sidebar",
+        "/gizmos/{gizmo_id}/conversations",
+    ]);
+});
+
+test("incomplete or foreign history and nonadvancing cursors cannot claim completion", async () => {
+    const page = { items: [item], offset: 0, limit: 2, total: 1 };
+    for (const invalid of [
+        { ...page, total: 5 },
+        { ...page, offset: 1 },
+        { ...page, items: [{ ...item, workspace_id: "other" }] },
+    ])
+        await assert.rejects(read(active, invalid));
+    await assert.rejects(read({ kind: "projects", cursor: "same" }, { items: [], cursor: "same" }));
+    const conflict = await read(active, {
+        ...page,
+        total: 2,
+        items: [item, { ...item, conversation_origin: null }],
+    });
+    assert.deepEqual(conflict.conflicts, [item.id]);
+    assert.deepEqual(conflict.rows, []);
+});

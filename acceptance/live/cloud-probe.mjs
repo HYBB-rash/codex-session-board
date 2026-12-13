@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cloudRouteMarkers } from "../../dist/extensions/desktop/cloud.js";
+import { historyRequestMarkers } from "../../dist/extensions/desktop/cloud-history.js";
 import { nativeCloudMarkers } from "../../dist/extensions/desktop/cloud-native-actions.js";
 import { desktopWorldSource } from "../../dist/extensions/desktop/world-source.js";
 import { linuxProcess } from "../../dist/installer/official/linux-process.js";
@@ -160,6 +161,53 @@ function seedDirectory({ account, markers, routes, id }) {
     };
 }
 
+async function verifyHistory(client, read) {
+    await client.call((markers) => {
+        const { loader } = window.cloudProbeFixture;
+        const keys = Object.keys(loader.m).filter((key) =>
+            markers.every((part) => loader.m[key].toString().includes(part)),
+        );
+        if (keys.length !== 1) throw Error("directory request module unavailable");
+        const { Request } = loader(keys[0]);
+        const original = Request.safeGet;
+        const calls = [];
+        if (typeof original !== "function") throw Error("missing safeGet");
+        window.cloudProbeFixture.restoreHistory = () => {
+            Request.safeGet = original;
+            return calls;
+        };
+        Request.safeGet = async (path, { parameters, assertRequestCurrent, signal }) => {
+            assertRequestCurrent();
+            signal.throwIfAborted();
+            calls.push(path);
+            if (parameters.query.expand === false)
+                return { items: [], offset: 0, limit: 100, total: 0 };
+            return { items: [], cursor: null };
+        };
+    }, historyRequestMarkers);
+    try {
+        for (const page of [
+            { kind: "history", archived: false, offset: 0 },
+            { kind: "history", archived: true, offset: 0 },
+            { kind: "projects", cursor: null },
+            { kind: "project", projectId: "g-p-test", cursor: null },
+        ]) {
+            const result = await read({ action: "sync-page", page, run: crypto.randomUUID() });
+            assert.deepEqual(result.rows, []);
+            assert.equal(result.next, null);
+        }
+    } finally {
+        const calls = await client.evaluate("window.cloudProbeFixture.restoreHistory()");
+        assert.deepEqual(calls, [
+            "/conversations",
+            "/conversations",
+            "/gizmos/snorlax/sidebar",
+            "/gizmos/{gizmo_id}/conversations",
+        ]);
+    }
+    return 4;
+}
+
 async function verifyClientData(client, account) {
     const id = "00000000-0000-4000-8000-000000000006";
     const native = await client.call(seedDirectory, {
@@ -176,6 +224,7 @@ async function verifyClientData(client, account) {
     assert(!JSON.stringify(directory).includes("fixture-only text"));
     const row = await read({ action: "read", id, expectedOrigin: "tpp" });
     assert.equal(row.id, id);
+    const historyRequests = await verifyHistory(client, read);
     const simulated = await verifyPages(client, read, directory, id);
     await client.call(
         (id) =>
@@ -191,7 +240,7 @@ async function verifyClientData(client, account) {
     assert.equal(offline.coverage, "offline");
     assert.deepEqual(offline.conversations, []);
     assert.deepEqual(native, { actions: true, route: true });
-    return { ...native, simulated };
+    return { ...native, simulated, historyRequests };
 }
 
 async function verifyPages(client, read, directory, id) {
