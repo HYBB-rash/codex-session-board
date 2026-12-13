@@ -2,6 +2,7 @@ import { createDesktopConnection } from "../src/extensions/desktop/connection.ts
 import { emptyLedger } from "../src/extensions/ledger.ts";
 import { createBoardService } from "../src/extensions/service.ts";
 import { defaults } from "../src/extensions/settings.ts";
+import { withCloudBoard } from "../src/runtime/board/authority/ports/window.ts";
 import { createTaskSidebarBoard } from "../src/runtime/board/task-sidebar.ts";
 import { mountEnhancerBoard } from "../src/ui/entry/desktop/mount.ts";
 import { mountTaskSidebar } from "../src/ui/entry/desktop/tasks.ts";
@@ -415,6 +416,165 @@ export async function exerciseSubscription() {
         );
     } finally {
         dispose();
+        panel.remove();
+    }
+}
+
+export async function exerciseAccess() {
+    const panel = document.createElement("main");
+    document.body.append(panel);
+    const changes = createSessionChanges();
+    const accountScope = "owner";
+    const local = {
+        id: "local",
+        source: "codex",
+        hostId: "local",
+        title: "Online",
+        state: "review",
+        canOpen: true,
+        accessId: "local",
+    };
+    const remote = { ...local, id: "remote", hostId: ssh, title: "Withdrawn", accessId: "ssh-one" };
+    const work = {
+        ...local,
+        id: "work",
+        source: "cloud",
+        cloudSource: "work",
+        title: "Workspace",
+        accessId: "work-one",
+    };
+    const initial = {
+        accountScope,
+        states: { review: "待审阅" },
+        sessions: [local, remote],
+        archivedSessions: [{ ...remote, id: "history", archived: true }],
+        recoveringSessions: [
+            {
+                id: "other",
+                hostId: "remote-ssh:other",
+                title: "Withdrawn recovery",
+                reason: "pending",
+                lastState: null,
+            },
+        ],
+        health: { connected: true },
+        projectCatalog: { loaded: true, items: [] },
+    };
+    const gate = Promise.withResolvers();
+    let held = false;
+    let current = initial;
+    let delayed = 0;
+    const native = {
+        accountScope: () => current.accountScope || undefined,
+        cloudAccount: () => (current.accountScope ? { accountScope } : undefined),
+        snapshot: () => current,
+        async desktopSnapshot() {
+            if (current.offline) throw new Error("account revoked");
+            return current;
+        },
+    };
+    const cloud = {
+        generation: () => (current.accountScope ? "active" : undefined),
+        owns: (id) => id === work.id,
+        async snapshot(base) {
+            if (held) {
+                delayed++;
+                await gate.promise;
+            }
+            return { ...base, sessions: [...base.sessions, work] };
+        },
+    };
+    const request = withCloudBoard(
+        cloud,
+        native,
+        async (path) =>
+            path === "/api/archive-read"
+                ? {
+                      turns: [
+                          {
+                              id: "turn",
+                              messages: [
+                                  {
+                                      id: "message",
+                                      role: "agentMessage",
+                                      text: "Retired transcript",
+                                  },
+                              ],
+                          },
+                      ],
+                  }
+                : {},
+        "route",
+    );
+    const close = mountEnhancerBoard(
+        panel,
+        request,
+        () => {},
+        { open() {}, close() {} },
+        undefined,
+        undefined,
+        changes,
+    );
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const ids = () =>
+        [...root.querySelectorAll("article.card")]
+            .map((row) => row.dataset.id)
+            .sort()
+            .join();
+    try {
+        await delay();
+        check(ids() === "local,remote,work", `initial merged board missing ${ids()}`);
+        find("#archive-history-open").click();
+        await delay();
+        find('[data-archive-id="history"] button').click();
+        await delay();
+        check(root.textContent.includes("Retired transcript"), "archive body did not mount");
+        panel.hidden = true;
+        await delay();
+        held = true;
+        current = { ...initial, sessions: [local], archivedSessions: [] };
+        changes.nativeChanged();
+        await delay();
+        check(delayed > 0, "cloud ledger was not held");
+        check(
+            ids() === "local,work" && !root.textContent.includes("Retired transcript"),
+            `revoked content waited for the ledger ${ids()}`,
+        );
+        check(root.textContent.includes("Withdrawn recovery"), "neighbor in recovery disappeared");
+        current = { ...current, recoveringSessions: [] };
+        changes.nativeChanged();
+        await delay();
+        check(
+            !root.textContent.includes("Withdrawn recovery"),
+            "recovery-only host waited for the ledger",
+        );
+        current = { ...current, accountScope: "", offline: true, sessions: [] };
+        changes.nativeChanged();
+        await delay();
+        check(
+            !ids() && !find("dialog[open]"),
+            "revoked account remained in a hidden desktop board",
+        );
+        gate.resolve();
+        await delay();
+        check(!ids(), "late cloud read restored an old account");
+        current = {
+            ...initial,
+            sessions: [{ ...remote, accessId: "ssh-two" }],
+            archivedSessions: [],
+        };
+        changes.nativeChanged();
+        await delay();
+        panel.hidden = false;
+        await delay();
+        check(
+            ids() === "remote,work" && !root.textContent.includes("Retired transcript"),
+            `new visit failed ${ids()}`,
+        );
+    } finally {
+        gate.resolve();
+        close();
         panel.remove();
     }
 }

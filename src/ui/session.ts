@@ -26,7 +26,7 @@ export interface SessionAccess {
     cloudSource?: "chat" | "work" | "unknown";
 }
 
-type SessionRows = Pick<
+export type SessionRows = Pick<
     BoardSnapshot,
     "offline" | "accountScope" | "sessions" | "archivedSessions" | "recoveringSessions"
 >;
