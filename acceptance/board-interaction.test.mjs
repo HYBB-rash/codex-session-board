@@ -5098,3 +5098,200 @@ async function explicitSyncFixture(mount) {
 }
 test("explicit history sync can stop and resume from its visible directory count", (context) =>
     desktopBoardCheck(context, explicitSyncFixture, []));
+
+async function withdrawnPreview(host) {
+    const find = (selector) => document.querySelector(selector);
+    const card = host.card;
+    const neighbor = { ...card, id: "neighbor", title: "仍在线会话" };
+    host.sessions.push(neighbor);
+    Object.assign(card, {
+        title: "远端预览标题",
+        hostId: "remote-ssh:fixture",
+        remote: true,
+        accessGeneration: "first",
+    });
+    const target = () => find(`[data-id="${card.id}"] .card-title`);
+    const refresh = () => find("#refresh").click();
+    refresh();
+    (
+        await until(() => target()?.textContent.includes(card.title) && target(), "remote missing")
+    ).click();
+    const reply = {
+        turnId: "one",
+        html: '<a href="https://example.org/">专属正文</a>',
+        inProgress: false,
+    };
+    (await until(() => host.previewReads[0], "missing preview request")).resolve(reply);
+    await until(() => find("#reply-text a"), "preview body missing");
+    find("#filter-toggle").click();
+    const search = find("#search");
+    search.value = neighbor.title;
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => !target() && find('[data-id="neighbor"]'), "filter did not hide target");
+    card.version++;
+    neighbor.title += "筛选后";
+    refresh();
+    await until(
+        () => find('[data-id="neighbor"]').textContent.includes(neighbor.title),
+        "filtered reload missing",
+    );
+    requireInBrowser(find("#reply-text a"), "filtering or an edit withdrew the preview");
+    host.sessions.shift();
+    refresh();
+    await until(() => find("#reply-reader").hidden, "withdrawal left preview visible");
+    requireInBrowser(
+        !find("#reply-text").textContent &&
+            !find("#reply-title").textContent &&
+            !find("#reply-text a"),
+        "withdrawn preview retained content",
+    );
+    host.sessions.unshift(card);
+    find("#filter-toggle").click();
+    refresh();
+    (await until(target, "same host could not rejoin")).click();
+    const pending = await until(() => host.previewReads[1], "second preview missing");
+    card.accessGeneration = "second";
+    refresh();
+    await until(() => find("#reply-reader").hidden, "new connection retained an old read");
+    pending.resolve(reply);
+    await sleep(80);
+    requireInBrowser(
+        !find("#reply-text a") && target() && find('[data-id="neighbor"]'),
+        "late preview crossed connection generations",
+    );
+}
+
+test("a withdrawn host loses reply access even during filtering and same-ID reconnection", (context) =>
+    isolatedWebCheck(context, withdrawnPreview));
+
+async function withdrawnHistory(mount) {
+    const panel = document.querySelector("main");
+    const neighbor = { ...initialCard(), archived: true, title: "本机归档" };
+    const remote = {
+        ...neighbor,
+        title: "远端归档",
+        id: "remote",
+        hostId: "remote-ssh:fixture",
+        remote: true,
+        accessGeneration: "first",
+    };
+    let archivedSessions = [remote, neighbor];
+    const reads = [];
+    const unmount = mount(
+        panel,
+        async (path) => {
+            if (path === "/api/archive-read") {
+                const pending = Promise.withResolvers();
+                reads.push(pending);
+                return pending.promise;
+            }
+            return {
+                accountScope: "scope",
+                states: {},
+                sessions: [],
+                archivedSessions,
+                health: {},
+                projectCatalog: { loaded: true, items: [] },
+            };
+        },
+        () => {},
+        { open() {}, close() {} },
+    );
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const history = () => find(".archive-history");
+    const open = () => find('[data-archive-id="remote"] button');
+    const refresh = () => find("#refresh").click();
+    const reply = {
+        turns: [
+            { id: "turn", messages: [{ id: "message", role: "agentMessage", text: "旧归档正文" }] },
+        ],
+    };
+    try {
+        (await until(() => find("#archive-history-open"), "history missing")).click();
+        (await until(open, "remote archive missing")).click();
+        (await until(() => reads[0], "archive read missing")).resolve(reply);
+        await until(() => history().textContent.includes("旧归档正文"), "archive missing text");
+        archivedSessions = [neighbor];
+        refresh();
+        await until(
+            () => history().textContent.includes(neighbor.title),
+            "withdrawal failed to restore online history",
+        );
+        requireInBrowser(
+            !history().textContent.includes(remote.title) &&
+                !history().textContent.includes("旧归档正文"),
+            "archive retained stale content",
+        );
+        archivedSessions = [remote, neighbor];
+        refresh();
+        (await until(open, "remote archive did not reconnect")).click();
+        const held = await until(() => reads[1], "second archive read missing");
+        archivedSessions = [{ ...remote, accessGeneration: "second" }, neighbor];
+        refresh();
+        await until(open, "new generation did not retire the archive read");
+        held.resolve(reply);
+        await sleep(80);
+        requireInBrowser(
+            !history().textContent.includes("旧归档正文") &&
+                history().textContent.includes(neighbor.title),
+            "late archive crossed connection generations",
+        );
+    } finally {
+        unmount();
+    }
+}
+
+test("a withdrawn host loses archived content and late transcript access independently", (context) =>
+    desktopBoardCheck(context, withdrawnHistory, []));
+
+async function withdrawnRecent(mount, connect) {
+    const host = recentFixture(mount, connect);
+    const { sessions, writes, find } = host;
+    const cloud = {
+        ...initialCard(),
+        id: "work-revoked",
+        title: "工作区专属结果",
+        source: "cloud",
+        cloudSource: "work",
+        canArchive: true,
+        accessGeneration: "first",
+    };
+    sessions.push(cloud);
+    const close = host.open();
+    const submit = (id) => find(`[data-id="${id}"] [data-action="archive"]:enabled`);
+    try {
+        for (const [index, card] of [host.primary, cloud].entries()) {
+            (await until(() => submit(card.id), "archive target missing")).click();
+            (await until(() => writes[index], "archive request missing")).resolve({
+                item: { id: card.id, status: "rejected" },
+            });
+            await until(
+                () => find(".recent-bubble")?.textContent.includes(card.title),
+                "recent bubble missing",
+            );
+        }
+        (await until(() => submit(cloud.id), "retry unavailable")).click();
+        const held = await until(() => writes[2], "retry not sent");
+        sessions.pop();
+        find("#refresh").click();
+        const stale = () =>
+            [".recent-bubble", ".recent-announcement", ".recent-rows"].some((selector) =>
+                find(selector)?.textContent.includes(cloud.title),
+            );
+        await until(() => !stale(), "withdrawn client retained recent content");
+        sessions.push({ ...cloud, accessGeneration: "second" });
+        find("#refresh").click();
+        held.resolve({ item: { id: cloud.id, status: "rejected" } });
+        await until(() => submit(cloud.id), "reconnected session remained unavailable");
+        requireInBrowser(
+            !stale() && find(".recent-rows").textContent.includes(host.primary.title),
+            "old receipt leaked or online result lost",
+        );
+    } finally {
+        close();
+    }
+}
+
+test("a withdrawn client retires recent rows, announcements and late bubbles without losing local results", (context) =>
+    desktopBoardCheck(context, withdrawnRecent, [recentFixture]));
