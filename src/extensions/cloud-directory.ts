@@ -11,7 +11,6 @@ export interface CloudConversation {
     id: ThreadId;
     title: string;
     projectId: string | null;
-    historyHasNoGizmo?: true;
     origin: string | null;
     archived: boolean;
     transcriptLoaded?: true;
@@ -38,28 +37,8 @@ export interface CloudDirectory {
     projects: CloudProject[];
     issues: string[];
     conflicts: ThreadId[];
-    rateLimited?: true;
     cloudSync?: import("./desktop/cloud-history.js").HistoryProgress;
 }
-
-interface HistoryAnchor {
-    offset: number;
-    nextOffset: number;
-    pages: number;
-}
-
-interface HistoryCheckpoint {
-    anchor: HistoryAnchor;
-    rows: CloudConversation[];
-}
-
-export type CloudDirectoryCheckpoint = { rows: CloudConversation[] } & (
-    | { stage: "active"; history: HistoryCheckpoint }
-    | { stage: "archived"; history?: HistoryCheckpoint }
-    | { stage: "projects" }
-);
-
-export type CloudDirectoryScan = CloudDirectory & { checkpoint?: CloudDirectoryCheckpoint };
 
 export function sameCloudTime(first: number | null, second: number | null) {
     if (first === null || second === null) return first === second;
@@ -83,19 +62,6 @@ export function retainCloudArchiveConfirmation(row: CloudConversation, previous?
     return row.archived && row.archiveConfirmedAt === undefined && previous !== undefined
         ? { ...row, archiveConfirmedAt: previous }
         : row;
-}
-
-interface HistoryPage {
-    items: unknown[];
-    offset: number;
-    limit: number;
-    total: number;
-}
-
-export interface CloudHistoryWindow {
-    rows: CloudConversation[];
-    nextOffset: number | null;
-    readStartedAt?: number;
 }
 
 export function isCloudProjectId(value: unknown): value is string {
@@ -149,35 +115,4 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
         updatedAt: cloudTime(raw.update_time),
         ...clientActivity(raw, exact),
     };
-}
-
-export function cloudHistoryWindow(
-    page: HistoryPage,
-    archived: boolean,
-    offset: number,
-): CloudHistoryWindow {
-    const end = offset + page.items.length;
-    if (
-        !Number.isSafeInteger(page.total) ||
-        page.total < 0 ||
-        !Number.isSafeInteger(page.limit) ||
-        page.limit < 1 ||
-        page.offset !== offset ||
-        page.items.length > page.limit ||
-        (!page.items.length ? page.total > offset : page.total < end) ||
-        (page.items.length > 0 && page.items.length < page.limit && page.total !== end)
-    )
-        throw new Error("App 云端历史分页不完整");
-    const rows = page.items.map<CloudConversation>((raw) => {
-        const row = cloudConversation(raw);
-        return object<"gizmo_id">(raw)?.gizmo_id === null
-            ? { ...row, historyHasNoGizmo: true }
-            : row;
-    });
-    if (
-        rows.some((row) => row.archived !== archived) ||
-        new Set(rows.map((row) => row.id)).size !== rows.length
-    )
-        throw new Error("App 云端历史含重复或归档状态冲突");
-    return { rows, nextOffset: end < page.total ? end : null };
 }

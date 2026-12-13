@@ -2,11 +2,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { ComposerDraft } from "../../composer/contract.js";
 import { object } from "../../object.js";
-import {
-    type CloudConversation,
-    type CloudDirectoryCheckpoint,
-    isCloudProjectId,
-} from "../cloud-directory.js";
+import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import { type CloudCommand, parseCloudRequest } from "./cloud.js";
 import { type DesktopAccount, isUuid, hostId as parseHostId, uuidPattern } from "./identity.js";
@@ -296,7 +292,6 @@ type CloudWriteCommand = Extract<CloudCommand, { action: "change" }>;
 type CloudReadCommand = Exclude<CloudCommand, CloudWriteCommand>;
 type CloudDispatch = {
     saved?(command: CloudCommand): CloudConversation | undefined;
-    checkpoint?: CloudDirectoryCheckpoint | undefined;
     change(
         command: CloudWriteCommand,
         send: (change: CloudWriteCommand["change"]) => Promise<unknown>,
@@ -321,14 +316,7 @@ export function boardDesktopRequest(
             execute(desktopWorldSource({ ...command, change, ...(saved && { saved }) })),
         );
     }
-    if (command.kind === "cloud" && cloud) {
-        const { checkpoint } = cloud;
-        return cloud.read(command, () =>
-            checkpoint && command.action === "directory"
-                ? execute(desktopWorldSource({ ...command, checkpoint }))
-                : send(),
-        );
-    }
+    if (command.kind === "cloud" && cloud) return cloud.read(command, send);
     return send();
 }
 

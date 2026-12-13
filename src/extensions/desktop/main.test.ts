@@ -16,9 +16,7 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
         change: async () => assert.fail("unexpected cloud mutation"),
     };
     for (const request of [
-        { action: "directory" },
-        { action: "history", archived: false, offset: 0 },
-        { action: "history", archived: true, offset: 100 },
+        { action: "client-directory" },
         { action: "read", id },
         { action: "new", mode: "work", projectId: "g-p-project", pageId: id, generation: id },
     ]) {
@@ -32,24 +30,18 @@ test("disabling a workspace stops new cloud reads and drafts before App dispatch
     assert.equal(sent, 1);
 });
 
-test("only the host can attach an interrupted App directory checkpoint", async () => {
-    const request = {
-        kind: "cloud",
-        action: "directory",
-        accountId: "workspace",
-        userId: "user",
-        checkpoint: { stage: "untrusted" },
-    };
-    const source = async (script: string) => script.split("\n").at(-1);
-    const dispatch = {
-        change: async () => assert.fail("unexpected cloud mutation"),
-        read: (_: unknown, send: () => Promise<unknown>) => send(),
-    };
-    const raw = await boardDesktopRequest(source, request, dispatch);
-    assert.doesNotMatch(String(raw), /checkpoint/);
-    const trusted = await boardDesktopRequest(source, request, {
-        ...dispatch,
-        checkpoint: { stage: "projects", rows: [] },
-    });
-    assert.match(String(trusted), /"checkpoint":\{"stage":"projects","rows":\[\]\}/);
+test("untrusted callers cannot dispatch sync pages or supply directory checkpoints", () => {
+    for (const action of ["sync-page", "stop-sync", "history", "directory", "projects"]) {
+        assert.throws(
+            () =>
+                boardDesktopRequest(async () => assert.fail(), {
+                    kind: "cloud",
+                    action,
+                    accountId: "workspace",
+                    userId: "user",
+                    checkpoint: { stage: "projects", rows: [] },
+                }),
+            /Invalid App/,
+        );
+    }
 });

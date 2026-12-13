@@ -1,14 +1,7 @@
 import { object } from "../../object.js";
 import type { ArchiveTranscript } from "../archive-transcript.js";
 import type { CloudActivity, CloudTurnHint, LoadedCloudActivity } from "../cloud-activity.js";
-import {
-    type CloudConversation,
-    type CloudDirectoryCheckpoint,
-    type CloudDirectoryScan,
-    type CloudHistoryWindow,
-    type CloudProject,
-    isCloudProjectId,
-} from "../cloud-directory.js";
+import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
 import type { ClientCatalog } from "./cloud-client-catalog.js";
 import { type ClientDirectory, readClientData, waitingForClient } from "./cloud-client-data.js";
 import type { CloudClientProbe } from "./cloud-client-probe.js";
@@ -26,11 +19,8 @@ import type { DesktopScope } from "./world.js";
 type ClientSelection = { saved?: CloudConversation; expectedOrigin?: CloudConversation["origin"] };
 
 export type CloudRequest =
-    | { action: "directory"; checkpoint?: CloudDirectoryCheckpoint }
     | { action: "client-probe" }
     | { action: "client-directory"; batch?: true; watch?: string }
-    | { action: "projects" }
-    | { action: "history"; archived: boolean; offset: number; observe?: true }
     | ({ action: "read"; id: ThreadId; observe?: true; evidence?: true } & ClientSelection)
     | ({ action: "archive-transcript"; id: ThreadId } & ClientSelection)
     | { action: "project-targets"; id: ThreadId }
@@ -49,11 +39,8 @@ export type CloudRequest =
 export type CloudCommand = DesktopAccount & { kind: "cloud" } & (CloudRequest | HistoryCommand);
 
 export interface CloudReplies {
-    directory: CloudDirectoryScan;
     "client-probe": CloudClientProbe;
     "client-directory": ClientDirectory;
-    projects: CloudProject[];
-    history: CloudHistoryWindow;
     read: CloudConversation;
     "archive-transcript": { row: CloudConversation; transcript: ArchiveTranscript };
     "project-targets": CloudProjectTargets;
@@ -62,22 +49,6 @@ export interface CloudReplies {
     open: null;
     change: CloudWriteResult;
     new: null;
-}
-
-function parseCloudHistory({ archived, offset, observe }: Record<string, unknown>): CloudRequest {
-    if (
-        typeof archived !== "boolean" ||
-        typeof offset !== "number" ||
-        !Number.isSafeInteger(offset) ||
-        offset < 0
-    )
-        throw new Error("Invalid App cloud history window");
-    return {
-        action: "history",
-        archived,
-        offset,
-        ...(observe === true && { observe: true as const }),
-    };
 }
 
 function parseLoadedTurnHint(value: unknown): CloudTurnHint {
@@ -138,14 +109,10 @@ function clientDirectoryRequest(batch: unknown, watch: unknown): CloudRequest {
 function parseAction(value: Record<string, unknown>): CloudRequest {
     const { action, id, projectId, boardRoute, openAttempt, draftId, batch, watch } = value;
     switch (action) {
-        case "directory":
         case "client-probe":
-        case "projects":
             return { action };
         case "client-directory":
             return clientDirectoryRequest(batch, watch);
-        case "history":
-            return parseCloudHistory(value);
         case "new":
             return parseCloudDraft(value);
     }
@@ -258,17 +225,7 @@ export async function cloudWorld(
     current();
     switch (command.action) {
         case "client-directory":
-        case "directory":
             return data.directory;
-        case "projects":
-            return data.directory.projects;
-        case "history":
-            return {
-                rows: data.directory.conversations
-                    .filter((row) => row.archived === command.archived)
-                    .slice(command.offset),
-                nextOffset: null,
-            };
         case "archive-transcript":
             return data.transcript(command.id, command.expectedOrigin);
         case "read":

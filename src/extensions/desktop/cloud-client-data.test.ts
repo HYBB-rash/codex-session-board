@@ -135,13 +135,6 @@ test("only a matching archive page and detail allow reading the transcript", asy
 
 test("desktop reads never evaluate an App fetcher, including on missing details", async () => {
     const { cloudWorld } = await import("./cloud.js");
-    const commands = [
-        { action: "client-directory" },
-        { action: "directory" },
-        { action: "projects" },
-        { action: "history", archived: true, offset: 0 },
-        { action: "history", archived: false, offset: 0 },
-    ] as const;
     const ports = [
         { get: () => assert.fail("query activation"), set: undefined },
         () => assert.fail("request module"),
@@ -154,7 +147,7 @@ test("desktop reads never evaluate an App fetcher, including on missing details"
         () => true,
     ] as const;
     const owner = { ...account, kind: "cloud" } as const;
-    for (const command of commands) await cloudWorld({ ...owner, ...command }, ...ports);
+    await cloudWorld({ ...owner, action: "client-directory" }, ...ports);
     assert(isThreadId(archiveId));
     for (const action of ["read", "archive-transcript"] as const)
         await assert.rejects(
