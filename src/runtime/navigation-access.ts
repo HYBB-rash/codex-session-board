@@ -18,7 +18,8 @@ export function bindWorkspaceNavigation(
     protect: boolean,
     open?: (target: LocalConversationTarget, owner: string) => Promise<unknown>,
 ) {
-    const id = crypto.randomUUID();
+    let id = crypto.randomUUID();
+    let suspended = false;
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const unavailable: NavigationChange = { page: { kind: "unavailable" }, reason: "initial" };
@@ -29,6 +30,7 @@ export function bindWorkspaceNavigation(
     panel.addEventListener(
         workspaceNavigationEvent,
         () => {
+            if (suspended) return;
             const value = panel.getAttribute(workspaceNavigation);
             if (!value) return;
             update = JSON.parse(value) as NavigationChange;
@@ -39,16 +41,19 @@ export function bindWorkspaceNavigation(
         },
         { signal },
     );
+    const visitEnd = (visit: string) => end ?? (suspended || id !== visit ? "closed" : undefined);
     const navigation: Navigation = {
         current: () => update.page,
         async open(target) {
             if (end) return end;
-            if (!open) return "unavailable";
+            if (!open || suspended) return "unavailable";
+            const visit = id;
             try {
-                await open(target, id);
-                return end ?? "opened";
+                await open(target, visit);
+                return visitEnd(visit) ?? "opened";
             } catch (error) {
-                if (end) return end;
+                const reason = visitEnd(visit);
+                if (reason) return reason;
                 throw error;
             }
         },
@@ -82,8 +87,26 @@ export function bindWorkspaceNavigation(
             return (!end && protect && preserveBoardOnArchive(id, target)) || (() => {});
         },
     };
+    function suspend() {
+        if (suspended) return;
+        suspended = true;
+        update = unavailable;
+        panel.removeAttribute(workspaceWatch);
+        panel.removeAttribute(workspaceNavigation);
+        panel.dispatchEvent(new Event(stopWorkspaceWatch));
+    }
     return {
-        id,
+        get id() {
+            return id;
+        },
+        suspend,
+        resume() {
+            if (!suspended || end) return;
+            suspended = false;
+            id = crypto.randomUUID();
+            panel.removeAttribute(workspaceNavigation);
+            panel.setAttribute(workspaceWatch, id);
+        },
         signal,
         navigation,
         end: () => end,
@@ -92,9 +115,7 @@ export function bindWorkspaceNavigation(
             end = reason;
             update = unavailable;
             lifetime.abort(reason);
-            panel.removeAttribute(workspaceWatch);
-            panel.removeAttribute(workspaceNavigation);
-            panel.dispatchEvent(new Event(stopWorkspaceWatch));
+            suspend();
             const pending = [...listeners];
             listeners.clear();
             for (const listener of pending) {

@@ -345,7 +345,8 @@ function startSessionServices(
         | undefined;
     let cloudPanel: HTMLElement | undefined;
     let recent: DesktopResults | undefined;
-    const board = connectBoard(desktop, () => mountedBoard, signal);
+    const activeBoard = () => (cloudPanel?.hidden ? undefined : mountedBoard);
+    const board = connectBoard(desktop, activeBoard, signal);
     function publishGeneration(generation?: string) {
         if (generation) cloudPanel?.setAttribute(cloudGeneration, generation);
         else cloudPanel?.removeAttribute(cloudGeneration);
@@ -423,7 +424,7 @@ function startSessionServices(
         changes.dropOtherAccounts(scope);
     });
     signal.addEventListener("abort", stopChanges, { once: true });
-    recent = connectResults(board, signal, () => mountedBoard?.owner);
+    recent = connectResults(board, signal, () => activeBoard()?.owner);
     relay(board, signal);
     observeDesktop(desktop, board, sends, cloud.observeInBackground, signal);
     return {
@@ -465,7 +466,8 @@ function startSessionServices(
                 ({ accountScope, threadId }, hint, inspect) => {
                     const owner = board.cloudAccount();
                     const generation = cloud.generation();
-                    if (mountedBoard || !generation || owner?.accountScope !== accountScope) return;
+                    if (activeBoard() || !generation || owner?.accountScope !== accountScope)
+                        return;
                     const target = { ...owner, threadId };
                     if (inspect)
                         void cloud
@@ -501,9 +503,16 @@ function startSessionServices(
                 }
             };
         },
-        mountPage(id, panel, layout, owner) {
+        mountPage(id, panel, layout, workspace) {
             if (id !== "session-board") return;
-            const page: NonNullable<typeof mountedBoard> = { layout, ...(owner && { owner }) };
+            const page: NonNullable<typeof mountedBoard> = workspace
+                ? {
+                      layout,
+                      get owner() {
+                          return workspace.id;
+                      },
+                  }
+                : { layout };
             mountedBoard = page;
             cloudPanel = panel;
             const pageId = crypto.randomUUID();
@@ -526,6 +535,7 @@ function startSessionServices(
             );
             const feature = bindBoardNavigation(layout, {
                 async request(path, body, origin) {
+                    const owner = workspace?.id;
                     switch (path) {
                         case "/api/cloud-workspace":
                             applyCloudWorkspace(
@@ -583,7 +593,7 @@ function startSessionServices(
                         },
                         { once: true },
                     );
-                    if (!connection) return cloud.open(id, owner, attempt);
+                    if (!connection) return cloud.open(id, workspace?.id, attempt);
                     return board.openBesideBoard(id, async (target) => {
                         attempt.signal.throwIfAborted();
                         if ((await layout.navigation.open(target)) !== "opened")

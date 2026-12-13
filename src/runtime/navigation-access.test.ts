@@ -106,3 +106,34 @@ test("the independent consumer detaches after synchronous terminal delivery", ()
     release();
     assert.equal(detached, 1);
 });
+
+test("a collapsed drawer retires its route and cannot adopt a delayed open on re-entry", async () => {
+    const anchor = workspaceAnchor();
+    let finish!: () => void;
+    const open = new Promise<void>((resolve) => {
+        finish = resolve;
+    });
+    const scope = bindWorkspaceNavigation(anchor as unknown as HTMLElement, true, () => open);
+    const first = scope.id;
+    let stops = 0;
+    anchor.addEventListener(stopWorkspaceWatch, () => stops++);
+    const request = scope.navigation.open(target);
+    scope.suspend();
+    scope.suspend();
+    assert.equal(stops, 1);
+    assert.equal(anchor.getAttribute(workspaceWatch), null);
+    assert.equal(await scope.navigation.open(target), "unavailable");
+    anchor.publish({ page, reason: "initial" });
+    assert.equal(scope.navigation.status(target), "unavailable");
+    scope.resume();
+    assert.notEqual(scope.id, first);
+    assert.equal(anchor.getAttribute(workspaceWatch), scope.id);
+    finish();
+    assert.equal(await request, "closed");
+    anchor.publish({ page, reason: "requested" });
+    assert.equal(scope.navigation.status(target), "current");
+    scope.stop("closed");
+    scope.resume();
+    assert.equal(stops, 2);
+    assert.equal(anchor.getAttribute(workspaceWatch), null);
+});

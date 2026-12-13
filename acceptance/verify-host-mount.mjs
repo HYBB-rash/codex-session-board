@@ -940,7 +940,8 @@ const fixture = `<!doctype html>
           !current.isConnected || !field.matches(":focus"))
         throw new Error("the drawer consumed composition input");
       leaked = 0;
-      if (escapeFrom(field) || current.isConnected || document.activeElement !== expand ||
+      if (escapeFrom(field) || current !== covered || !current.isConnected || !current.hidden ||
+          !current.inert || routeListeners.size || document.activeElement !== expand ||
           escapeFrom(expand, {repeat:true}) || leaked || unguarded)
         throw new Error("closing the drawer also armed the native stop handler");
       releaseEscape();
@@ -948,6 +949,13 @@ const fixture = `<!doctype html>
           !escapeFrom(expand) || !shortcut(expand, "k") || leaked !== 2 || unguarded !== 1)
         throw new Error("native Escape or search was not restored after key release");
       unguarded = 0;
+      expand.click();
+      await settle();
+      if (document.querySelector(page) !== current || root.activeElement !== field ||
+          routeListeners.size !== 1 || !workspace.inert)
+        throw new Error("reopening lost focus, replaced the board or duplicated the route");
+      field.remove();
+      root.getElementById("board-collapse").click();
     }
     window.removeEventListener("keydown", observe);
     window.removeEventListener("keydown", beforeHost, true);

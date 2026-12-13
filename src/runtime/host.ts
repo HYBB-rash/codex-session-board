@@ -54,7 +54,7 @@ export interface UiHostOptions {
         id: string,
         panel: HTMLElement,
         layout: NavigationLayout,
-        owner?: string,
+        owner?: { readonly id: string },
     ): (() => void) | undefined;
 }
 
@@ -130,6 +130,7 @@ interface ConversationOverlay {
 interface BoardDrawer {
     origin: HTMLElement;
     style: HTMLStyleElement;
+    focus?: HTMLElement;
     stopWatching(): void;
 }
 
@@ -152,6 +153,7 @@ interface HostState {
     autoOpen: boolean;
     autoOpened: boolean;
     page?: HostedPage;
+    parked?: HostedPage;
     modes?: ReturnType<typeof createModeMenu>;
     tasks?: ReturnType<typeof taskSidebarSurface>;
     applying: boolean;
@@ -854,9 +856,11 @@ async function openConversation(
     options?: Parameters<OpenConversation>[2],
 ): ReturnType<OpenConversation> {
     const page = host.page;
+    const visit = page?.workspace.id;
     if (page?.workspacePending) await page.workspacePending;
     if (
         !page ||
+        page.workspace.id !== visit ||
         host.page !== page ||
         !allowed(host, "open-conversation") ||
         !contentBox(!!page.drawer)
@@ -970,7 +974,6 @@ function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
         }
     `;
     document.head.append(style);
-    panel.setAttribute(WIDE_BOARD, "");
     const observer = new MutationObserver(() => {
         if (host.page?.panel === panel && panel.hasAttribute(workspaceRouteChanged))
             closePage(host, "target-changed");
@@ -979,51 +982,124 @@ function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
     return { origin, style, stopWatching: () => observer.disconnect() };
 }
 
+function rememberDrawerFocus({ panel, drawer, workspace }: HostedPage) {
+    const root = panel.firstElementChild?.shadowRoot;
+    if (!root || !drawer) return;
+    root.addEventListener(
+        "focusin",
+        () => {
+            const current = root.activeElement;
+            if (current instanceof HTMLElement && current.id !== BOARD_COLLAPSE)
+                drawer.focus = current;
+        },
+        { signal: workspace.signal },
+    );
+}
+
 function collapseBoard(host: HostState) {
-    if (!allowed(host, "collapse")) return;
-    const origin = host.page?.drawer?.origin;
-    closePage(host);
-    host.tasks?.reconcile(!!host.page?.drawer);
-    (origin?.isConnected
-        ? origin
-        : host.tasks?.container?.shadowRoot?.getElementById("board-expand")
-    )?.focus({ preventScroll: true });
+    const page = host.page;
+    if (!page?.drawer || !allowed(host, "collapse")) return;
+    const { panel, drawer } = page;
+    delete host.page;
+    host.parked = page;
+    host.cover(false);
+    panel.hidden = true;
+    panel.inert = true;
+    panel.removeAttribute(PAGE);
+    panel.removeAttribute(WIDE_BOARD);
+    page.workspace.suspend();
+    blockBoardBackground(page, null);
+    host.tasks?.reconcile(false);
+    const origin = drawer.origin.isConnected
+        ? drawer.origin
+        : host.tasks?.container?.shadowRoot?.getElementById("board-expand");
+    origin?.setAttribute("aria-expanded", "false");
+    origin?.focus({ preventScroll: true });
+    host.options.proof("drawer-collapsed", shellFacts(host));
+}
+
+function watchWorkspace(host: HostState, page: HostedPage) {
+    const id = page.workspace.id;
+    const owns = () => host.page === page && page.workspace.id === id;
+    const watching = host.options.watchWorkspace?.(id, !!page.drawer);
+    if (!watching) return;
+    page.workspacePending = watching
+        .then((watched) => {
+            if (watched !== true && owns()) reportFailure(host, "Workspace router unavailable");
+        })
+        .catch((error: unknown) => {
+            if (owns()) reportFailure(host, error);
+        })
+        .finally(() => {
+            if (owns()) delete page.workspacePending;
+        });
+}
+
+function createPage(host: HostState, id: string, origin?: HTMLElement): HostedPage {
+    const panel = document.createElement("section");
+    panel.setAttribute("data-codex-character-input-boundary", "");
+    (document.body ?? document.documentElement).append(panel);
+    const workspace = bindWorkspaceNavigation(panel, !!origin, host.options.openTarget);
+    const page: HostedPage = { id, panel, workspace, unmount: undefined };
+    if (origin) page.drawer = widenBoard(host, panel, origin);
+    return page;
+}
+
+function revealDrawer(panel: HTMLElement, drawer: BoardDrawer) {
+    const root = panel.firstElementChild?.shadowRoot;
+    const focus = drawer.focus;
+    if (focus?.isConnected && focus.checkVisibility({ visibilityProperty: true }))
+        focus.focus({ preventScroll: true });
+    if (!root?.activeElement) root?.getElementById(BOARD_COLLAPSE)?.focus({ preventScroll: true });
+    drawer.origin.setAttribute("aria-expanded", "true");
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        panel.firstElementChild?.animate(
+            [
+                { opacity: 0.5, clipPath: "inset(0 12% 0 0)" },
+                { opacity: 1, clipPath: "inset(0 0% 0 0)" },
+            ],
+            { duration: 180, easing: "cubic-bezier(.22,.78,.24,1)" },
+        );
+}
+
+function retainedDrawer(host: HostState, id: string) {
+    if (host.parked?.id === id && host.parked.panel.isConnected) return host.parked;
+    return undefined;
 }
 
 function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLElement): void {
     if (host.signal.aborted || !allowed(host, "switch-mode")) return;
-    closePage(host);
+    if (origin && host.page?.drawer) return;
+    const retained = origin && retainedDrawer(host, item.id);
+    if (!retained) closePage(host);
     if (host.signal.aborted || host.page) return;
-    const panel = document.createElement("section");
-    panel.setAttribute(PAGE, item.id);
-    (document.body ?? document.documentElement).append(panel);
-    const workspace = bindWorkspaceNavigation(panel, !!origin, host.options.openTarget);
-    const page: HostedPage = { id: item.id, panel, workspace, unmount: undefined };
-    if (origin) page.drawer = widenBoard(host, panel, origin);
+    delete host.parked;
+    const page = retained ?? createPage(host, item.id, origin);
+    const { panel, drawer } = page;
     host.page = page;
     host.cover(true);
-    panel.setAttribute("data-codex-character-input-boundary", "");
-    const owns = () => host.page === page;
-    const watching = host.options.watchWorkspace?.(workspace.id, !!origin);
-    if (watching)
-        page.workspacePending = watching
-            .then((watched) => {
-                if (watched !== true && owns()) reportFailure(host, "Workspace router unavailable");
-            })
-            .catch((error: unknown) => {
-                if (owns()) reportFailure(host, error);
-            })
-            .finally(() => {
-                delete page.workspacePending;
-            });
-    mountExtensionPage(host, page);
-    if (!owns()) return;
+    if (origin && drawer) {
+        drawer.origin = origin;
+        panel.setAttribute(WIDE_BOARD, "");
+    }
+    panel.setAttribute(PAGE, item.id);
+    panel.hidden = false;
+    panel.inert = false;
+    page.workspace.resume();
+    watchWorkspace(host, page);
+    if (!retained) {
+        mountExtensionPage(host, page);
+        rememberDrawerFocus(page);
+    }
+    if (host.page !== page) return;
     if (!page.unmount) panel.append(pageContent(host, item));
     place(host);
-    if (origin)
-        panel.firstElementChild?.shadowRoot?.getElementById(BOARD_COLLAPSE)?.focus({
-            preventScroll: true,
-        });
+    if (drawer) revealDrawer(panel, drawer);
+    reportPage(host, page, item);
+    markActiveItem(item.id);
+}
+
+function reportPage(host: HostState, page: HostedPage, item: SidebarItemRegistration) {
     const box = contentBox(!!page.drawer);
     host.options.proof("page-rendered", {
         id: item.id,
@@ -1032,10 +1108,9 @@ function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLE
         top: box?.y ?? null,
         width: box?.width ?? null,
         height: box?.height ?? null,
-        background: panel.style.background,
+        background: page.panel.style.background,
         ...shellFacts(host),
     });
-    markActiveItem(item.id);
 }
 
 function mountExtensionPage(host: HostState, page: HostedPage) {
@@ -1072,7 +1147,7 @@ function mountExtensionPage(host: HostState, page: HostedPage) {
                     },
                 }),
             },
-            drawer ? workspace.id : undefined,
+            drawer ? workspace : undefined,
         );
         if (owns()) page.unmount = unmount;
         else unmount?.();
@@ -1083,12 +1158,14 @@ function mountExtensionPage(host: HostState, page: HostedPage) {
 }
 
 function closePage(host: HostState, end: NavigationEnd = "closed"): void {
-    const page = host.page;
+    const page = host.page ?? host.parked;
     if (!page) return;
     delete host.page;
+    delete host.parked;
     host.cover(false);
     const { workspace, drawer, unmount, panel } = page;
     if (drawer) {
+        drawer.origin.setAttribute("aria-expanded", "false");
         drawer.stopWatching();
         drawer.style.remove();
     }
