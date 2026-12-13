@@ -24,3 +24,7 @@ export function readPriorityBlocks(data: unknown, scope: string, storeId: string
         throw new Error("优先级迁移回执无效，请核对主机与账号");
     return new Set<string>(record.blocked);
 }
+
+export function needsPriorityMigration(names: readonly string[]) {
+    return names.some((name) => name.startsWith("todo.") && name.endsWith(".json"));
+}

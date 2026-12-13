@@ -14,7 +14,7 @@ export interface PriorityFields {
 }
 
 export interface PriorityEdit extends PriorityRevision {
-    kind: "todo" | "session";
+    kind: "session";
     hostId: string;
     id: string;
     accountScope: string;

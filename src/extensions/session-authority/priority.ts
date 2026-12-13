@@ -1,3 +1,8 @@
+import {
+    needsPriorityMigration,
+    priorityGuardFile,
+    readPriorityBlocks,
+} from "../../migration/retirement-guard.js";
 import { serialQueue } from "../../runtime/requests.js";
 import {
     type DesktopConnection,
@@ -13,7 +18,6 @@ import {
     type PriorityEdit,
     type PriorityFields,
 } from "../priority-types.js";
-import { type TodoRecord, todoEditable } from "../todo/types.js";
 import {
     cacheHostTarget,
     createHostStore,
@@ -21,21 +25,17 @@ import {
     journalFileName,
     journalVersions,
 } from "./task-store.js";
-import type { TodoStoreTarget } from "./todo-store.js";
 
-type Kind = PriorityEdit["kind"];
-type Key = `${Kind}.${string}`;
+type Key = `session.${string}`;
 type StoredPriority = { version: number; value: Priority; operation: string };
-type TodoRead = { current: TodoStoreTarget; records: TodoRecord[] };
-type HostPriorities = ReturnType<typeof ownership> & {
+type HostPriorities = {
     target: HostStoreTarget;
-    todoStoreId: string;
+    blocked: Set<string>;
     values: Map<Key, StoredPriority>;
 };
-const unavailable = "任务优先级暂不可修改，请刷新看板";
+const unavailable = "会话优先级暂不可修改，请刷新看板";
 const conflict = "优先级已在另一端更新，请刷新后重试";
-const kinds = ["todo", "session"] as const;
-const keyOf = (kind: Kind, id: string): Key => `${kind}.${id}`;
+const keyOf = (id: string): Key => `session.${id}`;
 const editScope = ({ id, connection }: HostStoreTarget, visit: string) =>
     JSON.stringify([id, connection.epoch, visit]);
 
@@ -45,32 +45,10 @@ function decode(row: Partial<StoredPriority> | null, version: number): StoredPri
     return { version, value: row.value, operation: row.operation };
 }
 
-function ownership(records: TodoRecord[]) {
-    const todoByThread = new Map<string, string | null>();
-    let preparing = false;
-    for (const { id, phase } of records) {
-        if (phase.kind === "complete" && !phase.deleted) {
-            todoByThread.set(phase.threadId, todoByThread.has(phase.threadId) ? null : id);
-        } else if (phase.kind === "preparing") preparing = true;
-        else if ("threadId" in phase) todoByThread.set(phase.threadId, null);
-    }
-    return { todoByThread, preparing };
-}
-
-function sessionKey(
-    { todoByThread, preparing }: ReturnType<typeof ownership>,
-    id: string,
-): Key | undefined {
-    const todo = todoByThread.get(id);
-    if (todo === null) return;
-    if (todo) return keyOf("todo", todo);
-    return preparing ? undefined : keyOf("session", id);
-}
-
 function accepts(edit: Partial<PriorityEdit> | undefined): edit is PriorityEdit {
     return Boolean(
         edit &&
-            kinds.some((kind) => kind === edit.kind) &&
+            edit.kind === "session" &&
             isPriority(edit.value) &&
             Number.isSafeInteger(edit.version) &&
             (edit.version ?? -1) >= 0 &&
@@ -80,21 +58,8 @@ function accepts(edit: Partial<PriorityEdit> | undefined): edit is PriorityEdit 
     );
 }
 
-function editableKey(records: TodoRecord[], { kind, id }: PriorityEdit) {
-    if (kind === "session") return sessionKey(ownership(records), id);
-    return records.some((record) => record.id === id && todoEditable(record.phase.kind))
-        ? keyOf("todo", id)
-        : undefined;
-}
-
 export function createPriorities(
     desktop: DesktopConnection,
-    readTodos: (
-        connection: HostConnection,
-        account: string,
-        owner: SidebarContext,
-    ) => Promise<TodoRead>,
-    trackedTodos: (host: HostId, storeId: string) => TodoRecord[],
     proof: (stage: string, detail: Record<string, unknown>) => void,
 ) {
     const journal = createHostStore(desktop, "enhancer-priorities-v1", decode);
@@ -111,14 +76,23 @@ export function createPriorities(
         online.clear();
     }
 
-    async function load(target: HostStoreTarget, { current, records }: TodoRead) {
+    async function blocks(target: HostStoreTarget, names: string[]) {
+        if ((await journal.read(target, "identity")) !== target.id) throw new Error(unavailable);
+        if (names.includes(priorityGuardFile)) {
+            const guard = JSON.parse(await journal.read(target, priorityGuardFile));
+            return readPriorityBlocks(guard, target.scope, target.id);
+        }
+        if (needsPriorityMigration(names)) throw new Error("优先级旧库尚未核对");
+        return new Set<string>();
+    }
+
+    async function load(target: HostStoreTarget) {
         const names = await journal.fileNames(target);
+        const blocked = await blocks(target, names);
         const previous = hosts.get(target.connection.hostId);
-        const cached = previous?.target.id === target.id ? previous.values : undefined;
-        const entries = kinds.flatMap((kind) =>
-            [...journalVersions(names, `${kind}.`)].map(
-                ([id, { sequence }]) => [keyOf(kind, id), sequence] as const,
-            ),
+        const cached = previous?.target === target ? previous.values : undefined;
+        const entries = [...journalVersions(names, "session.")].map(
+            ([id, { sequence }]) => [keyOf(id), sequence] as const,
         );
         const values = new Map(
             await Promise.all(
@@ -134,25 +108,19 @@ export function createPriorities(
             ),
         );
         desktop.assertCurrent(target.connection);
-        const tracked = trackedTodos(current.connection.hostId, current.id);
-        return {
-            target,
-            values,
-            todoStoreId: current.id,
-            ...ownership(tracked.length ? tracked : records),
-        };
+        return { target, values, blocked };
     }
 
-    function refresh(account: string, owner: SidebarContext, reads: Map<HostId, TodoRead>) {
+    function refresh(account: string, owner: SidebarContext, routes: HostId[]) {
         const expected = scope;
         return enqueue(async () => {
             if (expected?.account !== account || scope !== expected) return;
             const confirmed = new Set<HostId>();
             await Promise.all(
-                [...reads].map(async ([host, result]) => {
+                routes.map(async (host) => {
                     try {
-                        const target = await targetFor(result.current.connection, account, owner);
-                        const observed = await load(target, result);
+                        const target = await targetFor(desktop.capture(host), account, owner);
+                        const observed = await load(target);
                         if (scope !== expected) return;
                         hosts.set(host, observed);
                         confirmed.add(host);
@@ -165,25 +133,22 @@ export function createPriorities(
         });
     }
 
-    function fields(
-        host: HostId,
-        kind: Kind,
-        id: string,
-        editable: boolean,
-    ): PriorityFields | undefined {
+    function fields(host: HostId, id: string, editable: boolean): PriorityFields | undefined {
         const observed = hosts.get(host);
-        if (!observed) return;
-        const key = kind === "todo" ? keyOf(kind, id) : sessionKey(observed, id);
-        const row = observed.values.get(key ?? keyOf("session", id));
+        if (
+            !observed ||
+            !online.has(host) ||
+            !isCurrentConnection(desktop, observed.target.connection)
+        )
+            return;
+        const key = keyOf(id);
+        const row = observed.values.get(key);
         const visit = scope?.visit;
-        if (!key && !row?.value) return;
         return {
             ...(row?.value && { priority: row.value }),
-            ...(key &&
-                editable &&
+            ...(editable &&
                 visit &&
-                online.has(host) &&
-                isCurrentConnection(desktop, observed.target.connection) && {
+                !observed.blocked.has(id) && {
                     priorityRevision: {
                         editScope: editScope(observed.target, visit),
                         recordKey: key,
@@ -191,12 +156,6 @@ export function createPriorities(
                     },
                 }),
         };
-    }
-
-    function updateOwnership() {
-        for (const [host, observed] of hosts)
-            if (online.has(host) && isCurrentConnection(desktop, observed.target.connection))
-                Object.assign(observed, ownership(trackedTodos(host, observed.todoStoreId)));
     }
 
     async function save(
@@ -211,12 +170,12 @@ export function createPriorities(
         const names = await journal.fileNames(target);
         const name = journalFileName(key, next);
         const alreadyPublished = names.includes(name);
-        const kind = key.startsWith("todo.") ? "todo" : "session";
-        const latest =
-            journalVersions(names, `${kind}.`).get(key.slice(kind.length + 1))?.sequence ?? 0;
+        const latest = journalVersions(names, "session.").get(edit.id)?.sequence ?? 0;
         if (!alreadyPublished && latest !== version) throw new Error(conflict);
         const record = alreadyPublished ? undefined : { version: next, operation, value };
         await verify();
+        if ((await blocks(target, await journal.fileNames(target))).has(edit.id))
+            throw new Error(unavailable);
         const actual = await journal.revision(target, key, next, record, beforeCommit);
         if (actual.operation !== operation || actual.value !== value) throw new Error(conflict);
     }
@@ -240,11 +199,13 @@ export function createPriorities(
                 edit.hostId !== connection.hostId
             )
                 throw new Error(unavailable);
-            const { records } = await readTodos(connection, account, owner);
-            const key = editableKey(records, edit);
+            const key = keyOf(edit.id);
             const target = await targetFor(connection, account, owner);
+            const observed = hosts.get(connection.hostId);
             if (
-                !key ||
+                observed?.target !== target ||
+                !online.has(connection.hostId) ||
+                observed.blocked.has(edit.id) ||
                 editScope(target, expected.visit) !== edit.editScope ||
                 key !== edit.recordKey
             )
@@ -255,5 +216,5 @@ export function createPriorities(
         });
     }
 
-    return { activate, refresh, updateOwnership, fields, edit };
+    return { activate, refresh, fields, edit };
 }

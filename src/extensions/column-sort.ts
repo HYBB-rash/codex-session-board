@@ -1,8 +1,8 @@
+import { activePlacement } from "./placement.js";
 export const columnSortValues = {
     field: ["updated_at", "created_at", "recent_reply_at"],
     direction: ["asc", "desc"],
 } as const;
-export const todoSortColumn = "todo";
 
 export interface SortPreference {
     field: (typeof columnSortValues.field)[number];
@@ -27,14 +27,14 @@ export function boardColumnSorts(
     recent: Record<string, true> = {},
 ) {
     return Object.fromEntries(
-        Object.entries(sorts).map(([column, preference]) => [
-            column,
-            column === todoSortColumn
-                ? preference
-                : sessionColumnSort(
-                      recent[column] ? { ...preference, field: "recent_reply_at" } : preference,
-                  ),
-        ]),
+        Object.entries(sorts)
+            .filter(([column]) => activePlacement(column))
+            .map(([column, preference]) => [
+                column,
+                sessionColumnSort(
+                    recent[column] ? { ...preference, field: "recent_reply_at" } : preference,
+                ),
+            ]),
     );
 }
 
