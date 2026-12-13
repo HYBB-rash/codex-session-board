@@ -32,7 +32,7 @@ flowchart TD
     B -.-> S
 ```
 
-UI 在模式切换获准后调用 `unmountUi()` 或 `mountUi()`。前者释放[界面宿主](../src/runtime/host.ts)、侧栏主会话订阅、看板定时器与浮窗导航。后者复用原服务。暂时缺少原生挂载点沿用[侧栏重挂规则](subsystems/sidebar.zh.md)。`stop()` 只用于退出、替换或初始化失败。即使没有界面，`pagehide` 仍会退役运行时。下一代按[连接归属](subsystems/desktop-requests.zh.md)和[恢复契约](subsystems/recovery.zh.md)重新核对。原生 Agent 由 Codex 持有。参见[打包重入回归](../acceptance/preload-reentry-fixture.cjs)。
+三模式共享[窗口宿主](../src/runtime/host.ts)和主会话订阅。收起[抽屉](subsystems/navigation.zh.md)后保留视图，暂停看板轮询和导航。完整卸载 `unmountUi()` 释放界面，`mountUi()` 复用原服务。暂时缺少原生挂载点沿用[侧栏重挂规则](subsystems/sidebar.zh.md)。`stop()` 只用于退出、替换或初始化失败。即使没有界面，`pagehide` 仍会退役运行时。下一代按[连接归属](subsystems/desktop-requests.zh.md)和[恢复契约](subsystems/recovery.zh.md)重新核对。原生 Agent 由 Codex 持有。参见[打包重入回归](../acceptance/preload-reentry-fixture.cjs)。
 
 原生挂载点和编辑器绑定依赖实际桌面构建。静态分析只能确定候选，需在目标构建的窗口中复验放置、导航、提交和卸载。[侧栏](subsystems/sidebar.zh.md) · [导航](subsystems/navigation.zh.md) · [Composer](subsystems/composer.zh.md)
 

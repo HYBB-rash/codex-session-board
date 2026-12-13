@@ -162,7 +162,7 @@ node dist/bin/codex-session-board.js mcp
 
 MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--state-dir`，或把 `CODEX_ENHANCER_STATE_DIR` 指向 Enhancer 的 `state/`。`stop` 核对实例后关闭网页服务。重新启动 Enhancer 可恢复网页服务。
 
-从增强入口启动，左上角保留官方的 ChatGPT 和 Codex，另有 Enhancer。部分账号的 ChatGPT 显示为 ChatGPT Work。选择 Enhancer 只切换侧栏。原版入口不加载增强层。已测版本见[三模式验收](acceptance/native-modes.zh.md)。
+从增强入口启动，左上角保留官方的 ChatGPT 和 Codex，另有 Enhancer。部分账号的 ChatGPT 显示为 ChatGPT Work。选择 Enhancer 后，在侧栏右边缘中间点拉手展开看板。点看板左边的拉手或按 Escape 收起。重新进入 Enhancer 时看板收起，展开可回到上次的位置。原版入口不加载增强层。已测版本见[三模式验收](acceptance/native-modes.zh.md)。
 
 ## 设置与迁移
 
