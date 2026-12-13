@@ -44,6 +44,7 @@ export function decideInteraction(
             return { owner: surface, allowed: conversation };
         case "native-search":
         case "native-navigation":
+            if (popup === "board-popup") return { owner: popup, allowed: false };
             return board ? { owner: surface, allowed: false } : { owner: "native", allowed: true };
     }
 }

@@ -28,8 +28,8 @@ export function interactionState(
         const dialog = root?.querySelector("dialog[open]");
         if (dialog) state.edit = dialog.ariaBusy === "true" ? "saving" : "editor";
     }
-    if (event?.key === "Escape" && (surface !== "native" || state.edit))
-        identifyPopup(state, event, root);
+    if (root?.querySelector(":popover-open")) state.popup = "board-popup";
+    else if (event?.key === "Escape") identifyPopup(state, event, root);
     return state;
 }
 
@@ -38,14 +38,15 @@ function identifyPopup(state: InteractionState, event: KeyboardEvent, root?: Sha
     const within = (selector: string) =>
         path.some((node) => node instanceof Element && node.matches(selector));
     if (
-        root?.querySelector(":popover-open") ||
         (!state.edit && root?.querySelector("#reply-reader:not([hidden])")) ||
         within(".recent-bubble, [data-action=side-chat-activity][aria-expanded=true]")
     )
         state.popup = "board-popup";
     else if (
-        visible(nativePopup) ||
-        (!state.edit && within(`dialog, [role=dialog], [role=menu], [${escapeBoundary}]:not(html)`))
+        state.surface !== "native" &&
+        (visible(nativePopup) ||
+            (!state.edit &&
+                within(`dialog, [role=dialog], [role=menu], [${escapeBoundary}]:not(html)`)))
     )
         state.popup = "native-popup";
 }

@@ -66,3 +66,13 @@ test("an active conversation retains its native menu and protects its parent dra
             allowed: true,
         });
 });
+
+test("an enhanced sidebar popup owns Escape and suppresses app shortcuts without a drawer", () => {
+    const sidebar = { surface: "native", popup: "board-popup" } as const;
+    assert.deepEqual(decideInteraction(sidebar, "escape"), { owner: "board-popup", allowed: true });
+    for (const action of ["native-search", "native-navigation"] as const)
+        assert.deepEqual(decideInteraction(sidebar, action), {
+            owner: "board-popup",
+            allowed: false,
+        });
+});

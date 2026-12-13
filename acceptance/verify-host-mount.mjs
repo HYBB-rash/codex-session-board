@@ -725,6 +725,7 @@ const fixture = `<!doctype html>
         return watchConversationRoute(router, target, id);
       },
       mountTasks({ container }, open) {
+        container.attachShadow({mode:"open"}).append(document.createElement("slot"));
         container.append(expand);
         expand.onclick = () => open(expand);
         return () => { expand.onclick = null; };
@@ -925,6 +926,27 @@ const fixture = `<!doctype html>
     const shortcut = (target, key, options = {}) => target.dispatchEvent(new KeyboardEvent("keydown", {
       key, bubbles: true, composed: true, cancelable: true, ctrlKey: true, ...options,
     }));
+    releaseEscape();
+    const picker = document.createElement("div");
+    picker.popover = "auto";
+    picker.tabIndex = 0;
+    expand.parentElement.shadowRoot.append(picker);
+    picker.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      picker.hidePopover();
+      expand.focus();
+    });
+    picker.showPopover();
+    picker.focus();
+    await settle();
+    if (shortcut(picker, "k") || escapeFrom(picker) || picker.matches(":popover-open"))
+      throw new Error("the sidebar picker lost keyboard ownership");
+    await settle();
+    if (escapeFrom(expand, {repeat:true}) || releaseEscape() || unguarded ||
+        document.documentElement.hasAttribute("data-codex-escape-boundary"))
+      throw new Error("the held sidebar dismissal leaked into native stop confirmation");
+    picker.remove();
     let leaked = 0;
     const observe = event => { if (event.key === "Escape" || event.key === "k") leaked++; };
     window.addEventListener("keydown", observe);

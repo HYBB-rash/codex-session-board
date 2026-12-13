@@ -239,10 +239,39 @@ async function verifyBoardInput(client, { key, boardRoot, clickControl }) {
     assert.equal(await client.evaluate(`${boardRoot}.activeElement === ${search}`), true);
 }
 
+async function closeSidebarPicker(client, actions) {
+    const { taskRoot, clickControl, key } = actions;
+    const trigger = `${taskRoot}.getElementById('sidebar-project-scope')`;
+    await until(
+        () => client.evaluate(`${trigger}?.checkVisibility({visibilityProperty:true})`),
+        "visible sidebar picker",
+    );
+    await clickControl(client, trigger);
+    await until(
+        () => client.evaluate(`!!${taskRoot}.querySelector(':popover-open')`),
+        "expanded project menu",
+    );
+    await heldEscape(client);
+    await until(
+        () =>
+            client.evaluate(
+                `!${taskRoot}.querySelector(':popover-open') && ${taskRoot}.activeElement === ${trigger}`,
+            ),
+        "one Escape closed only the sidebar picker",
+    );
+    await key(client, "Escape", 27);
+    await wait(350);
+}
+
 async function verifyKeyboard(client, actions, id, checkTurn, readTurn) {
     const { taskRoot, boardRoot, pageRoot, key, clickControl, visibleThread } = actions;
     const trigger = `${taskRoot}.getElementById('board-expand')`;
     const visible = `document.querySelector("${pageRoot}")?.checkVisibility({visibilityProperty:true})`;
+    await closeSidebarPicker(client, actions);
+    const afterPicker = await readTurn();
+    mark("sidebar-picker-escape", { id, turn: afterPicker.id, status: afterPicker.status });
+    assert.equal(afterPicker.status, "inProgress", "holding Escape in the sidebar armed a stop");
+    await checkTurn();
     assert.equal(
         await nativeSearch(client, key),
         true,
