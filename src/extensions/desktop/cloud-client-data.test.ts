@@ -262,3 +262,34 @@ test("desktop read, open, archive text and write requests keep the selected orig
     assert.partialDeepStrictEqual(await invoke({ action: "read", expectedOrigin: "tpp" }), { id });
     assert.throws(() => parseCloudRequest({ action: "read", id, expectedOrigin: {} }));
 });
+
+test("Chat asynchronous activity vetoes stale completion without inventing a new turn", async () => {
+    for (const asyncStatus of [5, 6, 7]) {
+        const data = await readClientData(
+            {
+                readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+                readPage: async () => ({
+                    entries: [{ ...row, conversationOrigin: null, asyncStatus }],
+                    nextCursor: null,
+                }),
+            },
+            {
+                getQueryCache: () => ({
+                    getAll: () => [
+                        query(key, {
+                            ...detail,
+                            conversation_origin: null,
+                            async_status: asyncStatus,
+                        }),
+                    ],
+                }),
+            },
+            account,
+            () => {},
+            () => true,
+        );
+        const current = data.directory.conversations[0];
+        assert.equal(current?.running, true);
+        assert.equal(current?.activity?.phase ?? null, null);
+    }
+});

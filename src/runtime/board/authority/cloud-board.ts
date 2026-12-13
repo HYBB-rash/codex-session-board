@@ -188,7 +188,7 @@ function cloudWriteActions(
     pending?: CloudChange,
     retryable = false,
 ) {
-    const canWrite = writes && writableCloudOrigin(row.origin);
+    const canWrite = writes && !row.nativeReadOnly && writableCloudOrigin(row.origin);
     const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
     const canEditMetadata = canWrite && !row.archived;
     return {

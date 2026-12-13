@@ -201,6 +201,11 @@ function latestTerminal(messages: Message[], promptIndex: number) {
     for (const entry of messages.slice(0, promptIndex)) {
         const status = terminalStatus(entry);
         if (status) return { entry, status };
+        if (
+            visibleAssistant(entry) &&
+            object<"content_type">(entry.content)?.content_type !== "reasoning_recap"
+        )
+            return;
     }
     return undefined;
 }
@@ -221,6 +226,7 @@ function observedCloudPhase(
         ? (promptAt ?? null)
         : (cloudTime(terminal?.entry.update_time) ??
           (status === "failed" ? cloudTime(terminal?.entry.create_time) : null));
+    if (at !== null && promptAt !== undefined && at < promptAt) return { ...activity, phase: null };
     if (status === "interrupted")
         return { ...activity, phase: null, unattributedInterruptionAt: at };
     const decision =

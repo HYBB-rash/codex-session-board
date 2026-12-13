@@ -145,6 +145,7 @@ function populate(
         if (conflicts.has(id) || pending.has(id)) continue;
         const match = matchingDetail(row, details.get(id), account);
         if (!match) continue;
+        if (match.detail.nativeReadOnly) row.nativeReadOnly = true;
         if (row.archived) {
             transcripts.set(id, match.raw);
             row.transcriptLoaded = true;

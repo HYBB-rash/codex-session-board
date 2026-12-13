@@ -21,6 +21,7 @@ export interface CloudConversation {
     createdAt: number | null;
     updatedAt: number | null;
     running?: boolean;
+    nativeReadOnly?: true;
     activity?: CloudActivity | null;
     recordEvidence?: CloudRecordEvidence | undefined;
     recentReplyAt?: number | null;
@@ -119,6 +120,20 @@ export function isCloudProjectId(value: unknown): value is string {
     return typeof value === "string" && /^g-[a-z]-[\da-z-]{1,100}$/i.test(value);
 }
 
+function clientActivity(
+    raw: Partial<Record<"async_status" | "conversation_origin" | "is_read_only", unknown>>,
+    exact: boolean,
+) {
+    const busy =
+        raw.async_status === 7 ||
+        (raw.conversation_origin == null && (raw.async_status === 5 || raw.async_status === 6));
+    return {
+        ...((busy || raw.async_status === 3) && { running: true }),
+        ...(raw.is_read_only === true && { nativeReadOnly: true as const }),
+        ...(exact && { activity: busy ? null : cloudActivity(raw, raw.async_status === 3) }),
+    };
+}
+
 export function cloudConversation(value: unknown, exact = false): CloudConversation {
     const raw = object<
         | "id"
@@ -130,6 +145,7 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
         | "create_time"
         | "update_time"
         | "async_status"
+        | "is_read_only"
     >(value);
     const id = raw?.[exact ? "conversation_id" : "id"];
     if (!raw || !isThreadId(id) || typeof raw.is_archived !== "boolean")
@@ -149,8 +165,7 @@ export function cloudConversation(value: unknown, exact = false): CloudConversat
         archived: raw.is_archived,
         createdAt: cloudTime(raw.create_time),
         updatedAt: cloudTime(raw.update_time),
-        ...(raw.async_status === 3 && { running: true }),
-        ...(exact && { activity: cloudActivity(raw, raw.async_status === 3) }),
+        ...clientActivity(raw, exact),
     };
 }
 

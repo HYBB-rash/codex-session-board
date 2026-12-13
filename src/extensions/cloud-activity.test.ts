@@ -184,3 +184,17 @@ test("tool failures and hidden response records do not terminate an otherwise un
     assert.equal(next?.phase?.state, "review");
     assert.equal(next?.replyAt, 50);
 });
+
+test("newer unfinished output and inverted timestamps invalidate an older terminal reply", () => {
+    const mapping = {
+        user: { parent: null, message: prompt("turn", 10) },
+        previous: { parent: "user", message: answer },
+        latest: {
+            parent: "previous",
+            message: { ...answer, id: "new", status: "in_progress", end_turn: false },
+        },
+    };
+    assert.equal(cloudActivity({ current_node: "latest", mapping }, false)?.phase, null);
+    mapping.user.message.create_time = 30;
+    assert.equal(cloudActivity({ current_node: "previous", mapping }, false)?.phase, null);
+});
