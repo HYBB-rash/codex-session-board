@@ -10,6 +10,7 @@ import {
     sessionRevision,
 } from "../session";
 import { matchesSession, matchesSessionEdit, type SessionChanges } from "../session-changes";
+import { retainCloudPlacement } from "./drafts";
 import type SessionEditor from "./SessionEditor.vue";
 
 export interface EditorPorts {
@@ -148,6 +149,7 @@ export async function saveSessionEdit(
         state === "deferred" ? (edit.deferReason ?? session.deferReason ?? null) : null;
     const patch =
         state === undefined ? { note } : { state: state ?? session.state, note, deferReason };
+    const confirmedPlacement = retainCloudPlacement(session, state, edit.deferReason);
     const done = ports.changes.patch(accountScope, session, patch);
     ports.invalidateSnapshot();
     try {
@@ -177,6 +179,7 @@ export async function saveSessionEdit(
         ports.invalidateSnapshot();
         done();
     }
+    confirmedPlacement?.();
 }
 
 function confirmedTitle(card?: BoardSession) {

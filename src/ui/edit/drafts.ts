@@ -1,9 +1,13 @@
+import { isCloudState } from "../../extensions/session-intent.js";
+import { object } from "../../object.js";
 import type { BoardSession } from "../session";
 import { tryBrowserStorage } from "../shared/browser-storage";
 
 const transientNotes = new Map<string, string>();
 
 function draftKey(card: BoardSession) {
+    if (card.cloudManaged)
+        return `cloud-note:${JSON.stringify([card.accountScope, card.cloudSource, card.id])}`;
     const key = [card.hostId || "local", card.threadId || card.id];
     return `card-note:${JSON.stringify(card.accountScope ? [card.accountScope, ...key] : key)}`;
 }
@@ -48,9 +52,50 @@ interface FailedEdit {
 
 const failedEdits = new Map<string, FailedEdit>();
 
+export function retainCloudPlacement(card: BoardSession, state: unknown, deferReason?: string) {
+    if (!card.cloudManaged || !card.accountScope || !isCloudState(state)) return;
+    const key = `pending:${draftKey(card)}`;
+    const receipt = JSON.stringify({
+        token: crypto.randomUUID(),
+        version: card.version,
+        inputVersion: card.inputVersion,
+        state,
+        deferReason,
+    });
+    tryBrowserStorage(() => sessionStorage.setItem(key, receipt));
+    return () =>
+        tryBrowserStorage(() => {
+            if (sessionStorage.getItem(key) === receipt) sessionStorage.removeItem(key);
+        });
+}
+
+function pendingCloudPlacement(card: BoardSession): FailedEdit | undefined {
+    if (!card.cloudManaged || !card.accountScope) return;
+    return tryBrowserStorage(() => {
+        const raw = sessionStorage.getItem(`pending:${draftKey(card)}`);
+        if (!raw) return;
+        const pending = object<"version" | "inputVersion" | "state" | "deferReason">(
+            JSON.parse(raw),
+        );
+        if (
+            pending?.version !== card.version ||
+            pending.inputVersion !== card.inputVersion ||
+            !isCloudState(pending.state)
+        )
+            return;
+        return {
+            state: pending.state,
+            deferReason: typeof pending.deferReason === "string" ? pending.deferReason : "",
+            message: "上次保存未确认，请核对管理状态后保存或取消。",
+        };
+    });
+}
+
 export function failedEdit(card: BoardSession, update?: FailedEdit | null) {
     const key = draftKey(card);
-    if (update === null) failedEdits.delete(key);
-    else if (update) failedEdits.set(key, update);
-    return failedEdits.get(key);
+    if (update === null) {
+        failedEdits.delete(key);
+        if (card.cloudManaged) tryBrowserStorage(() => sessionStorage.removeItem(`pending:${key}`));
+    } else if (update) failedEdits.set(key, update);
+    return failedEdits.get(key) ?? pendingCloudPlacement(card);
 }
