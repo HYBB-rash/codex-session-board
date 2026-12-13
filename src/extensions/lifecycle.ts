@@ -41,6 +41,9 @@ function compatiblePhase(current: CardRecord, previous: Phase, phase: Phase) {
         (previous.state === phase.state ||
             (previous.reason === "本轮执行已中断，原因尚未核实。" &&
                 phase.termination === "completed" &&
+                current.pendingPhaseKey === undefined &&
+                (current.phaseKey === undefined || current.phaseKey === previous.key) &&
+                (current.manualTurnId === undefined || current.manualTurnId === phase.turnId) &&
                 phase.correction?.version === current.version &&
                 phase.correction.input === current.inputKey))
     );

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runtimePhase, runtimeState, turnInput } from "./activity.js";
 import type { Thread, Turn } from "./desktop/connection.js";
+import { canUseHostPhase, observeHostPhase } from "./lifecycle.js";
+import type { CardRecord } from "./session-record.js";
 
 test("runtime evidence only produces supported lifecycle decisions", () => {
     const samples: Array<[Thread["status"], Pick<Turn, "status" | "completedAt">, string]> = [
@@ -97,4 +99,53 @@ test("an unload, idle observer or a timestamp cannot certify an interruption", (
                 null,
             );
         }
+});
+
+test("repair evidence cannot override a concurrent decision, a pending operation or a new branch", () => {
+    const turn = {
+        id: "original",
+        status: "completed" as const,
+        items: [{ type: "userMessage", id: "first" }],
+    };
+    const input = turnInput(turn);
+    const completed = runtimePhase({ type: "idle" }, turn);
+    assert(input && completed);
+    const proof = { ...completed, correction: { input, version: 7 } };
+    const key = JSON.stringify([turn.id, "blocked", []]);
+    const record: CardRecord = {
+        version: 7,
+        note: "keep",
+        inputVersion: 6,
+        inputKey: input,
+        phaseKey: key,
+        execution: {
+            key,
+            turnId: turn.id,
+            state: "blocked",
+            terminal: true,
+            at: 5,
+            reason: "本轮执行已中断，原因尚未核实。",
+        },
+    };
+    const order = [turn.id];
+    assert(canUseHostPhase(proof, record, order));
+    for (const change of [
+        { version: 8 },
+        { inputKey: "other" },
+        { pendingPhaseKey: "pending" },
+        { phaseKey: "different" },
+        { manualTurnId: "newer" },
+    ]) {
+        const current = { ...record, ...change };
+        assert.equal(observeHostPhase(current, proof, order), undefined, JSON.stringify(change));
+    }
+    for (const branch of [["later", turn.id], [turn.id, turn.id], ["unrelated"]])
+        assert.equal(observeHostPhase(record, proof, branch), undefined);
+    const interrupted = runtimePhase(
+        { type: "idle" },
+        { ...turn, status: "interrupted" },
+        "interrupted",
+    );
+    assert(interrupted);
+    assert.equal(observeHostPhase({ ...record, execution: interrupted }, proof, order), undefined);
 });

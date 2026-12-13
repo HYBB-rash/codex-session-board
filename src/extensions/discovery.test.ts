@@ -5633,11 +5633,11 @@ test("a scoped stop receipt does not end a turn without a durable boundary", asy
     assert.match(card.reason ?? "", /停止/);
 });
 
-for (const [host, version, tail, manual] of [
-    [localHostId, 2, false, false],
-    [remoteName, 8, false, false],
-    [remoteName, 7, true, false],
-    [localHostId, 4, true, true],
+for (const [host, version, inputVersion, tail, manual] of [
+    [localHostId, 2, 2, false, false],
+    [remoteName, 8, 7, false, false],
+    [remoteName, 7, 6, true, false],
+    [localHostId, 4, 1, true, true],
 ] as const) {
     test(`an older false interruption at v${version} needs the same input, official branch and durable completion`, async (context) => {
         const { settings, native, service } = fixture(context);
@@ -5663,7 +5663,7 @@ for (const [host, version, tail, manual] of [
         const record: CardRecord = {
             note: "keep",
             priority: "medium",
-            inputVersion: 1,
+            inputVersion,
             inputKey,
             manual,
             version,
@@ -5713,6 +5713,16 @@ for (const [host, version, tail, manual] of [
         await refresh();
         assert.equal(service.snapshot().sessions.length, 0);
         turn.items = [{ type: "userMessage", id: "message" }];
+        native.timelinePage = () => {
+            throw Object.assign(new Error("unsupported"), { code: -32601 });
+        };
+        await refresh();
+        assert.equal(service.snapshot().recoveringSessions.length, 1);
+        delete native.timelinePage;
+        native.timeline = () => [{ ...boundary, status: "failed" }];
+        await refresh();
+        assert.equal(service.snapshot().recoveringSessions.length, 1);
+        native.timeline = () => [boundary];
         if (tail)
             native.timelinePage = ({ cursor }) =>
                 cursor
@@ -5740,6 +5750,11 @@ for (const [host, version, tail, manual] of [
         assert.equal(saved.schemaVersion, 2);
         assert.equal(saved.record, undefined);
         assert.equal(saved.session.execution.termination, "completed");
+        assert.equal(saved.session.inputVersion, inputVersion);
+        assert.equal(saved.session.inputKey, inputKey);
+        assert.equal(saved.session.execution.observedOn.thread, first);
+        assert.equal(saved.session.execution.observedOn.scope, scope);
+        assert.equal(saved.session.execution.observedOn.route, host);
         assert.equal(saved.session.priority, "medium");
         assert.equal(saved.session.manual, manual);
         assert.equal(saved.session.deferred?.reason, manual ? "keep" : undefined);
