@@ -108,34 +108,28 @@ test("renderer archive patches publish together after every transform succeeds",
     }
 });
 
-test("the startup patch and added renderer assets are published in one archive", (context) => {
+test("an unregistered legacy overlay cannot serve as installer stock", (context) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codex-enhancer-asar-"));
     context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const archivePath = path.join(directory, "app.asar");
-    createArchive(archivePath, [{ path: "main.js", data: "start()" }]);
-    const stock = fs.readFileSync(archivePath);
-    const startup = Buffer.from("startPatched()");
-    const change = [["main.js", () => startup]] as const;
-    assert.throws(
-        () =>
-            patchEntries(archivePath, change, {
-                name: "main.js",
-                files: new Map([["boot.js", Buffer.from("boot()")]]),
-            }),
-        /cannot be added/,
-    );
-    assert.deepEqual(fs.readFileSync(archivePath), stock);
-
-    const files = new Map([
-        ["boot.js", Buffer.from("boot()")],
-        ["composer.js", Buffer.from("composer()")],
-    ]);
-    patchEntries(archivePath, change, { name: "todo", files });
-    withArchive(archivePath, (archive) => {
-        assert.deepEqual(readEntry(archive, "main.js"), startup);
-        for (const [file, bytes] of files)
-            assert.deepEqual(readEntry(archive, `todo/${file}`), bytes);
-    });
+    for (const path of ["codex-enhancer-todo/boot.js", "webview/assets/348410.74c471ad5c.js"]) {
+        createArchive(archivePath, [
+            { path: "main.js", data: "start()" },
+            { path, data: "window.__codexEnhancerTodoNative = {}" },
+        ]);
+        const contaminated = sha256File(archivePath);
+        assert.throws(
+            () =>
+                patchStartupArchive(
+                    archivePath,
+                    "main.js",
+                    Buffer.from(loaderStub()),
+                    contaminated,
+                ),
+            /stock renderer/,
+        );
+        assert.equal(sha256File(archivePath), contaminated);
+    }
 });
 
 test("startup installation rejects a mismatched original or a duplicate loader", (context) => {

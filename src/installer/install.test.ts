@@ -216,12 +216,11 @@ test("a 0.4.3 copy drops the legacy renderer by rebuilding only from the verifie
     const app = fixture(context);
     const { state } = app.install();
     const fresh = sha256File(app.target);
-    const overlay = "codex-enhancer-todo";
-    patchEntries(
-        app.target,
-        [["main.js", (entry) => Buffer.concat([entry, Buffer.from("/* previous renderer */")])]],
-        { name: overlay, files: new Map([["boot.js", Buffer.from("legacy()")]]) },
-    );
+    createArchive(app.target, [
+        { path: "package.json", data: '{"main":"main.js"}' },
+        { path: "main.js", data: loaderStub() + "legacy();" },
+        { path: "codex-enhancer-todo/boot.js", data: "legacy()" },
+    ]);
     const patchedSha256 = sha256File(app.target);
     const old = {
         ...state,

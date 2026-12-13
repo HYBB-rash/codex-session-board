@@ -203,7 +203,6 @@ test("the official session record requires the native account for both request s
 
 for (const [channel, initial, replacement] of [
     ["task-cache", [{ id: boardId }], []],
-    ["todo-cache", [{ id: boardId }], []],
     ...(process.platform === "linux"
         ? [
               [
