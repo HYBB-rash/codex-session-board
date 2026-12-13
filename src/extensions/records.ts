@@ -4,6 +4,7 @@ import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-fil
 import { readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
+import { writableCloudOrigin } from "./desktop/cloud-mutation.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type CloudLifecycleWrite, decideCloudWrite, sameLifecycle } from "./lifecycle.js";
@@ -249,6 +250,8 @@ function validManagedCommit(
     { record, lifecycle, id }: RecordWrite,
 ) {
     const old = previous ? readCardRecord(previous) : emptyRecord;
+    if (record.cloudOrigin !== undefined && !writableCloudOrigin(record.cloudOrigin)) return false;
+    if (old.cloudOrigin !== undefined && old.cloudOrigin !== record.cloudOrigin) return false;
     if (
         lifecycle?.kind === "observe" &&
         (record.note !== old.note || record.priority !== old.priority)

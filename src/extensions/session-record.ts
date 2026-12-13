@@ -1,4 +1,5 @@
 import type { Phase } from "./activity.js";
+import type { WritableCloudOrigin } from "./desktop/cloud-mutation.js";
 import type { BoardState } from "./placement.js";
 import type { Priority } from "./priority-types.js";
 
@@ -16,6 +17,7 @@ export interface CardRecord {
     manualTurnId?: string;
     phaseKey?: string;
     cloudPhaseAt?: number;
+    cloudOrigin?: WritableCloudOrigin;
     pendingPhaseKey?: string;
     previewTurnId?: string;
     selectedAt?: number;

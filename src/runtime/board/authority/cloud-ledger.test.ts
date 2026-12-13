@@ -342,7 +342,7 @@ test("a detail dispatched before a client summary cannot restore lost save acces
     await access(await edit(current), current.owner);
 });
 
-for (const change of [{ origin: "unsupported" }, { running: true }]) {
+for (const change of [{ origin: "unsupported" }, { origin: null }, { running: true }]) {
     test(`a client row with ${JSON.stringify(change)} retires stale edit access for that turn`, async (t) => {
         const { read, edit, disk, access } = accessFixture(t, "tpp");
         const before = disk();
@@ -445,6 +445,7 @@ function ledgerView(
     });
     return {
         board,
+        snapshot: () => board.snapshot(base(), true, true),
         edit: (card: BoardSession, fields: object) =>
             board.edit(base(), { ...sessionRevision(card), ...fields }),
         async show(identity = current, history = false) {
@@ -574,3 +575,29 @@ for (const [view, origin] of views) {
         });
     }
 }
+
+test("a reused native ID cannot carry a saved note to another origin after restart", async (t) => {
+    const directory = installation(t);
+    saveCloudWorkspace(directory, current.scope, true);
+    const work = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
+    const card = await work.show();
+    await work.edit(card, { intent: "save-note", note: "Work only" });
+    const chat = ledgerView(createBoardAuthority(directory, "official"), null);
+    const view = await chat.snapshot();
+    assert.deepEqual(view.sessions, []);
+    assert(!JSON.stringify(view).includes("Work only"));
+    await assert.rejects(chat.board.verifyEdit(card.id));
+    const reopened = ledgerView(createBoardAuthority(directory, "desktop"), "tpp");
+    assert.equal((await reopened.show()).note, "Work only");
+});
+
+test("a detail receipt cannot bind the opposite origin to a newly saved record", async (t) => {
+    const { edit, disk, access } = accessFixture(t, "tpp");
+    const before = disk();
+    const write = await edit(current);
+    await assert.rejects(
+        access({ ...write, record: { ...write.record, cloudOrigin: null } }, current.owner),
+        /来源/,
+    );
+    assert.equal(disk(), before);
+});
