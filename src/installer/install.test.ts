@@ -23,6 +23,22 @@ function mockMacSigning(context: TestContext, compiled: string): void {
     context.mock.method(copies, "restoreMacMetadata", () => {});
 }
 
+function mockStockBuild(context: TestContext, compiled: string, archive: string) {
+    if (process.platform === "darwin") {
+        const signing = load(path.join(compiled, "mac/signing.js"));
+        return context.mock.method(signing, "verifyOfficialCopy", () => "official");
+    }
+    const rpm = load(path.join(compiled, "official-rpm.js"));
+    const empty = sha256File(path.join(path.dirname(archive), "codex"));
+    return context.mock.method(rpm, "requireCompatibleBuild", () => ({
+        archiveSha256: sha256File(archive),
+        rendererSha256: sha256File(path.join(path.dirname(archive), "webview.asar")),
+        binarySha256: empty,
+        backendSha256: empty,
+        launcherSha256: empty,
+    }));
+}
+
 function fixture(context: TestContext) {
     const root = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()), "enhancer-install-"));
     const mac = process.platform === "darwin";
@@ -55,6 +71,9 @@ function fixture(context: TestContext) {
         );
     } else {
         fs.writeFileSync(path.join(source, "ChatGPT"), "");
+        fs.writeFileSync(path.join(source, "codex-launcher"), "");
+        fs.writeFileSync(path.join(resources, "codex"), "");
+        createArchive(path.join(resources, "webview.asar"), []);
         fs.writeFileSync(path.join(source, "version"), "1.0");
         fs.writeFileSync(path.join(resources, "linux-package-metadata.json"), '{"version":"1.0"}');
         fs.writeFileSync(path.join(resources, "owl-electron-app.json"), "{}");
@@ -72,7 +91,8 @@ function fixture(context: TestContext) {
     const installer = load(path.join(compiled, "install.js")) as typeof import("./install.js");
     const uninstaller = load(path.join(compiled, "restore.js")) as typeof import("./restore.js");
     mockMacSigning(context, compiled);
-    return { ...installer, ...uninstaller, archive, link, receipt, state, target };
+    const stock = mockStockBuild(context, compiled, archive);
+    return { ...installer, ...uninstaller, archive, link, receipt, state, target, stock };
 }
 
 function failReceiptRename(context: TestContext, receipt: string) {
@@ -222,4 +242,18 @@ test("a 0.4.3 copy drops the legacy renderer by rebuilding only from the verifie
     assert.equal(sha256File(app.target), fresh);
     assert.equal(app.install().action, "unchanged");
     assert.equal(app.restore().archiveHash, sha256File(app.archive));
+});
+
+test("an unverified original or replaced installation cannot be patched over", (context) => {
+    const app = fixture(context);
+    const { state } = app.install();
+    app.writeState({ ...state, patchVersion: "0.4.3" });
+    app.stock.mock.mockImplementation(() => {
+        throw new Error("unknown build");
+    });
+    assert.throws(app.install, /unknown build/);
+    assert.equal(sha256File(app.target), state.files.archive.patchedSha256);
+    fs.copyFileSync(app.archive, app.target);
+    assert.throws(app.install, /changed after installation/);
+    assert.equal(sha256File(app.target), state.files.archive.originalSha256);
 });

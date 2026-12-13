@@ -1,11 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256File } from "./asar.js";
-import { PATCH_VERSION } from "./constants.js";
 import { type Detection, detect, findSystemApp } from "./detect.js";
 import { type InstallState, readState } from "./install.js";
 import { verifyBundleState } from "./mac/copy.js";
-import { hasStartupLoader } from "./startup-archive.js";
+import { hasStartupLoader, requiresLoaderUpgrade } from "./startup-archive.js";
 
 export interface Assessment {
     result: "not-installed" | "patch-stale" | "removed" | "installed";
@@ -40,7 +39,10 @@ export function assess(state: InstallState | null, current: Detection): Assessme
               ]
             : [
                   [hash !== archive.patchedSha256, "archive-hash-changed"],
-                  [state.patchVersion !== PATCH_VERSION, "loader-upgrade-required"],
+                  [
+                      requiresLoaderUpgrade(archivePath, state.patchVersion),
+                      "loader-upgrade-required",
+                  ],
                   [!sentinel, "loader-missing"],
                   [current.codexVersion !== state.app.codexVersion, "copy-version-changed"],
                   [current.runtimeType !== state.app.runtimeType, "runtime-type-changed"],
