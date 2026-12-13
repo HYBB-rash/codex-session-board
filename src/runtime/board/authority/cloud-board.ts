@@ -734,7 +734,7 @@ export function createCloudBoard(
     }
 
     function pendingClientPhase(active: Visit, row: CloudConversation, record?: CardRecord) {
-        if (!observableClientRow(row)) return;
+        if (active.client?.unavailable.has(row.id) || !observableClientRow(row)) return;
         if (!observationCanCommit(active, row.id, row.activity, record)) return;
         settleInterruption(active, row.id, row.activity, record);
         if (!row.activity.phase || !observeCloudRecord(record, row.activity, active.since)) return;
@@ -766,7 +766,7 @@ export function createCloudBoard(
 
     function retainMissing(directory: ClientDirectory, previous?: CloudDirectory) {
         const live = new Set(directory.conversations.map((row) => row.id));
-        const unavailable = new Set(directory.conflicts);
+        const unavailable = new Set([...directory.conflicts, ...(directory.unverified ?? [])]);
         for (const old of previous?.conversations ?? []) {
             if (live.has(old.id)) continue;
             if (old.archived) {
@@ -1054,6 +1054,7 @@ export function createCloudBoard(
         const { previous, available } = prepareObservation(active, id);
         if (
             !previous ||
+            active.client?.unavailable.has(id) ||
             previous.archived ||
             !writableCloudOrigin(previous.origin) ||
             active.unsettled.has(id) ||

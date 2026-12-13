@@ -139,7 +139,10 @@ export async function probeCloudClient(
         : ({ state: "unsupported" } as const);
     current();
     const directory =
-        "rows" in result && (result.invalid || result.conflicts.size)
+        "rows" in result &&
+        (result.invalid ||
+            result.conflicts.size ||
+            (result.state === "local-end" && result.pending.size))
             ? { state: "unverified" as const }
             : result.state === "local-end"
               ? {

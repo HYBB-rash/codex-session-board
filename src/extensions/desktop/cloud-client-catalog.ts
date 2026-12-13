@@ -28,7 +28,7 @@ function statusFor(value: unknown, hostId: string) {
     return { revision: Number(revision), catalogComplete: isComplete };
 }
 
-export type ClientRows = ReturnType<typeof clientRows>;
+type ClientRows = ReturnType<typeof clientRows>;
 
 function clientRows() {
     const rows = new Map<ThreadId, CloudConversation>();
@@ -101,14 +101,66 @@ function collectEntries(hostId: string) {
     return { add, finish: () => ({ ...result, invalid, withAsyncStatus: asyncStatuses.size }) };
 }
 
-function catalogPage(value: unknown, seen: Set<string>) {
-    const { entries, nextCursor } = object(value) ?? {};
-    if (!Array.isArray(entries) || entries.length > 100) throw new Error("本机目录分页无效");
-    if (nextCursor === null) return { entries };
-    if (typeof nextCursor !== "string" || !nextCursor || seen.has(nextCursor) || !entries.length)
-        throw new Error("本机目录游标无效");
-    seen.add(nextCursor);
-    return { entries, nextCursor };
+const pageSize = 100;
+const maxPages = 200;
+const pageLimit = "本机目录达到分页上限";
+
+async function readPages(
+    catalog: ClientCatalog,
+    hostId: string,
+    add: (value: unknown) => void,
+    current: () => void,
+) {
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < maxPages; page++) {
+        current();
+        let response: unknown;
+        try {
+            response = await catalog.readPage({
+                hostId,
+                limit: pageSize,
+                sortKey: "updated_at",
+                sourceHistory: false,
+                ...(cursor && { cursor }),
+            });
+        } catch {
+            current();
+            return "本机目录分页读取失败";
+        }
+        current();
+        const { entries, nextCursor } = object(response) ?? {};
+        if (!Array.isArray(entries) || entries.length > pageSize) return "本机目录分页无效";
+        for (const value of entries) add(value);
+        if (nextCursor === null) return;
+        if (
+            typeof nextCursor !== "string" ||
+            !nextCursor ||
+            seen.has(nextCursor) ||
+            !entries.length
+        )
+            return "本机目录游标无效";
+        seen.add(nextCursor);
+        cursor = nextCursor;
+    }
+    return pageLimit;
+}
+
+function retainUnverified(previous: ClientRows, latest: ClientRows, pending: Set<ThreadId>) {
+    for (const [id, row] of previous.rows) {
+        const confirmed = latest.rows.get(id);
+        if (confirmed?.origin === row.origin) continue;
+        if (!confirmed) pending.add(id);
+        latest.add(row);
+    }
+}
+
+type CatalogStatus = NonNullable<ReturnType<typeof statusFor>>;
+
+function scanState(issue: string | undefined, after: CatalogStatus | undefined, stable: boolean) {
+    if (issue === pageLimit) return "truncated";
+    if (issue || !after) return "unverified";
+    return stable ? "local-end" : "changed";
 }
 
 export async function readClientCatalog(
@@ -117,34 +169,34 @@ export async function readClientCatalog(
     current: () => void,
 ) {
     const hostId = `chatgpt:${account.accountId}:${account.userId}`;
-    current();
     const status = async () => {
+        current();
         const result = await catalog.readStatus();
         current();
         return statusFor(result, hostId);
     };
+    async function scan(before: CatalogStatus) {
+        const entries = collectEntries(hostId);
+        const issue = await readPages(catalog, hostId, entries.add, current);
+        const after = await status().catch(() => undefined);
+        current();
+        const stable = sameJsonValue(before, after);
+        const state = scanState(issue, after, stable);
+        const latest = entries.finish();
+        const pending = new Set<ThreadId>(stable ? [] : latest.rows.keys());
+        const issues: string[] = [];
+        if (issue) issues.push(issue);
+        if (!stable) issues.push(after ? "本机目录持续变化，等待重新核对" : "无法核对本机目录版本");
+        if (after && !after.catalogComplete) issues.push("客户端尚未完成本机目录同步");
+        return { state, after, ...before, ...latest, pending, issues } as const;
+    }
     const before = await status();
     if (!before) return { state: "not-attached" } as const;
-    const entries = collectEntries(hostId);
-    const cursors = new Set<string>();
-    let cursor: string | undefined;
-    do {
-        current();
-        const response = await catalog.readPage({
-            hostId,
-            limit: 100,
-            sortKey: "updated_at",
-            sourceHistory: false,
-            ...(cursor && { cursor }),
-        });
-        current();
-        const page = catalogPage(response, cursors);
-        for (const value of page.entries) entries.add(value);
-        cursor = page.nextCursor;
-        if (cursors.size >= 200) return { state: "truncated" } as const;
-    } while (cursor);
-    const after = await status();
-    if (after?.revision !== before.revision || after.catalogComplete !== before.catalogComplete)
-        return { state: "changed", ...entries.finish() } as const;
-    return { state: "local-end", ...after, ...entries.finish() } as const;
+    const first = await scan(before);
+    if (first.state !== "changed" || !first.after) return first;
+    const latest = await scan(first.after);
+    retainUnverified(first, latest, latest.pending);
+    if (latest.state === "local-end" && latest.pending.size)
+        latest.issues.push(`本机目录有 ${latest.pending.size} 条会话等待重新核对`);
+    return latest;
 }

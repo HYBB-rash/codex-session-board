@@ -30,27 +30,48 @@ export function entry(threadId, mode, displayTitle = "Same title") {
     };
 }
 
-function catalog(owner, pages, requests) {
+function catalog(owner, client) {
+    const { pages, requests } = client;
     const hostId = `chatgpt:${owner.accountId}:${owner.userId}`;
     return {
-        readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+        readStatus: async () => ({
+            hosts: [{ hostId, revision: client.revision, isComplete: client.complete }],
+        }),
         async readPage(input) {
             requests.push(input);
             assert.equal(input.hostId, hostId);
             assert.equal(input.sourceHistory, false);
             const index = Number(input.cursor ?? 0);
             const source = pages[index];
-            const page = typeof source === "function" ? await source() : source;
+            const page = typeof source === "function" ? await source(input) : source;
             return {
                 entries: page.map((row) => ({ hostId, ...row })),
-                nextCursor: index + 1 < pages.length ? String(index + 1) : null,
+                nextCursor: client.cursor
+                    ? client.cursor(index)
+                    : index + 1 < pages.length
+                      ? String(index + 1)
+                      : null,
             };
         },
     };
 }
 
+function testClient(owner) {
+    return {
+        owner,
+        online: true,
+        revision: 1,
+        complete: true,
+        pages: [[]],
+        queries: [],
+        requests: [],
+        records: {},
+        saves: [],
+    };
+}
+
 export function clientDirectory(owner) {
-    const client = { owner, pages: [[]], queries: [], requests: [], records: {}, saves: [] };
+    const client = testClient(owner);
     const queryClient = { getQueryCache: () => ({ getAll: () => client.queries }) };
     const unexpected = () => assert.fail("unexpected navigation or independent fetch");
     const desktop = createDesktopConnection({
@@ -66,8 +87,8 @@ export function clientDirectory(owner) {
                 unexpected,
                 () => assert.equal(client.owner, visit, "retired visit"),
                 unexpected,
-                catalog(visit, client.pages, client.requests),
-                () => true,
+                catalog(visit, client),
+                () => client.online,
             );
         },
     });

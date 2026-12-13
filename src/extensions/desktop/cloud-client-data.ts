@@ -8,16 +8,18 @@ import {
     isCloudProjectId,
     sameCloudTime,
 } from "../cloud-directory.js";
-import {
-    type ClientCatalog,
-    type ClientRows,
-    type QueryClient,
-    readClientCatalog,
-} from "./cloud-client-catalog.js";
+import { type ClientCatalog, type QueryClient, readClientCatalog } from "./cloud-client-catalog.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
 export const waitingForClient = "等待客户端加载最新一轮，加载后将自动核对";
-export type ClientDirectory = CloudDirectory & { coverage: "local" | "offline" };
+export type ClientDirectory = CloudDirectory & {
+    coverage: "local" | "offline";
+    unverified?: ThreadId[];
+};
+type LocalCatalog = Exclude<
+    Awaited<ReturnType<typeof readClientCatalog>>,
+    { state: "not-attached" }
+>;
 
 function readProjects(pages: unknown[], unverified: unknown, projects: Map<string, string>) {
     const skip = new Set(Array.isArray(unverified) ? unverified : []);
@@ -120,19 +122,22 @@ function matchingDetail(row: CloudConversation, value: unknown, account: Desktop
 
 function populate(
     directory: ClientDirectory,
-    local: ClientRows,
+    local: LocalCatalog,
     client: QueryClient | undefined,
     account: DesktopAccount,
     transcripts: Map<ThreadId, unknown>,
 ) {
     const linked = new Set([...local.rows.values()].map((row) => row.projectId));
     const { details, projects } = clientQueries(client, account, local.add);
-    const { rows, conflicts } = local;
+    const { rows, conflicts, pending } = local;
+    directory.issues.push(...local.issues);
+    if (local.invalid) directory.issues.push(`已跳过 ${local.invalid} 条身份无效的本机目录记录`);
+    if (pending.size) directory.unverified = [...pending];
     directory.conflicts = [...conflicts];
     if (conflicts.size)
         directory.issues.push(`本机目录有 ${conflicts.size} 条会话信息冲突，等待重新核对`);
     for (const [id, row] of rows) {
-        if (conflicts.has(id)) continue;
+        if (conflicts.has(id) || pending.has(id)) continue;
         const match = matchingDetail(row, details.get(id), account);
         if (!match) continue;
         if (row.archived) {
@@ -166,9 +171,7 @@ export async function readClientData(
     };
     const transcripts = new Map<ThreadId, unknown>();
     if (directory.coverage !== "offline") {
-        if (local?.state !== "local-end") throw new Error("客户端会话目录尚未就绪");
-        if (local.invalid)
-            directory.issues.push(`已跳过 ${local.invalid} 条身份无效的本机目录记录`);
+        if (!local || local.state === "not-attached") throw new Error("客户端会话目录尚未就绪");
         populate(directory, local, client, account, transcripts);
     }
     current();
@@ -177,9 +180,10 @@ export async function readClientData(
 
 function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unknown>) {
     const rows = new Map(directory.conversations.map((row) => [row.id, row]));
+    const unavailable = new Set([...directory.conflicts, ...(directory.unverified ?? [])]);
     function read(id: ThreadId) {
         const row = rows.get(id);
-        if (!row || directory.conflicts.includes(id)) throw new Error(waitingForClient);
+        if (!row || unavailable.has(id)) throw new Error(waitingForClient);
         return row;
     }
     return {
@@ -190,7 +194,7 @@ function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unkno
         ) {
             if (!visible) return;
             const row = rows.get(visible.id);
-            if (!row || row.archived || directory.conflicts.includes(visible.id)) return;
+            if (!row || row.archived || unavailable.has(visible.id)) return;
             const phase = visible.activity?.phase;
             const stale =
                 phase?.terminal && (row.running || (row.activity?.phase?.at ?? 0) > phase.at);

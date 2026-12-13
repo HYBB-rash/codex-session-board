@@ -245,3 +245,98 @@ test("foreign and malformed rows cannot mask a valid neighbor or reintroduce a c
     await assert.rejects(board.verifyEdit(key(id)));
     await assert.rejects(board.verifyEdit(key(third)));
 });
+
+for (const failure of ["repeated cursor", "read error"]) {
+    test(`${failure} preserves returned identities, reports the gap and verifies a missing session later`, async () => {
+        const { client, board, snapshot } = clientDirectory(owner);
+        const ready = { ...chat, asyncStatus: 3 };
+        client.pages = [[ready]];
+        client.queries = [runningDetail(chat)];
+        const [before] = (await snapshot()).sessions;
+        assert.equal(before.id, key(id));
+        const added = entry(third, "chat");
+        client.pages = [[work], [added]];
+        if (failure === "read error")
+            client.pages.push(() => {
+                throw new Error("broken");
+            });
+        else client.cursor = () => "1";
+        client.requests.length = 0;
+        const partial = await snapshot();
+        assert.equal(client.requests.length, client.pages.length);
+        assert.match(partial.cloudIssues.join(), failure === "read error" ? /读取/ : /游标/);
+        assert.deepEqual(
+            activeIdentities(partial, owner.accountScope),
+            new Set([key(id), key(other), key(third)]),
+        );
+        assert.deepEqual(partial.sessions, []);
+        assert.equal(
+            partial.recoveringSessions.find((row) => row.id === before.id).lastState,
+            "in_progress",
+        );
+        await assert.rejects(board.verifyEdit(before.id));
+        client.pages = [[ready, work, added]];
+        delete client.cursor;
+        const confirmed = await snapshot();
+        assert.deepEqual(confirmed.cloudIssues, []);
+        assert.equal(confirmed.sessions[0].id, before.id);
+        assert.deepEqual(client.saves, [before.id]);
+    });
+}
+
+test("a changed client revision restarts at the head once and distinguishes rows absent from the stable pass", async () => {
+    const { client, snapshot } = clientDirectory(owner);
+    const ready = { ...chat, asyncStatus: 3 };
+    const stale = { ...work, asyncStatus: 3 };
+    client.queries = [runningDetail(chat), runningDetail(work)];
+    client.pages = [
+        () => {
+            if (client.revision === 1) {
+                client.revision++;
+                return [stale];
+            }
+            return [ready];
+        },
+        [entry(third, "chat")],
+    ];
+    const result = await snapshot();
+    assert.deepEqual(
+        client.requests.slice(0, 4).map(({ cursor }) => cursor),
+        [undefined, "1", undefined, "1"],
+    );
+    assert.deepEqual(
+        activeIdentities(result, owner.accountScope),
+        new Set([key(id), key(other), key(third)]),
+    );
+    assert.deepEqual(
+        result.sessions.map((row) => row.id),
+        [key(id)],
+    );
+    assert.deepEqual(client.saves, [key(id)]);
+    assert.match(result.cloudIssues.join(), /核对/);
+});
+
+test("continuous directory churn publishes summaries only and never retries indefinitely", async () => {
+    const { client, board, snapshot } = clientDirectory(owner);
+    const ready = { ...chat, asyncStatus: 3 };
+    client.queries = [runningDetail(chat)];
+    client.pages = [
+        () => {
+            client.revision++;
+            return [ready];
+        },
+    ];
+    const result = await snapshot();
+    assert.equal(client.requests.length, 2);
+    assert.match(result.cloudIssues.join(), /变化/);
+    assert.deepEqual(result.sessions, []);
+    assert.deepEqual(activeIdentities(result, owner.accountScope), new Set([key(id)]));
+    await assert.rejects(board.verifyEdit(key(id)));
+    assert.deepEqual(client.saves, []);
+    client.pages = [[ready]];
+    client.complete = false;
+    const stable = await snapshot();
+    assert.match(stable.cloudIssues.join(), /未完成/);
+    assert.equal(stable.sessions[0].id, key(id));
+    assert.deepEqual(client.saves, [key(id)]);
+});

@@ -171,3 +171,46 @@ test("a displayed pending turn withdraws the previous cached completion", async 
     assert.equal(data.read(id).activity, null);
     assert.equal(data.directory.conversations[0]?.activity, null);
 });
+
+test("an unverifiable closing revision keeps summaries without granting detail or visible-turn access", async () => {
+    assert(isThreadId(id));
+    let checks = 0;
+    const data = await readClientData(
+        {
+            async readStatus() {
+                if (checks++) throw new Error("status unavailable");
+                return { hosts: [{ hostId, revision: 1, isComplete: true }] };
+            },
+            readPage: async () => ({ entries: [row], nextCursor: null }),
+        },
+        { getQueryCache: () => ({ getAll: () => [query(key, detail)] }) },
+        account,
+        () => {},
+        () => true,
+    );
+    assert.deepEqual(data.directory.unverified, [id]);
+    assert.deepEqual(
+        data.directory.conversations.map((row) => row.id),
+        [id],
+    );
+    assert.throws(() => data.read(id));
+    data.observeVisible({ id, activity: null });
+    assert.equal(data.directory.conversations[0]?.activity, undefined);
+});
+
+test("an endless sequence of distinct cursors stops at the client page budget", async () => {
+    let calls = 0;
+    const data = await readClientData(
+        {
+            readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+            readPage: async () => ({ entries: [row], nextCursor: String(++calls) }),
+        },
+        undefined,
+        account,
+        () => {},
+        () => true,
+    );
+    assert.equal(calls, 200);
+    assert.equal(data.directory.conversations.length, 1);
+    assert.match(data.directory.issues.join(), /上限/);
+});
