@@ -915,11 +915,13 @@ function currentInteraction(host: HostState, event?: KeyboardEvent) {
           : page
             ? "board"
             : "native";
-    return interactionState(
+    const state = interactionState(
         surface,
         page?.panel.firstElementChild?.shadowRoot ?? host.tasks?.container?.shadowRoot,
         event,
     );
+    if (page?.panel.hasAttribute(boardNewConversation)) state.edit = "saving";
+    return state;
 }
 
 function allowed(host: HostState, action: Interaction) {

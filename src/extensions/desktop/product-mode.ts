@@ -10,8 +10,10 @@ export function readProductMode(value: unknown): ProductMode | undefined {
 export function observeProductMode(
     current: WindowMode | undefined,
     native: ProductMode,
+    canLeave = true,
 ): WindowMode {
-    return current?.native === native ? current : { native, enhancer: false };
+    if (current?.native === native) return current;
+    return { native, enhancer: !!current?.enhancer && !canLeave };
 }
 
 export function selectMode(

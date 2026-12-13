@@ -15,6 +15,10 @@ for (const native of ["work", "codex"] as const) {
         assert.equal(selectMode(selected, other, true), selected);
         assert.deepEqual(selectMode(selected, native, true), initial);
         const confirmed = { native: other, enhancer: false };
+        const draft = observeProductMode(selected, other, false);
+        assert.deepEqual(draft, { native: other, enhancer: true });
+        assert.equal(observeProductMode(draft, other), draft);
+        assert.deepEqual(selectMode(draft, other, true), confirmed);
         assert.deepEqual(observeProductMode(selected, other), confirmed);
         assert.deepEqual(observeProductMode(initial, other), confirmed);
     });

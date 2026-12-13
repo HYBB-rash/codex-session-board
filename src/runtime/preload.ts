@@ -18,6 +18,7 @@ import {
     isThreadId,
     type WindowRequest,
 } from "../extensions/desktop/connection.js";
+import { boardNewConversation } from "../extensions/desktop/conversation-route.js";
 import {
     type MainConversation,
     mainWatchAnchor,
@@ -322,6 +323,34 @@ function bindTaskCloudWatch(
     };
 }
 
+async function presentDraft(
+    panel: HTMLElement,
+    board: BoardService,
+    body: object | undefined,
+    route: string | undefined,
+    close: () => void,
+    show: () => Promise<void>,
+) {
+    if (panel.hasAttribute(boardNewConversation)) throw new Error("新会话正在打开");
+    const ready = () => panel.removeAttribute(boardNewConversation);
+    const finish =
+        <T>(action: () => T) =>
+        () => {
+            ready();
+            return action();
+        };
+    panel.setAttribute(boardNewConversation, "");
+    try {
+        return await board.createBesideBoard(
+            body,
+            finish(show),
+            route ? { route, close: finish(close) } : undefined,
+        );
+    } finally {
+        ready();
+    }
+}
+
 function startSessionServices(
     mountBoard: MountBoard,
     mountTasks: MountTasks,
@@ -559,10 +588,8 @@ function startSessionServices(
                             return opened === "opened";
                         }
                         case "/api/new":
-                            return board.createBesideBoard(
-                                body,
-                                () => feature.showDraft(origin),
-                                owner ? { route: owner, close: layout.close } : undefined,
+                            return presentDraft(panel, board, body, owner, layout.close, () =>
+                                feature.showDraft(origin),
                             );
                         case "/api/todo/open":
                             return todo.open(body, origin, owner);
