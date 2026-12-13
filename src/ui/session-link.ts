@@ -7,7 +7,7 @@ export function createSessionLinkCopy(root: HTMLElement, lifetime: AbortSignal) 
     const field = dialog?.querySelector("textarea");
     const status = root.querySelector("#session-link-status");
     let dialogCard: string | undefined;
-    let latest: object | undefined;
+    let latest: (() => boolean) | undefined;
     let timer: number | undefined;
 
     dialog?.addEventListener("close", () => {
@@ -21,12 +21,11 @@ export function createSessionLinkCopy(root: HTMLElement, lifetime: AbortSignal) 
     lifetime.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
 
     async function copy(id: string, url: string, current: () => boolean) {
-        const attempt = {};
-        latest = attempt;
+        latest = current;
         try {
             await navigator.clipboard.writeText(url);
         } catch {
-            if (lifetime.aborted || latest !== attempt || !current() || !dialog || !field) return;
+            if (lifetime.aborted || latest !== current || !current() || !dialog || !field) return;
             dialogCard = id;
             field.value = url;
             if (!dialog.open) dialog.showModal();
@@ -34,7 +33,7 @@ export function createSessionLinkCopy(root: HTMLElement, lifetime: AbortSignal) 
             field.select();
             return;
         }
-        if (lifetime.aborted || latest !== attempt || !current()) return;
+        if (lifetime.aborted || latest !== current || !current()) return;
         if (status) status.textContent = "已复制会话链接";
         copied.value = { id, url };
         window.clearTimeout(timer);
@@ -44,5 +43,15 @@ export function createSessionLinkCopy(root: HTMLElement, lifetime: AbortSignal) 
         }, 2600);
     }
 
-    return { copy, copied };
+    function update() {
+        if (!latest || latest()) return;
+        latest = undefined;
+        window.clearTimeout(timer);
+        copied.value = undefined;
+        if (status) status.textContent = "";
+        if (field) field.value = "";
+        if (dialog?.open) dialog.close();
+    }
+
+    return { copy, copied, update };
 }

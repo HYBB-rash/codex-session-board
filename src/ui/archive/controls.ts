@@ -9,7 +9,7 @@ import type { AccountResults } from "./recent-results";
 
 interface ArchivePorts extends BoardWritePorts {
     windowRequest: BoardRequest;
-    request(path: string, body?: object): Promise<unknown>;
+    request: BoardRequest;
     project(session: BoardSession): ProjectTag;
     date(timestamp?: number): string;
     dragActive(): boolean;
@@ -83,7 +83,8 @@ export function createBoardArchive(ports: ArchivePorts) {
         project: (session: BoardSession) => ports.project(session).label,
         date: ports.date,
         busy: (session: BoardSession) => ports.changes.busy(ports.snapshot().accountScope, session),
-        read: (id: string) => ports.request("/api/archive-read", { id }),
+        read: (id: string, signal: AbortSignal) =>
+            ports.request("/api/archive-read", { id }, undefined, signal),
         restore: (session: BoardSession, inline: () => boolean) => restore(session, inline),
     };
 

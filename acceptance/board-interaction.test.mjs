@@ -2076,7 +2076,9 @@ function isolatedWebHost() {
     window.fetch = async (path, options) => {
         if (!Object.hasOwn(routes, path)) return original(path, options);
         const body = options?.body && JSON.parse(options.body);
-        return Response.json(await routes[path](body));
+        const result = routes[path](body);
+        if (path === "/api/preview-reply") previewReads.at(-1).signal = options.signal;
+        return Response.json(await result);
     };
     return {
         card,
@@ -4734,6 +4736,17 @@ async function sessionLinkCopiesWithoutOpeningCard(host) {
         host.previewReads.length === 0 && host.sessions.length === 2,
         "copy changed or opened a card",
     );
+    remoteCopy().click();
+    await until(() => dialog.open, "second copy attempt missing");
+    host.sessions.pop();
+    find("#refresh").click();
+    await until(
+        () => !dialog.open && !field.value && !remoteCopy(),
+        "withdrawn session retained its copy dialog",
+    );
+    host.sessions.push(remote);
+    find("#refresh").click();
+    await until(() => remoteCopy() && !remoteCopy().disabled, "reconnected link missing");
     host.failSnapshots(true);
     find("#refresh").click();
     await until(
@@ -5108,7 +5121,7 @@ async function withdrawnPreview(host) {
         title: "远端预览标题",
         hostId: "remote-ssh:fixture",
         remote: true,
-        accessGeneration: "first",
+        accessId: "first",
     });
     const target = () => find(`[data-id="${card.id}"] .card-title`);
     const refresh = () => find("#refresh").click();
@@ -5150,9 +5163,10 @@ async function withdrawnPreview(host) {
     refresh();
     (await until(target, "same host could not rejoin")).click();
     const pending = await until(() => host.previewReads[1], "second preview missing");
-    card.accessGeneration = "second";
+    card.accessId = "second";
     refresh();
     await until(() => find("#reply-reader").hidden, "new connection retained an old read");
+    requireInBrowser(pending.signal?.aborted, "withdrawn preview fetch remained live");
     pending.resolve(reply);
     await sleep(80);
     requireInBrowser(
@@ -5173,7 +5187,7 @@ async function withdrawnHistory(mount) {
         id: "remote",
         hostId: "remote-ssh:fixture",
         remote: true,
-        accessGeneration: "first",
+        accessId: "first",
     };
     let archivedSessions = [remote, neighbor];
     const reads = [];
@@ -5227,7 +5241,7 @@ async function withdrawnHistory(mount) {
         refresh();
         (await until(open, "remote archive did not reconnect")).click();
         const held = await until(() => reads[1], "second archive read missing");
-        archivedSessions = [{ ...remote, accessGeneration: "second" }, neighbor];
+        archivedSessions = [{ ...remote, accessId: "second" }, neighbor];
         refresh();
         await until(open, "new generation did not retire the archive read");
         held.resolve(reply);
@@ -5255,7 +5269,7 @@ async function withdrawnRecent(mount, connect) {
         source: "cloud",
         cloudSource: "work",
         canArchive: true,
-        accessGeneration: "first",
+        accessId: "first",
     };
     sessions.push(cloud);
     const close = host.open();
@@ -5280,7 +5294,7 @@ async function withdrawnRecent(mount, connect) {
                 find(selector)?.textContent.includes(cloud.title),
             );
         await until(() => !stale(), "withdrawn client retained recent content");
-        sessions.push({ ...cloud, accessGeneration: "second" });
+        sessions.push({ ...cloud, accessId: "second" });
         find("#refresh").click();
         held.resolve({ item: { id: cloud.id, status: "rejected" } });
         await until(() => submit(cloud.id), "reconnected session remained unavailable");

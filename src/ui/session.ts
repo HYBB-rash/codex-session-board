@@ -15,7 +15,18 @@ export function sessionDate(value?: number | null) {
 
 type CardRevision = Pick<Card, "version" | "inputVersion" | "sectionVersion" | "note">;
 type OlderCardFields = "hostId" | "threadId" | "state" | "presence" | "source";
-export type PreviewSession = Pick<Card, "id" | "title" | "updatedAt"> &
+export interface SessionAccess {
+    id: string;
+    hostId?: string;
+    threadId?: string;
+    accountScope?: string;
+    accessId?: string;
+    source?: string;
+    cloudSource?: "chat" | "work" | "unknown";
+}
+
+export type PreviewSession = SessionAccess &
+    Pick<Card, "title" | "updatedAt"> &
     Partial<Pick<Card, "hostLabel" | "canOpen" | "previewTurnId">>;
 
 export interface BoardSession
@@ -23,11 +34,7 @@ export interface BoardSession
         CardRevision,
         Partial<Omit<Card, keyof PreviewSession | keyof CardRevision | OlderCardFields>> {
     state: string | null;
-    hostId?: string;
-    threadId?: string;
     presence?: string;
-    source?: string;
-    cloudSource?: "chat" | "work" | "unknown";
     cloudProject?: string;
     cloudManaged?: true;
     cloudExecution?: "in_progress" | "review" | "blocked";

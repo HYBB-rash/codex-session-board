@@ -19,7 +19,12 @@ import { createPluginUpdate } from "./plugin-update";
 import type ReplyPreview from "./preview/ReplyPreview.vue";
 import type { ProjectProjection } from "./projects/optimistic";
 import { createReplySortScope } from "./reply-sort-scope";
-import { type BoardSession, cardSelector, sessionDate as date } from "./session";
+import {
+    type BoardSession,
+    cardSelector,
+    sessionDate as date,
+    type PreviewSession,
+} from "./session";
 import {
     createSessionChanges,
     matchesSession,
@@ -68,7 +73,12 @@ export interface BoardSnapshot {
     todoHandoffs?: Record<string, string>;
 }
 
-export type BoardRequest = (path: string, body?: object, origin?: HTMLElement) => Promise<unknown>;
+export type BoardRequest = (
+    path: string,
+    body?: object,
+    origin?: HTMLElement,
+    signal?: AbortSignal,
+) => Promise<unknown>;
 
 export interface BoardWritePorts {
     snapshot(): BoardSnapshot;
@@ -153,10 +163,12 @@ export function startBoardPage(
     const sessionById = (id: string) => snapshot().sessions.find((row) => row.id === id);
     const sessionActionBlocked = (id: string) =>
         board.drag.suppressesClick || savingWithoutMove() || movingId() === id;
-    const request: BoardRequest = async (path, body, origin) => {
+    const request: BoardRequest = async (path, body, origin, signal) => {
+        signal?.throwIfAborted();
         lifetime.signal.throwIfAborted();
         if (body !== undefined) updateFilterLock();
-        const result = await transport(path, body, origin);
+        const result = await transport(path, body, origin, signal);
+        signal?.throwIfAborted();
         lifetime.signal.throwIfAborted();
         return result;
     };
@@ -221,23 +233,29 @@ export function startBoardPage(
         native?: () => Promise<boolean>,
     ): Promise<true | undefined> {
         if (sessionActionBlocked(id) || openingSession) return;
-        if (sessionById(id)?.canOpen === false) {
+        const current = sessionById(id);
+        if (!current || current.canOpen === false) {
             announce("主机暂不可用，无法打开会话。", true);
             return;
         }
         openingSession = true;
         try {
             if (native) return (await native()) || undefined;
-            announce("正在打开 Codex 会话…");
-            await request("/api/open", { id });
-            announce("已发送会话跳转请求。");
-            return true;
+            return await navigate(current);
         } catch (error) {
-            announce(errorText(error), true);
+            if (matchesSession(current, sessionById(id))) announce(errorText(error), true);
             return;
         } finally {
             openingSession = false;
         }
+    }
+
+    async function navigate(current: BoardSession) {
+        announce("正在打开 Codex 会话…");
+        await request("/api/open", { id: current.id });
+        if (!matchesSession(current, sessionById(current.id))) return;
+        announce("已发送会话跳转请求。");
+        return true as const;
     }
 
     function openLink(url: string) {
@@ -274,9 +292,16 @@ export function startBoardPage(
                 nativeConversation: openConversation !== undefined,
                 ...(sessionLinks && {
                     copySessionLink(id) {
+                        const card = sessionById(id);
                         const url = currentSessionLink(id);
-                        if (url)
-                            void sessionLinks.copy(id, url, () => currentSessionLink(id) === url);
+                        if (card && url)
+                            void sessionLinks.copy(
+                                id,
+                                url,
+                                () =>
+                                    matchesSession(card, sessionById(id)) &&
+                                    currentSessionLink(id) === url,
+                            );
                     },
                     sessionLinkCopied(id, url) {
                         const copied = sessionLinks.copied.value;
@@ -285,7 +310,9 @@ export function startBoardPage(
                 }),
                 openCard(session, focus, origin) {
                     if (!openConversation) {
-                        void preview()?.open(sessionById(session.id) ?? session, focus);
+                        const current = sessionById(session.id);
+                        if (current && matchesSession(current, session))
+                            void preview()?.open(current, focus);
                     } else if (!creatingNow()) {
                         void openSession(session.id, () => openConversation(session.id, origin));
                     }
@@ -367,8 +394,8 @@ export function startBoardPage(
         };
     }
 
-    const render = (resetState: string | null = null) => {
-        if (!visible || lifetime.signal.aborted || dragActive()) return;
+    const render = (resetState: string | null = null, withdrawn = false) => {
+        if ((!visible && !withdrawn) || lifetime.signal.aborted || dragActive()) return;
         browse.filters.update(displaySnapshot(), snapshot());
         const reading = health.read();
         board.update(boardModel(reading.unread), resetState);
@@ -383,12 +410,24 @@ export function startBoardPage(
     function reportReadError(cause: unknown) {
         if (lifetime.signal.aborted) return;
         readError = errorText(cause);
+        sessionLinks?.update();
         render();
     }
 
     function withdrawsSessions(next: BoardSnapshot) {
-        const remaining = new Set(next.sessions.map((card) => card.id));
-        return snapshot().sessions.some((card) => !remaining.has(card.id));
+        const removed = (previous: BoardSession[], current: BoardSession[]) => {
+            const remaining = new Map(current.map((card) => [card.id, card]));
+            return previous.some((card) => {
+                const row = remaining.get(card.id);
+                return (
+                    !matchesSession(card, row) || (card.canOpen !== false && row?.canOpen === false)
+                );
+            });
+        };
+        return (
+            removed(snapshot().sessions, next.sessions) ||
+            removed(snapshot().archivedSessions ?? [], next.archivedSessions ?? [])
+        );
     }
 
     async function readSnapshot(requested: number) {
@@ -508,14 +547,16 @@ export function startBoardPage(
     function applySnapshot(next: BoardSnapshot) {
         if (next.accountScope && !accepted.value?.accountScope)
             browse.filters.restore(next.accountScope);
-        if (dragActive() && withdrawsSessions(next)) board.drag.cancel();
+        const withdrawn = (!visible || dragActive()) && withdrawsSessions(next);
+        if (dragActive() && withdrawn) board.drag.cancel();
         accepted.value = next;
+        sessionLinks?.update();
         archive.update();
         preview()?.update(displaySnapshot().sessions);
         newTarget.update(next);
         assignment.update();
         todos.update();
-        render();
+        render(null, withdrawn);
     }
 
     const unmount = () => {
@@ -773,11 +814,20 @@ export function startBoardPage(
         announce,
         preview: {
             dependencies: {
-                read: (id: string) => request("/api/preview-reply", { id }),
+                read: (id: string, signal: AbortSignal) =>
+                    request("/api/preview-reply", { id }, undefined, signal),
                 openSession,
                 openLink,
                 canDismiss: () => !board.drag.suppressesClick,
-                canRead: (id: string) => !sessionActionBlocked(id) && !creatingNow(),
+                canRead: (session: PreviewSession) => {
+                    const current = sessionById(session.id);
+                    return (
+                        matchesSession(session, current) &&
+                        current?.canOpen !== false &&
+                        !sessionActionBlocked(session.id) &&
+                        !creatingNow()
+                    );
+                },
             },
             root: rootNode,
         },
