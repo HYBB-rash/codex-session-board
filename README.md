@@ -1,6 +1,12 @@
 # Codex Enhancer 会话看板
 
-从增强入口启动后，在左上角的原生模式菜单选择 Enhancer，再从任务侧栏展开会话看板。看板复用当前窗口的本机与远程连接。旧兼容模式沿用 Codex 原生侧栏分区。Fedora、macOS 和 Windows 可从独立的增强入口接入现有 Codex 窗口。目标行为见[产品原则](docs/product-principles.zh.md)。
+中文 | [English](#english)
+
+Enhancer 管理真实的 Agent 会话。选择左上角原生模式菜单中的 Enhancer，再从任务侧栏展开会话看板。每条会话保留自己的身份、执行事实、管理状态和归档记录。Codex 由所属主机管理，ChatGPT Chat 和 ChatGPT Work 的决定保存在当前安装。来源、模式、执行位置和权限分别核实。见[产品原则](docs/product-principles.zh.md)。
+
+**旧版升级前**，先保存窗口中尚未提交的输入和附件，按[保全与交接指南](scripts/session-retirement.zh.md)逐个核对主机、账号和安装目录。旧端运行期间可通过 `backup` 保存可恢复副本。正式封存和优先级迁移需要确认停写、原生会话身份及最新版本。未连接主机继续待核实。保留既有工作树、分支和真实会话，不重放未决首发。独立 TODO 已退役，旧客户端需要更新。
+
+使用新版安装器核验旧补丁和官方原件。原件缺失、哈希不符或构建未知时保留现场。更新和回退只接受当前协议，切勿将旧写端接回已切换的账本。安装、回退和数据恢复各自独立。
 
 ## 安装和打开
 
@@ -8,9 +14,9 @@
 
 从源码安装时，用 Node.js 22 或更新版本运行 `npm ci --include=dev`，再运行 `npm run install`。原入口打开原版，增强入口加载看板。两者共用 Codex 的登录、项目、会话和远程连接。切换前请完全退出当前 Codex。
 
-Fedora x86_64 使用 OpenAI 官方仓库 `openai-chatgpt` 的 `chatgpt` RPM。增强入口支持 `26.1209.21633-1`、`26.1209.22210-1` 和 `26.1209.32027-1`。用 `rpm -q chatgpt` 查看安装版本，用 `npm run enhancer -- detect` 核对程序目录 `/usr/lib/chatgpt` 和包名。这三个构建都已接入[原生 TODO 编辑器](acceptance/README.md#原生-composer)。
+Fedora x86_64 使用 OpenAI 官方仓库 `openai-chatgpt` 的 `chatgpt` RPM。增强入口支持 `26.1209.21633-1`、`26.1209.22210-1` 和 `26.1209.32027-1`。用 `rpm -q chatgpt` 查看安装版本，用 `npm run enhancer -- detect` 核对程序目录 `/usr/lib/chatgpt` 和包名。
 
-在会话看板点「新建 TODO」，选择主机和项目。主按钮和回车保存草稿。保存失败时，在 TODO 栏点「恢复草稿」取回输入。卡片上的模型和速度选择在点「运行」时生效。运行状态为「待核对」时，看板按首条消息的标识核对结果，避免重复发送。
+「新建会话」打开原生输入页。输入、编辑、附件、工作树、快捷键、首发、批准和停止交由官方客户端处理。等待批准或输入时不能搁置或归档。无法核实终止时进入恢复区，可手动刷新。经核实的失败和原因未知的中断归入已阻塞，允许搁置或归档。正常结束或确认本人停止进入待审阅。待处理用于人工搁置，恢复自动时立即复核当前事实。归档单独记录。
 
 从社区版双入口迁移时，重新运行 `npm run install`，让安装器更新启动器并移除旧的受管桌面入口。自定义 `chatgpt.desktop` 和旧看板数据会保留。若旧版修改过社区包的启动归档，须先用旧安装器执行 `uninstall --in-place`。回退目标也须支持官方 RPM。
 
@@ -56,7 +62,7 @@ node dist/bin/codex-enhancer.js install --copy
 node dist/bin/codex-enhancer.js launch
 ```
 
-安装器把客户端复制到本目录的 `state/`，只给副本的启动入口加 Loader。登录后，在左上角选择 Enhancer。通过 Codex 的远程连接设置连接主机。旧兼容模式的状态列使用同名的原生侧栏分区，缺少时可在原生侧栏登记。远程项目尚未在该桌面登记目录时，「新建会话」和「新建 TODO」会打开 Codex 的项目登记对话框。确认登记后，回到看板选同一主机和项目即可打开 TODO 输入页。
+安装器在 `state/` 创建独立副本，只给副本的启动入口加 Loader。选择 Enhancer 后，在 Codex 远程连接设置中连接主机。尚未登记远程目录时，「新建会话」打开官方项目登记对话框。登记完成后回到看板选同一主机与项目。
 
 独立验收时可用 `CODEX_ENHANCER_SOURCE` 指定已校验的官方客户端解包目录，启动时可用 `CODEX_CLI_PATH` 指定客户端使用的 Codex 命令路径。Linux 副本默认使用客户端随包命令，在 `XDG_RUNTIME_DIR` 下使用独立的桌面 socket。用 `CODEX_ENHANCER_BRIDGE_SOCKET` 可指定该副本的 socket 路径。相对命令和 socket 路径以调用启动器的目录为准。
 
@@ -100,7 +106,7 @@ node dist/bin/codex-enhancer.js official install-launcher
 
 看板复用官方窗口的本机和 SSH Linux 连接。远端 Codex 登录和连接由官方窗口管理。退出看板服务后，Codex 窗口可继续使用。
 
-[Windows 验收步骤](acceptance/README.md#windows-官方窗口)包含启动和连接检查。WSL 和 TODO 暂缓支持。
+[Windows 验收步骤](acceptance/README.md#windows-官方窗口)包含启动和连接检查。WSL 暂缓支持。
 
 ## 更新和回退
 
@@ -151,7 +157,7 @@ sudo /usr/bin/node dist/bin/codex-enhancer.js uninstall --in-place
 
 ## 网页、PWA 和 CLI
 
-Enhancer 副本和 macOS 官方窗口启动器默认在 `http://127.0.0.1:18767/` 提供网页看板。可以从浏览器的应用安装入口安装。网页、MCP 和 CLI 的会话操作由运行中的 Codex 窗口执行。兼容入口仍可能返回断线前的只读快照。这是待收敛的兼容行为，目标离线与恢复规则见[产品原则](docs/product-principles.zh.md#connectivity-and-recovery)。
+增强版默认在 `http://127.0.0.1:18767/` 提供网页看板，可从浏览器安装 PWA。网页、MCP 和 CLI 通过已授权的当前实例访问同一账本。断线撤销对应会话和正文，重连后重新确认。安装离线资源不代表取得会话离线访问权。
 
 ```bash
 node dist/bin/codex-session-board.js serve
@@ -172,13 +178,13 @@ MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--s
 
 ### 升级与回退
 
-同一安装升级沿用 `state/session-board/` 下的 `cloud-records.json`、`cloud-catalogues/` 和原生回执。更新前等未决原生操作核对完毕，完全退出增强版，把 `session-board/` 私密备份到安装目录外。旧版无法表达全部人工状态。若需回退，先另存新版数据，再按上方安装说明切换版本。程序回退不会撤销账本写入。要还原旧视图，退出时仅恢复升级前的 Chat 和 Work 数据，保留新版快照及其他来源后续改动。请勿在两个版本间交替编辑同一账本。重新升级后按新版快照核对两段期间的变更。
+同一安装升级沿用 `state/session-board/` 下的 `cloud-records.json`、`cloud-catalogues/` 和原生回执。更新前等未决原生操作核对完毕，完全退出增强版，把 `session-board/` 私密备份到安装目录外。旧版无法表达全部人工状态。若需回退，先另存新版数据，再按上方安装说明切换版本。程序回退不会撤销账本写入。需核对旧视图时，在独立目录恢复副本，不覆盖在线账本。
 
 ## 设置与迁移
 
-增强入口首次创建 `state/session-board/` 时启用宿主账本。已有目录沿用原配置，即使其中没有 `config.json`。兼容模式仍可在 `config.json` 中设置 `mode`（`four`、`five` 或 `legacy`）。卡片标题右侧的「归档会话」执行单条 Codex 归档，顶部「已归档会话」用于查找、查看和恢复已确认的归档会话。
+增强入口首次创建 `state/session-board/` 时启用宿主账本。既有配置及缺少 `config.json` 的旧目录须按迁移状态处理。五态、六态和原生分区只提供历史线索。活动管理只使用进行中、已阻塞、待审阅、待处理。顶部「已归档会话」用于查找、阅读和恢复已确认的归档会话。
 
-任务侧栏的项目范围与模式独立，旧的 `taskSidebar` 配置不决定模式。macOS 官方窗口默认显示「近期结果」，可用 `recentResults: false` 关闭。已有状态和备注沿用原有存储，切换到主机共享任务状态时按[主机任务迁移流程](scripts/host-task-migration.md)核对后启用。
+项目筛选独立于界面模式。macOS 官方窗口默认显示「近期结果」，可用 `recentResults: false` 关闭。旧配置和历史数据保留。按[主机任务迁移流程](scripts/host-task-migration.md)预览、核对冲突和回执后启用。
 
 升级时先保留原生「待归档」分区，再从当前 Enhancer 的 CLI 生成只读迁移清单。
 
@@ -187,9 +193,9 @@ codex-enhancer archive-migration preview
 codex-enhancer archive-migration apply <预览返回的token>
 ```
 
-`apply` 确认迁移已启用。再次运行 `preview` 可查看剩余卡片和逐卡回执。迁移按宿主把仍在旧分区的活动会话移到「待审阅」，离线宿主接入后继续。分区重名、缺失或会话已经移动时，在清单或连接详情中报告冲突。历史批次只参与读回。有明确移动回执和位置版本的会话才能自动回退。需要回退时先关闭旧版两个定时归档设置，再重新生成预览，用新 token 执行 `codex-enhancer archive-migration rollback <token>`。回退会停止后续自动迁移。位置已变化或回执丢失后仅由读回确认的会话，请依据清单人工核对。
+`apply` 确认迁移已启用。再次运行 `preview` 可查看剩余卡片和逐卡回执。迁移按宿主把仍在旧分区的活动会话移到「待审阅」，离线宿主接入后继续。分区重名、缺失或会话已经移动时，在清单或连接详情中报告冲突。历史批次只参与读回。有明确移动回执和位置版本的会话才能自动回退。回退前重新生成预览，用新 token 执行 `codex-enhancer archive-migration rollback`。
 
-旧原生分区模式下，使用「待处理」前要在 Codex 原生侧栏创建同名分区。看板通过当前 Codex 连接移卡，由 Codex 在首次需要时补建目标主机的分区。旧分区中的人工落位与备注属于兼容数据。当前搁置资格及原因规则见[生命周期](docs/product-principles.zh.md#3-单一生命周期状态)。
+原生分区由用户管理。普通搁置、恢复和归档不要求创建同名原生分区。详见[生命周期](docs/product-principles.zh.md#3-单一生命周期状态)。
 
 `pageSize` 和 `maxPages` 默认均为 100，达到分页上限时会报告扫描未完成。`historyPerPoll` 默认为 20，控制每轮每台主机的历史补读数量。
 
@@ -217,4 +223,28 @@ bash scripts/package.sh 0.3.23 state/acceptance/packages linux-x86_64
 bash scripts/package.sh 0.3.23 state/acceptance/packages macos-arm64
 ```
 
-查看 [Fedora 原生移卡检查点](acceptance/session-board-native-checkpoint.md)、[逐项验收清单](acceptance/candidate-map.json)和[统一发布门槛](acceptance/release-gate.md)。
+[逐项验收清单](acceptance/candidate-map.json)和[统一发布门槛](acceptance/release-gate.md)区分历史检查点、自动回归和当前候选的现场凭证。发布须取得 `releaseReady: true`。
+
+## English
+
+Codex Enhancer manages individual agent sessions in the official client. Launch the enhanced entry and choose Enhancer in the native mode menu. The original entry remains available. The sidebar opens the session board. Closing the board leaves native execution and unsent input intact. [Product principles](docs/product-principles.md) · [Architecture](docs/architecture.md)
+
+### Before upgrading
+
+Save unsent input and attachments in every old window. Follow the [preservation and migration guide](scripts/session-retirement.md) for each user, host and installation. The standalone TODO system has been retired. `backup` makes a verified recovery copy while older clients are running. Stop all writers before sealing or migrating priorities. Keep offline scopes pending, check native session receipts, and restore only into a separate directory. Preserve existing worktrees and branches. Never replay an uncertain first send. Use the new installer with verified original files and hashes. Missing originals, unexpected builds and incompatible rollback targets block replacement. Update older auxiliary clients too.
+
+### Install, verify and remove
+
+Use Node.js 22 or newer. From source, run `npm ci --include=dev`, then `npm run build` and `npm run enhancer -- detect`. Check the signed host build and compare the archive with its companion `.sha256` file before installing a candidate. The Linux x86_64 and macOS arm64 command examples above also show how to launch a separate copy. Historical package examples describe earlier tests. A test copy may share the native login cache. Use a dedicated profile for acceptance.
+
+For the official and enhanced launchers, quit the desktop client first and run `npm run install` from source or `node dist/bin/codex-enhancer.js install` from a verified package. On Fedora, use the official `chatgpt` RPM. On macOS, keep the extracted runtime directory. A locally signed test copy may require renewed OS permissions. The Windows launcher is experimental. Keep any legacy in-place installation separate and follow the [recovery instructions](#fedora-原地安装) before changing launchers.
+
+Use `official update`, `official rollback` and `official uninstall-launcher` through the same CLI for the launcher path. Restart to activate changes. A program rollback preserves session data. Leave the original client and backups intact if verification fails. [Installation guide](scripts/package-install.md) · [Release gate](acceptance/release-gate.md)
+
+### Manage sessions
+
+The owning host holds Codex records. Enable ChatGPT Chat and ChatGPT Work per workspace. Start, pause or resume history sync explicitly. Daily browsing reuses the current client directory. Chat and Work management stays with this installation. The source label establishes neither execution location nor file or command permissions. Project moves, attachments, editing, approvals, stops, sending and worktrees stay with the official client.
+
+Running sessions are in progress. Waiting for approval or input blocks deferral and archive. Verified failure or an unattributed terminal interruption permits those actions while the session remains blocked. Completion or a confirmed stop by the current user enters review. Defer a session to pending and resume automatic management to recheck it. Archive is independent. Unverified facts require recovery. Legacy section mappings never establish active session identity.
+
+Web, PWA, CLI and MCP share the authorized running instance. Disconnection withdraws the affected content and actions. Reconnect to verify them again. Use `npm test`, `npm run lint` and the [candidate checks](acceptance/candidate-map.json) for a source build. Release requires `releaseReady: true` for the same candidate on both platforms.
