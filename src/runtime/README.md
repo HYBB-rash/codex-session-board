@@ -4,14 +4,12 @@ English | [中文](README.zh.md)
 
 ## Follow a request
 
-The [window host](host.ts) shares clip and shadow bounds. Floating removes native sidebar clipping and title inset, and hides window navigation. See [navigation and dismissal focus](../../docs/subsystems/session-board.md#native-overlay-focus).
+The [host](host.ts) aligns clipping and shadows. [Floating](../../docs/subsystems/session-board.md#native-overlay-focus) removes sidebar clipping, title inset and window navigation. Codex sizes inline summaries. The board widens overlays for popovers.
 
-Codex sizes inline summaries and their transcript spacing. The board widens the overlay and reserves transcript space for popovers.
+[Main](main.ts) relays operations through `createBoardBroker`. [Preload](preload.ts) connects desktop and board. [Requests and reconnection](../../docs/subsystems/desktop-requests.md) · [Recovery](../../docs/subsystems/recovery.md)
 
-The [main entry](main.ts) relays public operations through `createBoardBroker`. The [preload](preload.ts) connects the desktop and board service. See [request IDs, timeouts, window replacement and reconnect](../../docs/subsystems/desktop-requests.md) and [storage, lost acknowledgments and recovery](../../docs/subsystems/recovery.md).
+[New sessions](board/navigation.ts) use native editing, attachments, Worktrees, approval, submission and stop. [Observation](board/native-send.ts) triggers readback without resending. [Boundary](../../scripts/check-composer-boundary.mjs) · [Disconnect](../../acceptance/preload-disconnect-fixture.cjs) and [reentry](../../acceptance/preload-reentry-fixture.cjs) simulate desktop controls. Verify execution on-device.
 
-Electron supplies development types. The installed Codex desktop supplies the runtime.
+Electron supplies types. Codex supplies the runtime. Startup shares installer [metadata parsing](../installer/detect.ts). macOS reads the running app version.
 
-Startup shares [metadata parsing](../installer/detect.ts) with installer detection. On macOS, startup reads the version from the running application.
-
-`withTimeout` clears its timer synchronously on abort. Work can outlive cancellation or timeout. Callers must release resources, including connections awaiting handoff. [Request implementation](requests.ts) · [Official connection](../installer/official/attach.ts) · [Late handshake tests](../installer/official/launch.test.ts)
+Abort clears the [timeout](requests.ts) synchronously. Callers still own late resources, including [connections](../installer/official/attach.ts) awaiting handoff. [Tests](../installer/official/launch.test.ts)
