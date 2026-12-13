@@ -48,3 +48,25 @@ test("missing revisions, undecodable rows and unattached or damaged bytes remain
         ),
     );
 });
+
+test("the task archive checks both legacy revisions and isolated schema 2 execution rows", (t) => {
+    const sample = oldInstallation(t);
+    const file = join(sample.tasks, `${sample.thread}.2.json`);
+    const row = {
+        schemaVersion: 2,
+        session: { version: 2 },
+        operation: crypto.randomUUID(),
+        confirmedAt: 123,
+    };
+    save(file, row);
+    assert.deepEqual(
+        indexInstallation(sample).accounts[0]?.tasks.map(({ version }) => version),
+        [1, 2],
+    );
+    save(file, { ...row, schemaVersion: 3, record: { version: 2 } });
+    assert.ok(
+        indexInstallation(sample).accounts[0]?.problems.some((name) =>
+            name.endsWith(`${sample.thread}.2.json`),
+        ),
+    );
+});

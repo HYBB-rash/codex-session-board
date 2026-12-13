@@ -177,7 +177,9 @@ function decodeFile(
         readPriorityBlocks(data, scope.scope, store);
         return;
     }
-    const row = object<"operation" | "record" | "value" | "version">(data);
+    const row = object<"operation" | "record" | "value" | "version" | "schemaVersion" | "session">(
+        data,
+    );
     check(isUuid(row?.operation));
     const { id, version, key } = revisionName(name, kind === "priorities");
     const revision = { path: file.path, sha256: file.sha256, version, operation: row.operation };
@@ -185,7 +187,9 @@ function decodeFile(
         check(row.version === version && isPriority(row.value));
         scope.priorities.push({ ...revision, key, value: row.value });
     } else if (kind === "tasks") {
-        check(object<"version">(row.record)?.version === version);
+        const record = row.schemaVersion === 2 ? row.session : row.record;
+        check(row.schemaVersion === undefined || row.schemaVersion === 2);
+        check(object<"version">(record)?.version === version);
         scope.tasks.push({ ...revision, thread: id });
     } else {
         scope.records.push({ ...revision, ...source(data, id, version, store, members, folder) });
