@@ -149,7 +149,7 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
             container,
             watchEnhancer(listener) {
                 listeners.add(listener);
-                listener(rendererBuild() === "legacy");
+                listener(false);
                 return () => listeners.delete(listener);
             },
             setNativeSectionsHidden(hidden) {

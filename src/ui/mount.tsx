@@ -1,4 +1,4 @@
-import { render } from "vue";
+import { type Ref, render } from "vue";
 import type { DesktopResults } from "./archive/pilot";
 import BoardPage from "./BoardPage.vue";
 import type { BoardFilterMemory } from "./browse/filters";
@@ -19,6 +19,7 @@ const boardStyles = [
 ].join("\n");
 
 export interface BoardPageOptions {
+    visible?: Readonly<Ref<boolean>>;
     close?: () => void;
     collapse?: () => void;
     conversation?: BoardConversation;

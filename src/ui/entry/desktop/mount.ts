@@ -1,3 +1,4 @@
+import { shallowRef } from "vue";
 import type { ConnectResults, MountBoard } from "../../../runtime/preload";
 import { bindDesktopResults } from "../../archive/pilot";
 import { createWindowResults, type WindowResults } from "../../archive/recent-results";
@@ -26,7 +27,12 @@ export const mountEnhancerBoard: MountBoard = (
     container.style.setProperty("--board-height", "100%");
     const root = container.attachShadow({ mode: "open" });
     panel.append(container);
+    const visible = shallowRef(!panel.hidden);
+    const visibility = new MutationObserver(() => {
+        visible.value = !panel.hidden;
+    });
     const unmount = mountBoardPage(root, request, {
+        visible,
         close,
         conversation,
         filterMemory: windowFilters,
@@ -34,7 +40,9 @@ export const mountEnhancerBoard: MountBoard = (
         ...(collapse && { collapse }),
         ...(desktopResults && { desktopResults }),
     });
+    visibility.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     return () => {
+        visibility.disconnect();
         unmount();
         container.remove();
     };

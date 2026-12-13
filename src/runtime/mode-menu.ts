@@ -143,7 +143,7 @@ export function createModeMenu(allowed: () => boolean, changed: (enhancer: boole
         reconcile(container: HTMLElement | undefined, button: HTMLButtonElement | undefined) {
             const native = readProductMode(container?.getAttribute(productModeAttribute));
             update(native && observeProductMode(mode, native), button);
-            return !!mode;
+            return !!mode && !!button;
         },
         stop: () => update(),
     };
