@@ -1,6 +1,6 @@
-# 工作 4A 会话目录独立验证
+# 工作 4A 会话目录验证
 
-2026 年 12 月 13 日从 `75c0d0f1` 开始验证。此处只记录目录身份和刷新结果。工作 3 尚缺整体验收，未据此调整运行时、恢复资格或写入权限。[产品原则](../docs/product-principles.zh.md#session-ownership)
+2026 年 12 月 13 日从 `75c0d0f1` 开始独立验证，正式实现从已合入工作 3 和 4B 的 `45eb933e` 开始。目录发现、确认执行和管理资格分别验证。[产品原则](../docs/product-principles.zh.md#session-ownership)
 
 ## Codex 本机首条消息
 
@@ -32,7 +32,7 @@ bash acceptance/live/run-cross-route.sh
 
 [窗口数据边界](../docs/subsystems/session-board.zh.md#client-data)和[登录窗口历史证据](cloud-client-probe-20261212.zh.md)仍适用。本次 `bash acceptance/live/cloud-probe.sh` 在同版本隔离桌面窗口中读到原生本机分页服务，合成账号没有挂接 Chat / Work 来源。注入客户端目录和查询缓存后，读取期间未见新增 `chatgpt-` 查询的 `fetch` 事件。没有访问日用账号，不能据此推断云端历史完整或线上分页必然重复。
 
-[六项模拟回归](session-directory.test.mjs)通过正式的窗口看板入口和客户端读取代码验证以下边界。
+[首轮六项模拟回归](session-directory.test.mjs)通过正式的窗口看板入口和客户端读取代码验证以下边界。
 
 - 两条 Codex 会话分别与 Chat 和 Work 使用相同原始 ID。两次颠倒页序均得到四个不同身份。项目缓存重复列出一条，另含目录未收录的条目，均不增加卡片。
 - 暂停账号 A 的第二页，换工作区、换用户、返回 A 并读完新目录，最后释放旧页。新目录保留当前标题和身份，旧访问没有写入。
@@ -40,7 +40,7 @@ bash acceptance/live/run-cross-route.sh
 
 ### 单独复现的漏项
 
-[重叠页用例](verify-directory-overlap.mjs)在同一版本上运行。对照组通过，另外三项失败。该命令保留目标断言，单独运行会返回非零退出码。
+[重叠页用例](verify-directory-overlap.mjs)在 `45eb933e` 再次复现。下表保留修复前的结果。
 
 | 模拟输入 | 本次结果 |
 | --- | --- |
@@ -49,11 +49,15 @@ bash acceptance/live/run-cross-route.sh
 | 已有两个身份，刷新时重排并跨页重复一条 Chat | 只保留原有两个身份，新增的一条没有出现 |
 | 同一客户端 ID 出现两种来源标记 | 另外两条无冲突身份也未出现 |
 
-[本机目录读取](../src/extensions/desktop/cloud-client-catalog.ts)遇到同一 `threadId` 再次出现即中止整批读取。当前[云端卡片键](../src/extensions/desktop/identity.ts)包含工作区范围和会话 ID，未按 Chat 与 Work 的来源标记另分键。冲突用例只要求保住其余无冲突身份，未将相同 ID 认定为同源证明。工作 3 验收后需区分内容相同的重复记录和身份冲突，继续核对分页版本、账号和访问代次。
+[本机目录读取](../src/extensions/desktop/cloud-client-catalog.ts)当时遇到同一 `threadId` 再次出现即中止整批读取。[云端卡片键](../src/extensions/desktop/identity.ts)包含工作区范围和会话 ID，未按 Chat 与 Work 的来源标记另分键。看板刷新失败时沿用原目录，冷启动时没有旧目录。
+
+### 重叠页与来源隔离
+
+`b037a4de` 后对照和三个反例均通过，已纳入 `acceptance/*.test.mjs`。冲突项不建卡，其他两条保留。模拟每页 1、2、3、5 条，轮换起点共刷新 20 次，三个身份各出现一次，较新标题不受页序影响。另在同一批混入其他主机、其他来源、无效 ID 和错误字段，只有已核对详情的正常会话保存了执行事实。
 
 ```sh
 node --test acceptance/session-directory.test.mjs
 node --test acceptance/verify-directory-overlap.mjs
 ```
 
-4B 可复用[目录夹具](session-directory.mjs)中的 `clientDirectory` 提供分页、延迟返回和账号切换。`activeIdentities(snapshot, scope)` 核对账号范围，合并未归档的普通卡片和恢复项，遇到重复或同时出现在归档历史的身份会报错。返回集合只适用于该快照，不能据此判断管理资格。重叠页下的身份完整性仍不可靠。
+4B 可复用[目录夹具](session-directory.mjs)中的 `clientDirectory` 提供分页、延迟返回和账号切换。`activeIdentities(snapshot, scope)` 核对账号范围，合并未归档的普通卡片和恢复项，遇到重复或同时出现在归档历史的身份会报错。返回集合只适用于该快照，不能据此判断管理资格。读到本机末页不证明客户端已收录全部云端历史。

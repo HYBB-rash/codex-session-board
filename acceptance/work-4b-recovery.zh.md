@@ -13,7 +13,7 @@
 | Electron 模拟桌面连接与输入框 | `electron acceptance/verify-preload-reentry.cjs <空白目录> --disconnect` 通过 31 项。另用空白目录去掉 `--disconnect` 通过 91 项。`node acceptance/verify-host-mount.mjs` 的 Chrome 宿主夹具通过。 |
 | 受控回执与模拟目录 | 4V 原始探针 12 项通过，3 项提前取样。按[健康会话自己的回执](#单条慢读与降频)取样后 15 项通过。4A 夹具副本的 Chat 和 Work 翻页断线与旧首发回调共 4 项通过。 |
 
-单独运行 `node --test acceptance/verify-directory-overlap.mjs`，无重叠的对照通过，冷启动重叠、刷新重排后重叠和来源冲突三项失败。后续工作可以依赖当前目录中身份已核实的会话逐条恢复，不能据此推断[重叠页的身份完整性](session-directory.zh.md#单独复现的漏项)。真实配对远控、跨机器 SSH、登录后的 Chat 和 Work、远端原生输入与附件保留均未验。
+单独运行 `node --test acceptance/verify-directory-overlap.mjs`，无重叠的对照通过，冷启动重叠、刷新重排后重叠和来源冲突三项失败。这是当时的基线结果，修复后见 [4A 重叠页复验](session-directory.zh.md#重叠页与来源隔离)。真实配对远控、跨机器 SSH、登录后的 Chat 和 Work、远端原生输入与附件保留均未验。
 
 ## 隔离实测
 

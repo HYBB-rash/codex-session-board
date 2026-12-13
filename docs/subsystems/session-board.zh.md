@@ -16,6 +16,8 @@
 
 [目录读取](../../src/extensions/desktop/cloud-client-catalog.ts)按当前账号和用户选择来源，核对分页前后的版本。历史补查可能触发原生同步，读取时显式关闭。本机末页不能证明云端完整。目录中消失的活动条目在本次在线访问内保留待核对身份，缺页本身不能证明归档或删除。
 
+客户端把工作区与用户编码进主机键。这个来源内的会话 ID 对应一个原生路由和[安装内卡片键](../../src/extensions/desktop/identity.ts)。分页位置和所属项目都可能改变。来源一致的重复摘要使用较新的记录，等时摘要矛盾时暂停该条管理。Chat 和 Work 标记相斥时，无法证明同源，也无法用现有路由分别寻址，两条都不能据此建卡或写入。见[目录回归](../../acceptance/session-directory.test.mjs)。
+
 有些查询键不含工作区。活动会话以本机目录确认身份，缓存详情还需核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。输入仍待确认时，旧回复不能授权归档。离开页面后只剩旧详情时，保留已确认的较新记录，等待重新核对。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
 
 只有目录摘要时沿用[恢复区](../product-principles.zh.md#connectivity-and-recovery)。客户端后续加载的事实与账本核对后才能归列。重新核对可能仍然缺少详情，旧会话可能长期留在恢复区。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md)
