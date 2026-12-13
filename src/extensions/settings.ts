@@ -3,7 +3,6 @@ import type { BoardMode } from "./placement.js";
 export interface BoardSettings {
     mode: BoardMode;
     taskState?: "host" | "migration";
-    taskSidebar?: boolean;
     projectManagement?: boolean;
     recentResults?: boolean;
     recentReplySort?: boolean;
@@ -27,7 +26,6 @@ const accepts = {
     maxPages: positiveInteger,
     historyPerPoll: positiveInteger,
     taskState: (value: unknown) => value === undefined || value === "host" || value === "migration",
-    taskSidebar: (value: unknown) => value === undefined || typeof value === "boolean",
     projectManagement: (value: unknown) => value === undefined || typeof value === "boolean",
     recentResults: (value: unknown) => value === undefined || typeof value === "boolean",
     recentReplySort: (value: unknown) => value === undefined || typeof value === "boolean",
@@ -45,8 +43,8 @@ export function readSettings(
     raw: unknown,
     imported?: () => Partial<BoardSettings> | undefined,
 ): BoardSettings {
-    if (raw === undefined && !imported) return defaults;
-    if (raw !== undefined && (!raw || typeof raw !== "object"))
+    if (raw === undefined && !imported) return { ...defaults, taskState: "host" };
+    if (raw !== undefined && (!raw || typeof raw !== "object" || Array.isArray(raw)))
         throw new Error("看板配置应为 JSON 对象");
     const merged = {
         ...defaults,
@@ -58,7 +56,8 @@ export function readSettings(
         if (!check(value)) throw new Error("看板状态模式或分页配置不合法");
         return value === undefined ? [] : [[field, value]];
     });
-    return Object.fromEntries(fields) as BoardSettings;
+    const settings = Object.fromEntries(fields) as BoardSettings;
+    return { ...settings, mode: "four", taskState: settings.taskState ?? "migration" };
 }
 
 export function withCloudWorkspace(settings: BoardSettings, scope: string, enabled: boolean) {

@@ -4534,7 +4534,10 @@ test("obsolete archive settings never schedule native writes on the local or SSH
     let time = 1;
     testContext.mock.method(Date, "now", () => time * 1000);
     const obsolete = { autoArchiveSeconds: 1, remoteAutoArchiveSeconds: 1 };
-    assert.deepEqual(readSettings({ ...settings, ...obsolete }), settings);
+    assert.deepEqual(readSettings({ ...settings, ...obsolete }), {
+        ...settings,
+        taskState: settings.taskState ?? "migration",
+    });
     Object.assign(settings, obsolete);
     const { writes } = archiveFixture(native);
     await service.refresh();

@@ -146,7 +146,7 @@ export function boardStorageChannels(
         const settings = legacy.settings(account, fs.existsSync(file) ? readJson(file) : undefined);
         const configured =
             surface === "official" && process.platform === "darwin"
-                ? { taskSidebar: true, recentResults: true, ...settings }
+                ? { recentResults: true, ...settings }
                 : settings;
         const scope = cloudWorkspaceScope(account);
         const preference = cloudWorkspaceFile(directory, scope);

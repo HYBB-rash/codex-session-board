@@ -3,7 +3,6 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { encodeTurnInput } from "../extensions/activity.js";
 import { type SortPreference, supportsColumnSort } from "../extensions/column-sort.js";
 import { accountKey, encodeCardId, hostId } from "../extensions/desktop/identity.js";
-import type { BoardMode } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/session-record.js";
 import { sha256 } from "../installer/file-hash.js";
 import { databaseName } from "./database.js";
@@ -110,7 +109,7 @@ function cardEvidence(row: OldRow, turn: LegacyTurn | null, selectionUsers: unkn
 
 function readPreferences(config: OldConfig) {
     const setting = (name: string) => config[name];
-    const mode: BoardMode =
+    const mode: "legacy" | "four" | "five" =
         setting("legacy_mode") === true
             ? "legacy"
             : setting("four_columns") === true

@@ -8,6 +8,7 @@ import {
     type SidebarContext,
 } from "./desktop/connection.js";
 import { sectionBindings, sectionFor } from "./placement.js";
+import { readSettings } from "./settings.js";
 
 test("section preflight only accepts unique replicas on the queried host", () => {
     function section(
@@ -40,8 +41,7 @@ test("section preflight only accepts unique replicas on the queried host", () =>
     };
     const localDeferred = { state: "deferred", label: "待处理", sectionId: "local-deferred" };
     assert.deepEqual(sectionBindings(context, localHostId, "four"), [localDeferred]);
-    assert.deepEqual(sectionBindings(context, localHostId, "five"), [
-        { state: "unknown", label: "待判断", sectionId: "local-unknown" },
+    assert.deepEqual(sectionBindings(context, localHostId, readSettings({ mode: "five" }).mode), [
         localDeferred,
     ]);
     assert.deepEqual(sectionBindings(context, "remote-test" as HostId, "four"), [

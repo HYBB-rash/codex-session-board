@@ -84,6 +84,7 @@ import {
 } from "./lifecycle.js";
 import { type MigrationRequest, migrationRequest } from "./migration-requests.js";
 import {
+    activePlacement,
     type BoardState,
     type CardRevision,
     cachedCardAccess,
@@ -2040,32 +2041,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
     }
 
-    function cachedLegacyCard(cached: LegacyCachedCard, states: Record<string, string>): Card {
-        const { hostId, threadId, title, cwd, updatedAt, archived, followUp } = cached;
-        const id = encodeCardId(hostId, threadId);
-        const record =
-            (hostTasks() ? runtime.migrationRecords[id] : runtime.records[id]) ?? emptyRecord;
-        const fallback = runtime.settings.mode === "four" ? null : "unknown";
-        const state =
-            !hostTasks() && cached.state && Object.hasOwn(states, cached.state)
-                ? cached.state
-                : fallback;
-        return {
-            ...cardDetails(id, hostId, threadId, title, record),
-            cwd,
-            projectId: null,
-            updatedAt,
-            state,
-            sideChatActivity: emptySideChatActivity,
-            remote: true,
-            ...offlineCardAccess,
-            archived,
-            followUp,
-            ...archiveProgress(id, cached),
-            ...cardObservation(runtime.historyReads, id, record),
-        };
-    }
-
     function requiredContext(): BoardAccountContext {
         signal?.throwIfAborted();
         if (!runtime.context) throw new Error("看板尚未读取当前账号");
@@ -2160,7 +2135,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
         const boardSessions: Card[] = [];
-        const visible = visibleSessions(states);
+        const visible = visibleSessions();
         const recoveringSessions = incompleteSessions(visible);
         for (const card of visible) {
             const reason = recoveryReason(card);
@@ -2203,7 +2178,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return {
             accountScope: requiredScope(),
             hostTaskState: hostTasks(),
-            taskSidebar: runtime.settings.taskSidebar ?? hostTasks(),
+            migrationRequired: runtime.settings.taskState === "migration",
             recentResults: runtime.settings.recentResults === true,
             states,
             sessions: boardSessions,
@@ -2237,9 +2212,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 error: local?.projectError,
                 cached: !currentProjectConnection(local),
             },
-            fourColumns: runtime.settings.mode === "four",
             recentReplySort: runtime.settings.recentReplySort === true,
-            legacyMode: runtime.settings.mode === "legacy",
             columnSorts: currentColumnSorts(),
             pendingDrafts: unresolvedDrafts(runtime.ledger).filter(
                 ({ source }) => source === "legacy",
@@ -2276,7 +2249,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return { ...card, sessionLink: { unavailable } };
     }
 
-    function visibleSessions(states = visibleStates(runtime.settings.mode)): Card[] {
+    function visibleSessions(): Card[] {
         const context = requiredContext();
         requiredScope();
         const discovered = discoveredCards(context);
@@ -2290,23 +2263,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 continue;
             discovered.set(card.id, {
                 ...card,
-                state: migratedState(card.state),
+                state: activePlacement(migratedState(card.state)),
                 canRestore: false,
                 ...offlineCardAccess,
                 ...archiveProgress(card.id, card),
             });
         }
-        const cached = runtime.legacyCachedCards
-            .filter(
-                ({ hostId, threadId }) =>
-                    !discovered.has(encodeCardId(hostId, threadId)) &&
-                    desktop.connected(hostId) &&
-                    !hostManagementError(hostId) &&
-                    canonicalSessionHost(hostId, threadId) === hostId,
-            )
-            .map((card) => cachedLegacyCard(card, states));
         const hidden = todos.hiddenThreads();
-        return [...discovered.values(), ...cached].filter(({ id }) => !hidden.has(id));
+        return [...discovered.values()].filter(({ id }) => !hidden.has(id));
     }
 
     function discoveredCards(context: SidebarContext) {
@@ -4226,7 +4190,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         archived: boolean,
     ) {
         const state = archived
-            ? (previous.legacyPlacement ?? null)
+            ? activePlacement(previous.legacyPlacement)
             : presentState(context, position, "four");
         const savedReason = archived
             ? previous.deferred?.reason
@@ -4348,6 +4312,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             accountScope: requiredScope(),
             hosts: report,
             unsupportedRemoteHosts: unsupportedRemoteHosts(),
+            unresolved: Object.keys(records).filter((id) => !reviewed.has(id)).length,
             missingLegacyRecords: Object.keys(records)
                 .filter((id) => !reviewed.has(id) && cardHostOnline(id))
                 .sort(),
@@ -4383,7 +4348,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     throw new Error("宿主不再确认此会话已归档");
                 const lifecycle = {
                     kind: "import",
-                    placement: item.record.legacyPlacement ?? null,
+                    placement: activePlacement(item.record.legacyPlacement),
                     ...(item.record.deferred && { defer: item.record.deferred }),
                 } as const;
                 await commitRecord(context, item.id, 0, item.record, { lifecycle, source });

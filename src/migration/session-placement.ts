@@ -1,12 +1,15 @@
-import { type BoardState, labels, migratedState } from "../extensions/placement.js";
+import { type HistoricalPlacement, labels, migratedState } from "../extensions/placement.js";
 import type { CardRecord } from "../extensions/session-record.js";
 
-function historicalPlacement(value: unknown): BoardState | null | undefined {
+function historicalPlacement(value: unknown): HistoricalPlacement | null | undefined {
     const state = migratedState(value);
     if (state === null || state === undefined) return state;
-    if (typeof state !== "string" || !Object.hasOwn(labels, state))
+    if (
+        typeof state !== "string" ||
+        (!Object.hasOwn(labels, state) && state !== "unknown" && state !== "completed")
+    )
         throw new Error("旧会话落位值无效");
-    return state as BoardState;
+    return state as HistoricalPlacement;
 }
 
 export function readCardRecord(raw: CardRecord & { state?: unknown; title?: unknown }): CardRecord {
