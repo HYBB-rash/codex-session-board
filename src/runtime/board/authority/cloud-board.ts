@@ -197,7 +197,10 @@ function cloudWriteActions(
         canArchive:
             archive && !row.archived && !cloudConversationRunning(row) && !wasCloudRunning(record),
         canRestore: archive && row.archived,
-        canRename: canEditMetadata && (!pending || (retryable && pending.kind === "rename")),
+        canRename:
+            !row.storedOnly &&
+            canEditMetadata &&
+            (!pending || (retryable && pending.kind === "rename")),
         canChangeCloudProject:
             canEditMetadata && (!pending || (retryable && pending.kind === "project")),
         ...(pending?.kind === "archive" && !retryable && { archivePending: true }),

@@ -643,3 +643,92 @@ for (const [view, origin] of views) {
         }
     });
 }
+
+test("after restart a stored directory identity remains editable without a loaded page or branch", async (t) => {
+    const root = installation(t);
+    saveCloudWorkspace(root, current.scope, true);
+    const initial = await ledgerView(createBoardAuthority(root, "desktop"), "tpp").show();
+    assert.ok(initial.canArchive);
+    const { cloud, storage } = createBoardAuthority(root, "desktop");
+    const records = storage.get(channel);
+    assert(records);
+    const doc = {};
+    const read = (input: unknown) => records(async () => current.owner, input, undefined, doc);
+    const { cloudWorld } = await import("../../../extensions/desktop/cloud.js");
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {
+            assert.fail();
+        },
+        async sidebar(command) {
+            if (command.kind === "context") return current.owner;
+            return cloud.desktop(
+                command,
+                async (script) => {
+                    const payload = JSON.parse(
+                        script.slice(
+                            script.lastIndexOf("enhancerDesktopWorld.desktopWorld(") +
+                                "enhancerDesktopWorld.desktopWorld(".length,
+                            -6,
+                        ),
+                    );
+                    return cloudWorld(
+                        payload,
+                        {
+                            get() {
+                                assert.fail();
+                            },
+                            set: null,
+                        },
+                        () => ({}),
+                        () => {},
+                        async () => {},
+                        {
+                            readStatus: async () => ({
+                                hosts: [
+                                    {
+                                        hostId: "chatgpt:workspace:user",
+                                        revision: 2,
+                                        isComplete: true,
+                                    },
+                                ],
+                            }),
+                            readPage: async () => ({ entries: [], nextCursor: null }),
+                        },
+                        () => true,
+                    );
+                },
+                doc,
+            );
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => ({ ...current.owner, accountScope: current.scope }),
+        load: (scope) => read(scope) as Promise<Record<string, CardRecord>>,
+        async save(update) {
+            await read(update);
+        },
+    });
+    const base = {
+        accountScope: current.scope,
+        states: { review: "Review", blocked: "Blocked" },
+        sessions: [] as BoardSession[],
+    };
+    const view = await board.snapshot(base, true, true);
+    const [card] = view.sessions;
+    assert.ok(card);
+    assert.equal(card.id, initial.id);
+    assert.equal(card.canArchive, false);
+    assert.equal(card.cloudExecution, undefined);
+    const saved = await board.edit(base, {
+        ...sessionRevision(card),
+        intent: "set-cloud-state",
+        cloudState: "blocked",
+        note: "history",
+    });
+    assert.equal(saved.session.state, "blocked");
+    assert.equal(
+        (await ledgerView(createBoardAuthority(root, "desktop"), "tpp").show()).note,
+        "history",
+    );
+});

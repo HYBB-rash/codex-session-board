@@ -22,6 +22,7 @@ export interface CloudConversation {
     updatedAt: number | null;
     running?: boolean;
     nativeReadOnly?: true;
+    storedOnly?: true;
     activity?: CloudActivity | null;
     recordEvidence?: CloudRecordEvidence | undefined;
     recentReplyAt?: number | null;

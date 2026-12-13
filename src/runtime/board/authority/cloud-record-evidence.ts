@@ -208,12 +208,12 @@ export function createCloudRecordEvidence() {
         const started = ++sequence;
         function assertCurrent() {
             if (!currentVisit(scope, document, owner)) throw new Error("App 工作区已变更");
+            if (owner.directorySequence > started) throw new Error("云端会话目录已变更");
         }
         return {
             assertCurrent,
             inspect(rows: CloudConversation[]) {
                 assertCurrent();
-                if (owner.directorySequence > started) throw new Error("云端会话目录已变更");
                 owner.directorySequence = started;
                 return inspectDirectory(scope, document, owner, rows);
             },

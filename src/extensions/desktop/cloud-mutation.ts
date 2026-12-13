@@ -131,6 +131,7 @@ interface MutationPorts {
 }
 
 export function cloudMutationAccessError(change: CloudChange, row: CloudConversation) {
+    if (row.storedOnly && change.kind === "rename") return "等待客户端确认当前标题";
     if (row.nativeReadOnly) return "客户端已限制此会话的原生写入";
     if (!writableCloudOrigin(row.origin)) return "此云端会话的来源尚未支持写入";
     if (row.archived && change.kind !== "archive") return "请先恢复会话，再修改会话信息";

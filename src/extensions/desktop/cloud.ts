@@ -21,7 +21,7 @@ import { cloudConversationPath, isLocalCloudDraftId } from "./conversation-route
 import { type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
-type ClientSelection = { expectedOrigin?: CloudConversation["origin"] };
+type ClientSelection = { saved?: CloudConversation; expectedOrigin?: CloudConversation["origin"] };
 
 export type CloudRequest =
     | { action: "directory"; checkpoint?: CloudDirectoryCheckpoint }
@@ -217,7 +217,7 @@ export async function cloudWorld(
             command,
             scope,
             resolve,
-            async () => (await load()).read(command.id, command.expectedOrigin),
+            async () => (await load()).read(command.id, command.expectedOrigin, command.saved),
             current,
         );
     const data = await load();
@@ -238,9 +238,9 @@ export async function cloudWorld(
         case "archive-transcript":
             return data.transcript(command.id, command.expectedOrigin);
         case "read":
-            return data.read(command.id, command.expectedOrigin);
+            return data.read(command.id, command.expectedOrigin, command.saved);
     }
-    const row = data.read(command.id, command.expectedOrigin);
+    const row = data.read(command.id, command.expectedOrigin, command.saved);
     if (row.archived || row.projectId !== command.projectId) throw new Error(waitingForClient);
     const path = clientRoute(resolve(cloudRouteMarkers), command.id, command.projectId);
     current();

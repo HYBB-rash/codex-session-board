@@ -108,6 +108,7 @@ function nextSummary(
     if ((previous.updatedAt ?? 0) > (row.updatedAt ?? 0)) return previous;
     if (
         !explicit &&
+        previous.archiveConfirmedAt !== undefined &&
         previous.archived &&
         !row.archived &&
         (row.updatedAt ?? 0) <= (previous.updatedAt ?? 0)

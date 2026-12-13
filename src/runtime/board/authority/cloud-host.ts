@@ -6,7 +6,11 @@ import {
     type CloudProject,
     retainCloudArchiveConfirmation,
 } from "../../../extensions/cloud-directory.js";
-import type { CloudReplies, CloudRequest } from "../../../extensions/desktop/cloud.js";
+import type {
+    CloudCommand,
+    CloudReplies,
+    CloudRequest,
+} from "../../../extensions/desktop/cloud.js";
 import type { CloudProjectTargets } from "../../../extensions/desktop/cloud-project-actions.js";
 import {
     accountKey,
@@ -167,6 +171,58 @@ export function createCloudHost(
         return proof ? proof.detail(row, cloud.evidence) : row;
     }
 
+    function saved(command: CloudCommand) {
+        if (command.action !== "read" && command.action !== "open" && command.action !== "change")
+            return;
+        if (command.expectedOrigin === undefined) return;
+        const scope = cloudWorkspaceScope(accountKey(command));
+        requireEnabled(accountKey(command), scope);
+        const stored = catalogue.snapshot(scope);
+        if (stored?.conflicts?.includes(command.id)) throw new Error("会话身份待核对");
+        const row = stored?.conversations.find((entry) => entry.id === command.id);
+        if (!row) return;
+        if (row.origin !== command.expectedOrigin) throw new Error("客户端会话来源已变更");
+        if (command.action === "read" && pendingWrite(scope, command.id)) return;
+        return { ...row, storedOnly: true as const };
+    }
+
+    function includeStored(
+        scope: string,
+        directory: CloudReplies["client-directory"],
+        checkedAt: number,
+    ) {
+        if (directory.coverage !== "local" || !directory.projects || !directory.conflicts)
+            return directory;
+        const unavailable = new Set([...(directory.unverified ?? []), ...directory.conflicts]);
+        const confirmed = directory.conversations.filter((row) => !unavailable.has(row.id));
+        catalogue.merge(scope, {
+            checkedAt,
+            conversations: confirmed,
+            projects: directory.projects,
+            conflicts: directory.conflicts,
+        });
+        const stored = catalogue.snapshot(scope);
+        if (!stored) return directory;
+        const live = new Map(directory.conversations.map((row) => [row.id, row]));
+        const rows = new Map(live);
+        for (const item of stored.conversations) {
+            const current = live.get(item.id);
+            const matches =
+                current &&
+                item.origin === current.origin &&
+                current.archived === item.archived &&
+                current.updatedAt === item.updatedAt;
+            rows.set(item.id, matches ? { ...item, ...current } : { ...item, storedOnly: true });
+        }
+        const conflicts = [...new Set([...directory.conflicts, ...(stored.conflicts ?? [])])];
+        return {
+            ...directory,
+            conflicts,
+            conversations: [...rows.values()],
+            projects: stored.projects,
+        };
+    }
+
     async function desktop(
         command: unknown,
         execute: Execute,
@@ -180,6 +236,7 @@ export function createCloudHost(
             return context;
         }
         return boardDesktopRequest(execute, command, {
+            saved,
             checkpoint,
             async change(change, send) {
                 const scope = cloudWorkspaceScope(accountKey(change));
@@ -209,8 +266,11 @@ export function createCloudHost(
                 switch (cloud.action) {
                     case "client-directory": {
                         const proof = sender && observations.beginDirectory(scope, sender);
-                        const directory = (await send()) as CloudReplies["client-directory"];
+                        const checkedAt = Date.now();
+                        const result = (await send()) as CloudReplies["client-directory"];
                         current();
+                        proof?.assertCurrent();
+                        const directory = includeStored(scope, result, checkedAt);
                         const rows =
                             proof?.inspect(directory.conversations) ?? directory.conversations;
                         return {

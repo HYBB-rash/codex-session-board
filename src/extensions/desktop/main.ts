@@ -2,7 +2,11 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import type { ComposerDraft } from "../../composer/contract.js";
 import { object } from "../../object.js";
-import { type CloudDirectoryCheckpoint, isCloudProjectId } from "../cloud-directory.js";
+import {
+    type CloudConversation,
+    type CloudDirectoryCheckpoint,
+    isCloudProjectId,
+} from "../cloud-directory.js";
 import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import { type CloudCommand, parseCloudRequest } from "./cloud.js";
 import { type DesktopAccount, isUuid, hostId as parseHostId, uuidPattern } from "./identity.js";
@@ -291,6 +295,7 @@ export type DesktopNavigation = Exclude<
 type CloudWriteCommand = Extract<CloudCommand, { action: "change" }>;
 type CloudReadCommand = Exclude<CloudCommand, CloudWriteCommand>;
 type CloudDispatch = {
+    saved?(command: CloudCommand): CloudConversation | undefined;
     checkpoint?: CloudDirectoryCheckpoint | undefined;
     change(
         command: CloudWriteCommand,
@@ -307,11 +312,13 @@ export function boardDesktopRequest(
     const command = parseDesktopCommand(value);
     if (command.kind === "local-project-root")
         return matchesLocalProjectRoot(command.cwd, command.roots);
-    const send = () => execute(desktopWorldSource(command));
+    const saved = command.kind === "cloud" ? cloud?.saved?.(command) : undefined;
+    const send = () =>
+        execute(desktopWorldSource(saved ? ({ ...command, saved } as DesktopCommand) : command));
     if (command.kind === "cloud" && command.action === "change") {
         if (!cloud) throw new Error("此桌面运行时未开放云端写入");
         return cloud.change(command, (change) =>
-            execute(desktopWorldSource({ ...command, change })),
+            execute(desktopWorldSource({ ...command, change, ...(saved && { saved }) })),
         );
     }
     if (command.kind === "cloud" && cloud) {

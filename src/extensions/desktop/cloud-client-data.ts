@@ -187,8 +187,16 @@ export async function readClientData(
 function clientView(directory: ClientDirectory, transcripts: Map<ThreadId, unknown>) {
     const rows = new Map(directory.conversations.map((row) => [row.id, row]));
     const unavailable = new Set([...directory.conflicts, ...(directory.unverified ?? [])]);
-    function read(id: ThreadId, expectedOrigin?: CloudConversation["origin"]) {
-        const row = rows.get(id);
+    function read(
+        id: ThreadId,
+        expectedOrigin?: CloudConversation["origin"],
+        saved?: CloudConversation,
+    ) {
+        const previous =
+            directory.coverage === "local" && saved?.id === id && saved.origin === expectedOrigin
+                ? saved
+                : undefined;
+        const row = rows.get(id) ?? previous;
         if (!row || unavailable.has(id)) throw new Error(waitingForClient);
         if (expectedOrigin !== undefined && row.origin !== expectedOrigin)
             throw new Error("客户端会话来源已变更，请刷新后重新核对");
