@@ -6,7 +6,7 @@
 
 从 `observeThread` 和 `updateSession` 跟踪[后台扫描与人工保存](../../docs/subsystems/board-edits.zh.md)。保存回执与快照共用会话链接的授权条件。
 
-[窗口通知](../runtime/board/observation.ts)唤醒定向核对，冷启动和漏报靠有界补查。[扫描回归](discovery.test.ts)
+[窗口通知](../runtime/board/observation.ts)唤醒定向核对，冷启动和漏报靠有界补查。[扫描回归](discovery.test.ts)同一有效连接切换阶段时，账本读回前只沿用上一列，收起写资格。单条核实失败仍进入恢复区。
 
 [侧边会话扫描](side-chat-scan.ts)共用父会话查找。读回失败且原生目录未登记关系时，只有仍可见的旧根会话可以沿用。
 
