@@ -7,12 +7,10 @@ import {
     type ComposerAttachment as TodoAttachmentInput,
     type ComposerDraft as TodoInput,
     type ComposerSettings as TodoSettings,
-    composerAttachmentLimit as todoAttachmentLimit,
 } from "../composer/contract.js";
 import type { TodoComposerBinding } from "../extensions/todo/types.js";
 
 type Binding = TodoComposerBinding & { accountId: string; userId: string };
-type ModelOptions = { persistAsDefault?: boolean };
 type NativePermission = { mode?: string; profileId?: string | null };
 
 interface NativeFile {
@@ -86,9 +84,7 @@ interface Session {
 }
 
 function createTodoNativeBridge(
-    limit: typeof todoAttachmentLimit,
     version: number,
-    rendererSha256: string | null,
     isolatedDrafts: boolean,
     granular: typeof isGranularApproval,
     available: () => boolean,
@@ -96,11 +92,7 @@ function createTodoNativeBridge(
     const bridgeKey = "__codexEnhancerTodoNative";
     if (Object.hasOwn(window, bridgeKey)) return;
     let active: Session | undefined;
-    const permissionListeners = new Set<() => void>();
     const fileUri = "codex-enhancer-todo:";
-    const unreadable = "附件不可读取，请重新附加";
-    const defaultMime = "application/octet-stream";
-
     function expectDraft(id: string, draftId: string) {
         const session = matching(id);
         if (session && !session.mount && draftId.startsWith("client-new-thread:"))
@@ -161,7 +153,6 @@ function createTodoNativeBridge(
     function disarm(id?: string) {
         const session = active;
         if (!session || (id !== undefined && session.binding.id !== id)) return false;
-        cancelSave(session);
         session.mount?.unlock();
         session.unlockRestore?.();
         clearDecorations(session);
@@ -181,7 +172,6 @@ function createTodoNativeBridge(
                 console.error("TODO input could not be cleared", failure);
             }
         }
-        notifyPermission();
         return true;
     }
 
@@ -342,7 +332,6 @@ function createTodoNativeBridge(
     }
 
     function invalidate(session: Session, reason: string) {
-        cancelSave(session);
         session.mount?.unlock();
         session.unlockRestore?.();
         clearDecorations(session);
@@ -350,7 +339,6 @@ function createTodoNativeBridge(
         session.failure = reason;
         error(session, reason);
         delete session.native;
-        notifyPermission();
     }
 
     function requireEmpty(native: NativeComposer) {
@@ -438,274 +426,10 @@ function createTodoNativeBridge(
                         attributes: true,
                         attributeFilter: ["aria-label"],
                     });
-                notifyPermission();
             }
             void hydrate(session, native, session.mount);
         });
     }
-
-    async function blobData(blob: Blob, image = false) {
-        if (blob.size > limit.bytes) throw new Error("附件超过 24 MiB");
-        const url = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onerror = () => reject(new Error(unreadable));
-            reader.onload = () => resolve(String(reader.result));
-            reader.readAsDataURL(blob);
-        });
-        return dataParts(url, image);
-    }
-
-    function dataParts(url: string, image: boolean) {
-        if (image && !url.startsWith("data:image/")) throw new Error(unreadable);
-        const result = /^data:([^;,]*);base64,([a-zA-Z0-9+/]*={0,2})$/.exec(url);
-        if (result?.[2] === undefined) throw new Error(unreadable);
-        if (result[2].length > limit.base64) throw new Error("附件超过 24 MiB");
-        return { mime: result[1] || defaultMime, dataBase64: result[2] };
-    }
-
-    function attachmentIdentity(kind: TodoAttachmentInput["kind"], name: string, id?: string) {
-        return { kind, name, ...(id ? { id } : {}) };
-    }
-
-    async function imageInput(image: NativeImage): Promise<TodoAttachmentInput> {
-        const data = image.src.startsWith("blob:")
-            ? await blobData(await (await fetch(image.src)).blob(), true)
-            : dataParts(image.src, true);
-        return { ...attachmentIdentity("image", image.filename ?? "image.png", image.id), ...data };
-    }
-
-    async function fileContents({ file, dataBase64, mediaType }: NativeFile, path?: string) {
-        if (file) return blobData(file);
-        if (dataBase64 !== undefined) return { dataBase64, mime: mediaType ?? defaultMime };
-        if (!path) throw new Error(unreadable);
-        return {};
-    }
-
-    async function fileInput(entry: NativeFile): Promise<TodoAttachmentInput> {
-        const nativePath = entry.fsPath ?? entry.path;
-        const path = nativePath?.startsWith(fileUri) ? undefined : nativePath;
-        const name = entry.name || entry.label || entry.file?.name || path?.split(/[/\\]/).at(-1);
-        if (!name) throw new Error(unreadable);
-        return {
-            ...attachmentIdentity("file", name, entry.id),
-            ...(await fileContents(entry, path)),
-            ...(path ? { path } : {}),
-        };
-    }
-
-    function permissionSnapshot(permission: TodoSettings["permission"]) {
-        const { approvalPolicy } = permission;
-        if (
-            permission.mode === "granular" &&
-            permission.useOverride &&
-            !permission.profileId &&
-            !granular(approvalPolicy)
-        )
-            throw new Error("无法核对原生细粒度审批设置");
-        return {
-            mode: permission.mode,
-            profileId: permission.profileId ?? null,
-            useOverride: permission.useOverride === true,
-            approvalPolicy:
-                typeof approvalPolicy === "string" || granular(approvalPolicy)
-                    ? approvalPolicy
-                    : null,
-        };
-    }
-
-    async function inputFor(
-        session: Session,
-        { files, images, ...input }: Snapshot,
-    ): Promise<TodoInput> {
-        const attachments = await Promise.all([...images.map(imageInput), ...files.map(fileInput)]);
-        const encodedSize = attachments.reduce(
-            (total, attachment) => total + (attachment.dataBase64?.length ?? 0),
-            0,
-        );
-        if (encodedSize > limit.base64) throw new Error("附件总大小超过 24 MiB");
-        input.settings = {
-            ...input.settings,
-            worktree: input.settings.worktree && { ...input.settings.worktree },
-            permission: permissionSnapshot(input.settings.permission),
-        };
-        if (session.explicitModel && !input.settings.model)
-            throw new Error("所选模型在目标主机不可用");
-        if (!session.explicitModel) input.settings.model = null;
-        input.settings.explicitEffort = session.explicitEffort && Boolean(input.settings.effort);
-        if (input.settings.worktree && session.environment !== undefined)
-            input.settings.worktree.environmentConfigPath = session.environment;
-        return {
-            ...input,
-            attachments,
-            ...(rendererSha256 && { source: { contractVersion: version, rendererSha256 } }),
-        };
-    }
-
-    function cancelSave(session: Session) {
-        if (!session.saving) return;
-        window.clearTimeout(session.saving.timeout);
-        session.saving.unlock();
-        delete session.saving;
-    }
-
-    function finish(session: Session, message?: string) {
-        cancelSave(session);
-        decorate(session);
-        if (message) {
-            error(session, message);
-            return;
-        }
-        session.settled = true;
-        disarm(session.binding.id);
-    }
-
-    function ownsEditor(session: Session, editor: HTMLElement) {
-        const native = current(session);
-        return native?.editor === editor ? native : undefined;
-    }
-
-    function save(id: string, editor: HTMLElement) {
-        const session = matching(id);
-        if (!session || session.saving || session.settled) return;
-        if (!available()) return error(session, "原生 TODO 绑定已变更");
-        const native = ownsEditor(session, editor);
-        if (!native) {
-            error(session, "目标主机或项目已变更");
-            return;
-        }
-        if (!session.ready) {
-            error(session, session.failure ?? "原生输入栏仍在连接");
-            return;
-        }
-        return requestSave(session, native);
-    }
-
-    function dispatchSave(session: Session, saving: PendingSave, input: TodoInput) {
-        const payload = JSON.stringify(input);
-        const previous = session.previousSave;
-        const requestId = payload === previous?.payload ? previous.id : crypto.randomUUID();
-        saving.id = requestId;
-        session.previousSave = { id: requestId, payload };
-        window.dispatchEvent(
-            new CustomEvent("codex-enhancer:todo-submit", {
-                detail: JSON.stringify({ id: session.binding.id, requestId, input }),
-            }),
-        );
-    }
-
-    async function requestSave(session: Session, native: NativeComposer) {
-        session.badge?.remove();
-        const mount = session.mount;
-        const saving: PendingSave = {
-            id: "",
-            timeout: window.setTimeout(() => finish(session, "保存服务未响应"), 60_000),
-            unlock: lock(native),
-        };
-        session.saving = saving;
-        decorate(session);
-        try {
-            const input = await inputFor(session, native.read());
-            if (session.saving !== saving) return;
-            if (!current(session, mount)) {
-                invalidate(session, "原生输入栏已卸载，请重新打开");
-                return;
-            }
-            dispatchSave(session, saving, input);
-        } catch (failure) {
-            if (session.saving === saving)
-                finish(session, failure instanceof Error ? failure.message : String(failure));
-        }
-    }
-
-    function model(isDraft: boolean, options?: ModelOptions) {
-        const session = active;
-        if (!session || !current(session)) return options;
-        if (!isDraft) return null;
-        if (options?.persistAsDefault !== false) {
-            session.explicitModel = true;
-            session.explicitEffort = true;
-        }
-        return { ...options, persistAsDefault: false };
-    }
-
-    function draftSession(thread: string | null, ...host: [] | [hostId: string]) {
-        const session = active;
-        if (!session || (host.length && session.binding.hostId !== host[0])) return;
-        if (!current(session)) return;
-        return thread == null || thread === session.mount?.draftId ? session : undefined;
-    }
-
-    function notifyPermission() {
-        for (const listener of permissionListeners) listener();
-    }
-
-    function subscribePermission(listener: () => void) {
-        permissionListeners.add(listener);
-        return () => permissionListeners.delete(listener);
-    }
-
-    function changeSetting<Key extends "permission" | "mode" | "environment">(
-        session: Session | undefined,
-        key: Key,
-        next: (current: Session[Key]) => Session[Key],
-    ) {
-        if (!session) return false;
-        session[key] = next(session[key]);
-        notifyPermission();
-        return true;
-    }
-
-    function environmentSession(hostId: string, cwd: string | null) {
-        const session = active;
-        const native = session && current(session);
-        if (!native || !cwd) return;
-        return native.hostId === hostId && native.cwd === cwd ? session : undefined;
-    }
-
-    async function pickFiles(id: string) {
-        const session = matching(id);
-        if (!session?.ready || session.saving || !session.native) return;
-        const mount = session.mount;
-        const chooser = document.createElement("input");
-        chooser.type = "file";
-        chooser.multiple = true;
-        chooser.onchange = async () => {
-            try {
-                const staged = await Promise.all(
-                    [...(chooser.files ?? [])].map(async (file) => ({
-                        ...(await blobData(file)),
-                        file,
-                        label: file.name,
-                        path: `${fileUri}${crypto.randomUUID()}`,
-                    })),
-                );
-                const native = current(session, mount);
-                if (!native || session.saving) return;
-                native.appendFiles(staged);
-            } catch (failure) {
-                error(session, failure instanceof Error ? failure.message : String(failure));
-            }
-        };
-        chooser.click();
-    }
-
-    window.addEventListener("codex-enhancer:todo-result", (event) => {
-        if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
-        try {
-            const result = JSON.parse(event.detail) as {
-                id: string;
-                requestId: string;
-                error?: string;
-            };
-            const session = matching(result.id);
-            if (result.requestId && session?.saving?.id === result.requestId && current(session)) {
-                event.preventDefault();
-                finish(session, result.error);
-            }
-        } catch (failure) {
-            console.error("TODO result could not be read", failure);
-        }
-    });
 
     function status(id: string): ComposerSessionStatus {
         const session = matching(id);
@@ -715,74 +439,6 @@ function createTodoNativeBridge(
             return { kind: "failed", reason: "原生输入栏已卸载，请重新打开" };
         if (session.saving) return { kind: "saving" };
         return { kind: session.ready ? "ready" : "opening" };
-    }
-
-    function requireReady(id: string) {
-        const session = matching(id);
-        const state = status(id);
-        const native = session && current(session);
-        if (state.kind !== "ready" || !session || !native)
-            throw new Error(state.kind === "failed" ? state.reason : "原生输入栏会话当前不可用");
-        return { session, native };
-    }
-
-    async function readExpected(id: string) {
-        const { session, native } = requireReady(id);
-        const before = native.read();
-        const fingerprint = JSON.stringify(before);
-        const observed = await inputFor(session, before);
-        const latest = requireReady(id).native;
-        const now = latest.read();
-        if (
-            fingerprint !== JSON.stringify(now) ||
-            before.files.some((attachment, index) => attachment.file !== now.files[index]?.file)
-        )
-            throw new Error("原生草稿已变更，请重新读取");
-        return { session, latest, observed };
-    }
-
-    async function readDraft(id: string) {
-        return (await readExpected(id)).observed;
-    }
-
-    async function restoreDraft(id: string, expected: TodoInput, draft: TodoInput) {
-        const { session, latest, observed } = await readExpected(id);
-        if (JSON.stringify(observed) !== JSON.stringify(expected) || current(session) !== latest)
-            throw new Error("原生草稿已变更，请重新读取");
-        requireRestorable(draft, observed);
-        await applyDraft(session, latest, draft);
-    }
-
-    function requireRestorable(draft: TodoInput, observed: TodoInput) {
-        if (draft.hostId !== observed.hostId || draft.cwd !== observed.cwd)
-            throw new Error("原生草稿的执行目标不可更改");
-        if (
-            draft.settings.serviceTier !== observed.settings.serviceTier ||
-            Boolean(draft.settings.worktree) !== Boolean(observed.settings.worktree) ||
-            (!draft.settings.model && Boolean(observed.settings.model))
-        )
-            throw new Error("原生输入栏无法原地恢复指定设置");
-    }
-
-    async function applyDraft(session: Session, native: NativeComposer, draft: TodoInput) {
-        const unlock = lock(native);
-        session.unlockRestore = unlock;
-        session.ready = false;
-        try {
-            session.explicitModel = Boolean(draft.settings.model);
-            session.explicitEffort = draft.settings.explicitEffort ?? session.explicitModel;
-            session.environment = draft.settings.worktree?.environmentConfigPath ?? null;
-            resetInput(native, draft);
-            await restoreSettings(session, native, draft, session.explicitEffort);
-            if (!current(session)) throw new Error("原生输入栏已卸载，请重新打开");
-            session.ready = true;
-        } catch (failure) {
-            if (!current(session)) throw failure;
-            throw restoreFailure(session, failure, true);
-        } finally {
-            unlock();
-            delete session.unlockRestore;
-        }
     }
 
     Object.defineProperty(window, bridgeKey, {
@@ -796,38 +452,12 @@ function createTodoNativeBridge(
             disarm,
             ready: (id: string) => status(id).kind === "ready",
             status,
-            readDraft,
-            restoreDraft,
             bind,
-            save,
-            model,
-            permission: (thread: string | null, hostId: string) =>
-                draftSession(thread, hostId)?.permission,
-            setPermission: (thread: string | null, hostId: string, selection: NativePermission) =>
-                changeSetting(draftSession(thread, hostId), "permission", (current) => ({
-                    ...current,
-                    ...selection,
-                })),
-            subscribePermission,
-            mode: (thread: string | null) => draftSession(thread)?.mode,
-            setMode: (thread: string | null, selection: TodoSettings["mode"]) =>
-                changeSetting(draftSession(thread), "mode", () =>
-                    selection === "plan" ? "plan" : "default",
-                ),
-            environment: (hostId: string, cwd: string | null) =>
-                environmentSession(hostId, cwd)?.environment,
-            setEnvironment: (hostId: string, cwd: string | null, config: string | null) =>
-                changeSetting(environmentSession(hostId, cwd), "environment", () => config),
-            pickFiles,
         }),
     });
 }
 
-export function todoNativeBootSource(
-    rendererSha256: string | null = null,
-    isolatedDrafts = false,
-    checkBindings = false,
-) {
+export function todoNativeBootSource(isolatedDrafts = false, checkBindings = false) {
     const available = checkBindings ? "()=>validBindings" : "()=>true";
-    return `;(${createTodoNativeBridge.toString()})(${JSON.stringify(todoAttachmentLimit)},${composerContractVersion},${JSON.stringify(rendererSha256)},${isolatedDrafts},${isGranularApproval.toString()},${available});\n`;
+    return `;(${createTodoNativeBridge.toString()})(${composerContractVersion},${isolatedDrafts},${isGranularApproval.toString()},${available});\n`;
 }
