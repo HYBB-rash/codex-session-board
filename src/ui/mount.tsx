@@ -54,13 +54,37 @@ export function mountBoardPage(
         );
     }
 
-    mount();
+    const lifetime = new AbortController();
+    let suspended = false;
     const unmount = () => {
+        if (lifetime.signal.aborted) return;
+        lifetime.abort();
         render(null, container);
         container.remove();
         stylesElement.remove();
         options.install?.dispose();
     };
-    if (root === document.body) window.addEventListener("pagehide", unmount, { once: true });
+    if (root === document.body) {
+        const { signal } = lifetime;
+        window.addEventListener(
+            "pagehide",
+            (event) => {
+                if (!event.persisted) return unmount();
+                suspended = true;
+                render(null, container);
+            },
+            { signal },
+        );
+        window.addEventListener(
+            "pageshow",
+            (event) => {
+                if (!event.persisted || !suspended) return;
+                suspended = false;
+                mount();
+            },
+            { signal },
+        );
+    }
+    mount();
     return unmount;
 }

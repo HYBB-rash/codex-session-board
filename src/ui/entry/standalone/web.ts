@@ -27,6 +27,8 @@ const transport: BoardRequest = async (path, body, _origin, signal) => {
     });
     if (!response || (snapshot && response.status === 503))
         return offlineSnapshot("本地看板服务未连接");
+    if (snapshot && (response.status === 401 || response.status === 403))
+        return offlineSnapshot("本地看板访问权限已失效");
     const value = await response.json();
     if (!response.ok) throw new Error(value.error || "本地看板操作失败");
     return value;
