@@ -1,3 +1,4 @@
+import { commandEvents, stopCommands } from "../extensions/desktop/mode-commands.js";
 import { decideInteraction, type InteractionState } from "../navigation/interaction.js";
 
 const escapeBoundary = "data-codex-escape-boundary";
@@ -46,6 +47,7 @@ function shortcut(event: KeyboardEvent) {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     if (key === "k" && !event.shiftKey) return "native-search";
+    if (key === "b" && !event.shiftKey) return "native-navigation";
     return;
 }
 
@@ -61,6 +63,20 @@ export function bindInteractions(
     dismiss: Dismissals,
 ) {
     const cover = useEscapeBoundary(signal);
+    for (const action of Object.keys(commandEvents) as (keyof typeof commandEvents)[]) {
+        document.addEventListener(
+            commandEvents[action],
+            (event) => {
+                if (!decideInteraction(current(), action).allowed) event.preventDefault();
+            },
+            { capture: true, signal },
+        );
+    }
+    signal.addEventListener(
+        "abort",
+        () => document.documentElement?.dispatchEvent(new Event(stopCommands)),
+        { once: true },
+    );
     function release() {
         cover.hold(false);
     }

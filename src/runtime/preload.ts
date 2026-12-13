@@ -652,6 +652,7 @@ export function start(
         },
         unmountUi() {
             const mounted = ui;
+            if (services && mounted && !mounted.canSwitchMode()) return;
             ui = undefined;
             mounted?.stop();
         },

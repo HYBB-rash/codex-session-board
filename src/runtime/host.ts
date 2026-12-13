@@ -18,10 +18,10 @@ import type {
     NavigationLayout,
     OpenConversation,
 } from "../navigation/contract.js";
-import { decideInteraction } from "../navigation/interaction.js";
+import { decideInteraction, type Interaction } from "../navigation/interaction.js";
 import type { SidebarTaskSurface } from "../sidebar/contract.js";
 import { conversationActions, createShellIcon, labelShellButton } from "./conversation-actions.js";
-import { bindInteractions, interactionState } from "./interactions.js";
+import { bindInteractions, consume, interactionState } from "./interactions.js";
 import { createModeMenu } from "./mode-menu.js";
 import { bindWorkspaceNavigation } from "./navigation-access.js";
 import { parseUiPayload, type SidebarItemRegistration } from "./registry.js";
@@ -34,6 +34,7 @@ import {
 } from "./sidebar-tasks.js";
 
 export interface UiHost {
+    canSwitchMode(): boolean;
     stop(): void;
 }
 
@@ -266,7 +267,7 @@ function itemButton(
         (event) => {
             event.preventDefault();
             event.stopPropagation();
-            if (host.page?.conversation) return;
+            if (!allowed(host, "switch-mode")) return;
             if (host.page?.id === item.id) closePage(host);
             else openPage(host, item);
         },
@@ -617,6 +618,7 @@ function setConversationExpanded(
         return false;
     }
     if (conversation.expanded === expanded) return true;
+    if (!allowed(host, "toggle-focus")) return false;
     preserveReadingPosition(conversation, () => {
         conversation.expanded = expanded;
         conversation.actions?.setExpanded(conversation.expanded);
@@ -709,8 +711,7 @@ function closeConversation(
 }
 
 function dismissConversation(host: HostState) {
-    const savingTodo = `${ACTIVE_MAIN} [data-codex-enhancer-todo-submit][aria-busy="true"]`;
-    if (!document.querySelector(savingTodo)) closeConversation(host, true);
+    if (allowed(host, "close-conversation")) closeConversation(host, true);
 }
 
 function mountConversation(
@@ -854,7 +855,12 @@ async function openConversation(
 ): ReturnType<OpenConversation> {
     const page = host.page;
     if (page?.workspacePending) await page.workspacePending;
-    if (!page || host.page !== page || page.conversation || !contentBox(!!page.drawer))
+    if (
+        !page ||
+        host.page !== page ||
+        !allowed(host, "open-conversation") ||
+        !contentBox(!!page.drawer)
+    )
         return "unavailable";
     const { panel } = page;
     const start = origin?.getBoundingClientRect();
@@ -909,6 +915,10 @@ function currentInteraction(host: HostState, event?: KeyboardEvent) {
         page?.panel.firstElementChild?.shadowRoot ?? host.tasks?.container?.shadowRoot,
         event,
     );
+}
+
+function allowed(host: HostState, action: Interaction) {
+    return decideInteraction(currentInteraction(host), action).allowed;
 }
 
 function nativeButtonClass(): string {
@@ -970,7 +980,7 @@ function widenBoard(host: HostState, panel: HTMLElement, origin: HTMLElement) {
 }
 
 function collapseBoard(host: HostState) {
-    if (host.page?.conversation) return;
+    if (!allowed(host, "collapse")) return;
     const origin = host.page?.drawer?.origin;
     closePage(host);
     host.tasks?.reconcile(!!host.page?.drawer);
@@ -981,7 +991,7 @@ function collapseBoard(host: HostState) {
 }
 
 function openPage(host: HostState, item: SidebarItemRegistration, origin?: HTMLElement): void {
-    if (host.signal.aborted || host.page?.conversation) return;
+    if (host.signal.aborted || !allowed(host, "switch-mode")) return;
     closePage(host);
     if (host.signal.aborted || host.page) return;
     const panel = document.createElement("section");
@@ -1040,7 +1050,7 @@ function mountExtensionPage(host: HostState, page: HostedPage) {
                 signal: workspace.signal,
                 navigation: workspace.navigation,
                 close() {
-                    if (active() && !host.page?.conversation) closePage(host);
+                    if (active() && allowed(host, "collapse")) closePage(host);
                 },
                 openConversation: (navigate, trigger, options) =>
                     active()
@@ -1108,29 +1118,24 @@ function handleClick(host: HostState, event: MouseEvent): void {
     if (!isElement(target)) return;
     if (target.closest(`[${ITEM}]`) != null || target.closest(`[${PAGE}]`) != null) return;
     if (target.closest(NAVIGATION) === null) return;
-    if (host.page?.conversation) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        return;
-    }
-    closePage(host, "target-changed");
+    if (!allowed(host, "switch-mode")) consume(event);
+    else closePage(host, "target-changed");
 }
 
 function blockNativeModeActivation(host: HostState, event: Event): void {
-    if (!host.page?.conversation) return;
     if (
         event instanceof KeyboardEvent &&
         !["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)
     )
         return;
-    const control = nativeModeControl();
+    if (allowed(host, "switch-mode")) return;
+    const control = nativeModeControl(!!host.page?.drawer);
     if (!control) return;
     const menuId = control.getAttribute("aria-controls");
     const menu = menuId ? document.getElementById(menuId) : null;
     const path = event.composedPath();
     if (!path.includes(control) && !(menu?.matches('[role="menu"]') && path.includes(menu))) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    consume(event);
 }
 
 function reportMissing(host: HostState): void {
@@ -1171,7 +1176,10 @@ function render(host: HostState): void {
     try {
         if (host.page && !host.page.panel.isConnected) closePage(host, "target-changed");
         host.tasks?.reconcile(!!host.page?.drawer);
-        const modes = host.modes?.reconcile(host.tasks?.container, nativeModeControl());
+        const modes = host.modes?.reconcile(
+            host.tasks?.container,
+            nativeModeControl(!!host.page?.drawer),
+        );
         if (host.page?.drawer) {
             place(host);
             return;
@@ -1286,17 +1294,7 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
     const mountTasks = options.mountTasks;
     if (mountTasks) {
         host.modes = createModeMenu(
-            () =>
-                decideInteraction(
-                    {
-                        surface: host.page?.conversation
-                            ? "conversation"
-                            : host.page?.drawer
-                              ? "drawer"
-                              : "native",
-                    },
-                    "switch-mode",
-                ).allowed,
+            () => allowed(host, "switch-mode"),
             (active) => {
                 if (!active && host.page?.drawer) collapseBoard(host);
                 host.tasks?.show(active);
@@ -1359,5 +1357,5 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
         stopWatching();
         throw error;
     }
-    return { stop: stopWatching };
+    return { stop: stopWatching, canSwitchMode: () => allowed(host, "switch-mode") };
 }

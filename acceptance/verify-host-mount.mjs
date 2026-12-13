@@ -885,6 +885,24 @@ const fixture = `<!doctype html>
           !modeControl.dispatchEvent(pointer()) || !modeControl.dispatchEvent(key("Enter")))
         throw new Error(dismissal + " retained conversation resources or the mode lock");
     }
+    const canSwitch = () => document.documentElement.dispatchEvent(
+      new Event("codex-enhancer:can-switch-mode", {cancelable:true}));
+    const editorDialog = document.createElement("dialog");
+    editorDialog.innerHTML = '<textarea>unsaved</textarea>';
+    boardRoot.append(editorDialog);
+    editorDialog.showModal();
+    boardRoot.getElementById("board-collapse").click();
+    expand.click();
+    if (canSwitch() || wideHost.canSwitchMode() || modeControl.dispatchEvent(pointer()) ||
+        modeControl.dispatchEvent(key("Enter")) || modeMenu.firstElementChild.dispatchEvent(
+          new MouseEvent("click", {bubbles:true,cancelable:true})) ||
+        await openWideConversation(() => { throw new Error("left the editor"); }) ||
+        !editorDialog.open || !editorDialog.isConnected || editorDialog.firstChild.value !== "unsaved")
+      throw new Error("a command, click or parent action bypassed the open board editor");
+    editorDialog.close();
+    editorDialog.remove();
+    if (!canSwitch() || !wideHost.canSwitchMode() || !modeControl.dispatchEvent(pointer()))
+      throw new Error("closing the editor did not release mode selection");
     list.remove();
     headerGroup.remove();
     boardRoot.getElementById("board-collapse").focus();
@@ -1095,6 +1113,7 @@ const modules = [
     "../extensions/desktop/main-conversation.js",
     "./navigation-access.js",
     "../navigation/interaction.js",
+    "../extensions/desktop/mode-commands.js",
     "./interactions.js",
 ];
 const sources = Object.fromEntries(
