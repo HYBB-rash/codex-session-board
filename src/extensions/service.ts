@@ -2472,23 +2472,74 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             current.execution?.turnId,
             timeout,
         );
+        const correction = await verifyCorrection(connection, id, current, latest, timeout);
         const boundary = await readBoundary(connection, id, latest, before.status, timeout);
         const thread = await desktop.read(connection, id, false, timeout);
         desktop.assertCurrent(connection);
         if (observedOn.visit !== activeVisit()) throw new Error("Codex 账号已变更");
         const first = hostEditEvidence(before.status, latest, boundary);
         const last = hostEditEvidence(thread.status, latest, boundary);
-        const ordered = typeof last !== "object" || canUseHostPhase(last, current, orderedTurns);
+        const evidence = bindPhase(last, observedOn, correction);
+        const ordered =
+            typeof evidence !== "object" || canUseHostPhase(evidence, current, orderedTurns);
         const phase: EditEvidence =
-            ordered && sameJsonValue(first, last) ? bindPhase(last, observedOn) : "unverified";
+            ordered && sameHistoryBranch(before, thread) && sameJsonValue(first, last)
+                ? evidence
+                : "unverified";
         return { thread, latest: ordered ? latest : undefined, phase, orderedTurns };
+    }
+
+    function sameHistoryBranch(before: Thread, after: Thread) {
+        return (
+            before.sessionId === after.sessionId &&
+            before.forkedFromId === after.forkedFromId &&
+            before.path === after.path &&
+            before.updatedAt === after.updatedAt
+        );
+    }
+
+    async function verifyCorrection(
+        connection: HostConnection,
+        id: ThreadId,
+        current: CardRecord,
+        turn?: Turn,
+        timeout?: number,
+    ) {
+        const previous = current.execution;
+        if (
+            !previous?.terminal ||
+            previous.termination ||
+            previous.state !== "blocked" ||
+            turn?.status !== "completed" ||
+            turn.id !== previous.turnId
+        )
+            return;
+        const input = turnInput(turn);
+        if (
+            !input ||
+            input !== current.inputKey ||
+            current.pendingPhaseKey ||
+            archiveProgress(encodeCardId(connection.hostId, id), {
+                hostId: connection.hostId,
+                threadId: id,
+                archived: false,
+            }).archivePending
+        )
+            return;
+        if (!(await desktop.terminalBoundary(connection, id, turn, timeout))) return;
+        const latest = (await desktop.turns(connection, id, "summary", null, timeout)).data[0];
+        if (latest?.status !== "completed" || turnInput(latest) !== input) return;
+        return { input, version: current.version };
     }
 
     function bindPhase(
         evidence: EditEvidence,
         observedOn: NonNullable<Phase["observedOn"]>,
+        correction?: Phase["correction"],
     ): EditEvidence {
-        return typeof evidence === "object" ? { ...evidence, observedOn } : evidence;
+        return typeof evidence === "object"
+            ? { ...evidence, observedOn, ...(correction && { correction }) }
+            : evidence;
     }
 
     function confirmedStop(connection: HostConnection, thread: ThreadId, turn: string) {

@@ -73,6 +73,7 @@ interface ListArgs {
 type ThreadList = { data: Thread[]; nextCursor: string | null };
 
 interface NativeFixture {
+    timelinePage?: (args: ListArgs) => { data: object[]; nextCursor: string | null };
     timeline?: (id: ThreadId) => object[];
     hosts: string[];
     accountId?: string;
@@ -107,7 +108,12 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
         case "thread/loaded/list":
             return native.loaded?.(host, params) ?? { data: [], nextCursor: null };
         case "thread/timeline/list":
-            return { data: native.timeline?.(params.threadId) ?? [], nextCursor: null };
+            return (
+                native.timelinePage?.(params) ?? {
+                    data: native.timeline?.(params.threadId) ?? [],
+                    nextCursor: null,
+                }
+            );
         case "thread/turns/list":
             return (
                 native.historyPage?.(params) ?? {
@@ -2058,7 +2064,9 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     assert.equal(running?.state, "in_progress");
     thread.status = { type: "idle" };
     turn = { ...turn, status: "interrupted", error: null };
-    native.timeline = () => [{ type: "turnCompleted", turnId: turn.id, status: turn.status }];
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+    ];
     service.notice(localHostId, first);
     await service.refresh();
     const blocked = service.snapshot().sessions[0];
@@ -2118,7 +2126,9 @@ for (const [kind, status] of [
         };
         native.read = (_host, id) => (id === second ? thread : row(id));
         native.history = (id) => (id === second ? [turn] : []);
-        native.timeline = () => [{ type: "turnCompleted", turnId: turn.id, status: turn.status }];
+        native.timeline = () => [
+            { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+        ];
         service.notice(localHostId, second);
         await service.refresh();
 
@@ -2532,7 +2542,9 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         assert.equal(card().state, "in_progress");
         now += 3000;
         turn.status = outcome;
-        native.timeline = () => [{ type: "turnCompleted", turnId: turn.id, status: turn.status }];
+        native.timeline = () => [
+            { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+        ];
         turn.error =
             outcome === "interrupted"
                 ? { message: "Host interruption failed", codexErrorInfo: "other" }
@@ -5429,8 +5441,8 @@ for (const host of [localHostId, remoteName]) {
         }
         assert.equal((await versions()).length, 2);
         const final = JSON.parse(await readFile(join(home, store, `${first}.2.json`), "utf8"));
-        assert.equal(final.record.execution.turnId, turn.id);
-        assert.equal(final.record.execution.state, "review");
+        assert.equal(final.session.execution.turnId, turn.id);
+        assert.equal(final.session.execution.state, "review");
     });
 }
 
@@ -5458,7 +5470,9 @@ test("only an independently confirmed system failure permits deferral and native
         service.snapshot().sessions.some((card) => card.canArchive || card.canDefer),
         false,
     );
-    native.timeline = () => [{ type: "turnCompleted", turnId: turn.id, status: "failed" }];
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: "failed", position: 1 },
+    ];
     service.notice(localHostId, second);
     await service.refresh();
     const [failed] = service.snapshot().sessions;
@@ -5562,3 +5576,117 @@ test("a scoped stop receipt does not end a turn without a durable boundary", asy
     assert(card && card.state === "review" && card.canArchive && card.canDefer);
     assert.match(card.reason ?? "", /停止/);
 });
+
+for (const [host, version, tail, manual] of [
+    [localHostId, 2, false, false],
+    [remoteName, 8, false, false],
+    [remoteName, 7, true, false],
+    [localHostId, 4, true, true],
+] as const) {
+    test(`an older false interruption at v${version} needs the same input, official branch and durable completion`, async (context) => {
+        const { settings, native, service } = fixture(context);
+        const home = join(await taskFilesFixture(context, native), "one");
+        await mkdir(home);
+        settings.taskState = "host";
+        native.hosts = [host];
+        const turn: Turn = {
+            id: "history",
+            status: "completed",
+            items: [{ id: "message", type: "userMessage" }],
+        };
+        const thread = { ...row(first, { status: { type: "notLoaded" } }), sessionId: second };
+        const scope = createHash("sha256")
+            .update(JSON.stringify(["account", "user"]))
+            .digest("hex");
+        const store = join(home, `enhancer-tasks-v1-${scope}`);
+        await mkdir(store);
+        await writeFile(join(store, "identity"), crypto.randomUUID());
+        const path = (n: number) => join(store, `${first}.${n}.json`);
+        const key = JSON.stringify([turn.id, "blocked", []]);
+        const inputKey = JSON.stringify([turn.id, ["message"]]);
+        const record: CardRecord = {
+            note: "keep",
+            priority: "medium",
+            inputVersion: 1,
+            inputKey,
+            manual,
+            version,
+            phaseKey: key,
+            execution: {
+                key,
+                turnId: turn.id,
+                at: 9,
+                terminal: true,
+                state: "blocked",
+                reason: "本轮执行已中断，原因尚未核实。",
+            },
+            ...(manual && {
+                decision: "defer",
+                deferred: { reason: "keep", sectionVersion: "old" },
+            }),
+        };
+        const original = JSON.stringify({
+            operation: crypto.randomUUID(),
+            record,
+            confirmedAt: 10,
+        });
+        await writeFile(path(version), original);
+        native.list = (_host, { archived }) => ({
+            data: archived ? [] : [thread],
+            nextCursor: null,
+        });
+        native.read = () => thread;
+        native.history = () => [turn];
+        const boundary = {
+            type: "turnCompleted",
+            turnId: turn.id,
+            status: "completed",
+            position: 10,
+        };
+        const refresh = async () => {
+            service.notice(hostId(host) ?? localHostId, first);
+            await service.refresh();
+        };
+        await refresh();
+        assert.equal(service.snapshot().recoveringSessions.length, 1);
+        native.timeline = () => [{ ...boundary, turnId: "other" }];
+        await refresh();
+        assert.equal(service.snapshot().sessions.length, 0);
+        native.timeline = () => [boundary];
+        turn.items = [{ type: "userMessage", id: "changed" }];
+        await refresh();
+        assert.equal(service.snapshot().sessions.length, 0);
+        turn.items = [{ type: "userMessage", id: "message" }];
+        if (tail)
+            native.timelinePage = ({ cursor }) =>
+                cursor
+                    ? { data: [boundary], nextCursor: null }
+                    : {
+                          data: [
+                              {
+                                  type: "item",
+                                  item: { type: "commandExecution" },
+                                  turnId: turn.id,
+                                  position: 11,
+                              },
+                          ],
+                          nextCursor: "older",
+                      };
+        await refresh();
+        await refresh();
+        const [card] = service.snapshot().sessions;
+        assert(card);
+        assert.equal(card.state, manual ? "deferred" : "review");
+        assert.equal(card.version, version + 1);
+        assert.equal(card.note, "keep");
+        assert(card.canArchive);
+        const saved = JSON.parse(await readFile(path(version + 1), "utf8"));
+        assert.equal(saved.schemaVersion, 2);
+        assert.equal(saved.record, undefined);
+        assert.equal(saved.session.execution.termination, "completed");
+        assert.equal(saved.session.priority, "medium");
+        assert.equal(saved.session.manual, manual);
+        assert.equal(saved.session.deferred?.reason, manual ? "keep" : undefined);
+        assert.equal(await readFile(path(version), "utf8"), original);
+    });
+}

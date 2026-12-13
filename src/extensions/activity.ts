@@ -12,6 +12,7 @@ export interface Phase {
     reason: string;
     terminal: boolean;
     termination?: Termination;
+    correction?: { input: string; version: number };
     observedOn?: {
         scope: string;
         thread: string;

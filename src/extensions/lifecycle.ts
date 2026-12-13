@@ -26,11 +26,11 @@ export function canUseHostPhase(
         return false;
     const previous = current.execution;
     if (!previous) return !phase.terminal || current.decision !== "defer";
-    if (previous.turnId === phase.turnId) return compatiblePhase(previous, phase);
+    if (previous.turnId === phase.turnId) return compatiblePhase(current, previous, phase);
     return orderedTurns.indexOf(previous.turnId) > 0;
 }
 
-function compatiblePhase(previous: Phase, phase: Phase) {
+function compatiblePhase(current: CardRecord, previous: Phase, phase: Phase) {
     if (!previous.terminal) return true;
     if (!phase.terminal) return false;
     if (previous.key === phase.key) return true;
@@ -40,7 +40,9 @@ function compatiblePhase(previous: Phase, phase: Phase) {
         previous.key === JSON.stringify([previous.turnId, previous.state, []]) &&
         (previous.state === phase.state ||
             (previous.reason === "本轮执行已中断，原因尚未核实。" &&
-                phase.termination === "completed"))
+                phase.termination === "completed" &&
+                phase.correction?.version === current.version &&
+                phase.correction.input === current.inputKey))
     );
 }
 

@@ -170,7 +170,9 @@ function requireEditResult(edit: HostEditOperation, record: CardRecord) {
 }
 
 interface Revision {
-    record: CardRecord;
+    record?: CardRecord;
+    session?: CardRecord;
+    schemaVersion?: 2;
     operation: string;
     confirmedAt: number;
 }
@@ -243,7 +245,12 @@ export function cacheHostTarget<Current>(
 }
 
 function parseRevision(value: Partial<Revision> | null, version: number) {
-    const record = value?.record;
+    const record =
+        value?.schemaVersion === 2 && value.record === undefined
+            ? value.session
+            : value?.schemaVersion === undefined && value?.session === undefined
+              ? value?.record
+              : undefined;
     if (
         !record ||
         record.version !== version ||
@@ -526,7 +533,11 @@ export function createTaskStore(desktop: DesktopConnection) {
         const { version } = record;
         await verify(current, thread, previous);
         const operation = edit?.id ?? crypto.randomUUID();
-        const body = { record, operation, confirmedAt: Date.now() / 1000 };
+        const body: Revision = {
+            ...(record.execution ? { schemaVersion: 2, session: record } : { record }),
+            operation,
+            confirmedAt: Date.now() / 1000,
+        };
         const observed = await journal.revision(current, thread, version, body, beforeCommit);
         if (observed.operation !== operation) throw taskConflict();
         if (edit) await confirmEdit(current, record, observed.record);
