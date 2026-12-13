@@ -38,6 +38,7 @@ import {
     watchMainConversation,
 } from "./main-conversation.js";
 import { protectNativeModeCommands } from "./mode-commands.js";
+import { productModeAttribute, readProductMode } from "./product-mode.js";
 
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
@@ -773,6 +774,11 @@ function watchMain(modules: DesktopModules, id: string) {
     const anchor = document.querySelector(`[${mainWatchAnchor}="${id}"]`);
     if (!anchor) return false;
     const atoms = desktopAccountAtoms(modules);
+    const mode: { lP?: DesktopAtom<unknown> } = exported(
+        modules,
+        ["sidebarProductModeAccountKey:", "sidebarProductMode:", "lP:", "non_coding"],
+        false,
+    );
     let serverId: DesktopAtom<unknown> | undefined;
     let owner: DesktopScope | undefined;
     let refresh: (() => void) | undefined;
@@ -792,6 +798,10 @@ function watchMain(modules: DesktopModules, id: string) {
                 owner = scope;
                 detach = scope?.watch?.((reader) => {
                     readDesktopAccount(reader, atoms);
+                    const native = mode.lP && readProductMode(reader.get(mode.lP));
+                    if (!native) anchor.removeAttribute(productModeAttribute);
+                    else if (anchor.getAttribute(productModeAttribute) !== native)
+                        anchor.setAttribute(productModeAttribute, native);
                     queueMicrotask(() => refresh?.());
                 });
             }
@@ -803,6 +813,7 @@ function watchMain(modules: DesktopModules, id: string) {
             return () => {
                 refresh = undefined;
                 detach?.();
+                anchor.removeAttribute(productModeAttribute);
             };
         },
     );
