@@ -6304,3 +6304,73 @@ test("loss of the account during a read revokes the published visit before any r
     assert.notEqual(restored.accessId, before.accessId);
     await assert.rejects(service.request("/api/archive", archiveClick(before)));
 });
+
+for (const mode of ["notice", "directory", "failed publication"] as const) {
+    test(`confirmed placement survives a phase transition until host readback: ${mode}`, {
+        timeout: 5000,
+    }, async (context) => {
+        const { service, native, hostRecord } = fixture(context);
+        const completed: Turn = {
+            id: "past",
+            status: "completed",
+            items: [{ type: "userMessage", id: "old" }],
+        };
+        const next: Turn = {
+            id: "next",
+            status: "inProgress",
+            items: [{ type: "userMessage", id: "new" }],
+        };
+        let thread = row(first, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+        native.read = () => thread;
+        native.list = (_, args) => ({ data: args.archived ? [] : [thread], nextCursor: null });
+        native.history = () => [completed];
+        await service.refresh();
+        const before = service.snapshot().sessions[0];
+        assert.ok(before?.canArchive && before.canDefer);
+        const samples: number[] = [];
+        const off = service.subscribe((view) => samples.push(view.recoveringSessions.length));
+        context.after(off);
+        const writing = deferred<void>();
+        const release = deferred<void>();
+        const files = native.files;
+        assert.ok(files);
+        native.files = async (method, args, host) => {
+            if (
+                method === "command/exec" &&
+                (args as { command: string[] }).command.at(-1) === `${first}.2.json`
+            ) {
+                writing.resolve();
+                await release.promise;
+                if (mode === "failed publication") throw new Error("no write");
+            }
+            return files(method, args, host);
+        };
+        thread = { ...thread, status: { type: "active" } };
+        native.history = () => [next, completed];
+        service.notice(localHostId, first);
+        const checking = mode === "directory" ? service.refresh() : service.reconcile();
+        try {
+            await writing.promise;
+            const snapshot = await service.desktopSnapshot();
+            assert.deepEqual(snapshot.recoveringSessions, []);
+            const held = snapshot.sessions[0];
+            assert.ok(
+                held?.readOnly && !held.canArchive && !held.canDefer && !held.priorityRevision,
+            );
+            assert.equal(held.state, before.state);
+            assert.equal(service.nativeSendTarget(localHostId, first), undefined);
+            assert.equal(hostRecord(first)?.execution?.turnId, "past");
+        } finally {
+            release.resolve();
+            await checking;
+        }
+        if (mode === "failed publication") {
+            assert.equal(service.snapshot().recoveringSessions[0]?.id, first);
+            assert.equal(hostRecord(first)?.version, 1);
+        } else {
+            assert.equal(hostRecord(first)?.version, 2);
+            assert.equal(service.snapshot().sessions[0]?.state, "in_progress");
+            assert.equal(Math.max(...samples), 0);
+        }
+    });
+}

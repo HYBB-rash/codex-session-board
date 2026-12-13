@@ -177,6 +177,7 @@ interface HostSnapshot {
         unverified: Map<ThreadId, TaskReadIssue>;
     };
     checkingRoute?: boolean;
+    priorPlacement?: { ledger: string; states: Map<ThreadId, BoardState> };
     taskError?: string;
     taskPeers?: HostConnection[];
 }
@@ -1292,6 +1293,43 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return undefined;
     }
 
+    function stagePlacements(
+        route: HostId,
+        host: HostSnapshot,
+        next: HostSnapshot,
+        ids: Set<ThreadId>,
+    ) {
+        if (
+            !supportsTaskWrites(route) ||
+            !isLive(host) ||
+            !host.tasks ||
+            runtime.settings.taskState !== "host"
+        )
+            return;
+        const states = new Map<ThreadId, BoardState>();
+        for (const threadId of ids) {
+            const before = host.active.get(threadId);
+            const after = next.active.get(threadId);
+            if (
+                !before ||
+                !after ||
+                !sameBranchIdentity(before, after) ||
+                !host.currentActive.has(threadId) ||
+                unverifiedTaskReason(host, threadId)
+            )
+                continue;
+            const id = encodeCardId(route, threadId);
+            const placement = hostLifecycleState(
+                route,
+                before,
+                runtime.records[id] ?? emptyRecord,
+                id,
+            );
+            if (placement) states.set(threadId, placement);
+        }
+        next.priorPlacement = { ledger: host.tasks.store.id, states };
+    }
+
     function carryHostDetails(last: HostSnapshot, next: HostSnapshot) {
         if (last.taskError) next.taskError = last.taskError;
         if (last.taskPeers) next.taskPeers = last.taskPeers;
@@ -1312,6 +1350,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             next.currentActive = new Set(next.active.keys());
             if (last.connection?.epoch === connection.epoch) {
                 carryHostDetails(last, next);
+                stagePlacements(hostId, last, next, next.currentActive);
             }
             mergeActive(last, next, writes);
             next.connection = connection;
@@ -1345,6 +1384,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function finishHostTasks(
+        connection: HostConnection,
+        host: HostSnapshot,
+        context: SidebarContext,
+    ) {
+        try {
+            await checkHostTasks(connection, host, context);
+        } finally {
+            delete host.priorPlacement;
+        }
+    }
+
+    async function checkHostTasks(
         connection: HostConnection,
         host: HostSnapshot,
         context: SidebarContext,
@@ -1603,6 +1654,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     return;
                 const { store, unverified } = host.tasks;
                 try {
+                    stagePlacements(route, host, host, ids);
                     const { versions, claims } = await taskStore.heads(store);
                     requireAccountVisit(context);
                     desktop.assertCurrent(connection);
@@ -1618,6 +1670,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                     await observeBatch(connection, host, context, work, new Map());
                 } catch (error) {
                     if (isLive(host)) host.taskError = errorText(error);
+                } finally {
+                    delete host.priorPlacement;
                 }
             }),
         );
@@ -1884,6 +1938,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             )
                 return;
             if (!isCurrentConnection(desktop, connection)) return;
+            runtime.hosts.get(connection.hostId)?.priorPlacement?.states.delete(thread.id);
             const result = currentHistoryRead(connection.hostId, id);
             if (!result || !pendingHostRead(result, runtime.records[id]?.execution)) return;
             result.retry = {
@@ -2270,6 +2325,43 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
+    function checkingCard(card: Card): Card | undefined {
+        const { hostId, threadId, id } = card;
+        const host = runtime.hosts.get(hostId);
+        const prior = host?.priorPlacement;
+        const state = prior?.states.get(threadId);
+        if (
+            !host ||
+            !prior ||
+            !state ||
+            card.archived ||
+            !card.canOpen ||
+            host.error ||
+            taskRouteError(host) ||
+            host.tasks?.store.id !== prior.ledger ||
+            !host.currentActive.has(threadId)
+        )
+            return;
+        const issue = host.tasks.unverified.get(threadId);
+        const read = currentHistoryRead(hostId, id);
+        if ((issue && !issue.reading) || !read || read.error || read.phaseUncertain || read.retry)
+            return;
+        const {
+            priorityRevision: _priority,
+            projectAssignmentRevision: _assignment,
+            ...view
+        } = card;
+        return {
+            ...view,
+            state,
+            readOnly: true,
+            canDefer: false,
+            canArchive: false,
+            sectionVersion: null,
+            archiveReason: "正在核对最新执行阶段",
+        };
+    }
+
     function activeSnapshot() {
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
@@ -2278,7 +2370,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const recoveringSessions = incompleteSessions(visible);
         for (const card of visible) {
             const reason = recoveryReason(card);
-            if (!reason) boardSessions.push(snapshotSession(card));
+            const staged = reason && checkingCard(card);
+            if (!reason || staged) boardSessions.push(snapshotSession(staged || card));
             else {
                 const { id, title, hostId, hostLabel } = card;
                 const last = runtime.taskCache.get(id);
@@ -2621,11 +2714,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function sameHistoryBranch(before: Thread, after: Thread) {
+        return sameBranchIdentity(before, after) && before.updatedAt === after.updatedAt;
+    }
+
+    function sameBranchIdentity(before: Thread, after: Thread) {
         return (
             before.sessionId === after.sessionId &&
             before.forkedFromId === after.forkedFromId &&
             before.path === after.path &&
-            before.updatedAt === after.updatedAt
+            sameJsonValue(before.source, after.source)
         );
     }
 
@@ -2997,6 +3094,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function publishThread(hostId: HostId, thread: Thread): void {
         const host = runtime.hosts.get(hostId);
+        const listed = host?.active.get(thread.id);
+        if (listed && !sameBranchIdentity(listed, thread))
+            host?.priorPlacement?.states.delete(thread.id);
         host?.scanWrites?.add(thread.id);
         host?.active.set(thread.id, thread);
     }

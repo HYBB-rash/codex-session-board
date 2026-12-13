@@ -94,6 +94,11 @@ def acceptance_scope_at(root):
             continue
         need(name not in node_tests, f"自动检查重复 {name}")
         node_tests[name] = reference
+    for mode in ("notice", "directory", "failed publication"):
+        node_tests[f"placement-{mode.replace(' ', '-')}"] = {
+            "file": "src/extensions/discovery.test.ts",
+            "test": f"confirmed placement survives a phase transition until host readback: {mode}",
+        }
     for version in (2, 4, 7, 8):
         node_tests[f"historical-v{version}"] = {
             "file": "src/extensions/discovery.test.ts",
