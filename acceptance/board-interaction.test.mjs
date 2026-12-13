@@ -4828,40 +4828,46 @@ async function withdrawnRecent(mount, connect) {
 test("a withdrawn client retires recent rows, announcements and late bubbles without losing local results", (context) =>
     desktopBoardCheck(context, withdrawnRecent, [recentFixture]));
 
-for (const issues of [0, 3]) {
-    test(`the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with ${issues} independent failures`, async (context) => {
-        const built = await build({
-            configFile: fileURLToPath(
-                new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
-            ),
-            logLevel: "error",
-            build: {
-                write: false,
-                lib: { entry: "acceptance/board-interaction-publishing.mjs", formats: ["es"] },
-            },
-        });
-        const chunk = [built]
-            .flat()
-            .at(-1)
-            .output.find((entry) => entry.type === "chunk");
-        const html = `<!doctype html><meta charset="utf-8"><output>waiting</output>
+async function publicationCheck(context, scenario, issues, budget) {
+    const built = await build({
+        configFile: fileURLToPath(
+            new URL("../src/ui/entry/desktop/vite.config.mts", import.meta.url),
+        ),
+        logLevel: "error",
+        build: {
+            write: false,
+            lib: { entry: "acceptance/board-interaction-publishing.mjs", formats: ["es"] },
+        },
+    });
+    const chunk = [built]
+        .flat()
+        .at(-1)
+        .output.find((entry) => entry.type === "chunk");
+    const html = `<!doctype html><meta charset="utf-8"><output>waiting</output>
 <script type="module">
 const result = document.querySelector("output");
-import("/publication.js").then((board) => board.exercise(${issues})).then(
+import("/publication.js").then((board) => board.${scenario}(${JSON.stringify(issues)})).then(
     () => result.textContent = "passed",
     (cause) => result.textContent = cause.message,
 );
 </script>`;
-        const server = createServer((request, response) => {
-            if (request.url === "/")
-                return response.setHeader("Content-Type", "text/html; charset=utf-8").end(html);
-            if (request.url === "/publication.js")
-                return response.setHeader("Content-Type", "text/javascript").end(chunk.code);
-            return response.writeHead(404).end();
-        });
-        await runBrowserFixture(context, server, 12000);
+    const server = createServer((request, response) => {
+        if (request.url === "/")
+            return response.setHeader("Content-Type", "text/html; charset=utf-8").end(html);
+        if (request.url === "/publication.js")
+            return response.setHeader("Content-Type", "text/javascript").end(chunk.code);
+        return response.writeHead(404).end();
     });
+    await runBrowserFixture(context, server, budget);
 }
+
+for (const issues of [0, 3]) {
+    test(`the subscribed board and sidebar keep 33 healthy sessions through both SSH barriers with ${issues} independent failures`, (context) =>
+        publicationCheck(context, "exercise", issues, 12000));
+}
+
+test("the subscribed desktop board rechecks on notifications and bounds idle recovery reads across remounts", (context) =>
+    publicationCheck(context, "exerciseSubscription", undefined, 32000));
 
 async function retiredDraftSurface(mount) {
     const panel = document.querySelector("main");

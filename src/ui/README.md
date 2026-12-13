@@ -6,7 +6,9 @@ English | [中文](README.zh.md)
 
 [Desktop](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) preview replies. All share [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). All Tasks highlights the [main conversation](../../docs/subsystems/desktop-requests.md). [Card placement](../../docs/subsystems/session-board.md)
 
-Account changes and service loss [remount](mount.tsx) the board. The [controller](controller.ts) checks session identity and the current visit against the unfiltered active and archive snapshots. A revoked client or a new connection for the same ID retires that session’s editor, preview, transcript, copy dialog, [recent results](archive/recent-results.ts), outstanding reads and notices. Unsent notes remain scoped to their owners. Search and pagination affect presentation only. See the [subscription and rendering regression](../../acceptance/board-interaction-publishing.mjs).
+Account changes, service loss and browser history restoration [remount](mount.tsx) the board. Web rechecks network changes and revokes access on snapshot 401/403. [Desktop subscriptions](../../acceptance/board-interaction-publishing.mjs) coalesce notifications. Four-second checks skip reads for twelve seconds after a healthy subscribed snapshot.
+
+The [controller](controller.ts) uses unfiltered active and archived visits. Revocation or same-ID reconnection clears editors, previews, transcripts, links, [results](archive/recent-results.ts), pending reads and notices. Draft ownership survives. Sorting copies published preferences and ignores superseded receipts.
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 

@@ -317,3 +317,104 @@ export async function exercise(issues) {
         lifetime.abort();
     }
 }
+
+export async function exerciseSubscription() {
+    const changes = createSessionChanges();
+    const panel = document.createElement("main");
+    document.body.append(panel);
+    let reads = 0;
+    let refreshes = 0;
+    const id = crypto.randomUUID();
+    const card = { id, hostId: ssh, state: "review", accessId: "first", title: "第一条访问" };
+    const initial = {
+        accountScope: "fixture",
+        states: { review: "待审阅" },
+        sessions: [card],
+        health: { connected: true },
+        projectCatalog: { loaded: true, items: [] },
+    };
+    let current = initial;
+    let hold;
+    async function request(path, _body, _origin, signal) {
+        if (path === "/api/refresh") refreshes++;
+        if (path !== "/api/sessions") return {};
+        reads++;
+        if (!hold) return current;
+        hold.signal = signal;
+        return hold.promise;
+    }
+    const attach = () =>
+        mountEnhancerBoard(
+            panel,
+            request,
+            () => {},
+            { open() {}, close() {} },
+            undefined,
+            undefined,
+            changes,
+        );
+    const elapsed = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const title = () =>
+        panel.firstElementChild.shadowRoot.querySelector(".card-title")?.textContent;
+    let dispose = attach();
+    try {
+        await elapsed(8500);
+        check(
+            reads === 1 && !refreshes && title()?.includes(card.title),
+            `idle board reads ${reads}, refreshes ${refreshes}`,
+        );
+        const pending = Promise.withResolvers();
+        hold = pending;
+        for (let count = 0; count < 12; count++) changes.nativeChanged();
+        await delay();
+        check(reads === 2, `notification burst requested ${reads - 1} snapshots`);
+        const finish = changes.patch(initial.accountScope, card, { title: "第一次修改" });
+        await delay();
+        check(
+            title()?.includes("第一次修改") && card.title === "第一条访问",
+            "shared optimistic edit leaked into a publication",
+        );
+        hold = undefined;
+        const next = { ...card, accessId: "second", title: "第二次访问" };
+        current = { ...initial, sessions: [next] };
+        changes.nativeChanged();
+        await delay();
+        check(
+            pending.signal?.aborted &&
+                title()?.includes(next.title) &&
+                !changes.busy(initial.accountScope, next),
+            "rotation retained a stale read, write lock or optimistic edit",
+        );
+        pending.resolve(initial);
+        finish();
+        await delay();
+        check(
+            reads === 3 && title()?.includes(next.title),
+            "stale subscription overwrote the current connection",
+        );
+        dispose();
+        dispose = attach();
+        await delay();
+        check(reads === 4, "remount did not take one fresh snapshot");
+        panel.hidden = true;
+        await delay();
+        current = { ...initial, sessions: [] };
+        changes.nativeChanged();
+        await delay();
+        check(
+            reads === 5 && !title(),
+            "a hidden board retained revoked content or duplicate subscriptions",
+        );
+        panel.hidden = false;
+        await delay();
+        current = initial;
+        await elapsed(17000);
+        check(
+            reads === 7 && !refreshes && title()?.includes(card.title),
+            `missed notice recovery reads ${reads}, refreshes ${refreshes}`,
+        );
+    } finally {
+        dispose();
+        panel.remove();
+    }
+}
