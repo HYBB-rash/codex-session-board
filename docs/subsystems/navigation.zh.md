@@ -22,7 +22,7 @@
 
 看板发起的原生新建可以在导航回执返回前改变官方模式。窗口从提交新建到浮窗接管期间沿用[交互许可](../../src/runtime/host.ts)保护当前界面。观察到的原生变化只更新底下的官方选项，选择 Enhancer 的状态保持到用户主动退出。新建浮窗沿用本次看板导航的草稿和首发回执，临时 ID 变成正式 ID 时保留原有的专注与关闭操作。[原生新建与首发读回](../../acceptance/live/sidebar/native-navigation.mjs)
 
-Chat 和 Work 跳转前重新核对当前窗口的目录、轮次和项目。原生页面会在项目 ID 后补上名称。仅替换名称时，完整项目 ID、会话 ID 和查询参数都未改变，原浮窗继续跟随该页。缺少客户端资料时等待原生页面加载，不主动查云端。[云端看板导航](../../src/extensions/desktop/cloud.ts) · [项目路径回归](../../src/extensions/desktop/conversation-route.test.ts)
+Chat 和 Work 跳转前重新核对当前窗口的目录身份和项目。原生页面会在项目 ID 后补上名称。仅替换名称时，完整项目 ID、会话 ID 和查询参数都未改变，原浮窗继续跟随该页。缺少客户端资料时等待原生页面加载，不主动查云端。[云端看板导航](../../src/extensions/desktop/cloud.ts) · [项目路径回归](../../src/extensions/desktop/conversation-route.test.ts)
 
 打开本次连接已核实的 Codex 会话时，若后台正在复核，[服务](../../src/extensions/service.ts)可以等这条会话的结果，再按原账号访问、原连接和活动目录核对资格。关闭浮窗会取消本次[导航尝试](../../src/runtime/preload.ts)，复核继续。归档登记和提交也等待同一会话正在进行的复核，然后校验原连接、版本和轮次。首次恢复或读取失败仍不能打开或归档。[交错回归](../../src/extensions/discovery.test.ts)
 

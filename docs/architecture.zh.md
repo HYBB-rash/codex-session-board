@@ -42,4 +42,4 @@ flowchart TD
 
 Codex 本机生命周期观察把终止事实与中断归因分开核对。当前轮次身份、原生顺序和读回能够确认终止时，缺少终止时间或归因仍进入已阻塞，并沿用统一的搁置与归档资格。只有事实无法核实时才进入恢复区，人工决定保留到经核实的新执行阶段接管。
 
-Chat 和 Work 的发现与轮次核对共享[本窗口的客户端数据](subsystems/session-board.zh.md#client-data)。本机目录只证明客户端已收录哪些会话。缺少轮次依据时沿用[恢复区](product-principles.zh.md#connectivity-and-recovery)，不单独拉取云端历史。
+Chat 和 Work 以安装内账本承载管理。显式同步与[窗口被动观察](subsystems/session-board.zh.md#client-data)共用身份核对，目录与决定分开提交。目录能跨重启保留，执行资格须在当前访问重验。[恢复边界](product-principles.zh.md#connectivity-and-recovery)

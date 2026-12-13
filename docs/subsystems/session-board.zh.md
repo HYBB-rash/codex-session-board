@@ -12,23 +12,23 @@
 
 ## Chat 和 Work 的客户端数据
 
-[窗口入口](../../src/runtime/board/authority/ports/window.ts)让看板和侧栏共用一次工作区访问。后台观察和手动刷新只检查本机目录、已加载的查询缓存和原生消息分支。旧版全量扫描、首页加载和磁盘目录恢复都不参与这条路径。登录变化或窗口替换会使旧访问失效。客户端报告离线时隐藏该来源的会话，账本保留。[看板](../../src/runtime/board/authority/cloud-board.ts)
+[窗口入口](../../src/runtime/board/authority/ports/window.ts)让看板和侧栏共用一次工作区访问。后台观察和手动刷新只检查本机目录、已加载的查询缓存和原生消息分支。显式同步单独遍历官方目录，按访问范围保存进度。重启恢复本地摘要，不能据此授权原生归档。登录变化或窗口替换会使旧访问失效。客户端报告离线时隐藏该来源的会话，账本保留。[看板](../../src/runtime/board/authority/cloud-board.ts)
 
-[目录读取](../../src/extensions/desktop/cloud-client-catalog.ts)按当前账号和用户选择来源，核对分页前后的版本。历史补查可能触发原生同步，读取时显式关闭。本机末页不能证明云端完整。目录中消失的活动条目在本次在线访问内保留待核对身份，缺页本身不能证明归档或删除。
+[目录读取](../../src/extensions/desktop/cloud-client-catalog.ts)按当前账号和用户选择来源，核对分页前后的版本。历史补查可能触发原生同步，读取时显式关闭。本机末页不能证明云端完整。已确认的目录身份持久保留，缺页本身不能证明归档或删除。
 
-游标绑定主机、筛选和排序，不能固定整个读取期间的数据。版本变化时从首页重新核对一次。只有旧批返回的身份或最终版本不明的身份只提供恢复摘要。版本稳定但翻页中断时，已读记录仍能逐条核对，缺失项沿用恢复规则。分页故障与本机同步未完成分别提示。见[验证边界](../../acceptance/session-directory.zh.md#分页中断与版本变化)。
+游标绑定主机、筛选和排序，不能固定整个读取期间的数据。版本变化时从首页重新核对一次。只有旧批返回的身份或最终版本不明的身份只提供恢复摘要。版本稳定但翻页中断时，已读记录仍能逐条核对，缺失项保留上次可靠身份。分页故障与本机同步未完成分别提示。见[验证边界](../../acceptance/session-directory.zh.md#分页中断与版本变化)。
 
 客户端把工作区与用户编码进主机键。这个来源内的会话 ID 对应一个原生路由和[安装内卡片键](../../src/extensions/desktop/identity.ts)。分页位置和所属项目都可能改变。来源一致的重复摘要使用较新的记录，等时摘要矛盾时暂停该条管理。Chat 和 Work 标记相斥时，无法证明同源，也无法用现有路由分别寻址，两条都不能据此建卡或写入。见[目录回归](../../acceptance/session-directory.test.mjs)。
 
-同一键在不同刷新中也可能出现相斥来源。窗口核对上次目录和已受理的首发，新管理写入随原版本保存来源，重启后可在[账本](../../src/extensions/records.ts)中核对。目录发现不单独写入。旧记录没有来源时沿用已有键和轮次校验，下一次有效提交才绑定来源，无法从旧记录追溯之前的来源。
+同一键在不同刷新中也可能出现相斥来源。窗口核对上次目录和已受理的首发，新管理写入随原版本保存来源，重启后可在[账本](../../src/extensions/records.ts)中核对。目录发现只更新摘要。旧记录没有来源时沿用已有键和轮次校验，下一次有效提交才绑定来源，无法从旧记录追溯之前的来源。
 
 有些查询键不含工作区。活动会话以本机目录确认身份，缓存详情还需核对来源、项目、时间和归档标记。项目名称限于目录已关联的项目。当前页面的原生消息分支可能比详情缓存更新。[主页面](navigation.zh.md)保留草稿 ID 时，客户端映射、选中节点、轮次阶段和时间都要与正式会话相符。输入仍待确认时，旧回复不能授权归档。离开页面后只剩旧详情时，保留已确认的较新记录，等待重新核对。[缓存关联](../../src/extensions/desktop/cloud-client-data.ts) · [原生分支](../../src/extensions/desktop/cloud-loaded-activity.ts)
 
-只有目录摘要时沿用[恢复区](../product-principles.zh.md#connectivity-and-recovery)。客户端后续加载的事实与账本核对后才能归列。重新核对可能仍然缺少详情，旧会话可能长期留在恢复区。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md)
+活动身份支持本地编辑。[恢复区](../product-principles.zh.md#connectivity-and-recovery)只隔离影响管理的异常。当前执行凭据单独核对。窗口只传递状态摘要，归档阅读器按需取已加载的正文。[投影回归](../../src/runtime/board/authority/cloud-client-board.test.ts) · [凭据](recovery.zh.md)
 
 用户明确发起的改名、归档和恢复交由[客户端原生操作](../../src/extensions/desktop/cloud-native-actions.ts)执行。原生动作本身可以联网。归档要再核对终态轮次，原生明确确认后记录结果。改名和恢复需读到相符的本地结果，结果不明时保留[写入意图](../../src/runtime/board/authority/cloud-write-journal.ts)。原生项目菜单可能加载权限，移动项目留在原生界面。
 
-归档历史依赖当前账号已加载的归档页。活动与归档记录冲突时暂停管理。只有与归档记录匹配的已加载详情才提供[只读正文](../../src/ui/archive/ArchiveHistory.vue)。Codex 继续独立核对目录和正文。[隔离验证与真实登录窗口的覆盖范围](../../acceptance/cloud-client-probe-20261212.zh.md)
+归档历史合并当前账号已确认的目录与已加载归档页。活动与归档记录冲突时暂停管理。只有与归档记录匹配的已加载详情才提供[只读正文](../../src/ui/archive/ArchiveHistory.vue)。Codex 继续独立核对目录和正文。[隔离验证与真实登录窗口的覆盖范围](../../acceptance/cloud-client-probe-20261212.zh.md)
 
 <a id="column-sort"></a>
 

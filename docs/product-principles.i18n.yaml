@@ -9,20 +9,23 @@
   en: 4012317bc3b604ed
   zh: 5926efc03775d01a
 /codex-enhancer-product-principles-and-invariants/2-session-identity-and-management-ownership:
-  en: 780bde508ee1d504
-  zh: c9d4a16b1830aa44
-/codex-enhancer-product-principles-and-invariants/3-a-single-lifecycle-state:
-  en: 748e19f9b1fbcd66
-  zh: e9f840cf4e10bf34
+  en: e23278b6b006723a
+  zh: c05f131598e680ad
+/codex-enhancer-product-principles-and-invariants/3-session-management-and-execution-facts:
+  en: d3912b45ffd31d0c
+  zh: 30ad5bffe8b2018e
+/codex-enhancer-product-principles-and-invariants/3-session-management-and-execution-facts/chat-and-work:
+  en: 4e53dcaeda21be6c
+  zh: 73f46eebd5377ffa
 /codex-enhancer-product-principles-and-invariants/4-visual-projection-and-state-consistency:
-  en: 6aac479f1ef9cb56
-  zh: 8da9a7d1379ad598
+  en: 9936c4b08b135d63
+  zh: 12a3ae0c7b9385ab
 /codex-enhancer-product-principles-and-invariants/5-archiving-is-separate-from-completion:
   en: 0745592ad8b0a390
   zh: 7a9110dee4d92fae
 /codex-enhancer-product-principles-and-invariants/6-capabilities-connectivity-and-recovery:
-  en: c5bea7904db4feaf
-  zh: f9eb312ad4b7e7ce
+  en: 7af5a2775d9479a5
+  zh: f5d7e5879158d20e
 /codex-enhancer-product-principles-and-invariants/7-interaction-continuity:
   en: fb70455bfeba77ef
   zh: 30037aaf1b6779b6

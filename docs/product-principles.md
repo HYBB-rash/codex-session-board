@@ -17,14 +17,16 @@ This document and its Chinese translation are the project’s sole product defin
 
 - The managed entity is the actual session. A card is its management view. The existing standalone to-do functionality is outside the scope of this definition.
 - For a session within its ownership scope, the sidebar, board, native list, archive history, and verified local and remote routes use the same identity and authoritative state. Isolate identities across sources, accounts, session spaces, and owning hosts. Titles and unverified IDs alone are insufficient for matching.
-- Each session has one authoritative lifecycle record within its ownership scope. The owning host is authoritative for Codex and can operate independently. Verify whether local, SSH, and Remote Control routes reach the same authoritative record. Disable the relevant management writes on any route that cannot establish ownership.
-- Chat and Work retain limited management within the current Enhancer installation, scoped to the appropriate account and workspace. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
+- Each Codex session has one authoritative lifecycle record within its ownership scope. The owning host is authoritative for Codex and can operate independently. Verify whether local, SSH, and Remote Control routes reach the same authoritative record. Disable the relevant management writes on any route that cannot establish ownership.
+- Chat and Work use one persistent directory and management record per installation, user, account, workspace, origin and canonical session. The official client supplies execution facts. Manual management state has no cross-device consistency guarantee. Do not add shared infrastructure for such consistency.
 - For each supported operation, include accessible unarchived sessions that meet its requirements. Creation entry point, project, age, and previous viewing do not determine eligibility. Filters affect presentation.
 - Existing sessions and sessions created through the native UI or Enhancer follow the same management rules. A session must never acquire a second state record or a duplicate card.
 
-## 3. A single lifecycle state
+<a id="3-a-single-lifecycle-state"></a>
 
-A managed session has one lifecycle state derived from execution facts. Deferral and archiving use current eligibility.
+## 3. Session management and execution facts
+
+A managed Codex session has one lifecycle state derived from execution facts. Deferral and archiving use current eligibility.
 
 | Fact | State | Deferrable | Archivable |
 |---|---|---|---|
@@ -39,11 +41,19 @@ A managed session has one lifecycle state derived from execution facts. Deferral
 - Turn identity, ordering, and readback can confirm termination without `completedAt` or attribution. Only unverifiable facts enter recovery. Deferral preserves execution facts. Running or waiting sessions cannot be deferred or archived. Late duplicates cannot undo a manual decision, and a newly confirmed phase can take control again.
 - When active automatic management is restored, immediately verify the latest execution facts before clearing a manual decision.
 
+### Chat and Work
+
+- Confirmed active sessions with valid access are manageable. Historical sessions without a decision or execution evidence start in To review as a management choice only. Users can choose any of the four states and edit notes, priority and available tags. Moving a card preserves execution and its evidence.
+- Automatic placement follows known facts in the table. Missing detail, eviction and restart preserve placement. Only a new turn or a subsequent phase of the same turn proven later than the decision can supersede it. Distinguish occurrence, observation and decision times. Rereads, syncs, catalog timestamps and read markers cannot establish progression. Preserve decisions when ordering is unclear.
+- Native opening, sending, renaming, archiving and restoration each require their own official capability. Archive also requires current terminal evidence. Manual placement and historical summaries confer no such authority.
+- Only the user’s Sync history action initiates enumeration of the current directory scope. Support stopping, resuming and repeating it. Report actual scope, counts and incomplete coverage. Merge batches without inferring deletion or archive from gaps. Retire old access on identity change.
+- Browse, filter, search and sort the ledger. Normal observation consumes client data and checks locally. Only explicit sync and native user operations may add cloud requests. Sync never fetches individual transcripts, trees or turns.
+
 <a id="visual-projection"></a>
 
 ## 4. Visual projection and state consistency
 
-- Show the authoritative lifecycle state through runtime visuals in the enhanced UI. The user owns the full session title. State changes never persist changes to that title or derive state from it.
+- Show the authoritative management state through runtime visuals in the enhanced UI. The user owns the full session title. State changes never persist changes to that title or derive state from it.
 - Optimistic UI feedback is allowed. Present an admissible change immediately and retain unconfirmed intent, causality, versions, and recovery information internally. Confirmation depends on reliable acknowledgments, readback, and appropriate retries. After a definite failure and exhaustion of the retry policy, verify the current state, correct the optimistic display, and explain the failure in a lightweight toast.
 - Rollback, compensation, delayed acknowledgments, and retries must preserve newer authoritative records, user operations, agent execution facts, and user title text. If a fact has already occurred and its projection fails, preserve the fact. Validate the boundaries of compensation and surface conflicts instead of silently discarding them.
 - Concurrent Enhancer ledger submissions use conditional validation against the authoritative record. The first valid submission succeeds. A stale submission must reread and reconcile with the current record. A conflict requires renewed user confirmation and cannot be resolved through last-write-wins. Retries must not repeat the underlying operation. Unrelated operations should continue normally.
@@ -62,11 +72,11 @@ A managed session has one lifecycle state derived from execution facts. Deferral
 
 ## 6. Capabilities, connectivity, and recovery
 
-- Apply the same product semantics across sources. Verify capabilities per source, route, and operation. Routes without management writes may retain existing non-management uses. Discoverability is independent of normal management eligibility. Show sessions with missing prerequisites only at the level their verified capabilities support, without presenting them as fully managed.
+- Respect each source’s management authority. Verify capabilities per source, route, and operation. Routes without management writes may retain existing non-management uses. Discoverability is independent of normal management eligibility. Show sessions with missing prerequisites only at the level their verified capabilities support, without presenting them as fully managed.
 - Isolate temporary failures to the smallest possible scope. On confirmed capability regression, suspend the affected management operations, preserve their data, and resume once verified. Other operations and hosts continue operating.
 - When the owning client is offline, show only its offline status and hide all its sessions. Do not show stale cached sessions or allow offline edits or state drafts. Preserve authoritative state and history. An online indicator alone does not establish that the data is available.
 - After the owning client reconnects, read the authoritative record and current facts, then reconcile unresolved operations. Restore normal display independently for each session so that one failure does not block the others.
-- When the client is online and the session identity is confirmed but its state cannot be verified, keep it discoverable in a separate recovery area outside the normal state columns.
+- When online, if Codex execution cannot be verified or identity conflicts, access faults, ledger damage or uncertain native writes prevent reliable Chat or Work management, keep it discoverable in a separate recovery area outside the normal state columns.
 - The recovery area is separate from lifecycle states and board columns. Hide its entry point when there are no failures. When needed, let the user expand "Recovering · N". Retain the title, identity, owning client, and last confirmed state and time. Mark historical information as such and show recovery progress. Reduce the retry frequency after automatic attempts fail, allow a manual retry, and show a lightweight failure notice.
 - Use a native read-only overlay only after verifying that every write entry point, including sending, state edits, and archiving, is reliably restricted. Otherwise, use a history viewer where safe, or show the session identity alone. A native read-only overlay is optional for each source. Once verification succeeds, return the session to its column automatically and lift any read-only restriction in an open native overlay.
 - When restarting through Enhancer, verify native changes that occurred while it was inactive. Persisted records alone do not establish current facts. Within the running app, switching modes or collapsing the board keeps existing observation and management mechanisms running without duplicate registration or interrupting the agent.
