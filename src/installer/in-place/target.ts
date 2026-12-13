@@ -10,7 +10,7 @@ import {
     officialPackage,
     requireCompatibleBuild,
 } from "../official-rpm.js";
-import { hasStartupLoader } from "../todo-native.js";
+import { hasStartupLoader } from "../startup-archive.js";
 
 interface RpmFile {
     package: string;

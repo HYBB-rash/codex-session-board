@@ -191,3 +191,35 @@ test("a fresh copy starts the stock program once and preserves the native compos
     assert.equal(app.restore().archiveHash, original);
     assert.equal(sha256File(app.archive), original);
 });
+
+test("a 0.4.3 copy drops the legacy renderer by rebuilding only from the verified backup", (context) => {
+    const app = fixture(context);
+    const { state } = app.install();
+    const fresh = sha256File(app.target);
+    const overlay = "codex-enhancer-todo";
+    patchEntries(
+        app.target,
+        [["main.js", (entry) => Buffer.concat([entry, Buffer.from("/* previous renderer */")])]],
+        { name: overlay, files: new Map([["boot.js", Buffer.from("legacy()")]]) },
+    );
+    const patchedSha256 = sha256File(app.target);
+    const old = {
+        ...state,
+        patchVersion: "0.4.3",
+        files: { archive: { ...state.files.archive, patchedSha256 } },
+    };
+    app.writeState(old);
+    const backup = state.backup.archive;
+    fs.renameSync(backup, `${backup}.absent`);
+    assert.throws(app.install, /ENOENT|backup/);
+    assert.equal(sha256File(app.target), patchedSha256);
+    fs.writeFileSync(backup, "changed");
+    assert.throws(app.install, /checksum/);
+    assert.deepEqual(app.readState(), old);
+    assert.equal(sha256File(app.target), patchedSha256);
+    fs.renameSync(`${backup}.absent`, backup);
+    assert.equal(app.install().action, "patched");
+    assert.equal(sha256File(app.target), fresh);
+    assert.equal(app.install().action, "unchanged");
+    assert.equal(app.restore().archiveHash, sha256File(app.archive));
+});

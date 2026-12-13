@@ -38,13 +38,13 @@ import {
 import { signEmbeddedCopy, verifyOfficialCopy } from "./mac/signing.js";
 import * as paths from "./paths.js";
 import { selectRelease } from "./release/store.js";
+import { hasStartupLoader, patchStartupArchive } from "./startup-archive.js";
 import { publishFile } from "./system-files.js";
-import { hasStartupLoader, patchStartupArchive } from "./todo-native.js";
 
 export type InstallState = ReturnType<typeof parseState>;
 
 export interface InstallResult {
-    action: "unchanged" | "patched" | "already-patched";
+    action: "unchanged" | "patched";
     state: InstallState;
     source: Detection;
     copy: Detection;
@@ -243,7 +243,7 @@ function previousPatch(currentHash: string): InstallState | null {
         return null;
     }
     assertMacMetadataAvailable(state.backup.archive);
-    if (state.patchVersion !== PATCH_VERSION) assertBackupDigest(state);
+    assertBackupDigest(state);
     return state;
 }
 
@@ -282,12 +282,11 @@ function backupCopy(copy: Detection, currentHash: string): string {
     return backupPath;
 }
 
-function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: string): boolean {
+function patchStartupEntry(copy: Detection, backupPath: string, originalSha256: string): void {
     const { archivePath, main: entry } = copy.archive;
     const stub = Buffer.from(loaderStub());
-    const startup = patchStartupArchive(archivePath, entry, stub, originalSha256, "copy");
-    if (startup) verifyPatch(backupPath, archivePath, entry, startup);
-    return startup !== undefined;
+    const startup = patchStartupArchive(archivePath, entry, stub, originalSha256);
+    verifyPatch(backupPath, archivePath, entry, startup);
 }
 
 function buildState(
@@ -353,12 +352,12 @@ function installLegacy(source: Detection): InstallResult {
             restoreMacMetadata(copy.appDir, backupPath);
             assertUnpatched(copy);
         }
-        const patched = patchStartupEntry(copy, backupPath, originalSha256);
+        patchStartupEntry(copy, backupPath, originalSha256);
         writeLink(file);
         signPatchedCopy(copy);
         const state = buildState(source, copy, originalSha256, backupPath);
         writeState(state);
-        return { action: patched ? "patched" : "already-patched", state, source, copy };
+        return { action: "patched", state, source, copy };
     } catch (error) {
         recover(error, [
             () => copyFile(rollbackArchive, archivePath),
@@ -399,8 +398,7 @@ function stageEmbeddedPatch(source: Detection, framework: string): InstallState 
     const integrity = verifyEmbeddedIntegrity(copy, binary);
     const backupPath = path.join(backup, source.archive.relativeArchive);
     const originalSha256 = sha256File(backupPath);
-    if (!patchStartupEntry(copy, backupPath, originalSha256))
-        throw new Error("the signed source already contains an Enhancer loader");
+    patchStartupEntry(copy, backupPath, originalSha256);
     writeLink(linkFile(locateApp(copy.appDir).resourcesDir));
     updateEmbeddedIntegrity(copy, integrity);
     setIsolatedMacBundleIdentifier(copy.appDir);
@@ -421,6 +419,8 @@ function withMacWorkspace<Result>(work: () => Result): Result {
 }
 
 function unchangedEmbeddedMac(source: Detection, state: InstallState): InstallResult {
+    if (state.patchVersion !== PATCH_VERSION)
+        throw new Error("loader upgrade requires the verified original macOS build");
     activateInitialRelease();
     return { action: "unchanged", state, source, copy: detect(paths.testApp) };
 }
@@ -434,7 +434,11 @@ function installEmbeddedMac(
     if (targetExists) {
         if (!previous?.mac) throw new Error("existing macOS app copy has no signed bundle receipt");
         verifyBundleState(paths.testApp, previous);
-        if (previous.status === "installed" && hasIsolatedMacBundleIdentifier(paths.testApp))
+        if (
+            previous.status === "installed" &&
+            previous.patchVersion === PATCH_VERSION &&
+            hasIsolatedMacBundleIdentifier(paths.testApp)
+        )
             return unchangedEmbeddedMac(source, previous);
     }
     activateInitialRelease();

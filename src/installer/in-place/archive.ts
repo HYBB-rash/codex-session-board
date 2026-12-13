@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { sha256File } from "../asar.js";
+import { hasStartupLoader, patchStartupArchive } from "../startup-archive.js";
 import { publishFile, syncPath } from "../system-files.js";
-import { hasStartupLoader, patchStartupArchive, supportsTodoNative } from "../todo-native.js";
 import { type FileProof, fileProof, sameFileProof } from "./target.js";
 
 export interface ArchiveTransaction {
@@ -87,7 +87,7 @@ function stageArchive(
 ): FileProof {
     assertBackup(backup, original);
     copyAttributes(backup, staged);
-    patchStartupArchive(staged, entry, Buffer.from(loader), original.sha256, "in-place");
+    patchStartupArchive(staged, entry, Buffer.from(loader), original.sha256);
     copyAttributes(backup, staged, true);
     syncPath(path.dirname(staged));
     const patched = fileProof(staged);
@@ -150,7 +150,6 @@ export function upgradeNativeArchive(
     loader: string,
     verifyReplacement: () => void,
 ): void {
-    if (!supportsTodoNative(installation.original.sha256)) return;
     const current = matchingPatchedProof(fileProof(transaction.archive), installation);
     if (!current) throw new Error("Codex 启动归档已变化，已保留恢复材料");
     cleanArchiveStage(transaction);
