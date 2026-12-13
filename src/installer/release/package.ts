@@ -74,7 +74,7 @@ export function packageRelease(
         const manifest = versionManifest(path.join(directory, "dist"), version, platform);
         if (
             manifest.files.some(({ path }) =>
-                /^(?:extensions\/(?:todo\/|session-authority\/(?:ports\/todo\.|todo-store\.))|runtime\/(?:board\/todo-composer|composer-access)\.)/.test(
+                /^(?:composer\/|ui\/todo(?:s|-[^/]+)\.|extensions\/(?:todo\/|session-authority\/(?:ports\/todo\.|todo-store\.))|runtime\/(?:board\/todo-composer|composer-access)\.)/.test(
                     path,
                 ),
             )

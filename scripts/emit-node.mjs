@@ -23,9 +23,11 @@ if (result.diagnostics.length) fail(result.diagnostics);
 if (result.emitSkipped) throw new Error("Node JavaScript output was skipped");
 
 const emittedFiles = new Set(result.emittedFiles.map((filename) => resolve(filename)));
-for (const group of readdirSync(config.options.rootDir, { withFileTypes: true })) {
-    if (!group.isDirectory()) continue;
-    const output = join(config.options.outDir, group.name);
+const groups = readdirSync(config.options.rootDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+for (const group of new Set([...groups, "composer"])) {
+    const output = join(config.options.outDir, group);
     if (!existsSync(output)) continue;
     for (const entry of readdirSync(output, { recursive: true, withFileTypes: true })) {
         if (!entry.isFile() || !/\.jsx?$/.test(entry.name)) continue;

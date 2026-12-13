@@ -119,17 +119,7 @@ function observeDesktop(
         sends.receive(packet);
         if (packet.type === "codex-app-server-connection-changed")
             board.sideChatConnectionChanged(packet.hostId, packet.state === "connected");
-        if (packet.type === "mcp-notification") {
-            observation.changed(packet);
-            const { hostId, method, params } = packet;
-            if (
-                isThreadId(params?.threadId) &&
-                (method === "thread/settings/updated" ||
-                    method === "turn/started" ||
-                    method === "turn/completed")
-            )
-                board.todoNotice(hostId, method, params);
-        }
+        if (packet.type === "mcp-notification") observation.changed(packet);
     };
     window.addEventListener(
         "message",
@@ -204,8 +194,6 @@ function connectBoard(
         load: (account) => boardCall<LoadedBoardRecords>("board-records", account),
         loadTaskCache: (account) => boardCall<Card[]>("task-cache", account),
         saveTaskCache: (account, cards) => boardWrite("task-cache", account, cards),
-        loadTodoCache: (account) => boardCall<CachedTodo[]>("todo-cache", account),
-        saveTodoCache: (account, cards) => boardWrite("todo-cache", account, cards),
         loadLedger: (account) => boardCall<BoardLedger>("board-ledger", account),
         writeLedger: (account, update) => boardCall("board-ledger", account, update),
         settleLedger: (account, settlement) =>
