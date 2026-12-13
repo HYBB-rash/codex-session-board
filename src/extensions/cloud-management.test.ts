@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { emptyRecord } from "./activity.js";
+import type { CloudActivity } from "./cloud-activity.js";
+import { cloudManagementState, decideCloudWrite, observeCloudRecord } from "./lifecycle.js";
+import type { CardRecord } from "./session-record.js";
+
+function activity(
+    turnId: string,
+    at: number | null,
+    terminal = false,
+    ancestors: string[] = [],
+): CloudActivity {
+    const state = terminal ? "review" : "in_progress";
+    return {
+        turnId,
+        ancestors,
+        replyAt: null,
+        phase: {
+            turnId,
+            state,
+            key: JSON.stringify([turnId, state, []]),
+            terminal,
+            at,
+            reason: "",
+        },
+    };
+}
+function observe(record: CardRecord, next: CloudActivity) {
+    return observeCloudRecord(record, next, 1000) ?? record;
+}
+const choose = (before: CardRecord, state: string) =>
+    decideCloudWrite(before, "key", { kind: "place", at: 100, state });
+
+test("directory placement never manufactures termination and every cloud choice retains the running phase", () => {
+    assert.equal(cloudManagementState(emptyRecord), "review");
+    const running = observe(emptyRecord, activity("one", 50));
+    for (const state of ["blocked", "in_progress", "review", "deferred"]) {
+        const manual = choose(running, state);
+        assert.equal(cloudManagementState(manual), state);
+        assert.equal(manual.execution, running.execution);
+        assert.equal(observe(manual, activity("one", 50)), manual);
+        assert.equal(observe(manual, activity("one", 150, true)).manual, false);
+        for (const at of [null, 80, 100]) {
+            const late = observe(manual, activity("one", at, true));
+            assert.equal(cloudManagementState(late), state);
+            assert.equal(late.execution?.terminal, true);
+            assert.equal(late.manual, true);
+        }
+        assert.equal(observe(manual, activity("two", 101, false, ["one"])).manual, false);
+        assert.equal(observe(manual, activity("two", 99, false, ["one"])).manual, true);
+        assert.equal(observe(manual, activity("other", 110)).manual, true);
+    }
+    assert.throws(() => choose(running, "completed"));
+});
+test("a historical choice survives an old first observation and late duplicate terminal timestamps", () => {
+    const manual = choose(emptyRecord, "blocked");
+    const old = observe(manual, activity("one", 90, true));
+    assert.equal(cloudManagementState(old), "blocked");
+    assert.equal(observe(old, activity("one", 110, true)), old);
+    assert.equal(
+        cloudManagementState(observe(old, activity("two", 120, false, ["one"]))),
+        "in_progress",
+    );
+    assert.equal(cloudManagementState(observe(manual, activity("one", null, true))), "blocked");
+});

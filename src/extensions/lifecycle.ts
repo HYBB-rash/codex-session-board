@@ -3,7 +3,7 @@ import { emptyRecord, isExecutionPhase, type Phase, phaseIsFromTurn } from "./ac
 import { type CloudActivity, cloudTerminalMessage, cloudTime } from "./cloud-activity.js";
 import type { BoardState } from "./placement.js";
 import type { CardRecord } from "./records.js";
-import type { SessionIntent } from "./session-intent.js";
+import { type CloudState, isCloudState, type SessionIntent } from "./session-intent.js";
 
 function staleCloudExecution(phase: Phase, previous?: Phase): boolean {
     if (!previous?.terminal || previous.turnId !== phase.turnId) return false;
@@ -58,6 +58,7 @@ export function lifecycleState(record: CardRecord, historical = false): Lifecycl
 
 export function executionRecord(record: CardRecord, execution: Phase): CardRecord {
     const {
+        cloudChoice: _cloudChoice,
         legacyPlacement: _legacyPlacement,
         reason: _reason,
         decision: _decision,
@@ -114,6 +115,7 @@ function resumeIdle(record: CardRecord): CardRecord {
 }
 
 const lifecycleKeys = [
+    "cloudChoice",
     "legacyPlacement",
     "execution",
     "decision",
@@ -179,7 +181,36 @@ export function decideHostWrite(before: CardRecord, change?: HostLifecycleWrite)
     throw new Error("无效的会话生命周期提交");
 }
 
+export function cloudManagementState(record: CardRecord): CloudState {
+    return record.cloudChoice ?? lifecycleState(record, true) ?? "review";
+}
+
+function placeCloudRecord(
+    before: CardRecord,
+    id: string,
+    state: CloudState,
+    at: number,
+    reason?: string,
+): CardRecord {
+    const {
+        decision: _decision,
+        deferred,
+        legacyPlacement: _legacy,
+        reason: _reason,
+        ...record
+    } = before;
+    const text = reason?.trim() || deferred?.reason;
+    return {
+        ...record,
+        manual: true,
+        cloudChoice: state,
+        selectedAt: at,
+        ...(state === "deferred" && text && { deferred: { sectionVersion: id, reason: text } }),
+    };
+}
+
 export type CloudLifecycleWrite =
+    | { kind: "place"; state: CloudState; at: number; reason?: string }
     | { kind: "observe"; activity: CloudActivity; since: number }
     | {
           kind: "intent";
@@ -212,11 +243,18 @@ function validCloudActivity(value: unknown): value is CloudActivity {
     );
 }
 
+function validChoiceReason(state: CloudState, reason: unknown): reason is string | undefined {
+    return (
+        reason === undefined ||
+        (state === "deferred" && typeof reason === "string" && [...reason].length <= 2000)
+    );
+}
+
 export function decideCloudWrite(before: CardRecord, id: string, value: unknown): CardRecord {
     if (value === undefined) return before;
-    const change = object<"kind" | "activity" | "since" | "at" | "intent" | "running" | "reason">(
-        value,
-    );
+    const change = object<
+        "kind" | "activity" | "since" | "at" | "intent" | "running" | "reason" | "state"
+    >(value);
     if (
         change?.kind === "observe" &&
         typeof change.since === "number" &&
@@ -224,6 +262,14 @@ export function decideCloudWrite(before: CardRecord, id: string, value: unknown)
         validCloudActivity(change.activity)
     )
         return observeCloudRecord(before, change.activity, change.since) ?? before;
+    if (
+        change?.kind === "place" &&
+        isCloudState(change.state) &&
+        typeof change.at === "number" &&
+        cloudTime(change.at) &&
+        validChoiceReason(change.state, change.reason)
+    )
+        return placeCloudRecord(before, id, change.state, change.at, change.reason);
     if (typeof change?.at === "number" && Number.isFinite(change.at)) {
         if (
             change.kind === "intent" &&
@@ -336,7 +382,11 @@ export function observeCloudRecord(
         (phase && staleCloudExecution(phase, before.execution))
     )
         return;
-    const placement = cloudPlacement(before, activity, since);
+    const placement = cloudPlacement(
+        before.cloudChoice ? { ...before, manual: false } : before,
+        activity,
+        since,
+    );
     if (!placement && (before.manual || wasCloudRunning(before) || !freshInput)) return;
     const next = {
         ...before,
@@ -346,6 +396,12 @@ export function observeCloudRecord(
         version: before.version + 1,
     };
     if (!placement) return next;
+    return applyCloudPhase(next, placement, at);
+}
+
+function applyCloudPhase(next: CardRecord, placement: Phase, at: number | null) {
+    if (next.cloudChoice && (at === null || at <= (next.selectedAt ?? Infinity)))
+        return { ...next, execution: placement };
     return executionRecord(next, placement);
 }
 

@@ -3,7 +3,10 @@ import type { WritableCloudOrigin } from "./desktop/cloud-mutation.js";
 import type { BoardState } from "./placement.js";
 import type { Priority } from "./priority-types.js";
 
+import type { CloudState } from "./session-intent.js";
+
 export interface CardRecord {
+    cloudChoice?: CloudState;
     legacyPlacement?: BoardState | null;
     execution?: Phase;
     decision?: "defer";

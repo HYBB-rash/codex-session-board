@@ -10,6 +10,7 @@ import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } f
 import { type CloudLifecycleWrite, decideCloudWrite, sameLifecycle } from "./lifecycle.js";
 import { type BoardState, labels } from "./placement.js";
 import type { ProjectJournal } from "./project-management-types.js";
+import { isCloudState } from "./session-intent.js";
 import type { CardRecord } from "./session-record.js";
 
 export type { CardRecord } from "./session-record.js";
@@ -90,10 +91,22 @@ function mergeDrafts(imported: DraftRecord[] = [], saved: DraftRecord[] = []): D
     return [...new Map([...imported, ...saved].map((draft) => [draftKey(draft), draft])).values()];
 }
 
-function validLifecycle({ execution, decision }: CardRecord): boolean {
+function validLifecycle({
+    execution,
+    decision,
+    cloudChoice,
+    selectedAt,
+    manual,
+}: CardRecord): boolean {
     return (
         (execution === undefined || isExecutionPhase(execution)) &&
-        (decision === undefined || decision === "defer")
+        (decision === undefined || decision === "defer") &&
+        (cloudChoice === undefined ||
+            (manual === true &&
+                isCloudState(cloudChoice) &&
+                typeof selectedAt === "number" &&
+                Number.isFinite(selectedAt) &&
+                selectedAt > 0))
     );
 }
 
@@ -250,6 +263,12 @@ function validManagedCommit(
     { record, lifecycle, id }: RecordWrite,
 ) {
     const old = previous ? readCardRecord(previous) : emptyRecord;
+    if (
+        record.version !== old.version + 1 ||
+        typeof record.note !== "string" ||
+        [...record.note].length > 2000
+    )
+        return false;
     if (record.cloudOrigin !== undefined && !writableCloudOrigin(record.cloudOrigin)) return false;
     if (old.cloudOrigin !== undefined && old.cloudOrigin !== record.cloudOrigin) return false;
     if (

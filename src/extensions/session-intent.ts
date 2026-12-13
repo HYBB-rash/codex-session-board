@@ -21,3 +21,9 @@ export function readSessionIntent(value: unknown): SessionIntent {
 function validText(value: unknown): value is string {
     return typeof value === "string" && [...value].length <= 2000;
 }
+
+export const cloudStates = ["in_progress", "review", "deferred", "blocked"] as const;
+export type CloudState = (typeof cloudStates)[number];
+export function isCloudState(value: unknown): value is CloudState {
+    return cloudStates.some((state) => state === value);
+}

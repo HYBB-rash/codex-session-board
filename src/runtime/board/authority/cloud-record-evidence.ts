@@ -273,9 +273,11 @@ export function createCloudRecordEvidence() {
 
 function verifiedLifecycle(input: unknown, { activity, running, token }: Evidence) {
     if (input === undefined && running !== undefined) return undefined;
-    const request = object<"kind" | "intent" | "reason">(input);
+    const request = object<"kind" | "intent" | "reason" | "state">(input);
     if (request?.kind === "observe" && activity)
         return { kind: "observe", activity, since: token.since };
+    if (request?.kind === "place" && running !== undefined)
+        return { kind: "place", state: request.state, reason: request.reason, at: token.at };
     if (request?.kind === "intent" && running !== undefined)
         return {
             kind: "intent",
