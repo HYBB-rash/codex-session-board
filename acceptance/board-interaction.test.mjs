@@ -4941,9 +4941,11 @@ async function scrollThroughRecovery(mount) {
     const panel = document.querySelector("main");
     panel.style.height = "650px";
     let count = cards.length;
+    let reads = 0;
     const request = async (path) => {
         if (path === "/api/plugin-update") return { available: false };
         if (path === "/api/archive-batches") return { batches: [] };
+        if (path === "/api/sessions") reads++;
         return {
             states: { review: "待审阅" },
             sessions: cards.slice(0, count),
@@ -4973,6 +4975,26 @@ async function scrollThroughRecovery(mount) {
         requireInBrowser(column().scrollTop === 0, "short column did not clamp");
         await display(cards.length);
         requireInBrowser(column().scrollTop === 135, "position lost across recovery");
+        const order = [...column().querySelectorAll(".card")].map((card) => card.dataset.id);
+        cards.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        const parked = column().scrollTop;
+        panel.hidden = true;
+        await sleep(0);
+        count = 1;
+        const before = reads;
+        window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+        await until(() => reads > before, "hidden update missing");
+        await sleep(0);
+        panel.hidden = false;
+        column().scrollTop = parked;
+        await until(() => column().querySelectorAll(".card").length === 1, "pending recovery");
+        cards.push(cards.shift());
+        await display(cards.length - 1);
+        await display(cards.length);
+        requireInBrowser(
+            column().scrollTop === 135,
+            "position lost after reopening during recovery",
+        );
         await display(7);
         column().scrollTop = 70;
         await display(cards.length);

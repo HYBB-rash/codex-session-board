@@ -127,6 +127,7 @@ export function startBoardPage(
     let readError: string | null = null;
     let reading: { generation: number; promise: Promise<void> } | undefined;
     let openingSession = false;
+    let visible = true;
 
     function byId<Element extends HTMLElement>(id: string): Element {
         const element = root.querySelector(`#${id}`);
@@ -365,7 +366,7 @@ export function startBoardPage(
     }
 
     const render = (resetState: string | null = null) => {
-        if (lifetime.signal.aborted || dragActive()) return;
+        if (!visible || lifetime.signal.aborted || dragActive()) return;
         browse.filters.update(displaySnapshot(), snapshot());
         const reading = health.read();
         board.update(boardModel(reading.unread), resetState);
@@ -663,13 +664,16 @@ export function startBoardPage(
     const pluginUpdate = createPluginUpdate(request);
     browse.filters.update(displaySnapshot(), snapshot());
     let poll: number | undefined = window.setInterval(load, 4000);
-    function setVisible(visible: boolean) {
-        if (lifetime.signal.aborted || visible === (poll !== undefined)) return;
+    function setVisible(next: boolean) {
+        if (lifetime.signal.aborted || visible === next) return;
+        visible = next;
         window.clearInterval(poll);
         poll = visible ? window.setInterval(load, 4000) : undefined;
         pluginUpdate.setVisible(visible);
-        if (visible) void reload();
-        else board.drag.cancel();
+        if (visible) {
+            render();
+            void reload();
+        } else board.drag.cancel();
     }
     window.addEventListener(
         "beforeunload",

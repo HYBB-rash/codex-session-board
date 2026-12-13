@@ -118,6 +118,9 @@ async function drawerSize(client, width, height) {
         () => client.evaluate(`innerWidth === ${width} && innerHeight === ${height}`),
         "native drawer window resized",
     );
+    await client.evaluate(
+        "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+    );
 }
 
 function handlePosition(client, trigger) {
@@ -133,18 +136,24 @@ function handlePosition(client, trigger) {
 }
 
 function boardView(client, boardRoot) {
-    return client.evaluate(`(() => {
-        const root = ${boardRoot};
-        return {
-            mounted: root === window.drawerProbe.board,
-            query: root.getElementById('search').value,
-            priority: root.getElementById('priority-sort').ariaPressed,
-            help: root.querySelector('.board-help').open,
-            scroll: root.getElementById('board-viewport').scrollLeft,
-            vertical: root.querySelector('#column-review .cards').scrollTop,
-            focus: root.activeElement?.id ?? null,
-        };
-    })()`);
+    return until(
+        () =>
+            client.evaluate(`(() => {
+            const root = ${boardRoot};
+            const column = root.querySelector('#column-review .cards');
+            if (column.querySelectorAll('.card').length < 4) return null;
+            return {
+                mounted: root === window.drawerProbe.board,
+                query: root.getElementById('search').value,
+                priority: root.getElementById('priority-sort').ariaPressed,
+                help: root.querySelector('.board-help').open,
+                scroll: root.getElementById('board-viewport').scrollLeft,
+                vertical: column.scrollTop,
+                focus: root.activeElement?.id ?? null,
+            };
+        })()`),
+        "four review cards present when measuring the drawer",
+    );
 }
 
 async function changeView(client, { clickControl, boardRoot }) {
@@ -447,10 +456,7 @@ async function verifyContract(client, actions, id, checkTurn, positions, readTur
     mark("drawer-shortcut", { search });
     assert.ok(await client.evaluate(`Boolean(${visible})`), "drawer lost to native search");
     await checkTurn();
-    await until(async () => {
-        const view = await boardView(client, actions.boardRoot);
-        return view.vertical === expected.vertical;
-    }, "column scroll after background recovery");
+    assert.deepEqual(await boardView(client, actions.boardRoot), expected);
     const dismissal = await escapeDrawer(client, actions, id, visible, readTurn);
     const aligned = positions.every(
         ({ rightGap, offset }) => Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2,

@@ -44,7 +44,7 @@ function collectRecovering(
     recovering: ReadonlySet<string>,
     missing: Set<string>,
 ) {
-    if (!recovering.size || !cards.scrollTop) return;
+    if (!recovering.size || (!cards.scrollTop && !missing.size)) return;
     for (const card of cards.querySelectorAll(".card[data-id]")) {
         const id = card.getAttribute("data-id");
         if (id && recovering.has(id)) missing.add(id);
