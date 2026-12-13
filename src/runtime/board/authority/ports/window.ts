@@ -5,10 +5,7 @@ import {
 } from "../cloud-board.js";
 
 export { type CloudBoard, withCloudBoard } from "../cloud-board.js";
-export type CloudBoardPorts = Omit<
-    BoardPorts,
-    "readClientDirectory" | "readDirectory" | "readProjects" | "readCatalogue"
-> & { watch?: string };
+export type CloudBoardPorts = Omit<BoardPorts, "readClientDirectory"> & { watch?: string };
 export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPorts) {
     return assemble(desktop, {
         ...ports,

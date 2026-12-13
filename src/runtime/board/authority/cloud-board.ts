@@ -1,10 +1,9 @@
 import { errorText } from "../../../error-text.js";
-import { emptyRecord, phaseIsFromTurn } from "../../../extensions/activity.js";
-import {
-    type CloudActivity,
-    type CloudTurnHint,
-    cloudTime,
-    type LoadedCloudActivity,
+import { emptyRecord } from "../../../extensions/activity.js";
+import type {
+    CloudActivity,
+    CloudTurnHint,
+    LoadedCloudActivity,
 } from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
@@ -79,15 +78,8 @@ import { sameJsonValue } from "../../../object.js";
 import type { BoardRequest, BoardSnapshot, CloudHistoryStatus } from "../../../ui/controller.js";
 import { type BoardSession, cloudSourceLabels, type sessionRevision } from "../../../ui/session.js";
 import { withTimeout } from "../../requests.js";
-import {
-    type CloudCatalogResume,
-    cloudCatalogResumeExpiry,
-    reconcileCloudCatalog,
-    retainConfirmedCloudCatalog,
-} from "../cloud-catalog.js";
-import type { CloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
-import { cloudHeadIntervalMs, createCloudObservation } from "../cloud-observation.js";
+import { createCloudObservation } from "../cloud-observation.js";
 import {
     type CloudReadCooldown,
     cloudReadRateLimitMessage,
@@ -112,11 +104,8 @@ export interface CloudBoardPorts {
     protectArchive?(boardRoute: string, threadId: ThreadId): (() => void) | undefined;
     archiveResultTargets?(scope: string): ThreadId[];
     observeArchive?(scope: string, id: string, archived: boolean): void;
-    readClientDirectory?(owner: DesktopAccount): Promise<ClientDirectory>;
-    readDirectory?(scope: string, force: boolean): Promise<CloudCatalogRefresh>;
-    readProjects?(owner: DesktopAccount): Promise<CloudProject[]>;
+    readClientDirectory(owner: DesktopAccount): Promise<ClientDirectory>;
     readConfirmation?(scope: string, revision: number): Promise<CloudConfirmation | undefined>;
-    readCatalogue?(scope: string): Promise<CloudCatalogueSnapshot | null>;
     load(scope: string): Promise<Record<string, CardRecord>>;
     save(update: CloudRecordWrite): Promise<void>;
 }
@@ -146,25 +135,16 @@ interface Visit {
     cooldown: CloudReadCooldown;
     replyTargets: Set<ThreadId>;
     catalog?: CloudDirectory;
-    cacheRead?: Promise<void>;
     cached?: CloudCatalogueSnapshot;
     replyTimes: Map<ThreadId, number | null>;
     catalogComplete?: true;
     recent?: CloudConversation[];
-    initialHistory?: "pending" | { retryAt: number };
     activeNextOffset?: number | null;
     activePageRead?: Promise<void>;
     recentProjects?: CloudProject[];
     archivedHistory?: CloudHistoryWindow;
     archivedPageRead?: Promise<void>;
     catalogRead?: CatalogRead;
-    deferredCatalog?: {
-        resume: CloudCatalogResume;
-        newerRows: Map<ThreadId, CloudConversation>;
-        checkedAt: number;
-        expiresAt: number;
-    };
-    retryCatalogue?: boolean;
     error?: string;
 }
 
@@ -206,35 +186,6 @@ function cloudWriteActions(
         ...(pending?.kind === "archive" && !retryable && { archivePending: true }),
         ...(canWrite && retryable && { cloudWriteRetry: true as const }),
     };
-}
-
-function unfinishedCloudRows(
-    active: Visit,
-    rows: CloudConversation[],
-    records: Record<string, CardRecord>,
-) {
-    const scope = active.owner.accountScope;
-    const unfinished = new Set(
-        rows.flatMap(({ id, archived }) => {
-            const record = records[cardId(scope, id)];
-            return !archived && wasCloudRunning(record) ? [id] : [];
-        }),
-    );
-    for (const id of active.recovering.keys()) unfinished.add(id);
-    const conflicts = active.catalogComplete ? new Set(active.catalog?.conflicts) : undefined;
-    if (conflicts?.size === 0) return unfinished;
-    const known = new Set(rows.map(({ id }) => id));
-    for (const [key, record] of Object.entries(records)) {
-        if (!wasCloudRunning(record) || !record.inputKey) continue;
-        const runningPhase = JSON.stringify([record.inputKey, "in_progress", []]);
-        const hasDatedPhase =
-            cloudTime(record.cloudPhaseAt) !== null &&
-            phaseIsFromTurn(record.phaseKey, record.inputKey);
-        if (record.phaseKey !== runningPhase && !hasDatedPhase) continue;
-        const id = cloudThreadId(scope, key);
-        if (id && !known.has(id) && (!conflicts || conflicts.has(id))) unfinished.add(id);
-    }
-    return unfinished;
 }
 
 function activeCloudActions(
@@ -504,13 +455,6 @@ function visibleCloudProjects(active: Visit) {
     return [...current, ...saved.filter(({ id }) => !known.has(id))];
 }
 
-function previousCloudCatalogue(active: Visit) {
-    return {
-        conversations: visibleCloudConversations(active),
-        projects: active.catalog?.projects ?? active.recentProjects ?? [],
-    };
-}
-
 function projectCachedCard(
     card: BoardSession,
     row: CloudConversation,
@@ -557,14 +501,6 @@ function cachedOnlyConversations(active: Visit) {
     if (!active.catalogComplete) return rows;
     const conflicts = new Set(active.catalog?.conflicts);
     return rows.filter(({ id }) => conflicts.has(id));
-}
-
-function restoreReplyTimes(active: Visit, rows: CloudConversation[]) {
-    for (const row of rows) {
-        const time = cloudReplyTime(row);
-        if (time !== undefined && !active.replyTimes.has(row.id))
-            active.replyTimes.set(row.id, time);
-    }
 }
 
 type CloudEdit = Partial<ReturnType<typeof sessionRevision>> &
@@ -647,9 +583,7 @@ export function createCloudBoard(
         cooldowns.set(owner.accountScope, cooldown);
         const active: Visit = {
             owner,
-            ...(ports.readClientDirectory && {
-                client: { offline: false, checkedAt: 0, unavailable: new Set<ThreadId>() },
-            }),
+            client: { offline: false, checkedAt: 0, unavailable: new Set<ThreadId>() },
             since,
             cooldown,
             turnRetries: new Map(),
@@ -762,7 +696,6 @@ export function createCloudBoard(
 
     function noteCatalogueLimit(active: Visit, error: unknown) {
         if (!isCloudRateLimited(error)) return false;
-        active.retryCatalogue = true;
         if (active.cooldown.pauseAfter(error)) publish();
         return true;
     }
@@ -1023,145 +956,6 @@ export function createCloudBoard(
             });
         active.catalogRead = { result, newerRows };
         return result;
-    }
-
-    function readInitialHistory(active: Visit) {
-        const read = active.initialHistory;
-        if (
-            active.catalog ||
-            active.recent ||
-            active.writing.size > 0 ||
-            active.cooldown.paused() ||
-            read === "pending"
-        )
-            return;
-        if (read && clock() < read.retryAt) return;
-        active.initialHistory = "pending";
-        void desktop.cloud({ action: "history", archived: false, offset: 0 }, active.owner).then(
-            (page) => {
-                delete active.initialHistory;
-                publishRecent(active, page);
-            },
-            (error: unknown) => {
-                active.initialHistory = { retryAt: clock() + cloudHeadIntervalMs };
-                if (current() === active) noteCatalogueLimit(active, error);
-            },
-        );
-    }
-
-    function restoreCatalogue(active: Visit) {
-        if (active.cacheRead || !ports.readCatalogue) return;
-        active.cacheRead = ports
-            .readCatalogue(active.owner.accountScope)
-            .then((cached) => {
-                if (!cached || current() !== active) return;
-                restoreReplyTimes(active, cached.conversations);
-                if (!active.catalogComplete || active.catalog?.conflicts.length) {
-                    active.cached = cached;
-                    forgetListedDrafts(active, cached.conversations);
-                }
-                publish();
-            })
-            .catch(() => {});
-    }
-
-    function refresh(expected: Visit, force: boolean) {
-        if (expected.catalogRead) return expected.catalogRead.result;
-        if (expected.cooldown.paused()) {
-            expected.retryCatalogue = true;
-            return;
-        }
-        if (expected.writing.size > 0) return;
-        delete expected.retryCatalogue;
-        const deferred =
-            expected.deferredCatalog && clock() <= expected.deferredCatalog.expiresAt
-                ? expected.deferredCatalog
-                : undefined;
-        delete expected.deferredCatalog;
-        const checkedAt = deferred?.checkedAt ?? clock();
-        const assertCurrent = () => assertVisit(expected);
-        const newerRows = deferred?.newerRows ?? new Map<ThreadId, CloudConversation>();
-        const pending = ports.readDirectory
-            ? ports.readDirectory(expected.owner.accountScope, force)
-            : reconcileCloudCatalog(
-                  desktop,
-                  expected.owner,
-                  assertCurrent,
-                  expected.cooldown,
-                  deferred?.resume,
-              ).then((catalog) => ({ catalog, checkedAt, pausedUntil: expected.cooldown.until() }));
-        const result = pending
-            .then(async ({ catalog, checkedAt, pausedUntil }) => {
-                assertCurrent();
-                expected.cooldown.pause(pausedUntil);
-                await reconcileWrites(expected, catalog, newerRows);
-                assertCurrent();
-                if (expected.cooldown.paused()) expected.retryCatalogue = true;
-                if (catalog.resume)
-                    expected.deferredCatalog = {
-                        resume: catalog.resume,
-                        newerRows,
-                        checkedAt,
-                        expiresAt: cloudCatalogResumeExpiry(checkedAt, clock()),
-                    };
-                const next = retainConfirmedCloudCatalog(catalog, previousCloudCatalogue(expected));
-                for (const row of newerRows.values()) acceptRow(next.conversations, row);
-                forgetListedDrafts(expected, next.conversations);
-                expected.catalog = next;
-                delete expected.recent;
-                delete expected.recentProjects;
-                delete expected.error;
-                if (!catalog.complete) return;
-                delete expected.archivedHistory;
-                delete expected.activeNextOffset;
-                expected.catalogComplete = true;
-                if (!next.conflicts.length) delete expected.cached;
-            })
-            .catch((error: unknown) => {
-                if (current() === expected && !noteCatalogueLimit(expected, error))
-                    expected.error = errorText(error);
-            })
-            .finally(() => {
-                delete expected.catalogRead;
-                if (current() === expected) publish();
-            });
-        expected.catalogRead = { result, newerRows };
-        void publishInitialProjects(expected, result);
-        return result;
-    }
-
-    async function publishInitialProjects(expected: Visit, scan: Promise<void>) {
-        const read = ports.readProjects;
-        if (!read) return;
-        await expected.cacheRead;
-        const waiting = () =>
-            current() === expected && expected.catalogRead?.result === scan && !expected.catalog;
-        if (
-            !waiting() ||
-            expected.cached?.checkedAt ||
-            expected.recentProjects ||
-            expected.cooldown.paused()
-        )
-            return;
-        try {
-            const projects = await read(expected.owner);
-            if (!waiting()) return;
-            expected.recentProjects = projects;
-            publish();
-        } catch (error) {
-            if (waiting()) noteCatalogueLimit(expected, error);
-        }
-    }
-
-    function publishRecent(expected: Visit, page: CloudHistoryWindow) {
-        if (current() !== expected || expected.catalog) return;
-        const rows = [...page.rows];
-        for (const row of expected.recent ?? []) acceptRow(rows, row);
-        forgetListedDrafts(expected, rows);
-        expected.recent = rows;
-        expected.activeNextOffset = page.nextOffset;
-        expected.observation.seedHistoryHead(page);
-        if (page.rows.length) publish();
     }
 
     function acceptRow(rows: CloudConversation[], row: CloudConversation) {
@@ -1587,7 +1381,7 @@ export function createCloudBoard(
         const blocking = blockingWrite(active, row.id, change);
         if (blocking) return concurrentCloudWrite(change, blocking);
         active.writing.set(row.id, change);
-        if (!cached) (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
+        if (!cached) active.catalogRead?.newerRows.set(row.id, row);
         try {
             const result = await dispatchConversationChange(active, row, boardRoute, change);
             assertVisit(active);
@@ -1679,32 +1473,7 @@ export function createCloudBoard(
             active.recent ??= [];
             acceptRow(active.recent, row);
         }
-        (active.catalogRead ?? active.deferredCatalog)?.newerRows.set(row.id, row);
-    }
-
-    function observe(active: Visit, records: Record<string, CardRecord>) {
-        if (active.writing.size > 0) return active.observation.runSubmissions();
-        const rows = visibleCloudConversations(active);
-        const liveIds = new Set(rows.map(({ id }) => id));
-        const cached = cachedOnlyConversations(active).filter(({ id }) => !liveIds.has(id));
-        const unfinished = unfinishedCloudRows(
-            active,
-            [...rows, ...cached, ...active.submittedDrafts.values()],
-            records,
-        );
-        const awaitingFirstPage = !active.catalog && !active.recent;
-        if (awaitingFirstPage && !unfinished.size && !active.unsettled.size)
-            return active.observation.runSubmissions();
-        const scan = active.catalog && !active.catalogRead ? "full" : "recent";
-        const sorting = new Set(
-            [...active.replyTargets].filter((id) => !active.replyTimes.has(id)),
-        );
-        return active.observation.run(
-            rows,
-            sorting,
-            unfinished,
-            awaitingFirstPage ? "details" : scan,
-        );
+        active.catalogRead?.newerRows.set(row.id, row);
     }
 
     async function dispatchConversationChange(
@@ -1805,9 +1574,6 @@ export function createCloudBoard(
         return true;
     }
 
-    const needsDirectory = (active: Visit) =>
-        active.retryCatalogue || (!active.catalog && !active.error);
-
     async function clientSnapshot<T extends Snapshot>(
         active: Visit,
         client: NonNullable<Visit["client"]>,
@@ -1850,10 +1616,6 @@ export function createCloudBoard(
                     await active.observation.runSubmissions();
                 return;
             }
-            restoreCatalogue(active);
-            readInitialHistory(active);
-            const records = await ports.load(active.owner.accountScope);
-            if (current() === active) await observe(active, records);
         },
         recordsChanged() {
             if (current()) publish();
@@ -1949,26 +1711,8 @@ export function createCloudBoard(
         async snapshot<T extends Snapshot>(base: T, force: boolean, writes = false) {
             const active = current();
             if (!active || active.owner.accountScope !== base.accountScope) return base;
-            if (active.client) return clientSnapshot(active, active.client, base, force, writes);
-            const scope = active.owner.accountScope;
-            restoreCatalogue(active);
-            readInitialHistory(active);
-            const refreshWork =
-                force || needsDirectory(active) ? refresh(active, force) : undefined;
-            if (force) await refreshWork;
-            assertVisit(active);
-            const records =
-                writes ||
-                active.catalog ||
-                active.recent ||
-                active.cached ||
-                active.archivedHistory ||
-                active.submittedDrafts.size
-                    ? await ports.load(scope)
-                    : {};
-            assertVisit(active);
-            if (writes) void observe(active, records);
-            return projectSnapshot(base, active, records, writes, clock());
+            if (!active.client) throw new Error("未接入客户端目录");
+            return clientSnapshot(active, active.client, base, force, writes);
         },
         archivedPage(scope: unknown, next = false) {
             return loadHistoryPage(scope, true, ({ archivedHistory }) =>

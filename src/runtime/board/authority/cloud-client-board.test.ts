@@ -94,8 +94,6 @@ function fixture(
             records[id] = record;
         },
         readClientDirectory: async () => structuredClone(directory),
-        readCatalogue: async () => assert.fail("old disk cache"),
-        readDirectory: async () => assert.fail("independent history scan"),
     });
     return {
         board,
