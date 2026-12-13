@@ -3,7 +3,12 @@ import { errorText } from "../../error-text.js";
 import type { CloudWriteResult } from "../../extensions/desktop/cloud-mutation.js";
 import type { BoardService } from "../../extensions/service.js";
 import type { BoardSnapshot, BoardWritePorts } from "../controller";
-import { type BoardSession, cardSelector, sessionRevision } from "../session";
+import {
+    type BoardSession,
+    canChooseSessionState,
+    cardSelector,
+    sessionRevision,
+} from "../session";
 import { matchesSession, matchesSessionEdit, type SessionChanges } from "../session-changes";
 import type SessionEditor from "./SessionEditor.vue";
 
@@ -100,12 +105,25 @@ function editWasSaved(
     );
 }
 
+function cloudEditRequest(
+    session: BoardSession,
+    edit: ReturnType<typeof stateEdit>,
+    state: string,
+) {
+    const { state: _choice, deferReason, ...revision } = edit;
+    if (!canChooseSessionState(session, state)) throw new Error("当前无法调整此会话");
+    if (state === session.state && !deferReason)
+        return { ...revision, intent: "save-note", note: edit.note ?? session.note };
+    return { ...revision, intent: "set-cloud-state", cloudState: state, deferReason };
+}
+
 function sessionEditRequest(session: BoardSession, edit: ReturnType<typeof stateEdit>) {
     const { state, deferReason, ...revision } = edit;
     if (!session.lifecycleManaged) {
         if (state !== undefined && state !== session.state) throw new Error("此会话仅可编辑备注");
         return { ...revision, intent: "save-note", note: edit.note ?? session.note };
     }
+    if (session.cloudManaged && state != null) return cloudEditRequest(session, edit, state);
     if (state === "deferred") return { ...revision, intent: "defer", deferReason };
     if (state === undefined || state === session.state)
         return { ...revision, intent: "save-note", note: edit.note ?? session.note };

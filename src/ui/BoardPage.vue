@@ -173,7 +173,7 @@
             在此工作区的看板管理 Chat 和 Work
         </label>
         <p v-if="conversation && board?.cloudWorkspace.enabled()" class="reason">
-            看板只核对客户端已加载的会话。最新一轮尚未确认时，会话保留在恢复区。调整项目请使用客户端原生菜单。
+            管理状态保存在本机。尚未确认执行状态时仍可移卡和编辑备注。调整项目请使用客户端原生菜单。
         </p>
         <p v-if="board?.cloudWorkspace.error()" class="notice" role="alert">
             {{ board.cloudWorkspace.error() }}

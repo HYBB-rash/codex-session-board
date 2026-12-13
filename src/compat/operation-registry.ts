@@ -1,7 +1,7 @@
 import { columnSortValues, todoSortColumn } from "../extensions/column-sort.js";
 import { labels } from "../extensions/placement.js";
 import { projectActions } from "../extensions/project-management-types.js";
-import { sessionIntents } from "../extensions/session-intent.js";
+import { cloudStates, sessionIntents } from "../extensions/session-intent.js";
 
 export type Schema = {
     type: string | readonly string[];
@@ -60,7 +60,8 @@ const byId = requiredText("id");
 const editCard = fields(
     {
         ...cardVersion,
-        intent: oneOf(...sessionIntents),
+        intent: oneOf(...sessionIntents, "set-cloud-state"),
+        cloudState: oneOf(...cloudStates),
         note: { ...text, maxLength: 2000 },
         deferReason: { ...text, maxLength: 2000 },
     },

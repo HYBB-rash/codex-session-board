@@ -1,5 +1,6 @@
 import type { CloudArchiveTurn } from "../extensions/desktop/cloud-mutation.js";
 import type { Card } from "../extensions/service.js";
+import { isCloudState } from "../extensions/session-intent.js";
 
 export function sessionDate(value?: number | null) {
     return value
@@ -50,6 +51,7 @@ export const cloudSourceLabels = {
 
 export function canChooseSessionState(card: BoardSession, state: string): boolean {
     if (!card.lifecycleManaged) return false;
+    if (card.cloudManaged) return !card.archived && !card.readOnly && isCloudState(state);
     if (state === "deferred") return card.canDefer !== false;
     if (state === card.state) return true;
     return card.state === "deferred" && state === "review";

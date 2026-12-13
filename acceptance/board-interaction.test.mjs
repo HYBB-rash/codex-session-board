@@ -169,6 +169,14 @@ function boardHost(frame, result, scope) {
             ? { hostId: `${scope}:fixture`, hostLabel: "测试 MacBook" }
             : undefined;
     let session = { ...initialCard(), canDefer, canArchive: true };
+    if (scope === "cloud-placement")
+        session = {
+            ...session,
+            cloudManaged: true,
+            cloudSource: "work",
+            source: "cloud",
+            canArchive: false,
+        };
     if (scope === "remote-ssh")
         session = {
             ...session,
@@ -324,11 +332,13 @@ function boardHost(frame, result, scope) {
         async board_update({ intent, note = session.note, deferReason, ...args }) {
             requireInBrowser(!Object.hasOwn(args, "state"), "request assigned lifecycle state");
             const state =
-                intent === "defer"
-                    ? "deferred"
-                    : intent === "resume-automatic"
-                      ? "review"
-                      : session.state;
+                intent === "set-cloud-state"
+                    ? args.cloudState
+                    : intent === "defer"
+                      ? "deferred"
+                      : intent === "resume-automatic"
+                        ? "review"
+                        : session.state;
             const response = await nextUpdate;
             nextUpdate = undefined;
             if (response === "stale")
@@ -526,6 +536,26 @@ function assertSavedCard({ name, args }, original) {
             args.sectionVersion === original.sectionVersion,
         "explicit save did not carry the edited card and revisions",
     );
+}
+
+async function checkCloudPlacement({ find, drag, title }, { calls, current }) {
+    for (const state of ["blocked", "in_progress", "deferred", "review"]) {
+        if (calls.length) drag(title(), "dragstart");
+        drag(find(`#column-${state}`), "drop");
+        if (state === "deferred") {
+            const editor = await until(() => find("#editor[open]"), "missing editor");
+            editor.querySelector("#save").click();
+        }
+        await until(
+            () => current().state === state && find(`#column-${state} article.card`),
+            `failed to move to ${state}`,
+        );
+        requireInBrowser(calls.at(-1).args.cloudState === state, "missing cloud intent");
+        requireInBrowser(
+            !find('article.card button[data-action="archive"]:enabled'),
+            "placement authorized archive",
+        );
+    }
 }
 
 async function checkDeferral({ find, drag, child, title }, { calls, current }) {
@@ -1294,6 +1324,7 @@ async function fixture(scope) {
             navigation: checkNavigation,
             deferral: checkDeferral,
             placement: checkPlacement,
+            "cloud-placement": checkCloudPlacement,
             "missing-deferred": checkMissingDeferredSection,
         };
         await checks[scope](controls, host);
@@ -1320,6 +1351,7 @@ async function check(context, scope) {
         checkDeferral,
         checkMissingDeferredSection,
         requireQuietPlacement,
+        checkCloudPlacement,
         checkPlacementDraft,
         checkPlacement,
         checkRemoteSsh,
@@ -1894,6 +1926,8 @@ test("MCP preview respects private and public reply priority and rejects tool er
     check(context, "mcp-preview"));
 test("dragging the card title suppresses preview and navigation without disabling nearby controls", (context) =>
     check(context, "navigation"));
+test("cloud placement supports all four columns without execution authority", (context) =>
+    check(context, "cloud-placement"));
 test("deferral accepts an optional reason and blocked drag cannot assign state", (context) =>
     check(context, "deferral"));
 test("session placement updates immediately and reconciles without internal status feedback", (context) =>

@@ -25,7 +25,8 @@
                 保存标题
             </button>
         </template>
-        <label v-if="session?.lifecycleManaged && !active?.fixedState" for="state">状态</label>
+        <p v-if="session?.cloudManaged" class="reason">{{ session.reason || "尚未确认当前执行状态" }} 调整管理状态不会影响实际执行。</p>
+        <label v-if="session?.lifecycleManaged && !active?.fixedState" for="state">{{ session.cloudManaged ? "管理状态" : "状态" }}</label>
         <Selection v-if="session?.lifecycleManaged && !active?.fixedState" id="state" label="状态" placeholder="选择状态"
                    :options="stateOptions" :selected="state || null" :required="true" :disabled="busy" @choose="state = $event" />
         <template v-if="session?.lifecycleManaged && state === 'deferred'">
@@ -83,7 +84,7 @@ const stateOptions = computed((): Choice[] => {
     const card = session.value;
     if (!card) return [];
     const options = Object.entries(states.value).map(([id, name]) => ({ id, name, disabled: !canChooseSessionState(card, id) }));
-    if (card.lifecycleManaged || card.cloudSource) options.unshift({ id: "auto", name: "自动归列", disabled: false });
+    if (card.lifecycleManaged || card.cloudSource) options.unshift({ id: "auto", name: "自动归列", disabled: Boolean(card.cloudManaged && !card.cloudExecution) });
     return options;
 });
 const title = ref("");

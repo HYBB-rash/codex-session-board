@@ -44,6 +44,12 @@ function CardStatus({ session, actions }: { session: BoardSession; actions: Card
             {session.remote && session.presence === "cachedUnknown" && (
                 <div class="follow">{cached}</div>
             )}
+            {session.cloudManaged && !session.cloudExecution && (
+                <div class="muted-caption">执行状态未确认</div>
+            )}
+            {session.cloudManaged && session.manual && session.reason && (
+                <div class="muted-caption">{session.reason}</div>
+            )}
             {session.note && <CardNote note={session.note} />}
             {session.state === "deferred" &&
                 (session.deferReason ? (
@@ -51,7 +57,7 @@ function CardStatus({ session, actions }: { session: BoardSession; actions: Card
                 ) : (
                     <div class="card-note muted-caption">待补搁置原因</div>
                 ))}
-            {!session.manual && session.state === "blocked" && (
+            {!session.manual && session.reason && session.state === "blocked" && (
                 <div class="card-note muted-caption">{session.reason}</div>
             )}
             <CardNotices session={session} actions={actions} />
