@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import {
+    captureWindow,
     mark,
     modelSeen,
     scriptModelResponse,
@@ -187,7 +188,60 @@ async function verifyExternalArchive(client) {
     });
 }
 
+async function activeDirectory(request) {
+    const { sessions, recoveringSessions } = await request("/api/refresh", {});
+    return [...sessions.filter((session) => !session.archived), ...recoveringSessions]
+        .map(({ id }) => id)
+        .sort();
+}
+
+async function confirmFirstTurn(client, text, request, previous) {
+    const reply = Promise.withResolvers();
+    scriptModelResponse(
+        text,
+        Array(4).fill(async () => {
+            await reply.promise;
+            return {
+                id: "draft-reply",
+                type: "message",
+                role: "assistant",
+                content: [{ type: "output_text", text: "isolated draft response" }],
+            };
+        }),
+    );
+    try {
+        await client.evaluate("window.restoreAcceptanceAccount()");
+        await client.button("Send");
+        const promoted = await until(
+            () =>
+                client.evaluate(
+                    `window.navigationLive.updates.findLast(x=>x.reason === 'draft-submitted' && x.page.kind === 'conversation')`,
+                ),
+            "native draft promoted to formal conversation",
+        );
+        const { threadId } = promoted.page.conversation;
+        await seedIdentity(client);
+        const active = await until(async () => {
+            const { sessions } = await request("/api/refresh", {});
+            return sessions.find(({ id, state }) => id === threadId && state === "in_progress");
+        }, "verified first turn in progress");
+        assert.ok(active.archiveTurnId);
+        assert.deepEqual(await activeDirectory(request), [...previous, threadId].sort());
+        assert.ok(
+            await client.evaluate(
+                `window.navigationLive.scrim === document.querySelector('${scrim}') && !!document.querySelector('[data-codex-enhancer-mode]')`,
+            ),
+        );
+        mark("first-turn-confirmed", { threadId, turn: active.archiveTurnId, count: 1 });
+        return promoted;
+    } finally {
+        reply.resolve();
+    }
+}
+
 async function sendBoardDraft(client) {
+    const request = await boardRequest();
+    const before = await activeDirectory(request);
     const open = `${root}?.getElementById('new-session')`;
     await until(
         () => client.evaluate(`Boolean(${open} && !${open}.disabled)`),
@@ -206,6 +260,8 @@ async function sendBoardDraft(client) {
     await client.evaluate(
         `window.navigationLive.scrim = document.querySelector('${scrim}'); ${editor}.focus()`,
     );
+    assert.deepEqual(await activeDirectory(request), before);
+    await captureWindow(client, "empty-draft");
     const text = "navigation acceptance first message from board draft";
     await client.send("Input.insertText", { text });
     await until(
@@ -215,19 +271,14 @@ async function sendBoardDraft(client) {
             ),
         "native draft send button",
     );
-    await client.evaluate("window.restoreAcceptanceAccount()");
-    await client.button("Send");
-    const promoted = await until(
-        () =>
-            client.evaluate(
-                `window.navigationLive.updates.findLast(x=>x.reason === 'draft-submitted' && x.page.kind === 'conversation')`,
-            ),
-        "native draft promoted to formal conversation",
-    );
+    assert.deepEqual(await activeDirectory(request), before);
+    mark("unsubmitted-draft", { active: before.length, additional: 0 });
+    const promoted = await confirmFirstTurn(client, text, request, before);
     await until(
-        () => client.evaluate(`document.body.innerText.includes('isolated echo')`),
+        () => client.evaluate(`document.body.innerText.includes('isolated draft response')`),
         "model reply in live draft timeline",
     );
+    await captureWindow(client, "first-turn");
     assert.ok(modelSeen.some((request) => JSON.stringify(request).includes(text)));
     assert.equal(
         await client.evaluate(
