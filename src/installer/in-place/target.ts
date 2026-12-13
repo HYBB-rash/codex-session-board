@@ -206,17 +206,43 @@ export function requireCompatibleRpm(): {
     )
         throw new Error("Codex RPM 的构建指纹尚未通过兼容性验证");
     assertRpmFile(build.archive.archivePath, owner, archive.sha256);
+    assertRpmComponents(build.binary, owner.package, compatibleBuild);
+    return { build, package: owner.package, archive };
+}
+
+function assertRpmComponents(
+    binary: string,
+    owner: string,
+    compatibleBuild: ReturnType<typeof requireCompatibleBuild>,
+) {
+    const app = path.dirname(binary);
     const files = [
-        [build.binary, compatibleBuild.binarySha256],
+        [binary, compatibleBuild.binarySha256],
         [path.join(app, "resources/codex"), compatibleBuild.backendSha256],
         [path.join(app, "resources/webview.asar"), compatibleBuild.rendererSha256],
         [officialLauncher, compatibleBuild.launcherSha256],
     ] as const;
     for (const [file, expected] of files) {
+        assertSystemPath(file, false);
         const record = rpmFile(file);
-        if (record.package !== owner.package || record.sha256 !== expected)
+        if (record.package !== owner || record.sha256 !== expected)
             throw new Error(`文件与官方 RPM 构建不同：${file}`);
         assertRpmFile(file, record, sha256File(file));
     }
-    return { build, package: owner.package, archive };
+}
+
+export function assertRpmUpgrade(
+    archive: string,
+    installation: { package: string; version: string; entry: string; original: FileProof },
+) {
+    const { version, original, entry } = installation;
+    const compatible = requireCompatibleBuild(version);
+    if (
+        version !== readInPlaceBuildVersion() ||
+        original.sha256 !== compatible.archiveSha256 ||
+        entry !== ".vite/build/early-bootstrap.js"
+    )
+        throw new Error("Codex 构建与原地安装记录不同");
+    assertOriginalRpmRecorded(archive, installation.package, original);
+    assertRpmComponents(path.join(IN_PLACE_APP, "ChatGPT"), installation.package, compatible);
 }

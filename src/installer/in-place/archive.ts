@@ -96,7 +96,7 @@ function stageArchive(
     return patched;
 }
 
-function assertBackup(backup: string, original: FileProof): void {
+export function assertBackup(backup: string, original: FileProof): void {
     if (!presentFile(backup) || !sameFileProof(fileProof(backup), original))
         throw new Error("原始归档的备份无法核对");
 }
@@ -142,6 +142,23 @@ export function commitArchive(
 ): void {
     if (archivePosition(transaction, proofs) === "patched") return;
     replaceArchive(transaction, proofs, "original", proofs.patched, assertStopped);
+}
+
+export function restagePreparedArchive(
+    transaction: ArchiveTransaction,
+    installation: ArchiveProof & { entry: string },
+    loader: string,
+) {
+    if (archivePosition(transaction, installation) !== "original")
+        throw new Error("Codex 启动归档已变化，已保留恢复材料");
+    assertBackup(transaction.backup, installation.original);
+    cleanArchiveStage(transaction);
+    const patched = stageArchive(transaction, installation.entry, installation.original, loader);
+    writeInstallationReceipt(transaction.receipt, {
+        ...installation,
+        patched,
+        nextPatched: undefined,
+    });
 }
 
 export function upgradeNativeArchive(

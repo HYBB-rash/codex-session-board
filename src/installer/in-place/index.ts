@@ -5,15 +5,18 @@ import { IN_PLACE_APP, IN_PLACE_ROOT, inPlaceLoader } from "../constants.js";
 import { sha256 } from "../file-hash.js";
 import { inPlaceReleaseStore, inPlaceUserDirectory } from "../paths.js";
 import { verifyRelease } from "../release/manifest.js";
-import { activeRelease, selectRelease } from "../release/store.js";
+import { activeRelease, needsRuntimeUpgrade, selectRelease } from "../release/store.js";
+import { hasRetiredRenderer } from "../startup-archive.js";
 import { linuxAppPids, syncPath } from "../system-files.js";
 import {
     type ArchiveTransaction,
     archivePosition,
+    assertBackup,
     cleanArchiveStage,
     commitArchive,
     discardArchiveBackup,
     prepareArchive,
+    restagePreparedArchive,
     restoreArchive,
     upgradeNativeArchive,
     writeInstallationReceipt,
@@ -29,11 +32,13 @@ import {
     assertSystemRegistrationClear,
     configureWatcher,
     installControl,
+    needsControlUpgrade,
     reloadUserWatchers,
 } from "./registration.js";
 import {
     assertCompatibleExecutables,
     assertOriginalRpmRecorded,
+    assertRpmUpgrade,
     assertSystemPath,
     inspectStockArchive,
     readInPlaceBuildVersion,
@@ -159,17 +164,61 @@ function prepareInstaller(): InPlaceInstallation {
 
 type PreparedInstallation = Exclude<InPlaceInstallation, { phase: "preparing" }>;
 
-function existingInstallationVersion(
+function upgradeRuntime(
     transaction: ArchiveTransaction,
     installation: PreparedInstallation,
-): string {
+    candidate: string,
+) {
+    verifyRelease(candidate, "in-place");
+    assertRpmUpgrade(transaction.archive, installation);
+    assertBackup(transaction.backup, installation.original);
+    if (needsControlUpgrade() || needsRuntimeUpgrade(inPlaceReleaseStore())) assertStopped();
+    installControl(candidate);
+    upgradeNativeArchive(transaction, installation, inPlaceLoader(), assertStopped);
+    return selectRelease(candidate, inPlaceReleaseStore()).version;
+}
+
+function resumePreparation(
+    transaction: ArchiveTransaction,
+    installation: PreparedInstallation,
+): PreparedInstallation {
+    assertRpmUpgrade(transaction.archive, installation);
+    if (archivePosition(transaction, installation) === "original")
+        restagePreparedArchive(transaction, installation, inPlaceLoader());
+    else upgradeNativeArchive(transaction, installation, inPlaceLoader(), assertStopped);
+    const current = readInPlaceInstallation();
+    if (current?.phase !== "prepared" || current.transactionId !== installation.transactionId)
+        throw new Error("原地安装事务已变化");
+    return current;
+}
+
+function needsLoaderUpgrade(
+    transaction: ArchiveTransaction,
+    installation: PreparedInstallation,
+): boolean {
     if (archivePosition(transaction, installation) !== "patched")
         throw new Error("Codex 已变化，请先卸载旧登记，再安装兼容版");
-    const active = activeRelease(inPlaceReleaseStore());
-    if (!active) throw new Error("原地安装没有已激活的看板版本");
+    return Boolean(
+        installation.nextPatched ||
+            hasRetiredRenderer(transaction.archive) ||
+            needsControlUpgrade() ||
+            needsRuntimeUpgrade(inPlaceReleaseStore()),
+    );
+}
+
+function installedRelease(
+    transaction: ArchiveTransaction,
+    installation: PreparedInstallation,
+    candidate: string,
+) {
+    const upgraded = needsLoaderUpgrade(transaction, installation);
+    const version = upgraded
+        ? upgradeRuntime(transaction, installation, candidate)
+        : activeRelease(inPlaceReleaseStore())?.version;
+    if (!version) throw new Error("原地安装没有已激活的看板版本");
     configureWatcher(true);
     refreshWatchers(true);
-    return active.version;
+    return { action: upgraded ? ("installed" as const) : ("unchanged" as const), version };
 }
 
 function recoverInstallFailure(
@@ -201,10 +250,9 @@ export function installInPlace(packageRoot: string): {
         const transaction = inPlaceTransaction(installation);
         if (installation.phase === "removing") throw new Error("请先完成上一次原地卸载");
         if (installation.phase === "installed")
-            return {
-                action: "unchanged",
-                version: existingInstallationVersion(transaction, installation),
-            };
+            return installedRelease(transaction, installation, packageRoot);
+        if (installation.phase === "prepared")
+            installation = resumePreparation(transaction, installation);
         try {
             if (installation.phase === "preparing") {
                 if (prior) resetPreparation(installation);
@@ -278,25 +326,10 @@ export function adjustInPlaceRelease(candidate?: string): string {
             const transaction = inPlaceTransaction(installation);
             if (archivePosition(transaction, installation) !== "patched")
                 throw new Error("当前 Codex 的原地安装记录无法核对");
-            const store = inPlaceReleaseStore();
-            if (!candidate) return selectRelease(null, store).version;
-            verifyRelease(candidate, "in-place");
-            upgradeNativeArchive(transaction, installation, inPlaceLoader(), () => {
-                assertStopped();
-                assertOriginalRpmRecorded(
-                    transaction.archive,
-                    installation.package,
-                    installation.original,
-                );
-                if (readInPlaceBuildVersion() !== installation.version)
-                    throw new Error("Codex 构建与原地安装记录不同");
-                assertCompatibleExecutables(
-                    path.join(IN_PLACE_APP, "ChatGPT"),
-                    installation.version,
-                );
-                assertStopped();
-            });
-            return selectRelease(candidate, store).version;
+            if (candidate) return upgradeRuntime(transaction, installation, candidate);
+            if (needsLoaderUpgrade(transaction, installation))
+                throw new Error("请先完成安装器升级，不能退回旧版");
+            return selectRelease(null, inPlaceReleaseStore()).version;
         },
         { requiresStopped: false },
     );
@@ -326,8 +359,11 @@ export function inPlaceStatus(): InPlaceWatchStatus {
         const archive = inPlaceTransaction(installation);
         if (installation.phase !== "installed")
             throw new Error(`原地安装事务尚未完成，阶段 ${installation.phase}`);
-        if (archivePosition(archive, installation) === "patched")
+        if (archivePosition(archive, installation) === "patched") {
+            if (needsLoaderUpgrade(archive, installation))
+                throw new Error("请退出 Codex 并使用新版原地安装器升级");
             return patchedStatus(installation);
+        }
         const observed = inspectStockArchive();
         if (observed.kind === "stock") {
             return {
