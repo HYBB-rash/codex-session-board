@@ -25,6 +25,10 @@ export interface CloudConversation {
     recentReplyAt?: number | null;
 }
 
+export function invalidatesCloudTerminal(row: CloudConversation) {
+    return !row.activity?.phase && (row.running === true || row.activity !== undefined);
+}
+
 export interface CloudProject {
     id: string;
     title: string;

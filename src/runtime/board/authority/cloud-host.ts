@@ -1,6 +1,7 @@
 import type { CloudActivity } from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
+    invalidatesCloudTerminal,
     retainCloudArchiveConfirmation,
 } from "../../../extensions/cloud-directory.js";
 import type {
@@ -250,7 +251,9 @@ export function createCloudHost(
                 ...(directory.unverified ?? []),
                 ...journal.pending(scope).map((item) => item.id),
             ]);
-            const updates = rows.filter((row) => row.recordEvidence && !skip.has(row.id));
+            const updates = rows.filter(
+                (row) => (row.recordEvidence || invalidatesCloudTerminal(row)) && !skip.has(row.id),
+            );
             if (updates.length) observe(scope, updates);
         }
         return {

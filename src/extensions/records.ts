@@ -4,7 +4,7 @@ import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-fil
 import { readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
-import type { CloudConversation } from "./cloud-directory.js";
+import { type CloudConversation, invalidatesCloudTerminal } from "./cloud-directory.js";
 import { writableCloudOrigin } from "./desktop/cloud-mutation.js";
 import { encodeCloudCardId, isThreadId } from "./desktop/identity.js";
 import type { DraftRecord } from "./drafts.js";
@@ -98,11 +98,13 @@ function validLifecycle({
     execution,
     decision,
     cloudChoice,
+    cloudPhaseInvalidated,
     selectedAt,
     manual,
 }: CardRecord): boolean {
     return (
         (execution === undefined || isExecutionPhase(execution)) &&
+        (cloudPhaseInvalidated === undefined || cloudPhaseInvalidated === true) &&
         (decision === undefined || decision === "defer") &&
         (cloudChoice === undefined ||
             (manual === true &&
@@ -376,30 +378,33 @@ export function createBoardRecords(file: string, managed = false) {
 function mergeObservedRecord(
     scope: string,
     rows: Record<string, StoredCardRecord>,
-    { id, origin, archived, activity, recordEvidence }: CloudConversation,
+    row: CloudConversation,
 ) {
-    if (
-        !isThreadId(id) ||
-        !writableCloudOrigin(origin) ||
-        archived ||
-        !activity?.phase ||
-        !recordEvidence
-    )
-        return false;
+    const { id, origin, archived } = row;
+    if (!isThreadId(id) || !writableCloudOrigin(origin) || archived) return false;
     const key = encodeCloudCardId(scope, id);
     const saved = ownRow(rows, key);
     const before = saved === undefined ? emptyRecord : checkedCloudRecord(saved);
     if (before.cloudRecordInvalid) return false;
     if (before.cloudOrigin !== undefined && before.cloudOrigin !== origin) return false;
+    const next = observedRecord(before, key, row);
+    if (!next) return false;
+    rows[key] = storeCard({ ...next, cloudOrigin: origin }, saved);
+    return true;
+}
+
+function observedRecord(before: CardRecord, key: string, row: CloudConversation) {
+    if (invalidatesCloudTerminal(row)) {
+        if (!before.execution?.terminal || before.cloudPhaseInvalidated) return;
+        return { ...before, cloudPhaseInvalidated: true as const, version: before.version + 1 };
+    }
+    const { recordEvidence, activity } = row;
+    if (!recordEvidence || !activity?.phase) return;
     const next = decideCloudWrite(before, key, {
         kind: "observe",
         activity,
         since: recordEvidence.since,
     });
-    if (next === before) return false;
-    rows[key] = storeCard(
-        { ...next, cloudOrigin: origin, cloudObservedAt: recordEvidence.at },
-        saved,
-    );
-    return true;
+    if (next !== before) return { ...next, cloudObservedAt: recordEvidence.at };
+    return;
 }

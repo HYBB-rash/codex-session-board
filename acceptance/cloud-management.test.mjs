@@ -53,6 +53,7 @@ function detail(mode, kind) {
         },
     };
     const end = raw.mapping.reply.message;
+    if (kind === "busy") raw.async_status = 7;
     if (kind === "next" || kind === "finish") {
         raw.current_node = "next";
         raw.update_time = 24;
@@ -240,4 +241,27 @@ for (const mode of ["chat", "work"]) {
             }
         });
     }
+}
+
+for (const mode of ["chat", "work"]) {
+    test(`${mode} cannot regain a contradicted archive receipt by replaying its cached terminal after restart`, async (t) => {
+        const dir = mkdtempSync(join(tmpdir(), "client-busy-"));
+        t.after(() => rmSync(dir, { recursive: true, force: true }));
+        saveCloudWorkspace(dir, scope, true);
+        const original = session(dir, mode);
+        const old = (await original.step("review")).card;
+        assert.ok(old.canArchive);
+        const busy = (await original.step("busy")).card;
+        assert.equal(busy.canArchive, false);
+        await attempt(original.board, "note", busy, old);
+        const reopened = session(dir, mode);
+        const replay = (await reopened.step("review")).card;
+        assert.equal(replay.note, "synthetic");
+        assert.equal(replay.cloudExecution, undefined);
+        assert.equal(replay.canArchive, false);
+        await attempt(reopened.board, "archive", replay, replay);
+        assert.equal(reopened.state.dispatch, 0);
+        const fresh = (await reopened.step("finish")).card;
+        assert.equal(fresh.canArchive, true);
+    });
 }

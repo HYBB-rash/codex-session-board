@@ -170,19 +170,16 @@ function cloudWriteActions(
     pending?: CloudChange,
     retryable = false,
 ) {
-    const canWrite = writes && !row.nativeReadOnly && writableCloudOrigin(row.origin);
+    const canWrite = writes && !cloudMutationAccessError({ kind: "archive" }, row);
     const archive = canWrite && (!pending || (retryable && pending.kind === "archive"));
-    const canEditMetadata = canWrite && !row.archived;
     return {
         canArchive:
             archive && !row.archived && !cloudConversationRunning(row) && !wasCloudRunning(record),
         canRestore: archive && row.archived,
         canRename:
-            !row.storedOnly &&
-            canEditMetadata &&
+            writes &&
+            !cloudMutationAccessError({ kind: "rename" }, row) &&
             (!pending || (retryable && pending.kind === "rename")),
-        canChangeCloudProject:
-            canEditMetadata && (!pending || (retryable && pending.kind === "project")),
         ...(pending?.kind === "archive" && !retryable && { archivePending: true }),
         ...(canWrite && retryable && { cloudWriteRetry: true as const }),
     };
@@ -237,7 +234,13 @@ function clientActions(
 
 function currentExecution(row: CloudConversation, record: CardRecord) {
     const phase = row.activity?.phase;
-    if (!phase || !record.execution || phase.terminal === cloudConversationRunning(row)) return;
+    if (
+        record.cloudPhaseInvalidated ||
+        !phase ||
+        !record.execution ||
+        phase.terminal === cloudConversationRunning(row)
+    )
+        return;
     if (
         phase.key === record.execution.key &&
         phase.at === record.execution.at &&
