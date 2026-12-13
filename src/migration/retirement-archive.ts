@@ -1,0 +1,226 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import {
+    syncPath,
+    withTemporaryDirectorySync,
+    writePrivateFile,
+} from "../installer/system-files.js";
+import { object } from "../object.js";
+import { assertAbsent, inspect } from "./files.js";
+import {
+    hash,
+    inventory,
+    type Plan,
+    parsePlan,
+    privateDirectory,
+    readJson,
+    readOwned,
+    safeDirectory,
+} from "./retirement-files.js";
+import { indexInstallation, type ScopeIndex } from "./retirement-index.js";
+
+const format = 1;
+const pretty = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+const payload = "contents";
+const snapshot = "snapshot";
+
+function same(actual: unknown, expected: unknown) {
+    if (!isDeepStrictEqual(actual, expected)) throw new Error("源文件或保全清单已变化");
+}
+
+function redirected(plan: Plan, path: string) {
+    return { ...plan, home: path, ...(plan.board && { board: join(path, "session-board") }) };
+}
+
+function manifest(plan: Plan, source = inventory(plan)) {
+    const index = indexInstallation(plan, source);
+    const claims = { format, plan, ...source, indexSha256: hash(pretty(index)) };
+    const digest = hash(JSON.stringify(claims));
+    return { ...claims, digest, index };
+}
+
+export type Archive = ReturnType<typeof manifest>;
+
+function accountSummary(account: ScopeIndex) {
+    const latest = new Map(account.records.map((row) => [row.id, row]));
+    return {
+        scope: account.scope.slice(0, 12),
+        records: latest.size,
+        revisions: account.records.length,
+        priorities: account.priorities.length,
+        tasks: account.tasks.length,
+        problems: account.problems.length,
+        orphanBlobs: account.orphanBlobs.length,
+        pending: [...latest.values()].filter(
+            (row) => row.phase !== "draft" && row.phase !== "deleted",
+        ).length,
+    };
+}
+
+export type ArchiveStatus = "inspected" | "sealed" | "verified";
+export function summary(result: Archive, status: ArchiveStatus) {
+    const { members, index, digest } = result;
+    const accounts = index.accounts.map(accountSummary);
+    const problems =
+        index.board.problems.length + accounts.reduce((n, item) => n + item.problems, 0);
+    const clients = index.board.disconnected.map((host) => ({
+        client: hash(host).slice(0, 12),
+        status: "pending-connection",
+    }));
+    const empty = !members.length && !result.journals.length;
+    const current = problems ? "needs-review" : empty ? "verified-empty" : status;
+    return {
+        digest,
+        status: current,
+        clients,
+        accounts,
+        problems,
+        files: members.length,
+        bytes: members.reduce((total, entry) => total + entry.bytes, 0),
+        blobs: members.filter((entry) => entry.path.includes("/blob-")).length,
+        cached: index.board.hints.length,
+        preferences: index.board.retiredPreferences.length,
+    };
+}
+
+export function inspectInstallation(raw: unknown) {
+    const plan = parsePlan(raw);
+    const result = manifest(plan);
+    same(inventory(plan), { members: result.members, journals: result.journals });
+    return summary(result, "inspected");
+}
+
+function verifySnapshot(expected: Archive, path: string) {
+    const copy = redirected(expected.plan, path);
+    const observed = inventory(copy);
+    same(observed, { members: expected.members, journals: expected.journals });
+    same(indexInstallation(copy, observed), expected.index);
+    const folders = [...expected.journals];
+    if (expected.plan.board) folders.push("session-board");
+    same(readdirSync(path).sort(), folders.sort());
+    for (const folder of folders) {
+        const wanted = expected.members
+            .filter(({ path }) => path.startsWith(`${folder}/`))
+            .map(({ path }) => basename(path));
+        same(readdirSync(join(path, folder)).sort(), wanted.sort());
+    }
+}
+
+export function verifyArchive(directory: string) {
+    privateDirectory(directory);
+    const root = join(directory, payload);
+    privateDirectory(root);
+    const receipt = object<"plan" | "claims" | "digest" | "summary">(
+        readJson(join(root, "manifest.json")),
+    );
+    const plan = parsePlan(receipt?.plan);
+    const path = join(root, snapshot);
+    const source = inventory(redirected(plan, path));
+    const index = indexInstallation(redirected(plan, path), source);
+    const claims = { format, plan, ...source, indexSha256: hash(pretty(index)) };
+    const digest = hash(JSON.stringify(claims));
+    same(digest, basename(directory));
+    same(digest, receipt?.digest);
+    same(claims, receipt?.claims);
+    same(claims.indexSha256, hash(readOwned(join(root, "index.json"))));
+    const result = { ...claims, index, digest };
+    same(summary(result, "sealed"), receipt?.summary);
+    verifySnapshot(result, path);
+    return result;
+}
+
+function copyChecked(expected: Archive, from: Plan, to: string) {
+    mkdirSync(to, { mode: 0o700 });
+    const copy = inventory(from, to);
+    same(copy, { members: expected.members, journals: expected.journals });
+    verifySnapshot(expected, to);
+    for (const directory of expected.journals) syncPath(join(to, directory));
+    if (expected.plan.board) syncPath(join(to, "session-board"));
+    syncPath(to);
+}
+
+function prepare(expected: Archive, stage: string) {
+    const { index, digest, ...claims } = expected;
+    const { plan } = claims;
+    const path = join(stage, snapshot);
+    copyChecked(expected, plan, path);
+    withTemporaryDirectorySync(join(plan.archive, ".drill-"), (root) =>
+        copyChecked(expected, redirected(plan, path), join(root, snapshot)),
+    );
+    const receipt = {
+        plan,
+        claims,
+        digest,
+        createdAt: new Date().toISOString(),
+        build: object<"version">(
+            JSON.parse(readFileSync(join(__dirname, "../../package.json"), "utf8")),
+        )?.version,
+        summary: summary(expected, "sealed"),
+    };
+    writePrivateFile(join(stage, "index.json"), pretty(index));
+    writePrivateFile(join(stage, "manifest.json"), pretty(receipt));
+    same(manifest(plan), expected);
+    syncPath(stage);
+}
+
+function publish(plan: Plan) {
+    const result = manifest(plan);
+    const directory = join(plan.archive, result.digest);
+    if (!inspect(directory))
+        withTemporaryDirectorySync(join(plan.archive, ".seal-"), (stage) => {
+            prepare(result, stage);
+            mkdirSync(directory, { mode: 0o700 });
+            renameSync(stage, join(directory, payload));
+            syncPath(directory);
+            syncPath(plan.archive);
+        });
+    const verified = verifyArchive(directory);
+    same(verified, result);
+    same(manifest(plan), verified);
+    return { directory, result: verified };
+}
+
+export function seal(raw: unknown) {
+    const plan = parsePlan(raw);
+    if (!plan.draftsExported || !plan.writersStopped)
+        throw new Error("旧端退出、未存输入导出后才能封存");
+    safeDirectory(plan.home);
+    if (plan.board) safeDirectory(plan.board);
+    privateDirectory(plan.archive, true);
+    try {
+        return publish(plan);
+    } catch (error) {
+        const failure = {
+            format,
+            host: hash(plan.hostId),
+            at: new Date().toISOString(),
+            status: "needs-review",
+        };
+        writePrivateFile(join(plan.archive, `failed-${randomUUID()}.json`), pretty(failure));
+        throw error;
+    }
+}
+
+export function restore(directory: string, destination: string) {
+    const result = verifyArchive(directory);
+    const parent = dirname(destination);
+    safeDirectory(parent);
+    if (resolve(destination) !== destination) throw new Error("恢复目标无效");
+    for (const path of [directory, result.plan.home, result.plan.board]) {
+        if (path && (destination === path || destination.startsWith(path + sep)))
+            throw new Error("仅可恢复到独立新目录");
+    }
+    assertAbsent(destination);
+    withTemporaryDirectorySync(join(parent, ".restore-"), (stage) => {
+        const path = join(stage, snapshot);
+        copyChecked(result, redirected(result.plan, join(directory, payload, snapshot)), path);
+        mkdirSync(destination, { mode: 0o700 });
+        renameSync(path, join(destination, snapshot));
+        syncPath(destination);
+        syncPath(parent);
+    });
+    verifySnapshot(result, join(destination, snapshot));
+    return summary(result, "verified");
+}
