@@ -56,49 +56,23 @@ async function respond(client, mode) {
     await findButton(client, /submit|continue|send answer/i);
 }
 
-function latestNativeTurn(client, threadId) {
-    return client.call(
-        (threadId) =>
-            new Promise((resolve, reject) => {
-                const id = crypto.randomUUID();
-                const finish = (settle) => {
-                    clearTimeout(timer);
-                    window.removeEventListener("message", receive);
-                    settle();
-                };
-                const receive = ({ data }) => {
-                    if (
-                        data?.type !== "mcp-response" ||
-                        data.hostId !== "local" ||
-                        data.message?.id !== id
-                    )
-                        return;
-                    if (data.message.error)
-                        finish(() => reject(new Error(data.message.error.message)));
-                    else finish(() => resolve(data.message.result?.data?.[0]));
-                };
-                const timer = setTimeout(
-                    () => finish(() => reject(new Error("Native turn query timed out"))),
-                    4000,
-                );
-                window.addEventListener("message", receive);
-                window.electronBridge.sendMessageFromView({
-                    type: "mcp-request",
-                    hostId: "local",
-                    request: {
-                        id,
-                        method: "thread/turns/list",
-                        params: {
-                            threadId,
-                            limit: 1,
-                            sortDirection: "desc",
-                            itemsView: "notLoaded",
-                        },
-                    },
-                });
-            }),
+const { windowRpc } = createRequire(import.meta.url)("./dist/runtime/window-rpc.js");
+
+async function localRequest(client, method, params) {
+    const hosts = await client.call(windowRpc);
+    const local = hosts.find(({ hostId }) => hostId === "local");
+    assert.ok(local?.client);
+    return client.call(windowRpc, { ...local, method, params, timeoutMs: 8000 });
+}
+
+async function latestNativeTurn(client, threadId) {
+    const result = await localRequest(client, "thread/turns/list", {
         threadId,
-    );
+        limit: 1,
+        sortDirection: "desc",
+        itemsView: "notLoaded",
+    });
+    return result.data[0];
 }
 
 function archiveRequest(request, card) {
@@ -198,23 +172,12 @@ export async function verifyNativeWaiting(client, mode, start) {
                 saved: deferred.session.version,
             });
             sequence.length = 0;
-            await client.call(
-                ({ id, prompt }) =>
-                    window.electronBridge.sendMessageFromView({
-                        type: "mcp-request",
-                        hostId: "local",
-                        request: {
-                            method: "turn/start",
-                            id: crypto.randomUUID(),
-                            params: {
-                                threadId: id,
-                                input: [{ type: "text", text: prompt, textElements: [] }],
-                                approvalPolicy: "on-request",
-                            },
-                        },
-                    }),
-                { id, prompt },
-            );
+            const { turn } = await localRequest(client, "turn/start", {
+                threadId: id,
+                input: [{ type: "text", text: prompt, textElements: [] }],
+                approvalPolicy: "on-request",
+            });
+            assert.ok(turn.id);
         }
         await read("in_progress");
         for (const { resolve } of gates.slice(0, 2)) {
