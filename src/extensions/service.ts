@@ -191,6 +191,7 @@ interface HostSnapshot {
         claims: Map<string, ArchiveClaim>;
         unverified: Map<ThreadId, TaskReadIssue>;
     };
+    checkingRoute?: boolean;
     taskError?: string;
     taskPeers?: HostConnection[];
 }
@@ -723,6 +724,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const error = taskRouteError(host);
         if (
             error ||
+            host?.checkingRoute ||
             !supportsTaskWrites(connection.hostId) ||
             host?.tasks?.store.connection.epoch !== connection.epoch ||
             host.tasks.store.scope !== requiredScope() ||
@@ -1216,6 +1218,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const store = await taskStore.target(connection, requiredScope(), context);
             const { versions, claims } = await taskStore.heads(store);
             requireAccount(account);
+            delete host.taskPeers;
             if (isSshHost(connection.hostId)) await verifySshRoute(host, store);
             retireReplacedLedger(host, connection.hostId, store.id);
             const { unverified, checks } = taskVersionChecks(store, host, versions, account);
@@ -1232,6 +1235,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } catch (error) {
             host.taskError = errorText(error);
             return undefined;
+        } finally {
+            delete host.checkingRoute;
         }
     }
 
@@ -1283,6 +1288,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return undefined;
     }
 
+    function carryHostDetails(last: HostSnapshot, next: HostSnapshot) {
+        if (last.taskError) next.taskError = last.taskError;
+        if (last.taskPeers) next.taskPeers = last.taskPeers;
+        next.archived = last.archived;
+        next.archiveStatus = currentArchives(last) && "carried";
+        next.projectRead = last.projectRead;
+    }
+
     async function refreshHost(hostId: HostId, context: SidebarContext): Promise<void> {
         const last = runtime.hosts.get(hostId) ?? newHostSnapshot();
         const next = newHostSnapshot(last);
@@ -1294,9 +1307,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             await verifyConnection(connection, context);
             next.currentActive = new Set(next.active.keys());
             if (last.connection?.epoch === connection.epoch) {
-                next.archived = last.archived;
-                next.archiveStatus = currentArchives(last) && "carried";
-                next.projectRead = last.projectRead;
+                carryHostDetails(last, next);
             }
             mergeActive(last, next, writes);
             next.connection = connection;
@@ -1319,10 +1330,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         if (!supportsTaskWrites(connection.hostId))
             host.taskError = "远程控制尚未核实宿主账本，仅可查看";
-        else if (isSshHost(connection.hostId)) host.taskError = "SSH 宿主账本待核对";
+        else if (isSshHost(connection.hostId)) host.checkingRoute = true;
         await refreshArchives(connection, host);
         const projects = refreshProjects(connection, host);
-        if (!host.taskError)
+        if (connection.hostId === localHostId)
             await Promise.all([projects, finishHostTasks(connection, host, context)]);
         else if (isRemoteControl(connection.hostId))
             await Promise.all([projects, readHistory(connection, host, context, [])]);
@@ -1669,17 +1680,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const current = runtime.records[id] ?? emptyRecord;
         const retry = turnRetry(connection, thread);
         const check = withInFlight(runtime.editing, id, async () => {
-            const read = await readObservedTurn(connection, thread.id, id, historyTimeout);
-            const verified = await verifyHostObservation(
+            const result = await readObservedTurn(
                 connection,
                 thread,
                 id,
                 current,
-                read,
+                context,
                 historyTimeout,
             );
-            if (verified?.uncertain) return;
-            const latest = verified ? verified.latest : read;
+            if (!result) return;
+            const { latest, verified } = result;
             const next = observedRecord(current, latest);
             const lifecycle: HostLifecycleWrite | undefined = verified?.phase
                 ? { kind: "observe", phase: verified.phase, orderedTurns: verified.orderedTurns }
@@ -1692,6 +1702,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 lifecycle,
             });
         }).finally(() => {
+            if (
+                runtime.context !== context &&
+                (!runtime.context ||
+                    !(accountVisit in context) ||
+                    context[accountVisit] !== activeVisit())
+            )
+                return;
             if (!isCurrentConnection(desktop, connection)) return;
             const result = currentHistoryRead(connection.hostId, id);
             if (!result || !pendingHostRead(result, runtime.records[id]?.execution)) return;
@@ -1716,54 +1733,46 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         try {
             await verified;
         } finally {
-            rechecking.delete(id);
+            if (rechecking.get(id) === verified) rechecking.delete(id);
         }
-    }
-
-    async function verifyHostObservation(
-        connection: HostConnection,
-        thread: Thread,
-        id: string,
-        current: CardRecord,
-        read: Turn | undefined,
-        timeout?: number,
-    ) {
-        const observed = currentHistoryRead(connection.hostId, id);
-        if (!observed) return { uncertain: true };
-        const check = current.execution
-            ? "verify"
-            : initialTurnCheck(thread.status, read, timeout !== undefined);
-        if (check === "uncertain") return { uncertain: true };
-        if (check === "history") {
-            delete observed.phaseUncertain;
-            return;
-        }
-        const {
-            thread: fresh,
-            latest,
-            phase,
-            orderedTurns,
-        } = await inspectLifecycle(connection, thread.id, current, timeout);
-        if (typeof phase !== "object") return { uncertain: true };
-        rememberTurnRead(connection, id, latest, observed.sequence, phase);
-        publishThread(connection.hostId, fresh);
-        return { latest, phase, orderedTurns, uncertain: false };
     }
 
     async function readObservedTurn(
         connection: HostConnection,
-        threadId: ThreadId,
+        thread: Thread,
         id: string,
+        current: CardRecord,
+        context: SidebarContext,
         timeout?: number,
     ) {
         const sequence = ++runtime.historySequence;
         try {
-            const latest = (await desktop.turns(connection, threadId, "summary", null, timeout))
+            const read = (await desktop.turns(connection, thread.id, "summary", null, timeout))
                 .data[0];
+            const check = current.execution
+                ? "verify"
+                : initialTurnCheck(thread.status, read, timeout !== undefined);
+            const inspected =
+                check === "verify"
+                    ? await inspectLifecycle(connection, thread.id, current, timeout)
+                    : undefined;
+            requireAccountVisit(context);
             desktop.assertCurrent(connection);
+            const latest = inspected ? inspected.latest : read;
+            if (typeof inspected?.phase === "object") {
+                const phase = inspected.phase;
+                rememberTurnRead(connection, id, latest, sequence, phase);
+                publishThread(connection.hostId, inspected.thread);
+                return { latest, verified: { phase, orderedTurns: inspected.orderedTurns } };
+            }
+            if (check === "history") {
+                rememberTurnRead(connection, id, latest, sequence);
+                return { latest };
+            }
             rememberTurnRead(connection, id, latest, sequence, "unverified");
-            return latest;
+            return;
         } catch (error) {
+            requireAccountVisit(context);
             if (isCurrentConnection(desktop, connection))
                 runtime.historyReads.set(id, {
                     sequence,
