@@ -6,7 +6,7 @@ import {
     isCloudProjectId,
 } from "../cloud-directory.js";
 import { isCloudRateLimited } from "../cloud-rate-limit.js";
-import { addClientRow } from "./cloud-client-catalog.js";
+import { addClientRow, validCloudOrigin } from "./cloud-client-catalog.js";
 import { writableCloudOrigin } from "./cloud-mutation.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
@@ -119,8 +119,9 @@ function withdrawal(item: unknown) {
     return raw.id;
 }
 function summary(page: Exclude<HistoryPageRequest, { kind: "projects" }>, item: unknown) {
-    const raw = object<"is_temporary_chat" | "is_deleted">(item);
-    if (raw?.is_temporary_chat || raw?.is_deleted) return;
+    const raw = object<"is_temporary_chat" | "is_deleted" | "conversation_origin">(item);
+    if (raw?.is_temporary_chat || raw?.is_deleted || !validCloudOrigin(raw?.conversation_origin))
+        return;
     const row = cloudConversation(raw);
     if (!writableCloudOrigin(row.origin)) return;
     if (page.kind === "history") {

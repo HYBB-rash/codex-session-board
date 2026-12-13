@@ -99,3 +99,26 @@ test("only positive scoped deletion or access revocation withdraws a known ident
     });
     assert.equal(skipped.withdrawn, undefined);
 });
+
+test("only an explicit Chat or Work origin can enter a history or project page", async () => {
+    const { conversation_origin: _origin, ...unknown } = item;
+    const chat = { ...item, id: crypto.randomUUID(), conversation_origin: null };
+    const blank = { ...item, id: crypto.randomUUID(), conversation_origin: "" };
+    for (const page of [
+        active,
+        { kind: "project", projectId: "g-p-selected", cursor: null },
+    ] as const) {
+        const result = await read(page, {
+            items: [unknown, chat, blank],
+            offset: 0,
+            limit: 3,
+            total: 3,
+            cursor: null,
+        });
+        assert.deepEqual(
+            result.rows.map(({ id, origin }) => [id, origin]),
+            [[chat.id, null]],
+        );
+        assert.equal(result.skipped, 2);
+    }
+});

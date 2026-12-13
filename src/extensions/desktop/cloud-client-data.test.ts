@@ -340,3 +340,37 @@ test("an online authenticated visit can use synchronized summaries while the cli
         assert.throws(() => data.read(id));
     }
 });
+
+test("missing origins in local summaries or exact details are not evidence for Chat", async () => {
+    const { conversationOrigin: _source, ...missing } = row;
+    const { conversation_origin: _origin, ...unboundDetail } = detail;
+    const data = await readClientData(
+        {
+            readStatus: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }),
+            readPage: async () => ({
+                entries: [
+                    { ...missing, threadId: archiveId },
+                    { ...row, conversationOrigin: null },
+                ],
+                nextCursor: null,
+            }),
+        },
+        { getQueryCache: () => ({ getAll: () => [query(key, unboundDetail)] }) },
+        account,
+        () => {},
+        () => true,
+    );
+    assert.deepEqual(
+        data.directory.conversations.map((card) => card.id),
+        [id],
+    );
+    assert(isThreadId(id) && isThreadId(archiveId));
+    assert.equal(data.read(id, null).activity, undefined);
+    assert.throws(() => data.read(archiveId, null));
+    const archived = await fixture([
+        query(["chatgpt-archived-conversations", 20, true, account.accountId], {
+            pages: [{ page: { items: [{ ...unboundDetail, id: archiveId, is_archived: true }] } }],
+        }),
+    ]);
+    assert.throws(() => archived.read(archiveId, null));
+});

@@ -19,6 +19,7 @@ import {
     type ClientCatalog,
     type QueryClient,
     readClientCatalog,
+    validCloudOrigin,
 } from "./cloud-client-catalog.js";
 import { type DesktopAccount, isThreadId, type ThreadId } from "./identity.js";
 
@@ -47,6 +48,7 @@ function readProjects(pages: unknown[], unverified: unknown, projects: Map<strin
 }
 
 function parseConversation(raw: unknown, exact = false) {
+    if (!validCloudOrigin(object<"conversation_origin">(raw)?.conversation_origin)) return;
     try {
         return cloudConversation(raw, exact);
     } catch {

@@ -59,8 +59,8 @@ export function addClientRow({ rows, conflicts }: ClientRows, row: CloudConversa
         conflicts.add(id);
 }
 
-function validOrigin(value: unknown) {
-    return value == null || (typeof value === "string" && Boolean(value.trim()));
+export function validCloudOrigin(value: unknown): value is CloudConversation["origin"] {
+    return value === null || (typeof value === "string" && Boolean(value.trim()));
 }
 
 function collectEntries(hostId: string) {
@@ -84,7 +84,7 @@ function collectEntries(hostId: string) {
             host !== hostId ||
             sourceKind !== "chatgpt" ||
             !isThreadId(threadId) ||
-            !validOrigin(conversationOrigin)
+            !validCloudOrigin(conversationOrigin)
         ) {
             invalid++;
             return;
