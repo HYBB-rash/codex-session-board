@@ -34,7 +34,6 @@ import {
 import { createSessionLinkCopy } from "./session-link";
 import { tryBrowserStorage } from "./shared/browser-storage";
 import { createColumnSortSave, groupSessionColumns, type ReplyColumnCache } from "./sorting";
-import { createBoardTodos } from "./todos";
 
 export type CloudHistoryStatus = "more" | "loading" | "incomplete" | "complete";
 
@@ -323,10 +322,6 @@ export function startBoardPage(
                 announce,
                 move: edits.move,
                 refresh: render,
-                createTodo: newTarget.open,
-                editTodo: todos.edit,
-                runTodo: todos.run,
-                deleteTodo: todos.remove,
                 savePriority,
             },
         );
@@ -377,7 +372,6 @@ export function startBoardPage(
                 return preview()?.selectedId;
             },
             savingSessionId: movingId(),
-            todo: todos.model(sorted),
             sessionLinksStale: readError !== null,
         };
     }
@@ -505,7 +499,6 @@ export function startBoardPage(
         if (refreshing.value) return;
         refreshing.value = true;
         try {
-            todos.reset();
             render();
             await request("/api/refresh", {});
             await reload();
@@ -547,7 +540,6 @@ export function startBoardPage(
         preview()?.update(displaySnapshot().sessions);
         newTarget.update(next);
         assignment.update();
-        todos.update();
         render(null, withdrawn);
     }
 
@@ -656,24 +648,9 @@ export function startBoardPage(
             archive.cardActions(session).canAdjust &&
             !changes.busy(snapshot().accountScope, session),
     });
-    const todos = createBoardTodos({
-        ...page,
-        browse,
-        displaySnapshot,
-        locked: filtersLocked,
-        deleted({ id, hostId }) {
-            const data = snapshot();
-            if (data.todos)
-                accepted.value = {
-                    ...data,
-                    todos: data.todos.filter((card) => card.id !== id || card.hostId !== hostId),
-                };
-        },
-    });
     const newTarget = createBoardNewTarget(byId("new-target"), byId("draft-recovery"), {
         ...dialog,
         browse,
-        todo: todos,
         setCreating: (value) => {
             creating.value = value;
         },
@@ -731,17 +708,6 @@ export function startBoardPage(
             if (!movingId()) return;
             event.preventDefault();
             event.returnValue = "";
-        },
-        { signal: lifetime.signal },
-    );
-    window.addEventListener("codex-enhancer:todo-changed", reload, { signal: lifetime.signal });
-    window.addEventListener(
-        "codex-enhancer:todo-draft-write",
-        (event) => {
-            todos.draftWrite(
-                (event as CustomEvent<import("../extensions/service").TodoDraftWrite>).detail,
-            );
-            void load();
         },
         { signal: lifetime.signal },
     );

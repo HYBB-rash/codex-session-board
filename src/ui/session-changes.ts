@@ -47,7 +47,7 @@ export function matchesPriority(card: PriorityFields, edit: BoardPriorityEdit) {
 
 export function priorityConfirmed(snapshot: BoardSnapshot, edit: BoardPriorityEdit, scope: string) {
     if (snapshot.accountScope !== scope) return false;
-    return [...snapshot.sessions, ...(snapshot.todos ?? [])].some(
+    return snapshot.sessions.some(
         (card) =>
             matchesPriority(card, edit) &&
             (card.priorityRevision?.version ?? 0) > edit.version &&
@@ -73,7 +73,6 @@ export function projectPriority(
     return {
         ...snapshot,
         sessions: snapshot.sessions.map(apply),
-        ...(snapshot.todos && { todos: snapshot.todos.map(apply) }),
     };
 }
 

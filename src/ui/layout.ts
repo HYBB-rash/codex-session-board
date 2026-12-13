@@ -103,7 +103,7 @@ function captureCardFocus(root: ShadowRoot | Document, fallback: () => HTMLEleme
         const previousColumn = columns.find(
             (column) => column.getAttribute("data-state") === state,
         );
-        const control = previousColumn?.querySelector<HTMLElement>(".column-sort,.todo-create");
+        const control = previousColumn?.querySelector<HTMLElement>(".column-sort");
         const next = target && !isDisabled(target) ? target : control;
         (next && !isDisabled(next) ? next : fallback()).focus({ preventScroll: true });
     };
@@ -131,62 +131,6 @@ function captureExpanded(cards: HTMLElement[]) {
             }
         }
     };
-}
-
-function captureTodoHandoffs(viewport: HTMLElement, handoffs: Record<string, string>) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return [];
-    return [...viewport.querySelectorAll<HTMLElement>("#column-todo .todo-card")].flatMap(
-        (card) => {
-            const session = handoffs[card.getAttribute("data-id") ?? ""];
-            if (!session) return [];
-            const origin = card.getBoundingClientRect();
-            if (origin.bottom <= 0 || origin.top >= window.innerHeight) return [];
-            return [{ session, origin, copy: card.cloneNode(true) as HTMLElement }];
-        },
-    );
-}
-
-function showTodoHandoff(
-    viewport: HTMLElement,
-    { session, origin, copy }: ReturnType<typeof captureTodoHandoffs>[number],
-) {
-    const destination = viewport.querySelector<HTMLElement>(
-        `.column:not(.todo) ${cardSelector(session)}`,
-    );
-    const board = viewport.closest(".board-page");
-    if (!board || !destination) return;
-    const end = destination.getBoundingClientRect();
-    copy.classList.add("todo-handoff-ghost");
-    copy.setAttribute("aria-hidden", "true");
-    copy.removeAttribute("data-todo-id");
-    copy.removeAttribute("data-id");
-    copy.inert = true;
-    Object.assign(copy.style, {
-        left: `${origin.left}px`,
-        top: `${origin.top}px`,
-        width: `${origin.width}px`,
-        height: `${origin.height}px`,
-    });
-    board.append(copy);
-    const motion = copy.animate(
-        [
-            { opacity: 1 },
-            {
-                opacity: 0,
-                transform: `translate(${end.left - origin.left}px, ${end.top - origin.top}px)`,
-            },
-        ],
-        { duration: 360, easing: "cubic-bezier(.2,.75,.25,1)" },
-    );
-    destination.animate([{ opacity: 0 }, { opacity: 1 }], {
-        delay: 180,
-        duration: 180,
-        fill: "backwards",
-    });
-    void motion.finished.then(
-        () => copy.remove(),
-        () => copy.remove(),
-    );
 }
 
 export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardElements) {
@@ -238,7 +182,6 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
         const restoreUnplacedScroll = captureScroll(unplacedCards);
         const restoreFocus = captureCardFocus(root, fallback);
         const restoreExpanded = captureExpanded(cards());
-        const handoffs = captureTodoHandoffs(viewport, model.todo?.handoffs ?? {});
         unplaced.hidden = !model.unplaced.length;
         unplacedSummary.textContent = `未归列会话 ${model.unplaced.length}`;
         revealUnplacedSearch(model.searching);
@@ -257,7 +200,6 @@ export function createBoardLayout({ viewport, unplaced, jump, filters }: BoardEl
             if (restore) restore(section);
             else section.scrollTop = 0;
         }
-        for (const handoff of handoffs) showTodoHandoff(viewport, handoff);
     }
     return { update, unplacedCards, jump, jumpTo };
 }
