@@ -11,6 +11,7 @@ export interface Phase {
     at: number | null;
     reason: string;
     terminal: boolean;
+    termination?: Termination;
 }
 
 interface RuntimeDecision {
@@ -69,16 +70,42 @@ export function runtimeState(
     return null;
 }
 
-export function unattributedInterruption(turn: Turn | undefined): boolean {
-    if (turn?.status !== "interrupted") return false;
-    return turn.error?.codexErrorInfo == null;
+export type Termination = "completed" | "failed" | "interrupted" | "user-stop";
+
+type Boundary = Exclude<Termination, "completed">;
+
+function verifiedDecision(status: Thread["status"], turn: Turn, boundary?: Boundary) {
+    const error = status.type === "systemError";
+    const interrupted = turn.status === "interrupted";
+    if (interrupted && (error || (boundary !== "interrupted" && boundary !== "user-stop")))
+        return null;
+    if (
+        error &&
+        turn.status !== "inProgress" &&
+        (turn.status !== "failed" || boundary !== "failed")
+    )
+        return null;
+    return interrupted && boundary === "user-stop" && ["idle", "notLoaded"].includes(status.type)
+        ? { state: "review" as const, reason: "已确认你停止了本轮执行。" }
+        : runtimeState(error && boundary === "failed" ? { type: "idle" } : status, turn);
 }
 
-export function runtimePhase(status: Thread["status"], turn: Turn | undefined): Phase | null {
+export function runtimePhase(
+    status: Thread["status"],
+    turn: Turn | undefined,
+    boundary?: Boundary,
+): Phase | null {
     if (!turn?.id) return null;
-    const terminal = status.type === "idle" || status.type === "notLoaded";
-    const decision = runtimeState(status, turn);
+    const decision = verifiedDecision(status, turn, boundary);
     if (!decision) return null;
+    const termination =
+        turn.status === "interrupted"
+            ? boundary
+            : turn.status === "failed" || turn.status === "completed"
+              ? turn.status
+              : undefined;
+    const terminal = Boolean(termination);
+    const error = status.type === "systemError";
     const flags = status.type === "active" ? [...new Set(status.activeFlags)].sort() : [];
     const time =
         terminal || status.type === "systemError"
@@ -86,11 +113,12 @@ export function runtimePhase(status: Thread["status"], turn: Turn | undefined): 
             : turn.startedAt;
     return {
         ...decision,
+        ...(termination && { termination }),
         turnId: turn.id,
         key: JSON.stringify([
             turn.id,
             decision.state,
-            status.type === "systemError" ? ["systemError"] : flags,
+            termination ? ["terminal", termination] : error ? ["systemError"] : flags,
         ]),
         at: validTime(time) ? time : null,
         terminal,
@@ -99,7 +127,7 @@ export function runtimePhase(status: Thread["status"], turn: Turn | undefined): 
 
 export function isExecutionPhase(value: unknown): value is Phase {
     if (!value || typeof value !== "object") return false;
-    const { key, turnId, state, at, terminal, reason } = value as Partial<Phase>;
+    const { key, turnId, state, at, terminal, reason, termination } = value as Partial<Phase>;
     return (
         typeof key === "string" &&
         typeof turnId === "string" &&
@@ -107,6 +135,13 @@ export function isExecutionPhase(value: unknown): value is Phase {
         (state === "in_progress" || state === "blocked" || state === "review") &&
         (at === null || validTime(at)) &&
         typeof terminal === "boolean" &&
+        (termination === undefined ||
+            (terminal &&
+                key === JSON.stringify([turnId, state, ["terminal", termination]]) &&
+                (state === "review"
+                    ? termination === "completed" || termination === "user-stop"
+                    : state === "blocked" &&
+                      (termination === "failed" || termination === "interrupted")))) &&
         typeof reason === "string"
     );
 }

@@ -327,8 +327,12 @@ function scopedSectionVersion(
         : null;
 }
 
-function hostEditEvidence(status: Thread["status"], turn: Turn | undefined): EditEvidence {
-    const phase = runtimePhase(status, turn);
+function hostEditEvidence(
+    status: Thread["status"],
+    turn: Turn | undefined,
+    boundary?: Parameters<typeof runtimePhase>[2],
+): EditEvidence {
+    const phase = runtimePhase(status, turn, boundary);
     if (phase) return phase;
     if (status.type === "active" || status.type === "systemError") return "busy";
     return status.type === "idle" && !turn ? "idle" : "unverified";
@@ -353,6 +357,7 @@ function unconfirmedHostPhase(
 ) {
     if (!observed || pendingHostRead(observed, execution)) return true;
     if (execution && observed.turnId !== execution.turnId) return true;
+    if (status === "systemError" && execution?.termination === "failed") return false;
     if (status === "active" || status === "systemError") return !execution || execution.terminal;
     return status === "idle" && execution !== undefined && !execution.terminal;
 }
@@ -513,15 +518,20 @@ function canWrite(settings: BoardSettings, threadId: ThreadId): boolean {
     return settings.writableThreadIds?.includes(threadId) ?? true;
 }
 
-function runtimeArchiveBlock(status: Thread["status"], latest?: Turn): string | undefined {
+function runtimeArchiveBlock(
+    status: Thread["status"],
+    latest?: Turn,
+    verified?: Phase,
+): string | undefined {
     if (latest?.status === "inProgress") return "最新轮次正在执行";
     if (status.activeFlags?.includes("waitingOnApproval")) return "会话正在等待批准";
     if (status.activeFlags?.includes("waitingOnUserInput")) return "会话正在等待输入";
     if (status.type === "active") return "会话正在执行";
-    if (status.type === "systemError") return "宿主尚未确认会话已终止";
+    if (status.type === "systemError")
+        return verified?.termination === "failed" ? undefined : "宿主尚未确认会话已终止";
     if (status.type === "idle" || status.type === "notLoaded") {
         if (latest?.status === "completed") return;
-        if (latest && !runtimePhase(status, latest)?.terminal) return "宿主尚未确认会话已终止";
+        if (latest && !verified?.terminal) return "宿主尚未确认会话已终止";
         return;
     }
     return "宿主当前无法确认会话执行状态";
@@ -1983,7 +1993,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!live) return offlineCardAccess.archiveReason;
         if (!editable) return "此会话当前只读";
         if (record.execution && !record.execution.terminal) return "宿主尚未确认会话已终止";
-        return runtimeArchiveBlock(thread.status);
+        return runtimeArchiveBlock(thread.status, undefined, record.execution);
     }
 
     function archiveProgress(
@@ -2455,11 +2465,30 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
         const thread = await desktop.read(connection, id, false, timeout);
         desktop.assertCurrent(connection);
-        const first = hostEditEvidence(before.status, latest);
-        const last = hostEditEvidence(thread.status, latest);
+        const boundary = await readBoundary(connection, id, latest, before.status, timeout);
+        const first = hostEditEvidence(before.status, latest, boundary);
+        const last = hostEditEvidence(thread.status, latest, boundary);
         const ordered = typeof last !== "object" || canUseHostPhase(last, current, orderedTurns);
         const phase: EditEvidence = ordered && sameJsonValue(first, last) ? last : "unverified";
         return { thread, latest: ordered ? latest : undefined, phase, orderedTurns };
+    }
+
+    async function readBoundary(
+        connection: HostConnection,
+        id: ThreadId,
+        turn: Turn | undefined,
+        status: Thread["status"],
+        timeout?: number,
+    ) {
+        if (
+            !turn ||
+            (turn.status !== "interrupted" &&
+                !(status.type === "systemError" && turn.status === "failed"))
+        )
+            return;
+        return (await desktop.terminalBoundary(connection, id, turn, timeout))
+            ? turn.status
+            : undefined;
     }
 
     async function readLifecycleTurns(
@@ -2636,7 +2665,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 operation,
             });
         if (typeof evidence === "object" || evidence === "idle") {
-            rememberTurnRead(connection, card.id, latest, ++runtime.historySequence);
+            rememberTurnRead(
+                connection,
+                card.id,
+                latest,
+                ++runtime.historySequence,
+                record.execution,
+            );
             notice(card.hostId, card.threadId);
         }
         publishThread(card.hostId, before);
@@ -3354,12 +3389,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         await verifyHostRevision(connection, card.threadId, record);
         if (!sameCardRevision(item, { ...record, sectionVersion: position.version }))
             throw new NewInputError("卡片状态、位置或输入已更新，请刷新后重试");
-        verifyArchiveInput(item, before, latest);
-        const confirmed = (await desktop.turns(connection, card.threadId, "notLoaded")).data[0];
-        if (confirmed?.id !== latest?.id || confirmed?.status !== latest?.status)
+        const boundary = await readBoundary(connection, card.threadId, latest, before.status);
+        verifyArchiveInput(item, before, latest, boundary);
+        const confirmed = (await desktop.turns(connection, card.threadId, "summary")).data[0];
+        if (
+            confirmed?.id !== latest?.id ||
+            confirmed?.status !== latest?.status ||
+            turnInput(confirmed) !== turnInput(latest)
+        )
             throw new NewInputError("归档核对期间最新轮次已变更");
         const after = await desktop.read(connection, card.threadId, false);
-        verifyArchiveInput(item, after, latest);
+        verifyArchiveInput(item, after, confirmed, boundary);
         if (after.updatedAt !== before.updatedAt)
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
         if (taskPlacement(context, card.hostId, after).version !== position.version)
@@ -3368,7 +3408,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return context;
     }
 
-    function verifyArchiveInput(item: ArchiveItem, before: Thread, latest: Turn | undefined) {
+    function verifyArchiveInput(
+        item: ArchiveItem,
+        before: Thread,
+        latest: Turn | undefined,
+        boundary?: Parameters<typeof runtimePhase>[2],
+    ) {
         if (item.turnId !== undefined && item.turnId !== (latest?.id ?? null))
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
         if (item.inputKey !== undefined && item.inputKey !== turnInput(latest))
@@ -3379,7 +3424,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             (latest?.startedAt ?? 0) > item.updatedAt
         )
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
-        const blocked = runtimeArchiveBlock(before.status, latest);
+        const evidence = runtimePhase(before.status, latest, boundary);
+        const blocked = runtimeArchiveBlock(before.status, latest, evidence ?? undefined);
         if (blocked) throw new ArchivePreconditionError(blocked);
     }
 

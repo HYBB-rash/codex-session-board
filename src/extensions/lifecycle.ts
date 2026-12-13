@@ -18,12 +18,29 @@ export function canUseHostPhase(
     current: CardRecord,
     orderedTurns: readonly string[],
 ) {
-    if (orderedTurns[0] !== phase.turnId) return false;
+    if (
+        orderedTurns[0] !== phase.turnId ||
+        (phase.terminal && !phase.termination) ||
+        new Set(orderedTurns).size !== orderedTurns.length
+    )
+        return false;
     const previous = current.execution;
     if (!previous) return !phase.terminal || current.decision !== "defer";
-    if (previous.turnId === phase.turnId)
-        return !previous.terminal || (phase.terminal && phase.key === previous.key);
+    if (previous.turnId === phase.turnId) return compatiblePhase(previous, phase);
     return orderedTurns.indexOf(previous.turnId) > 0;
+}
+
+function compatiblePhase(previous: Phase, phase: Phase) {
+    if (!previous.terminal) return true;
+    if (!phase.terminal) return false;
+    if (previous.key === phase.key) return true;
+    if (previous.termination) return false;
+    return (
+        previous.key === JSON.stringify([previous.turnId, previous.state, []]) &&
+        (previous.state === phase.state ||
+            (previous.reason === "本轮执行已中断，原因尚未核实。" &&
+                phase.termination === "completed"))
+    );
 }
 
 export function observeHostPhase(
@@ -33,6 +50,8 @@ export function observeHostPhase(
 ): CardRecord | undefined {
     if (!canUseHostPhase(phase, current, orderedTurns) || current.execution?.key === phase.key)
         return;
+    if (current.execution?.terminal && current.execution.turnId === phase.turnId)
+        return { ...current, phaseKey: phase.key, execution: phase };
     return executionRecord({ ...current, phaseKey: phase.key }, phase);
 }
 
@@ -88,10 +107,10 @@ export function applySessionIntent(
     if (intent === "save-note") return record;
     const current = typeof evidence === "object" ? evidence : null;
     const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
-    if (intent === "resume-automatic") return evidence === "idle" ? resumeIdle(base) : base;
+    if (intent === "resume-automatic") return resumeAutomatic(base, evidence);
     if (
         evidence === "busy" ||
-        (record.execution !== undefined && !record.execution.terminal) ||
+        (current === null && record.execution !== undefined && !record.execution.terminal) ||
         (current !== null && !canDeferLifecycle(current))
     )
         throw new Error("执行尚未结束，不能更改会话状态");
@@ -105,6 +124,12 @@ export function applySessionIntent(
         selectedAt: now,
         ...(deferral && { deferred: { sectionVersion: scope, reason: deferral } }),
     };
+}
+
+function resumeAutomatic(record: CardRecord, evidence: EditEvidence): CardRecord {
+    if (typeof evidence === "object") return record;
+    if (evidence !== "idle" || record.execution) throw new Error("尚未确认当前轮次，请刷新后重试");
+    return resumeIdle(record);
 }
 
 function resumeIdle(record: CardRecord): CardRecord {

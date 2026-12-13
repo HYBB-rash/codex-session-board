@@ -47,6 +47,7 @@ test("runtime evidence only produces supported lifecycle decisions", () => {
                 startedAt: 1001,
                 items: [],
             },
+            "interrupted",
         )?.state,
         "blocked",
     );

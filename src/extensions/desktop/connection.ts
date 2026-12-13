@@ -140,7 +140,12 @@ export async function* cursorPages<Row>(
     throw new Error(limit?.exhausted());
 }
 
-type PageMethod = "thread/list" | "thread/loaded/list" | "thread/turns/list" | "project/list";
+type PageMethod =
+    | "thread/list"
+    | "thread/loaded/list"
+    | "thread/turns/list"
+    | "thread/timeline/list"
+    | "project/list";
 const projectWriteProbes = {
     create: { method: "project/create", field: "name" },
     rename: { method: "project/update", field: "projectId" },
@@ -840,6 +845,26 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             return page(connection, "project/list", { cursor, limit: 100 });
         },
         projectRegistry,
+        async terminalBoundary(
+            connection: HostConnection,
+            threadId: ThreadId,
+            turn: Turn,
+            timeoutMs?: number,
+        ) {
+            const { data } = await page<{ type?: unknown; turnId?: unknown; status?: unknown }>(
+                connection,
+                "thread/timeline/list",
+                { threadId, limit: 1 },
+                timeoutMs,
+            );
+            const [tail] = data;
+            return (
+                data.length === 1 &&
+                tail?.type === "turnCompleted" &&
+                tail.turnId === turn.id &&
+                tail.status === turn.status
+            );
+        },
         turns(
             connection: HostConnection,
             threadId: ThreadId,

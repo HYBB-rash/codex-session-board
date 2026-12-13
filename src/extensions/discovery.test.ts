@@ -2058,6 +2058,7 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     assert.equal(running?.state, "in_progress");
     thread.status = { type: "idle" };
     turn = { ...turn, status: "interrupted", error: null };
+    native.timeline = () => [{ type: "turnCompleted", turnId: turn.id, status: turn.status }];
     service.notice(localHostId, first);
     await service.refresh();
     const blocked = service.snapshot().sessions[0];
@@ -2117,6 +2118,7 @@ for (const [kind, status] of [
         };
         native.read = (_host, id) => (id === second ? thread : row(id));
         native.history = (id) => (id === second ? [turn] : []);
+        native.timeline = () => [{ type: "turnCompleted", turnId: turn.id, status: turn.status }];
         service.notice(localHostId, second);
         await service.refresh();
 
@@ -2431,7 +2433,12 @@ test("resume automatic checks the current turn even when a scan is waiting, and 
     assert.equal(revision().version, deferred.version);
     session.status = { type: "notLoaded" };
     history = [];
-    const stale = (await service.update({ ...revision(), intent: "resume-automatic" })).session;
+    await assert.rejects(
+        service.update({ ...revision(), intent: "resume-automatic" }),
+        /尚未确认当前轮次/,
+    );
+    const [stale] = service.snapshot().sessions;
+    assert(stale);
     assert.equal(stale.state, "deferred");
     assert.equal(stale.version, deferred.version);
     session.status = { type: "active" };
@@ -2525,6 +2532,7 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         assert.equal(card().state, "in_progress");
         now += 3000;
         turn.status = outcome;
+        native.timeline = () => [{ type: "turnCompleted", turnId: turn.id, status: turn.status }];
         turn.error =
             outcome === "interrupted"
                 ? { message: "Host interruption failed", codexErrorInfo: "other" }
