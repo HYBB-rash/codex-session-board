@@ -11,6 +11,7 @@
 [官方模式菜单与会话连续性](native-modes.zh.md)记录隔离窗口的菜单、原生分区及执行中轮次读回。
 [侧栏与看板开合](native-drawer.zh.md)记录不同窗口尺寸下的还焦、服务实例与原生执行轮次。
 [浮窗与三模式验收矩阵](native-interactions.zh.md)按界面模式和会话来源区分真实窗口、模拟回归与未验组合。
+[窗口交互与执行连续性](interaction-boundary.zh.md)记录三份官方 RPM 的 Escape 中断对照、编辑保护和三模式联合复验。
 
 [12 月 2 日架构审查回执索引](architecture-receipt-20261202.zh.md)列出受验提交、原始回执路径、命令对应日志和干净打包补验。维护规则的独立查找场景见[走查记录](maintenance-review-20261202.zh.md)。
 
