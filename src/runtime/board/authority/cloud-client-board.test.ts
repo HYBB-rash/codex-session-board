@@ -558,3 +558,48 @@ test("old management records without source evidence cannot attach to a matching
         await assert.rejects(board.verifyEdit(key));
     }
 });
+
+test("ordinary board reads and archive openings reuse the current directory until an event, refresh, timeout or disconnect", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { board, scans, rows, calls, snapshot } = fixture();
+    const native = {
+        desktopSnapshot: async () => base,
+        snapshot: () => base,
+        accountScope: () => owner.accountScope,
+        cloudAccount: () => owner,
+    } as unknown as BoardService;
+    const request = withCloudBoard(
+        board,
+        native,
+        async (path) => assert.equal(path, "/api/refresh"),
+        "route",
+    );
+    const history = () =>
+        request("/api/cloud-archive-page", { accountScope: owner.accountScope, next: false });
+    const [initial] = (await snapshot()).sessions;
+    assert(initial?.accessId);
+    for (let frame = 0; frame < 8; frame++) {
+        await request("/api/sessions");
+        await history();
+    }
+    assert.equal(scans(), 1);
+    assert.deepEqual(calls, []);
+    rows({ ...summary, title: "event" });
+    await Promise.all(Array.from({ length: 8 }, () => board.observeInBackground()));
+    assert.equal(scans(), 2);
+    assert.equal((await board.snapshot(base, false, true)).sessions[0]?.title, "event");
+    t.mock.timers.tick(31000);
+    await history();
+    assert.equal(scans(), 3);
+    await request("/api/refresh", {});
+    assert.equal(scans(), 4);
+    board.clientDisconnected();
+    const disconnected = await board.snapshot(base, false, true);
+    assert.deepEqual(disconnected.sessions, []);
+    assert.deepEqual(disconnected.archivedSessions, []);
+    await board.observeInBackground();
+    assert.equal(scans(), 5);
+    const [fresh] = (await board.snapshot(base, false, true)).sessions;
+    assert.equal(fresh?.id, initial.id);
+    assert.notEqual(fresh?.accessId, initial.accessId);
+});

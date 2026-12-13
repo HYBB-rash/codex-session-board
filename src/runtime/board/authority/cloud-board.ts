@@ -1301,10 +1301,11 @@ export function createCloudBoard(
         }
     }
 
-    function recheckDirectory(scope: unknown) {
+    function recheckDirectory(scope: unknown, force = true) {
         const active = current();
-        if (active?.owner.accountScope === scope && active) return refreshClient(active);
-        return;
+        if (!active || active.owner.accountScope !== scope) return;
+        if (force || needsReconciliation(active, clock())) return refreshClient(active);
+        return active.catalogRead?.result;
     }
 
     function rememberSubmittedDraft(active: Visit, id: ThreadId, draft: CloudDraftTarget) {
@@ -1718,7 +1719,7 @@ export function withCloudBoard(
     return async (path, body, origin) => {
         if (path === "/api/cloud-archive-page" && boardRoute) {
             const page = body as { accountScope?: unknown; next?: unknown } | undefined;
-            return cloud.archivedPage(page?.accountScope);
+            return cloud.archivedPage(page?.accountScope, page?.next !== false);
         }
         if (path === "/api/cloud-active-page" && boardRoute)
             return cloud.nextActivePage(
