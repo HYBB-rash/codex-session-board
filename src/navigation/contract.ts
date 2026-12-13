@@ -43,7 +43,7 @@ export interface Navigation extends NavigationObservation {
     protectArchive(target: ConversationRouteIdentity): () => void;
 }
 
-export type ConversationOpenResult = "opened" | "registration" | "unavailable" | NavigationEnd;
+export type ConversationOpenResult = "opened" | "unavailable" | NavigationEnd;
 
 export interface ConversationOpenAttempt {
     id: string;
@@ -52,13 +52,13 @@ export interface ConversationOpenAttempt {
 
 export type OpenConversation = (
     navigate:
-        | (() => Promise<unknown>)
+        | (() => Promise<void>)
         | {
               openCard(attempt: ConversationOpenAttempt): Promise<ConversationTarget>;
               findCardTrigger?(): HTMLElement | null;
           },
     origin?: HTMLElement,
-    options?: { draft?: "new" | "todo"; closed?(): void; restoreFocus?(): void },
+    options?: { draft?: "new"; closed?(): void; restoreFocus?(): void },
 ) => Promise<ConversationOpenResult>;
 
 export interface NavigationLayout {

@@ -237,6 +237,11 @@ const fixture = `<!doctype html>
     const centered = (bounds, board) =>
       near((bounds.left + bounds.right) / 2, (board.left + board.right) / 2) &&
       near((bounds.top + bounds.bottom) / 2, (board.top + board.bottom) / 2);
+    const obsolete = await openConversation(async () => {
+      throw new Error("an obsolete draft claimed the native composer");
+    }, card, { draft: "todo" });
+    if (obsolete || openPage.querySelector(loading))
+      throw new Error("an obsolete draft reached native navigation");
     let draftClosed = 0;
     const draft = openConversation(() => Promise.resolve(), card, {
       draft: "new",

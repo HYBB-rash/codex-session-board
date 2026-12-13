@@ -69,10 +69,7 @@ export function composerBoundary(path, source) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-    for (const path of [
-        "src/runtime/board/todo-composer.ts",
-        "src/runtime/board/composer-example.ts",
-    ]) {
+    for (const path of ["src/runtime/board/composer-example.ts"]) {
         for (const error of composerBoundary(path, readFileSync(path, "utf8"))) {
             console.error(error);
             process.exitCode = 1;

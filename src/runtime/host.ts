@@ -11,7 +11,6 @@ import {
 import { renderedCloudPage } from "../extensions/desktop/main-conversation.js";
 import { productModeAttribute } from "../extensions/desktop/product-mode.js";
 import type {
-    ConversationOpenAttempt,
     ConversationTarget,
     LocalConversationTarget,
     NavigationEnd,
@@ -856,15 +855,19 @@ function returnFocusToTrigger(
     };
 }
 
-function openOverlayCard(
+async function openOverlayTarget(
     conversation: ConversationOverlay,
-    openCard: (attempt: ConversationOpenAttempt) => Promise<ConversationTarget>,
+    navigate: Parameters<OpenConversation>[0],
 ) {
+    if (typeof navigate === "function") {
+        await navigate();
+        return;
+    }
     const opening = new AbortController();
     conversation.opening = opening;
     const attempt = { id: crypto.randomUUID(), signal: opening.signal };
     conversation.scrim.setAttribute(routeAnchor, attempt.id);
-    return whileActive(attempt.signal, () => openCard(attempt));
+    return whileActive(attempt.signal, () => navigate.openCard(attempt));
 }
 
 async function openConversation(
@@ -873,6 +876,7 @@ async function openConversation(
     origin?: HTMLElement,
     options?: Parameters<OpenConversation>[2],
 ): ReturnType<OpenConversation> {
+    if (options?.draft !== undefined && options.draft !== "new") return "unavailable";
     const page = host.page;
     const visit = page?.workspace.id;
     if (page?.workspacePending) await page.workspacePending;
@@ -893,14 +897,8 @@ async function openConversation(
     conversation.scrim.focus({ preventScroll: true });
     try {
         animateConversation(loading, conversation.scrim, start);
-        const destination = await (typeof navigate === "function"
-            ? navigate().then((result) => (result === "registration" ? result : undefined))
-            : openOverlayCard(conversation, (attempt) => navigate.openCard(attempt)));
+        const destination = await openOverlayTarget(conversation, navigate);
         if (host.page?.conversation !== conversation) return conversation.end;
-        if (destination === "registration") {
-            closeConversation(host);
-            return "registration";
-        }
         const target = await waitForConversation(
             host,
             conversation,
