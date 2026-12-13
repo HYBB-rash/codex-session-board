@@ -92,3 +92,21 @@ test("verification and repeated publication reject damaged or occupied private a
     assert.equal(readFileSync(file, "utf8"), "edited");
     assert.deepEqual(readFileSync(join(sample.todos, sample.blob)), attachment);
 });
+
+test("a cache mapping without its original host journal cannot be counted as empty", (t) => {
+    const sample = stopped(t);
+    const missing = join(sample.root, "new-home");
+    mkdirSync(missing);
+    const result = inspectInstallation({ ...sample, home: missing });
+    assert.equal(result.status, "needs-review");
+    assert.equal(result.accounts[0]?.status, "needs-review");
+    assert.ok(result.problems > 0);
+});
+
+test("receipt metadata is protected along with the contents and index", (t) => {
+    const { directory } = seal(stopped(t));
+    const path = join(directory, "contents/manifest.json");
+    const data = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...data, createdAt: "altered" }));
+    assert.throws(() => verifyArchive(directory));
+});

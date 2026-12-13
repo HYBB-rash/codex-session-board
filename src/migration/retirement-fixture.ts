@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -16,7 +16,7 @@ export function save(path: string, value: unknown) {
 }
 
 export function oldInstallation(t: TestContext) {
-    const root = mkdtempSync(join(tmpdir(), "retirement-"));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "retirement-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const home = join(root, "codex");
     const board = join(root, "session-board");

@@ -59,7 +59,6 @@ export interface ScopeIndex {
     problems: string[];
     orphanBlobs: string[];
 }
-export const digestPattern = /^[a-f\d]{64}$/;
 
 function check(valid: unknown): asserts valid {
     if (!valid) throw new Error("旧记录损坏");
@@ -264,5 +263,15 @@ export function indexInstallation(plan: Plan, data = inventory(plan)) {
     const accounts = [...scopes]
         .sort()
         .map((scope) => scopeIndex(plan, scope, data.journals, members));
+    for (const hint of board.hints) {
+        if (!hint.id || hint.hostId !== plan.hostId) continue;
+        const account = accounts.find((row) => row.scope === hint.scope);
+        if (
+            !account ||
+            account.stores.todos !== hint.storeId ||
+            !account.records.some((row) => row.id === hint.id)
+        )
+            account?.problems.push("session-board/todo-cache.json");
+    }
     return { board, accounts };
 }

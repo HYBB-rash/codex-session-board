@@ -43,9 +43,15 @@ function manifest(plan: Plan, source = inventory(plan)) {
 
 export type Archive = ReturnType<typeof manifest>;
 
-function accountSummary(account: ScopeIndex) {
+function accountSummary(account: ScopeIndex, status: ArchiveStatus, preferences: boolean) {
     const latest = new Map(account.records.map((row) => [row.id, row]));
+    const empty =
+        latest.size === 0 &&
+        !preferences &&
+        !account.priorities.some(({ key }) => key.startsWith("todo.")) &&
+        !account.orphanBlobs.length;
     return {
+        status: archiveState(status, empty, account.problems.length),
         scope: account.scope.slice(0, 12),
         records: latest.size,
         revisions: account.records.length,
@@ -60,9 +66,17 @@ function accountSummary(account: ScopeIndex) {
 }
 
 export type ArchiveStatus = "inspected" | "sealed" | "verified";
+function archiveState(status: ArchiveStatus, empty: boolean, problems: number) {
+    if (problems) return "needs-review";
+    if (empty) return "verified-empty";
+    return status === "inspected" ? "needs-review" : status;
+}
+
 export function summary(result: Archive, status: ArchiveStatus) {
     const { members, index, digest } = result;
-    const accounts = index.accounts.map(accountSummary);
+    const accounts = index.accounts.map((account) =>
+        accountSummary(account, status, index.board.retiredPreferences.includes(account.scope)),
+    );
     const problems =
         index.board.problems.length + accounts.reduce((n, item) => n + item.problems, 0);
     const clients = index.board.disconnected.map((host) => ({
@@ -70,7 +84,7 @@ export function summary(result: Archive, status: ArchiveStatus) {
         status: "pending-connection",
     }));
     const empty = !members.length && !result.journals.length;
-    const current = problems ? "needs-review" : empty ? "verified-empty" : status;
+    const current = archiveState(status, empty, problems);
     return {
         digest,
         status: current,
@@ -112,6 +126,10 @@ export function verifyArchive(directory: string) {
     privateDirectory(directory);
     const root = join(directory, payload);
     privateDirectory(root);
+    same(
+        hash(readOwned(join(root, "manifest.json"))),
+        readOwned(join(root, "manifest.sha256")).toString("utf8"),
+    );
     const receipt = object<"plan" | "claims" | "digest" | "summary">(
         readJson(join(root, "manifest.json")),
     );
@@ -161,6 +179,7 @@ function prepare(expected: Archive, stage: string) {
     };
     writePrivateFile(join(stage, "index.json"), pretty(index));
     writePrivateFile(join(stage, "manifest.json"), pretty(receipt));
+    writePrivateFile(join(stage, "manifest.sha256"), hash(pretty(receipt)));
     same(manifest(plan), expected);
     syncPath(stage);
 }

@@ -123,3 +123,13 @@ test("an explicit dual-key choice commits conditionally and lifts only its own b
     assert.equal(blocks().size, 0);
     assert.ok(existsSync(join(sample.priorities, `session.${sample.thread}.2.json`)));
 });
+
+test("without a source revision the original target is preserved and an absent priority stays absent", (t) => {
+    const sample = oldInstallation(t);
+    unlinkSync(join(sample.priorities, `todo.${sample.id}.1.json`));
+    const { apply, first } = ready(sample);
+    const { receipt } = apply();
+    assert.equal(receipt.rows.find((row) => row.decision.thread === sample.thread)?.status, "keep");
+    assert.ok(!existsSync(first));
+    assert.ok(!existsSync(join(sample.priorities, `session.${sample.thread}.2.json`)));
+});
