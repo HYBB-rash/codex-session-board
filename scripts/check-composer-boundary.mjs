@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import ts from "typescript";
 
@@ -144,7 +144,9 @@ function productionFiles(directory) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-    const files = ["src/runtime", "src/navigation", "src/installer"].flatMap(productionFiles);
+    const directories = ["src/runtime", "src/navigation", "src/installer"];
+    if (existsSync("src/composer")) directories.push("src/composer");
+    const files = directories.flatMap(productionFiles);
     for (const path of files) {
         for (const error of composerBoundary(path, readFileSync(path, "utf8"))) {
             console.error(error);

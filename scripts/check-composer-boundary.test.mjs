@@ -40,6 +40,7 @@ test("removed private composer hooks cannot reappear through another runtime mod
         'if (method === "turn/start") sendAgain();',
     ])
         assert.ok(composerBoundary(path, source).length, source);
-    assert.ok(composerBoundary("src/runtime/board/todo-composer.ts", "").length);
+    for (const path of ["src/runtime/board/todo-composer.ts", "src/composer/contract.ts"])
+        assert.ok(composerBoundary(path, "").length);
     assert.deepEqual(composerBoundary(path, 'navigate({kind:"new", projectId:null});'), []);
 });
