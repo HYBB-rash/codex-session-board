@@ -928,6 +928,7 @@ const fixture = `<!doctype html>
     let leaked = 0;
     const observe = event => { if (event.key === "Escape" || event.key === "k") leaked++; };
     window.addEventListener("keydown", observe);
+    window.addEventListener("keyup", observe);
     for (let i = 0; i < 4; i++) {
       expand.click();
       await settle();
@@ -947,7 +948,7 @@ const fixture = `<!doctype html>
           !current.inert || routeListeners.size || document.activeElement !== expand ||
           escapeFrom(expand, {repeat:true}) || leaked || unguarded)
         throw new Error("closing the drawer also armed the native stop handler");
-      releaseEscape();
+      if (releaseEscape() || leaked) throw new Error("Escape keyup reached the underlying window");
       if (document.documentElement.hasAttribute("data-codex-escape-boundary") ||
           !escapeFrom(expand) || !shortcut(expand, "k") || leaked !== 2 || unguarded !== 1)
         throw new Error("native Escape or search was not restored after key release");
@@ -961,6 +962,7 @@ const fixture = `<!doctype html>
       root.getElementById("board-collapse").click();
     }
     window.removeEventListener("keydown", observe);
+    window.removeEventListener("keyup", observe);
     window.removeEventListener("keydown", beforeHost, true);
     expand.click();
     const archiveBoard = document.querySelector(page);
