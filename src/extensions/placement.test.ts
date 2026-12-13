@@ -53,3 +53,18 @@ test("section preflight only accepts unique replicas on the queried host", () =>
     context.sections.push(section("待处理", "other-deferred"));
     assert.deepEqual(sectionBindings(context, localHostId, "four"), []);
 });
+
+test("legacy configuration never publishes another active state model", async () => {
+    const { readSettings } = await import("./settings.js");
+    const { visibleStates } = await import("./placement.js");
+    for (const mode of ["five", "legacy", "four", undefined]) {
+        const settings = readSettings({ mode: mode ?? "four", taskSidebar: true });
+        assert.deepEqual(Object.keys(visibleStates(settings.mode)).sort(), [
+            "blocked",
+            "deferred",
+            "in_progress",
+            "review",
+        ]);
+        assert.equal(Object.hasOwn(settings, "taskSidebar"), false);
+    }
+});
