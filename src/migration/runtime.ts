@@ -69,6 +69,12 @@ function projectCachedCards(board: MigratedBoard) {
     });
 }
 
+function historicalSettings(preferences: MigratedBoard["preferences"] | undefined) {
+    if (!preferences) return;
+    const { mode: _mode, ...settings } = preferences;
+    return settings;
+}
+
 export function createLegacyBoardRuntime(directory: string) {
     let cached: CachedImport | undefined;
 
@@ -112,7 +118,7 @@ export function createLegacyBoardRuntime(directory: string) {
 
     function settings(account: string | undefined, config: unknown): BoardSettings {
         return readSettings(config, () =>
-            account ? forAccount(account)?.board.preferences : undefined,
+            account ? historicalSettings(forAccount(account)?.board.preferences) : undefined,
         );
     }
 

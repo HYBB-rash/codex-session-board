@@ -47,6 +47,7 @@ test("runtime evidence only produces supported lifecycle decisions", () => {
                 startedAt: 1001,
                 items: [],
             },
+            "interrupted",
         )?.state,
         "blocked",
     );
@@ -83,4 +84,17 @@ test("turn input identity ignores assistant updates and item order", () => {
     );
     assert.equal(turnInput({ ...turn, itemsView: "notLoaded" }), null);
     assert.notEqual(turnInput({ ...turn, items: [first] }), turnInput(turn));
+});
+
+test("an unload, idle observer or a timestamp cannot certify an interruption", () => {
+    for (const type of ["idle", "notLoaded"])
+        for (const completedAt of [null, 1010]) {
+            assert.equal(
+                runtimePhase(
+                    { type },
+                    { id: "held", status: "interrupted", completedAt, items: [] },
+                ),
+                null,
+            );
+        }
 });

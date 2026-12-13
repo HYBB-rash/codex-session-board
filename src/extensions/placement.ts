@@ -1,16 +1,15 @@
 import type { HostId, LogicalSectionId, SidebarContext, Thread } from "./desktop/connection.js";
 
 export const labels = {
-    unknown: "待判断",
     in_progress: "进行中",
     review: "待审阅",
     deferred: "待处理",
     blocked: "已阻塞",
-    completed: "已完成",
 } as const;
 
 export type BoardState = keyof typeof labels;
-export type BoardMode = "four" | "five" | "legacy";
+export type HistoricalPlacement = BoardState | "unknown" | "completed";
+export type BoardMode = "four";
 export const oldArchiveSection = "待归档";
 
 export const cachedCardAccess = { readOnly: true, canOpen: false, canArchive: false } as const;
@@ -20,15 +19,12 @@ export function migratedState<T>(state: T): Exclude<T, "to_archive"> | "review" 
     return state === "to_archive" ? "review" : (state as Exclude<T, "to_archive">);
 }
 
-export function visibleStates(mode: BoardMode): Record<string, string> {
-    return Object.fromEntries(
-        Object.entries(labels).filter(([state]) => {
-            return (
-                (mode !== "four" || state !== "unknown") &&
-                (mode === "legacy" || state !== "completed")
-            );
-        }),
-    );
+export function activePlacement(state: unknown): BoardState | null {
+    return typeof state === "string" && Object.hasOwn(labels, state) ? (state as BoardState) : null;
+}
+
+export function visibleStates(_mode: BoardMode): Record<BoardState, string> {
+    return { ...labels };
 }
 
 export function uniqueSection(context: SidebarContext, name: string, host?: HostId) {
@@ -116,5 +112,5 @@ export function presentState(
     const name = context.sections.find(({ id }) => id === position.sectionId)?.name;
     if (name === oldArchiveSection) return "review";
     const keys = Object.keys(visibleStates(mode)) as BoardState[];
-    return keys.find((key) => labels[key] === name) ?? (mode === "four" ? null : "unknown");
+    return keys.find((key) => labels[key] === name) ?? null;
 }

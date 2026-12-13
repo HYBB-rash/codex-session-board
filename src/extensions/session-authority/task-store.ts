@@ -170,7 +170,9 @@ function requireEditResult(edit: HostEditOperation, record: CardRecord) {
 }
 
 interface Revision {
-    record: CardRecord;
+    record?: CardRecord;
+    session?: CardRecord;
+    schemaVersion?: 2;
     operation: string;
     confirmedAt: number;
 }
@@ -243,7 +245,12 @@ export function cacheHostTarget<Current>(
 }
 
 function parseRevision(value: Partial<Revision> | null, version: number) {
-    const record = value?.record;
+    const record =
+        value?.schemaVersion === 2 && value.record === undefined
+            ? value.session
+            : value?.schemaVersion === undefined && value?.session === undefined
+              ? value?.record
+              : undefined;
     if (
         !record ||
         record.version !== version ||
@@ -469,6 +476,26 @@ export function createTaskStore(desktop: DesktopConnection) {
             throw taskConflict("同版本的宿主任务读回已变更，请重新核对");
     }
 
+    function verifyObservation(current: Target, thread: string, change?: HostLifecycleWrite) {
+        const phase =
+            change?.kind === "observe"
+                ? change.phase
+                : change?.kind === "intent"
+                  ? change.evidence
+                  : undefined;
+        if (typeof phase !== "object") return;
+        const source = phase.observedOn;
+        if (
+            !source ||
+            source.thread !== thread ||
+            source.scope !== current.scope ||
+            !isUuid(source.visit) ||
+            source.route !== current.connection.hostId ||
+            source.epoch !== current.connection.epoch
+        )
+            throw new Error("本轮执行证据与当前会话或连接不符");
+    }
+
     function validateWrite(
         current: Target,
         thread: string,
@@ -479,6 +506,7 @@ export function createTaskStore(desktop: DesktopConnection) {
     ) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
+        verifyObservation(current, thread, lifecycle);
         if (
             Object.hasOwn(record, "state") ||
             Object.hasOwn(record, "title") ||
@@ -505,7 +533,11 @@ export function createTaskStore(desktop: DesktopConnection) {
         const { version } = record;
         await verify(current, thread, previous);
         const operation = edit?.id ?? crypto.randomUUID();
-        const body = { record, operation, confirmedAt: Date.now() / 1000 };
+        const body: Revision = {
+            ...(record.execution ? { schemaVersion: 2, session: record } : { record }),
+            operation,
+            confirmedAt: Date.now() / 1000,
+        };
         const observed = await journal.revision(current, thread, version, body, beforeCommit);
         if (observed.operation !== operation) throw taskConflict();
         if (edit) await confirmEdit(current, record, observed.record);

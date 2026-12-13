@@ -73,6 +73,8 @@ interface ListArgs {
 type ThreadList = { data: Thread[]; nextCursor: string | null };
 
 interface NativeFixture {
+    timelinePage?: (args: ListArgs) => { data: object[]; nextCursor: string | null };
+    timeline?: (id: ThreadId) => object[];
     hosts: string[];
     accountId?: string;
     remoteHostNames?: SidebarContext["remoteHostNames"];
@@ -105,6 +107,13 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
             return native.list(host, params);
         case "thread/loaded/list":
             return native.loaded?.(host, params) ?? { data: [], nextCursor: null };
+        case "thread/timeline/list":
+            return (
+                native.timelinePage?.(params) ?? {
+                    data: native.timeline?.(params.threadId) ?? [],
+                    nextCursor: null,
+                }
+            );
         case "thread/turns/list":
             return (
                 native.historyPage?.(params) ?? {
@@ -2055,6 +2064,9 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     assert.equal(running?.state, "in_progress");
     thread.status = { type: "idle" };
     turn = { ...turn, status: "interrupted", error: null };
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+    ];
     service.notice(localHostId, first);
     await service.refresh();
     const blocked = service.snapshot().sessions[0];
@@ -2114,6 +2126,9 @@ for (const [kind, status] of [
         };
         native.read = (_host, id) => (id === second ? thread : row(id));
         native.history = (id) => (id === second ? [turn] : []);
+        native.timeline = () => [
+            { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+        ];
         service.notice(localHostId, second);
         await service.refresh();
 
@@ -2428,7 +2443,12 @@ test("resume automatic checks the current turn even when a scan is waiting, and 
     assert.equal(revision().version, deferred.version);
     session.status = { type: "notLoaded" };
     history = [];
-    const stale = (await service.update({ ...revision(), intent: "resume-automatic" })).session;
+    await assert.rejects(
+        service.update({ ...revision(), intent: "resume-automatic" }),
+        /尚未确认当前轮次/,
+    );
+    const [stale] = service.snapshot().sessions;
+    assert(stale);
     assert.equal(stale.state, "deferred");
     assert.equal(stale.version, deferred.version);
     session.status = { type: "active" };
@@ -2522,6 +2542,9 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         assert.equal(card().state, "in_progress");
         now += 3000;
         turn.status = outcome;
+        native.timeline = () => [
+            { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+        ];
         turn.error =
             outcome === "interrupted"
                 ? { message: "Host interruption failed", codexErrorInfo: "other" }
@@ -4511,7 +4534,10 @@ test("obsolete archive settings never schedule native writes on the local or SSH
     let time = 1;
     testContext.mock.method(Date, "now", () => time * 1000);
     const obsolete = { autoArchiveSeconds: 1, remoteAutoArchiveSeconds: 1 };
-    assert.deepEqual(readSettings({ ...settings, ...obsolete }), settings);
+    assert.deepEqual(readSettings({ ...settings, ...obsolete }), {
+        ...settings,
+        taskState: settings.taskState ?? "migration",
+    });
     Object.assign(settings, obsolete);
     const { writes } = archiveFixture(native);
     await service.refresh();
@@ -5346,3 +5372,324 @@ test("the newer Codex summary wins when an updated thread moves across page boun
         );
     }
 });
+
+for (const host of [localHostId, remoteName]) {
+    test(`a weak observer on ${host} cannot end a turn held by a second process`, async (context) => {
+        const writer = fixture(context);
+        const reader = fixture(context);
+        const directory = await taskFilesFixture(context, writer.native);
+        const home = join(directory, "one");
+        await mkdir(home);
+        const thread = row(first, { status: { type: "active" }, updatedAt: Date.now() / 1000 });
+        const turn: Turn = {
+            id: "held",
+            status: "inProgress",
+            items: [{ type: "userMessage", id: "message" }],
+        };
+        let writes = 0;
+        writer.native.list = (_host, { archived }) => ({
+            data: archived ? [] : [thread],
+            nextCursor: null,
+        });
+        writer.native.read = () => thread;
+        writer.native.history = () => [turn];
+        writer.native.archive = () => {
+            writes++;
+        };
+        writer.settings.taskState = reader.settings.taskState = "host";
+        await writer.service.refresh();
+        const [running] = writer.service.snapshot().sessions;
+        assert(running && running.state === "in_progress");
+        const observation = row(first, { updatedAt: thread.updatedAt });
+        Object.assign(reader.native, writer.native, { hosts: [host] });
+        reader.native.read = () => observation;
+        reader.native.list = (_host, { archived }) => ({
+            data: archived ? [] : [observation],
+            nextCursor: null,
+        });
+        reader.native.history = () => [
+            { ...turn, status: turn.status === "inProgress" ? "interrupted" : turn.status },
+        ];
+        for (const type of ["notLoaded", "idle"]) {
+            observation.status = { type };
+            await reader.service.refresh();
+            const snapshot = reader.service.snapshot();
+            assert.equal(snapshot.sessions.length, 0);
+            assert.equal(snapshot.recoveringSessions.length, 1);
+            const id = encodeCardId(host, first);
+            await assert.rejects(
+                reader.service.update({ ...archiveClick(running), id, intent: "defer" }),
+            );
+            await assert.rejects(
+                reader.service.request("/api/archive", { ...archiveClick(running), id }),
+            );
+            assert.equal(writes, 0);
+        }
+        const store = (await readdir(home)).find((name) => name.startsWith("enhancer-tasks-v1-"));
+        assert(store);
+        const versions = async () =>
+            (await readdir(join(home, store)))
+                .filter((name) => name.startsWith(first) && name.endsWith(".json"))
+                .sort();
+        assert.deepEqual(await versions(), [`${first}.1.json`]);
+        turn.status = "completed";
+        thread.status = { type: "idle" };
+        writer.service.notice(localHostId, first);
+        await writer.service.refresh();
+        await reader.service.refresh();
+        for (const { service } of [reader, writer]) {
+            const [finished] = service.snapshot().sessions;
+            assert(finished && finished.canArchive && finished.canDefer);
+            assert.equal(finished.state, "review");
+        }
+        assert.equal((await versions()).length, 2);
+        const final = JSON.parse(await readFile(join(home, store, `${first}.2.json`), "utf8"));
+        assert.equal(final.session.execution.turnId, turn.id);
+        assert.equal(final.session.execution.state, "review");
+    });
+}
+
+test("only an independently confirmed system failure permits deferral and native archive", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const { writes, archivedThreads } = archiveFixture(native);
+    const thread = row(second, { status: { type: "systemError" }, updatedAt: Date.now() / 1000 });
+    native.list = (_host, { archived }) => ({
+        data: archivedThreads.has(second) === archived ? [thread] : [],
+        nextCursor: null,
+    });
+    native.read = () => thread;
+    const turn: Turn = { id: "error", status: "inProgress", items: [] };
+    native.history = () => [turn];
+    await service.refresh();
+    const [busy] = service.snapshot().sessions;
+    assert(busy && !busy.canArchive && !busy.canDefer);
+    turn.status = "failed";
+    service.notice(localHostId, second);
+    await service.refresh();
+    assert.equal(
+        service.snapshot().sessions.some((card) => card.canArchive || card.canDefer),
+        false,
+    );
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: "failed", position: 1 },
+    ];
+    service.notice(localHostId, second);
+    await service.refresh();
+    const [failed] = service.snapshot().sessions;
+    assert(failed && failed.state === "blocked" && failed.canArchive && failed.canDefer);
+    const { session } = await service.update({ ...archiveClick(failed), intent: "defer" });
+    assert.equal(session.state, "deferred");
+    await service.request("/api/archive", archiveClick(session));
+    assert.deepEqual(writes, [second]);
+    assert(archivedThreads.has(second));
+});
+
+test("healthy SSH refresh never publishes temporary recovery while rechecking 33 sessions", {
+    timeout: 15000,
+}, async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await Promise.all(["one", "other"].map((name) => mkdir(join(directory, name))));
+    Object.assign(settings, { taskState: "host", pageSize: 100, historyPerPoll: 20 });
+    native.hosts.push(independentHost);
+    const rows = Array.from({ length: 33 }, () =>
+        row(crypto.randomUUID() as ThreadId, {
+            status: { type: "idle" },
+            updatedAt: Date.now() / 1000,
+        }),
+    );
+    const archive = deferred<void>(),
+        resume = deferred<void>(),
+        inspect = deferred<void>(),
+        finish = deferred<void>();
+    let pending = false;
+    native.list = async (host, { archived, includedThreadIds }) => {
+        if (archived && pending && host === independentHost) {
+            archive.resolve();
+            await resume.promise;
+        }
+        const visible = host === independentHost ? rows.slice(2) : rows.slice(0, 2);
+        return {
+            data: archived
+                ? []
+                : visible.filter((t) => !includedThreadIds || includedThreadIds.includes(t.id)),
+            nextCursor: null,
+        };
+    };
+    native.read = async (host, id) => {
+        if (pending && host === independentHost) {
+            inspect.resolve();
+            await finish.promise;
+        }
+        const thread = rows.find((t) => t.id === id);
+        assert(thread);
+        return thread;
+    };
+    native.history = (id) => [
+        { id: `turn-${id}`, status: "completed", items: [{ id: "input", type: "userMessage" }] },
+    ];
+    for (let i = 0; i < 3; i++) await service.refresh();
+    const samples: number[][] = [];
+    const sample = ({ sessions, recoveringSessions }: ReturnType<typeof service.snapshot>) =>
+        samples.push([sessions.length, recoveringSessions.length]);
+    sample(service.snapshot());
+    const unsubscribe = service.subscribe(sample);
+    pending = true;
+    const refresh = service.refresh();
+    await archive.promise;
+    sample(await service.desktopSnapshot());
+    resume.resolve();
+    await inspect.promise;
+    sample(await service.desktopSnapshot());
+    finish.resolve();
+    await refresh;
+    unsubscribe();
+    sample(service.snapshot());
+    assert.deepEqual(
+        samples,
+        samples.map(() => [33, 0]),
+    );
+});
+
+test("a scoped stop receipt does not end a turn without a durable boundary", async (context) => {
+    const { native, desktop, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const thread = row(first, { status: { type: "active" }, updatedAt: Date.now() / 1000 });
+    const turn: Turn = { id: "target", status: "inProgress", items: [] };
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    native.history = () => [turn];
+    await service.refresh();
+    service.stopReceipt(desktop.capture(localHostId), first, turn.id);
+    thread.status = { type: "idle" };
+    turn.status = "interrupted";
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions.length, 1);
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 2 },
+    ];
+    service.notice(localHostId, first);
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card && card.state === "review" && card.canArchive && card.canDefer);
+    assert.match(card.reason ?? "", /停止/);
+});
+
+for (const [host, version, tail, manual] of [
+    [localHostId, 2, false, false],
+    [remoteName, 8, false, false],
+    [remoteName, 7, true, false],
+    [localHostId, 4, true, true],
+] as const) {
+    test(`an older false interruption at v${version} needs the same input, official branch and durable completion`, async (context) => {
+        const { settings, native, service } = fixture(context);
+        const home = join(await taskFilesFixture(context, native), "one");
+        await mkdir(home);
+        settings.taskState = "host";
+        native.hosts = [host];
+        const turn: Turn = {
+            id: "history",
+            status: "completed",
+            items: [{ id: "message", type: "userMessage" }],
+        };
+        const thread = { ...row(first, { status: { type: "notLoaded" } }), sessionId: second };
+        const scope = createHash("sha256")
+            .update(JSON.stringify(["account", "user"]))
+            .digest("hex");
+        const store = join(home, `enhancer-tasks-v1-${scope}`);
+        await mkdir(store);
+        await writeFile(join(store, "identity"), crypto.randomUUID());
+        const path = (n: number) => join(store, `${first}.${n}.json`);
+        const key = JSON.stringify([turn.id, "blocked", []]);
+        const inputKey = JSON.stringify([turn.id, ["message"]]);
+        const record: CardRecord = {
+            note: "keep",
+            priority: "medium",
+            inputVersion: 1,
+            inputKey,
+            manual,
+            version,
+            phaseKey: key,
+            execution: {
+                key,
+                turnId: turn.id,
+                at: 9,
+                terminal: true,
+                state: "blocked",
+                reason: "本轮执行已中断，原因尚未核实。",
+            },
+            ...(manual && {
+                decision: "defer",
+                deferred: { reason: "keep", sectionVersion: "old" },
+            }),
+        };
+        const original = JSON.stringify({
+            operation: crypto.randomUUID(),
+            record,
+            confirmedAt: 10,
+        });
+        await writeFile(path(version), original);
+        native.list = (_host, { archived }) => ({
+            data: archived ? [] : [thread],
+            nextCursor: null,
+        });
+        native.read = () => thread;
+        native.history = () => [turn];
+        const boundary = {
+            type: "turnCompleted",
+            turnId: turn.id,
+            status: "completed",
+            position: 10,
+        };
+        const refresh = async () => {
+            service.notice(hostId(host) ?? localHostId, first);
+            await service.refresh();
+        };
+        await refresh();
+        assert.equal(service.snapshot().recoveringSessions.length, 1);
+        native.timeline = () => [{ ...boundary, turnId: "other" }];
+        await refresh();
+        assert.equal(service.snapshot().sessions.length, 0);
+        native.timeline = () => [boundary];
+        turn.items = [{ type: "userMessage", id: "changed" }];
+        await refresh();
+        assert.equal(service.snapshot().sessions.length, 0);
+        turn.items = [{ type: "userMessage", id: "message" }];
+        if (tail)
+            native.timelinePage = ({ cursor }) =>
+                cursor
+                    ? { data: [boundary], nextCursor: null }
+                    : {
+                          data: [
+                              {
+                                  type: "item",
+                                  item: { type: "commandExecution" },
+                                  turnId: turn.id,
+                                  position: 11,
+                              },
+                          ],
+                          nextCursor: "older",
+                      };
+        await refresh();
+        await refresh();
+        const [card] = service.snapshot().sessions;
+        assert(card);
+        assert.equal(card.state, manual ? "deferred" : "review");
+        assert.equal(card.version, version + 1);
+        assert.equal(card.note, "keep");
+        assert(card.canArchive);
+        const saved = JSON.parse(await readFile(path(version + 1), "utf8"));
+        assert.equal(saved.schemaVersion, 2);
+        assert.equal(saved.record, undefined);
+        assert.equal(saved.session.execution.termination, "completed");
+        assert.equal(saved.session.priority, "medium");
+        assert.equal(saved.session.manual, manual);
+        assert.equal(saved.session.deferred?.reason, manual ? "keep" : undefined);
+        assert.equal(await readFile(path(version), "utf8"), original);
+    });
+}

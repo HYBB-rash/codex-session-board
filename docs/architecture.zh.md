@@ -42,6 +42,6 @@ flowchart TD
 
 [会话看板](subsystems/session-board.zh.md)按 Codex 宿主或 ChatGPT 工作区核对[会话身份](../src/extensions/desktop/identity.ts)，独立于窗口模式和执行环境。[管理归属](product-principles.zh.md#session-ownership)区分 Codex 所属主机权威和 Chat / Work 安装实例内管理记录。[编辑](subsystems/board-edits.zh.md)和[恢复](subsystems/recovery.zh.md)记录这些来源与看板持久状态之间的时序约束。实现入口见[源码导航](../src/README.zh.md)，现场结论见[验收入口](../acceptance/README.md)。
 
-Codex 本机观察分别核实轮次是否终止和中断原因。[阶段判断](../src/extensions/activity.ts)依据当前轮次身份、原生顺序和读回，确认终止不依赖完成时间。只有执行事实无法核实时才进入恢复区，人工决定保留到经核实的新执行阶段接管。
+Codex 核对把宿主账本、当前连接和执行实例分开。未加载实例可能把执行中的同一轮返回为中断。中断和系统错误下的失败须有同轮持久终止边界，确认本人停止还要求当前窗口的原生操作回执。[阶段判断](../src/extensions/activity.ts)和[恢复](subsystems/recovery.zh.md)分别约束归列和写入。
 
 [看板](../src/runtime/board/authority/cloud-board.ts)根据客户端会话记录的来源标记区分 Chat 和 Work。这里的 `cloud` 指 ChatGPT 工作区的数据通道，不说明执行地点。显式同步与[窗口被动观察](subsystems/session-board.zh.md#client-data)共用身份核对，目录与决定分开提交。目录能跨重启保留，依赖执行事实的操作须在当前访问重验资格。[恢复边界](product-principles.zh.md#connectivity-and-recovery)
