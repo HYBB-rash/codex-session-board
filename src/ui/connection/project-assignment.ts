@@ -121,9 +121,10 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
     }
 
     function acceptAssignment(selected: BoardSession, projectId: string) {
-        retry.delete(selected.id);
         const current = ports.snapshot().sessions.find((row) => matchesSession(selected, row));
-        if (current && current.projectAssignmentRevision === selected.projectAssignmentRevision)
+        if (!current) return;
+        retry.delete(selected.id);
+        if (current.projectAssignmentRevision === selected.projectAssignmentRevision)
             ports.accept({
                 ...current,
                 projectId,
@@ -135,7 +136,8 @@ export function createProjectAssignment(dialog: HTMLDialogElement, ports: Assign
 
     function reportAssignment(selected: BoardSession, projectId: string, cause: unknown) {
         const current = ports.snapshot().sessions.find((row) => matchesSession(selected, row));
-        if (current?.projectId === projectId) acceptAssignment(selected, projectId);
+        if (!current) return;
+        if (current.projectId === projectId) acceptAssignment(selected, projectId);
         else {
             retry.set(selected.id, projectId);
             ports.announce(errorText(cause), true);

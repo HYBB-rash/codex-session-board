@@ -28,7 +28,6 @@ type SessionPatch = Partial<
         | "deferReason"
         | "title"
         | "projectId"
-        | "cloudProject"
         | "archived"
         | "archivedAt"
         | "archiveRestorePending"

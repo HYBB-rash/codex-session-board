@@ -642,7 +642,8 @@ async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
     find('article.card [data-action="adjust"]').click();
     const dialog = await until(() => find("#editor[open]"), "editor did not open");
     const note = dialog.querySelector("#note");
-    note.value = "尚待核对的备注草稿";
+    const draft = "尚待核对的备注草稿";
+    note.value = draft;
     note.dispatchEvent(new child.Event("input", { bubbles: true }));
     const release = holdUpdate();
     dialog.querySelector("#save").click();
@@ -650,22 +651,20 @@ async function checkPlacementDraft({ find, child }, { calls, holdUpdate }) {
         () =>
             calls.length === 3 &&
             !find("#editor[open]") &&
-            find(".card").textContent.includes(note.value),
+            !note.value &&
+            find(".card").textContent.includes(draft),
         "optimistic edit did not close the form and show its note",
     );
     release("stale");
     await until(
         () =>
             find("#feedback.error")?.textContent.includes("草稿已保留") &&
-            !find(".card").textContent.includes(note.value),
+            !find(".card").textContent.includes(draft),
         "failed edit did not restore its note",
     );
     find('article.card [data-action="adjust"]').click();
     const reopened = await until(() => find("#editor[open]"), "failed draft could not be reopened");
-    requireInBrowser(
-        reopened.querySelector("#note").value === "尚待核对的备注草稿",
-        "editor replaced the draft",
-    );
+    requireInBrowser(reopened.querySelector("#note").value === draft, "editor replaced the draft");
     requireQuietPlacement(find);
 }
 
@@ -3254,7 +3253,7 @@ async function disconnectedEditorFixture(mount) {
                 deferred: "待处理",
                 blocked: "已阻塞",
             },
-            sessions: connected ? [remote, local] : [local],
+            sessions: connected ? [{ ...remote }, local] : [local],
             health: {
                 connected: true,
                 nativeVerified: true,
@@ -3294,6 +3293,28 @@ async function disconnectedEditorFixture(mount) {
         root.querySelector("#refresh").click();
         const field = await openRemoteNote(root, title);
         requireInBrowser(field.value === "断线前的备注", "lost unsent remote note");
+        remote.accessId = "replacement";
+        root.querySelector("#refresh").click();
+        await until(
+            () => !root.querySelector("#editor[open]"),
+            "same-ID reconnection retained old editor",
+        );
+        requireInBrowser(
+            !root.querySelector("#note").value && !root.querySelector("#notice").textContent,
+            "hidden editor retained data in revoked DOM",
+        );
+        const localTitle = () =>
+            [...root.querySelectorAll(".card-title")].find((item) =>
+                item.textContent.includes(local.title),
+            );
+        await enterRemoteNote(root, localTitle);
+        connected = false;
+        root.querySelector("#refresh").click();
+        await until(() => !title(), "remote did not disconnect");
+        requireInBrowser(
+            root.querySelector("#editor[open] #note")?.value === "断线前的备注",
+            "neighbor withdrawal disrupted the active editor",
+        );
     } finally {
         unmount();
     }
@@ -4429,18 +4450,22 @@ async function assignCodexProject(host) {
         return write;
     }
 
+    card.accessId = "first";
     card.projectAssignmentRevision = "before-reconnect";
     refresh();
     const stale = await submit("before-reconnect");
     await until(() => displayed()?.textContent.includes(label), "missing optimistic assignment");
+    card.accessId = "second";
     card.projectAssignmentRevision = "after-reconnect";
     refresh();
     await until(() => !displayed()?.textContent.includes(label), "old assignment covered new card");
     stale.resolve({ ok: true });
     await until(action, "old receipt removed the current assignment action");
+    await sleep(40);
     requireInBrowser(
-        !displayed()?.textContent.includes(label),
-        "old receipt restored the assignment",
+        !displayed()?.textContent.includes(label) &&
+            !document.querySelector("#feedback").textContent.includes("已分配项目"),
+        "old receipt restored or reported a retired assignment",
     );
     const fresh = await submit("after-reconnect");
     card.projectId = projectId;

@@ -179,6 +179,11 @@ function closed() {
     const edit = active.value;
     active.value = undefined;
     awaitingRename.value = undefined;
+    title.value = "";
+    notice.value = "";
+    editedNote.value = undefined;
+    editedDeferReason.value = undefined;
+    retained = null;
     if (edit) edit.ports.closed(edit.card);
 }
 
@@ -279,7 +284,7 @@ async function submit(action: "save" | "refresh") {
 
 async function saveEdit(edit: Edit, reason: string | undefined) {
     const { card, ports } = edit;
-    const current = () => !props.confirmBeforeClose || active.value?.visit === edit.visit;
+    const current = () => ports.present(card) && (!props.confirmBeforeClose || active.value?.visit === edit.visit);
     const stateChoice = state.value;
     const content = note.value;
     const target = card.lifecycleManaged ? (stateChoice === "auto" ? null : stateChoice) : undefined;
