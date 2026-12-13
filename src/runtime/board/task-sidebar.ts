@@ -18,7 +18,7 @@ export function createTaskSidebarBoard(
 ) {
     const cloudEnabled = (scope: string) => board.cloudAccount()?.accountScope === scope;
     function enabled(snapshot: BaseSnapshot) {
-        return snapshot.taskSidebar && cloudEnabled(snapshot.accountScope);
+        return cloudEnabled(snapshot.accountScope);
     }
 
     function read(snapshot: TaskSidebarSnapshot): Promise<TaskSidebarSnapshot> {

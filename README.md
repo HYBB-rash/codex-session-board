@@ -1,6 +1,6 @@
 # Codex Enhancer 会话看板
 
-从 Codex 的 Enhancer 侧栏打开会话看板。看板复用当前窗口的本机与远程连接。旧兼容模式沿用 Codex 原生侧栏分区。Fedora、macOS 和 Windows 可从独立的增强入口接入现有 Codex 窗口。目标行为见[产品原则](docs/product-principles.zh.md)。
+从增强入口启动后，在左上角的原生模式菜单选择 Enhancer，再从任务侧栏展开会话看板。看板复用当前窗口的本机与远程连接。旧兼容模式沿用 Codex 原生侧栏分区。Fedora、macOS 和 Windows 可从独立的增强入口接入现有 Codex 窗口。目标行为见[产品原则](docs/product-principles.zh.md)。
 
 ## 安装和打开
 
@@ -56,7 +56,7 @@ node dist/bin/codex-enhancer.js install --copy
 node dist/bin/codex-enhancer.js launch
 ```
 
-安装器把客户端复制到本目录的 `state/`，只给副本的启动入口加 Loader。登录后，从侧栏打开「会话看板」。通过 Codex 的远程连接设置连接主机。旧兼容模式的状态列使用同名的原生侧栏分区，缺少时可在原生侧栏登记。远程项目尚未在该桌面登记目录时，「新建会话」和「新建 TODO」会打开 Codex 的项目登记对话框。确认登记后，回到看板选同一主机和项目即可打开 TODO 输入页。
+安装器把客户端复制到本目录的 `state/`，只给副本的启动入口加 Loader。登录后，在左上角选择 Enhancer。通过 Codex 的远程连接设置连接主机。旧兼容模式的状态列使用同名的原生侧栏分区，缺少时可在原生侧栏登记。远程项目尚未在该桌面登记目录时，「新建会话」和「新建 TODO」会打开 Codex 的项目登记对话框。确认登记后，回到看板选同一主机和项目即可打开 TODO 输入页。
 
 独立验收时可用 `CODEX_ENHANCER_SOURCE` 指定已校验的官方客户端解包目录，启动时可用 `CODEX_CLI_PATH` 指定客户端使用的 Codex 命令路径。Linux 副本默认使用客户端随包命令，在 `XDG_RUNTIME_DIR` 下使用独立的桌面 socket。用 `CODEX_ENHANCER_BRIDGE_SOCKET` 可指定该副本的 socket 路径。相对命令和 socket 路径以调用启动器的目录为准。
 
@@ -80,7 +80,7 @@ node dist/bin/codex-enhancer.js official stop
 node dist/bin/codex-enhancer.js official install-launcher
 ```
 
-`start` 启动并显示官方窗口，等原生侧栏出现后挂载「会话看板」入口，并保持看板服务运行。原生侧栏入口、看板页面、打开会话和拖拽移卡都走官方窗口自己的登录和连接，看板服务退出不会带走 Codex 窗口。调试端口只绑定 `127.0.0.1`，端口文件位于 Electron 用户目录，启动记录写在 `state/official/launch.json`，权限为 `0600`。
+`start` 启动并显示官方窗口，等原生侧栏出现后接入模式菜单，并保持看板服务运行。原生侧栏入口、看板页面、打开会话和拖拽移卡都走官方窗口自己的登录和连接，看板服务退出不会带走 Codex 窗口。调试端口只绑定 `127.0.0.1`，端口文件位于 Electron 用户目录，启动记录写在 `state/official/launch.json`，权限为 `0600`。
 
 `install-launcher` 生成 `~/Applications/Codex 看板.app`。把日常 Dock 图标换成它，启动时会自动执行 `official start`。第一次切换需要完全退出当前 Codex，再从新图标启动。`official check` 只读回账号、原生侧栏分区和已连接主机。
 
@@ -162,13 +162,13 @@ node dist/bin/codex-session-board.js mcp
 
 MCP 配置见 [.mcp.json](.mcp.json)。从另一目录调用时可以指定 `--state-dir`，或把 `CODEX_ENHANCER_STATE_DIR` 指向 Enhancer 的 `state/`。`stop` 核对实例后关闭网页服务。重新启动 Enhancer 可恢复网页服务。
 
-在 Codex 桌面端，从 Enhancer 侧栏的「会话看板」打开页面。
+从增强入口启动，左上角保留官方的 ChatGPT 和 Codex，另有 Enhancer。部分账号的 ChatGPT 显示为 ChatGPT Work。选择 Enhancer 只切换侧栏。原版入口不加载增强层。已测版本见[三模式验收](acceptance/native-modes.zh.md)。
 
 ## 设置与迁移
 
 增强入口首次创建 `state/session-board/` 时启用宿主账本。已有目录沿用原配置，即使其中没有 `config.json`。兼容模式仍可在 `config.json` 中设置 `mode`（`four`、`five` 或 `legacy`）。卡片标题右侧的「归档会话」执行单条 Codex 归档，顶部「已归档会话」用于查找、查看和恢复已确认的归档会话。
 
-macOS 官方窗口默认显示任务分区切换、项目范围、宽版看板入口和「近期结果」。可分别用 `taskSidebar: false` 和 `recentResults: false` 关闭任务侧栏和近期结果。已有状态和备注沿用原有存储，切换到主机共享任务状态时按[主机任务迁移流程](scripts/host-task-migration.md)核对后启用。
+任务侧栏的项目范围与模式独立，旧的 `taskSidebar` 配置不决定模式。macOS 官方窗口默认显示「近期结果」，可用 `recentResults: false` 关闭。已有状态和备注沿用原有存储，切换到主机共享任务状态时按[主机任务迁移流程](scripts/host-task-migration.md)核对后启用。
 
 升级时先保留原生「待归档」分区，再从当前 Enhancer 的 CLI 生成只读迁移清单。
 

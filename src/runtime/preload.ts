@@ -481,7 +481,7 @@ function startSessionServices(
             );
             const unmount = mountTasks(
                 {
-                    container,
+                    ...surface,
                     setNativeSectionsHidden(visible) {
                         surface.setNativeSectionsHidden(visible);
                         mainTurn.show(visible);

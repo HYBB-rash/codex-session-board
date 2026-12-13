@@ -1081,6 +1081,8 @@ const fixture = `<!doctype html>
 const modules = [
     "../object.js",
     "./host.js",
+    "../extensions/desktop/product-mode.js",
+    "./mode-menu.js",
     "./registry.js",
     "./requests.js",
     "./conversation-actions.js",
