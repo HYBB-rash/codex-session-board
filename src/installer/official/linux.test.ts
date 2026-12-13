@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    cpSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { assertLinuxSource } from "../detect.js";
 import { isOfficialRpm, requireCompatibleBuild } from "../official-rpm.js";
+import { versionManifest } from "../release/manifest.js";
 import { isDesktopUrl } from "./linux-command.js";
 import { canManageEntry, removeLegacyEntry, stockEntry } from "./linux-install.js";
 import { linuxDataDir } from "./linux-launch.js";
@@ -58,6 +68,77 @@ test("the original launcher keeps protocol handlers and RPM desktop actions", ()
     assert.match(entry, /^MimeType=x-scheme-handler\/codex;$/m);
     assert.match(entry, /\[Desktop Action Update\]\nExec=updater/);
     assert.doesNotMatch(entry, /^DBusActivatable=/m);
+});
+
+function linuxRpmFixture(context: TestContext) {
+    const home = mkdtempSync(join(tmpdir(), "enhancer-rpm-"));
+    const env = process.env;
+    context.after(() => {
+        process.env = env;
+        rmSync(home, { recursive: true, force: true });
+    });
+    process.env = {
+        ...env,
+        HOME: home,
+        XDG_CONFIG_HOME: home,
+        XDG_DATA_HOME: home,
+        XDG_STATE_HOME: home,
+        XDG_SESSION_TYPE: "wayland",
+        WAYLAND_DISPLAY: "wayland-1",
+        NIXOS_OZONE_WL: "1",
+    };
+    const root = join(home, "codex-enhancer", "official");
+    const dist = join(root, "dist");
+    cpSync(join(__dirname, "../.."), dist, { recursive: true });
+    const manifest = versionManifest(dist, "1.0.0", "linux-x86_64");
+    writeFileSync(join(root, "release.json"), JSON.stringify(manifest));
+    const load = createRequire(join(dist, "installer", "official", "linux-install.js"));
+    const installer = load("./linux-install.js") as typeof import("./linux-install.js");
+    const target = load("../in-place/target.js") as typeof import("../in-place/target.js");
+    const inPlace = load("../in-place/index.js") as typeof import("../in-place/index.js");
+    const processes = load("./linux-process.js") as typeof import("./linux-process.js");
+    context.mock.method(inPlace, "inPlaceStatus", () => ({ kind: "not-installed" }));
+    context.mock.method(target, "requireCompatibleRpm", () => {});
+    context.mock.method(processes, "linuxDesktopProcesses", () => []);
+    const files = load("node:fs") as typeof import("node:fs");
+    const read = files.readFileSync;
+    context.mock.method(files, "readFileSync", (...args: Parameters<typeof read>) =>
+        args[0] === "/usr/share/applications/chatgpt.desktop"
+            ? "[Desktop Entry]\nExec=chatgpt %U\n"
+            : read(...args),
+    );
+    assert.equal(installer.linuxOfficialRoot, root);
+    return {
+        install: () => installer.installLinuxLauncher(root),
+        launcher: load("./launch.js") as typeof import("./launch.js"),
+        commands: load("node:child_process") as typeof import("node:child_process"),
+    };
+}
+
+test("the installed Linux Enhancer leaves display and input method selection to the RPM", {
+    skip: process.platform !== "linux" || process.arch !== "x64",
+}, async (context) => {
+    const { install, launcher, commands } = linuxRpmFixture(context);
+    const { path } = install();
+    const entry = readFileSync(path, "utf8");
+    assert.match(entry, /^Exec="[^"]+" "[^"]+\/codex-enhancer\.js" official desktop start$/m);
+    writeFileSync(path, entry.replace("desktop start", "desktop start --enable-wayland-ime"));
+    install();
+    assert.equal(readFileSync(path, "utf8"), entry);
+
+    const intercepted = new Error("captured RPM launch");
+    const spawn = context.mock.method(commands, "spawn", () => {
+        throw intercepted;
+    });
+    await assert.rejects(launcher.launchOfficial({}), intercepted);
+    assert.deepEqual(spawn.mock.calls[0]?.arguments.slice(0, 2), [
+        "/usr/lib/chatgpt/codex-launcher",
+        [
+            "--class=codex-enhancer",
+            "--remote-debugging-port=0",
+            "--remote-debugging-address=127.0.0.1",
+        ],
+    ]);
 });
 
 test("old board data publishes as a unit and retains destination edits on retry", (context) => {
