@@ -29,3 +29,5 @@ After reconnect or restart, verify ledger identity and versions, then each recor
 ## Cloud turn verification
 
 [Ledger access](../../src/runtime/board/authority/cloud-ledger.test.ts) ends on identity change or failed verification even with the board closed. Returning workspaces retain records. Disconnect retires submissions, confirmations and edit scopes but preserves pending operations. Backoff applies per visit, phase and revision until manual refresh. Ordered receipts authorize observation, while edits require client details. [Receipts](../../src/runtime/board/authority/cloud-record-evidence.ts) · [Regression](../../src/runtime/board/authority/cloud-client-board.test.ts)
+
+The [window runtime](../../src/runtime/preload.ts) retires directory access on an offline event. A page can return after reconnection. Newer native receipts during pagination supersede only their own summaries, preserving other sessions for verification.
