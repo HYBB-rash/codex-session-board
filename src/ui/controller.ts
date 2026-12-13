@@ -128,9 +128,8 @@ export function startBoardPage(
     const cloudSettingPending = ref(false);
     const syncPending = ref(false);
     const cloudSettingError = ref("");
-    let generation = 0;
     let readError: string | null = null;
-    let reading: { generation: number; promise: Promise<void> } | undefined;
+    let reading: { promise: Promise<void>; controller: AbortController } | undefined;
     let openingSession = false;
     let visible = true;
 
@@ -297,6 +296,9 @@ export function startBoardPage(
             ...page,
             canChange: canChangeColumnSort,
             setSaving,
+            showSorts(columnSorts) {
+                accepted.value = { ...snapshot(), columnSorts };
+            },
         });
         return mountBoard(
             {
@@ -410,7 +412,8 @@ export function startBoardPage(
     const readsLocked = () => savingNow();
 
     function invalidateSnapshot() {
-        return ++generation;
+        reading?.controller.abort();
+        reading = undefined;
     }
 
     function reportReadError(cause: unknown) {
@@ -440,10 +443,15 @@ export function startBoardPage(
         );
     }
 
-    async function readSnapshot(requested: number) {
+    async function readSnapshot(signal: AbortSignal) {
         try {
-            const next = (await request("/api/sessions")) as BoardSnapshot;
-            if (requested !== generation || lifetime.signal.aborted) return;
+            const next = (await request(
+                "/api/sessions",
+                undefined,
+                undefined,
+                signal,
+            )) as BoardSnapshot;
+            if (signal.aborted || lifetime.signal.aborted) return;
             const { accountScope, offline } = snapshot();
             const accountChanged =
                 accountScope !== undefined &&
@@ -456,19 +464,19 @@ export function startBoardPage(
             if (replaceBoard) replaceAccount(next);
             else applySnapshot(next);
         } catch (cause) {
-            if (requested !== generation || readsLocked()) return;
+            if (signal.aborted || readsLocked()) return;
             reportReadError(cause);
         }
     }
 
     function load() {
         if (lifetime.signal.aborted) return Promise.resolve();
-        if (reading?.generation === generation) return reading.promise;
-        const requested = invalidateSnapshot();
-        const promise = readSnapshot(requested).finally(() => {
-            if (reading?.generation === requested) reading = undefined;
+        if (reading) return reading.promise;
+        const controller = new AbortController();
+        const promise = readSnapshot(controller.signal).finally(() => {
+            if (reading?.controller === controller) reading = undefined;
         });
-        reading = { generation: requested, promise };
+        reading = { promise, controller };
         return promise;
     }
 
@@ -732,6 +740,10 @@ export function startBoardPage(
         },
         { signal: lifetime.signal },
     );
+    if (entry === "web") {
+        window.addEventListener("offline", reload, { signal: lifetime.signal });
+        window.addEventListener("online", reload, { signal: lifetime.signal });
+    }
     if (initial) applySnapshot(initial);
     else void load();
 

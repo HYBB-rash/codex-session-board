@@ -5068,3 +5068,157 @@ async function nativeSettingsFixture(mount) {
 
 test("remote settings open once without sending a fictitious status action", (context) =>
     desktopBoardCheck(context, nativeSettingsFixture, []));
+
+async function browserRevocation(host, reason) {
+    const find = (selector) => document.querySelector(selector);
+    const target = () => find(`[data-id="${host.card.id}"] .card-title`);
+    (await until(target, "initial card missing")).click();
+    const pending = await until(() => host.previewReads[0], "missing preview request");
+    const request = window.fetch;
+    let reads = 0;
+    window.fetch = async (path, options) => {
+        if (path !== "/api/sessions" || ++reads !== 1) return request(path, options);
+        if (reason === "offline") throw new TypeError("unreachable");
+        return new Response("access denied", { status: reason });
+    };
+    if (reason === "offline") window.dispatchEvent(new Event("offline"));
+    else find("#refresh").click();
+    await until(
+        () => !target() && pending.signal.aborted,
+        "revoked web board kept a reader or card",
+        15,
+    );
+    host.card.title = "重新核对后的会话";
+    host.card.accessId = "next";
+    window.dispatchEvent(new Event("online"));
+    await until(
+        () => target()?.textContent.includes(host.card.title),
+        "web board did not recheck on reconnect",
+        15,
+    );
+    pending.resolve({ turnId: "old", html: "过期正文", inProgress: false });
+    await sleep(100);
+    requireInBrowser(
+        !find("#reply-text").textContent && find("#reply-reader").hidden && reads === 2,
+        "old preview or duplicate board reads after reconnection",
+    );
+}
+for (const reason of [401, 403, "offline"]) {
+    test(`browser revocation (${reason}) removes session access and rechecks once on reconnect`, (context) =>
+        isolatedWebCheck(context, browserRevocation, reason));
+}
+
+async function restoredPage(host) {
+    const find = (selector) => document.querySelector(selector);
+    const target = () => find(`[data-id="${host.card.id}"] .card-title`);
+    const visit = (name) =>
+        window.dispatchEvent(new PageTransitionEvent(name, { persisted: true }));
+    await until(target, "initial card missing");
+    const request = window.fetch;
+    const pending = [];
+    let hold = true;
+    let reads = 0;
+    window.fetch = async (path, options) => {
+        if (path === "/api/sessions") {
+            reads++;
+            if (hold) {
+                const result = { ...Promise.withResolvers(), signal: options.signal };
+                pending.push(result);
+                const reply = await request(path, options);
+                await result.promise;
+                return reply;
+            }
+        }
+        return request(path, options);
+    };
+    for (let index = 0; index < 3; index++) {
+        hold = true;
+        target().click();
+        const preview = await until(() => host.previewReads[index], "preview missing");
+        find("#refresh").click();
+        const snapshot = await until(() => pending[index], "board read missing");
+        visit("pagehide");
+        requireInBrowser(
+            !target() && preview.signal.aborted && snapshot.signal?.aborted,
+            "pagehide kept a live reader",
+        );
+        host.card.title = `重新进入 ${index}`;
+        host.card.accessId = `current-${index}`;
+        hold = false;
+        visit("pageshow");
+        await until(
+            () => target()?.textContent.includes(host.card.title),
+            "restored page did not recheck its account",
+        );
+        preview.resolve({ turnId: "old", html: "过期正文", inProgress: false });
+        snapshot.resolve();
+        await sleep(80);
+        requireInBrowser(
+            document.querySelectorAll(".board-page").length === 1 &&
+                target().textContent.includes(host.card.title) &&
+                !find("#reply-text").textContent &&
+                reads === 2 * (index + 1),
+            "page restoration duplicated a subscription or accepted stale content",
+        );
+    }
+}
+test("restoring a cached page discards suspended readers and mounts one fresh board", (context) =>
+    isolatedWebCheck(context, restoredPage));
+
+async function independentSort(mount) {
+    const panel = document.querySelector("main");
+    const first = {
+        accountScope: "fixture",
+        states: { review: "待审阅" },
+        sessions: [{ ...initialCard(), accessId: "first" }],
+        health: {},
+        projectCatalog: { loaded: true, items: [] },
+    };
+    const newer = {
+        ...first,
+        sessions: [{ ...initialCard(), title: "下一次访问", accessId: "next" }],
+        columnSorts: { review: { field: "created_at", direction: "desc", version: 5 } },
+    };
+    const saving = Promise.withResolvers();
+    const changed = Promise.withResolvers();
+    let reads = 0;
+    let edit;
+    const unmount = mount(
+        panel,
+        async (path, body) => {
+            if (path === "/api/sessions") return [first, newer][reads++] ?? changed.promise;
+            if (path === "/api/column-sort") {
+                edit = body;
+                return saving.promise;
+            }
+            return {};
+        },
+        () => {},
+        { open() {}, close() {} },
+    );
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const trigger = () => find("#column-review .column-sort");
+    try {
+        (await until(trigger, "missing sort control")).click();
+        find('#sort-review [data-direction="asc"]').click();
+        await until(() => edit && trigger().value === "asc", "sort was not staged");
+        requireInBrowser(!first.columnSorts, "sorting altered the published snapshot");
+        find("#refresh").click();
+        await until(
+            () => find(".card-title").textContent.includes("下一次访问"),
+            "new visit missing",
+        );
+        saving.resolve({ ok: true, state: edit.state, preference: { ...edit, version: 1 } });
+        await until(() => reads >= 3 && !trigger().disabled, "sort did not settle");
+        requireInBrowser(
+            newer.columnSorts.review.version === 5 && trigger().value === "desc",
+            "a late sort acknowledgement replaced a newer publication",
+        );
+    } finally {
+        unmount();
+        changed.resolve(newer);
+    }
+}
+test("optimistic sorting and its receipt stay separate from published snapshots", (context) =>
+    desktopBoardCheck(context, independentSort, []));
