@@ -39,6 +39,7 @@ async function inspectWindow() {
     const loader = (await import(entry.src)).__webpack_require__;
     const scope = loader("iDH4").lv().scope;
     const catalog = loader("GaA7").appServices.localThreadCatalog;
+    const status = await catalog.readStatus();
     const page = await catalog.readPage({
         hostId: "local",
         limit: 100,
@@ -53,7 +54,11 @@ async function inspectWindow() {
             fetches.push(key);
     });
     window.cloudProbeFixture = { client: scope.queryClient, fetches, stop, loader, catalog };
-    return { localPage: Array.isArray(page.entries), cursor: "nextCursor" in page };
+    return {
+        localPage: Array.isArray(page.entries),
+        cursor: "nextCursor" in page,
+        hosts: Array.isArray(status.hosts),
+    };
 }
 
 function seedCache(accountId) {
@@ -91,6 +96,8 @@ function seedDirectory({ account, markers, routes, id }) {
             conversationOrigin: "tpp",
         },
     ];
+    const chat = { ...entries[0], threadId: crypto.randomUUID(), conversationOrigin: null };
+    const added = { ...chat, threadId: crypto.randomUUID() };
     const service = loader("GaA7").appServices;
     const fixture = Object.create(catalog, {
         readStatus: { value: async () => ({ hosts: [{ hostId, revision: 1, isComplete: true }] }) },
@@ -98,7 +105,15 @@ function seedDirectory({ account, markers, routes, id }) {
             value: async (input) => {
                 if (input.sourceHistory !== false || input.hostId !== hostId)
                     throw Error("unexpected catalog access");
-                return { entries, nextCursor: null };
+                if (!input.cursor) return { entries: [...entries, chat], nextCursor: "second" };
+                if (input.cursor !== "second") throw Error("invalid test cursor");
+                const mode = window.cloudProbeFixture.mode;
+                const overlap =
+                    mode === "conflict" ? { ...chat, conversationOrigin: "tpp" } : entries[0];
+                return {
+                    entries: [overlap, added],
+                    nextCursor: mode === "repeat" ? "second" : null,
+                };
             },
         },
     });
@@ -159,8 +174,9 @@ async function verifyClientData(client, account) {
     assert.equal(directory.coverage, "local");
     assert.equal(directory.conversations[0]?.activity?.phase?.state, "review");
     assert(!JSON.stringify(directory).includes("fixture-only text"));
-    const row = await read({ action: "read", id });
+    const row = await read({ action: "read", id, expectedOrigin: "tpp" });
     assert.equal(row.id, id);
+    const simulated = await verifyPages(client, read, directory, id);
     await client.call(
         (id) =>
             window.cloudProbeFixture.client.removeQueries({
@@ -175,13 +191,42 @@ async function verifyClientData(client, account) {
     assert.equal(offline.coverage, "offline");
     assert.deepEqual(offline.conversations, []);
     assert.deepEqual(native, { actions: true, route: true });
-    return native;
+    return { ...native, simulated };
+}
+
+async function verifyPages(client, read, directory, id) {
+    const ids = directory.conversations.map((row) => row.id);
+    assert.deepEqual(directory.issues, []);
+    assert.equal(ids.length, 3);
+    assert.equal(new Set(ids).size, 3);
+    await assert.rejects(read({ action: "read", id, expectedOrigin: null }), /来源/);
+    await client.evaluate('window.cloudProbeFixture.mode = "conflict"');
+    const conflict = await read({ action: "client-directory" });
+    assert.deepEqual(conflict.conflicts, [ids[1]]);
+    assert.deepEqual(
+        conflict.conversations.map((row) => row.id),
+        [id, ids[2]],
+    );
+    assert.match(conflict.issues.join(), /冲突/);
+    await client.evaluate('window.cloudProbeFixture.mode = "repeat"');
+    const partial = await read({ action: "client-directory" });
+    assert.deepEqual(
+        partial.conversations.map((row) => row.id),
+        ids,
+    );
+    assert.match(partial.issues.join(), /游标/);
+    await client.evaluate("delete window.cloudProbeFixture.mode");
+    return {
+        overlap: ids.length,
+        unaffected: conflict.conversations.length,
+        repeatedCursor: partial.conversations.length,
+    };
 }
 
 async function run(client) {
     const account = await seedIdentity(client);
     const local = await client.call(inspectWindow);
-    assert.deepEqual(local, { localPage: true, cursor: true });
+    assert.deepEqual(local, { localPage: true, cursor: true, hosts: true });
     const cold = probe();
     assert.equal(cold.directory.state, "not-attached");
     assert.equal(cold.cache.work.queries, 1);
