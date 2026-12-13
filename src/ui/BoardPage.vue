@@ -55,7 +55,7 @@
                 <button
                     id="new-session" class="primary" type="button" title="打开新建会话页，不发送输入"
                     :disabled="board?.busy()" @click="board?.newTarget.open()">＋ 新建会话</button>
-                <button v-if="collapse" id="board-collapse" type="button" class="quiet"
+                <button v-if="collapse" id="board-collapse" type="button" class="board-handle" aria-expanded="true"
                         aria-label="收回会话看板" title="收回会话看板" @click="collapse">‹</button>
             </div>
         </header>

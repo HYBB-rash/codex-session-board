@@ -64,6 +64,30 @@ button:hover,
 .dropdown-option:is([aria-checked="true"], [aria-selected="true"]) {
     background: var(--subtle);
 }
+:is(#board-collapse, #board-expand).board-handle {
+    position: fixed;
+    z-index: 10;
+    inset: var(--drawer-middle, 50%) auto auto var(--drawer-edge, 0px);
+    translate: 0 -50%;
+    width: 20px;
+    height: 58px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    border-radius: 0 10px 10px 0;
+    background: color-mix(in srgb, var(--bg) 92%, currentColor);
+    color: var(--muted);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+    transition:
+        background-color 140ms,
+        color 140ms;
+}
+:is(#board-collapse, #board-expand).board-handle:is(:hover, :focus-visible) {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--bg) 85%, currentColor);
+}
 button:disabled {
     opacity: 0.5;
     cursor: default;

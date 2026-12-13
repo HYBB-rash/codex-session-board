@@ -207,9 +207,7 @@ details[open] > .task-disclosure::after {
     cursor: pointer;
 }
 
-.task-tools #board-expand {
-    width: 30px;
-    min-height: 30px;
-    cursor: pointer;
-    font-size: 1.15rem;
+.task-tools .board-handle#board-expand {
+    translate: -100% -50%;
+    border-radius: 10px 0 0 10px;
 }

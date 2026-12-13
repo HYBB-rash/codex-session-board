@@ -1171,7 +1171,10 @@ function render(host: HostState): void {
     try {
         if (host.page && !host.page.panel.isConnected) closePage(host, "target-changed");
         host.tasks?.reconcile(!!host.page?.drawer);
-        const modes = host.modes?.reconcile(host.tasks?.container, nativeModeControl());
+        const modes = host.modes?.reconcile(
+            host.tasks?.container,
+            nativeModeControl(!!host.page?.drawer),
+        );
         if (host.page?.drawer) {
             place(host);
             return;
@@ -1286,17 +1289,7 @@ export function startUiHost(options: UiHostOptions, owner?: AbortSignal): UiHost
     const mountTasks = options.mountTasks;
     if (mountTasks) {
         host.modes = createModeMenu(
-            () =>
-                decideInteraction(
-                    {
-                        surface: host.page?.conversation
-                            ? "conversation"
-                            : host.page?.drawer
-                              ? "drawer"
-                              : "native",
-                    },
-                    "switch-mode",
-                ).allowed,
+            () => decideInteraction(currentInteraction(host), "switch-mode").allowed,
             (active) => {
                 if (!active && host.page?.drawer) collapseBoard(host);
                 host.tasks?.show(active);

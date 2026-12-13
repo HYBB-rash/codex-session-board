@@ -1,11 +1,12 @@
 <template>
-<div v-if="model" ref="taskList" v-show="showEnhancer" :key="model.accountScope" class="tasks">
+<div ref="taskList" v-show="showEnhancer" class="tasks">
     <div class="task-tools">
-        <Selection v-if="showEnhancer" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
+        <Selection v-if="showEnhancer && model" :key="model.accountScope" id="sidebar-project-scope" label="侧栏项目范围" :options="projectOptions"
                    :selected="scope" :search="projectSearch" @choose="scope = $event" />
-        <button id="board-expand" type="button" aria-label="展开会话看板" title="展开会话看板"
+        <button id="board-expand" type="button" class="board-handle" aria-expanded="false" aria-label="展开会话看板" title="展开会话看板"
                 @click="expand($event.currentTarget as HTMLElement)">›</button>
     </div>
+    <p v-if="!model" class="task-hint" role="status">{{ loading }}</p>
     <p v-if="scope === 'follow' && followedProject === undefined" class="task-hint" role="status">
         当前会话的项目待确认，暂显示全部。
     </p>
@@ -14,7 +15,7 @@
     </p>
     <p v-if="message" class="task-hint task-error" role="alert">{{ message }}</p>
     <p
-        v-for="host in model.health.unsupportedRemoteHosts"
+        v-for="host in model?.health.unsupportedRemoteHosts"
         :key="host.hostId"
         class="task-hint"
         role="status">
@@ -109,7 +110,8 @@ watch(() => model.value?.accountScope, (next, previous) => {
     if (previous !== undefined && next !== previous) scope.value = "all";
 });
 const openByStatus = ref<Record<string, boolean>>({});
-const showEnhancer = computed(() => !!model.value && active.value);
+const showEnhancer = computed(() => active.value);
+const loading = ref("正在读取会话…");
 const message = ref("");
 const editor = useTemplateRef("editor");
 const taskList = useTemplateRef("taskList");
@@ -125,9 +127,14 @@ watch(
     (visible) => {
         if (!visible) endDrag();
         setEnhancerVisible(visible);
-        if (visible) void board.refresh().catch(() => {});
+        if (visible) {
+            loading.value = "正在读取会话…";
+            void board.refresh().catch(() => {
+                loading.value = "暂时无法读取会话，请在看板查看连接详情。";
+            });
+        }
     },
-    { flush: "post" },
+    { immediate: true, flush: "post" },
 );
 
 const projected = computed(() => {

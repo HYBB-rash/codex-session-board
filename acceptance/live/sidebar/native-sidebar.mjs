@@ -135,7 +135,10 @@ async function view(client, mode) {
             () => client.evaluate(`${modeControl}.ariaExpanded === 'true'`),
             "open mode menu",
         );
-        await client.button("ChatGPT Work");
+        await clickControl(
+            client,
+            `document.getElementById(${modeControl}.getAttribute('aria-controls')).querySelector('[role=menuitem]')`,
+        );
     }
     await until(
         async () => (await dom(client, section).visible()) === (mode === "native"),
@@ -684,7 +687,6 @@ async function runInteractions(client, first) {
 
 async function run(client) {
     await shell(client);
-    await seedIdentity(client);
     await board(client);
     await view(client, "native");
     const first = await sendOrdinary(client, "sidebar acceptance ordinary first thread");

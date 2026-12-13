@@ -33,13 +33,13 @@ export function usesWindowRpc() {
     return [...windowRpcBuilds.values()].includes(build);
 }
 
-export function nativeModeControl(): HTMLButtonElement | undefined {
+export function nativeModeControl(covered = false): HTMLButtonElement | undefined {
     const build = rendererBuild();
     if (build === "legacy" || build === "ambiguous-renderer") return;
     const selector =
         '[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]';
     const controls = [...document.querySelectorAll<HTMLButtonElement>(selector)].filter((control) =>
-        control.checkVisibility({ visibilityProperty: true }),
+        control.checkVisibility({ visibilityProperty: !covered }),
     );
     return controls.length === 1 ? controls[0] : undefined;
 }
@@ -92,12 +92,48 @@ function sectionVisibilityStyle() {
     return style;
 }
 
+function pinHandle(container: HTMLElement) {
+    let sidebar: HTMLElement | null = null;
+    function place() {
+        const bounds = sidebar?.getBoundingClientRect();
+        const button = container.shadowRoot?.getElementById("board-expand");
+        if (!button || !bounds?.width) return;
+        const rect = button.getBoundingClientRect();
+        if (!rect.width) return;
+        const edge = button.offsetLeft + bounds.right - rect.right;
+        const middle = button.offsetTop + bounds.top - rect.top + (bounds.height - rect.height) / 2;
+        container.style.setProperty("--drawer-edge", `${edge}px`);
+        container.style.setProperty("--drawer-middle", `${middle}px`);
+    }
+    const observer = new ResizeObserver(place);
+    function stop() {
+        observer.disconnect();
+        sidebar?.removeEventListener("scroll", place, true);
+    }
+    return {
+        attach() {
+            const current = container.closest("aside");
+            stop();
+            sidebar = current;
+            if (!sidebar) return;
+            observer.observe(sidebar);
+            observer.observe(container);
+            if (container.parentElement) observer.observe(container.parentElement);
+            sidebar.addEventListener("scroll", place, true);
+            place();
+        },
+        stop,
+    };
+}
+
 function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: AbortSignal) {
     const container = document.createElement("section");
     container.setAttribute(taskContainer, "");
+    const handle = pinHandle(container);
     const style = sectionVisibilityStyle();
     const listeners = new Set<(active: boolean) => void>();
     function remove() {
+        handle.stop();
         container.removeAttribute(taskView);
         container.remove();
         style.remove();
@@ -105,6 +141,7 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
     try {
         document.head.append(style);
         scroll.prepend(container);
+        handle.attach();
         const unmount = mount({
             container,
             watchEnhancer(listener) {
@@ -118,6 +155,7 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
         });
         return {
             container,
+            handle,
             show(active: boolean) {
                 for (const listener of listeners) listener(active);
             },
@@ -146,7 +184,10 @@ export function taskSidebarSurface(
 
     function attach(scroll: HTMLElement) {
         if (view) {
-            if (view.container.parentElement !== scroll) scroll.prepend(view.container);
+            if (view.container.parentElement !== scroll) {
+                scroll.prepend(view.container);
+                view.handle.attach();
+            }
             return;
         }
         try {
