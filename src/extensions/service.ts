@@ -212,6 +212,7 @@ function observationHint(thread: Thread) {
 
 interface HistoryRead {
     stable?: { hint: string; checkedAt: number };
+    checkedAt?: number;
     sequence: number;
     epoch: HostConnection["epoch"];
     error?: string;
@@ -305,6 +306,8 @@ export type RecoveringSession = Pick<Card, "id" | "title" | "hostLabel"> & {
 
 const historyPollBudgetMs = 3000;
 const tailReviewMs = 30000;
+const catalogIntervalMs = 16000;
+const activeReviewMs = 4000;
 const taskReadBackoffMs = 30000;
 const unsupportedOperation = "当前看板尚未接入这项操作";
 const accountVisit = Symbol("account visit");
@@ -893,14 +896,22 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         }));
     }
 
+    let lastCatalog = 0;
+    let targeted: Promise<void> | undefined;
+    const enqueueObservation = serialQueue();
+
     async function refresh(): Promise<void> {
+        if (targeted) await targeted.catch(() => undefined);
         signal?.throwIfAborted();
         if (!runtime.refreshing) {
             const preparing = prepareBoardAccount();
             runtime.preparing = preparing;
             runtime.refreshing = preparing
                 .then(readBoardHosts)
-                .then(publishSnapshot)
+                .then(() => {
+                    lastCatalog = Date.now();
+                    publishSnapshot();
+                })
                 .catch((error: unknown) => {
                     sideChats.clear();
                     ports.authority(undefined);
@@ -1514,14 +1525,139 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function taskChanged(hostId: HostId, watchId: string, paths: string[]) {
-        return (
-            runtime.hosts.get(hostId)?.tasks?.store.watchId === watchId &&
-            paths.some(
-                (path) =>
-                    !path.split("/").at(-1)?.startsWith(".") &&
-                    /\.(json|archive|settled)$/.test(path),
-            )
+        const host = runtime.hosts.get(hostId);
+        if (!host?.tasks || host.tasks.store.watchId !== watchId || !isLive(host)) return false;
+        let changed = false;
+        paths.forEach((path) => {
+            const name = typeof path === "string" && path.split("/").at(-1);
+            if (!name || name.startsWith(".")) return;
+            if (name !== "identity" && !/\.(json|archive|settled)$/.test(name)) return;
+            const thread = name.split(".")[0];
+            if (isThreadId(thread) && name.endsWith(".json")) notice(hostId, thread);
+            else lastCatalog = 0;
+            changed = true;
+        });
+        return changed;
+    }
+
+    function dueForReview(hostId: HostId, thread: Thread) {
+        const id = encodeCardId(hostId, thread.id);
+        const read = currentHistoryRead(hostId, id);
+        if (!read || runtime.editing.has(id)) return false;
+        if (read.retry) return read.retry.after <= Date.now();
+        const active =
+            thread.status.type === "active" || runtime.records[id]?.execution?.terminal === false;
+        return active && Date.now() - (read.checkedAt ?? 0) >= activeReviewMs;
+    }
+
+    function collectDue() {
+        runtime.hosts.forEach((host, hostId) => {
+            if (!host.tasks || !isLive(host) || taskRouteError(host)) return;
+            let budget = runtime.settings.historyPerPoll;
+            for (const thread of host.active.values()) {
+                if (budget <= 0) break;
+                if (!dueForReview(hostId, thread)) continue;
+                notice(hostId, thread.id);
+                budget--;
+            }
+        });
+    }
+
+    function needsDirectory() {
+        if (
+            !runtime.context ||
+            Date.now() < lastCatalog ||
+            Date.now() - lastCatalog >= catalogIntervalMs
+        )
+            return true;
+        for (const [route, pending] of runtime.runtimeDirty) {
+            const host = runtime.hosts.get(route);
+            if (!host?.tasks || host.connection?.epoch !== pending.epoch || taskRouteError(host))
+                return true;
+            if ([...pending.ids].some((id) => !host.currentActive.has(id))) return true;
+        }
+        return false;
+    }
+
+    async function changedThreads(
+        route: HostId,
+        host: HostSnapshot,
+        { store, unverified }: Pick<NonNullable<HostSnapshot["tasks"]>, "store" | "unverified">,
+        versions: Awaited<ReturnType<typeof taskStore.heads>>["versions"],
+        ids: Set<ThreadId>,
+        context: SidebarContext,
+    ) {
+        const work: Thread[] = [];
+        for (const threadId of ids) {
+            const thread = host.active.get(threadId);
+            if (!thread || !canWrite(runtime.settings, threadId)) continue;
+            const id = encodeCardId(route, threadId);
+            const version = versions.get(threadId)?.sequence ?? 0;
+            const failure =
+                version || runtime.records[id]
+                    ? await readTaskVersion(store, threadId, version, accountKey(context), id)
+                    : undefined;
+            if (failure) unverified.set(threadId, failure);
+            else {
+                unverified.delete(threadId);
+                work.push(thread);
+            }
+        }
+        return work;
+    }
+
+    async function checkNotices(context: SidebarContext) {
+        const batch = [...runtime.runtimeDirty];
+        runtime.runtimeDirty.clear();
+        await Promise.all(
+            batch.map(async ([route, { epoch, ids }]) => {
+                const host = runtime.hosts.get(route);
+                const connection = host?.connection;
+                if (!connection || !host?.tasks || epoch !== connection.epoch || !isLive(host))
+                    return;
+                const { store, unverified } = host.tasks;
+                try {
+                    const { versions, claims } = await taskStore.heads(store);
+                    requireAccountVisit(context);
+                    desktop.assertCurrent(connection);
+                    host.tasks.claims = claims;
+                    const work = await changedThreads(
+                        route,
+                        host,
+                        { store, unverified },
+                        versions,
+                        ids,
+                        context,
+                    );
+                    await observeBatch(connection, host, context, work, new Map());
+                } catch (error) {
+                    if (isLive(host)) host.taskError = errorText(error);
+                }
+            }),
         );
+        requireAccountVisit(context);
+        publishSnapshot();
+    }
+
+    function reconcile(tick = false) {
+        return enqueueObservation(async () => {
+            await runtime.refreshing?.catch(() => undefined);
+            signal?.throwIfAborted();
+            if (tick) collectDue();
+            if (needsDirectory()) return refresh();
+            const owner = await freshContext().catch(() => undefined);
+            if (!owner) return refresh();
+            if (
+                runtime.refreshing ||
+                !runtime.runtimeDirty.size ||
+                runtime.settings.taskState !== "host"
+            )
+                return;
+            targeted = checkNotices(owner).finally(() => {
+                targeted = undefined;
+            });
+            return targeted;
+        });
     }
 
     function turnRetry(connection: HostConnection, thread: Thread) {
@@ -1847,6 +1983,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         runtime.historyReads.set(id, {
             ...(stable && { stable: { checkedAt: Date.now(), hint: observationHint(thread) } }),
             sequence,
+            checkedAt: Date.now(),
             epoch,
             turnId: latest?.id ?? null,
             inputKey: turnInput(latest),
@@ -2228,7 +2365,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         for (const card of runtime.taskCache.values()) {
             if (
                 discovered.has(card.id) ||
-                !desktop.connected(card.hostId) ||
+                !isLive(runtime.hosts.get(card.hostId)) ||
                 hostManagementError(card.hostId) ||
                 canonicalSessionHost(card.hostId, card.threadId) !== card.hostId
             )
@@ -2260,11 +2397,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function* hostCards(route: HostId, host: HostSnapshot, context: SidebarContext) {
-        if (!desktop.connected(route)) return;
-        const connected = isLive(host);
+        if (!isLive(host)) return;
         const project = (thread: Thread, archived: boolean) => {
             const directory = archived ? currentArchives(host) : host.currentActive;
-            const present = connected && directory?.has(thread.id) === true;
+            const present = directory?.has(thread.id) === true;
             const hostId = canonicalSessionHost(route, thread.id);
             return buildCard(hostId, thread, context, present, archived, route);
         };
@@ -3361,7 +3497,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             throw new NewInputError("归档核对期间最新轮次已变更");
         const after = await desktop.read(connection, card.threadId, false);
         verifyArchiveInput(item, after, confirmed, boundary);
-        if (after.updatedAt !== before.updatedAt)
+        if (!sameHistoryBranch(before, after))
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
         if (taskPlacement(card.hostId, after).version !== position.version)
             throw new ArchivePreconditionError("归档核对期间会话位置已变更");
@@ -4436,7 +4572,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             if (account !== undefined) requireAccount(account);
             retryFailedReads();
         }
-        await refresh();
+        if (retry || !runtime.context) await refresh();
+        else await reconcile();
         if (account !== undefined) requireAccount(account);
         return snapshot();
     }
@@ -4457,6 +4594,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function sideChatConnectionChanged(hostId: HostId, connected: boolean) {
         if (!connected) {
+            runtime.runtimeDirty.delete(hostId);
             if (!sideChats.disconnect(hostId)) publishSnapshot();
         } else if (runtime.context && !hostManagementError(hostId)) queueArchiveRead();
     }
@@ -4467,6 +4605,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     return {
         refresh,
+        reconcile,
         sideChatConnectionChanged,
         projectChanged,
         todoNotice: todos.notice,
@@ -4475,8 +4614,20 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         taskChanged,
         subscribe(listener: (value: ReturnType<typeof snapshot>) => void) {
             signal?.throwIfAborted();
+            let previous: string | undefined;
             const update = () => {
-                if (runtime.context) listener(snapshot());
+                if (!runtime.context) return;
+                const next = snapshot();
+                const key = JSON.stringify(next, (name, value) =>
+                    ["lastScanAt", "lastSuccessAt", "taskStateConfirmedAt", "capturedAt"].includes(
+                        name,
+                    )
+                        ? undefined
+                        : value,
+                );
+                if (key === previous) return;
+                previous = key;
+                listener(next);
             };
             runtime.listeners.add(update);
             update();
