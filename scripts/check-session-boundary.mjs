@@ -5,8 +5,6 @@ import ts from "typescript";
 const sharedAuthority = /^src\/extensions\/(?:lifecycle|records)(?:\.[cm]?[jt]sx?)?$/;
 const hostAuthority = /^src\/extensions\/session-authority(?:\/|$)/;
 const hostAssembly = "src/extensions/service.ts";
-const hostTodoPort = /^src\/extensions\/session-authority\/ports\/todo(?:\.[cm]?[jt]sx?)?$/;
-const todoRole = /^src\/extensions\/todo\//;
 const boardAuthority = /^src\/runtime\/board\/authority(?:\/|$)/;
 const boardWindowPort = /^src\/runtime\/board\/authority\/ports\/window(?:\.[cm]?[jt]sx?)?$/;
 const boardAssemblyPort = /^src\/runtime\/board\/authority\/ports\/host(?:\.[cm]?[jt]sx?)?$/;
@@ -17,12 +15,7 @@ function restricted(path, target) {
         return !boardAssembly.has(path) && !boardAuthority.test(path);
     if (boardAuthority.test(target) && !boardWindowPort.test(target))
         return !boardAuthority.test(path);
-    if (hostAuthority.test(target))
-        return (
-            !hostAuthority.test(path) &&
-            path !== hostAssembly &&
-            !(hostTodoPort.test(target) && todoRole.test(path))
-        );
+    if (hostAuthority.test(target)) return !hostAuthority.test(path) && path !== hostAssembly;
     return (
         sharedAuthority.test(target) &&
         !sharedAuthority.test(path) &&

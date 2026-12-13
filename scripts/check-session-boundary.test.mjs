@@ -115,12 +115,12 @@ test("an extension cannot reach the host journals through its directory membersh
         ).length,
         1,
     );
-    assert.deepEqual(
+    assert.equal(
         sessionBoundary(
             "src/extensions/todo/new.ts",
             "import { createTodoStore } from '../session-authority/ports/todo.js'",
-        ),
-        [],
+        ).length,
+        1,
     );
     assert.deepEqual(
         sessionBoundary("src/extensions/service.ts", "import './session-authority/task-store.js'"),
