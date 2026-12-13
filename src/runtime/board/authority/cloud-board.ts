@@ -795,20 +795,21 @@ export function createCloudBoard(
         active: Visit,
         rows: CloudConversation[],
         saved: Record<string, CardRecord>,
-        available: () => boolean,
+        newerRows: ReadonlyMap<ThreadId, CloudConversation>,
         manual: boolean,
     ) {
         const scope = active.owner.accountScope;
         const previous = active.turnRetries;
         active.turnRetries = new Map();
         for (const row of rows) {
-            if (!available()) return;
+            const available = () => current() === active && !newerRows.has(row.id);
+            if (!available()) continue;
             const record = saved[cardId(scope, row.id)];
             const phase = pendingClientPhase(active, row, record);
             if (!phase) continue;
             const check = clientTurnCheck(phase, record, previous.get(row.id), manual);
             if (!check.waiting && (await confirmClientTurn(active, row, available))) continue;
-            if (!available()) return;
+            if (!available()) continue;
             active.turnRetries.set(row.id, check.retry);
             active.client?.unavailable.add(row.id);
         }
@@ -842,15 +843,14 @@ export function createCloudBoard(
         });
     }
 
-    function disconnectClient(active: Visit, directory: ClientDirectory) {
+    function disconnectClient(active: Visit) {
         const client = active.client;
-        if (!client || client.offline) return;
+        if (!client) return;
         client.offline = true;
         client.checkedAt = clock();
         client.unavailable.clear();
         const next = startVisit(active.owner);
         next.client = client;
-        next.catalog = directory;
         next.error = "客户端已离线";
         next.recovering = new Map(active.recovering);
         next.unsettled = new Map(active.unsettled);
@@ -860,39 +860,53 @@ export function createCloudBoard(
         publish();
     }
 
+    async function acceptClientDirectory(
+        active: Visit,
+        directory: ClientDirectory,
+        newerRows: ReadonlyMap<ThreadId, CloudConversation>,
+        manual: boolean,
+    ) {
+        const client = active.client;
+        if (!client || current() !== active) return;
+        if (directory.coverage === "offline") {
+            if (!client.offline) disconnectClient(active);
+            return;
+        }
+        await reconcileWrites(active, directory, newerRows);
+        assertVisit(active);
+        const saved = await ports.load(active.owner.accountScope);
+        assertVisit(active);
+        for (const row of newerRows.values()) acceptRow(directory.conversations, row);
+        isolateClientOrigins(active, directory, saved);
+        client.unavailable = retainMissing(directory, active.catalog);
+        forgetListedDrafts(active, directory.conversations);
+        active.catalog = {
+            ...directory,
+            conversations: adoptClientRows(directory, active.catalog),
+        };
+        delete active.error;
+        if (client.offline) {
+            client.offline = false;
+            ports.publishGeneration?.(active.generation);
+        }
+        await recordClientTurns(active, directory.conversations, saved, newerRows, manual);
+    }
+
     function refreshClient(active: Visit, manual = false) {
         if (active.catalogRead) return active.catalogRead.result;
         const read = ports.readClientDirectory;
         const client = active.client;
-        if (!client || !read || active.writing.size) return;
+        if (!client || !read) return;
         const newerRows = new Map<ThreadId, CloudConversation>();
         const previous = active.catalog;
+        for (const row of previous?.conversations ?? [])
+            if (active.writing.has(row.id)) newerRows.set(row.id, row);
         const unavailable = client.unavailable;
         const retries = active.turnRetries;
         const before = active.error;
-        const available = () => current() === active && !active.writing.size && !newerRows.size;
+        const available = () => current() === active;
         const result = read(active.owner)
-            .then(async (directory) => {
-                if (!available()) return;
-                if (directory.coverage === "offline") return disconnectClient(active, directory);
-                await reconcileWrites(active, directory, newerRows);
-                if (!available()) return;
-                const saved = await ports.load(active.owner.accountScope);
-                if (!available()) return;
-                isolateClientOrigins(active, directory, saved);
-                client.unavailable = retainMissing(directory, previous);
-                forgetListedDrafts(active, directory.conversations);
-                active.catalog = {
-                    ...directory,
-                    conversations: adoptClientRows(directory, previous),
-                };
-                delete active.error;
-                if (client.offline) {
-                    client.offline = false;
-                    ports.publishGeneration?.(active.generation);
-                }
-                await recordClientTurns(active, directory.conversations, saved, available, manual);
-            })
+            .then((directory) => acceptClientDirectory(active, directory, newerRows, manual))
             .catch((error: unknown) => {
                 if (!available()) return;
                 active.error = errorText(error);
@@ -902,13 +916,13 @@ export function createCloudBoard(
             })
             .finally(() => {
                 delete active.catalogRead;
+                if (!available()) return;
                 client.checkedAt = clock();
                 if (
-                    current() === active &&
-                    (before !== active.error ||
-                        !sameJsonValue(previous, active.catalog) ||
-                        !sameJsonValue([...retries], [...active.turnRetries]) ||
-                        !sameJsonValue([...unavailable], [...client.unavailable]))
+                    before !== active.error ||
+                    !sameJsonValue(previous, active.catalog) ||
+                    !sameJsonValue([...retries], [...active.turnRetries]) ||
+                    !sameJsonValue([...unavailable], [...client.unavailable])
                 )
                     publish();
             });
@@ -1738,6 +1752,10 @@ export function createCloudBoard(
                 if ((active.deferredConfirmations.get(id)?.revision ?? 0) < revision)
                     active.deferredConfirmations.set(id, event);
             } else applyPeerConfirmation(active, event);
+        },
+        clientDisconnected() {
+            const active = current();
+            if (active?.client) disconnectClient(active);
         },
         invalidate: () => {
             visit = undefined;

@@ -94,6 +94,7 @@ export function clientDirectory(owner) {
     });
     const board = createCloudBoard(desktop, {
         owner: () => client.owner,
+        readConfirmation: async () => client.confirmation,
         load: async () => client.records,
         save: async ({ account, id, record }) => {
             assert.equal(account, client.owner.accountScope);
