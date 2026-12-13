@@ -14,7 +14,6 @@ import {
 } from "./todo-native-composer.js";
 import { patchComposer41126 } from "./todo-native-composer-41126.js";
 import { composerAsset101703, patchComposer101703 } from "./todo-native-composer-101703.js";
-import { patchComposer261201 } from "./todo-native-composer-261201.js";
 import { patchComposer261209 } from "./todo-native-composer-261209.js";
 import { patchPermissions261209, patchTodoPermissions } from "./todo-native-permissions.js";
 import {
@@ -308,32 +307,6 @@ const splitBuilds = new Map<
         },
     ],
 ] as const);
-
-export function linuxTodoEntries261201(): EntryTransform[] {
-    return todoAsyncEntries(splitAsyncAssets41126);
-}
-
-const macAssets = new Map<string, TodoAsyncAsset>([
-    [composerAsset101703, ["852088.3d517e9177.js", patchComposer101703]],
-    ["400187.31a2f0e760.js", ["400187.2ef54b8a93.js", patchEnvironment]],
-    ["719845.61e9ad22a6.js", ["719845.cab377efad.js", patchMode, patchTodoPermissions]],
-]);
-
-export function macTodoEntries(): EntryTransform[] {
-    return todoAsyncEntries(splitAsyncAssets.map((asset) => macAssets.get(asset[0]) ?? asset));
-}
-
-const macAssets261201 = new Map<string, TodoAsyncAsset>([
-    ["479879.559aa6551d.js", ["479879.45f1bdf9c0.js", patchMode, patchTodoPermissions]],
-    ["710843.7bdff36723.js", ["710843.f4148803f3.js", patchEnvironment]],
-    ["816708.633a6d3bc7.js", ["816708.7f0cfc0176.js", patchComposer261201]],
-]);
-
-export function macTodoEntries261201(): EntryTransform[] {
-    return todoAsyncEntries(
-        splitAsyncAssets41126.map((asset) => macAssets261201.get(asset[0]) ?? asset),
-    );
-}
 
 type TodoAsyncAsset = readonly [string, ...Array<(source: string) => string>];
 
