@@ -248,9 +248,6 @@ function registerIpc(
     handleBoardRequest(ipcMain, "codex-enhancer:cloud-catalogue", ({ execute }, ...args) =>
         cloud.catalogue(args, execute),
     );
-    handleBoardRequest(ipcMain, "codex-enhancer:cloud-directory", ({ execute }, scope, force) =>
-        cloud.directory(scope, force, execute),
-    );
     handleBoardRequest(ipcMain, cloudConfirmationChannel, ({ execute }, scope, revision) =>
         cloud.confirmation(scope, revision, execute),
     );

@@ -1,7 +1,6 @@
 import type { CloudActivity } from "../../../extensions/cloud-activity.js";
 import {
     type CloudConversation,
-    type CloudDirectoryCheckpoint,
     type CloudHistoryWindow,
     type CloudProject,
     retainCloudArchiveConfirmation,
@@ -23,7 +22,7 @@ import { boardDesktopAccount, boardDesktopRequest } from "../../../extensions/de
 import { desktopWorldSource } from "../../../extensions/desktop/world-source.js";
 import { readSettings } from "../../../extensions/settings.js";
 import { isRecord, object } from "../../../object.js";
-import { type CloudCatalogRefresh, createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
+import { createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createHistorySync } from "./cloud-history-sync.js";
@@ -41,7 +40,7 @@ export function createCloudHost(
 ) {
     const journal = cloudWriteJournal(directory);
     const catalogue = cloudCatalogueStore(directory);
-    const refresh = createCloudCatalogRefresh((scope) => catalogue.snapshot(scope));
+    const refresh = createCloudCatalogRefresh();
     const observations = createCloudRecordEvidence();
     const sync = createHistorySync(directory, catalogue);
     const allowed = (account: string, scope: string) =>
@@ -132,28 +131,6 @@ export function createCloudHost(
 
     function requireEnabled(account: string, scope: string) {
         if (!allowed(account, scope)) throw new Error("此工作区的云端看板已停用");
-    }
-
-    function projectDirectory(scope: string, result: CloudCatalogRefresh) {
-        const { resume: _resume, ...catalog } = result.catalog;
-        if (catalog.complete && !catalog.conflicts.length) {
-            try {
-                catalogue.saveSnapshot(scope, {
-                    checkedAt: result.checkedAt,
-                    conversations: catalog.conversations,
-                    projects: catalog.projects,
-                });
-            } catch {}
-        }
-        return {
-            ...result,
-            catalog: {
-                ...catalog,
-                conversations: catalog.conversations.map(
-                    catalogue.includeArchiveConfirmation(scope),
-                ),
-            },
-        };
     }
 
     async function readConversation(
@@ -259,12 +236,7 @@ export function createCloudHost(
         };
     }
 
-    async function desktop(
-        command: unknown,
-        execute: Execute,
-        sender?: object,
-        checkpoint?: CloudDirectoryCheckpoint,
-    ) {
+    async function desktop(command: unknown, execute: Execute, sender?: object) {
         if (sender && object<"kind">(command)?.kind === "context") {
             const check = accountCheck(sender);
             const context = await boardDesktopRequest(execute, command).catch(check.failed);
@@ -273,7 +245,6 @@ export function createCloudHost(
         }
         return boardDesktopRequest(execute, command, {
             saved,
-            checkpoint,
             async change(change, send) {
                 const scope = cloudWorkspaceScope(accountKey(change));
                 refresh.invalidate(scope);
@@ -425,34 +396,6 @@ export function createCloudHost(
             const owner = await checkedOwner(scope, execute);
             if (!allowed(accountKey(owner), scope)) return;
             return confirmations.get(revision) === event ? event.value : undefined;
-        },
-        async directory(scope: unknown, force: unknown, execute: Execute) {
-            if (typeof scope !== "string" || typeof force !== "boolean")
-                throw new Error("无效的云端目录请求");
-            const owner = await checkedOwner(scope, execute);
-            const account = accountKey(owner);
-            const current = () => requireEnabled(account, scope);
-            const app = {
-                cloud: <Request extends CloudRequest>(command: Request) =>
-                    desktop(
-                        { ...command, ...owner, kind: "cloud" },
-                        execute,
-                        undefined,
-                        command.action === "directory" ? command.checkpoint : undefined,
-                    ) as Promise<CloudReplies[Request["action"]]>,
-            };
-            return refresh.read(
-                scope,
-                force,
-                app,
-                owner,
-                current,
-                async (result, assertCurrent) => {
-                    await checkedOwner(scope, execute);
-                    assertCurrent();
-                    return projectDirectory(scope, result);
-                },
-            );
         },
         async catalogue(args: readonly unknown[], execute: Execute) {
             const [scope] = args;

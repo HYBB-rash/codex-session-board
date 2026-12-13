@@ -152,8 +152,6 @@ export async function invokeOfficialBoard(
             return cloud.pending(args[0], execute);
         case "codex-enhancer:cloud-catalogue":
             return cloud.catalogue(args, execute);
-        case "codex-enhancer:cloud-directory":
-            return cloud.directory(args[0], args[1], execute);
         case cloudConfirmationChannel:
             return cloud.confirmation(args[0], args[1], execute);
         default:

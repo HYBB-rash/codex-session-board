@@ -4,27 +4,8 @@ import type {
     CloudProject,
 } from "../../extensions/cloud-directory.js";
 import { isCloudRateLimited } from "../../extensions/cloud-rate-limit.js";
-import type { DesktopConnection } from "../../extensions/desktop/connection.js";
-import type { DesktopAccount, ThreadId } from "../../extensions/desktop/identity.js";
-import type { CloudCatalogueSnapshot } from "./authority/ports/window.js";
-import {
-    type CloudCatalogResume,
-    cloudCatalogResumeExpiry,
-    type ReconciledCatalog,
-    reconcileCloudCatalog,
-} from "./cloud-catalog.js";
-
-import {
-    cloudReadCooldownMs,
-    cloudReadPauseError,
-    createCloudReadCooldown,
-} from "./cloud-read-cooldown.js";
-
-export type CloudCatalogRefresh = {
-    checkedAt: number;
-    pausedUntil: number;
-    catalog: ReconciledCatalog;
-};
+import type { ThreadId } from "../../extensions/desktop/identity.js";
+import { cloudReadPauseError, createCloudReadCooldown } from "./cloud-read-cooldown.js";
 
 type Fresh<T> = { value: T; expiresAt: number };
 type EarlyRead<T> = {
@@ -36,9 +17,6 @@ type WorkspaceRead = {
     cooldown: ReturnType<typeof createCloudReadCooldown>;
     lastHealthyReadStartedAt: number;
     revision: number;
-    pending?: Promise<CloudCatalogRefresh>;
-    recent?: Fresh<CloudCatalogRefresh>;
-    deferred?: Fresh<{ resume: CloudCatalogResume; checkedAt: number }>;
     activeHead: EarlyRead<CloudHistoryWindow>;
     activePages: Map<number, EarlyRead<CloudHistoryWindow>>;
     archivedPages: Map<number, EarlyRead<CloudHistoryWindow>>;
@@ -50,10 +28,7 @@ const cloudOlderHistoryIntervalMs = 12000;
 const earlyReadReuseMs = 3000;
 const observedHeadReuseMs = 7500;
 
-export function createCloudCatalogRefresh(
-    stored: (scope: string) => CloudCatalogueSnapshot | null,
-    clock = Date.now,
-) {
+export function createCloudCatalogRefresh(clock = Date.now) {
     const workspaces = new Map<string, WorkspaceRead>();
     const fresh = <T>(entry?: Fresh<T>) =>
         entry && clock() < entry.expiresAt ? entry.value : undefined;
@@ -245,78 +220,6 @@ export function createCloudCatalogRefresh(
         };
     }
 
-    function remembered(scope: string, recent: CloudCatalogRefresh): CloudCatalogRefresh {
-        const snapshot = stored(scope);
-        return snapshot?.checkedAt === recent.checkedAt
-            ? {
-                  ...recent,
-                  catalog: {
-                      ...recent.catalog,
-                      conversations: snapshot.conversations,
-                      projects: snapshot.projects,
-                  },
-              }
-            : recent;
-    }
-
-    async function checkRecovery(
-        state: WorkspaceRead,
-        app: Pick<DesktopConnection, "cloud">,
-        owner: DesktopAccount,
-        current: () => void,
-    ) {
-        if (state.lastHealthyReadStartedAt >= state.cooldown.until()) return;
-        const startedAt = clock();
-        const head = await app.cloud(
-            { action: "history", archived: false, offset: 0, observe: true },
-            owner,
-        );
-        current();
-        recordHealthyRead(state, head.readStartedAt ?? startedAt);
-    }
-
-    async function scan(
-        state: WorkspaceRead,
-        app: Pick<DesktopConnection, "cloud">,
-        owner: DesktopAccount,
-        current: () => void,
-    ): Promise<CloudCatalogRefresh> {
-        const deferred = fresh(state.deferred);
-        const checkedAt = deferred?.checkedAt ?? clock();
-        const revision = state.revision;
-        let catalog: ReconciledCatalog;
-        try {
-            current();
-            await checkRecovery(state, app, owner, current);
-            current();
-            if (state.cooldown.paused()) throw cloudReadPauseError(state.cooldown.until());
-            catalog = await reconcileCloudCatalog(
-                app,
-                owner,
-                current,
-                state.cooldown,
-                deferred?.resume,
-            );
-            delete state.deferred;
-        } catch (error) {
-            current();
-            if (!isCloudRateLimited(error)) throw error;
-            state.cooldown.pauseAfter(error);
-            catalog = paused();
-        }
-        current();
-        const result = { catalog, checkedAt, pausedUntil: state.cooldown.until() };
-        if (state.revision !== revision) return result;
-        if (catalog.resume)
-            state.deferred = {
-                value: { resume: catalog.resume, checkedAt },
-                expiresAt: cloudCatalogResumeExpiry(checkedAt, clock()),
-            };
-        if (catalog.complete && !catalog.conflicts.length)
-            state.recent = { value: result, expiresAt: clock() + cloudReadCooldownMs };
-        return result;
-    }
-
     const readActivePage = earlyReader((state, offset) =>
         historyReadForOffset(state.activePages, offset),
     );
@@ -359,50 +262,10 @@ export function createCloudCatalogRefresh(
             );
         },
         projects: earlyReader((state) => state.projects),
-        async read(
-            scope: string,
-            force: boolean,
-            app: Pick<DesktopConnection, "cloud">,
-            owner: DesktopAccount,
-            assertWorkspace: () => void,
-            accept?: (
-                result: CloudCatalogRefresh,
-                assertCurrent: () => void,
-            ) => Promise<CloudCatalogRefresh>,
-        ): Promise<CloudCatalogRefresh> {
-            const { state, current } = workspace(scope, assertWorkspace);
-            const deliver = (result: CloudCatalogRefresh) => {
-                current();
-                return accept ? accept(result, current) : result;
-            };
-            if (state.pending) {
-                try {
-                    const result = await state.pending;
-                    return deliver(result);
-                } catch {
-                    current();
-                }
-            }
-            if (state.cooldown.paused())
-                return deliver({
-                    catalog: paused(),
-                    checkedAt: clock(),
-                    pausedUntil: state.cooldown.until(),
-                });
-            const recent = fresh(state.recent);
-            if (!force && recent) return deliver(remembered(scope, recent));
-            delete state.recent;
-            state.pending ??= scan(state, app, owner, current).finally(() => {
-                delete state.pending;
-            });
-            return deliver(await state.pending);
-        },
         invalidate(scope: string) {
             const state = workspaces.get(scope);
             if (!state) return;
             state.revision++;
-            delete state.recent;
-            delete state.deferred;
             state.activeHead = {};
             state.activePages.clear();
             state.archivedPages.clear();
@@ -411,15 +274,5 @@ export function createCloudCatalogRefresh(
             delete state.projects.pending;
         },
         retire: (scope: string) => workspaces.delete(scope),
-    };
-}
-
-function paused(): ReconciledCatalog {
-    return {
-        conversations: [],
-        projects: [],
-        issues: [],
-        conflicts: [],
-        complete: false,
     };
 }
