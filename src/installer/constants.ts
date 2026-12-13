@@ -6,12 +6,6 @@ export { officialApp as IN_PLACE_APP } from "./official-rpm.js";
 export const IN_PLACE_ROOT = "/var/lib/codex-enhancer";
 export const IN_PLACE_ARCHIVE = "resources/app.asar";
 export const IN_PLACE_RECEIPT = "installation.json";
-export const RPM_50957_ASAR_SHA256 =
-    "641776c60cdda9c8a1048cfb0a775137e8d1fba1fbb3e7cf2f372ad3c011cde0";
-export const RPM_101703_ASAR_SHA256 =
-    "67489768ae60c6361bd2b22be96fe3769fb33929fbe41064feee71cfd8db67d9";
-export const RPM_41126_ASAR_SHA256 =
-    "eebe8baf9d750383e3f63cb44c59d24ff4f6fa0858975301830e1bc887466078";
 
 function startupLoader(source: string): string {
     return `/*${SENTINEL}*/;try{${source}}catch(e){console.error("${SENTINEL}",e)}\n`;
