@@ -10,6 +10,7 @@ import {
 } from "../cloud-directory.js";
 import {
     addClientRow,
+    type CatalogMemory,
     type ClientCatalog,
     type QueryClient,
     readClientCatalog,
@@ -163,10 +164,13 @@ export async function readClientData(
     account: DesktopAccount,
     current: () => void,
     online: () => boolean,
+    memory?: CatalogMemory,
 ) {
     current();
     const local =
-        catalog && online() ? await readClientCatalog(catalog, account, current) : undefined;
+        catalog && online()
+            ? await readClientCatalog(catalog, account, current, memory)
+            : undefined;
     current();
     const directory: ClientDirectory = {
         coverage: online() ? "local" : "offline",

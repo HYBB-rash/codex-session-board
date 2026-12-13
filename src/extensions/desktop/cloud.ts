@@ -16,9 +16,10 @@ import { type CloudDraftRequest, parseCloudDraft } from "./cloud-composer.js";
 import type { HistoryCommand } from "./cloud-history.js";
 import { type CloudWrite, type CloudWriteResult, parseCloudWrite } from "./cloud-mutation.js";
 import { changeWithClient, nativeProjectOnly } from "./cloud-native-actions.js";
+import { watchClientCache } from "./cloud-passive.js";
 import type { CloudProjectTargets } from "./cloud-project-actions.js";
 import { cloudConversationPath, isLocalCloudDraftId } from "./conversation-route.js";
-import { type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
+import { accountKey, type DesktopAccount, isThreadId, isUuid, type ThreadId } from "./identity.js";
 import type { DesktopScope } from "./world.js";
 
 type ClientSelection = { saved?: CloudConversation; expectedOrigin?: CloudConversation["origin"] };
@@ -26,7 +27,7 @@ type ClientSelection = { saved?: CloudConversation; expectedOrigin?: CloudConver
 export type CloudRequest =
     | { action: "directory"; checkpoint?: CloudDirectoryCheckpoint }
     | { action: "client-probe" }
-    | { action: "client-directory"; batch?: true }
+    | { action: "client-directory"; batch?: true; watch?: string }
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number; observe?: true }
     | ({ action: "read"; id: ThreadId; observe?: true; evidence?: true } & ClientSelection)
@@ -125,15 +126,23 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
     }
 }
 
+function clientDirectoryRequest(batch: unknown, watch: unknown): CloudRequest {
+    return {
+        action: "client-directory",
+        ...(isUuid(watch) && { watch }),
+        ...(batch === true && { batch: true as const }),
+    };
+}
+
 function parseAction(value: Record<string, unknown>): CloudRequest {
-    const { action, id, projectId, boardRoute, openAttempt, draftId, batch } = value;
+    const { action, id, projectId, boardRoute, openAttempt, draftId, batch, watch } = value;
     switch (action) {
         case "directory":
         case "client-probe":
         case "projects":
             return { action };
         case "client-directory":
-            return { action, ...(batch === true && { batch: true as const }) };
+            return clientDirectoryRequest(batch, watch);
         case "history":
             return parseCloudHistory(value);
         case "new":
@@ -208,7 +217,25 @@ export async function cloudWorld(
 ) {
     if (command.action === "project-targets") throw new Error(nativeProjectOnly);
     const load = async () => {
-        const data = await readClientData(catalog, scope.queryClient, command, current, online);
+        const observer =
+            typeof window !== "undefined" &&
+            watchClientCache(
+                window,
+                scope.queryClient,
+                accountKey(command),
+                command.action === "client-directory" ? command.watch : undefined,
+            );
+        const client = observer
+            ? { getQueryCache: () => ({ getAll: observer.queries }) }
+            : scope.queryClient;
+        const data = await readClientData(
+            catalog,
+            client,
+            command,
+            current,
+            online,
+            observer ? observer.memory : undefined,
+        );
         if (data.directory.coverage === "local") data.observeVisible(visible?.());
         current();
         return data;

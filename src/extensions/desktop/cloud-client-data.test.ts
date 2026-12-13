@@ -293,3 +293,30 @@ test("Chat asynchronous activity vetoes stale completion without inventing a new
         assert.equal(current?.activity?.phase ?? null, null);
     }
 });
+
+test("a stable local revision reuses only directory metadata and rechecks evicted query evidence", async () => {
+    let pages = 0;
+    let revision = 1;
+    const memory = {};
+    const read = (queries: unknown[]) =>
+        readClientData(
+            {
+                readStatus: async () => ({ hosts: [{ hostId, revision, isComplete: true }] }),
+                readPage: async () => {
+                    pages++;
+                    return { entries: [row], nextCursor: null };
+                },
+            },
+            { getQueryCache: () => ({ getAll: () => queries }) },
+            account,
+            () => {},
+            () => true,
+            memory,
+        );
+    assert.ok((await read([query(key, detail)])).directory.conversations[0]?.activity);
+    assert.equal((await read([])).directory.conversations[0]?.activity, undefined);
+    assert.equal(pages, 1);
+    revision++;
+    await read([]);
+    assert.equal(pages, 2);
+});

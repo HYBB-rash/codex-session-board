@@ -382,7 +382,9 @@ function startSessionServices(
         else cloudPanel?.removeAttribute(cloudGeneration);
         mountedBoard?.checkOverlay?.();
     }
+    const watch = crypto.randomUUID();
     const cloud = createCloudBoard(desktop, {
+        watch,
         owner: board.cloudAccount,
         publishGeneration,
         published: () => changes.nativeChanged(),
@@ -407,12 +409,32 @@ function startSessionServices(
             >,
         save: (update) => ipcRenderer.invoke("codex-enhancer:cloud-board-records", update),
     });
-    const stopCloudWatch = board.watchCloudAccount(cloud.sync);
-    window.addEventListener("offline", cloud.clientDisconnected, { signal });
+    const detachCache = () => window.dispatchEvent(new Event(`${watch}:stop`));
+    let watchGeneration: string | undefined;
+    const stopCloudWatch = board.watchCloudAccount(() => {
+        const next = cloud.generation();
+        if (watchGeneration && next !== watchGeneration) detachCache();
+        watchGeneration = next;
+    });
+    window.addEventListener(watch, () => void cloud.observeInBackground().catch(() => {}), {
+        signal,
+    });
+    window.addEventListener("online", () => void cloud.observeInBackground().catch(() => {}), {
+        signal,
+    });
+    window.addEventListener(
+        "offline",
+        () => {
+            detachCache();
+            cloud.clientDisconnected();
+        },
+        { signal },
+    );
     signal.addEventListener(
         "abort",
         () => {
             stopCloudWatch();
+            detachCache();
             cloud.invalidate();
         },
         { once: true },

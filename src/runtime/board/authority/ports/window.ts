@@ -8,12 +8,19 @@ export { type CloudBoard, withCloudBoard } from "../cloud-board.js";
 export type CloudBoardPorts = Omit<
     BoardPorts,
     "readClientDirectory" | "readDirectory" | "readProjects" | "readCatalogue"
->;
+> & { watch?: string };
 export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPorts) {
     return assemble(desktop, {
         ...ports,
         readClientDirectory: (owner) =>
-            desktop.cloud({ action: "client-directory", batch: true }, owner),
+            desktop.cloud(
+                {
+                    action: "client-directory",
+                    batch: true,
+                    ...(ports.watch && { watch: ports.watch }),
+                },
+                owner,
+            ),
     });
 }
 export type { CloudCatalogueSnapshot } from "../cloud-catalog-store.js";

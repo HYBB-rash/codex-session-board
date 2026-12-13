@@ -169,10 +169,20 @@ function scanState(issue: string | undefined, after: CatalogStatus | undefined, 
     return stable ? "local-end" : "changed";
 }
 
+export interface CatalogMemory {
+    saved?: {
+        hostId: string;
+        status: CatalogStatus;
+        at: number;
+        rows: Map<ThreadId, CloudConversation>;
+    };
+}
+
 export async function readClientCatalog(
     catalog: ClientCatalog,
     account: DesktopAccount,
     current: () => void,
+    memory?: CatalogMemory,
 ) {
     const hostId = `chatgpt:${account.accountId}:${account.userId}`;
     const status = async () => {
@@ -198,6 +208,26 @@ export async function readClientCatalog(
     }
     const before = await status();
     if (!before) return { state: "not-attached" } as const;
+    const cached = memory?.saved;
+    if (
+        cached &&
+        cached.hostId === hostId &&
+        Date.now() - cached.at < 30000 &&
+        sameJsonValue(cached.status, before)
+    ) {
+        return {
+            ...before,
+            state: "local-end" as const,
+            entries: [] as ClientEntry[],
+            issues: [] as string[],
+            rows: structuredClone(cached.rows),
+            pending: new Set<ThreadId>(),
+            conflicts: new Set<ThreadId>(),
+            invalid: 0,
+            after: before,
+        };
+    }
+    if (memory) delete memory.saved;
     let latest = await scan(before);
     if (latest.state === "changed" && latest.after) {
         const first = latest;
@@ -210,5 +240,20 @@ export async function readClientCatalog(
     const entries = [...selected.values()].filter(
         ({ threadId }) => !result.conflicts.has(threadId) && !result.pending.has(threadId),
     );
+    if (
+        memory &&
+        result.state === "local-end" &&
+        !result.conflicts.size &&
+        !result.pending.size &&
+        !result.invalid &&
+        !result.issues.length
+    ) {
+        memory.saved = {
+            hostId,
+            status: { revision: result.revision, catalogComplete: result.catalogComplete },
+            at: Date.now(),
+            rows: structuredClone(result.rows),
+        };
+    }
     return { ...result, entries } as const;
 }
