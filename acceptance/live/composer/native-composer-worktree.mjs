@@ -58,10 +58,7 @@ async function createGitProject() {
 
 async function openProjectTodo() {
     await until(
-        () =>
-            evaluate(
-                `Boolean(document.querySelector('[data-codex-enhancer-item="session-board"]'))`,
-            ),
+        () => evaluate(`Boolean(document.querySelector('[data-codex-enhancer-product-mode]'))`),
         "board remounted after project creation",
     );
     await boardOpen();

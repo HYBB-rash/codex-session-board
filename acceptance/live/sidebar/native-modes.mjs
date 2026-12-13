@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { mark, scriptModelResponse, until } from "./native-composer-cdp.mjs";
+import { captureWindow, mark, scriptModelResponse, until } from "./native-composer-cdp.mjs";
 
 const trigger = `document.querySelector('[data-sidebar-navigation-root="true"] nav button[data-size="lg"][data-optically-align="start"][aria-haspopup="menu"]')`;
 const menu = `document.getElementById(${trigger}.getAttribute('aria-controls'))`;
@@ -99,6 +99,7 @@ async function select(client, target, { key, clickControl, enhanced }, keyboard)
     const choices = await client.evaluate(`${rows}.map(item => item.innerText.split('\\n')[0])`);
     mark("mode-choices", { target, choices });
     assert.deepEqual(choices, enhanced ? [...nativeChoices, "Enhancer"] : nativeChoices);
+    if (enhanced && target === "Enhancer" && !keyboard) await captureWindow(client, "mode-menu");
     const option = `${rows}[${choices.indexOf(target)}]`;
     if (!keyboard) await clickControl(client, option);
     else {
@@ -156,6 +157,7 @@ async function exerciseModes(client, id, actions) {
         assert.deepEqual(await readTurn(client, id), active);
         if (service) {
             await sidebar(client, target);
+            if (index < 4) await captureWindow(client, target.toLowerCase().replace(" ", "-"));
             await service.check(target);
         } else mark("stock-mode", { active, target, choices, injected: await checkStock(client) });
     }

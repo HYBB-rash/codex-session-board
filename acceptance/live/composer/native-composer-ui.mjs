@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { connect, targets, until } from "./native-composer-cdp.mjs";
+import { connect, openDrawer, targets, until } from "./native-composer-cdp.mjs";
 
 const target = await until(async () => (await targets())[0], "CDP desktop page");
 const first = connect(target);
@@ -64,10 +64,7 @@ function visiblePlan() {
     );
 }
 async function boardOpen() {
-    if (!(await evaluate(`Boolean(${ui("#board")})`)))
-        await evaluate(
-            "document.querySelector('[data-codex-enhancer-item=\"session-board\"]').click()",
-        );
+    if (!(await evaluate(`Boolean(${ui("#board")})`))) await openDrawer(first);
     await until(() => evaluate(`Boolean(${ui("#new-todo")})`), "visible production board");
 }
 

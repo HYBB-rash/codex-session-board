@@ -5,6 +5,7 @@ import {
     connect,
     mark,
     modelSeen,
+    openDrawer,
     openNativeWindow,
     seedIdentity,
     targets,
@@ -173,10 +174,7 @@ async function twoWindows(identity) {
         const markerB = "second native window unique draft";
         async function typeWindow(client, marker) {
             await client.send("Page.bringToFront");
-            if (!(await client.evaluate(`Boolean(${ui("#board")})`)))
-                await client.evaluate(
-                    "document.querySelector('[data-codex-enhancer-item=\"session-board\"]')?.click()",
-                );
+            if (!(await client.evaluate(`Boolean(${ui("#board")})`))) await openDrawer(client);
             await until(
                 () =>
                     client.evaluate(`Boolean(${ui("#new-todo")} && !${ui("#new-todo")}.disabled)`),

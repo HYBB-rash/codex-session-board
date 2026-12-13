@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mark, modelSeen, scriptModelResponse, until } from "./native-composer-cdp.mjs";
+import {
+    captureWindow,
+    mark,
+    modelSeen,
+    scriptModelResponse,
+    until,
+} from "./native-composer-cdp.mjs";
 
 const require = createRequire(import.meta.url);
 const { windowRpc } = require("./dist/runtime/window-rpc.js");
@@ -131,8 +137,10 @@ async function repeatOverlay(client, id, { click, pressEscape, visibleThread }) 
             actions: 1,
             watches: 1,
         });
+        if (close === "outside") await captureWindow(client, "session");
         await click(action("toggle"));
         await until(() => client.evaluate(`${board}.inert`), "focused session");
+        if (close === "outside") await captureWindow(client, "focus");
         if (close === "escape") await verifyMenuPriority(client, pressEscape);
         await pressEscape();
         await until(

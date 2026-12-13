@@ -26,7 +26,10 @@ async function connectDesktop() {
     const client = connect(target);
     await seedIdentity(client);
     await until(
-        () => client.evaluate(`Boolean(document.querySelector('[data-codex-enhancer-item]'))`),
+        () =>
+            client.evaluate(
+                `Boolean(document.querySelector('[data-codex-enhancer-product-mode]'))`,
+            ),
         "Enhancer board launcher",
     );
     return { client, target, request: (await connectBoard("state/session-board")).request };

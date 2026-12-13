@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -257,4 +258,55 @@ export async function openNativeWindow() {
     const script = document.querySelector('script[type=module][src*="/assets/348410."]');
     const loader = (await import(script.src)).__webpack_require__;
     await loader("GaA7").appServices.desktopApplication.openInNewWindow({ path: "/" });
+}
+
+export async function captureWindow(client, name) {
+    if (!process.env.CAPTURE_WINDOW) return;
+    assert.match(name, /^[a-z0-9-]+$/);
+    await sleep(350);
+    const { data } = await client.send("Page.captureScreenshot", { format: "png" });
+    await writeFile(`/tmp/screenshots/${name}.png`, Buffer.from(data, "base64"));
+}
+
+export async function enterEnhancer(client) {
+    const mode = `document.querySelector('[data-sidebar-navigation-root="true"] nav button[aria-haspopup="menu"][data-size="lg"][data-optically-align="start"]')`;
+    const active = `document.querySelector('[data-codex-enhancer-tasks]')?.shadowRoot?.getElementById('board-expand')?.checkVisibility({ visibilityProperty:true })`;
+    if (await client.evaluate(active)) return;
+    await until(
+        () =>
+            client.evaluate(
+                `Boolean(${mode} && document.querySelector('[data-codex-enhancer-product-mode]'))`,
+            ),
+        "native mode picker",
+    );
+    await client.evaluate(`${mode}.focus()`);
+    for (const type of ["keyDown", "keyUp"])
+        await client.send("Input.dispatchKeyEvent", {
+            type,
+            key: "Enter",
+            windowsVirtualKeyCode: 13,
+        });
+    await until(
+        () => client.evaluate(`Boolean(document.querySelector('[data-codex-enhancer-choice]'))`),
+        "Enhancer choice",
+    );
+    await client.evaluate(`document.querySelector('[data-codex-enhancer-choice]').click()`);
+    await until(
+        () => client.evaluate(`${active} && ${mode}.ariaExpanded === 'false'`),
+        "Enhancer sidebar",
+    );
+}
+
+export async function openDrawer(client) {
+    await enterEnhancer(client);
+    await client.evaluate(
+        `document.querySelector('[data-codex-enhancer-tasks]').shadowRoot.getElementById('board-expand').click()`,
+    );
+    await until(
+        () =>
+            client.evaluate(
+                `!!document.querySelector('[data-codex-enhancer-wide-board]')?.firstElementChild?.shadowRoot?.getElementById('board')`,
+            ),
+        "opened board drawer",
+    );
 }

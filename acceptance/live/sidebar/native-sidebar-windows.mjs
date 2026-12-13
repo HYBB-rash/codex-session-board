@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import {
     connect,
     mark,
+    openDrawer,
     openNativeWindow,
     seedIdentity,
     targets,
@@ -13,7 +14,7 @@ import {
 const task = "[data-codex-enhancer-tasks]";
 const owner = "data-codex-enhancer-main-watch";
 const style = "[data-codex-enhancer-task-style]";
-const launcher = "[data-codex-enhancer-item='session-board']";
+const launcher = "[data-codex-enhancer-product-mode]";
 const routeOwner = "data-codex-enhancer-workspace-watch";
 const navReady = "data-codex-enhancer-workspace-navigation";
 const expected = { tasks: 1, styles: 1, launchers: 1, watch: true, routeWatches: 0 };
@@ -142,7 +143,7 @@ async function openWindow(client, excluded) {
 
 async function armNavigation(client) {
     if (process.env.NAVIGATION_LIVE !== "1") return;
-    await client.evaluate(`document.querySelector("${launcher}").click()`);
+    await openDrawer(client);
     await until(
         () => client.evaluate(`!!document.querySelector('[${routeOwner}][${navReady}]')`),
         "active workspace watch before closing window",

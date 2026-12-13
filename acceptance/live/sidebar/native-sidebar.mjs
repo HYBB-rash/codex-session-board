@@ -4,10 +4,12 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
     connect,
+    enterEnhancer,
     holdModelResponse,
     mark,
     model,
     modelSeen,
+    openDrawer,
     seedIdentity,
     targets,
     until,
@@ -16,7 +18,6 @@ import { navigationLifecycle } from "./native-navigation.mjs";
 import { verifyNativeFailure, verifyNativeWaiting } from "./native-sidebar-lifecycle.mjs";
 import { windowLifecycle } from "./native-sidebar-windows.mjs";
 
-const item = "[data-codex-enhancer-item='session-board']";
 const tasks = "[data-codex-enhancer-tasks]";
 const style = "[data-codex-enhancer-task-style]";
 const scroll = "[data-app-action-sidebar-scroll]";
@@ -54,7 +55,7 @@ async function shell(client) {
 
 async function liveSections(client) {
     await until(
-        () => client.evaluate(`Boolean(${taskRoot}?.querySelector('#sidebar-view'))`),
+        () => client.evaluate(`Boolean(${taskRoot}?.querySelector('#board-expand'))`),
         "task sidebar enabled",
         30000,
     );
@@ -71,12 +72,12 @@ async function liveSections(client) {
 }
 
 async function board(client) {
-    await dom(client, item).click();
+    await openDrawer(client);
     await until(
         () => client.evaluate(`Boolean(${boardRoot}?.getElementById('board'))`),
         "production board",
     );
-    await dom(client, item).click();
+    await client.evaluate(`${boardRoot}.getElementById('board-collapse').click()`);
     await until(async () => !(await dom(client, pageRoot).exists()), "native content restored");
     mark("first-launch-and-return", true);
 }
@@ -127,16 +128,15 @@ async function sendOrdinary(client, message) {
 }
 
 async function view(client, mode) {
-    await client.evaluate(`(() => {
-        const trigger = ${taskRoot}.querySelector('#sidebar-view');
-        trigger.click();
-        const panel = ${taskRoot}.getElementById(trigger.getAttribute('aria-controls'));
-        const option = [...panel.querySelectorAll('[data-option-id]')].find(
-            (row) => row.dataset.optionId === ${JSON.stringify(mode)},
+    if (mode === "enhancer") await enterEnhancer(client);
+    else {
+        await clickControl(client, modeControl);
+        await until(
+            () => client.evaluate(`${modeControl}.ariaExpanded === 'true'`),
+            "open mode menu",
         );
-        if (!option?.checkVisibility() || option.disabled) throw new Error('Task view is not selectable');
-        option.click();
-    })()`);
+        await client.button("ChatGPT Work");
+    }
     await until(
         async () => (await dom(client, section).visible()) === (mode === "native"),
         `native sections visible in ${mode}`,
@@ -185,7 +185,7 @@ async function nativeInput(client) {
 
 async function overlay(client, threadId) {
     const shortcut = process.env.MODE_SHORTCUT_LIVE === "1" && (await assignModeShortcut(client));
-    await dom(client, item).click();
+    await openDrawer(client);
     const card = `${boardRoot}?.querySelector('.card[data-id="${threadId}"] .card-title')`;
     await until(() => client.evaluate(`Boolean(${card})`), "board target card");
     await client.evaluate(`(() => {
@@ -214,7 +214,7 @@ async function overlay(client, threadId) {
     await dom(client, "[data-codex-enhancer-conversation-close]").click();
     await until(async () => !(await dom(client, scrim).exists()), "close floating session");
     assert.equal(await client.evaluate(`${boardRoot}.activeElement === ${card}`), true);
-    await dom(client, item).click();
+    await client.evaluate(`${boardRoot}.getElementById('board-collapse').click()`);
     await client.evaluate(`${modeControl}.focus()`);
     await key(client, "Enter", 13);
     await until(
@@ -434,7 +434,7 @@ async function sidebarDropdown(client) {
 
 async function boardDropdown(client) {
     const project = `${boardRoot}.getElementById('project-filter')`;
-    await dom(client, item).click();
+    await openDrawer(client);
     await until(() => client.evaluate(`${project}?.disabled === false`), "board project picker");
     await clickControl(client, project);
     await until(() => client.evaluate(`Boolean(${openDropdown(boardRoot)})`), "open board picker");
@@ -457,7 +457,7 @@ async function boardDropdown(client) {
             ),
         "outside click dismisses the picker and leaves focus in search",
     );
-    await dom(client, item).click();
+    await client.evaluate(`${boardRoot}.getElementById('board-collapse').click()`);
 }
 
 async function verifyHostDecision(client, id, unaffected) {
@@ -505,7 +505,7 @@ async function verifyHostDecision(client, id, unaffected) {
 }
 
 async function verifyVisibleHostDecision(client, { id, state, title }) {
-    await dom(client, item).click();
+    await openDrawer(client);
     const selector = JSON.stringify(`.card[data-id=${JSON.stringify(id)}]`);
     await until(
         () =>
@@ -516,7 +516,7 @@ async function verifyVisibleHostDecision(client, { id, state, title }) {
             })()`),
         "visual host state with the complete native title",
     );
-    await dom(client, item).click();
+    await client.evaluate(`${boardRoot}.getElementById('board-collapse').click()`);
     await until(async () => !(await dom(client, pageRoot).exists()), "native content restored");
     mark("native-host-visual-projection", { state, titlePreserved: true });
 }
@@ -539,7 +539,7 @@ async function verifyHostRecovery(client, request, card, unaffected) {
     await assert.rejects(request("/api/state", oldEdit), /正在恢复/);
     await assert.rejects(request("/api/open", { id }), /正在恢复/);
 
-    await dom(client, item).click();
+    await openDrawer(client);
     const entry = `${boardRoot}?.getElementById('session-recovery')`;
     await until(
         () => client.evaluate(`${entry}?.textContent.includes('恢复中 · 1')`),
@@ -558,7 +558,7 @@ async function verifyHostRecovery(client, request, card, unaffected) {
             ),
         "native recovery returns task to its column",
     );
-    await dom(client, item).click();
+    await client.evaluate(`${boardRoot}.getElementById('board-collapse').click()`);
     const refreshed = await request("/api/refresh", {});
     assert.ok(refreshed.sessions.some((row) => row.id === id && row.canOpen && row.note === note));
     mark("native-host-recovery", { id, unaffected, lastState: recovery.lastState, restored: true });
@@ -684,7 +684,9 @@ async function runInteractions(client, first) {
 
 async function run(client) {
     await shell(client);
+    await seedIdentity(client);
     await board(client);
+    await view(client, "native");
     const first = await sendOrdinary(client, "sidebar acceptance ordinary first thread");
     if (["1", "edit"].includes(process.env.UI3_LIVE)) return runInteractions(client, first);
     await client.button("New chat");
@@ -758,6 +760,8 @@ try {
     } else if (["pointer", "contract"].includes(process.env.DRAWER_LIVE)) {
         const { verifyDrawer } = await import("./native-drawer.mjs");
         await shell(client);
+        await seedIdentity(client);
+        await enterEnhancer(client);
         await verifyDrawer(client, {
             clickControl,
             key,

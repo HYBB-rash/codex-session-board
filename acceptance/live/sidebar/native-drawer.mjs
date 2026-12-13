@@ -4,7 +4,13 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
-import { mark, scriptModelResponse, seedIdentity, until } from "./native-composer-cdp.mjs";
+import {
+    captureWindow,
+    mark,
+    scriptModelResponse,
+    seedIdentity,
+    until,
+} from "./native-composer-cdp.mjs";
 import { observeModes } from "./native-mode-service.mjs";
 
 const { windowRpc } = createRequire(import.meta.url)("./dist/runtime/window-rpc.js");
@@ -253,6 +259,7 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
     await drawerSize(client, width, height);
     assert.equal(await client.evaluate(`!${visible}`), true);
     const position = await handlePosition(client, trigger);
+    await captureWindow(client, `sidebar-${width}`);
     await clickControl(client, trigger);
     await until(
         () => client.evaluate(`Boolean(${visible} && ${boardRoot}?.getElementById('board'))`),
@@ -269,6 +276,7 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
         };
     })()`);
     assert.ok(geometry.withinWindow && geometry.width > 0 && geometry.height > 0);
+    await captureWindow(client, `drawer-${width}`);
     assert.ok(geometry.frozen);
     assert.ok(geometry.top > 0);
     for (const type of ["mousePressed", "mouseReleased"])

@@ -75,7 +75,7 @@ async function sendAfterTodo() {
     const id = await until(() => evaluate(`${ui("[data-todo-id]")}?.dataset.todoId`), "draft card");
     assert.equal((await record(id, 1)).input.text, draft);
     assert.equal(modelSeen.length, 0);
-    await evaluate(`document.querySelector('[data-codex-enhancer-item="session-board"]').click()`);
+    await evaluate(`${ui("#board-collapse")}.click()`);
     await until(() => evaluate(`!${ui("#board")} && !${saveButton}`), "ordinary composer released");
     await evaluate("window.restoreAcceptanceAccount()");
     await button("New chat");
