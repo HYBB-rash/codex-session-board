@@ -6,7 +6,11 @@ const address = `127.0.0.1:${port}`;
 function identifyWindow() {
     return {
         sidebar: Boolean(document.querySelector("[data-app-action-sidebar-scroll]")),
-        enhancer: Boolean(document.querySelector('[data-codex-enhancer-item="session-board"]')),
+        enhancer: Boolean(
+            document.querySelector(
+                '[data-codex-enhancer-item="session-board"], [data-codex-enhancer-product-mode]',
+            ),
+        ),
         nativeBridge: typeof window.electronBridge?.sendMessageFromView === "function",
         focused: document.hasFocus(),
         visible: document.visibilityState === "visible",

@@ -765,6 +765,7 @@ try {
         await seedIdentity(client);
         await enterEnhancer(client);
         await verifyDrawer(client, {
+            nativeSidebarReplacement,
             clickControl,
             key,
             startOrdinary,

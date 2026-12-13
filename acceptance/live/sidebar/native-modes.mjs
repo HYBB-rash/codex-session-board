@@ -90,7 +90,18 @@ async function sidebar(client, target) {
     });
 }
 
-async function select(client, target, { key, clickControl, enhanced }, keyboard) {
+export async function selectMode(client, target, { key, clickControl, enhanced }, keyboard) {
+    await until(
+        () =>
+            client.evaluate(`(async () => {
+        const control = ${trigger};
+        const first = control.getBoundingClientRect();
+        await new Promise(requestAnimationFrame);
+        const {x, y, width, height} = control.getBoundingClientRect();
+        return x === first.x && width > 0 && control.contains(document.elementFromPoint(x + width/2, y + height/2));
+    })()`),
+        "mode button is reachable after the sidebar animation",
+    );
     await clickControl(client, trigger);
     await until(
         () => client.evaluate(`${trigger}.ariaExpanded === 'true' && ${menu}?.role === 'menu'`),
@@ -143,7 +154,7 @@ async function exerciseModes(client, id, actions) {
     await toggleRecents(client, clickControl);
     const path = actions.enhanced ? enhancedPath : ["Codex", "ChatGPT Work"];
     for (const [index, target] of path.entries()) {
-        const choices = await select(client, target, actions, index % 2 === 1);
+        const choices = await selectMode(client, target, actions, index % 2 === 1);
         assert.equal(await visibleThread(client), id);
         assert.deepEqual(
             await client.evaluate(`({

@@ -13,6 +13,8 @@ import {
     until,
 } from "./native-composer-cdp.mjs";
 import { observeModes } from "./native-mode-service.mjs";
+import { selectMode } from "./native-modes.mjs";
+import { withPeerAppServer } from "./native-peer.mjs";
 
 const { windowRpc } = createRequire(import.meta.url)("./dist/runtime/window-rpc.js");
 
@@ -139,6 +141,7 @@ function boardView(client, boardRoot) {
             priority: root.getElementById('priority-sort').ariaPressed,
             help: root.querySelector('.board-help').open,
             scroll: root.getElementById('board-viewport').scrollLeft,
+            vertical: root.querySelector('#column-review .cards').scrollTop,
             focus: root.activeElement?.id ?? null,
         };
     })()`);
@@ -153,18 +156,23 @@ async function changeView(client, { clickControl, boardRoot }) {
         "board search",
     );
     await client.send("Input.insertText", { text: "Prepare" });
+    await until(
+        () => client.evaluate(`${boardRoot}.querySelectorAll('#column-review .card').length >= 4`),
+        "scrollable review column",
+    );
     await client.evaluate(`{
         const root = ${boardRoot};
         window.drawerProbe.board = root;
         root.querySelector('.board-help').open = true;
         root.getElementById('board-viewport').scrollLeft = 48;
+        root.querySelector('#column-review .cards').scrollTop = 135;
     }`);
     const view = await boardView(client, boardRoot);
     assert.equal(view.mounted, true);
     assert.equal(view.focus, "search");
     assert.equal(view.priority, "true");
     assert.equal(view.query, "Prepare");
-    assert.ok(view.help && view.scroll > 0);
+    assert.ok(view.help && view.scroll > 0 && view.vertical > 0);
     return view;
 }
 
@@ -330,6 +338,53 @@ async function reopenDrawer(client, actions, id) {
     return { retained, expected, actual, visible, trigger };
 }
 
+async function checkReentry(client, actions, expected, trigger, visible) {
+    const controls = { ...actions, enhanced: true };
+    await actions.nativeSidebarReplacement(client);
+    for (const target of ["Codex", "ChatGPT Work"]) {
+        await selectMode(client, target, controls, false);
+        assert.equal(
+            await client.evaluate(`Boolean(${visible} || ${trigger}.checkVisibility())`),
+            false,
+        );
+        await selectMode(client, "Enhancer", controls, true);
+        await selectMode(client, "Enhancer", controls, false);
+        assert.equal(await client.evaluate(`Boolean(${visible})`), false);
+        await until(async () => {
+            const { rightGap, offset } = await handlePosition(client, trigger);
+            return Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2;
+        }, "centered launcher after re-entry");
+        await actions.clickControl(client, trigger);
+        await until(() => client.evaluate(`!!${visible}`), "reopen after mode change");
+        const view = await boardView(client, actions.boardRoot);
+        mark("drawer-mode-reentry", { target, view });
+        assert.deepEqual(view, expected);
+        assert.equal(
+            await client.evaluate(
+                `window.drawerProbe.input === ${actions.editor} && ${actions.editor}.textContent`,
+            ),
+            "unsent drawer draft",
+        );
+        await actions.key(client, "Escape", 27);
+        await until(() => client.evaluate(`!${visible}`), "drawer closed after re-entry");
+    }
+}
+
+async function prepareColumn() {
+    await withPeerAppServer(async ({ request, completeTurn }) => {
+        for (const title of [
+            "Prepare project notes",
+            "Prepare a release",
+            "Prepare a review",
+            "Prepare a new workspace",
+        ]) {
+            const { thread } = await request("thread/start", { cwd: process.cwd() });
+            await completeTurn(thread.id, title);
+            await request("thread/name/set", { threadId: thread.id, name: title });
+        }
+    });
+}
+
 async function verifyContract(client, actions, id, checkTurn, positions, readTurn) {
     const { retained, expected, actual, visible, trigger } = await reopenDrawer(
         client,
@@ -341,6 +396,10 @@ async function verifyContract(client, actions, id, checkTurn, positions, readTur
     mark("drawer-shortcut", { search });
     assert.ok(await client.evaluate(`Boolean(${visible})`), "drawer lost to native search");
     await checkTurn();
+    await until(async () => {
+        const view = await boardView(client, actions.boardRoot);
+        return view.vertical === expected.vertical;
+    }, "column scroll after background recovery");
     const dismissal = await escapeDrawer(client, actions, id, visible, readTurn);
     const aligned = positions.every(
         ({ rightGap, offset }) => Math.abs(rightGap) <= 2 && Math.abs(offset) <= 2,
@@ -358,6 +417,8 @@ async function verifyContract(client, actions, id, checkTurn, positions, readTur
             returned: true,
         },
     );
+    await checkTurn();
+    await checkReentry(client, actions, expected, trigger, visible);
     await checkTurn();
 }
 
@@ -412,6 +473,7 @@ async function drawerCycle(client, actions, checkTurn, width, height) {
 export async function verifyDrawer(client, actions) {
     const { startOrdinary, sendOrdinary, visibleThread, editor, taskRoot } = actions;
     await seedIdentity(client);
+    if (process.env.DRAWER_LIVE === "contract") await prepareColumn();
     const id = await sendOrdinary(client, "Prepare a native drawer session");
     await verifyDrawerTurn(
         client,

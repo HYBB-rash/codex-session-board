@@ -4932,3 +4932,55 @@ async function remoteProjectReadLifetime(host) {
 
 test("the cross-host project filter retains a temporarily disconnected owner's selection", (context) =>
     isolatedWebCheck(context, remoteProjectReadLifetime));
+
+async function scrollThroughRecovery(mount) {
+    const cards = Array.from({ length: 9 }, (_, index) => {
+        const id = crypto.randomUUID();
+        return { ...initialCard(), id, threadId: id, updatedAt: index, title: `Session ${index}` };
+    });
+    const panel = document.querySelector("main");
+    panel.style.height = "650px";
+    let count = cards.length;
+    const request = async (path) => {
+        if (path === "/api/plugin-update") return { available: false };
+        if (path === "/api/archive-batches") return { batches: [] };
+        return {
+            states: { review: "待审阅" },
+            sessions: cards.slice(0, count),
+            recoveringSessions: cards
+                .slice(count)
+                .map((card) => ({ ...card, lastState: "review", reason: "核对中" })),
+            health: { connected: true },
+            projectCatalog: { loaded: true, items: [] },
+        };
+    };
+    const unmount = mount(panel, request, () => {}, { close() {}, open() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const column = () => root.querySelector("#column-review .cards");
+    async function display(size) {
+        count = size;
+        root.getElementById("refresh").click();
+        await until(
+            () => column()?.querySelectorAll(".card").length === size,
+            "review column did not update",
+        );
+    }
+    try {
+        await until(() => column()?.querySelectorAll(".card").length === count, "initial cards");
+        column().scrollTop = 135;
+        requireInBrowser(column().scrollTop === 135, "initial column did not scroll");
+        await display(1);
+        requireInBrowser(column().scrollTop === 0, "short column did not clamp");
+        await display(cards.length);
+        requireInBrowser(column().scrollTop === 135, "position lost across recovery");
+        await display(7);
+        column().scrollTop = 70;
+        await display(cards.length);
+        requireInBrowser(column().scrollTop !== 135, "recovery overrode the user's new position");
+    } finally {
+        unmount();
+    }
+}
+
+test("a review column preserves scroll across recovery until the user scrolls", (context) =>
+    desktopBoardCheck(context, scrollThroughRecovery, []));
