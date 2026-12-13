@@ -5040,3 +5040,61 @@ async function scrollThroughRecovery(mount) {
 
 test("a review column preserves scroll across recovery until the user scrolls", (context) =>
     desktopBoardCheck(context, scrollThroughRecovery, []));
+
+async function explicitSyncFixture(mount) {
+    const panel = document.querySelector("main");
+    const accountScope = "a".repeat(64);
+    const calls = [];
+    const view = {
+        accountScope,
+        cloudEnabled: true,
+        states: { review: "待审阅" },
+        sessions: [],
+        health: {},
+        projectCatalog: { loaded: true, items: [] },
+    };
+    const unmount = mount(
+        panel,
+        async (path, body) => {
+            if (path === "/api/cloud-sync") {
+                requireInBrowser(body.accountScope === accountScope, "wrong workspace");
+                calls.push(body.mode);
+                view.cloudSync = {
+                    state: body.mode === "stop" ? "paused" : "running",
+                    count: 22,
+                    message: body.mode === "stop" ? "已停止" : "项目目录",
+                };
+            }
+            return { ...view };
+        },
+        () => {},
+        { open: async () => true, close() {} },
+    );
+    try {
+        const root = panel.firstElementChild.shadowRoot;
+        const button = async (label) =>
+            until(
+                () =>
+                    [...root.querySelectorAll("button")].find(
+                        (item) => item.textContent.trim() === label && !item.disabled,
+                    ),
+                label,
+            );
+        const start = await button("同步历史会话");
+        requireInBrowser(!calls.length, "mount requested history");
+        start.click();
+        const stop = await button("停止同步");
+        requireInBrowser(
+            root.querySelector("#cloud-sync-status").textContent.includes("22"),
+            "no progress",
+        );
+        stop.click();
+        (await button("继续同步")).click();
+        await button("停止同步");
+        requireInBrowser(calls.join() === "start,stop,resume", "unexpected sync commands");
+    } finally {
+        unmount();
+    }
+}
+test("explicit history sync can stop and resume from its visible directory count", (context) =>
+    desktopBoardCheck(context, explicitSyncFixture, []));

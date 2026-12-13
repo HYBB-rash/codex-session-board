@@ -20,6 +20,14 @@
                 <button v-if="close && !collapse" type="button" class="quiet" @click="close">
                     关闭看板
                 </button>
+                <template v-if="conversation && board?.cloudWorkspace.enabled()">
+                    <button v-if="board.cloudWorkspace.progress()?.state === 'running'" type="button" class="quiet"
+                            :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('stop')">停止同步</button>
+                    <button v-else-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="quiet"
+                            :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('resume')">继续同步</button>
+                    <button v-else type="button" class="quiet" title="读取当前工作区的 Chat 和 Work 会话、归档和项目目录，不加载正文"
+                            :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">同步历史会话</button>
+                </template>
                 <button id="refresh" class="quiet" type="button" :aria-disabled="board?.refreshing()" @click="board?.requestRefresh()">刷新</button>
                 <button
                     id="plugin-update"
@@ -61,6 +69,11 @@
         </header>
         <div id="plugin-update-status" class="health muted-caption" role="status" :hidden="!board?.pluginUpdate.view.message">
             {{ board?.pluginUpdate.view.message }}
+        </div>
+        <div v-if="conversation && board?.cloudWorkspace.progress()" id="cloud-sync-status" class="health muted-caption" role="status">
+            历史同步 · 已获取 {{ board.cloudWorkspace.progress()?.count }} 条 · {{ board.cloudWorkspace.progress()?.message }}
+            <button v-if="board.cloudWorkspace.progress()?.state === 'paused'" type="button" class="row-action"
+                    :disabled="board.cloudWorkspace.syncPending()" @click="board.cloudWorkspace.syncHistory('start')">从头同步</button>
         </div>
         <div v-if="board?.cloudLoading()" class="health muted-caption" role="status">
             正在核对客户端已加载的 Chat 和 Work 会话…

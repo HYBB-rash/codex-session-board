@@ -144,6 +144,8 @@ export async function invokeOfficialBoard(
             return boardUpdateStatus(args[0] === true);
         case "codex-enhancer:board-desktop":
             return cloud.desktop(args[0], execute, page);
+        case "codex-enhancer:cloud-sync":
+            return cloud.synchronize(args[0], execute, page);
         case "codex-enhancer:cloud-workspace":
             return cloud.setWorkspace(args[0], execute);
         case "codex-enhancer:cloud-pending-writes":

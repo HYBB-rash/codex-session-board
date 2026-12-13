@@ -47,6 +47,7 @@ export interface CloudDirectory {
     issues: string[];
     conflicts: ThreadId[];
     rateLimited?: true;
+    cloudSync?: import("./desktop/cloud-history.js").HistoryProgress;
 }
 
 interface HistoryAnchor {

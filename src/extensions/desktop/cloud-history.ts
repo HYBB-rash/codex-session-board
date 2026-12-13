@@ -202,3 +202,10 @@ export async function historyCommand(
         window.removeEventListener("offline", abort);
     }
 }
+
+export interface HistoryProgress {
+    state: "running" | "paused" | "read";
+    count: number;
+    requests: number;
+    message: string;
+}

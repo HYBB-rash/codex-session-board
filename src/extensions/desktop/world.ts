@@ -1167,7 +1167,7 @@ async function watchDesktopWorkspace(id: string, retireOnNavigation: boolean) {
     return watching;
 }
 
-export async function desktopWorld(command: DesktopCommand): Promise<unknown> {
+export async function desktopWorld(command: DesktopCommand | CloudCommand): Promise<unknown> {
     if (!isNativeDesktopWindow()) throw new Error("Codex desktop window is unavailable");
     switch (command.kind) {
         case "todo-native-status":

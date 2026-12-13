@@ -1312,3 +1312,36 @@ test("a window's directory receipt can observe a client turn but cannot edit the
     );
     await request(records, update);
 });
+
+test("only explicit sync reaches Desktop history and a switched account cannot publish its page", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "desktop-sync-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { native, request, calls } = fixture(dir);
+    const sync = "codex-enhancer:cloud-sync";
+    native.push(account);
+    await request(workspace, enableCloud);
+    const page = deferred<object>();
+    const row = {
+        id: boardId,
+        title: "Test",
+        archived: false,
+        origin: null,
+        createdAt: 1,
+        updatedAt: 2,
+        projectId: null,
+    };
+    native.push(account, page.promise, { ...account, userId: "switched" });
+    const started = await request(sync, { accountScope: scope, mode: "start" });
+    assert.equal((started as { state: string }).state, "running");
+    assert.equal(calls(), 3);
+    page.resolve({ rows: [row], projects: [], conflicts: [], next: null, skipped: 0 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls(), 4);
+    assert.equal(cloudCatalogueStore(dir).snapshot(scope), null);
+    const batch = { rows: [], projects: [], conflicts: [], next: null, skipped: 0 };
+    native.push(account, { ...batch, rows: [row] }, account, batch, account, batch, account);
+    await request(sync, { accountScope: scope, mode: "resume" });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(cloudCatalogueStore(dir).snapshot(scope)?.conversations[0]?.id, boardId);
+    assert.equal(native.length, 0);
+});

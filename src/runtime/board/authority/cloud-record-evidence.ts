@@ -258,6 +258,7 @@ export function createCloudRecordEvidence() {
 
     return {
         checkAccount,
+        currentVisit,
         visit,
         begin,
         beginDirectory,

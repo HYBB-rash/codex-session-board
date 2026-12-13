@@ -586,6 +586,13 @@ function startSessionServices(
                 async request(path, body, origin) {
                     const owner = workspace?.id;
                     switch (path) {
+                        case "/api/cloud-sync": {
+                            if (!navigator.onLine || !cloud.generation())
+                                throw new Error("请先连接当前工作区");
+                            await ipcRenderer.invoke("codex-enhancer:cloud-sync", body);
+                            await cloud.observeInBackground();
+                            return;
+                        }
                         case "/api/cloud-workspace":
                             applyCloudWorkspace(
                                 await ipcRenderer.invoke("codex-enhancer:cloud-workspace", body),

@@ -44,6 +44,7 @@ export interface BoardSnapshot {
     cloudArchiveStatus?: CloudHistoryStatus;
     cloudActiveStatus?: CloudHistoryStatus;
     cloudEnabled?: boolean;
+    cloudSync?: import("../extensions/desktop/cloud-history.js").HistoryProgress;
     cloudLoading?: boolean;
     cloudIssues?: string[];
     cloudProjects?: CloudProject[];
@@ -122,6 +123,7 @@ export function startBoardPage(
     const creating = ref(false);
     const refreshing = ref(false);
     const cloudSettingPending = ref(false);
+    const syncPending = ref(false);
     const cloudSettingError = ref("");
     let generation = 0;
     let readError: string | null = null;
@@ -425,6 +427,21 @@ export function startBoardPage(
         invalidateSnapshot();
         return load();
     };
+
+    async function syncHistory(mode: "start" | "stop" | "resume") {
+        const { accountScope, cloudEnabled } = snapshot();
+        if (!accountScope || !cloudEnabled || syncPending.value) return;
+        syncPending.value = true;
+        try {
+            await request("/api/cloud-sync", { accountScope, mode });
+            await reload();
+        } catch (error) {
+            if (!lifetime.signal.aborted && snapshot().accountScope === accountScope)
+                announce(errorText(error), true);
+        } finally {
+            syncPending.value = false;
+        }
+    }
 
     async function toggleCloudWorkspace(event: Event) {
         const input = event.currentTarget as HTMLInputElement;
@@ -747,6 +764,9 @@ export function startBoardPage(
             pending: () => cloudSettingPending.value,
             error: () => cloudSettingError.value,
             toggle: toggleCloudWorkspace,
+            syncHistory,
+            syncPending: () => syncPending.value,
+            progress: () => snapshot().cloudSync,
         },
         recent,
         locateResult,

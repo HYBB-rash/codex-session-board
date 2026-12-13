@@ -239,6 +239,9 @@ function registerIpc(
     handleBoardRequest(ipcMain, "codex-enhancer:board-desktop", ({ execute, document }, command) =>
         cloud.desktop(command, execute, document),
     );
+    handleBoardRequest(ipcMain, "codex-enhancer:cloud-sync", ({ execute, document }, input) =>
+        cloud.synchronize(input, execute, document),
+    );
     handleBoardRequest(ipcMain, "codex-enhancer:cloud-pending-writes", ({ execute }, scope) =>
         cloud.pending(scope, execute),
     );

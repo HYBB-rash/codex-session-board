@@ -11,6 +11,7 @@ import type {
     CloudReplies,
     CloudRequest,
 } from "../../../extensions/desktop/cloud.js";
+import type { HistoryBatch, HistoryCommand } from "../../../extensions/desktop/cloud-history.js";
 import type { CloudProjectTargets } from "../../../extensions/desktop/cloud-project-actions.js";
 import {
     accountKey,
@@ -19,11 +20,13 @@ import {
     type ThreadId,
 } from "../../../extensions/desktop/identity.js";
 import { boardDesktopAccount, boardDesktopRequest } from "../../../extensions/desktop/main.js";
+import { desktopWorldSource } from "../../../extensions/desktop/world-source.js";
 import { readSettings } from "../../../extensions/settings.js";
 import { isRecord, object } from "../../../object.js";
 import { type CloudCatalogRefresh, createCloudCatalogRefresh } from "../cloud-catalog-refresh.js";
 import type { CloudConfirmation } from "../cloud-confirmation.js";
 import { cloudCatalogueStore } from "./cloud-catalog-store.js";
+import { createHistorySync } from "./cloud-history-sync.js";
 import { createCloudRecordEvidence } from "./cloud-record-evidence.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./cloud-write-journal.js";
 import { cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
@@ -39,6 +42,7 @@ export function createCloudHost(
     const catalogue = cloudCatalogueStore(directory);
     const refresh = createCloudCatalogRefresh((scope) => catalogue.snapshot(scope));
     const observations = createCloudRecordEvidence();
+    const sync = createHistorySync(directory, catalogue);
     const allowed = (account: string, scope: string) =>
         readSettings(loadSettings(account)).cloudSessionScopes?.includes(scope) === true;
     const confirmations = new Map<number, { scope: string; value: CloudConfirmation }>();
@@ -193,6 +197,8 @@ export function createCloudHost(
     ) {
         if (directory.coverage !== "local" || !directory.projects || !directory.conflicts)
             return directory;
+        const progress = sync.progress(scope);
+        if (progress) directory.cloudSync = progress;
         const unavailable = new Set([...(directory.unverified ?? []), ...directory.conflicts]);
         const confirmed = directory.conversations.filter((row) => !unavailable.has(row.id));
         catalogue.merge(scope, {
@@ -330,8 +336,41 @@ export function createCloudHost(
         });
     }
 
+    async function synchronize(input: unknown, execute: Execute, document: object) {
+        const { accountScope: scope, mode } = object(input) ?? {};
+        if (typeof scope !== "string" || (mode !== "start" && mode !== "stop" && mode !== "resume"))
+            throw new Error("同步请求无效");
+        const check = accountCheck(document, scope);
+        const owner = await checkedOwner(scope, execute).catch(check.failed);
+        check.requireAccess(scope, owner);
+        const visit = observations.visit(scope, document);
+        const send = (command: HistoryCommand) =>
+            execute(desktopWorldSource({ kind: "cloud", ...owner, ...command }));
+        if (mode === "stop") sync.stop(scope);
+        else {
+            const result = sync.run(scope, mode, {
+                current() {
+                    if (!observations.currentVisit(scope, document, visit))
+                        throw new Error("工作区访问已变更");
+                    requireEnabled(accountKey(owner), scope);
+                },
+                async read(page, run) {
+                    const result = await send({ action: "sync-page", page, run });
+                    await checkedOwner(scope, execute);
+                    return result as HistoryBatch;
+                },
+                stop(run) {
+                    void send({ action: "stop-sync", run }).catch(() => undefined);
+                },
+            });
+            void result.catch(() => sync.stop(scope));
+        }
+        return sync.progress(scope);
+    }
+
     return {
         desktop,
+        synchronize,
         async pending(scope: unknown, execute: Execute): Promise<PendingCloudWrite[]> {
             if (typeof scope !== "string") throw new Error("无效的云端工作区");
             const owner = await checkedOwner(scope, execute);
@@ -412,6 +451,7 @@ export function createCloudHost(
                 throw new Error("云端工作区设置无效");
             const owner = await checkedOwner(accountScope, execute);
             if (allowed(accountKey(owner), accountScope) !== enabled) {
+                sync.stop(accountScope);
                 refresh.retire(accountScope);
                 observations.retire(accountScope);
             }

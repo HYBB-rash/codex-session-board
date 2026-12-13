@@ -465,6 +465,7 @@ function projectSnapshot<T extends Snapshot>(
     return {
         ...base,
         cloudLoading,
+        ...(catalog?.cloudSync && !active.client?.offline && { cloudSync: catalog.cloudSync }),
         cloudArchiveStatus: historyStatus(active, active.archivedHistory?.nextOffset),
         cloudActiveStatus: historyStatus(active, active.activeNextOffset),
         cloudIssues: [...(catalog?.issues ?? []), active.error, active.observation.error()].filter(
