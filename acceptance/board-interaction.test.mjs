@@ -5276,3 +5276,102 @@ import("/publication.js").then((board) => board.exercise(${issues})).then(
         await runBrowserFixture(context, server, 12000);
     });
 }
+
+async function retiredDraftSurface(mount) {
+    const panel = document.querySelector("main");
+    const accountScope = "c".repeat(64);
+    const card = { ...initialCard(), accountScope };
+    const legacy = {
+        id: crypto.randomUUID(),
+        preview: "retired input",
+        accountScope,
+        hostId: "local",
+        status: "preparing",
+        attachmentCount: 0,
+    };
+    const draft = Promise.withResolvers();
+    const calls = [];
+    let reads = 0;
+    async function request(path, body) {
+        if (path === "/api/sessions") {
+            reads++;
+            return {
+                accountScope,
+                sessions: [card],
+                health: { connected: true },
+                projectCatalog: { loaded: true, items: [] },
+                legacyMode: true,
+                taskSidebar: false,
+                states: {
+                    unknown: "待判断",
+                    in_progress: "进行中",
+                    review: "待审阅",
+                    blocked: "已阻塞",
+                    deferred: "待处理",
+                    completed: "已完成",
+                    todo: "TODO",
+                },
+                todoSupported: true,
+                todos: [legacy],
+                todoHandoffs: { [legacy.id]: card.id },
+                columnSorts: { todo: { field: "updated_at", version: 4, direction: "asc" } },
+            };
+        }
+        if (path === "/api/plugin-update" || path === "/api/archive-batches") return {};
+        calls.push({ path, body });
+        if (path === "/api/new") return draft.promise;
+        throw Error(`Unexpected request ${path}`);
+    }
+    const unmount = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    try {
+        await until(() => find("#column-review .card"), "real session missing");
+        requireInBrowser(
+            !find('[data-todo-id], #column-todo, #new-todo, [data-action^="todo-"]') &&
+                !root.textContent.includes(legacy.preview),
+            "legacy snapshot recreated a retired draft surface",
+        );
+        requireInBrowser(
+            root.querySelectorAll(".column").length === 4 &&
+                find("#column-in_progress .column-count").textContent.trim() === "0" &&
+                root.querySelectorAll(".card").length === 1,
+            "retired data inflated session counts",
+        );
+        const before = reads;
+        window.dispatchEvent(new Event("codex-enhancer:todo-changed"));
+        window.dispatchEvent(
+            new CustomEvent("codex-enhancer:todo-draft-write", {
+                detail: { kind: "failed", card: legacy },
+            }),
+        );
+        await sleep(80);
+        requireInBrowser(
+            reads === before && !calls.length,
+            "retired notices still trigger board actions",
+        );
+        find("#new-session").click();
+        const open = await until(
+            () => find("#new-target[open] #new-target-open"),
+            "ordinary composer unavailable",
+        );
+        open.click();
+        open.click();
+        await until(() => calls.length === 1, "ordinary new session request missing");
+        draft.resolve({ ok: true });
+        await until(() => find("#new-session:enabled"), "composer did not settle");
+        requireInBrowser(
+            calls.length === 1 &&
+                calls[0].path === "/api/new" &&
+                !Object.keys(calls[0].body).length &&
+                root.querySelectorAll(".card").length === 1,
+            "opening an empty composer duplicated submission or made a ghost card",
+        );
+    } finally {
+        draft.resolve({ ok: true });
+        unmount();
+    }
+}
+
+test("retired draft data and events cannot create a column, start work or duplicate an ordinary composer open", (context) =>
+    desktopBoardCheck(context, retiredDraftSurface, []));
