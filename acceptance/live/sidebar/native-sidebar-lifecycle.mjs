@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import {
     failModelResponse,
@@ -85,6 +86,96 @@ function archiveRequest(request, card) {
         turnId: card.archiveTurnId,
         inputKey: card.archiveInputKey,
         attemptId: crypto.randomUUID(),
+    });
+}
+
+async function confirmManagementLoop(client, request, before, turnId) {
+    const { id, accountScope } = before;
+    assert.match(id, /^[a-f0-9-]{36}$/);
+    assert.match(accountScope, /^[a-f0-9]{64}$/);
+    const revisions = [];
+    const journal = async (card, decision) => {
+        const { session, schemaVersion } = JSON.parse(
+            await readFile(
+                `state/codex-home/enhancer-tasks-v1-${accountScope}/${id}.${card.version}.json`,
+                "utf8",
+            ),
+        );
+        assert.equal(schemaVersion, 2);
+        assert.equal(session.execution?.observedOn?.thread, id);
+        assert.equal(session.execution.turnId, turnId);
+        assert.equal(session.execution.termination, "completed");
+        assert.equal(session.decision, decision);
+        assert.equal(session.version, card.version);
+        assert.equal(session.inputVersion, before.inputVersion);
+        assert.equal(session.note, card.note);
+        revisions.push([card.version, card.state]);
+    };
+    const native = async (archived) => {
+        const { data } = await localRequest(client, "thread/list", {
+            archived,
+            includedThreadIds: [id],
+            limit: 2,
+            useStateDbOnly: true,
+        });
+        return data.find((row) => row.id === id);
+    };
+    const original = await native(false);
+    assert.ok(original);
+    assert.ok(Object.hasOwn(original, "section"));
+    assert.equal(before.state, "review");
+    assert.ok(before.canDefer && before.canArchive);
+    await journal(before);
+    const change = async ({ version, inputVersion, sectionVersion }, intent) => {
+        const { session } = await request("/api/state", {
+            id,
+            version,
+            inputVersion,
+            sectionVersion,
+            intent,
+            note: "isolated loop",
+        });
+        assert.equal(session.version, version + 1);
+        assert.equal(session.note, "isolated loop");
+        const row = await native(false);
+        assert.ok(row);
+        assert.deepEqual(row.section, original.section);
+        return session;
+    };
+    const held = await change(before, "defer");
+    assert.equal(held.state, "deferred");
+    await journal(held, "defer");
+    const resumed = await change(held, "resume-automatic");
+    assert.equal(resumed.state, "review");
+    assert.ok(resumed.canArchive && !resumed.manual);
+    await journal(resumed);
+    const archived = await archiveRequest(request, resumed);
+    assert.equal(archived.item.status, "archived");
+    assert.ok(await native(true));
+    assert.equal(await native(false), undefined);
+    const history = await request("/api/archive-read", { id });
+    assert.ok(history.turns.some((turn) => turn.id === turnId));
+    assert.deepEqual(await request("/api/archive-restore", { id }), { restored: true });
+    const restored = await until(async () => {
+        const { sessions } = await request("/api/refresh", {});
+        return sessions.find((row) => row.id === id && !row.archived && row.canArchive);
+    }, "restored ordinary session");
+    assert.equal(restored.state, "review");
+    assert.equal(restored.note, resumed.note);
+    assert.equal(restored.version, resumed.version);
+    assert.equal((await latestNativeTurn(client, id)).id, turnId);
+    const current = await native(false);
+    assert.ok(current);
+    assert.deepEqual(current.section, original.section);
+    assert.equal(await native(true), undefined);
+    await journal(restored);
+    mark("native-closed-loop", {
+        id,
+        turnId,
+        revisions,
+        archiveRead: true,
+        restored: true,
+        sectionPreserved: true,
     });
 }
 
@@ -220,6 +311,7 @@ export async function verifyNativeWaiting(client, mode, start) {
         );
         assert.equal(new Set(sequence.map(({ turnId }) => turnId)).size, 1);
         mark("native-lifecycle-waits", { mode, id, sequence });
+        await confirmManagementLoop(client, request, finalized, terminal.id);
     } finally {
         for (const { resolve } of gates) resolve();
     }
