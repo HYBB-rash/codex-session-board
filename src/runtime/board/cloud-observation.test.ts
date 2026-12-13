@@ -205,9 +205,6 @@ function nativeFixture() {
     const observer = createCloudObservation(
         {
             current() {},
-            async history() {
-                assert.fail("unexpected history scan");
-            },
             async read() {
                 assert.fail("unexpected detail read");
             },
@@ -229,7 +226,6 @@ function nativeFixture() {
                 },
             },
         },
-        999,
         () => clock,
     );
     return {

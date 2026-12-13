@@ -13,7 +13,7 @@ import {
     type ReconciledCatalog,
     reconcileCloudCatalog,
 } from "./cloud-catalog.js";
-import { cloudOlderHistoryIntervalMs } from "./cloud-observation.js";
+
 import {
     cloudReadCooldownMs,
     cloudReadPauseError,
@@ -46,6 +46,7 @@ type WorkspaceRead = {
     projects: EarlyRead<CloudProject[]>;
 };
 
+const cloudOlderHistoryIntervalMs = 12000;
 const earlyReadReuseMs = 3000;
 const observedHeadReuseMs = 7500;
 

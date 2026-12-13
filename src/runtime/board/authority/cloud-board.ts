@@ -478,11 +478,6 @@ export function createCloudBoard(
             replyTimes: new Map(),
             observation: createCloudObservation(
                 {
-                    history: (archived, offset, observe) =>
-                        desktop.cloud(
-                            { action: "history", archived, offset, ...(observe && { observe }) },
-                            owner,
-                        ),
                     read: async () => undefined,
                     current: () => assertVisit(active),
                     accept: async () => false,
@@ -509,13 +504,8 @@ export function createCloudBoard(
                         accept: (id, activity, requireNewTurn) =>
                             acceptLoadedObservation(active, id, activity, since, requireNewTurn),
                     },
-                    writeTargets: () => [
-                        ...active.unsettled.keys(),
-                        ...(ports.archiveResultTargets?.(owner.accountScope) ?? []),
-                    ],
                     published: publish,
                 },
-                since,
                 clock,
                 cooldown,
             ),
