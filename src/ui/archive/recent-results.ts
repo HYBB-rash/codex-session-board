@@ -1,9 +1,23 @@
 import { shallowRef } from "vue";
-import type { BoardSession } from "../session";
+import { type BoardSession, cloudSourceLabels, type SessionAccess } from "../session";
+import { matchesSession } from "../session-changes";
 
-export type ResultTarget = Pick<BoardSession, "id" | "title" | "cloudSource"> & {
-    hostLabel: string | undefined;
-};
+export function resultTarget(session: BoardSession) {
+    const { id, accountScope, accessId, source, cloudSource, hostId, threadId, title } = session;
+    return {
+        id,
+        ...(accountScope && { accountScope }),
+        ...(accessId && { accessId }),
+        ...(source && { source }),
+        ...(cloudSource && { cloudSource }),
+        ...(hostId && { hostId }),
+        ...(threadId && { threadId }),
+        title,
+        hostLabel: cloudSource ? cloudSourceLabels[cloudSource] : session.hostLabel,
+    };
+}
+
+export type ResultTarget = ReturnType<typeof resultTarget>;
 
 export type ResultOutcome =
     | { kind: "archived" | "restored" }
@@ -36,7 +50,22 @@ function createAccountResults(scope: string) {
     const bubble = shallowRef<string>();
     const archives = new Map<string, ArchiveAttempt>();
     const cloudArchives = new Map<string, CloudArchiveAttempt>();
-    const restoring = new Set<string>();
+    const restoring = new Map<string, ResultTarget>();
+
+    function removeAttempts(live: (target: ResultTarget) => boolean) {
+        for (const [id, { target }] of archives) if (!live(target)) archives.delete(id);
+        for (const [id, { target }] of cloudArchives) if (!live(target)) cloudArchives.delete(id);
+        for (const [id, target] of restoring) if (!live(target)) restoring.delete(id);
+    }
+
+    function retain(sessions: ReadonlyMap<string, SessionAccess>) {
+        const live = (target: ResultTarget) => matchesSession(target, sessions.get(target.id));
+        removeAttempts(live);
+        const kept = entries.value.filter(({ target }) => live(target));
+        if (kept.length === entries.value.length) return;
+        if (!kept.some(({ key }) => key === bubble.value)) bubble.value = undefined;
+        entries.value = kept;
+    }
 
     function record(key: string, target: ResultTarget, outcome: ResultOutcome, show: boolean) {
         const result = { ...outcome, key, target, time: Date.now() / 1000, unread: true };
@@ -53,7 +82,7 @@ function createAccountResults(scope: string) {
         );
     }
 
-    return { scope, entries, bubble, archives, cloudArchives, restoring, record, markRead };
+    return { scope, entries, bubble, archives, cloudArchives, restoring, record, retain, markRead };
 }
 
 export type AccountResults = ReturnType<typeof createAccountResults>;

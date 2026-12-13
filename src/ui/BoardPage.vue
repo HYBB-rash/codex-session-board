@@ -333,6 +333,7 @@ const recent = computed(() => board.value?.recent());
 const recoveringSessions = computed(() => board.value?.recoveringSessions() ?? []);
 
 async function openResult(result: RecentResult) {
+    if (!recent.value?.entries.value.includes(result)) return;
     const { id } = result.target;
     if (result.kind === "archived") {
         await archiveHistory.value?.showSession(result.target);
