@@ -170,3 +170,42 @@ export function oldInstallation(t: TestContext) {
         priority,
     };
 }
+
+export function evidence(sample: ReturnType<typeof oldInstallation>, digest: string) {
+    const {
+        hostId,
+        scope,
+        store,
+        priorityStore,
+        taskStore,
+        thread,
+        cwd,
+        projectId,
+        turnId,
+        messageId,
+    } = sample;
+    const pages = [
+        {
+            cursor: null,
+            nextCursor: "second",
+            itemsView: "full",
+            data: [{ id: "later", items: [] }],
+        },
+        {
+            cursor: "second",
+            nextCursor: null,
+            itemsView: "full",
+            data: [{ id: turnId, items: [{ type: "userMessage", clientId: messageId }] }],
+        },
+    ];
+    return {
+        digest,
+        hostId,
+        scope,
+        stores: { todos: store, priorities: priorityStore, tasks: taskStore },
+        epoch: "connected-1",
+        writersStopped: true,
+        draftsExported: true,
+        threads: [{ id: thread, cwd, projectId, ephemeral: false, pages }],
+    };
+}
