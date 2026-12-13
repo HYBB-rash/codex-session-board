@@ -109,13 +109,19 @@ export function createCloudRecordEvidence() {
         );
     }
 
-    function begin(scope: string, id: ThreadId, document: object, started = ++sequence) {
+    function begin(
+        scope: string,
+        id: ThreadId,
+        document: object,
+        started = ++sequence,
+        limit = 128,
+    ) {
         const owner = visit(scope, document);
         const { workspace } = owner;
         const thread = workspace.get(id) ?? { sequence: 0 };
         workspace.delete(id);
         workspace.set(id, thread);
-        if (workspace.size > 128) {
+        if (workspace.size > limit) {
             const oldest = workspace.keys().next();
             if (!oldest.done) workspace.delete(oldest.value);
         }
@@ -228,30 +234,17 @@ export function createCloudRecordEvidence() {
     ) {
         const started = owner.directorySequence;
         const byId = new Map(rows.map((row) => [row.id, row]));
-        for (const [id, thread] of owner.workspace) {
-            if (thread.sequence > started || thread.evidence?.visit !== owner) continue;
-            const row = byId.get(id);
-            if (
-                !row ||
-                row.archived ||
-                !writableCloudOrigin(row.origin) ||
-                !row.activity?.phase ||
-                !matchesObservation(thread.evidence, row)
-            )
-                delete thread.evidence;
-        }
-        let issued = 0;
+        retireMissing(owner, byId, started);
+        const limit = 128 + rows.length;
         return rows.map((row) => {
             if (!row.activity?.phase || row.archived || !writableCloudOrigin(row.origin))
                 return row;
             if (owner.workspace.get(row.id)?.evidence?.running !== undefined) return row;
-            if (issued >= 96) return row;
-            const observed = begin(scope, row.id, document, started).loaded(
+            const observed = begin(scope, row.id, document, started, limit).loaded(
                 row.activity,
                 row.origin,
             );
             if (!observed?.recordEvidence) return row;
-            issued++;
             return { ...row, recordEvidence: observed.recordEvidence };
         });
     }
@@ -294,4 +287,22 @@ function verifiedLifecycle(input: unknown, { activity, running, token }: Evidenc
             at: token.at,
         };
     throw new Error("此原生轮次证据无法用于当前操作");
+}
+
+function retireMissing(owner: Visit, byId: Map<ThreadId, CloudConversation>, started: number) {
+    for (const [id, thread] of owner.workspace) {
+        if (thread.sequence > started || thread.evidence?.visit !== owner) continue;
+        const row = byId.get(id);
+        if (
+            !row ||
+            row.archived ||
+            !writableCloudOrigin(row.origin) ||
+            !row.activity?.phase ||
+            !matchesObservation(thread.evidence, row)
+        )
+            delete thread.evidence;
+    }
+    for (const [id, thread] of owner.workspace)
+        if (!byId.has(id) && !thread.evidence && !thread.interruption && thread.sequence <= started)
+            owner.workspace.delete(id);
 }

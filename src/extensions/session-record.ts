@@ -20,6 +20,7 @@ export interface CardRecord {
     manualTurnId?: string;
     phaseKey?: string;
     cloudPhaseAt?: number;
+    cloudObservedAt?: number;
     cloudOrigin?: WritableCloudOrigin;
     pendingPhaseKey?: string;
     previewTurnId?: string;

@@ -4,7 +4,9 @@ import { allowErrno, atomicWrite, withRecordLock } from "../installer/system-fil
 import { readCardRecord } from "../migration/session-placement.js";
 import { emptyRecord, isExecutionPhase } from "./activity.js";
 import { type ArchiveSettlement, settleArchiveOperation } from "./archive.js";
+import type { CloudConversation } from "./cloud-directory.js";
 import { writableCloudOrigin } from "./desktop/cloud-mutation.js";
+import { encodeCloudCardId, isThreadId } from "./desktop/identity.js";
 import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type CloudLifecycleWrite, decideCloudWrite, sameLifecycle } from "./lifecycle.js";
@@ -330,5 +332,46 @@ export function createBoardRecords(file: string, managed = false) {
             atomicWrite(file, { ...accounts, [account]: { ...rows, [id]: stored } });
         });
     }
-    return { account, write };
+    function observeBatch(scope: string, observations: CloudConversation[]) {
+        if (!managed) throw new Error("无效的观察账本");
+        return withRecordLock(file, () => {
+            const accounts = read();
+            const rows = ownRow(accounts, scope) ?? {};
+            let changed = 0;
+            for (const row of observations) if (mergeObservedRecord(scope, rows, row)) changed++;
+            if (changed) atomicWrite(file, { ...accounts, [scope]: rows });
+            return changed;
+        });
+    }
+    return { account, write, observeBatch };
+}
+
+function mergeObservedRecord(
+    scope: string,
+    rows: Record<string, StoredCardRecord>,
+    { id, origin, archived, activity, recordEvidence }: CloudConversation,
+) {
+    if (
+        !isThreadId(id) ||
+        !writableCloudOrigin(origin) ||
+        archived ||
+        !activity?.phase ||
+        !recordEvidence
+    )
+        return false;
+    const key = encodeCloudCardId(scope, id);
+    const saved = ownRow(rows, key);
+    const before = saved ? readCardRecord(saved) : emptyRecord;
+    if (before.cloudOrigin !== undefined && before.cloudOrigin !== origin) return false;
+    const next = decideCloudWrite(before, key, {
+        kind: "observe",
+        activity,
+        since: recordEvidence.since,
+    });
+    if (next === before) return false;
+    rows[key] = storeCard(
+        { ...next, cloudOrigin: origin, cloudObservedAt: recordEvidence.at },
+        saved,
+    );
+    return true;
 }

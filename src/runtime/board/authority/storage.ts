@@ -180,7 +180,23 @@ export function boardStorageChannels(
         });
     }
 
+    function saveObservations(value: unknown[]) {
+        const [scope, observations] = value;
+        if (
+            typeof scope !== "string" ||
+            !/^[\da-f]{64}$/.test(scope) ||
+            !Array.isArray(observations)
+        )
+            throw Error("无效的观察批次");
+        const count = withSqlite("cloud-board-records", [value], () =>
+            cloudRecords.observeBatch(scope, observations),
+        );
+        if (count) cloudRecordsChanged?.();
+        return count;
+    }
+
     function cloudRecord(value: unknown): unknown {
+        if (Array.isArray(value)) return saveObservations(value);
         if (typeof value === "string" && /^[\da-f]{64}$/.test(value)) {
             const records = cloudRecords.account(value);
             for (const id of Object.keys(records)) {

@@ -732,3 +732,68 @@ test("after restart a stored directory identity remains editable without a loade
         "history",
     );
 });
+
+test("a 162-session client observation commits in one publication and never reopens individual rows", async (t) => {
+    const directory = installation(t);
+    saveCloudWorkspace(directory, current.scope, true);
+    let publications = 0;
+    const { cloud, storage } = createBoardAuthority(directory, "desktop", {
+        confirmation() {},
+        recordsChanged() {
+            publications++;
+        },
+    });
+    const records = storage.get(channel);
+    assert(records);
+    const doc = {};
+    const conversations = Array.from({ length: 162 }, () => ({
+        ...detailRow("tpp"),
+        id: crypto.randomUUID(),
+    }));
+    const calls: string[] = [];
+    const desktop = createDesktopConnection({
+        bootstrap: () => null,
+        async send() {
+            assert.fail();
+        },
+        async sidebar(command) {
+            assert.equal(command.kind, "cloud");
+            calls.push(command.action);
+            return cloud.desktop(
+                command,
+                async () => ({
+                    coverage: "local",
+                    conversations,
+                    projects: [],
+                    conflicts: [],
+                    issues: [],
+                }),
+                doc,
+            );
+        },
+    });
+    const board = createCloudBoard(desktop, {
+        owner: () => ({ ...current.owner, accountScope: current.scope }),
+        load: (scope) =>
+            records(async () => current.owner, scope, undefined, doc) as Promise<
+                Record<string, CardRecord>
+            >,
+        async save() {
+            assert.fail("per-record save");
+        },
+    });
+    for (let index = 0; index < 2; index++) {
+        const snapshot = await board.snapshot(
+            {
+                accountScope: current.scope,
+                states: { review: "Review" },
+                sessions: [] as BoardSession[],
+            },
+            true,
+            true,
+        );
+        assert.equal(snapshot.sessions.filter((card) => card.canArchive).length, 162);
+        assert.equal(publications, 1);
+    }
+    assert.deepEqual(calls, ["client-directory", "client-directory"]);
+});

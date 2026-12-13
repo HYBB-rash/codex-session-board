@@ -123,6 +123,7 @@ const lifecycleKeys = [
     "manualTurnId",
     "phaseKey",
     "cloudPhaseAt",
+    "cloudObservedAt",
     "selectedAt",
     "reason",
     "deferred",

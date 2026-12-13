@@ -12,7 +12,8 @@ export type CloudBoardPorts = Omit<
 export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPorts) {
     return assemble(desktop, {
         ...ports,
-        readClientDirectory: (owner) => desktop.cloud({ action: "client-directory" }, owner),
+        readClientDirectory: (owner) =>
+            desktop.cloud({ action: "client-directory", batch: true }, owner),
     });
 }
 export type { CloudCatalogueSnapshot } from "../cloud-catalog-store.js";

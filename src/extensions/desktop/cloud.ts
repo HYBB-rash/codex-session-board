@@ -26,7 +26,7 @@ type ClientSelection = { saved?: CloudConversation; expectedOrigin?: CloudConver
 export type CloudRequest =
     | { action: "directory"; checkpoint?: CloudDirectoryCheckpoint }
     | { action: "client-probe" }
-    | { action: "client-directory" }
+    | { action: "client-directory"; batch?: true }
     | { action: "projects" }
     | { action: "history"; archived: boolean; offset: number; observe?: true }
     | ({ action: "read"; id: ThreadId; observe?: true; evidence?: true } & ClientSelection)
@@ -126,13 +126,14 @@ export function parseCloudRequest(value: Record<string, unknown>): CloudRequest 
 }
 
 function parseAction(value: Record<string, unknown>): CloudRequest {
-    const { action, id, projectId, boardRoute, openAttempt, draftId } = value;
+    const { action, id, projectId, boardRoute, openAttempt, draftId, batch } = value;
     switch (action) {
         case "directory":
         case "client-probe":
-        case "client-directory":
         case "projects":
             return { action };
+        case "client-directory":
+            return { action, ...(batch === true && { batch: true as const }) };
         case "history":
             return parseCloudHistory(value);
         case "new":

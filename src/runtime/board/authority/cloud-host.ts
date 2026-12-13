@@ -36,7 +36,8 @@ type Execute = (script: string) => Promise<unknown>;
 export function createCloudHost(
     directory: string,
     loadSettings: (account: string) => unknown,
-    notify?: (revision: number) => void,
+    notify: ((revision: number) => void) | undefined,
+    observe: (scope: string, rows: CloudConversation[]) => unknown,
 ) {
     const journal = cloudWriteJournal(directory);
     const catalogue = cloudCatalogueStore(directory);
@@ -229,6 +230,35 @@ export function createCloudHost(
         };
     }
 
+    async function readClientDirectory(
+        scope: string,
+        sender: object | undefined,
+        send: () => Promise<unknown>,
+        current: () => void,
+        batch?: true,
+    ) {
+        const proof = sender && observations.beginDirectory(scope, sender);
+        const checkedAt = Date.now();
+        const result = (await send()) as CloudReplies["client-directory"];
+        current();
+        proof?.assertCurrent();
+        const directory = includeStored(scope, result, checkedAt);
+        const rows = proof?.inspect(directory.conversations) ?? directory.conversations;
+        if (batch && proof) {
+            const skip = new Set([
+                ...directory.conflicts,
+                ...(directory.unverified ?? []),
+                ...journal.pending(scope).map((item) => item.id),
+            ]);
+            const updates = rows.filter((row) => row.recordEvidence && !skip.has(row.id));
+            if (updates.length) observe(scope, updates);
+        }
+        return {
+            ...directory,
+            conversations: rows.map(catalogue.includeArchiveConfirmation(scope)),
+        };
+    }
+
     async function desktop(
         command: unknown,
         execute: Execute,
@@ -270,20 +300,8 @@ export function createCloudHost(
                 const verify = () => checkedOwner(scope, execute);
                 current();
                 switch (cloud.action) {
-                    case "client-directory": {
-                        const proof = sender && observations.beginDirectory(scope, sender);
-                        const checkedAt = Date.now();
-                        const result = (await send()) as CloudReplies["client-directory"];
-                        current();
-                        proof?.assertCurrent();
-                        const directory = includeStored(scope, result, checkedAt);
-                        const rows =
-                            proof?.inspect(directory.conversations) ?? directory.conversations;
-                        return {
-                            ...directory,
-                            conversations: rows.map(catalogue.includeArchiveConfirmation(scope)),
-                        };
-                    }
+                    case "client-directory":
+                        return readClientDirectory(scope, sender, send, current, cloud.batch);
                     case "history": {
                         const proof = sender && observations.beginDirectory(scope, sender);
                         const page = await refresh.history(
