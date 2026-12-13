@@ -490,6 +490,10 @@
         "repackaged-runtime": {
             "file": "src/installer/release/store.test.ts",
             "test": "a session-only marker cannot bless a repackaged retired runtime"
+        },
+        "hidden-withdrawal": {
+            "file": "acceptance/board-interaction.test.mjs",
+            "test": "a hidden desktop board withdraws revoked hosts and accounts before a blocked cloud read settles"
         }
     },
     "operation_evidence": [
@@ -662,7 +666,8 @@
                 "withdraw-recent",
                 "browser-restore",
                 "lost-account",
-                "pending-cloud"
+                "pending-cloud",
+                "hidden-withdrawal"
             ],
             "remaining": "在多窗口分批核对时保持健康的 33 条会话稳定，撤权一台后检查附属视图、原生草稿、迟到消息、相同 ID 换代和在线邻居。"
         },
