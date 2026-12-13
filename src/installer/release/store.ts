@@ -23,6 +23,7 @@ import {
     withTemporaryDirectorySync,
 } from "../system-files.js";
 import {
+    needsSessionUpgrade,
     type ReleaseManifest,
     readReleaseManifest,
     releaseManifestPath,
@@ -170,6 +171,13 @@ export function selectRelease(candidate: string | null, store = releaseStore()):
     };
     mkdirSync(store, { recursive: true, mode: store === inPlaceReleaseStore() ? 0o755 : 0o700 });
     return withDirectoryLock(path.join(store, ".activating"), change, "update or rollback");
+}
+
+export function needsRuntimeUpgrade(store = releaseStore()) {
+    const pointer = releasePointer(store);
+    if (!pointer) return false;
+    const target = store === inPlaceReleaseStore() ? "in-place" : releasePlatform();
+    return needsSessionUpgrade(path.join(store, pointer.current), target, pointer.current);
 }
 
 export function activeRelease(store = releaseStore()): ReleaseManifest | null {

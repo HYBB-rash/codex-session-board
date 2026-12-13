@@ -186,3 +186,34 @@ test("a live update owner prevents concurrent changes and a departed owner can b
     writeFileSync(path.join(lock, "2147483647-1234"), "");
     assert.equal(selectRelease(candidate, releases).version, "0.3.0");
 });
+
+test("updates and rollback never select a runtime predating session-only management", (context) => {
+    const directory = scratch(context);
+    const store = path.join(directory, "releases");
+    const stable = fixture(directory, "1.0.0");
+    const previous = fixture(directory, "0.9.26");
+    const raw = path.join(previous, releaseManifestName);
+    const legacy = JSON.parse(readFileSync(raw, "utf8"));
+    delete legacy.sessionProtocol;
+    writeFileSync(raw, JSON.stringify(legacy));
+    const id = sha256File(raw);
+    const active = path.join(store, "active.json");
+    selectRelease(stable, store);
+    cpSync(previous, path.join(store, id), { recursive: true });
+    const selected = JSON.parse(readFileSync(active, "utf8"));
+    const pointer = JSON.stringify({ current: selected.current, previous: id });
+    writeFileSync(active, pointer);
+    assert.throws(() => selectRelease(previous, store), /session-only/);
+    assert.throws(() => selectRelease(null, store), /session-only/);
+    assert.equal(readFileSync(active, "utf8"), pointer);
+    assert.equal(activeRelease(store)?.version, "1.0.0");
+    assert.equal(sha256File(path.join(store, id, releaseManifestName)), id);
+});
+
+test("a retired native bridge cannot be included in a newly generated package manifest", (context) => {
+    const root = fixture(scratch(context), "1.0.0");
+    const dist = path.join(root, "dist");
+    mkdirSync(path.join(dist, "installer"));
+    writeFileSync(path.join(dist, "installer/todo-native-bridge.js"), "obsolete");
+    assert.throws(() => versionManifest(dist, "1.0.0", releasePlatform()), /session-only/);
+});

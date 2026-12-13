@@ -6,6 +6,7 @@ export const releaseManifestName = "release.json";
 export const releasePlatforms = ["linux-x86_64", "macos-arm64"] as const;
 export type ReleasePlatform = (typeof releasePlatforms)[number];
 export const inPlaceReleaseProtocol = 1;
+export const sessionProtocol = 1;
 
 export function releaseManifestPath(directory: string): string {
     return path.join(directory, releaseManifestName);
@@ -21,6 +22,7 @@ export interface ReleaseManifest {
     version: string;
     platform: ReleasePlatform;
     inPlaceProtocol?: number;
+    sessionProtocol?: number;
     files: ReleaseFile[];
 }
 
@@ -64,7 +66,15 @@ export function versionManifest(
     platform: ReleasePlatform,
 ): ReleaseManifest {
     requireReleaseVersion(version);
-    return { schema: 1, version, platform, files: releaseFiles(directory) };
+    const manifest: ReleaseManifest = {
+        schema: 1,
+        version,
+        platform,
+        sessionProtocol,
+        files: releaseFiles(directory),
+    };
+    requireSessionRuntime(manifest);
+    return manifest;
 }
 
 export function readReleaseManifest(
@@ -80,6 +90,7 @@ export function readReleaseManifest(
     requireReleaseVersion(manifest.version);
     if (
         manifest.schema !== 1 ||
+        (manifest.sessionProtocol !== undefined && manifest.sessionProtocol !== sessionProtocol) ||
         !releasePlatforms.some((platform) => platform === manifest.platform) ||
         (manifest.inPlaceProtocol !== undefined &&
             (!Number.isSafeInteger(manifest.inPlaceProtocol) || manifest.inPlaceProtocol < 1)) ||
@@ -93,7 +104,7 @@ export function readReleaseManifest(
     return manifest as ReleaseManifest;
 }
 
-export function verifyRelease(
+function verifiedContents(
     packageRoot: string,
     target: ReleasePlatform | "in-place" | "linux-official" = releasePlatform(),
     id?: string,
@@ -119,4 +130,32 @@ export function verifyRelease(
             `release ${manifest.version} does not support in-place installation protocol ${inPlaceReleaseProtocol}`,
         );
     return manifest;
+}
+
+function requireSessionRuntime(manifest: ReleaseManifest) {
+    const retired = /^installer\/(?:todo-native|official\/todo\.)/;
+    if (
+        manifest.sessionProtocol !== sessionProtocol ||
+        manifest.files.some((file) => retired.test(file.path))
+    )
+        throw new Error(
+            "a session-only release is required; preserve the old data and upgrade the installer",
+        );
+}
+
+export function verifyRelease(...args: Parameters<typeof verifiedContents>): ReleaseManifest {
+    const manifest = verifiedContents(...args);
+    requireSessionRuntime(manifest);
+    return manifest;
+}
+
+export function needsSessionUpgrade(
+    packageRoot: string,
+    target: ReleasePlatform | "in-place",
+    id?: string,
+) {
+    const manifest = verifiedContents(packageRoot, target, id);
+    if (manifest.sessionProtocol === undefined) return true;
+    requireSessionRuntime(manifest);
+    return false;
 }

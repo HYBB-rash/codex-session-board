@@ -15,6 +15,7 @@ import {
 } from "./install.js";
 import { verifyBundleState } from "./mac/copy.js";
 import * as paths from "./paths.js";
+import { activeRelease } from "./release/store.js";
 import { hasStartupLoader, requiresLoaderUpgrade } from "./startup-archive.js";
 import { allowErrno, withFileDescriptor } from "./system-files.js";
 
@@ -72,6 +73,7 @@ function launchCopy(state: InstallState | null, extraArgs: readonly string[]): C
         !hasStartupLoader(archive, state.app.entry)
     )
         throw new Error("verify the copy and run install --copy before launching this loader");
+    activeRelease();
     assertLinuxSource(state.target.path);
     const { resourcesDir, startScript } = locateApp(state.target.path);
     if (!fs.existsSync(startScript)) throw new Error(`test launcher is missing: ${startScript}`);

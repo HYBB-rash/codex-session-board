@@ -72,6 +72,16 @@ export function packageRelease(
         const installGuide = path.join(root, "scripts", "package-install.md");
         if (existsSync(installGuide)) cpSync(installGuide, path.join(directory, "INSTALL.md"));
         const manifest = versionManifest(path.join(directory, "dist"), version, platform);
+        if (
+            manifest.files.some(({ path }) =>
+                /^(?:extensions\/(?:todo\/|session-authority\/(?:ports\/todo\.|todo-store\.))|runtime\/(?:board\/todo-composer|composer-access)\.)/.test(
+                    path,
+                ),
+            )
+        )
+            throw new Error(
+                "retired session management files remained in dist; rebuild in a clean directory",
+            );
         if (platform === "linux-x86_64") manifest.inPlaceProtocol = inPlaceReleaseProtocol;
         writeFileSync(releaseManifestPath(directory), `${JSON.stringify(manifest, null, 2)}\n`);
         mkdirSync(output, { recursive: true });

@@ -38,7 +38,12 @@ import {
 import { signEmbeddedCopy, verifyOfficialCopy } from "./mac/signing.js";
 import { requireCompatibleBuild } from "./official-rpm.js";
 import * as paths from "./paths.js";
-import { selectRelease } from "./release/store.js";
+import {
+    needsRuntimeUpgrade,
+    releasePointer,
+    releaseStore,
+    selectRelease,
+} from "./release/store.js";
 import { hasStartupLoader, patchStartupArchive, requiresLoaderUpgrade } from "./startup-archive.js";
 import { publishFile } from "./system-files.js";
 
@@ -317,13 +322,11 @@ function buildState(
 }
 
 function activateInitialRelease(): void {
+    const existing = releasePointer(releaseStore());
+    if (existing && !needsRuntimeUpgrade()) return;
     const manifest = path.join(paths.root, "release.json");
-    if (
-        fs.existsSync(manifest) &&
-        !fs.existsSync(path.join(paths.stateDir, "releases", "active.json"))
-    ) {
-        selectRelease(paths.root);
-    }
+    if (fs.existsSync(manifest)) selectRelease(paths.root);
+    else if (existing) throw new Error("upgrade this copy with a verified session-only package");
 }
 
 function verifyCopyUpgrade(state: InstallState, source: Detection, copy: Detection) {
