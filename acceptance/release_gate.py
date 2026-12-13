@@ -41,6 +41,18 @@ for mode, clauses in INSTALLATION_ASSERTIONS.items():
         "从含旧补丁版本用已验证的原件重建，拒绝缺失或篡改的原件。验回官方和增强入口、无旧接管和普通首发恰好一次。",
     )
 ACCEPTANCE_TEST_FILES = {
+    "acceptance/shared-session-records.test.mjs": {
+        "process-records": "session commits arbitrate across processes and preserve unrelated execution records",
+        "process-projects": "project intents arbitrate across processes and preserve other accounts",
+    },
+    "acceptance/shared-ledger.test.mjs": {
+        "process-ledger": "independent desktop and official processes arbitrate one disk ledger and isolate accounts",
+    },
+    "acceptance/local-host-commits.test.mjs": {
+        "process-race": "two local services race from the same legacy revision and read back one decision",
+        "process-crash": "a crash after publication allows only readback of the original edit across visits",
+        "process-replacement": "a lost receipt cannot be confirmed through a replaced ledger",
+    },
     "acceptance/public-operations.test.mjs": {
         "mcp-shared-board-state": "MCP App and the web page read each other's saved board state",
         "mcp-real-revisions": "MCP saves use the live state and input revisions across HTTP",

@@ -454,6 +454,42 @@
         "native-settings": {
             "file": "acceptance/public-operations.test.mjs",
             "test": "opening a session or connection settings closes the page only after native acceptance"
+        },
+        "native-stop": {
+            "file": "src/runtime/board/window-stop.test.ts",
+            "test": "native stop attribution requires a fresh user marker and the same live client"
+        },
+        "native-stop-dispose": {
+            "file": "src/runtime/window-stop-marker.test.ts",
+            "test": "window reentry, pagehide and teardown retire the old observer"
+        },
+        "history-repair": {
+            "file": "src/extensions/activity.test.ts",
+            "test": "repair evidence cannot override a concurrent decision, a pending operation or a new branch"
+        },
+        "empty-read": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "a missing newest page cannot expose a completed predecessor or certify an empty history"
+        },
+        "scoped-receipt": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "an execution receipt copied to a different thread, ledger or account cannot authorize management"
+        },
+        "changed-listing": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "a directory event during a scan cannot be acknowledged by an older listing"
+        },
+        "lost-account": {
+            "file": "src/extensions/discovery.test.ts",
+            "test": "loss of the account during a read revokes the published visit before any replacement discovery"
+        },
+        "pending-cloud": {
+            "file": "src/runtime/board/authority/cloud-board.test.ts",
+            "test": "sidebar withdrawal is independent of a blocked cloud ledger and retains other visits"
+        },
+        "repackaged-runtime": {
+            "file": "src/installer/release/store.test.ts",
+            "test": "a session-only marker cannot bless a repackaged retired runtime"
         }
     },
     "operation_evidence": [
@@ -543,7 +579,8 @@
                 "offline-cache",
                 "migration-projection",
                 "retired-connection",
-                "authority-partition"
+                "authority-partition",
+                "scoped-receipt"
             ],
             "remaining": "本机与 SSH 双服务竞争和断线重连，独立读回异机同 ID 与同权威多路由。真实远控配对仍须取证，未核实的路由拒写。"
         },
@@ -592,7 +629,8 @@
                 "host-manual-late-phase",
                 "archive-latest",
                 "terminal-failure",
-                "obsolete-preferences"
+                "obsolete-preferences",
+                "empty-read"
             ],
             "remaining": "在当前候选验回新建、首发、等待、终止、搁置、恢复自动、归档与恢复，核对主机四态、真实原生结果和不变的用户分区。"
         },
@@ -606,7 +644,11 @@
                 "event-lifetime",
                 "bounded-cold",
                 "bounded-history",
-                "verified-exec"
+                "verified-exec",
+                "native-stop",
+                "native-stop-dispose",
+                "history-repair",
+                "changed-listing"
             ],
             "remaining": "在两个官方执行进程验回弱观察、退出和停止者归因，回放旧记录并核实并发保护。对照六轮读取、漏报补偿与重启。"
         },
@@ -618,7 +660,9 @@
                 "withdraw-preview",
                 "withdraw-archive",
                 "withdraw-recent",
-                "browser-restore"
+                "browser-restore",
+                "lost-account",
+                "pending-cloud"
             ],
             "remaining": "在多窗口分批核对时保持健康的 33 条会话稳定，撤权一台后检查附属视图、原生草稿、迟到消息、相同 ID 换代和在线邻居。"
         },
@@ -643,7 +687,8 @@
                 "ordinary-composer",
                 "native-draft-concurrency",
                 "installer-stock",
-                "retired-installer"
+                "retired-installer",
+                "repackaged-runtime"
             ],
             "remaining": "从全新安装与旧补丁升级后的双入口验回普通输入、编辑、附件、原生批准、停止、快捷键、单次首发、通知和工作树。"
         },
