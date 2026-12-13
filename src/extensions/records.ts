@@ -11,6 +11,7 @@ import type { DraftRecord } from "./drafts.js";
 import { type BoardLedger, emptyLedger, type LedgerReceipt, type LedgerWrite } from "./ledger.js";
 import { type CloudLifecycleWrite, decideCloudWrite, sameLifecycle } from "./lifecycle.js";
 import { type BoardState, labels } from "./placement.js";
+import { isPriority } from "./priority-types.js";
 import type { ProjectJournal } from "./project-management-types.js";
 import { isCloudState } from "./session-intent.js";
 import type { CardRecord } from "./session-record.js";
@@ -264,7 +265,13 @@ function validManagedCommit(
     previous: CardRecord | undefined,
     { record, lifecycle, id }: RecordWrite,
 ) {
-    const old = previous ? readCardRecord(previous) : emptyRecord;
+    const old = previous === undefined ? emptyRecord : checkedCloudRecord(previous);
+    if (
+        old.cloudRecordInvalid ||
+        record.cloudRecordInvalid ||
+        (record.priority !== undefined && !isPriority(record.priority))
+    )
+        return false;
     if (
         record.version !== old.version + 1 ||
         typeof record.note !== "string" ||
@@ -294,6 +301,25 @@ function validCompatibilityCommit(previous: CardRecord | undefined, record: Card
     return sameLifecycle(old, record);
 }
 
+function checkedCloudRecord(raw: StoredCardRecord): CardRecord {
+    try {
+        const { changes: _changes, ...record } = raw;
+        if (
+            validLifecycle(record) &&
+            !record.cloudRecordInvalid &&
+            Number.isSafeInteger(record.version) &&
+            record.version >= 0 &&
+            Number.isSafeInteger(record.inputVersion) &&
+            record.inputVersion >= 0 &&
+            typeof record.note === "string" &&
+            (record.priority === undefined || isPriority(record.priority)) &&
+            (record.cloudOrigin === undefined || writableCloudOrigin(record.cloudOrigin))
+        )
+            return readCardRecord(record);
+    } catch {}
+    return { ...emptyRecord, cloudRecordInvalid: true };
+}
+
 export function createBoardRecords(file: string, managed = false) {
     function read(): Record<string, Record<string, StoredCardRecord>> {
         return readRecord<Record<string, StoredCardRecord>>(file);
@@ -305,10 +331,11 @@ export function createBoardRecords(file: string, managed = false) {
     ): Record<string, CardRecord> {
         const accounts = read();
         const saved = ownRow(accounts, key);
-        const cards = Object.entries(saved ?? {}).map(([id, { changes: _changes, ...record }]) => [
-            id,
-            readCardRecord(record),
-        ]);
+        const cards = Object.entries(saved ?? {}).map(([id, raw]) => {
+            if (managed) return [id, checkedCloudRecord(raw)];
+            const { changes: _changes, ...record } = raw;
+            return [id, readCardRecord(record)];
+        });
         return { ...imported, ...Object.fromEntries(cards) };
     }
 
@@ -361,7 +388,8 @@ function mergeObservedRecord(
         return false;
     const key = encodeCloudCardId(scope, id);
     const saved = ownRow(rows, key);
-    const before = saved ? readCardRecord(saved) : emptyRecord;
+    const before = saved === undefined ? emptyRecord : checkedCloudRecord(saved);
+    if (before.cloudRecordInvalid) return false;
     if (before.cloudOrigin !== undefined && before.cloudOrigin !== origin) return false;
     const next = decideCloudWrite(before, key, {
         kind: "observe",

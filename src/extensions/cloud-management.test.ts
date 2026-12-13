@@ -64,3 +64,22 @@ test("a historical choice survives an old first observation and late duplicate t
     );
     assert.equal(cloudManagementState(observe(manual, activity("one", null, true))), "blocked");
 });
+
+test("legacy deferral must not be cleared by an earlier phase reloaded after upgrade", () => {
+    const prior = observe(emptyRecord, activity("one", 50, true));
+    const legacy = {
+        ...prior,
+        manual: true,
+        decision: "defer" as const,
+        selectedAt: 100,
+        note: "old",
+        priority: "high" as const,
+    };
+    const early = observe(legacy, activity("two", 70, false, ["one"]));
+    assert.equal(cloudManagementState(early), "deferred");
+    assert.equal(early.execution?.turnId, "two");
+    const next = observe(early, activity("two", 110, true));
+    assert.equal(cloudManagementState(next), "review");
+    assert.equal(next.priority, "high");
+    assert.equal(next.note, "old");
+});

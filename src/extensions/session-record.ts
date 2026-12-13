@@ -7,6 +7,7 @@ import type { CloudState } from "./session-intent.js";
 
 export interface CardRecord {
     cloudChoice?: CloudState;
+    cloudRecordInvalid?: true;
     legacyPlacement?: BoardState | null;
     execution?: Phase;
     decision?: "defer";

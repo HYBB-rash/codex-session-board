@@ -795,3 +795,36 @@ test("a 162-session client observation commits in one publication and never reop
     }
     assert.deepEqual(calls, ["client-directory", "client-directory"]);
 });
+
+test("a corrupt choice is isolated per card and preserved on disk while its neighbor remains writable", async (t) => {
+    const root = installation(t);
+    const { scope, id } = current;
+    saveCloudWorkspace(root, scope, true);
+    const file = join(root, "cloud-records.json");
+    const bad = {
+        note: "untrusted",
+        version: 1,
+        inputVersion: 0,
+        cloudOrigin: "tpp",
+        cloudChoice: "bogus",
+        manual: true,
+        selectedAt: 10,
+    };
+    writeFileSync(file, JSON.stringify({ [scope]: { [id]: bad } }));
+    const view = ledgerView(createBoardAuthority(root, "desktop"), "tpp");
+    const snapshot = await view.snapshot();
+    assert.equal(snapshot.sessions.length, 0);
+    assert.ok(
+        "recoveringSessions" in snapshot &&
+            Array.isArray(snapshot.recoveringSessions) &&
+            snapshot.recoveringSessions.length === 1,
+    );
+    await assert.rejects(view.board.verifyEdit(id));
+    await worker(root, {
+        account: scope,
+        id: encodeCloudCardId(scope, sibling),
+        expected: 0,
+        record: { note: "neighbor", version: 1, inputVersion: 0 },
+    });
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8"))[scope][id], bad);
+});

@@ -292,6 +292,7 @@ function projectCard(
 
 function recoveryReason(active: Visit, row: CloudConversation, record?: CardRecord) {
     if (active.client.offline) return "客户端已离线";
+    if (record?.cloudRecordInvalid) return "本机会话记录损坏，请核对账本";
     if (row.archived) return;
     if (active.client.unavailable.has(row.id)) return "等待客户端重新确认会话信息";
     if (active.unsettled.has(row.id)) return "等待客户端确认上次操作";
@@ -760,6 +761,10 @@ export function createCloudBoard(
         for (const row of newerRows.values()) acceptRow(directory.conversations, row);
         isolateClientOrigins(active, directory, saved);
         client.unavailable = retainMissing(directory, active.catalog);
+        directory.conversations.forEach((row) => {
+            if (saved[cardId(active.owner.accountScope, row.id)]?.cloudRecordInvalid)
+                client.unavailable.add(row.id);
+        });
         forgetListedDrafts(active, directory.conversations);
         active.catalog = {
             ...directory,

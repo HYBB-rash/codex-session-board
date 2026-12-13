@@ -48,7 +48,7 @@ test("legacy manual placement without a confirmed boundary requires explicit ver
     assert.equal(restored.deferred, undefined);
 });
 
-test("a cloud deferral follows the confirmed phase across clock skew and reordered reads", () => {
+test("a legacy deferral survives uncertain clock ordering while the next phase is recorded", () => {
     const completed = activity("turn", "review", 55);
     const saved = observeCloudRecord(undefined, completed, 0);
     assert(saved && completed.phase);
@@ -65,7 +65,8 @@ test("a cloud deferral follows the confirmed phase across clock skew and reorder
     const next = { ...activity("next", "in_progress", 10), ancestors: ["turn"] };
     assert.equal(observeCloudRecord(manual, { ...next, ancestors: [] }, 0), undefined);
     const running = observeCloudRecord(manual, next, 0);
-    assert.equal(projected(running), "in_progress");
+    assert.equal(running?.cloudChoice, "deferred");
+    assert.equal(running?.execution?.state, "in_progress");
     assert.equal(running?.version, manual.version + 1);
     assert.equal(observeCloudRecord(running, completed, 0), undefined);
     assert.equal(observeCloudRecord(running, next, 0), undefined);

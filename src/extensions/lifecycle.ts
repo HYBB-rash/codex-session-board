@@ -368,6 +368,12 @@ export function cloudEditEvidence(
     return cloudPlacement({ ...before, manual: false }, activity, 0) ?? "unverified";
 }
 
+function hasDatedChoice(record: CardRecord) {
+    return (
+        (record.cloudChoice || record.decision === "defer") && cloudTime(record.selectedAt) !== null
+    );
+}
+
 export function observeCloudRecord(
     saved: CardRecord | undefined,
     activity: CloudActivity,
@@ -384,7 +390,7 @@ export function observeCloudRecord(
     )
         return;
     const placement = cloudPlacement(
-        before.cloudChoice ? { ...before, manual: false } : before,
+        hasDatedChoice(before) ? { ...before, manual: false } : before,
         activity,
         since,
     );
@@ -401,8 +407,11 @@ export function observeCloudRecord(
 }
 
 function applyCloudPhase(next: CardRecord, placement: Phase, at: number | null) {
-    if (next.cloudChoice && (at === null || at <= (next.selectedAt ?? Infinity)))
-        return { ...next, execution: placement };
+    if (at === null || at <= (next.selectedAt ?? Infinity)) {
+        if (next.cloudChoice) return { ...next, execution: placement };
+        if (next.decision === "defer" && next.selectedAt)
+            return { ...next, execution: placement, cloudChoice: "deferred" as const };
+    }
     return executionRecord(next, placement);
 }
 
