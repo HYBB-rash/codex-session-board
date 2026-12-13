@@ -184,7 +184,7 @@
             <button id="health-recheck" type="button" @click="board?.health.recheck($event)">重新检查</button>
         </div>
     </dialog>
-    <SessionEditor ref="editor" />
+    <SessionEditor ref="editor" :confirm-before-close="!!conversation" />
     <dialog
         id="project-assignment" aria-labelledby="assignment-title"
         @cancel="board?.assignment.guardCancel($event)"
