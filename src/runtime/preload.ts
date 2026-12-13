@@ -164,10 +164,29 @@ function observeDesktop(
         },
         { signal },
     );
+    let buttonClick: MouseEvent | undefined;
+    window.addEventListener(
+        "click",
+        (event) => {
+            if (
+                !event.isTrusted ||
+                !event.composedPath().some((node) => node instanceof HTMLButtonElement)
+            )
+                return;
+            buttonClick = event;
+            queueMicrotask(() => {
+                if (buttonClick === event && !event.eventPhase) buttonClick = undefined;
+            });
+        },
+        { signal, capture: true },
+    );
     window.addEventListener(
         "codex-message-from-view",
         (event) => {
-            sends.outgoing((event as CustomEvent<unknown>).detail);
+            sends.outgoing(
+                (event as CustomEvent<unknown>).detail,
+                Boolean(buttonClick?.eventPhase),
+            );
         },
         { signal, capture: true },
     );
@@ -213,7 +232,6 @@ function connectBoard(
         saveTaskCache: (account, cards) => boardWrite("task-cache", account, cards),
         loadTodoCache: (account) => boardCall<CachedTodo[]>("todo-cache", account),
         saveTodoCache: (account, cards) => boardWrite("todo-cache", account, cards),
-        save: (update) => boardWrite("board-records", update),
         loadLedger: (account) => boardCall<BoardLedger>("board-ledger", account),
         writeLedger: (account, update) => boardCall("board-ledger", account, update),
         settleLedger: (account, settlement) =>
@@ -459,6 +477,7 @@ function startSessionServices(
         desktop,
         {
             target: board.nativeSendTarget,
+            stopReceipt: board.stopReceipt,
             refresh: board.refresh,
             changed: changes.nativeChanged,
         },

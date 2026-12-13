@@ -14,17 +14,19 @@ Codex keys sessions by [account and user](../../src/extensions/desktop/identity.
 
 Record intent before native archive. After receipt loss, reopening only checks the target catalog. Each claim covers one attempt. Restored input can be archived again. Old IDs retrieve only their original outcome. [Archive regressions](../../src/extensions/archive.test.ts) · [Rearchiving the same input](../../src/extensions/discovery.test.ts)
 
-Archive dispatch retains its authorizing connection and account visit. Ordinary ledger access requires the current account. The ledger settles definite failures under lock against the original reservation. Ambiguous results await native readback. Receipts keep placement and input. [Account and reservation checks](../../src/installer/official/cloud-board.test.ts)
+Archive uses the original visit and connection. Settle definite failures under lock against that reservation. Read back ambiguous results. Preserve placement and input. [Account and reservation checks](../../src/installer/official/cloud-board.test.ts)
 
-One process owns each pending cloud write. Other conversations can proceed. After sender exit, native readback recovers intents. The cloud host merges each confirmed App result into the workspace catalogue before clearing the intent. [Cloud recovery](../../src/installer/official/cloud-board.test.ts) · [Concurrent writes](../../src/runtime/board/authority/cloud-write-journal.test.ts)
+Pending cloud writes have one owner per conversation. After sender exit, recover by native readback. Merge confirmed results before clearing intent. [Cloud recovery](../../src/installer/official/cloud-board.test.ts) · [Concurrent writes](../../src/runtime/board/authority/cloud-write-journal.test.ts)
 
 ## Restore and verification
 
-Native unarchive and board placement are separate commits. Persist the placement and the restore attempt before dispatch, then recheck the originating account visit and archived directory. A known unsent or rejected request clears only its own reservation. An ambiguous result needs active-directory readback before placement can resume. Older reservations remain recoverable through readback. [Restore regressions](../../src/extensions/discovery.test.ts)
+Reserve placement before native unarchive. Recheck the original visit and archive. Clear only a rejected or unsent attempt. Resolve uncertain or older attempts through active-directory readback before placement. [Restore regressions](../../src/extensions/discovery.test.ts)
 
 ## Host session recovery
 
 After reconnect or restart, verify ledger identity and versions, then each record and turn together. Confirmed empty history permits historical placement. Terminal interruption without attribution still means Blocked. Publish live checks independently. Backoff ends on connection, revision or native state changes. [Product recovery contract](../product-principles.md#connectivity-and-recovery) · [Host eligibility](../../src/extensions/service.ts) · [Recovery regression](../../src/extensions/discovery.test.ts)
+
+The [connection](../../src/extensions/desktop/connection.ts) pages past trailing tools and rechecks the head. Repair requires a confirmed boundary for the same branch, input and turn. Preserve decisions. Execution revisions use `schemaVersion: 2` with `session` to exclude legacy writers. Isolate old clients before downgrade.
 
 ## Cloud turn verification
 

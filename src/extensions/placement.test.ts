@@ -8,6 +8,7 @@ import {
     type SidebarContext,
 } from "./desktop/connection.js";
 import { sectionBindings, sectionFor } from "./placement.js";
+import { readSettings } from "./settings.js";
 
 test("section preflight only accepts unique replicas on the queried host", () => {
     function section(
@@ -40,8 +41,7 @@ test("section preflight only accepts unique replicas on the queried host", () =>
     };
     const localDeferred = { state: "deferred", label: "待处理", sectionId: "local-deferred" };
     assert.deepEqual(sectionBindings(context, localHostId, "four"), [localDeferred]);
-    assert.deepEqual(sectionBindings(context, localHostId, "five"), [
-        { state: "unknown", label: "待判断", sectionId: "local-unknown" },
+    assert.deepEqual(sectionBindings(context, localHostId, readSettings({ mode: "five" }).mode), [
         localDeferred,
     ]);
     assert.deepEqual(sectionBindings(context, "remote-test" as HostId, "four"), [
@@ -52,4 +52,19 @@ test("section preflight only accepts unique replicas on the queried host", () =>
     assert.equal(sectionFor(context, "deferred", "new-host" as HostId), "待处理");
     context.sections.push(section("待处理", "other-deferred"));
     assert.deepEqual(sectionBindings(context, localHostId, "four"), []);
+});
+
+test("legacy configuration never publishes another active state model", async () => {
+    const { readSettings } = await import("./settings.js");
+    const { visibleStates } = await import("./placement.js");
+    for (const mode of ["five", "legacy", "four", undefined]) {
+        const settings = readSettings({ mode: mode ?? "four", taskSidebar: true });
+        assert.deepEqual(Object.keys(visibleStates(settings.mode)).sort(), [
+            "blocked",
+            "deferred",
+            "in_progress",
+            "review",
+        ]);
+        assert.equal(Object.hasOwn(settings, "taskSidebar"), false);
+    }
 });

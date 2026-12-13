@@ -1,6 +1,6 @@
 import type { Phase } from "./activity.js";
 import type { WritableCloudOrigin } from "./desktop/cloud-mutation.js";
-import type { BoardState } from "./placement.js";
+import type { HistoricalPlacement } from "./placement.js";
 import type { Priority } from "./priority-types.js";
 
 import type { CloudState } from "./session-intent.js";
@@ -8,7 +8,7 @@ import type { CloudState } from "./session-intent.js";
 export interface CardRecord {
     cloudChoice?: CloudState;
     cloudRecordInvalid?: true;
-    legacyPlacement?: BoardState | null;
+    legacyPlacement?: HistoricalPlacement | null;
     execution?: Phase;
     decision?: "defer";
     note: string;

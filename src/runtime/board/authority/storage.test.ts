@@ -75,12 +75,13 @@ test("starting a known board leaves its legacy storage and configuration in plac
     mkdirSync(cache);
     const settings = () =>
         boardStorageChannels(cache, "official").get("codex-enhancer:board-config")?.(account);
-    assert.equal(readSettings(settings()).taskState, undefined);
+    assert.equal(readSettings(settings()).taskState, "migration");
     const config = join(cache, "config.json");
     assert.equal(existsSync(config), false);
     const legacy = '{"mode":"legacy","port":6000}';
     writeFileSync(config, legacy);
-    assert.equal(readSettings(settings()).mode, "legacy");
+    assert.equal(readSettings(settings()).mode, "four");
+    assert.equal(readSettings(settings()).taskState, "migration");
     assert.equal(readFileSync(config, "utf8"), legacy);
 });
 
@@ -127,7 +128,7 @@ for (const surface of ["desktop", "official"] as const) {
         ).get(channel);
         assert(records);
         assert.deepEqual(records(account), {});
-        const record = { note: "Saved", version: 1, inputVersion: 0 };
+        const record = { note: "Saved", version: 1, inputVersion: 0, cloudOrigin: null };
         const write = { account, id, expected: 0, record };
         const wrongWorkspace = JSON.stringify(["chatgpt", "f".repeat(64), thread]);
         assert.throws(
@@ -174,6 +175,7 @@ test("cloud storage derives execution at the current revision and rejects a raw 
     } as const;
     const record = observeCloudRecord(undefined, activity, 0);
     assert(record);
+    record.cloudOrigin = null;
     const write = { account, id, expected: 0, record };
     assert.throws(() => records(write), /生命周期/);
     assert.throws(() => records({ ...write, lifecycle: { kind: "observe" } }), /生命周期/);
@@ -192,7 +194,14 @@ test("cloud storage preserves old placement on a note edit and refuses a new raw
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const account = "a".repeat(64);
     const id = JSON.stringify(["chatgpt", account, "00000000-0000-4000-8000-000000000001"]);
-    const old = { note: "Saved", state: "to_archive", version: 3, inputVersion: 1, manual: true };
+    const old = {
+        note: "Saved",
+        cloudOrigin: null,
+        state: "to_archive",
+        version: 3,
+        inputVersion: 1,
+        manual: true,
+    };
     writeFileSync(
         join(directory, "cloud-records.json"),
         JSON.stringify({ [account]: { [id]: old } }),
@@ -206,6 +215,7 @@ test("cloud storage preserves old placement on a note edit and refuses a new raw
         inputVersion: 1,
         manual: true,
         version: 4,
+        cloudOrigin: null,
         note: "New note",
     };
     const write = { account, id, expected: 3, record };
@@ -248,6 +258,6 @@ test("compatibility storage rejects newly assigned lifecycle facts and title tar
         assert.throws(() => records({ ...write, record: { ...record, ...invalid } }), /生命周期/);
         assert.deepEqual(records(account), { records: {}, legacyCachedCards: [] });
     }
-    records({ ...write, record });
-    assert.deepEqual(records(account), { records: { [id]: record }, legacyCachedCards: [] });
+    assert.throws(() => records({ ...write, record }), /只读/);
+    assert.deepEqual(records(account), { records: {}, legacyCachedCards: [] });
 });

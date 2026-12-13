@@ -280,7 +280,12 @@ function validManagedCommit(
         [...record.note].length > 2000
     )
         return false;
-    if (record.cloudOrigin !== undefined && !writableCloudOrigin(record.cloudOrigin)) return false;
+    if (
+        record.cloudOrigin === undefined ||
+        !writableCloudOrigin(record.cloudOrigin) ||
+        (previous && previous.cloudOrigin === undefined)
+    )
+        return false;
     if (old.cloudOrigin !== undefined && old.cloudOrigin !== record.cloudOrigin) return false;
     if (
         lifecycle?.kind === "observe" &&
@@ -386,7 +391,7 @@ function mergeObservedRecord(
     const saved = ownRow(rows, key);
     const before = saved === undefined ? emptyRecord : checkedCloudRecord(saved);
     if (before.cloudRecordInvalid) return false;
-    if (before.cloudOrigin !== undefined && before.cloudOrigin !== origin) return false;
+    if (saved !== undefined && before.cloudOrigin !== origin) return false;
     const next = observedRecord(before, key, row);
     if (!next) return false;
     rows[key] = storeCard({ ...next, cloudOrigin: origin }, saved);

@@ -507,7 +507,7 @@ test("migration rollback removes projected histories and keeps later manual chan
                     id,
                     expected: 12,
                     record: { ...previous, note, manual: true, version: 13 },
-                    change: { kind: "manual", state: "completed" },
+                    change: { kind: "manual", state: "review" },
                 },
                 seed.board.cards,
             );
@@ -719,7 +719,6 @@ function boardForMigration(runtime: ReturnType<typeof runtimeFixture>) {
         loadLedger: async (key) =>
             runtime.ledgers.load(key, runtime.migration.forAccount(key)?.ledger),
         settings: async (key) => runtime.migration.settings(key, { syncTitles: false }),
-        save: async () => assert.fail("Writing a cached card must be rejected"),
         writeLedger: async () => assert.fail("A cached card cannot verify its archive receipt"),
         settleLedger: async () => assert.fail("A cached card cannot settle an archive"),
         closePage: () => assert.fail("A cached card must not open"),
@@ -744,33 +743,11 @@ async function boundMigration(test: TestContext) {
     return { runtime, imported, ...boardForMigration(runtime) };
 }
 
-type BoardCard = ReturnType<BoardService["snapshot"]>["sessions"][number];
-
-function assertOfflineCard(cached: BoardCard | undefined): asserts cached is BoardCard {
-    assert.ok(cached);
-    assert.partialDeepStrictEqual(cached, {
-        hostId: installedOffline,
-        threadId,
-        title: "fixture",
-        state: "review",
-        note: `${sourceOffline} WAL note`,
-        version: 12,
-        inputVersion: 7,
-        followUp: true,
-        archivePending: true,
-        catalogCurrent: false,
-        readOnly: true,
-        canOpen: false,
-        canArchive: false,
-        presence: "cachedUnknown",
-        sectionVersion: null,
-    });
-    assert.equal(cached.previewTurnId, undefined);
-    assert.equal(Object.hasOwn(cached, "titleSyncPending"), false);
-}
-
-async function assertReadOnly(service: BoardService, cached: BoardCard) {
-    const { id, version, inputVersion, sectionVersion } = cached;
+async function assertReadOnly(service: BoardService) {
+    const id = offlineId,
+        version = 12,
+        inputVersion = 7,
+        sectionVersion = null;
     for (const action of ["/api/open", "/api/preview-reply", "/api/state", "/api/archive"]) {
         await assert.rejects(
             service.request(action, {
@@ -778,11 +755,11 @@ async function assertReadOnly(service: BoardService, cached: BoardCard) {
                 version,
                 inputVersion,
                 sectionVersion,
-                updatedAt: cached.updatedAt,
+                updatedAt: 99,
                 intent: "save-note",
                 attemptId: crypto.randomUUID(),
             }),
-            /只显示缓存/,
+            /找不到该会话|会话.*不可用|不存在/,
         );
     }
     await assert.rejects(
@@ -791,7 +768,7 @@ async function assertReadOnly(service: BoardService, cached: BoardCard) {
             projectId: "default",
             confirmed: true,
         }),
-        /只显示缓存/,
+        /找不到该会话|会话.*不可用|不存在/,
     );
 }
 
@@ -832,10 +809,15 @@ test("a bound migration retains history without exposing cards before the remote
     assert.deepEqual(runtime.migration.forAccount(storedAccount)?.ledger.batches, batches);
     assert.match(service.snapshot().health.remoteConnections[0]?.error ?? "", /fixture offline/);
     const offline = service.snapshot().sessions.find(({ id }) => id === offlineId);
-    assertOfflineCard(offline);
-    assert.match(offline.archiveMessage ?? "", /fixture offline/);
-    assert.deepEqual(offline.sessionLink, { unavailable: "unconfirmed" });
-    await assertReadOnly(service, offline);
+    assert.equal(offline, undefined);
+    const retained = runtime.migration.forAccount(storedAccount)?.board.cards[offlineId];
+    assert.partialDeepStrictEqual(retained, {
+        note: `${sourceOffline} WAL note`,
+        version: 12,
+        inputVersion: 7,
+        followUp: true,
+    });
+    await assertReadOnly(service);
 });
 
 async function assertNoImportedCards(service: BoardService) {
@@ -872,9 +854,10 @@ test("a migrated remote card belongs to the bound user and yields to native disc
         title: `Native ${installedOffline}`,
         presence: "present",
         canOpen: true,
-        readOnly: false,
-        note: importedCard.note,
-        version: importedCard.version,
+        readOnly: true,
+        canArchive: false,
+        note: "",
+        version: 0,
     });
     assert.equal(
         runtime.migration.forAccount(storedAccount)?.board.changes[offlineId]?.[0]?.note,

@@ -56,6 +56,9 @@ export type SideChatLinks =
     | { kind: "unavailable"; reason: string };
 
 export interface Thread {
+    sessionId?: string;
+    forkedFromId?: string | null;
+    path?: string | null;
     id: ThreadId;
     name: string | null;
     preview: string;
@@ -89,6 +92,71 @@ export interface Turn {
         text?: string;
         content?: { type: string; text?: string }[];
     }[];
+}
+
+type TimelineEntry = {
+    type?: unknown;
+    turnId?: unknown;
+    status?: unknown;
+    position?: number;
+    item?: { type?: string };
+};
+
+function timelineTail(entry?: TimelineEntry) {
+    if (!entry) return null;
+    return JSON.stringify([
+        entry.position,
+        entry.turnId,
+        entry.type,
+        entry.status,
+        entry.item?.type,
+    ]);
+}
+
+async function matchTerminalBoundary(
+    read: (cursor: string | null) => Promise<Page<TimelineEntry>>,
+    turn: Turn,
+) {
+    let previous = Infinity;
+    let head: string | null = null;
+    for await (const { data } of cursorPages(read, "时间线游标重复", {
+        pages: () => 8,
+        exhausted: () => "时间线未找到本轮终止证据",
+    })) {
+        if (!data.length) return false;
+        head ??= timelineTail(data.at(-1));
+        for (const entry of data.toReversed()) {
+            if (!orderedTimelineEntry(entry, turn.id, previous)) return false;
+            previous = entry.position;
+            if (entry.type === "turnCompleted") {
+                return (
+                    entry.status === turn.status &&
+                    head === timelineTail((await read(null)).data.at(-1))
+                );
+            }
+            if (!appendedItem(entry)) return false;
+        }
+    }
+    return false;
+}
+
+function appendedItem(entry: TimelineEntry) {
+    return entry.type === "item" && Boolean(entry.item?.type) && entry.item?.type !== "userMessage";
+}
+
+function orderedTimelineEntry(
+    entry: TimelineEntry,
+    turn: string,
+    previous: number,
+): entry is TimelineEntry & { position: number } {
+    const position = entry?.position;
+    return (
+        entry?.turnId === turn &&
+        typeof position === "number" &&
+        Number.isSafeInteger(position) &&
+        position >= 0 &&
+        position < previous
+    );
 }
 
 export interface HostConnection {
@@ -140,7 +208,12 @@ export async function* cursorPages<Row>(
     throw new Error(limit?.exhausted());
 }
 
-type PageMethod = "thread/list" | "thread/loaded/list" | "thread/turns/list" | "project/list";
+type PageMethod =
+    | "thread/list"
+    | "thread/loaded/list"
+    | "thread/turns/list"
+    | "thread/timeline/list"
+    | "project/list";
 const projectWriteProbes = {
     create: { method: "project/create", field: "name" },
     rename: { method: "project/update", field: "projectId" },
@@ -840,6 +913,21 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             return page(connection, "project/list", { cursor, limit: 100 });
         },
         projectRegistry,
+        async terminalBoundary(
+            connection: HostConnection,
+            threadId: ThreadId,
+            turn: Turn,
+            timeoutMs?: number,
+        ) {
+            const read = (cursor: string | null) =>
+                page<TimelineEntry>(
+                    connection,
+                    "thread/timeline/list",
+                    { threadId, limit: 16, cursor },
+                    timeoutMs,
+                );
+            return matchTerminalBoundary(read, turn);
+        },
         turns(
             connection: HostConnection,
             threadId: ThreadId,

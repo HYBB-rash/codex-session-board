@@ -271,6 +271,7 @@ function projectCard(
         id,
         ...projectTitle(row, retryable ? undefined : pending),
         source: "cloud",
+        ...{ accessId: JSON.stringify([generation, id, row.origin]) },
         cloudSource: cloudSource(row.origin),
         ...(project && { cloudProject: project.title }),
         projectId: row.projectId ? cloudProjectKey(row.projectId) : null,
@@ -311,6 +312,7 @@ function projectCard(
 function recoveryReason(active: Visit, row: CloudConversation, record?: CardRecord) {
     if (active.client.offline) return "客户端已离线";
     if (record?.cloudRecordInvalid) return "本机会话记录损坏，请核对账本";
+    if (record?.version && record.cloudOrigin !== row.origin) return "等待核对会话来源";
     if (row.archived) return;
     if (active.client.unavailable.has(row.id)) return "等待客户端重新确认会话信息";
     if (active.unsettled.has(row.id)) return "等待客户端确认上次操作";
@@ -594,7 +596,7 @@ export function createCloudBoard(
     }
 
     function matchesClientRecord(row: CloudConversation, record?: CardRecord) {
-        return record?.cloudOrigin === undefined || record.cloudOrigin === row.origin;
+        return !record || record.cloudRecordInvalid === true || record.cloudOrigin === row.origin;
     }
 
     function requireClientRead(row: CloudConversation, exact: CloudConversation) {

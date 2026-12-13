@@ -20,6 +20,7 @@ import {
     type Turn,
 } from "./desktop/connection.js";
 import type { DesktopCommand, DesktopRequest } from "./desktop/world.js";
+import { fixtureHost } from "./fixture-host.js";
 import { type BoardLedger, emptyLedger } from "./ledger.js";
 import type { CardRevision } from "./placement.js";
 import type { ManagedProjects, ProjectJournal } from "./project-management-types.js";
@@ -73,6 +74,8 @@ interface ListArgs {
 type ThreadList = { data: Thread[]; nextCursor: string | null };
 
 interface NativeFixture {
+    timelinePage?: (args: ListArgs) => { data: object[]; nextCursor: string | null };
+    timeline?: (id: ThreadId) => object[];
     hosts: string[];
     accountId?: string;
     remoteHostNames?: SidebarContext["remoteHostNames"];
@@ -105,6 +108,13 @@ async function readFixture(native: NativeFixture, host: string, method: string, 
             return native.list(host, params);
         case "thread/loaded/list":
             return native.loaded?.(host, params) ?? { data: [], nextCursor: null };
+        case "thread/timeline/list":
+            return (
+                native.timelinePage?.(params) ?? {
+                    data: native.timeline?.(params.threadId) ?? [],
+                    nextCursor: null,
+                }
+            );
         case "thread/turns/list":
             return (
                 native.historyPage?.(params) ?? {
@@ -158,8 +168,11 @@ function fixture(testContext: TestContext, maxPages = 3) {
     const ledgers = new Map<string, BoardLedger>();
     const journals = new Map<string, ProjectJournal>();
     const proofs: { stage: string; detail: Record<string, unknown> }[] = [];
-    const settings: typeof defaults = { ...defaults, maxPages, pageSize: 2, historyPerPoll: 1 };
+    const settings: typeof defaults = { ...defaults, maxPages, pageSize: 2, historyPerPoll: 20 };
+    const journal = fixtureHost();
     const native: NativeFixture = {
+        dataHome: (host) => `/fixture/${host}`,
+        files: async (method, params) => journal.files(method, params),
         hosts: [localHostId],
         list: () => ({ data: [], nextCursor: null }),
     };
@@ -196,11 +209,6 @@ function fixture(testContext: TestContext, maxPages = 3) {
     });
     const service = createBoardService(desktop, {
         load: async () => ({ records, legacyCachedCards: [] }),
-        save: async ({ id, expected, record }) => {
-            assert.ok(native.history);
-            assert.equal(records[id]?.version ?? 0, expected);
-            records[id] = record;
-        },
         loadLedger: async (account) => ledgers.get(account) ?? emptyLedger(),
         writeLedger: async (account, { next: ledger }) => {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");
@@ -287,7 +295,7 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     let openedHost: string | undefined;
     settings.projectManagement = true;
     native.hosts.push(remoteName, controlHost);
-    native.dataHome = () => "/fixture/codex";
+    native.dataHome = (host) => (host === localHostId ? "/fixture/local" : "/fixture/codex");
     native.projects = (host) => (host === "local" ? [] : [shared]);
     native.list = (host, { archived }) => ({
         data: host === "local" || archived ? [] : [session],
@@ -314,13 +322,10 @@ test("verified Remote Control and SSH routes expose one project and the same ses
 
     native.hosts = [localHostId, controlHost];
     await service.refresh();
-    const [fallback] = service.snapshot().sessions.filter(({ canOpen }) => canOpen);
-    assert.equal(fallback?.id, card.id);
-    assert.equal(fallback?.projectId, card.projectId);
-    assert.equal(fallback?.readOnly, true);
-    assert.equal(fallback?.canArchive, false);
-    await assert.rejects(service.request("/api/archive-restore", { id: card.id }), /只读/);
-    assert.deepEqual(fallback?.sessionLink, { unavailable: "disconnected" });
+    const unpaired = service.snapshot();
+    assert.equal(unpaired.sessions.length, 0);
+    assert.equal(unpaired.recoveringSessions[0]?.id, encodeCardId(controlHost, first));
+    await assert.rejects(service.request("/api/archive-restore", { id: card.id }));
     const [controlProject] = service.snapshot().projectCatalog.items;
     assert.equal(controlProject?.id, project.id);
     assert.equal(controlProject?.cached, false);
@@ -331,9 +336,9 @@ test("verified Remote Control and SSH routes expose one project and the same ses
         )?.canCreate,
         false,
     );
-    await service.request("/api/open", { id: card.id });
-    assert.equal(openedHost, controlHost);
-    assert.equal((await service.openBesideBoard(card.id)).hostId, controlHost);
+    await assert.rejects(service.request("/api/open", { id: card.id }));
+    assert.equal(openedHost, undefined);
+    await assert.rejects(service.openBesideBoard(card.id));
     native.hosts = [localHostId, remoteName, controlHost];
     await service.refresh();
     assert.equal((await service.openBesideBoard(card.id)).hostId, remoteName);
@@ -770,7 +775,7 @@ for (const timing of ["before", "after"] as const) {
             waiting.sessions.some((item) => item.id === card.id),
             false,
         );
-        assert.ok(waiting.recoveringSessions.some((item) => item.id === card.id));
+        assert.deepEqual(waiting.recoveringSessions, []);
         assert.ok(
             waiting.sessions.every((item) => item.readOnly && !item.canOpen && !item.canRestore),
         );
@@ -1760,7 +1765,7 @@ for (const projects of [false, true]) {
     });
 }
 
-test("legacy Remote Control permits opening but rejects management even without a project pair", async (context) => {
+test("an unverified Remote Control session stays isolated even without a project pair", async (context) => {
     const { native, service } = fixture(context);
     native.hosts = [controlHost];
     native.list = (_host, { archived }) => ({
@@ -1770,20 +1775,19 @@ test("legacy Remote Control permits opening but rejects management even without 
     native.read = (_host, id) => row(id);
     native.open = ({ hostId }) => assert.equal(hostId, controlHost);
     await service.refresh();
-    const [card] = service.snapshot().sessions;
-    assert.ok(card?.canOpen && card.readOnly && !card.canArchive);
-    await service.request("/api/open", { id: card.id });
-    const { id, version, inputVersion, sectionVersion } = card;
+    const id = encodeCardId(controlHost, first);
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    await assert.rejects(service.request("/api/open", { id }), /正在恢复/);
     await assert.rejects(
         service.update({
             id,
-            version,
-            inputVersion,
-            sectionVersion,
+            version: 0,
+            inputVersion: 0,
+            sectionVersion: null,
             intent: "save-note",
             note: "unsafe",
         }),
-        /只读/,
+        /未核对/,
     );
     await assert.rejects(
         service.request("/api/archive-restore", { id: encodeCardId(controlHost, second) }),
@@ -1865,7 +1869,8 @@ test("migration retains an archived legacy note through restore without changing
         archived = false;
     };
     await service.refresh();
-    assert.equal(service.snapshot().archivedSessions[0]?.note, note);
+    assert.equal(service.snapshot().archivedSessions[0]?.note, "");
+    assert.equal(records[first].note, note);
     settings.taskState = "migration";
     const preview = (await service.request("/api/task-migration/preview")) as {
         token: string;
@@ -2055,6 +2060,9 @@ test("a confirmed interruption without an attributed cause becomes terminally bl
     assert.equal(running?.state, "in_progress");
     thread.status = { type: "idle" };
     turn = { ...turn, status: "interrupted", error: null };
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+    ];
     service.notice(localHostId, first);
     await service.refresh();
     const blocked = service.snapshot().sessions[0];
@@ -2114,6 +2122,9 @@ for (const [kind, status] of [
         };
         native.read = (_host, id) => (id === second ? thread : row(id));
         native.history = (id) => (id === second ? [turn] : []);
+        native.timeline = () => [
+            { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+        ];
         service.notice(localHostId, second);
         await service.refresh();
 
@@ -2428,7 +2439,12 @@ test("resume automatic checks the current turn even when a scan is waiting, and 
     assert.equal(revision().version, deferred.version);
     session.status = { type: "notLoaded" };
     history = [];
-    const stale = (await service.update({ ...revision(), intent: "resume-automatic" })).session;
+    await assert.rejects(
+        service.update({ ...revision(), intent: "resume-automatic" }),
+        /尚未确认当前轮次/,
+    );
+    const [stale] = service.snapshot().sessions;
+    assert(stale);
     assert.equal(stale.state, "deferred");
     assert.equal(stale.version, deferred.version);
     session.status = { type: "active" };
@@ -2522,6 +2538,9 @@ test("host tasks follow runtime stages without native sidebar sections", async (
         assert.equal(card().state, "in_progress");
         now += 3000;
         turn.status = outcome;
+        native.timeline = () => [
+            { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 1 },
+        ];
         turn.error =
             outcome === "interrupted"
                 ? { message: "Host interruption failed", codexErrorInfo: "other" }
@@ -2646,7 +2665,7 @@ function reconnectLocal(desktop: ReturnType<typeof createDesktopConnection>) {
 for (const operation of ["note", "archive"] as const) {
     test(`compatibility ${operation} rejects an old form after reconnect`, async (context) => {
         const { desktop, ledgers, native, service } = fixture(context);
-        const { writes, sectionVersion } = archiveFixture(native);
+        const { writes } = archiveFixture(native);
         function session() {
             const card = service.snapshot().sessions.find(({ id }) => id === second);
             assert(card);
@@ -2680,7 +2699,13 @@ for (const operation of ["note", "archive"] as const) {
         } else {
             const current = archiveClick(session());
             const result = await service.request("/api/archive", current);
-            assert.partialDeepStrictEqual(result, { item: { status: "archived", sectionVersion } });
+            assert.partialDeepStrictEqual(result, {
+                item: { status: "archived", version: current.version },
+            });
+            assert.equal(
+                (result as { item: { sectionVersion: string } }).item.sectionVersion,
+                JSON.stringify(JSON.parse(current.sectionVersion ?? "[]").slice(0, 2)),
+            );
             reconnectLocal(desktop);
             await service.refresh();
             assert.deepEqual(await service.request("/api/archive", current), result);
@@ -3661,6 +3686,7 @@ test("a notified side chat cannot publish the older in-flight read", {
             started.resolve();
             return earlier.promise;
         }
+        setImmediate(() => completed.resolve());
         return { ...old, status: { type: "idle" } };
     };
     const refresh = service.refresh();
@@ -3670,7 +3696,6 @@ test("a notified side chat cannot publish the older in-flight read", {
         const card = sessions.find(({ id }) => id === second);
         if (!card) return;
         counts.push(card.sideChatActivity.items.length);
-        if (count === 2) completed.resolve();
     });
     testContext.after(unsubscribe);
     service.notice(localHostId, sideRunning, true);
@@ -3678,6 +3703,10 @@ test("a notified side chat cannot publish the older in-flight read", {
     await refresh;
     await completed.promise;
     assert.ok(counts.length > 1);
+    assert.deepEqual(
+        service.snapshot().sessions.find(({ id }) => id === second)?.sideChatActivity.items,
+        [],
+    );
     assert.ok(counts.every((total) => total === 0));
     assert.equal(count, 2);
 });
@@ -3808,9 +3837,10 @@ test("manual archive blocks waiting and stale turns and allows an explicit retry
     const { native, service } = fixture(testContext);
     const { archivedThreads, writes } = archiveFixture(native);
     const before = row(second, { status: { type: "active", activeFlags: ["waitingOnApproval"] } });
-    let latest: Turn = { id: "turn-a", status: "completed", items: [] };
+    let latest: Turn = { id: "turn-a", status: "inProgress", items: [] };
     native.read = (_host, id) => (id === second ? before : row(id));
-    native.history = () => [latest];
+    native.history = () =>
+        latest.id === "turn-b" ? [latest, { ...latest, id: "turn-a" }] : [latest];
     native.list = (_host, { archived }) => ({
         data: [first, second]
             .filter((id) => archivedThreads.has(id) === archived)
@@ -3829,6 +3859,7 @@ test("manual archive blocks waiting and stale turns and allows an explicit retry
     };
     assert.equal(blocked.item.status, "rejected");
     before.status = { type: "idle" };
+    latest.status = "completed";
     await service.refresh();
     const stale = archiveClick(current());
     latest = { ...latest, id: "turn-b" };
@@ -3937,7 +3968,8 @@ test("the next active scan carries the archive directory confirmed while it was 
         await refresh;
     }
     const cached = service.snapshot().archivedSessions.find(({ id }) => id === second);
-    assert.equal(cached?.presence, "cachedUnknown");
+    assert.equal(cached, undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
     assert.deepEqual(writes, [second]);
 });
 
@@ -4112,7 +4144,7 @@ test("restore resumes after a lost receipt and a fresh board service without res
         restored: true,
     });
     assert.equal(restoredWrites, 1);
-    assert.equal(moves, 1);
+    assert.equal(moves, 0);
     assert.ok([...restarted.ledgers.values()].every((ledger) => !ledger.archiveRestores?.[second]));
 });
 
@@ -4511,7 +4543,10 @@ test("obsolete archive settings never schedule native writes on the local or SSH
     let time = 1;
     testContext.mock.method(Date, "now", () => time * 1000);
     const obsolete = { autoArchiveSeconds: 1, remoteAutoArchiveSeconds: 1 };
-    assert.deepEqual(readSettings({ ...settings, ...obsolete }), settings);
+    assert.deepEqual(readSettings({ ...settings, ...obsolete }), {
+        ...settings,
+        taskState: settings.taskState ?? "migration",
+    });
     Object.assign(settings, obsolete);
     const { writes } = archiveFixture(native);
     await service.refresh();
@@ -5075,7 +5110,8 @@ test("a repeated discovery cursor preserves read cards and reports the scan as i
 });
 
 test("historical read failures rotate and old interrupted turns do not change native placement", async (testContext) => {
-    const { desktop, native, service, records } = fixture(testContext);
+    const { desktop, native, service, records, settings } = fixture(testContext);
+    settings.historyPerPoll = 1;
     const attempts: ThreadId[] = [];
     const active = "00000000-0000-4000-8000-000000000013" as ThreadId;
     records[second] = { note: "人工备注", manual: true, version: 9, inputVersion: 5 };
@@ -5094,15 +5130,14 @@ test("historical read failures rotate and old interrupted turns do not change na
     await service.refresh();
     assert.deepEqual(attempts, [active, first]);
     const byId = (id: ThreadId) => service.snapshot().sessions.find((card) => card.id === id);
-    assert.match(byId(first)?.observationError ?? "", /history unavailable/);
+    assert.equal(byId(first), undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === first));
     assert.equal(service.snapshot().health.runtimeVerified, true);
     assert.match(service.snapshot().health.historyError ?? "", /历史暂不可读/);
     await service.refresh();
-    assert.deepEqual(attempts, [active, first, active, second]);
-    assert.equal(byId(second)?.manual, true);
-    assert.equal(byId(second)?.state, null);
-    assert.equal(byId(second)?.note, "人工备注");
-    assert.equal(byId(second)?.version, 9);
+    assert.deepEqual(attempts, [active, first, first, active, second]);
+    assert.equal(byId(second), undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
     assert.equal(records[first], undefined);
     desktop.receive({
         type: "codex-app-server-connection-changed",
@@ -5127,6 +5162,7 @@ test("recent observation counts only writable sessions and keeps dirty sessions 
     const [later, running, deferred, dirty] = writable.slice(12);
     assert.ok(later && running && deferred && dirty);
     settings.writableThreadIds = writable;
+    settings.historyPerPoll = 1;
     const unchanged = { note: "", version: 1, inputVersion: 0 };
     records[deferred] = { ...unchanged, deferred: { sectionVersion: "old", reason: "fixture" } };
     const now = Date.now() / 1000;
@@ -5148,8 +5184,8 @@ test("recent observation counts only writable sessions and keeps dirty sessions 
     };
     service.notice(localHostId, dirty);
     await service.refresh();
-    assert.deepEqual(observed, [...writable.slice(0, 12), running, deferred, dirty, later]);
-    assert.equal(records[deferred]?.deferred, undefined);
+    assert.deepEqual(observed, [...writable.slice(0, 12), running, dirty, later]);
+    assert.equal(records[deferred]?.deferred?.reason, "fixture");
 });
 
 test("an old final reply suggests review without issuing a move or changing the current state", async (testContext) => {
@@ -5168,7 +5204,7 @@ test("an old final reply suggests review without issuing a move or changing the 
     ];
     await service.refresh();
     const card = service.snapshot().sessions[0];
-    assert.equal(card?.state, null);
+    assert.equal(card?.state, "review");
     assert.equal(card?.manual, false);
     assert.equal(card?.previewTurnId, "old-answer");
     assert.match(card?.observationWarning ?? "", /可归入待审阅/);
@@ -5218,8 +5254,9 @@ test("a paginated scan retains concurrent confirmed writes and leaves other miss
     assert.equal(find(first)?.title, "confirmed readback");
     assert.equal(find(first)?.note, "saved");
     assert.equal(find(first)?.presence, "present");
-    assert.equal(find(second)?.presence, "cachedUnknown");
-    assert.equal(find(second)?.readOnly, true);
+    assert.equal(find(second), undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
+    await assert.rejects(service.request("/api/open", { id: second }), /正在恢复/);
 });
 
 test("an incomplete discovery retains partial discoveries and leaves missing cards read-only", async (testContext) => {
@@ -5241,15 +5278,14 @@ test("an incomplete discovery retains partial discoveries and leaves missing car
     const missing = sessions.find(({ id }) => id === first);
     const discovered = sessions.find(({ id }) => id === second);
     assert.equal(discovered?.readOnly, false);
-    assert.equal(missing?.note, "保留备注");
-    assert.equal(missing?.version, 4);
-    assert.equal(missing?.presence, "cachedUnknown");
-    assert.equal(missing?.readOnly, true);
-    assert.equal(missing?.archived, false);
-    await assert.rejects(service.request("/api/open", { id: first }), /只显示缓存/);
+    assert.equal(missing, undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === first));
+    assert.equal(records[first].note, "保留备注");
+    assert.equal(records[first].version, 4);
+    await assert.rejects(service.request("/api/open", { id: first }), /正在恢复/);
 });
 
-test("remote cache survives removal, a failed scan, reconnect, and a confirmed archive", async (testContext) => {
+test("a returning remote client cannot re-expose cached sessions until successful discovery", async (testContext) => {
     const { native, service, desktop } = fixture(testContext);
     const remote = hostId(remoteName);
     assert.ok(remote);
@@ -5278,8 +5314,10 @@ test("remote cache survives removal, a failed scan, reconnect, and a confirmed a
     native.hosts.push(remoteName);
     broken = true;
     await service.refresh();
-    assert.equal(remoteCard()?.presence, "cachedUnknown");
-    assert.deepEqual(remoteCard()?.sessionLink, { unavailable: "unconfirmed" });
+    assert.equal(remoteCard(), undefined);
+    assert.deepEqual(service.snapshot().recoveringSessions, []);
+    assert.deepEqual(service.snapshot().archivedSessions, []);
+    await assert.rejects(service.request("/api/open", { id: encodeCardId(remote, first) }));
     assert.throws(() => desktop.assertCurrent(old), /连接已变更/);
     broken = false;
     await service.refresh();
@@ -5345,4 +5383,449 @@ test("the newer Codex summary wins when an updated thread moves across page boun
             ["changed"],
         );
     }
+});
+
+for (const host of [localHostId, remoteName]) {
+    test(`a weak observer on ${host} cannot end a turn held by a second process`, async (context) => {
+        const writer = fixture(context);
+        const reader = fixture(context);
+        const directory = await taskFilesFixture(context, writer.native);
+        const home = join(directory, "one");
+        await mkdir(home);
+        const thread = row(first, { status: { type: "active" }, updatedAt: Date.now() / 1000 });
+        const turn: Turn = {
+            id: "held",
+            status: "inProgress",
+            items: [{ type: "userMessage", id: "message" }],
+        };
+        let writes = 0;
+        writer.native.list = (_host, { archived }) => ({
+            data: archived ? [] : [thread],
+            nextCursor: null,
+        });
+        writer.native.read = () => thread;
+        writer.native.history = () => [turn];
+        writer.native.archive = () => {
+            writes++;
+        };
+        writer.settings.taskState = reader.settings.taskState = "host";
+        await writer.service.refresh();
+        const [running] = writer.service.snapshot().sessions;
+        assert(running && running.state === "in_progress");
+        const observation = row(first, { updatedAt: thread.updatedAt });
+        Object.assign(reader.native, writer.native, { hosts: [host] });
+        reader.native.read = () => observation;
+        reader.native.list = (_host, { archived }) => ({
+            data: archived ? [] : [observation],
+            nextCursor: null,
+        });
+        reader.native.history = () => [
+            { ...turn, status: turn.status === "inProgress" ? "interrupted" : turn.status },
+        ];
+        for (const type of ["notLoaded", "idle"]) {
+            observation.status = { type };
+            await reader.service.refresh();
+            const snapshot = reader.service.snapshot();
+            assert.equal(snapshot.sessions.length, 0);
+            assert.equal(snapshot.recoveringSessions.length, 1);
+            const id = encodeCardId(host, first);
+            await assert.rejects(
+                reader.service.update({ ...archiveClick(running), id, intent: "defer" }),
+            );
+            await assert.rejects(
+                reader.service.request("/api/archive", { ...archiveClick(running), id }),
+            );
+            assert.equal(writes, 0);
+        }
+        const store = (await readdir(home)).find((name) => name.startsWith("enhancer-tasks-v1-"));
+        assert(store);
+        const versions = async () =>
+            (await readdir(join(home, store)))
+                .filter((name) => name.startsWith(first) && name.endsWith(".json"))
+                .sort();
+        assert.deepEqual(await versions(), [`${first}.1.json`]);
+        turn.status = "completed";
+        thread.status = { type: "idle" };
+        writer.service.notice(localHostId, first);
+        await writer.service.refresh();
+        await reader.service.refresh();
+        for (const { service } of [reader, writer]) {
+            const [finished] = service.snapshot().sessions;
+            assert(finished && finished.canArchive && finished.canDefer);
+            assert.equal(finished.state, "review");
+        }
+        assert.equal((await versions()).length, 2);
+        const final = JSON.parse(await readFile(join(home, store, `${first}.2.json`), "utf8"));
+        assert.equal(final.session.execution.turnId, turn.id);
+        assert.equal(final.session.execution.state, "review");
+    });
+}
+
+test("only an independently confirmed system failure permits deferral and native archive", async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const { writes, archivedThreads } = archiveFixture(native);
+    const thread = row(second, { status: { type: "systemError" }, updatedAt: Date.now() / 1000 });
+    native.list = (_host, { archived }) => ({
+        data: archivedThreads.has(second) === archived ? [thread] : [],
+        nextCursor: null,
+    });
+    native.read = () => thread;
+    const turn: Turn = { id: "error", status: "inProgress", items: [] };
+    native.history = () => [turn];
+    await service.refresh();
+    const [busy] = service.snapshot().sessions;
+    assert(busy && !busy.canArchive && !busy.canDefer);
+    turn.status = "failed";
+    service.notice(localHostId, second);
+    await service.refresh();
+    assert.equal(
+        service.snapshot().sessions.some((card) => card.canArchive || card.canDefer),
+        false,
+    );
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: "failed", position: 1 },
+    ];
+    service.notice(localHostId, second);
+    await service.refresh();
+    const [failed] = service.snapshot().sessions;
+    assert(failed && failed.state === "blocked" && failed.canArchive && failed.canDefer);
+    const { session } = await service.update({ ...archiveClick(failed), intent: "defer" });
+    assert.equal(session.state, "deferred");
+    await service.request("/api/archive", archiveClick(session));
+    assert.deepEqual(writes, [second]);
+    assert(archivedThreads.has(second));
+});
+
+test("healthy SSH refresh never publishes temporary recovery while rechecking 33 sessions", {
+    timeout: 15000,
+}, async (context) => {
+    const { native, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await Promise.all(["one", "other"].map((name) => mkdir(join(directory, name))));
+    Object.assign(settings, { taskState: "host", pageSize: 100, historyPerPoll: 20 });
+    native.hosts.push(independentHost);
+    const rows = Array.from({ length: 33 }, () =>
+        row(crypto.randomUUID() as ThreadId, {
+            status: { type: "idle" },
+            updatedAt: Date.now() / 1000,
+        }),
+    );
+    const archive = deferred<void>(),
+        resume = deferred<void>(),
+        inspect = deferred<void>(),
+        finish = deferred<void>();
+    let pending = false;
+    native.list = async (host, { archived, includedThreadIds }) => {
+        if (archived && pending && host === independentHost) {
+            archive.resolve();
+            await resume.promise;
+        }
+        const visible = host === independentHost ? rows.slice(2) : rows.slice(0, 2);
+        return {
+            data: archived
+                ? []
+                : visible.filter((t) => !includedThreadIds || includedThreadIds.includes(t.id)),
+            nextCursor: null,
+        };
+    };
+    native.read = async (host, id) => {
+        if (pending && host === independentHost) {
+            inspect.resolve();
+            await finish.promise;
+        }
+        const thread = rows.find((t) => t.id === id);
+        assert(thread);
+        return thread;
+    };
+    native.history = (id) => [
+        { id: `turn-${id}`, status: "completed", items: [{ id: "input", type: "userMessage" }] },
+    ];
+    for (let i = 0; i < 3; i++) await service.refresh();
+    const samples: number[][] = [];
+    const sample = ({ sessions, recoveringSessions }: ReturnType<typeof service.snapshot>) =>
+        samples.push([sessions.length, recoveringSessions.length]);
+    sample(service.snapshot());
+    const unsubscribe = service.subscribe(sample);
+    pending = true;
+    const refresh = service.request("/api/refresh", {});
+    await archive.promise;
+    sample(await service.desktopSnapshot());
+    resume.resolve();
+    await inspect.promise;
+    sample(await service.desktopSnapshot());
+    finish.resolve();
+    await refresh;
+    unsubscribe();
+    sample(service.snapshot());
+    assert.deepEqual(
+        samples,
+        samples.map(() => [33, 0]),
+    );
+});
+
+test("a scoped stop receipt does not end a turn without a durable boundary", async (context) => {
+    const { native, desktop, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const thread = row(first, { status: { type: "active" }, updatedAt: Date.now() / 1000 });
+    const turn: Turn = { id: "target", status: "inProgress", items: [] };
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    native.history = () => [turn];
+    await service.refresh();
+    service.stopReceipt(desktop.capture(localHostId), first, turn.id);
+    thread.status = { type: "idle" };
+    turn.status = "interrupted";
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions.length, 1);
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 2 },
+    ];
+    service.notice(localHostId, first);
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card && card.state === "review" && card.canArchive && card.canDefer);
+    assert.match(card.reason ?? "", /停止/);
+});
+
+for (const [host, version, tail, manual] of [
+    [localHostId, 2, false, false],
+    [remoteName, 8, false, false],
+    [remoteName, 7, true, false],
+    [localHostId, 4, true, true],
+] as const) {
+    test(`an older false interruption at v${version} needs the same input, official branch and durable completion`, async (context) => {
+        const { settings, native, service } = fixture(context);
+        const home = join(await taskFilesFixture(context, native), "one");
+        await mkdir(home);
+        settings.taskState = "host";
+        native.hosts = [host];
+        const turn: Turn = {
+            id: "history",
+            status: "completed",
+            items: [{ id: "message", type: "userMessage" }],
+        };
+        const thread = { ...row(first, { status: { type: "notLoaded" } }), sessionId: second };
+        const scope = createHash("sha256")
+            .update(JSON.stringify(["account", "user"]))
+            .digest("hex");
+        const store = join(home, `enhancer-tasks-v1-${scope}`);
+        await mkdir(store);
+        await writeFile(join(store, "identity"), crypto.randomUUID());
+        const path = (n: number) => join(store, `${first}.${n}.json`);
+        const key = JSON.stringify([turn.id, "blocked", []]);
+        const inputKey = JSON.stringify([turn.id, ["message"]]);
+        const record: CardRecord = {
+            note: "keep",
+            priority: "medium",
+            inputVersion: 1,
+            inputKey,
+            manual,
+            version,
+            phaseKey: key,
+            execution: {
+                key,
+                turnId: turn.id,
+                at: 9,
+                terminal: true,
+                state: "blocked",
+                reason: "本轮执行已中断，原因尚未核实。",
+            },
+            ...(manual && {
+                decision: "defer",
+                deferred: { reason: "keep", sectionVersion: "old" },
+            }),
+        };
+        const original = JSON.stringify({
+            operation: crypto.randomUUID(),
+            record,
+            confirmedAt: 10,
+        });
+        await writeFile(path(version), original);
+        native.list = (_host, { archived }) => ({
+            data: archived ? [] : [thread],
+            nextCursor: null,
+        });
+        native.read = () => thread;
+        native.history = () => [turn];
+        const boundary = {
+            type: "turnCompleted",
+            turnId: turn.id,
+            status: "completed",
+            position: 10,
+        };
+        const refresh = async () => {
+            service.notice(hostId(host) ?? localHostId, first);
+            await service.refresh();
+        };
+        await refresh();
+        assert.equal(service.snapshot().recoveringSessions.length, 1);
+        native.timeline = () => [{ ...boundary, turnId: "other" }];
+        await refresh();
+        assert.equal(service.snapshot().sessions.length, 0);
+        native.timeline = () => [boundary];
+        turn.items = [{ type: "userMessage", id: "changed" }];
+        await refresh();
+        assert.equal(service.snapshot().sessions.length, 0);
+        turn.items = [{ type: "userMessage", id: "message" }];
+        if (tail)
+            native.timelinePage = ({ cursor }) =>
+                cursor
+                    ? { data: [boundary], nextCursor: null }
+                    : {
+                          data: [
+                              {
+                                  type: "item",
+                                  item: { type: "commandExecution" },
+                                  turnId: turn.id,
+                                  position: 11,
+                              },
+                          ],
+                          nextCursor: "older",
+                      };
+        await refresh();
+        await refresh();
+        const [card] = service.snapshot().sessions;
+        assert(card);
+        assert.equal(card.state, manual ? "deferred" : "review");
+        assert.equal(card.version, version + 1);
+        assert.equal(card.note, "keep");
+        assert(card.canArchive);
+        const saved = JSON.parse(await readFile(path(version + 1), "utf8"));
+        assert.equal(saved.schemaVersion, 2);
+        assert.equal(saved.record, undefined);
+        assert.equal(saved.session.execution.termination, "completed");
+        assert.equal(saved.session.priority, "medium");
+        assert.equal(saved.session.manual, manual);
+        assert.equal(saved.session.deferred?.reason, manual ? "keep" : undefined);
+        assert.equal(await readFile(path(version), "utf8"), original);
+    });
+}
+
+test("stable turns skip six polling ticks but same-second missed turns get an independent tail check", async (context) => {
+    const { native, service } = fixture(context);
+    let now = Date.now();
+    context.mock.method(Date, "now", () => now);
+    const thread = row(first, { updatedAt: now / 1000, status: { type: "idle" } });
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = async () => thread;
+    const turns: Turn[] = [
+        { id: "a", status: "completed", completedAt: 1, items: [{ type: "userMessage", id: "a" }] },
+    ];
+    let reads = 0;
+    native.history = () => {
+        reads++;
+        return turns;
+    };
+    await service.refresh();
+    assert.equal(service.snapshot().sessions[0]?.state, "review");
+    reads = 0;
+    for (let i = 0; i < 6; i++) {
+        now += 4000;
+        await service.refresh();
+    }
+    assert.equal(reads, 0);
+    turns.unshift({
+        id: "b",
+        status: "completed",
+        completedAt: 1,
+        items: [{ type: "userMessage", id: "b" }],
+    });
+    const version = service.snapshot().sessions[0]?.version;
+    now += 6000;
+    await service.refresh();
+    assert(reads > 0);
+    assert.notEqual(service.snapshot().sessions[0]?.version, version);
+    reads = 0;
+    await service.request("/api/refresh", {});
+    assert(reads > 0);
+    reads = 0;
+    thread.path = "other-history";
+    await service.refresh();
+    assert(reads > 0);
+});
+
+test("native wakes coalesce by thread, keep changes during reads and never scan a healthy neighbour", {
+    timeout: 5000,
+}, async (context) => {
+    const { service, native } = fixture(context);
+    const now = Date.now() / 1000;
+    const rows = [first, second].map((id) => row(id, { updatedAt: now, status: { type: "idle" } }));
+    const history: ThreadId[] = [];
+    let listings = 0;
+    native.list = (_host, { archived }) => {
+        listings++;
+        return { data: archived ? [] : rows, nextCursor: null };
+    };
+    const began = deferred<void>(),
+        release = deferred<void>();
+    let hold = false;
+    native.read = async (_host, id) => {
+        const thread = rows.find((r) => r.id === id);
+        assert(thread);
+        if (hold) {
+            hold = false;
+            began.resolve();
+            await release.promise;
+        }
+        return thread;
+    };
+    const previous: Turn = {
+        id: "a",
+        status: "completed",
+        items: [{ type: "userMessage", id: "one" }],
+    };
+    const turns = [previous];
+    native.history = (id) => {
+        history.push(id);
+        return id === first ? turns : [previous];
+    };
+    await service.refresh();
+    listings = history.length = 0;
+    const updates: string[] = [];
+    context.after(
+        service.subscribe((snapshot) => {
+            const card = snapshot.sessions.find((c) => c.id === first);
+            if (card?.state) updates.push(card.state);
+        }),
+    );
+    await service.reconcile(true);
+    await service.request("/api/sessions");
+    assert.equal(history.length, 0);
+    assert.equal(updates.length, 1);
+    hold = true;
+    for (let i = 0; i < 12; i++) service.notice(localHostId, first);
+    const firstPass = service.reconcile();
+    await began.promise;
+    service.notice(localHostId, first);
+    const pending = service.reconcile();
+    release.resolve();
+    await Promise.all([firstPass, pending]);
+    assert.deepEqual(history, [first, first, first, first]);
+    assert.equal(updates.length, 1);
+    const next: Turn = {
+        id: "b",
+        status: "inProgress",
+        items: [{ type: "userMessage", id: "two" }],
+    };
+    turns.unshift(next);
+    const active = rows[0];
+    assert(active);
+    for (const activeFlags of [[], ["waitingOnApproval"], [], ["waitingOnUserInput"], []]) {
+        active.status = { type: "active", activeFlags };
+        service.notice(localHostId, first);
+        await service.reconcile();
+        assert.equal(updates.at(-1), activeFlags.length ? "blocked" : "in_progress");
+    }
+    active.status = { type: "idle" };
+    next.status = "completed";
+    service.notice(localHostId, first);
+    await service.reconcile();
+    assert.equal(updates.at(-1), "review");
+    assert(!history.includes(second));
+    assert.equal(listings, 0);
 });

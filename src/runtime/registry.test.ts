@@ -113,10 +113,11 @@ test("board storage bridges share account data and keep their channel permission
     assert.ok(officialConfig);
     assert.deepEqual(officialConfig(account), {
         mode: "four",
+        taskState: "migration",
         pageSize: 100,
         maxPages: 100,
         historyPerPoll: 20,
-        ...(process.platform === "darwin" && { taskSidebar: true, recentResults: true }),
+        ...(process.platform === "darwin" && { recentResults: true }),
     });
     assert.deepEqual(desktop.get("codex-enhancer:board-project-journal")?.(account), {
         revision: 0,

@@ -252,3 +252,7 @@ node --test --test-isolation=none --test-reporter=tap \
   dist/runtime/board/authority/{cloud-board,cloud-client-board,cloud-history-sync}.test.js \
   dist/navigation/interaction.test.js acceptance/{session-directory,cloud-management}.test.mjs
 ```
+
+## 实施复核
+
+正文保留审计时点的结论与入口。B0 在 `9f04b012` 的产品上执行 E10 校验通过，新反例可重现 X1、X2、X3 和 Y1。后续验证与限制见[实施进度](product-convergence-plan-20261214.zh.md#实施进度)。
