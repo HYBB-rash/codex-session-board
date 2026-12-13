@@ -232,7 +232,6 @@ function connectBoard(
         saveTaskCache: (account, cards) => boardWrite("task-cache", account, cards),
         loadTodoCache: (account) => boardCall<CachedTodo[]>("todo-cache", account),
         saveTodoCache: (account, cards) => boardWrite("todo-cache", account, cards),
-        save: (update) => boardWrite("board-records", update),
         loadLedger: (account) => boardCall<BoardLedger>("board-ledger", account),
         writeLedger: (account, update) => boardCall("board-ledger", account, update),
         settleLedger: (account, settlement) =>

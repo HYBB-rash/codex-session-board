@@ -209,11 +209,6 @@ function fixture(testContext: TestContext, maxPages = 3) {
     });
     const service = createBoardService(desktop, {
         load: async () => ({ records, legacyCachedCards: [] }),
-        save: async ({ id, expected, record }) => {
-            assert.ok(native.history);
-            assert.equal(records[id]?.version ?? 0, expected);
-            records[id] = record;
-        },
         loadLedger: async (account) => ledgers.get(account) ?? emptyLedger(),
         writeLedger: async (account, { next: ledger }) => {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");

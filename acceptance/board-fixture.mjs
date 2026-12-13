@@ -124,8 +124,7 @@ function taskJournal(directory) {
 export function createBoardFixture(directory, states, hooks = {}) {
     const identity = { accountId: "acceptance-account", userId: hooks.userId ?? "acceptance-user" };
     const account = JSON.stringify([identity.accountId, identity.userId]);
-    const hostTasks = hooks.settings?.taskState === "host";
-    const sections = (hostTasks ? [] : states).map(([state, label]) => ({
+    const sections = states.map(([state, label]) => ({
         id: section(state),
         name: label,
         hostSectionIds:
@@ -133,10 +132,7 @@ export function createBoardFixture(directory, states, hooks = {}) {
         itemKeys: [],
     }));
     const thread = session("review", 1000);
-    if (hostTasks) {
-        thread.section = null;
-        thread.sectionEnteredAt = null;
-    }
+
     let turn = firstTurn();
     let writes = 0;
     const recordsFile = join(directory, "records.json");
@@ -157,12 +153,11 @@ export function createBoardFixture(directory, states, hooks = {}) {
         });
         service = createBoardService(desktop, {
             load: async (key) => ({ records: records.account(key), legacyCachedCards: [] }),
-            save: async (update) => records.write(update),
             loadLedger: async (key) => ledger(key),
             writeLedger: async (key, update) => ledger(key, update),
             settleLedger: async (key, settlement) =>
                 storage.get("codex-enhancer:board-ledger-settlement")(key, settlement),
-            settings: async () => ({ ...defaults, mode: "legacy", ...hooks.settings }),
+            settings: async () => ({ ...defaults, taskState: "host", ...hooks.settings }),
             closePage: () => assert.fail("模型路径意外关闭看板"),
             authority: (key) => assert.equal(key, account),
             updateStatus: async () => assert.fail("模型路径意外尝试更新"),
@@ -191,7 +186,6 @@ export function createBoardFixture(directory, states, hooks = {}) {
                 result = { thread: structuredClone(thread) };
                 break;
             default:
-                assert.ok(hostTasks, `模型路径意外发送 ${request.method}`);
                 result = taskFiles(request.method, request.params, directory);
         }
         desktop.receive({ type: "mcp-response", hostId, message: { id: request.id, result } });
@@ -199,7 +193,7 @@ export function createBoardFixture(directory, states, hooks = {}) {
 
     function sidebar(command) {
         if (command.kind === "context") return { ...identity, sections: sections };
-        if (hostTasks && command.kind === "data-home") return directory;
+        if (command.kind === "data-home") return directory;
         if (command.kind === "side-chat-links") return { kind: "available", links: [] };
         assert.equal(command.kind, "move");
         assert.equal(command.accountId, identity.accountId);
@@ -222,7 +216,6 @@ export function createBoardFixture(directory, states, hooks = {}) {
     }
 
     function manualRequest(state, current) {
-        if (!hostTasks) return state === current ? { intent: "save-note" } : { state };
         if (state === "deferred") return { intent: "defer", deferReason: "验收搁置原因" };
         if (state === current) return { intent: "save-note" };
         if (current === "deferred" && state === "review") return { intent: "resume-automatic" };
@@ -247,7 +240,6 @@ export function createBoardFixture(directory, states, hooks = {}) {
                 sectionVersion,
                 ...request,
                 note: "人工备注",
-                ...(!hostTasks && deferReason && { deferReason }),
             });
             assert.equal(result.ok, true);
             assert.equal(result.session.deferReason, deferReason);
@@ -280,7 +272,7 @@ export function createBoardFixture(directory, states, hooks = {}) {
         const files = [recordsFile, ledgerFile].map((path) =>
             existsSync(path) ? readFileSync(path, "utf8") : null,
         );
-        return { files, writes, ...(hostTasks && { taskJournal: taskJournal(directory) }) };
+        return { files, writes, taskJournal: taskJournal(directory) };
     }
 
     reopen();

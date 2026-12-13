@@ -48,13 +48,34 @@ function createPublicBoardFixture(directory, states, settings) {
     function transport(packet, desktop, forward) {
         const { hostId, request } = packet;
         controls.nativeMethods.push(request.method);
+        if (
+            controls.laterTurn &&
+            (request.method === "thread/read" || request.method === "thread/list")
+        ) {
+            return forward(packet, {
+                receive(reply) {
+                    const { result } = reply.message;
+                    const rows = result.thread ? [result.thread] : result.data;
+                    for (const row of rows) row.status = { type: "idle" };
+                    desktop.receive(reply);
+                },
+            });
+        }
         if ((controls.newInput || controls.incomplete) && request.method === "thread/turns/list") {
             return desktop.receive({
                 type: "mcp-response",
                 hostId,
                 message: {
                     id: request.id,
-                    result: { data: [fixtureTurn(controls)], nextCursor: null },
+                    result: {
+                        data: [
+                            fixtureTurn(controls),
+                            ...(controls.laterTurn
+                                ? [fixtureTurn({ laterTurn: false, incomplete: false })]
+                                : []),
+                        ],
+                        nextCursor: null,
+                    },
                 },
             });
         }
@@ -127,8 +148,16 @@ function assertRejected(result) {
 }
 
 function changes(board) {
-    const [records] = Object.values(JSON.parse(board.persisted().files[0]));
-    return records[board.card().id]?.changes ?? [];
+    const { files, taskJournal } = board.persisted();
+    assert.equal(files[0], null);
+    return taskJournal
+        .filter((entry) => entry.startsWith("{"))
+        .map((entry) => {
+            const { schemaVersion, session, confirmedAt, operation } = JSON.parse(entry);
+            assert.equal(schemaVersion, 2);
+            assert.ok(Number.isFinite(confirmedAt) && operation);
+            return [session.version, session.execution.state, session.note];
+        });
 }
 
 function packageMcp(directory) {
@@ -246,25 +275,48 @@ test("MCP App and the web page read each other's saved board state", async (cont
     assert.equal(webSaved.id, initial.id);
     assert.equal(webSaved.version, initial.version + 1);
     assert.equal(webSaved.inputVersion, initial.inputVersion);
-    assert.equal(webSaved.state, "review");
+    assert.equal(webSaved.state, "in_progress");
     assert.equal(webSaved.note, "网页保存的备注");
     const [readBack, saved] = await mcp.call([
         call("board_snapshot"),
         call("board_update", board.edit("save-note", "MCP 保存的备注")),
     ]);
-    assert.deepEqual(readBack.structuredContent.sessions, [webSaved]);
+    const [reloaded] = readBack.structuredContent.sessions;
+    assert.ok(reloaded.taskStateConfirmedAt >= webSaved.taskStateConfirmedAt);
+    assert.deepEqual(readBack.structuredContent.sessions, [
+        { ...webSaved, taskStateConfirmedAt: reloaded.taskStateConfirmedAt },
+    ]);
     assert.equal(saved.structuredContent.ok, true);
     const mcpSaved = saved.structuredContent.session;
     assert.equal(mcpSaved.id, initial.id);
     assert.equal(mcpSaved.version, webSaved.version + 1);
     assert.equal(mcpSaved.inputVersion, webSaved.inputVersion);
-    assert.equal(mcpSaved.state, "review");
+    assert.equal(mcpSaved.state, "in_progress");
     assert.equal(mcpSaved.note, "MCP 保存的备注");
     board.reopen();
     await board.service.refresh();
-    const { sectionVersion: currentGrant, ...reopened } = await sessionFromHTTP();
-    const { sectionVersion: previousGrant, ...savedRecord } = mcpSaved;
+    const {
+        sectionVersion: currentGrant,
+        accessId,
+        priorityRevision,
+        taskStateConfirmedAt: latestCheck,
+        ...reopened
+    } = await sessionFromHTTP();
+    const {
+        sectionVersion: previousGrant,
+        accessId: previousAccess,
+        priorityRevision: previousPriority,
+        taskStateConfirmedAt: previousCheck,
+        ...savedRecord
+    } = mcpSaved;
+    assert.ok(latestCheck >= previousCheck);
     assert.notEqual(currentGrant, previousGrant);
+    assert.notEqual(accessId, previousAccess);
+    assert.notEqual(priorityRevision.editScope, previousPriority.editScope);
+    assert.deepEqual(priorityRevision, {
+        ...previousPriority,
+        editScope: priorityRevision.editScope,
+    });
     assert.deepEqual(reopened, savedRecord);
     const [stale] = await mcp.call([
         call("board_update", {
@@ -273,7 +325,15 @@ test("MCP App and the web page read each other's saved board state", async (cont
         }),
     ]);
     assertRejected(stale);
-    assert.deepEqual(await sessionFromHTTP(), { ...savedRecord, sectionVersion: currentGrant });
+    const afterConflict = await sessionFromHTTP();
+    assert.ok(afterConflict.taskStateConfirmedAt >= latestCheck);
+    assert.deepEqual(afterConflict, {
+        ...savedRecord,
+        accessId,
+        priorityRevision,
+        taskStateConfirmedAt: afterConflict.taskStateConfirmedAt,
+        sectionVersion: currentGrant,
+    });
 });
 
 test("the MCP resource bundles its SDK and styles without linked scripts or frames", async () => {
@@ -370,11 +430,20 @@ test("recent reply sorting is scoped, responds to completion, and preserves roll
             desktop.receive({
                 type: "mcp-response",
                 hostId,
-                message: { id: request.id, result: { data: [turn], nextCursor: null } },
+                message: {
+                    id: request.id,
+                    result: {
+                        data:
+                            completedAt === 1100 || request.params.limit === 1
+                                ? [turn]
+                                : [turn, { ...turn, id: "reply-1100", completedAt: 1100 }],
+                        nextCursor: null,
+                    },
+                },
             });
         },
     });
-    await board.step("running", 1000);
+    await board.step("finished", 1000);
     const server = await startBoardServer({
         stateDir: directory,
         port: 0,
@@ -444,8 +513,8 @@ test("MCP saves use the live state and input revisions across HTTP", async (cont
     assert.equal(after.version, outdatedInput.version + 1);
     assert.equal(after.inputVersion, outdatedInput.inputVersion + 1);
     assert.equal(after.note, "saved");
-    assert.equal(after.state, "review");
-    assert.equal(after.manual, true);
+    assert.equal(after.state, "in_progress");
+    assert.equal(after.manual, false);
     assert.equal(after.followUp, true);
     assert.equal(board.persisted().writes, before.writes);
     await assert.rejects(client.request("/api/state", outdatedInput), /卡片位置或输入已更新/);
@@ -464,9 +533,12 @@ test("compatibility mode rejects lifecycle assignment without moving the native 
     assert.equal((await mcpUpdate(raw)).isError, true);
     assert.equal((await mcpUpdate({ ...raw, intent })).isError, true);
     await assert.rejects(board.service.request("/api/state", raw), /操作意图/);
-    await assert.rejects(client.request("/api/state", { ...edit, intent: "defer" }), /迁移/);
+    await assert.rejects(
+        client.request("/api/state", { ...edit, intent: "defer" }),
+        /执行尚未结束/,
+    );
     assert.deepEqual(board.persisted(), before);
-    assert.equal(board.card().state, "review");
+    assert.equal(board.card().state, "in_progress");
 });
 
 test("HTTP and MCP host-task edits cannot assign a lifecycle state or defer active execution", async (context) => {
@@ -535,6 +607,8 @@ test("new-input notices survive incomplete observations and clear only on manual
     board.controls.newInput = true;
     board.controls.laterTurn = true;
     await assert.rejects(client.request("/api/state", fresh), /卡片位置或输入已更新/);
+    assert.equal(board.service.snapshot().recoveringSessions.length, 1);
+    await board.service.refresh();
     const pending = board.card();
     assert.equal(pending.inputVersion, session.inputVersion + 1);
     assert.equal(pending.followUp, true);
@@ -544,7 +618,7 @@ test("new-input notices survive incomplete observations and clear only on manual
     await board.service.refresh();
     assert.equal(board.card().inputVersion, pending.inputVersion);
     assert.equal(board.card().followUp, true);
-    assert.equal(board.card().manual, true);
+    assert.equal(board.card().manual, false);
     assert.equal(board.card().state, "review");
     assert.equal(board.card().note, "keep my note");
     board.controls.incomplete = false;
@@ -563,11 +637,11 @@ test("disabling title sync still saves notes and never renames", async (context)
     assert.equal(saved.isError, undefined);
     assert.equal(saved.structuredContent.ok, true);
     assert.equal(Object.hasOwn(saved.structuredContent, "titleEnabled"), false);
-    assert.equal(saved.structuredContent.session.state, "review");
+    assert.equal(saved.structuredContent.session.state, "in_progress");
     assert.equal(saved.structuredContent.session.note, "keep my note");
     await board.nativeMove("blocked", 1010);
     const moved = await mcpUpdate(board.edit("save-note"));
-    assert.equal(moved.structuredContent.session.state, "blocked");
+    assert.equal(moved.structuredContent.session.state, "in_progress");
     assert.equal(moved.structuredContent.session.note, "keep my note");
     assert.equal(board.card().title, "验收会话");
     assert.equal(board.card().titleSyncPending, undefined);
@@ -623,21 +697,17 @@ test("manual confirmations append durable change records and rejected saves leav
         board.edit("save-note", "　\t\n"),
     );
     assert.equal(third.note, "");
-    assert.deepEqual(
-        changes(board)
-            .filter(({ kind }) => kind === "manual")
-            .map(({ changedAt, ...change }) => {
-                assert.ok(Number.isFinite(changedAt));
-                return change;
-            }),
-        [
-            { kind: "manual", state: "review", note: "initial", version: first.version },
-            { kind: "manual", state: "blocked", note: "initial", version: second.session.version },
-            { kind: "manual", state: "blocked", note: "", version: third.version },
-        ],
-    );
+    assert.equal(first.version, second.session.version);
+    assert.deepEqual(changes(board), [
+        [1, "in_progress", ""],
+        [first.version, "in_progress", "initial"],
+        [third.version, "in_progress", ""],
+    ]);
     const committed = changes(board);
-    assertRejected(await mcpUpdate(stale));
+    const replay = await mcpUpdate(stale);
+    assert.equal(replay.structuredContent.session.version, third.version);
+    assert.equal(replay.structuredContent.session.note, third.note);
+    assertRejected(await mcpUpdate({ ...stale, note: "different" }));
     await assert.rejects(
         client.request("/api/state", { ...board.edit("save-note", "failed"), state: "review" }),
         /参数无效/,
@@ -646,22 +716,23 @@ test("manual confirmations append durable change records and rejected saves leav
     assert.deepEqual(afterFailure, committed);
     board.reopen();
     await board.service.refresh();
-    assert.equal(board.card().state, "blocked");
+    assert.equal(board.card().state, "in_progress");
     assert.equal(board.card().note, "");
     assert.deepEqual(changes(board), committed);
 });
 
-test("observed stages leave legacy sidebar placement and change history unchanged", async (context) => {
+test("observed stages leave native placement unchanged and append one scoped stage", async (context) => {
     const { board, client } = await liveBoard(context);
     await client.request("/api/state", board.edit("save-note", "keep"));
     const committed = changes(board);
     await board.step("input", 1010);
-    assert.equal(board.card().state, "review");
+    assert.equal(board.card().state, "blocked");
     assert.equal(board.card().note, "keep");
     await board.step("input", 1011);
     board.reopen();
     await board.service.refresh();
-    assert.deepEqual(changes(board), committed);
+    assert.equal(board.persisted().writes, 0);
+    assert.deepEqual(changes(board), [...committed, [3, "blocked", "keep"]]);
 });
 
 test("only loopback and same-origin token-authorized writes reach the board", async (context) => {

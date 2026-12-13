@@ -114,7 +114,7 @@ import {
     projectActions,
 } from "./project-management-types.js";
 import { createProjectRegistries } from "./project-registry.js";
-import type { CardRecord, RecordWrite } from "./records.js";
+import type { CardRecord } from "./records.js";
 import { createReplySort } from "./reply-sort.js";
 import type { TodoStoreTarget } from "./session-authority/ports/todo.js";
 import { createPriorities } from "./session-authority/priority.js";
@@ -147,7 +147,6 @@ import {
 interface BoardPorts {
     signal?: AbortSignal;
     load(account: string): Promise<LoadedBoardRecords>;
-    save(update: RecordWrite): Promise<void>;
     loadLedger(account: string): Promise<BoardLedger>;
     writeLedger(account: string, update: LedgerWrite): Promise<LedgerReceipt>;
     settleLedger(account: string, settlement: ArchiveSettlement): Promise<void>;
@@ -225,6 +224,7 @@ type CardDraft = Omit<CardRecord, "version">;
 export interface Card extends CardRevision, PriorityFields, ReturnType<typeof cardObservation> {
     id: string;
     accountScope: string;
+    accessId?: string;
     hostId: HostId;
     threadId: Thread["id"];
     title: string;
@@ -1810,6 +1810,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const cachedPriority = runtime.taskCache.get(id)?.priority;
         const card: Card = {
             ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
+            ...(live && {
+                accessId: JSON.stringify([
+                    activeVisit(),
+                    route,
+                    runtime.hosts.get(route)?.connection?.epoch,
+                    id,
+                ]),
+            }),
             ...(priorities.fields(
                 hostId,
                 "session",
