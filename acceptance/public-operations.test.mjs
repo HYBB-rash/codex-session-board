@@ -49,6 +49,19 @@ function createPublicBoardFixture(directory, states, settings) {
     function transport(packet, desktop, forward) {
         const { hostId, request } = packet;
         controls.nativeMethods.push(request.method);
+        if (
+            controls.laterTurn &&
+            (request.method === "thread/read" || request.method === "thread/list")
+        ) {
+            return forward(packet, {
+                receive(reply) {
+                    const { result } = reply.message;
+                    const rows = result.thread ? [result.thread] : result.data;
+                    for (const row of rows) row.status = { type: "idle" };
+                    desktop.receive(reply);
+                },
+            });
+        }
         if ((controls.newInput || controls.incomplete) && request.method === "thread/turns/list") {
             return desktop.receive({
                 type: "mcp-response",
@@ -282,7 +295,7 @@ test("MCP App and the web page read each other's saved board state", async (cont
     assert.equal(webSaved.id, initial.id);
     assert.equal(webSaved.version, initial.version + 1);
     assert.equal(webSaved.inputVersion, initial.inputVersion);
-    assert.equal(webSaved.state, "review");
+    assert.equal(webSaved.state, "in_progress");
     assert.equal(webSaved.note, "网页保存的备注");
     const [readBack, saved] = await mcp.call([
         call("board_snapshot"),
@@ -295,7 +308,7 @@ test("MCP App and the web page read each other's saved board state", async (cont
     assert.equal(mcpSaved.id, initial.id);
     assert.equal(mcpSaved.version, webSaved.version + 1);
     assert.equal(mcpSaved.inputVersion, webSaved.inputVersion);
-    assert.equal(mcpSaved.state, "review");
+    assert.equal(mcpSaved.state, "in_progress");
     assert.equal(mcpSaved.note, "MCP 保存的备注");
     board.reopen();
     await board.service.refresh();
@@ -614,6 +627,8 @@ test("new-input notices survive incomplete observations and clear only on manual
     const fresh = board.edit("save-note", "keep my note");
     board.controls.newInput = true;
     await assert.rejects(client.request("/api/state", fresh), /卡片位置或输入已更新/);
+    assert.equal(board.service.snapshot().recoveringSessions.length, 1);
+    await board.service.refresh();
     const pending = board.card();
     assert.equal(pending.inputVersion, session.inputVersion + 1);
     assert.equal(pending.followUp, true);
@@ -648,7 +663,7 @@ test("disabling title sync still saves notes and never renames", async (context)
     assert.equal(saved.isError, undefined);
     assert.equal(saved.structuredContent.ok, true);
     assert.equal(Object.hasOwn(saved.structuredContent, "titleEnabled"), false);
-    assert.equal(saved.structuredContent.session.state, "review");
+    assert.equal(saved.structuredContent.session.state, "in_progress");
     assert.equal(saved.structuredContent.session.note, "keep my note");
     await board.nativeMove("blocked", 1010);
     const moved = await mcpUpdate(board.edit("save-note"));

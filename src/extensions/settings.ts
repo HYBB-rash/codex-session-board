@@ -2,7 +2,7 @@ import type { BoardMode } from "./placement.js";
 
 export interface BoardSettings {
     mode: BoardMode;
-    taskState?: "host" | "migration";
+    taskState: "host" | "migration";
     projectManagement?: boolean;
     recentResults?: boolean;
     recentReplySort?: boolean;
@@ -15,6 +15,7 @@ export interface BoardSettings {
 
 export const defaults: BoardSettings = {
     mode: "four",
+    taskState: "host",
     pageSize: 100,
     maxPages: 100,
     historyPerPoll: 20,
@@ -57,7 +58,8 @@ export function readSettings(
         return value === undefined ? [] : [[field, value]];
     });
     const settings = Object.fromEntries(fields) as BoardSettings;
-    return { ...settings, mode: "four", taskState: settings.taskState ?? "migration" };
+    const taskState = (raw as Partial<BoardSettings> | undefined)?.taskState ?? "migration";
+    return { ...settings, mode: "four", taskState };
 }
 
 export function withCloudWorkspace(settings: BoardSettings, scope: string, enabled: boolean) {

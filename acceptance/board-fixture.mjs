@@ -153,7 +153,6 @@ export function createBoardFixture(directory, states, hooks = {}) {
         });
         service = createBoardService(desktop, {
             load: async (key) => ({ records: records.account(key), legacyCachedCards: [] }),
-            save: async (update) => records.write(update),
             loadLedger: async (key) => ledger(key),
             writeLedger: async (key, update) => ledger(key, update),
             settleLedger: async (key, settlement) =>

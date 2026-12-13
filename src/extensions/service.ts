@@ -89,7 +89,6 @@ import {
     type CardRevision,
     cachedCardAccess,
     cachedCardPresence,
-    labels,
     migratedState,
     oldArchiveSection,
     type Placement,
@@ -97,7 +96,6 @@ import {
     presentState,
     sameCardRevision,
     sectionBindings,
-    sectionFor,
     visibleStates,
 } from "./placement.js";
 import { previewReply } from "./preview.js";
@@ -116,7 +114,7 @@ import {
     projectActions,
 } from "./project-management-types.js";
 import { createProjectRegistries } from "./project-registry.js";
-import type { CardRecord, RecordChange, RecordWrite } from "./records.js";
+import type { CardRecord } from "./records.js";
 import { createReplySort } from "./reply-sort.js";
 import type { TodoStoreTarget } from "./session-authority/ports/todo.js";
 import { createPriorities } from "./session-authority/priority.js";
@@ -149,7 +147,6 @@ import {
 interface BoardPorts {
     signal?: AbortSignal;
     load(account: string): Promise<LoadedBoardRecords>;
-    save(update: RecordWrite): Promise<void>;
     loadLedger(account: string): Promise<BoardLedger>;
     writeLedger(account: string, update: LedgerWrite): Promise<LedgerReceipt>;
     settleLedger(account: string, settlement: ArchiveSettlement): Promise<void>;
@@ -227,6 +224,7 @@ type CardDraft = Omit<CardRecord, "version">;
 export interface Card extends CardRevision, PriorityFields, ReturnType<typeof cardObservation> {
     id: string;
     accountScope: string;
+    accessId?: string;
     hostId: HostId;
     threadId: Thread["id"];
     title: string;
@@ -369,49 +367,21 @@ function newInputRevision(current: CardRecord, turn: Turn | undefined) {
     return { inputKey, inputVersion: current.inputVersion + 1 };
 }
 
-function observedRecord(current: CardRecord, turn: Turn | undefined, leftDeferPlacement: boolean) {
+function observedRecord(current: CardRecord, turn: Turn | undefined) {
     const input = newInputRevision(current, turn);
     const answer = turn && finalAnswer(turn) ? turn.id : undefined;
-    if (!input && !leftDeferPlacement && (!answer || answer === current.previewTurnId)) return;
+    if (!input && (!answer || answer === current.previewTurnId)) return;
     const next: CardRecord = {
         ...current,
         ...input,
         ...(answer ? { previewTurnId: answer } : {}),
     };
-    if (leftDeferPlacement) delete next.deferred;
-    return next;
-}
 
-function moveDestination(
-    context: SidebarContext,
-    host: HostId,
-    state: BoardState | null,
-    mode: BoardSettings["mode"],
-) {
-    const destination =
-        state && sectionFor(context, state, state === "deferred" ? host : undefined);
-    if (!destination || !Object.hasOwn(visibleStates(mode), state ?? "")) {
-        if (state === "deferred")
-            throw new Error("请在 Codex 侧栏为此主机准备唯一的「待处理」分区");
-        throw new Error("当前 Codex 侧栏缺少唯一的目标状态分区");
-    }
-    return destination;
+    return next;
 }
 
 function savedDeferReason(record: CardRecord, position: Placement): string | null {
     return record.deferred?.sectionVersion === position.version ? record.deferred.reason : null;
-}
-
-function leftDeferred(
-    record: CardRecord | undefined,
-    context: SidebarContext,
-    host: HostId,
-    thread: Thread,
-): boolean {
-    return Boolean(
-        record?.deferred &&
-            record.deferred.sectionVersion !== placement(context, host, thread).version,
-    );
 }
 
 function unconfirmed(failure: unknown, message: string): string {
@@ -669,18 +639,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         { once: true },
     );
 
-    function hostTasks() {
-        return runtime.settings.taskState !== undefined;
-    }
-
     function reportFailure(stage: string) {
         return (error: unknown) => {
             ports.proof(stage, { error: errorText(error) });
         };
     }
 
-    function taskPlacement(context: SidebarContext, hostId: HostId, thread: Thread): Placement {
-        if (!hostTasks()) return placement(context, hostId, thread);
+    function taskPlacement(hostId: HostId, thread: Thread): Placement {
         const id = encodeCardId(hostId, thread.id);
         const host = runtime.hosts.get(hostId);
         return {
@@ -693,12 +658,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function legacyTaskState(context: SidebarContext, thread: Thread, position: Placement) {
-        return thread.section?.name === oldArchiveSection
-            ? "review"
-            : presentState(context, position, runtime.settings.mode);
-    }
-
     function hostLifecycleState(
         hostId: HostId,
         thread: Thread | undefined,
@@ -709,7 +668,9 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (!thread) return null;
         if (archived || runtime.settings.taskState !== "host") return lifecycleState(record);
         const peer =
-            id === thread.id ? sharedTaskExecution(thread.id, record.execution?.turnId) : undefined;
+            id === thread.id && thread.status.type !== "active"
+                ? sharedTaskExecution(thread.id, record.execution?.turnId)
+                : undefined;
         const status = (peer?.thread ?? thread).status.type;
         const observed = currentHistoryRead(peer?.hostId ?? hostId, peer?.id ?? id);
         if (unconfirmedHostPhase(status, record.execution, observed)) return null;
@@ -743,14 +704,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             : undefined;
     }
 
-    function taskDeferred(record: CardRecord, position: Placement): string | null {
-        return hostTasks()
-            ? lifecycleState(record) === "deferred"
-                ? (record.deferred?.reason ?? null)
-                : null
-            : savedDeferReason(record, position);
-    }
-
     function taskRouteError(host: HostSnapshot | undefined) {
         if (!host?.connection || host.taskError) return host?.taskError;
         if (!isSshHost(host.connection.hostId)) return;
@@ -781,7 +734,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function checkRouteBeforeWrite(connection: HostConnection, threadId: ThreadId) {
         desktop.assertCurrent(connection);
-        if (hostTasks() && isSshHost(connection.hostId)) currentTaskTarget(connection, threadId);
+        if (isSshHost(connection.hostId)) currentTaskTarget(connection, threadId);
     }
 
     const enqueueLedger = serialQueue();
@@ -822,7 +775,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     function canonicalSessionHost(host: HostId, thread?: ThreadId): HostId {
-        if (!hostTasks()) return canonicalProjectHost(host);
         const source = runtime.hosts.get(host);
         if (!thread || !source?.taskPeers || !isLive(source)) return host;
         for (const peer of source.taskPeers) {
@@ -975,10 +927,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const startingRevision = cloudSettingsRevision;
         const settings = await ports.settings(account);
         if (switched || settings.taskState !== runtime.settings.taskState)
-            await loadAccount(account, settings.taskState !== undefined);
+            await loadAccount(account);
         runtime.settings = {
             ...settings,
-            ...(settings.taskState && { mode: "four" }),
+
             ...(!switched &&
                 startingRevision !== cloudSettingsRevision && {
                     cloudSessionScopes: runtime.settings.cloudSessionScopes ?? [],
@@ -1004,8 +956,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function refreshBoardHosts(context: SidebarContext, account: string) {
         const hosts = await desktop.discoverHosts();
         await Promise.all(hosts.map((host) => refreshHost(host, context)));
-        if (hostTasks())
-            await Promise.all(hosts.filter(isSshHost).map((host) => finishSshTasks(host, context)));
+        await Promise.all(hosts.filter(isSshHost).map((host) => finishSshTasks(host, context)));
         if (projectManagementEnabled()) await refreshProjectDiscovery(context, account);
         else runtime.projectAliases = [];
         if (runtime.settings.taskState === "host") await refreshTaskRoutes(context);
@@ -1069,7 +1020,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
     }
 
-    async function loadAccount(account: string, shared: boolean): Promise<void> {
+    async function loadAccount(account: string): Promise<void> {
         stoppedTurns.clear();
         const [{ records, legacyCachedCards }, ledger, accountScope, taskCache, todoCache] =
             await Promise.all([
@@ -1081,13 +1032,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             ]);
         if (account !== accountKey(await desktop.context())) throw new Error("Codex 账号已变更");
         runtime.hosts.clear();
+        runtime.editing = new Set();
         runtime.projectAliases = [];
         sideChats.clear();
         runtime.runtimeDirty.clear();
         runtime.historyReads.clear();
         runtime.replySort = createReplySort(desktop);
         runtime.migrationRecords = readLegacyTaskCandidates(records);
-        runtime.records = shared ? {} : records;
+        runtime.records = {};
         runtime.taskCache = new Map(
             (taskCache ?? [])
                 .filter((card) => card.accountScope === accountScope)
@@ -1130,10 +1082,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function rememberHostTasks(hostId: HostId, host: HostSnapshot, context: SidebarContext) {
         if (!host.scanComplete || !isLive(host)) return;
         const confirmed = (card: Card) => {
-            if (
-                hostTasks() &&
-                (host.taskError || !host.tasks || host.tasks.unverified.has(card.threadId))
-            )
+            if (host.taskError || !host.tasks || host.tasks.unverified.has(card.threadId))
                 return false;
             if (card.archived) return archiveWasRead(host);
             return !host.currentActive.has(card.threadId) || !recoveryReason(card);
@@ -1370,7 +1319,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         if (!supportsTaskWrites(connection.hostId))
             host.taskError = "远程控制尚未核实宿主账本，仅可查看";
-        else if (hostTasks() && isSshHost(connection.hostId)) host.taskError = "SSH 宿主账本待核对";
+        else if (isSshHost(connection.hostId)) host.taskError = "SSH 宿主账本待核对";
         await refreshArchives(connection, host);
         const projects = refreshProjects(connection, host);
         if (!host.taskError)
@@ -1385,7 +1334,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host: HostSnapshot,
         context: SidebarContext,
     ) {
-        const checks = hostTasks() ? await refreshTasks(connection, host, context) : undefined;
+        const checks = await refreshTasks(connection, host, context);
         if (taskRouteError(host)) return readHistory(connection, host, context, []);
         if (runtime.ledger.archiveMigrationEnabled)
             await migrateArchiveHost(connection, host, context);
@@ -1542,7 +1491,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function taskChanged(hostId: HostId, watchId: string, paths: string[]) {
         return (
-            hostTasks() &&
             runtime.hosts.get(hostId)?.tasks?.store.watchId === watchId &&
             paths.some(
                 (path) =>
@@ -1565,22 +1513,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return undefined;
     }
 
-    function observeImmediately(
-        connection: HostConnection,
-        thread: Thread,
-        context: SidebarContext,
-        index: number,
-    ) {
+    function observeImmediately(connection: HostConnection, thread: Thread, index: number) {
         const id = encodeCardId(connection.hostId, thread.id);
         if (thread.status.type === "active") return true;
-        if (!hostTasks() && leftDeferred(runtime.records[id], context, connection.hostId, thread))
-            return true;
+
         if (index >= 12) return false;
         return (
             thread.updatedAt >= runtime.observationSince - 3 ||
-            (hostTasks() &&
-                thread.status.type === "idle" &&
-                !currentHistoryRead(connection.hostId, id))
+            (thread.status.type === "idle" && !currentHistoryRead(connection.hostId, id))
         );
     }
 
@@ -1592,7 +1532,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const id = encodeCardId(connection.hostId, thread.id);
         const previous = currentHistoryRead(connection.hostId, id);
         await observeThread(connection, thread, context);
-        if (!hostTasks() || (previous && !previous.retry)) return;
+        if (previous && !previous.retry) return;
         if (
             isCurrentConnection(desktop, connection) &&
             currentHistoryRead(connection.hostId, id)?.turnId !== undefined
@@ -1622,10 +1562,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const observeNow =
                 dirty.has(thread.id) ||
                 retry ||
-                observeImmediately(connection, thread, context, realtime.length + history.length);
+                observeImmediately(connection, thread, realtime.length + history.length);
             (observeNow ? realtime : history).push(thread);
         });
-        await observeBatch(connection, host, context, realtime, dirty, checks);
+        await observeBatch(connection, host, context, realtime, checks);
         host.runtimeVerified =
             host.scanComplete === true &&
             !host.taskError &&
@@ -1644,7 +1584,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         host: HostSnapshot,
         context: SidebarContext,
         realtime: Thread[],
-        dirty: Set<ThreadId>,
         checks: TaskVersionChecks,
     ) {
         const queue = realtime.values();
@@ -1653,7 +1592,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 await observeRealtime(connection, thread, context);
             } catch (error) {
                 host.runtimeError = errorText(error);
-                if (!hostTasks() && dirty.has(thread.id)) notice(connection.hostId, thread.id);
             }
         };
         const worker = async () => {
@@ -1668,7 +1606,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             }
             await checkRemainingVersions(checks);
         };
-        const count = Math.min(hostTasks() ? 4 : 1, Math.max(realtime.length, checks.size));
+        const count = Math.min(4, Math.max(realtime.length, checks.size));
         await Promise.all(Array.from({ length: count }, worker));
     }
 
@@ -1742,11 +1680,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             );
             if (verified?.uncertain) return;
             const latest = verified ? verified.latest : read;
-            const next = observedRecord(
-                current,
-                latest,
-                !hostTasks() && leftDeferred(current, context, connection.hostId, thread),
-            );
+            const next = observedRecord(current, latest);
             const lifecycle: HostLifecycleWrite | undefined = verified?.phase
                 ? { kind: "observe", phase: verified.phase, orderedTurns: verified.orderedTurns }
                 : undefined;
@@ -1758,7 +1692,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 lifecycle,
             });
         }).finally(() => {
-            if (!hostTasks() || !isCurrentConnection(desktop, connection)) return;
+            if (!isCurrentConnection(desktop, connection)) return;
             const result = currentHistoryRead(connection.hostId, id);
             if (!result || !pendingHostRead(result, runtime.records[id]?.execution)) return;
             result.retry = {
@@ -1794,7 +1728,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         read: Turn | undefined,
         timeout?: number,
     ) {
-        if (!hostTasks()) return;
         const observed = currentHistoryRead(connection.hostId, id);
         if (!observed) return { uncertain: true };
         const check = current.execution
@@ -1828,13 +1761,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const latest = (await desktop.turns(connection, threadId, "summary", null, timeout))
                 .data[0];
             desktop.assertCurrent(connection);
-            rememberTurnRead(
-                connection,
-                id,
-                latest,
-                sequence,
-                hostTasks() ? "unverified" : undefined,
-            );
+            rememberTurnRead(connection, id, latest, sequence, "unverified");
             return latest;
         } catch (error) {
             if (isCurrentConnection(desktop, connection))
@@ -1867,17 +1794,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function buildCard(
         hostId: HostId,
         thread: Thread,
-        context: SidebarContext,
+        _context: SidebarContext,
         live: boolean,
         archived = false,
         route = hostId,
     ): Card {
         const id = encodeCardId(hostId, thread.id);
         const record = runtime.records[id] ?? emptyRecord;
-        const position = taskPlacement(context, hostId, thread);
-        const state = hostTasks()
-            ? hostLifecycleState(hostId, thread, record, id, archived)
-            : legacyTaskState(context, thread, position);
+        const position = taskPlacement(hostId, thread);
+        const state = hostLifecycleState(hostId, thread, record, id, archived);
         const taskRoute = route === hostId;
         const { writable, ...access } = cardAccess(hostId, thread.id, taskRoute, state, record);
         const activity =
@@ -1885,6 +1810,14 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const cachedPriority = runtime.taskCache.get(id)?.priority;
         const card: Card = {
             ...cardDetails(id, hostId, thread.id, thread.name || thread.preview, record),
+            ...(live && {
+                accessId: JSON.stringify([
+                    activeVisit(),
+                    route,
+                    runtime.hosts.get(route)?.connection?.epoch,
+                    id,
+                ]),
+            }),
             ...(priorities.fields(
                 hostId,
                 "session",
@@ -1906,7 +1839,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 live,
             ),
             ...access,
-            ...(state === "deferred" ? { deferReason: taskDeferred(record, position) } : {}),
+            ...(state === "deferred" ? { deferReason: record.deferred?.reason ?? null } : {}),
             remote: hostId !== "local",
             canOpen: live,
             readOnly: !(live && writable && position.managed && !archived),
@@ -1951,16 +1884,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         record: CardRecord,
     ) {
         const host = runtime.hosts.get(hostId);
-        const shared = hostTasks();
-        const ready =
-            taskRoute &&
-            supportsTaskWrites(hostId) &&
-            (!shared || canEditHostTasks(host, threadId));
+
+        const ready = taskRoute && supportsTaskWrites(hostId) && canEditHostTasks(host, threadId);
         const confirmed = host?.tasks?.confirmedAt;
         return {
             writable: ready && canWrite(runtime.settings, threadId),
-            canDefer: ready && shared && canDeferLifecycle(record.execution ?? state),
-            ...(shared && { lifecycleManaged: true as const }),
+            canDefer: ready && canDeferLifecycle(record.execution ?? state),
+            lifecycleManaged: true as const,
             ...(confirmed !== undefined && { taskStateConfirmedAt: confirmed }),
         };
     }
@@ -1995,7 +1925,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     function archiveBlocked(thread: Thread, record: CardRecord, live: boolean, editable: boolean) {
         if (!live) return offlineCardAccess.archiveReason;
         if (!editable) return "此会话当前只读";
-        if (record.execution && !record.execution.terminal) return "宿主尚未确认会话已终止";
+        if (record.execution && !record.execution.terminal)
+            return runtimeArchiveBlock(thread.status) ?? "宿主尚未确认会话已终止";
         return runtimeArchiveBlock(thread.status, undefined, record.execution);
     }
 
@@ -2025,9 +1956,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function needsInputConfirmation(record: CardRecord) {
         return (
-            record.manual === true &&
-            record.confirmedInputKey !== undefined &&
-            record.confirmedInputKey !== record.inputKey
+            record.confirmedInputKey !== undefined && record.confirmedInputKey !== record.inputKey
         );
     }
 
@@ -2051,44 +1980,23 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return requiredContext()[accountVisit];
     }
 
-    function requiredSections(bindings: ReturnType<typeof sectionBindings>) {
-        if (hostTasks()) return [];
-        return Object.entries(visibleStates(runtime.settings.mode))
-            .filter(
-                ([state]) =>
-                    state !== "deferred" && !bindings.some((binding) => binding.state === state),
-            )
-            .map(([, label]) => label);
-    }
-
     function health(hostId: HostId, host: HostSnapshot | undefined) {
         const connected = isLive(host);
         const bindings =
             connected && runtime.context
                 ? sectionBindings(runtime.context, hostId, runtime.settings.mode)
                 : [];
-        const missingSections = requiredSections(bindings);
-        const needsDeferredSection =
-            !hostTasks() &&
-            connected &&
-            runtime.context &&
-            !sectionFor(runtime.context, "deferred", hostId);
         return {
             lastScanAt: Date.now() / 1000,
             lastSuccessAt: host?.lastRead,
             error: host?.error,
             connected,
             scanComplete: connected && host?.scanComplete === true,
-            nativeSections: !hostTasks(),
-            nativeVerified: connected && missingSections.length === 0,
+            nativeError: undefined,
+            deferredSectionError: undefined,
+            nativeSections: false,
+            nativeVerified: connected,
             sectionBindings: bindings,
-            deferredSectionError: needsDeferredSection
-                ? "请在 Codex 侧栏为此主机准备唯一的「待处理」分区"
-                : undefined,
-            nativeError:
-                connected && missingSections.length
-                    ? `Codex 侧栏缺少可确认的状态分区：${missingSections.join("、")}`
-                    : undefined,
             runtimeVerified: connected && host?.runtimeVerified === true,
             runtimeError: host?.runtimeError,
             archiveReadError: host?.archiveError,
@@ -2177,7 +2085,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             .map((key) => ({ hostId: key, hostLabel: hostLabel(key) }));
         return {
             accountScope: requiredScope(),
-            hostTaskState: hostTasks(),
+            hostTaskState: true,
             migrationRequired: runtime.settings.taskState === "migration",
             recentResults: runtime.settings.recentResults === true,
             states,
@@ -2342,7 +2250,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     function recoveryReason(card: Card) {
         if (!card.archived) return activeRecoveryReason(card.hostId, card.threadId);
-        return hostTasks() && !card.canOpen ? "归档目录待核对" : undefined;
+        return !card.canOpen ? "归档目录待核对" : undefined;
     }
 
     function requireRecovered(card: Card) {
@@ -2572,9 +2480,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function updateSession(input: Edit) {
         const edit = { ...input, intent: readSessionIntent(input) };
-        if (hostTasks()) return updateHostSession(edit);
-        if (runtime.editing.has(edit.id)) throw new Error("该卡片正在保存");
-        return withInFlight(runtime.editing, edit.id, () => updateCard(edit));
+        return updateHostSession(edit);
     }
 
     function editRoute(edit: Edit) {
@@ -2651,13 +2557,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const context = await freshContext();
         const current = runtime.records[edit.id] ?? emptyRecord;
         const lifecycle =
-            hostTasks() && edit.intent !== "save-note"
+            edit.intent !== "save-note"
                 ? await inspectLifecycle(connection, card.threadId, current)
                 : undefined;
         const { thread: before, latest } =
             lifecycle ?? (await inspectThread(connection, card.threadId));
         requireEditableCard(await verifyActiveTarget(edit.id, connection, context));
-        const from = taskPlacement(context, card.hostId, before);
+        const from = taskPlacement(card.hostId, before);
         const evidence = lifecycle?.phase ?? "unverified";
         const input = newInputRevision(current, latest);
         if (input && edit.intent !== "resume-automatic") {
@@ -2692,18 +2598,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
 
     async function updateCard(edit: Edit, operation?: HostEditOperation) {
         const { intent } = edit;
-        const shared = hostTasks();
-        if (!shared && intent !== "save-note") throw new Error("请先迁移到宿主任务管理");
         const resolved = await resolveEdit(edit);
         const { card, connection, context, before, current, from, evidence, latest } = resolved;
-        const state = presentState(context, from, runtime.settings.mode);
-        const { record, lifecycle } = shared
-            ? editHostRecord(edit, resolved, intent, from)
-            : { record: legacyNoteRecord(edit, resolved), lifecycle: undefined };
-        const change = shared ? undefined : { kind: "manual" as const, state };
-        if (change || !sameJsonValue(current, record))
+        const { record, lifecycle } = editHostRecord(edit, resolved, intent, from);
+        if (!sameJsonValue(current, record))
             await commitRecord(context, card.id, current.version, record, {
-                change,
                 source: connection,
                 lifecycle,
                 operation,
@@ -2753,19 +2652,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 ...(intent !== "resume-automatic" &&
                     current.inputKey && { confirmedInputKey: current.inputKey }),
             },
-        };
-    }
-
-    function legacyNoteRecord(
-        edit: Edit,
-        { current, latest }: Awaited<ReturnType<typeof resolveEdit>>,
-    ): CardDraft {
-        return {
-            ...current,
-            note: edit.note?.trim() ?? current.note,
-            ...(current.inputKey && { confirmedInputKey: current.inputKey }),
-            ...(latest && finalAnswer(latest) && { previewTurnId: latest.id }),
-            manual: true,
         };
     }
 
@@ -2832,25 +2718,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         expected: number,
         draft: CardDraft,
         {
-            change,
             source,
             lifecycle,
             operation,
         }: {
             operation?: HostEditOperation | undefined;
-            change?: RecordChange | undefined;
             source?: HostConnection;
             lifecycle?: HostLifecycleWrite | undefined;
         } = {},
     ): Promise<void> {
         await freshContext(context);
         if (source) desktop.assertCurrent(source);
-        const account = accountKey(context);
         const record = { ...draft, version: expected + 1 };
-        if (hostTasks()) return commitHostRecord(id, record, context, source, lifecycle, operation);
-        await ports.save({ account, id, expected, record, ...(change ? { change } : {}) });
-        requireAccountVisit(context);
-        rememberRecord(account, id, record);
+        return commitHostRecord(id, record, context, source, lifecycle, operation);
     }
 
     function publishThread(hostId: HostId, thread: Thread): void {
@@ -2866,53 +2746,17 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         publishThread(hostId, thread);
     }
 
-    async function moveCard(
-        state: BoardState | null,
-        connection: HostConnection,
-        context: SidebarContext,
-        before: Thread,
-    ): Promise<Thread> {
-        const source = placement(context, connection.hostId, before);
-        if (
-            before.section?.name !== oldArchiveSection &&
-            presentState(context, source, runtime.settings.mode) === state
-        )
-            return before;
-        const destination = moveDestination(
-            context,
-            connection.hostId,
-            state,
-            runtime.settings.mode,
-        );
-        const { after, fresh, confirmed, failure } = await moveAndRead(
-            context,
-            connection,
-            before,
-            source.sectionId,
-            destination,
-        );
-        if (!confirmed) throw new Error(unconfirmed(failure, "Codex 尚未确认原生位置"));
-        runtime.context = fresh;
-        return after;
-    }
-
     async function moveAndRead(
         context: SidebarContext,
         connection: HostConnection,
         before: Thread,
         from: LogicalSectionId | null,
         destination: LogicalSectionId,
-        stage: "board-native-move" | "board-archive-section-move" = "board-native-move",
+        stage: "board-archive-section-move",
     ) {
         if (!supportsTaskWrites(connection.hostId)) throw new Error("此会话当前只读");
         checkRouteBeforeWrite(connection, before.id);
-        const regularMove = stage === "board-native-move";
-        const { accountId, userId } = context;
-        const identity = regularMove ? { accountId, userId } : context;
-        const submitted = desktop.move(connection, identity, before.id, from, destination);
-        const failure = await (regularMove
-            ? submitted.catch((error: unknown) => error)
-            : submitted);
+        await desktop.move(connection, context, before.id, from, destination);
         const { hostId } = connection;
         const after = await desktop.read(connection, before.id, false);
         const fresh = await freshContext(context);
@@ -2928,7 +2772,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             readBack: after.section?.id ?? null,
             confirmed,
         });
-        return { after, fresh, confirmed, failure };
+        return { after, fresh, confirmed };
     }
 
     function activeTarget(id: string) {
@@ -3088,7 +2932,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         connection: HostConnection,
         threadId: ThreadId,
     ) {
-        if (!hostTasks()) return;
         const id = encodeCardId(connection.hostId, threadId);
         const target = currentTaskTarget(connection, threadId);
         if ((await taskStore.heads(target)).versions.has(threadId)) return;
@@ -3436,7 +3279,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const context = await freshContext(owner);
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
         requireAccountVisit(owner);
-        const position = taskPlacement(context, card.hostId, before);
+        const position = taskPlacement(card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
         await verifyHostRevision(connection, card.threadId, record);
         if (!sameCardRevision(item, { ...record, sectionVersion: position.version }))
@@ -3454,7 +3297,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         verifyArchiveInput(item, after, confirmed, boundary);
         if (after.updatedAt !== before.updatedAt)
             throw new NewInputError("归档核对期间会话发生了变化，请核对后重试");
-        if (taskPlacement(context, card.hostId, after).version !== position.version)
+        if (taskPlacement(card.hostId, after).version !== position.version)
             throw new ArchivePreconditionError("归档核对期间会话位置已变更");
         await requireArchivablePresence(connection, context, card.threadId);
         return context;
@@ -3486,8 +3329,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         threadId: ThreadId,
         record?: CardRecord,
     ) {
-        if (hostTasks())
-            await taskStore.verify(currentTaskTarget(connection, threadId), threadId, record);
+        await taskStore.verify(currentTaskTarget(connection, threadId), threadId, record);
     }
 
     async function archiveThread(
@@ -3522,7 +3364,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         threadId: ThreadId,
         owner: BoardAccountContext,
     ) {
-        if (!hostTasks()) return;
         const store = currentTaskTarget(connection, threadId);
         const claim = await taskStore.archiveClaim(store, threadId, () => {
             requireAccountVisit(owner);
@@ -3653,14 +3494,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         });
     }
 
-    function restoreState(card: Card, context: SidebarContext): BoardState | null {
+    function restoreState(card: Card): BoardState | null {
         const receipt = archive.confirmedItem(card.id);
         if (!receipt) return null;
         const state = receipt.state ?? card.state;
         if (!state || !Object.hasOwn(visibleStates(runtime.settings.mode), state)) return "review";
-        if (hostTasks()) return state;
-        const destination = sectionFor(context, state, card.hostId);
-        return destination && (!receipt.sectionVersion || card.state === state) ? state : "review";
+        return state;
     }
 
     function restoreRefused(message: string) {
@@ -3729,7 +3568,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (previous?.sent) throw new Error("宿主尚未确认恢复，重新连接后可以再次核对");
         await requireArchivedThread(connection, owner, threadId);
         await verifyHostRevision(connection, threadId, runtime.records[id]);
-        const state = previous ? previous.state : restoreState(card, owner);
+        const state = previous ? previous.state : restoreState(card);
         const reservation = {
             state,
             sent: true as const,
@@ -3741,17 +3580,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         if (restored) return { thread: restored, reservation };
         if (failure) throw failure.error;
         throw new Error("宿主尚未确认会话回到活动目录");
-    }
-
-    async function placeRestoredThread(
-        connection: HostConnection,
-        context: SidebarContext,
-        thread: Thread,
-        state: ArchiveRestore["state"],
-    ) {
-        if (!state || hostTasks() || thread.section?.name === labels[state]) return thread;
-        requireRestoreAccess(encodeCardId(connection.hostId, thread.id), connection);
-        return moveCard(state, connection, context, thread);
     }
 
     async function restoreArchived(id: string, owner: BoardAccountContext) {
@@ -3772,7 +3600,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 (connection.hostId !== source.hostId || connection.epoch !== source.epoch)) ||
             !supportsTaskWrites(connection.hostId) ||
             !canWrite(runtime.settings, card.threadId) ||
-            (hostTasks() && !canEditHostTasks(runtime.hosts.get(card.hostId), card.threadId))
+            !canEditHostTasks(runtime.hosts.get(card.hostId), card.threadId)
         )
             throw restoreRefused("此会话当前只读，无法恢复");
         return { card, connection };
@@ -3789,20 +3617,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             card,
             previous,
         );
-        const context = await freshContext(owner);
+        await freshContext(owner);
         requireAccountVisit(owner);
         desktop.assertCurrent(connection);
         publishRestoredThread(card.hostId, restored);
+        await observeThread(connection, restored, owner).catch(
+            reportFailure("board-restored-observation"),
+        );
+        requireAccountVisit(owner);
         if (!reservation) return { restored: true };
         try {
-            const placed = await placeRestoredThread(
-                connection,
-                context,
-                restored,
-                reservation.state,
-            );
-            requireAccountVisit(owner);
-            publishThread(card.hostId, placed);
             await archiveRestoreIntent(owner, id, reservation, undefined);
             return { restored: true };
         } catch (error) {
@@ -3927,8 +3751,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             thread,
             runtime.ledger.archiveMoves?.[id],
             canWrite(runtime.settings, thread.id) &&
-                (!hostTasks() ||
-                    (Boolean(runtime.hosts.get(hostId)?.tasks) && (!state || state === "review"))),
+                Boolean(runtime.hosts.get(hostId)?.tasks) &&
+                (!state || state === "review"),
         );
     }
 
@@ -3981,7 +3805,6 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function saveMigratedArchiveState(context: SidebarContext, id: string) {
-        if (!hostTasks()) return;
         const current = runtime.records[id];
         const state = lifecycleState(current ?? emptyRecord);
         if (state === "review") return;
@@ -3993,7 +3816,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             context,
             id,
             current?.version ?? 0,
-            { ...placement, note: previous.note, inputVersion: previous.inputVersion },
+            {
+                ...placement,
+                note: previous.note,
+                inputVersion: previous.inputVersion,
+                ...(previous.inputKey && { inputKey: previous.inputKey }),
+                ...(previous.confirmedInputKey && {
+                    confirmedInputKey: previous.confirmedInputKey,
+                }),
+            },
             { lifecycle },
         );
     }
@@ -4479,7 +4310,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             canonicalSessionHost(host, id) === host &&
             confirmedThreads(snapshot)?.has(id) === true &&
             canWrite(runtime.settings, id) &&
-            (!hostTasks() || canEditHostTasks(snapshot, id)) &&
+            canEditHostTasks(snapshot, id) &&
             !activeRecoveryReason(host, id) &&
             !archiveProgress(encodeCardId(host, id), {
                 hostId: host,

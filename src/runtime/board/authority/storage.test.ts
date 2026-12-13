@@ -75,12 +75,13 @@ test("starting a known board leaves its legacy storage and configuration in plac
     mkdirSync(cache);
     const settings = () =>
         boardStorageChannels(cache, "official").get("codex-enhancer:board-config")?.(account);
-    assert.equal(readSettings(settings()).taskState, undefined);
+    assert.equal(readSettings(settings()).taskState, "migration");
     const config = join(cache, "config.json");
     assert.equal(existsSync(config), false);
     const legacy = '{"mode":"legacy","port":6000}';
     writeFileSync(config, legacy);
-    assert.equal(readSettings(settings()).mode, "legacy");
+    assert.equal(readSettings(settings()).mode, "four");
+    assert.equal(readSettings(settings()).taskState, "migration");
     assert.equal(readFileSync(config, "utf8"), legacy);
 });
 
@@ -248,6 +249,6 @@ test("compatibility storage rejects newly assigned lifecycle facts and title tar
         assert.throws(() => records({ ...write, record: { ...record, ...invalid } }), /生命周期/);
         assert.deepEqual(records(account), { records: {}, legacyCachedCards: [] });
     }
-    records({ ...write, record });
-    assert.deepEqual(records(account), { records: { [id]: record }, legacyCachedCards: [] });
+    assert.throws(() => records({ ...write, record }), /只读/);
+    assert.deepEqual(records(account), { records: {}, legacyCachedCards: [] });
 });

@@ -20,6 +20,7 @@ import {
     type Turn,
 } from "./desktop/connection.js";
 import type { DesktopCommand, DesktopRequest } from "./desktop/world.js";
+import { fixtureHost } from "./fixture-host.js";
 import { type BoardLedger, emptyLedger } from "./ledger.js";
 import type { CardRevision } from "./placement.js";
 import type { ManagedProjects, ProjectJournal } from "./project-management-types.js";
@@ -167,8 +168,11 @@ function fixture(testContext: TestContext, maxPages = 3) {
     const ledgers = new Map<string, BoardLedger>();
     const journals = new Map<string, ProjectJournal>();
     const proofs: { stage: string; detail: Record<string, unknown> }[] = [];
-    const settings: typeof defaults = { ...defaults, maxPages, pageSize: 2, historyPerPoll: 1 };
+    const settings: typeof defaults = { ...defaults, maxPages, pageSize: 2, historyPerPoll: 20 };
+    const journal = fixtureHost();
     const native: NativeFixture = {
+        dataHome: (host) => `/fixture/${host}`,
+        files: async (method, params) => journal.files(method, params),
         hosts: [localHostId],
         list: () => ({ data: [], nextCursor: null }),
     };
@@ -205,11 +209,6 @@ function fixture(testContext: TestContext, maxPages = 3) {
     });
     const service = createBoardService(desktop, {
         load: async () => ({ records, legacyCachedCards: [] }),
-        save: async ({ id, expected, record }) => {
-            assert.ok(native.history);
-            assert.equal(records[id]?.version ?? 0, expected);
-            records[id] = record;
-        },
         loadLedger: async (account) => ledgers.get(account) ?? emptyLedger(),
         writeLedger: async (account, { next: ledger }) => {
             assert.ok(native.archive || native.move, "Discovery must not write the ledger");
@@ -296,7 +295,7 @@ test("verified Remote Control and SSH routes expose one project and the same ses
     let openedHost: string | undefined;
     settings.projectManagement = true;
     native.hosts.push(remoteName, controlHost);
-    native.dataHome = () => "/fixture/codex";
+    native.dataHome = (host) => (host === localHostId ? "/fixture/local" : "/fixture/codex");
     native.projects = (host) => (host === "local" ? [] : [shared]);
     native.list = (host, { archived }) => ({
         data: host === "local" || archived ? [] : [session],
@@ -323,13 +322,10 @@ test("verified Remote Control and SSH routes expose one project and the same ses
 
     native.hosts = [localHostId, controlHost];
     await service.refresh();
-    const [fallback] = service.snapshot().sessions.filter(({ canOpen }) => canOpen);
-    assert.equal(fallback?.id, card.id);
-    assert.equal(fallback?.projectId, card.projectId);
-    assert.equal(fallback?.readOnly, true);
-    assert.equal(fallback?.canArchive, false);
-    await assert.rejects(service.request("/api/archive-restore", { id: card.id }), /只读/);
-    assert.deepEqual(fallback?.sessionLink, { unavailable: "disconnected" });
+    const unpaired = service.snapshot();
+    assert.equal(unpaired.sessions.length, 0);
+    assert.equal(unpaired.recoveringSessions[0]?.id, encodeCardId(controlHost, first));
+    await assert.rejects(service.request("/api/archive-restore", { id: card.id }));
     const [controlProject] = service.snapshot().projectCatalog.items;
     assert.equal(controlProject?.id, project.id);
     assert.equal(controlProject?.cached, false);
@@ -340,9 +336,9 @@ test("verified Remote Control and SSH routes expose one project and the same ses
         )?.canCreate,
         false,
     );
-    await service.request("/api/open", { id: card.id });
-    assert.equal(openedHost, controlHost);
-    assert.equal((await service.openBesideBoard(card.id)).hostId, controlHost);
+    await assert.rejects(service.request("/api/open", { id: card.id }));
+    assert.equal(openedHost, undefined);
+    await assert.rejects(service.openBesideBoard(card.id));
     native.hosts = [localHostId, remoteName, controlHost];
     await service.refresh();
     assert.equal((await service.openBesideBoard(card.id)).hostId, remoteName);
@@ -1769,7 +1765,7 @@ for (const projects of [false, true]) {
     });
 }
 
-test("legacy Remote Control permits opening but rejects management even without a project pair", async (context) => {
+test("an unverified Remote Control session stays isolated even without a project pair", async (context) => {
     const { native, service } = fixture(context);
     native.hosts = [controlHost];
     native.list = (_host, { archived }) => ({
@@ -1779,20 +1775,19 @@ test("legacy Remote Control permits opening but rejects management even without 
     native.read = (_host, id) => row(id);
     native.open = ({ hostId }) => assert.equal(hostId, controlHost);
     await service.refresh();
-    const [card] = service.snapshot().sessions;
-    assert.ok(card?.canOpen && card.readOnly && !card.canArchive);
-    await service.request("/api/open", { id: card.id });
-    const { id, version, inputVersion, sectionVersion } = card;
+    const id = encodeCardId(controlHost, first);
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    await assert.rejects(service.request("/api/open", { id }), /正在恢复/);
     await assert.rejects(
         service.update({
             id,
-            version,
-            inputVersion,
-            sectionVersion,
+            version: 0,
+            inputVersion: 0,
+            sectionVersion: null,
             intent: "save-note",
             note: "unsafe",
         }),
-        /只读/,
+        /未核对/,
     );
     await assert.rejects(
         service.request("/api/archive-restore", { id: encodeCardId(controlHost, second) }),
@@ -1874,7 +1869,8 @@ test("migration retains an archived legacy note through restore without changing
         archived = false;
     };
     await service.refresh();
-    assert.equal(service.snapshot().archivedSessions[0]?.note, note);
+    assert.equal(service.snapshot().archivedSessions[0]?.note, "");
+    assert.equal(records[first].note, note);
     settings.taskState = "migration";
     const preview = (await service.request("/api/task-migration/preview")) as {
         token: string;
@@ -2669,7 +2665,7 @@ function reconnectLocal(desktop: ReturnType<typeof createDesktopConnection>) {
 for (const operation of ["note", "archive"] as const) {
     test(`compatibility ${operation} rejects an old form after reconnect`, async (context) => {
         const { desktop, ledgers, native, service } = fixture(context);
-        const { writes, sectionVersion } = archiveFixture(native);
+        const { writes } = archiveFixture(native);
         function session() {
             const card = service.snapshot().sessions.find(({ id }) => id === second);
             assert(card);
@@ -2703,7 +2699,13 @@ for (const operation of ["note", "archive"] as const) {
         } else {
             const current = archiveClick(session());
             const result = await service.request("/api/archive", current);
-            assert.partialDeepStrictEqual(result, { item: { status: "archived", sectionVersion } });
+            assert.partialDeepStrictEqual(result, {
+                item: { status: "archived", version: current.version },
+            });
+            assert.equal(
+                (result as { item: { sectionVersion: string } }).item.sectionVersion,
+                JSON.stringify(JSON.parse(current.sectionVersion ?? "[]").slice(0, 2)),
+            );
             reconnectLocal(desktop);
             await service.refresh();
             assert.deepEqual(await service.request("/api/archive", current), result);
@@ -3831,9 +3833,10 @@ test("manual archive blocks waiting and stale turns and allows an explicit retry
     const { native, service } = fixture(testContext);
     const { archivedThreads, writes } = archiveFixture(native);
     const before = row(second, { status: { type: "active", activeFlags: ["waitingOnApproval"] } });
-    let latest: Turn = { id: "turn-a", status: "completed", items: [] };
+    let latest: Turn = { id: "turn-a", status: "inProgress", items: [] };
     native.read = (_host, id) => (id === second ? before : row(id));
-    native.history = () => [latest];
+    native.history = () =>
+        latest.id === "turn-b" ? [latest, { ...latest, id: "turn-a" }] : [latest];
     native.list = (_host, { archived }) => ({
         data: [first, second]
             .filter((id) => archivedThreads.has(id) === archived)
@@ -3852,6 +3855,7 @@ test("manual archive blocks waiting and stale turns and allows an explicit retry
     };
     assert.equal(blocked.item.status, "rejected");
     before.status = { type: "idle" };
+    latest.status = "completed";
     await service.refresh();
     const stale = archiveClick(current());
     latest = { ...latest, id: "turn-b" };
@@ -3960,7 +3964,8 @@ test("the next active scan carries the archive directory confirmed while it was 
         await refresh;
     }
     const cached = service.snapshot().archivedSessions.find(({ id }) => id === second);
-    assert.equal(cached?.presence, "cachedUnknown");
+    assert.equal(cached, undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
     assert.deepEqual(writes, [second]);
 });
 
@@ -4135,7 +4140,7 @@ test("restore resumes after a lost receipt and a fresh board service without res
         restored: true,
     });
     assert.equal(restoredWrites, 1);
-    assert.equal(moves, 1);
+    assert.equal(moves, 0);
     assert.ok([...restarted.ledgers.values()].every((ledger) => !ledger.archiveRestores?.[second]));
 });
 
@@ -5101,7 +5106,8 @@ test("a repeated discovery cursor preserves read cards and reports the scan as i
 });
 
 test("historical read failures rotate and old interrupted turns do not change native placement", async (testContext) => {
-    const { desktop, native, service, records } = fixture(testContext);
+    const { desktop, native, service, records, settings } = fixture(testContext);
+    settings.historyPerPoll = 1;
     const attempts: ThreadId[] = [];
     const active = "00000000-0000-4000-8000-000000000013" as ThreadId;
     records[second] = { note: "人工备注", manual: true, version: 9, inputVersion: 5 };
@@ -5120,15 +5126,14 @@ test("historical read failures rotate and old interrupted turns do not change na
     await service.refresh();
     assert.deepEqual(attempts, [active, first]);
     const byId = (id: ThreadId) => service.snapshot().sessions.find((card) => card.id === id);
-    assert.match(byId(first)?.observationError ?? "", /history unavailable/);
+    assert.equal(byId(first), undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === first));
     assert.equal(service.snapshot().health.runtimeVerified, true);
     assert.match(service.snapshot().health.historyError ?? "", /历史暂不可读/);
     await service.refresh();
-    assert.deepEqual(attempts, [active, first, active, second]);
-    assert.equal(byId(second)?.manual, true);
-    assert.equal(byId(second)?.state, null);
-    assert.equal(byId(second)?.note, "人工备注");
-    assert.equal(byId(second)?.version, 9);
+    assert.deepEqual(attempts, [active, first, first, active, second]);
+    assert.equal(byId(second), undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
     assert.equal(records[first], undefined);
     desktop.receive({
         type: "codex-app-server-connection-changed",
@@ -5153,6 +5158,7 @@ test("recent observation counts only writable sessions and keeps dirty sessions 
     const [later, running, deferred, dirty] = writable.slice(12);
     assert.ok(later && running && deferred && dirty);
     settings.writableThreadIds = writable;
+    settings.historyPerPoll = 1;
     const unchanged = { note: "", version: 1, inputVersion: 0 };
     records[deferred] = { ...unchanged, deferred: { sectionVersion: "old", reason: "fixture" } };
     const now = Date.now() / 1000;
@@ -5174,8 +5180,8 @@ test("recent observation counts only writable sessions and keeps dirty sessions 
     };
     service.notice(localHostId, dirty);
     await service.refresh();
-    assert.deepEqual(observed, [...writable.slice(0, 12), running, deferred, dirty, later]);
-    assert.equal(records[deferred]?.deferred, undefined);
+    assert.deepEqual(observed, [...writable.slice(0, 12), running, dirty, later]);
+    assert.equal(records[deferred]?.deferred?.reason, "fixture");
 });
 
 test("an old final reply suggests review without issuing a move or changing the current state", async (testContext) => {
@@ -5194,7 +5200,7 @@ test("an old final reply suggests review without issuing a move or changing the 
     ];
     await service.refresh();
     const card = service.snapshot().sessions[0];
-    assert.equal(card?.state, null);
+    assert.equal(card?.state, "review");
     assert.equal(card?.manual, false);
     assert.equal(card?.previewTurnId, "old-answer");
     assert.match(card?.observationWarning ?? "", /可归入待审阅/);
@@ -5244,8 +5250,9 @@ test("a paginated scan retains concurrent confirmed writes and leaves other miss
     assert.equal(find(first)?.title, "confirmed readback");
     assert.equal(find(first)?.note, "saved");
     assert.equal(find(first)?.presence, "present");
-    assert.equal(find(second)?.presence, "cachedUnknown");
-    assert.equal(find(second)?.readOnly, true);
+    assert.equal(find(second), undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === second));
+    await assert.rejects(service.request("/api/open", { id: second }), /正在恢复/);
 });
 
 test("an incomplete discovery retains partial discoveries and leaves missing cards read-only", async (testContext) => {
@@ -5267,12 +5274,11 @@ test("an incomplete discovery retains partial discoveries and leaves missing car
     const missing = sessions.find(({ id }) => id === first);
     const discovered = sessions.find(({ id }) => id === second);
     assert.equal(discovered?.readOnly, false);
-    assert.equal(missing?.note, "保留备注");
-    assert.equal(missing?.version, 4);
-    assert.equal(missing?.presence, "cachedUnknown");
-    assert.equal(missing?.readOnly, true);
-    assert.equal(missing?.archived, false);
-    await assert.rejects(service.request("/api/open", { id: first }), /只显示缓存/);
+    assert.equal(missing, undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.id === first));
+    assert.equal(records[first].note, "保留备注");
+    assert.equal(records[first].version, 4);
+    await assert.rejects(service.request("/api/open", { id: first }), /正在恢复/);
 });
 
 test("remote cache survives removal, a failed scan, reconnect, and a confirmed archive", async (testContext) => {
@@ -5304,8 +5310,9 @@ test("remote cache survives removal, a failed scan, reconnect, and a confirmed a
     native.hosts.push(remoteName);
     broken = true;
     await service.refresh();
-    assert.equal(remoteCard()?.presence, "cachedUnknown");
-    assert.deepEqual(remoteCard()?.sessionLink, { unavailable: "unconfirmed" });
+    assert.equal(remoteCard(), undefined);
+    assert.ok(service.snapshot().recoveringSessions.some((row) => row.hostId === remote));
+    await assert.rejects(service.request("/api/open", { id: encodeCardId(remote, first) }));
     assert.throws(() => desktop.assertCurrent(old), /连接已变更/);
     broken = false;
     await service.refresh();

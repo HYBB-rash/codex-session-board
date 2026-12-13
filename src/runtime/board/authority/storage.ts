@@ -117,7 +117,6 @@ export function boardStorageChannels(
     const ledgers = createBoardLedgers(path.join(directory, "ledger.json"));
     const projects = createProjectJournals(path.join(directory, "project-journal.json"));
     const legacy = createLegacyBoardRuntime(directory);
-    const importedCards = (account: string) => legacy.forAccount(account)?.board.cards;
 
     function withSqlite(channel: string, args: unknown[], run: () => unknown): unknown {
         return runBoardStorageWrite([__filename, directory, surface], [channel, args], run);
@@ -173,11 +172,7 @@ export function boardStorageChannels(
 
     function record(value: unknown): unknown {
         if (typeof value === "string") return legacy.loadRecords(value, records.account);
-        if (!isRecordWrite(value)) throw new Error("Invalid board record");
-        return withSqlite("board-records", [value], () => {
-            records.write(value, importedCards(value.account));
-            return null;
-        });
+        throw new Error("旧生命周期记录为只读，请使用宿主迁移工具");
     }
 
     function saveObservations(value: unknown[]) {
