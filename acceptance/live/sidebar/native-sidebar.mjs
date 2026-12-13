@@ -49,7 +49,7 @@ async function shell(client) {
         "native shell",
         30000,
     );
-    await until(dom(client, item).visible, "production board launcher");
+    await until(dom(client, "[data-codex-enhancer-product-mode]").exists, "native product mode");
 }
 
 async function liveSections(client) {

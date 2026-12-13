@@ -2,6 +2,7 @@
 
 export interface SidebarTaskSurface {
     readonly container: HTMLElement;
+    watchEnhancer(listener: (active: boolean) => void): () => void;
     setNativeSectionsHidden(hidden: boolean): void;
 }
 

@@ -12,6 +12,10 @@ export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain, 
     styles.textContent = `${boardStyles}\n${taskStyles}`;
     const mount = document.createElement("div");
     root.append(styles, mount);
+    const active = shallowRef(false);
+    const stopMode = surface.watchEnhancer((visible) => {
+        active.value = visible;
+    });
     const mainConversation = shallowRef<MainConversation | null>(null);
     const stopWatch = watchMain((conversation) => {
         mainConversation.value = conversation;
@@ -19,11 +23,13 @@ export const mountTaskSidebar: MountTasks = (surface, board, expand, watchMain, 
     const app = createApp(TaskSidebar, {
         board,
         changes,
+        active,
         mainConversation,
         expand,
         setEnhancerVisible: (visible: boolean) => surface.setNativeSectionsHidden(visible),
     });
     const unmount = () => {
+        stopMode();
         stopWatch();
         app.unmount();
     };

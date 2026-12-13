@@ -77,6 +77,13 @@ function sectionVisibilityStyle() {
     const style = document.createElement("style");
     style.setAttribute("data-codex-enhancer-task-style", "");
     style.textContent = `
+        [data-codex-enhancer-mode] > span > span > span > svg,
+        [data-codex-enhancer-selected] [role=menuitem]:not([data-codex-enhancer-choice]) > div > svg {
+            display: none !important;
+        }
+        [data-codex-enhancer-mode] > span > span > span::after { content: "Enhancer"; }
+        [data-codex-enhancer-choice]:focus { outline: none; }
+        [${taskContainer}]:not([${taskView}]):not(:has(> *)) { display: none; }
         ${sidebarScroll}:has(> [${taskContainer}][${taskView}])
         [data-app-action-sidebar-section]:is(${headings.join(", ")}, :has([data-app-action-sidebar-thread-row])) {
             display: none !important;
@@ -89,6 +96,7 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
     const container = document.createElement("section");
     container.setAttribute(taskContainer, "");
     const style = sectionVisibilityStyle();
+    const listeners = new Set<(active: boolean) => void>();
     function remove() {
         container.removeAttribute(taskView);
         container.remove();
@@ -99,12 +107,20 @@ function mountView(scroll: HTMLElement, mount: MountSidebarTaskView, signal: Abo
         scroll.prepend(container);
         const unmount = mount({
             container,
+            watchEnhancer(listener) {
+                listeners.add(listener);
+                listener(rendererBuild() === "legacy");
+                return () => listeners.delete(listener);
+            },
             setNativeSectionsHidden(hidden) {
                 if (!signal.aborted) container.toggleAttribute(taskView, hidden);
             },
         });
         return {
             container,
+            show(active: boolean) {
+                for (const listener of listeners) listener(active);
+            },
             release() {
                 try {
                     unmount();
@@ -163,6 +179,7 @@ export function taskSidebarSurface(
         get container() {
             return view?.container;
         },
+        show: (active: boolean) => view?.show(active),
         reconcile,
         stop() {
             if (lifetime.signal.aborted) return;
