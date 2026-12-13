@@ -12,6 +12,7 @@ const tests = spawnSync(
         "--test",
         "dist/**/*.test.js",
         "acceptance/session-directory.test.mjs",
+        "acceptance/session-assets.test.mjs",
         "acceptance/cloud-management.test.mjs",
         "acceptance/window-interaction.test.mjs",
         ...(sourceBuild ? ["acceptance/live/composer/native-composer-proof.test.mjs"] : []),
