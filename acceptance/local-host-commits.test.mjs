@@ -19,7 +19,7 @@ const thread = {
     name: "[待审阅]【进行中】 User-owned title",
     cwd: "/fixture",
     source: "vscode",
-    status: { type: "idle" },
+    status: { type: "notLoaded" },
     createdAt: 1,
     updatedAt: 1,
     turns: [],
@@ -50,8 +50,9 @@ async function native(method, params, publish) {
     switch (method) {
         case "thread/list":
             return { data: params.archived ? [] : [thread], nextCursor: null };
-        case "thread/loaded/list":
         case "thread/turns/list":
+            return { data: [{ id: "closed", status: "completed", items: [] }], nextCursor: null };
+        case "thread/loaded/list":
         case "project/list":
             return { data: [], nextCursor: null };
         case "thread/read":
@@ -188,7 +189,11 @@ if (process.argv[2] === "--worker") {
             1,
         );
         assert.equal(await readFile(join(directory, revision(1)), "utf8"), legacy);
-        const { record } = JSON.parse(await readFile(join(directory, revision(2)), "utf8"));
+        const { schemaVersion, session: record } = JSON.parse(
+            await readFile(join(directory, revision(2)), "utf8"),
+        );
+        assert.equal(schemaVersion, 2);
+        assert.equal(record.execution.termination, "completed");
         assert.equal(Object.hasOwn(record, "title"), false);
         assert.equal(record.decision, "defer");
         assert.equal(record.note, winner.edit.note);
@@ -279,7 +284,7 @@ if (process.argv[2] === "--worker") {
         const edit = deferral(service.snapshot().sessions[0], "original");
         await assert.rejects(service.update(edit), /账本归属已变更/);
         assert.equal(
-            JSON.parse(await readFile(join(directory, revision(2)), "utf8")).record.note,
+            JSON.parse(await readFile(join(directory, revision(2)), "utf8")).session.note,
             "original",
         );
     });
@@ -292,12 +297,12 @@ if (process.argv[2] === "--worker") {
         await service.update(edit);
         const path = join(directory, revision(2));
         const saved = JSON.parse(await readFile(path, "utf8"));
-        saved.record.note = "substitution";
+        saved.session.note = "substitution";
         await writeFile(path, JSON.stringify(saved));
         await assert.rejects(service.update(edit), /同版本/);
         await service.refresh();
         assert.equal(service.snapshot().recoveringSessions[0]?.id, thread.id);
-        assert.equal(JSON.parse(await readFile(path, "utf8")).record.note, "substitution");
+        assert.equal(JSON.parse(await readFile(path, "utf8")).session.note, "substitution");
     });
 
     test("a matching operation ID cannot confirm different decision contents", async (context) => {
@@ -307,7 +312,7 @@ if (process.argv[2] === "--worker") {
             assert.equal(result.exitCode, 0);
             const path = join(directory, revision(2));
             const saved = JSON.parse(await readFile(path, "utf8"));
-            saved.record.note = "changed before receipt";
+            saved.session.note = "changed before receipt";
             await writeFile(path, JSON.stringify(saved));
             return result;
         });

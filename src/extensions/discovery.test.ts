@@ -459,11 +459,11 @@ test("independent boards share host writes and isolate equal IDs on other hosts"
     await Promise.all(["one", "other"].map((name) => mkdir(join(directory, name))));
     native.hosts.push(independentHost);
     native.list = (_host, { archived }) => ({
-        data: archived ? [] : [row(first, { status: { type: "idle" } })],
+        data: archived ? [] : [row(first)],
         nextCursor: null,
     });
-    native.history = () => [];
-    native.read = () => row(first, { status: { type: "idle" } });
+    native.history = (_id, host) => (host === independentHost ? [] : completedHistory());
+    native.read = () => row(first);
     Object.assign(remoteBoard.native, native, { hosts: [remoteName] });
     settings.taskState = "host";
     remoteBoard.settings.taskState = "host";
@@ -718,7 +718,8 @@ async function interruptedSshRestore(context: TestContext) {
         for (const hostId of native.hosts)
             desktop.receive({ type: "codex-app-server-connection-changed", hostId, state });
     };
-    await service.refresh();
+    native.history = completedHistory;
+    await service.request("/api/refresh");
     const [card] = service.snapshot().sessions;
     assert.ok(card?.id === id && card.canArchive);
     assert.deepEqual(service.snapshot().recoveringSessions, []);
@@ -803,6 +804,8 @@ test("an SSH archive awaiting readback cannot become a native send target on rec
     const { service, native, desktop, id } = await sshWindow(context, false);
     const route = hostId(remoteName);
     assert.ok(route);
+    native.history = completedHistory;
+    await service.request("/api/refresh");
     const [card] = service.snapshot().sessions;
     assert.ok(card?.canArchive && service.nativeSendTarget(route, first));
     let writes = 0;
@@ -938,6 +941,9 @@ test("a turn disappearing during SSH verification is not an empty history", asyn
         ++reads === 1 ? [{ id: "new", status: "failed", completedAt: 3, items: [] }] : [];
     await service.refresh();
     assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    await service.request("/api/refresh");
+    assert.equal(service.snapshot().recoveringSessions[0]?.id, id);
+    native.history = () => [{ id: "new", status: "completed", items: [] }];
     await service.request("/api/refresh");
     assert.equal(service.snapshot().sessions[0]?.note, "confirmed");
 });
@@ -1427,7 +1433,7 @@ test("an unreadable host task recovers separately from other sessions on the sam
     const threads = [first, second].map((id) => row(id, { status: { type: "idle" } }));
     native.list = (_host, { archived }) => ({ data: archived ? [] : threads, nextCursor: null });
     native.read = (_host, id) => threads.find((thread) => thread.id === id) ?? assert.fail(id);
-    native.history = () => [];
+    native.history = (id) => (id === first ? completedHistory() : []);
     await service.refresh();
     const revision = (id: ThreadId) => {
         const card = service.snapshot().sessions.find(({ threadId }) => threadId === id);
@@ -1443,6 +1449,8 @@ test("an unreadable host task recovers separately from other sessions on the sam
     );
     assert(file);
     const prior = JSON.parse(await readFile(join(directory, file), "utf8"));
+    assert.equal(prior.schemaVersion, 2);
+    assert.equal(prior.session.execution.termination, "completed");
     const nextVersion = saved.session.version + 1;
     const nextFile = join(directory, dirname(file), `${first}.${nextVersion}.json`);
     const read = native.read;
@@ -1493,7 +1501,7 @@ test("an unreadable host task recovers separately from other sessions on the sam
         nextFile,
         JSON.stringify({
             ...prior,
-            record: { ...prior.record, version: nextVersion, note: "recovered" },
+            session: { ...prior.session, version: nextVersion, note: "recovered" },
         }),
     );
     await service.refresh();
@@ -1600,6 +1608,7 @@ async function controlFixture(context: TestContext, projects: boolean) {
         nextCursor: null,
     });
     native.read = (_host, id) => (id === first ? session : row(second));
+    native.history = (_id, host) => (host === localHostId ? completedHistory() : []);
     native.archive = () => {
         writes.push("archive");
     };
@@ -1862,7 +1871,7 @@ test("migration retains an archived legacy note through restore without changing
         nextCursor: null,
     });
     native.read = () => session;
-    native.history = () => [];
+    native.history = completedHistory;
     native.archive = () => assert.fail("migration must not archive a native session");
     native.unarchive = () => {
         restores++;
@@ -1959,6 +1968,13 @@ test("legacy working sections do not prove that migrated sessions are still runn
     );
     settings.taskState = "host";
     await service.refresh();
+    const old = service.snapshot().sessions;
+    assert.deepEqual(
+        old.map(({ state, note, canDefer, canArchive }) => ({ state, note, canDefer, canArchive })),
+        legacy.map(([, note]) => ({ state: "review", note, canDefer: false, canArchive: false })),
+    );
+    native.history = completedHistory;
+    await service.request("/api/refresh");
     const cards = service.snapshot().sessions;
     assert.deepEqual(
         cards.map(({ state, note, canDefer }) => ({ state, note, canDefer })),
@@ -2257,6 +2273,9 @@ test("host deferral requires evidence that execution stopped", async (testContex
     await assert.rejects(service.update(edit), /尚未确认本轮已结束/);
     assert.equal(service.snapshot().sessions[0]?.version, version);
     thread.status = { type: "idle" };
+    await assert.rejects(service.update(edit), /尚未确认本轮已结束/);
+    assert.equal(service.snapshot().sessions[0]?.version, version);
+    native.history = completedHistory;
     assert.equal((await service.update(edit)).session.state, "deferred");
 });
 
@@ -2466,6 +2485,7 @@ test("host deferral commits once without a legacy title task", async (testContex
     const thread = row(first, { name: title, status: { type: "idle" } });
     native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
     native.read = () => thread;
+    native.history = completedHistory;
     await service.refresh();
     const [card] = service.snapshot().sessions;
     assert(card);
@@ -2616,7 +2636,7 @@ test("a replacement service rejects stale note and archive requests", async (con
         nextCursor: null,
     });
     writer.native.read = () => thread;
-    writer.native.history = () => [];
+    writer.native.history = completedHistory;
     const archived: ThreadId[] = [];
     writer.native.archive = (id) => void archived.push(id);
     Object.assign(reader.native, writer.native);
@@ -3232,7 +3252,7 @@ function archiveFixture(native: NativeFixture) {
         nextCursor: null,
     });
     native.read = (_host, id) => thread(id);
-    native.history = () => [];
+    native.history = completedHistory;
     native.archive = (id) => {
         writes.push(id);
         archivedThreads.add(id);
@@ -3487,6 +3507,7 @@ test("loaded side chats are grouped by native host and root, with separate task 
             row(vscode, { parentThreadId: first, status: { type: "active", activeFlags: [] } }),
         ],
     ]);
+    native.history = (id) => (id === first ? completedHistory() : []);
     native.loaded = (host, { cursor, limit }) => {
         assert.equal(limit, 100);
         if (host !== localHostId) return { data: [sideRunning], nextCursor: null };
@@ -4301,7 +4322,7 @@ test("archive migration is read-only in preview and continues once for a reconne
         nextCursor: null,
     });
     native.read = (host) => sessions.get(host as typeof local) as Thread;
-    native.history = () => [];
+    native.history = completedHistory;
     records[first] = {
         note: "备注",
         version: 3,
@@ -5991,6 +6012,125 @@ test("a one-item cold budget drains unseen histories before the next directory s
     assert.deepEqual(
         [...new Set(reads)],
         rows.map((r) => r.id),
+    );
+});
+
+function completedHistory(): Turn[] {
+    return [{ id: "previous", status: "completed", items: [] }];
+}
+
+for (const status of ["idle", "notLoaded"]) {
+    test(`an empty ${status} history keeps the session usable without certifying termination`, async (context) => {
+        const { native, service } = fixture(context);
+        const thread = row(first, { status: { type: status } });
+        native.list = (_host, { archived }) => ({
+            data: archived ? [] : [thread],
+            nextCursor: null,
+        });
+        native.read = () => thread;
+        const writes: ThreadId[] = [];
+        native.archive = (id) => void writes.push(id);
+        await service.refresh();
+        const [card] = service.snapshot().sessions;
+        assert.ok(card?.canOpen && !card.readOnly);
+        assert.equal(card.state, "review");
+        assert.ok(service.nativeSendTarget(localHostId, first));
+        assert.equal(card.canDefer, false);
+        assert.equal(card.canArchive, false);
+        await assert.rejects(
+            service.update({ ...archiveClick(card), intent: "defer" }),
+            /尚未确认/,
+        );
+        const result = (await service.request("/api/archive", archiveClick(card))) as {
+            item: { status: string };
+        };
+        assert.equal(result.item.status, "rejected");
+        assert.deepEqual(writes, []);
+        assert.equal(service.snapshot().sessions[0]?.version, 0);
+        thread.status = { type: "active" };
+        native.history = () => [
+            { id: "first", status: "inProgress", items: [{ id: "user", type: "userMessage" }] },
+        ];
+        service.notice(localHostId, first);
+        await service.refresh();
+        const started = service.snapshot().sessions[0];
+        assert.equal(started?.state, "in_progress");
+        assert.equal(started?.inputVersion, 1);
+        assert.equal(started?.canArchive, false);
+    });
+}
+
+for (const route of [localHostId, remoteName]) {
+    test(`a known input without execution cannot become an empty ${route} session on restart`, async (context) => {
+        const { native, service, desktop } = fixture(context);
+        native.hosts = [route];
+        const thread = row(first, { status: { type: "idle" } });
+        native.list = (_host, { archived }) => ({
+            data: archived ? [] : [thread],
+            nextCursor: null,
+        });
+        native.read = () => thread;
+        const store = createTaskStore(desktop);
+        desktop.knownHosts();
+        const target = await store.target(
+            desktop.capture(hostId(route) ?? assert.fail()),
+            createHash("sha256")
+                .update(JSON.stringify(["account", "user"]))
+                .digest("hex"),
+            await desktop.context(),
+        );
+        const saved = {
+            version: 1,
+            inputVersion: 1,
+            inputKey: JSON.stringify(["previous", ["user"]]),
+            note: "keep",
+        };
+        await store.write(target, first, saved);
+        for (const type of ["idle", "notLoaded"]) {
+            thread.status = { type };
+            await service.request("/api/refresh");
+            assert.deepEqual(service.snapshot().sessions, []);
+            assert.equal(service.snapshot().recoveringSessions[0]?.threadId, first);
+            assert.deepEqual(await store.read(target, first, 1), saved);
+        }
+        native.history = () => [
+            { id: "previous", status: "completed", items: [{ id: "user", type: "userMessage" }] },
+        ];
+        await service.request("/api/refresh");
+        const [card] = service.snapshot().sessions;
+        assert.ok(card?.canDefer && card.canArchive && card.note === "keep");
+    });
+}
+
+test("a missing newest page cannot expose a completed predecessor or certify an empty history", async (context) => {
+    const { service, native } = fixture(context);
+    const thread = row(first, { status: { type: "idle" } });
+    native.read = () => thread;
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.historyPage = ({ cursor }) =>
+        cursor ? { data: completedHistory(), nextCursor: null } : { data: [], nextCursor: "older" };
+    await service.refresh();
+    assert.deepEqual(service.snapshot().sessions, []);
+    assert.equal(service.snapshot().recoveringSessions[0]?.threadId, first);
+});
+
+test("a historical turn disappearing at edit or archive preflight cannot authorize an empty session", async (context) => {
+    const { service, native } = fixture(context);
+    const { writes } = archiveFixture(native);
+    native.history = completedHistory;
+    await service.refresh();
+    const card = service.snapshot().sessions.find((row) => row.id === second);
+    assert.ok(card?.canArchive && card.canDefer);
+    native.read = (_host, id) => row(id, { status: { type: "idle" } });
+    native.history = () => [];
+    const { turnId: _turnId, inputKey: _inputKey, ...legacy } = archiveClick(card);
+    await assert.rejects(service.update({ ...legacy, intent: "defer" }), /尚未确认/);
+    const result = (await service.request("/api/archive", legacy)) as { item: { status: string } };
+    assert.equal(result.item.status, "rejected");
+    assert.deepEqual(writes, []);
+    assert.equal(
+        service.snapshot().sessions.find((row) => row.id === second)?.version,
+        card.version,
     );
 });
 

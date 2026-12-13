@@ -74,7 +74,6 @@ import {
     type LedgerWrite,
 } from "./ledger.js";
 import {
-    canDeferLifecycle,
     canUseHostPhase,
     decideHostWrite,
     type EditEvidence,
@@ -205,6 +204,8 @@ interface HistoryRead {
     turnId?: string | null;
     inputKey?: string | null;
     phaseUncertain?: boolean;
+    termination?: Phase["termination"];
+    knownTurn?: true;
     phaseKey?: string;
     retry?: { updatedAt: number; status: Thread["status"]; version: number; after: number };
 }
@@ -337,7 +338,7 @@ function hostEditEvidence(
     const phase = runtimePhase(status, turn, boundary);
     if (phase) return phase;
     if (status.type === "active" || status.type === "systemError") return "busy";
-    return status.type === "idle" && !turn ? "idle" : "unverified";
+    return "unverified";
 }
 
 function pendingHostRead(observed: HistoryRead, execution: Phase | undefined) {
@@ -345,8 +346,32 @@ function pendingHostRead(observed: HistoryRead, execution: Phase | undefined) {
     return observed.phaseKey !== undefined && observed.phaseKey !== execution?.key;
 }
 
-function initialTurnCheck({ status, source }: Thread, read: Turn | undefined, historical: boolean) {
-    if (source === "exec") return "verify";
+function hasTurnHistory(record: CardRecord, observed?: HistoryRead) {
+    return Boolean(
+        record.inputVersion ||
+            record.inputKey ||
+            record.confirmedInputKey ||
+            record.execution ||
+            record.phaseKey ||
+            record.pendingPhaseKey ||
+            record.manualTurnId ||
+            record.previewTurnId ||
+            observed?.knownTurn,
+    );
+}
+
+function initialTurnCheck(
+    thread: Thread,
+    page: { data: Turn[]; nextCursor: string | null },
+    historical: boolean,
+    known: boolean,
+    current: CardRecord,
+) {
+    const { status, source } = thread;
+    const read = page.data[0];
+    if (!read && (known || page.nextCursor || thread.turns?.length))
+        throw new Error("宿主未返回已知的最新轮次，请重新核对");
+    if (source === "exec" || current.execution) return "verify";
     if (!read)
         return status.type === "idle" || status.type === "notLoaded" ? "history" : "uncertain";
     if (historical && runtimePhase(status, read)?.state === "review") return "history";
@@ -496,19 +521,16 @@ function canWrite(settings: BoardSettings, threadId: ThreadId): boolean {
 function runtimeArchiveBlock(
     status: Thread["status"],
     latest?: Turn,
-    verified?: Phase,
+    termination?: Phase["termination"],
 ): string | undefined {
     if (latest?.status === "inProgress") return "最新轮次正在执行";
     if (status.activeFlags?.includes("waitingOnApproval")) return "会话正在等待批准";
     if (status.activeFlags?.includes("waitingOnUserInput")) return "会话正在等待输入";
     if (status.type === "active") return "会话正在执行";
     if (status.type === "systemError")
-        return verified?.termination === "failed" ? undefined : "宿主尚未确认会话已终止";
-    if (status.type === "idle" || status.type === "notLoaded") {
-        if (latest?.status === "completed") return;
-        if (latest && !verified?.terminal) return "宿主尚未确认会话已终止";
-        return;
-    }
+        return termination === "failed" ? undefined : "宿主尚未确认会话已终止";
+    if (status.type === "idle" || status.type === "notLoaded")
+        return termination ? undefined : "宿主尚未确认会话已终止";
     return "宿主当前无法确认会话执行状态";
 }
 
@@ -1882,12 +1904,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         timeout?: number,
     ) {
         const sequence = ++runtime.historySequence;
+        const known = hasTurnHistory(current, currentHistoryRead(connection.hostId, id));
         try {
-            const read = (await desktop.turns(connection, thread.id, "summary", null, timeout))
-                .data[0];
-            const check = current.execution
-                ? "verify"
-                : initialTurnCheck(thread, read, timeout !== undefined);
+            const page = await desktop.turns(connection, thread.id, "summary", null, timeout);
+            const read = page.data[0];
+            const check = initialTurnCheck(thread, page, timeout !== undefined, known, current);
             const inspected =
                 check === "verify"
                     ? await inspectLifecycle(connection, thread.id, current, timeout)
@@ -1905,7 +1926,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 rememberTurnRead(connection, id, latest, sequence, undefined, thread);
                 return { latest };
             }
-            rememberTurnRead(connection, id, latest, sequence, "unverified");
+            rememberTurnRead(connection, id, latest ?? read, sequence, "unverified");
             return;
         } catch (error) {
             requireAccountVisit(context);
@@ -1913,6 +1934,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 runtime.historyReads.set(id, {
                     sequence,
                     epoch: connection.epoch,
+                    ...(known && { knownTurn: true }),
                     error: errorText(error),
                 });
             throw error;
@@ -1931,7 +1953,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             thread &&
             (!latest || turnInput(latest)) &&
             (phase === undefined || (typeof phase === "object" && phase.terminal));
+        const terminal =
+            phase === undefined && thread ? runtimePhase(thread.status, latest) : phase;
         runtime.historyReads.set(id, {
+            ...(latest && { knownTurn: true }),
+            ...(typeof terminal === "object" &&
+                terminal?.termination && { termination: terminal.termination }),
             ...(stable && { stable: { checkedAt: Date.now(), hint: observationHint(thread) } }),
             sequence,
             checkedAt: Date.now(),
@@ -1956,7 +1983,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const position = taskPlacement(hostId, thread);
         const state = hostLifecycleState(hostId, thread, record, id, archived);
         const taskRoute = route === hostId;
-        const { writable, ...access } = cardAccess(hostId, thread.id, taskRoute, state, record);
+        const { writable, ...access } = cardAccess(hostId, thread.id, taskRoute);
         const activity =
             live && taskRoute ? sideChats.activity(hostId, thread.id) : emptySideChatActivity;
         const card: Card = {
@@ -2025,23 +2052,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         } as const;
     }
 
-    function cardAccess(
-        hostId: HostId,
-        threadId: ThreadId,
-        taskRoute: boolean,
-        state: BoardState | null,
-        record: CardRecord,
-    ) {
+    function cardAccess(hostId: HostId, threadId: ThreadId, taskRoute: boolean) {
         const host = runtime.hosts.get(hostId);
 
         const ready = taskRoute && supportsTaskWrites(hostId) && canEditHostTasks(host, threadId);
         const confirmed = host?.tasks?.confirmedAt;
         return {
             writable: ready && canWrite(runtime.settings, threadId),
-            canDefer:
-                ready &&
-                canWrite(runtime.settings, threadId) &&
-                canDeferLifecycle(record.execution ?? state),
             lifecycleManaged: true as const,
             ...(confirmed !== undefined && { taskStateConfirmedAt: confirmed }),
         };
@@ -2058,14 +2075,16 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             hostId === localHostId && thread.status.type !== "active"
                 ? sharedTaskExecution(thread.id)
                 : undefined;
+        const baseline = currentHistoryRead(hostId, id);
         const archiveReason = archiveBlocked(
             peer?.thread ?? thread,
             record,
+            peer ? currentHistoryRead(peer.hostId, peer.id) : baseline,
             live,
             writable && !archived,
         );
-        const baseline = currentHistoryRead(hostId, id);
         return {
+            canDefer: archiveReason === undefined,
             canArchive: archiveReason === undefined,
             ...(archiveReason && { archiveReason }),
             ...(baseline?.turnId !== undefined && { archiveTurnId: baseline.turnId }),
@@ -2077,12 +2096,21 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         };
     }
 
-    function archiveBlocked(thread: Thread, record: CardRecord, live: boolean, editable: boolean) {
+    function archiveBlocked(
+        thread: Thread,
+        record: CardRecord,
+        observed: HistoryRead | undefined,
+        live: boolean,
+        editable: boolean,
+    ) {
         if (!live) return offlineCardAccess.archiveReason;
         if (!editable) return "此会话当前只读";
-        if (record.execution && !record.execution.terminal)
-            return runtimeArchiveBlock(thread.status) ?? "宿主尚未确认会话已终止";
-        return runtimeArchiveBlock(thread.status, undefined, record.execution);
+        const verified = !unconfirmedHostPhase(thread.status.type, record.execution, observed);
+        return runtimeArchiveBlock(
+            thread.status,
+            undefined,
+            verified ? observed?.termination : undefined,
+        );
     }
 
     function archiveProgress(
@@ -2621,7 +2649,8 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
         let latest: Turn | undefined;
         const orderedTurns: string[] = [];
-        for await (const { data } of pages) {
+        for await (const { data, nextCursor } of pages) {
+            if (!data.length && nextCursor) throw new Error("宿主轮次分页缺失，请重新核对");
             latest ??= data[0];
             orderedTurns.push(...data.map(({ id }) => id));
             if (!previous || orderedTurns.includes(previous)) break;
@@ -2771,7 +2800,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 lifecycle,
                 operation,
             });
-        if (typeof evidence === "object" || evidence === "idle") {
+        if (typeof evidence === "object") {
             rememberTurnRead(
                 connection,
                 card.id,
@@ -3441,7 +3470,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         )
             throw new NewInputError("出现了更新的轮次，请核对后再归档");
         const evidence = runtimePhase(before.status, latest, boundary);
-        const blocked = runtimeArchiveBlock(before.status, latest, evidence ?? undefined);
+        const blocked = runtimeArchiveBlock(before.status, latest, evidence?.termination);
         if (blocked) throw new ArchivePreconditionError(blocked);
     }
 

@@ -91,13 +91,7 @@ export function executionRecord(record: CardRecord, execution: Phase): CardRecor
     return { ...previous, execution, manual: false };
 }
 
-export function canDeferLifecycle(value: Phase | BoardState | null): boolean {
-    if (value === null) return false;
-    if (typeof value === "object") return value.terminal;
-    return value === "review" || value === "deferred";
-}
-
-export type EditEvidence = Phase | "idle" | "busy" | "unverified";
+export type EditEvidence = Phase | "busy" | "unverified";
 
 export function applySessionIntent(
     record: CardRecord,
@@ -110,15 +104,17 @@ export function applySessionIntent(
     if (intent === "save-note") return record;
     const current = typeof evidence === "object" ? evidence : null;
     const base = current ? executionRecord({ ...record, phaseKey: current.key }, current) : record;
-    if (intent === "resume-automatic") return resumeAutomatic(base, evidence);
+    if (intent === "resume-automatic") {
+        if (!current) throw new Error("尚未确认当前轮次，请刷新后重试");
+        return base;
+    }
     if (
         evidence === "busy" ||
         (current === null && record.execution !== undefined && !record.execution.terminal) ||
-        (current !== null && !canDeferLifecycle(current))
+        (current !== null && !current.terminal)
     )
         throw new Error("执行尚未结束，不能更改会话状态");
-    if (evidence !== "idle" && !current?.terminal)
-        throw new Error("尚未确认本轮已结束，请刷新后重试");
+    if (!current?.terminal) throw new Error("尚未确认本轮已结束，请刷新后重试");
     const deferral = reason?.trim() || record.deferred?.reason;
     return {
         ...base,
@@ -127,19 +123,6 @@ export function applySessionIntent(
         selectedAt: now,
         ...(deferral && { deferred: { sectionVersion: scope, reason: deferral } }),
     };
-}
-
-function resumeAutomatic(record: CardRecord, evidence: EditEvidence): CardRecord {
-    if (typeof evidence === "object") return record;
-    if (evidence !== "idle" || record.execution) throw new Error("尚未确认当前轮次，请刷新后重试");
-    return resumeIdle(record);
-}
-
-function resumeIdle(record: CardRecord): CardRecord {
-    if (record.execution || (!record.manual && !record.decision)) return record;
-    const { decision: _decision, deferred: _deferred, selectedAt: _selection, ...idle } = record;
-    if (idle.legacyPlacement === "deferred") delete idle.legacyPlacement;
-    return { ...idle, manual: false };
 }
 
 const lifecycleKeys = [
