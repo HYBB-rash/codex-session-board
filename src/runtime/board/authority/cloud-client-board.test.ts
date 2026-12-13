@@ -492,3 +492,19 @@ test("idle timer skips full directory reads, but native events and bounded recon
     assert.equal(scans(), 3);
     assert.equal((await board.snapshot(base, false, true)).sessions[0]?.canArchive, false);
 });
+
+test("old management records without source evidence cannot attach to a matching Chat or Work id", async () => {
+    for (const origin of [null, "tpp"] as const) {
+        const { snapshot, records, rows, board } = fixture();
+        const key = encodeCloudCardId(owner.accountScope, thread);
+        const old = { note: "unverified private note", version: 7, inputVersion: 1 };
+        records[key] = old;
+        rows({ ...complete, origin });
+        const view = await snapshot();
+        assert.equal(view.sessions.length, 0);
+        assert(!JSON.stringify(view).includes(old.note));
+        await board.observeInBackground();
+        assert.deepEqual(records[key], old);
+        await assert.rejects(board.verifyEdit(key));
+    }
+});

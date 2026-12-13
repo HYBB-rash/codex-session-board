@@ -57,7 +57,7 @@ test("cloud record reads exclude misplaced keys without rewriting legacy data", 
     const directory = installation(t);
     const file = join(directory, "cloud-records.json");
     const { scope, id } = current;
-    const record = { note: "Mine", version: 3, inputVersion: 1, manual: true };
+    const record = { cloudOrigin: null, note: "Mine", version: 3, inputVersion: 1, manual: true };
     const misplaced = {
         [otherUser.id]: { ...record, note: "Different user" },
         [otherWorkspace.id]: { ...record, note: "Different workspace" },
@@ -85,7 +85,7 @@ test("concurrent manual saves arbitrate per installation, user, workspace and se
         account: scope,
         id,
         expected: 0,
-        record: { note, priority: "high", version: 1, inputVersion: 0 },
+        record: { cloudOrigin: null, note, priority: "high", version: 1, inputVersion: 0 },
     });
     const first = update(current, "First");
     const second = update(current, "Second");
@@ -119,11 +119,11 @@ test("concurrent manual saves arbitrate per installation, user, workspace and se
 
 type Identity = typeof current;
 
-function seedRecords(directory: string) {
+function seedRecords(directory: string, cloudOrigin: null | "tpp") {
     const file = join(directory, "cloud-records.json");
     const seeded = [current, otherUser, otherWorkspace].map(({ scope, id }) => {
         saveCloudWorkspace(directory, scope, true);
-        const old = { version: 1, inputVersion: 0, priority: "low" };
+        const old = { cloudOrigin, version: 1, inputVersion: 0, priority: "low" };
         return [
             scope,
             {
@@ -174,7 +174,7 @@ function accessFixture(t: TestContext, origin: null | "tpp") {
     const { storage, cloud } = createBoardAuthority(directory, "desktop");
     const records = storage.get(channel);
     assert(records);
-    const file = seedRecords(directory);
+    const file = seedRecords(directory, origin);
     const document = {};
     async function detail({ owner }: Identity, result: unknown) {
         const command = { ...owner, kind: "cloud", action: "read", id: thread, evidence: true };
@@ -203,7 +203,13 @@ function accessFixture(t: TestContext, origin: null | "tpp") {
                 id,
                 evidence: result.recordEvidence.id,
                 expected: 1,
-                record: { note: "Edited", priority: "high", version: 2, inputVersion: 0 },
+                record: {
+                    cloudOrigin: origin,
+                    note: "Edited",
+                    priority: "high",
+                    version: 2,
+                    inputVersion: 0,
+                },
             };
         },
     };
@@ -519,7 +525,7 @@ for (const [view, origin] of views) {
     for (const [name, other] of switches) {
         test(`${view} requires new manual confirmations even when a ${name} switch leaves the revision unchanged`, async (t) => {
             const directory = installation(t);
-            const file = seedRecords(directory);
+            const file = seedRecords(directory, origin);
             const window = ledgerView(createBoardAuthority(directory, "desktop"), origin);
             const original = await window.show();
             const away = await window.show(other);
@@ -549,7 +555,7 @@ for (const [view, origin] of views) {
 
         test(`${view} ignores a committed save receipt after a ${name} switch and return`, async (t) => {
             const directory = installation(t);
-            const file = seedRecords(directory);
+            const file = seedRecords(directory, origin);
             const saved = heldReply<void>();
             const late = heldReply<void>();
             let first = true;
@@ -826,7 +832,7 @@ test("a corrupt choice is isolated per card and preserved on disk while its neig
         account: scope,
         id: encodeCloudCardId(scope, sibling),
         expected: 0,
-        record: { note: "neighbor", version: 1, inputVersion: 0 },
+        record: { cloudOrigin: "tpp", note: "neighbor", version: 1, inputVersion: 0 },
     });
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8"))[scope][id], bad);
 });

@@ -166,7 +166,13 @@ test("peer confirmations move a card immediately and protect it from older reads
     const board = createCloudBoard(desktop, {
         owner: () => (enabled ? owner : undefined),
         load: async () => ({
-            [key]: { note: "Keep", legacyPlacement: "review", version: 1, inputVersion: 0 },
+            [key]: {
+                cloudOrigin: "tpp",
+                note: "Keep",
+                legacyPlacement: "review",
+                version: 1,
+                inputVersion: 0,
+            },
         }),
         async save() {},
         async readConfirmation(scope, revision) {
@@ -326,6 +332,7 @@ test("external archive changes move cards while keeping their board records", as
         before.map((row) => [
             JSON.stringify(["chatgpt", owner.accountScope, row.id]),
             {
+                cloudOrigin: row.origin,
                 note: row.archived ? "Work note" : "Chat note",
                 legacyPlacement: "review",
                 version: 2,
@@ -475,6 +482,7 @@ for (const { change, archived } of lostWriteCases) {
             owner: () => owner,
             load: async () => ({
                 [JSON.stringify(["chatgpt", owner.accountScope, before.id])]: {
+                    cloudOrigin: archived ? "tpp" : null,
                     note: "",
                     version: 1,
                     inputVersion: 1,

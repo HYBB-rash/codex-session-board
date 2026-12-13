@@ -76,7 +76,7 @@ const runningObservation = {
 } as const;
 const enableCloud = { accountScope: scope, enabled: true };
 
-function executionWrite(proof?: CloudRecordEvidence) {
+function executionWrite(proof?: CloudRecordEvidence, cloudOrigin: null | "tpp" = null) {
     const since = proof?.since ?? 0;
     const record = observeCloudRecord(undefined, runningObservation, since);
     assert(record);
@@ -84,7 +84,7 @@ function executionWrite(proof?: CloudRecordEvidence) {
         account: scope,
         id: encodeCloudCardId(scope, boardId),
         expected: 0,
-        record,
+        record: { ...record, cloudOrigin },
         evidence: proof?.id,
         lifecycle: { kind: "observe", activity: runningObservation, since },
     };
@@ -183,7 +183,7 @@ test("the official session record requires the native account for both request s
     const original = { note: "Current note", version: 1, inputVersion: 0 };
     const update = { account: key, id: boardId, expected: 0, record: original };
     native.push(account);
-    await request(channel, update);
+    await assert.rejects(request(channel, update), /只读/);
     native.push(other, other);
     await assert.rejects(request(channel, key), /账号已变更/);
     await assert.rejects(
@@ -196,7 +196,7 @@ test("the official session record requires the native account for both request s
     );
     native.push(account);
     assert.deepEqual(await request(channel, key), {
-        records: { [boardId]: original },
+        records: {},
         legacyCachedCards: [],
     });
 });
@@ -355,7 +355,7 @@ test("the official bridge checks the workspace before enabling cloud reads or st
     await assert.rejects(request(desktop, { ...read, action: "sync-page" }), /Invalid App/);
     assert.equal(calls(), beforeInvalid);
     const id = JSON.stringify(["chatgpt", scope, boardId]);
-    const record = { note: "Keep", version: 1, inputVersion: 0 };
+    const record = { cloudOrigin: null, note: "Keep", version: 1, inputVersion: 0 };
     const write = { account: scope, id, expected: 0, record };
     const other = { ...account, userId: "another-user" };
     native.push(other);
@@ -426,7 +426,13 @@ for (const unavailable of ["archived", "interrupted"] as const) {
             account: scope,
             id: encodeCloudCardId(scope, boardId),
             expected: 0,
-            record: { note: "Saved", priority: "high", version: 1, inputVersion: 0 },
+            record: {
+                cloudOrigin: null,
+                note: "Saved",
+                priority: "high",
+                version: 1,
+                inputVersion: 0,
+            },
         };
         native.push(account);
         await assert.rejects(request(records, { ...write, evidence: old.id }), /原生.*证据/);
@@ -1076,7 +1082,7 @@ test("a window's directory receipt can observe a client turn but cannot edit the
     })) as { conversations: CloudConversation[] };
     const proof = data.conversations[0]?.recordEvidence;
     assert(proof);
-    const update = executionWrite(proof);
+    const update = executionWrite(proof, "tpp");
     await assert.rejects(
         request(records, {
             ...update,
