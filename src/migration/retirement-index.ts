@@ -188,7 +188,10 @@ function decodeFile(
         scope.priorities.push({ ...revision, key, value: row.value });
     } else if (kind === "tasks") {
         const record = row.schemaVersion === 2 ? row.session : row.record;
-        check(row.schemaVersion === undefined || row.schemaVersion === 2);
+        check(
+            (row.schemaVersion === undefined && row.session === undefined) ||
+                (row.schemaVersion === 2 && row.record === undefined),
+        );
         check(object<"version">(record)?.version === version);
         scope.tasks.push({ ...revision, thread: id });
     } else {
