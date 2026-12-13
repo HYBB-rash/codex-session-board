@@ -332,13 +332,11 @@ export function startBoardPage(
                     },
                 }),
                 openCard(session, focus, origin) {
-                    if (!openConversation) {
-                        const current = sessionById(session.id);
-                        if (current && matchesSession(current, session))
-                            void preview()?.open(current, focus);
-                    } else if (!creatingNow()) {
-                        void openSession(session.id, () => openConversation(session.id, origin));
-                    }
+                    const current = sessionById(session.id);
+                    if (!current || !matchesSession(session, current)) return;
+                    if (!openConversation) void preview()?.open(current, focus);
+                    else if (!creatingNow())
+                        void openSession(current.id, () => openConversation(current.id, origin));
                 },
                 edit: edits.open,
                 assign: assignment.open,

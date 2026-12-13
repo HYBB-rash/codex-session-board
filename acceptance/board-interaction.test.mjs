@@ -4683,9 +4683,15 @@ async function withdrawnHistory(mount) {
     };
     let archivedSessions = [remote, neighbor];
     const reads = [];
+    const restores = [];
     const unmount = mount(
         panel,
         async (path) => {
+            if (path === "/api/archive-restore") {
+                const pending = Promise.withResolvers();
+                restores.push(pending);
+                return pending.promise;
+            }
             if (path === "/api/archive-read") {
                 const pending = Promise.withResolvers();
                 reads.push(pending);
@@ -4733,7 +4739,7 @@ async function withdrawnHistory(mount) {
         refresh();
         (await until(open, "remote archive did not reconnect")).click();
         const held = await until(() => reads[1], "second archive read missing");
-        archivedSessions = [{ ...remote, accessId: "second" }, neighbor];
+        archivedSessions = [{ ...remote, accessId: "second", canRestore: true }, neighbor];
         refresh();
         await until(open, "new generation did not retire the archive read");
         held.resolve(reply);
@@ -4743,7 +4749,27 @@ async function withdrawnHistory(mount) {
                 history().textContent.includes(neighbor.title),
             "late archive crossed connection generations",
         );
+        const restore = () => find('[data-archive-id="remote"] button:last-child');
+        const old = restore();
+        old.click();
+        const pending = await until(() => restores[0], "missing archive restore");
+        archivedSessions = [{ ...remote, accessId: "third", canRestore: true }, neighbor];
+        refresh();
+        const next = await until(
+            () => restore() && restore() !== old && restore(),
+            "replacement archive row missing",
+        );
+        requireInBrowser(!next.disabled, "old restore blocked a replacement visit");
+        pending.reject(new Error("旧主机拒绝恢复"));
+        await sleep(80);
+        old.click();
+        await sleep(80);
+        requireInBrowser(
+            restores.length === 1 && !root.textContent.includes("旧主机拒绝恢复"),
+            "old restore receipt or control entered the replacement visit",
+        );
     } finally {
+        for (const pending of restores) pending.resolve({ restored: true });
         unmount();
     }
 }
