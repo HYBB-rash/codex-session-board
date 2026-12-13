@@ -1,16 +1,10 @@
 /// <reference lib="dom" />
 
-import {
-    type ComposerDraft,
-    type ComposerSessionStatus,
-    composerContractVersion,
-} from "../../composer/contract.js";
 import type {
     NativeProjectRegistry,
     NativeProjectRegistryRequest,
     NativeProjectValue,
 } from "../project-management-types.js";
-import type { TodoComposerBinding } from "../todo/types.js";
 import { type CloudCommand, cloudWorld } from "./cloud.js";
 import { type ClientCatalog, probeCloudClient, type QueryClient } from "./cloud-client-probe.js";
 import { nativeNewConversationMarkers, openCloudComposer } from "./cloud-composer.js";
@@ -45,48 +39,9 @@ import { productModeAttribute, readProductMode } from "./product-mode.js";
 export { isThreadId } from "./identity.js";
 export type { DesktopCommand, DesktopNavigation, DesktopRequest } from "./main.js";
 
-type ComposerOpen = Extract<DesktopCommand, { kind: "new" | "todo-native-open" }>;
+type ComposerOpen = Extract<DesktopCommand, { kind: "new" }>;
 
 export type SectionMove = Extract<DesktopCommand, { kind: "move" }>;
-
-function todoNative() {
-    const hook = Reflect.get(window, "__codexEnhancerTodoNative") as
-        | {
-              version?: number;
-              arm?: (binding: TodoComposerBinding & DesktopAccount) => void;
-              isolatedDrafts?: boolean;
-              disarm?: (id: string) => void;
-              status?: (id: string) => ComposerSessionStatus;
-              readDraft?: (id: string) => Promise<ComposerDraft>;
-              restoreDraft?: (
-                  id: string,
-                  expected: ComposerDraft,
-                  draft: ComposerDraft,
-              ) => Promise<void>;
-          }
-        | undefined;
-    return hook?.version === composerContractVersion &&
-        typeof hook.arm === "function" &&
-        typeof hook.disarm === "function" &&
-        typeof hook.status === "function" &&
-        typeof hook.readDraft === "function" &&
-        typeof hook.restoreDraft === "function"
-        ? {
-              arm: hook.arm,
-              isolatedDrafts: hook.isolatedDrafts === true,
-              disarm: hook.disarm,
-              status: hook.status,
-              readDraft: hook.readDraft,
-              restoreDraft: hook.restoreDraft,
-          }
-        : undefined;
-}
-
-function requireNativeComposer() {
-    const native = todoNative();
-    if (!native) throw new Error("Composer 契约不可用");
-    return native;
-}
 
 export interface DesktopScope {
     queryClient?: QueryClient;
@@ -182,10 +137,7 @@ interface ComposerModule {
             codexAppMode: "codex";
             freshDraft: true;
             prefillComposerMode: "local";
-            prefillLocalExecution?: true;
             prefillRemoteExecutionHostId?: string;
-            codexEnhancerTodoId?: string;
-            sitePreviewDraft?: DesktopAccount & { projectId: string };
         },
     ): unknown;
 }
@@ -579,25 +531,6 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
         prefillComposerMode: "local" as const,
         ...(command.hostId === "local" ? {} : { prefillRemoteExecutionHostId: command.hostId }),
     };
-    if (command.kind === "todo-native-open")
-        return openTodoComposer(
-            {
-                ...command,
-                binding: {
-                    ...command.binding,
-                    projectId: activeProject?.projectId ?? null,
-                },
-            },
-            (sitePreviewDraft) =>
-                navigateBesideBoard(command.boardRoute, "/", () =>
-                    start(scope, {
-                        ...options,
-                        ...(command.hostId === "local" && { prefillLocalExecution: true }),
-                        codexEnhancerTodoId: command.binding.id,
-                        ...(sitePreviewDraft && { sitePreviewDraft }),
-                    }),
-                ),
-        );
     const drafts: DraftModule =
         activeProject?.projectKind === "local"
             ? exported(
@@ -615,66 +548,6 @@ async function openComposer(command: ComposerOpen, modules: DesktopModules, scop
         );
     }
     return "composer";
-}
-
-async function openTodoComposer(
-    command: Extract<DesktopCommand, { kind: "todo-native-open" }>,
-    start: (sitePreviewDraft?: DesktopAccount & { projectId: string }) => unknown,
-) {
-    const native = todoNative();
-    if (!native) throw new Error("此 Codex 版本暂不支持 TODO");
-    const { binding, accountId, userId } = command;
-    native.arm({ ...binding, accountId, userId });
-    try {
-        await start(
-            native.isolatedDrafts ? { accountId, userId, projectId: binding.id } : undefined,
-        );
-        for (let attempt = 0; attempt < 120; attempt++) {
-            const status = native.status(binding.id);
-            if (status.kind === "ready" || status.kind === "saving") return "composer";
-            if (status.kind === "failed") throw new Error(status.reason);
-            if (status.kind === "released") throw new Error("原生输入栏会话已释放");
-            await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
-        }
-        throw new Error("TODO 原生输入栏未就绪，请重试");
-    } catch (error) {
-        native.disarm(binding.id);
-        throw error;
-    }
-}
-
-async function todoWorktree(
-    command: Extract<DesktopCommand, { kind: "todo-worktree" }>,
-    modules: DesktopModules,
-    scope: DesktopScope,
-) {
-    if (!todoNative()) throw new Error("此 Codex 版本暂不支持 TODO");
-    const home = (await executionDataHome(modules, command.hostId)).replace(/\/+$/, "");
-    const leaf = command.worktreesRoot.slice(`${home}/worktrees/`.length);
-    if (!command.worktreesRoot.startsWith(`${home}/worktrees/`) || !/^todo-[\da-f-]+$/.test(leaf))
-        throw new Error("Codex 工作树目录不一致");
-    const host = modules("ndjw") as { fm?: DesktopAtom<{ id: string }> };
-    const worker = modules("iQgv") as {
-        V?: (name: string) => { request(value: object): Promise<unknown> };
-    };
-    if (!host.fm || !worker.V) throw new Error("Codex 原生工作树入口不可用");
-    const hostConfig = scope.get(host.fm, command.hostId);
-    if (hostConfig?.id !== command.hostId) throw new Error("Codex 工作树主机不一致");
-    return worker.V("git").request({
-        method: "create-worktree",
-        params: {
-            cwd: command.cwd,
-            hostConfig,
-            name: "checkout",
-            startingState: command.options.startingState,
-            useExactStartingRef: command.options.startingState.type === "branch",
-            localEnvironmentConfigPath: command.options.environmentConfigPath,
-            allowSetupFailure: false,
-            worktreesRoot: command.worktreesRoot,
-            streamId: crypto.randomUUID(),
-            setUpSyncedBranch: false,
-        },
-    });
 }
 
 async function navigate(command: Extract<DesktopCommand, { kind: "open" | "settings" }>) {
@@ -1171,27 +1044,6 @@ async function watchDesktopWorkspace(id: string, retireOnNavigation: boolean) {
 
 export async function desktopWorld(command: DesktopCommand | CloudCommand): Promise<unknown> {
     if (!isNativeDesktopWindow()) throw new Error("Codex desktop window is unavailable");
-    switch (command.kind) {
-        case "todo-native-status":
-            return todoNative() !== undefined;
-        case "todo-native-close":
-            return todoNative()?.disarm(command.id);
-        case "composer-status":
-            return (
-                todoNative()?.status(command.id) ?? {
-                    kind: "failed",
-                    reason: "Composer 契约不可用",
-                }
-            );
-        case "composer-read":
-            return requireNativeComposer().readDraft(command.id);
-        case "composer-restore":
-            return requireNativeComposer().restoreDraft(
-                command.id,
-                command.expected,
-                command.draft,
-            );
-    }
     if (command.kind === "watch-workspace")
         return watchDesktopWorkspace(command.id, command.retireOnNavigation);
     const modules = await loadedModules();
@@ -1234,10 +1086,7 @@ export async function desktopWorld(command: DesktopCommand | CloudCommand): Prom
         }
         case "move":
             return moveSection(command, modules, scope);
-        case "todo-worktree":
-            return todoWorktree(command, modules, scope);
         case "new":
-        case "todo-native-open":
             return openComposer(command, modules, scope);
         default:
             return navigate(command);

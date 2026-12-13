@@ -219,7 +219,6 @@ export function boardStorageChannels(
         "board-ledger-settlement": byAccount(settleLedger),
         "board-config": byAccount(config),
         "board-records": record,
-        "todo-cache": cardCache(path.join(directory, "todo-cache.json"), "Invalid TODO cache"),
         ...(projectStorage && {
             "board-project-journal": byAccount(projectJournal),
         }),

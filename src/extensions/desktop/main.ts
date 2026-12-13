@@ -1,11 +1,9 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import type { ComposerDraft } from "../../composer/contract.js";
 import { object } from "../../object.js";
 import { type CloudConversation, isCloudProjectId } from "../cloud-directory.js";
-import type { TodoComposerBinding, TodoSettings } from "../todo/types.js";
 import { type CloudCommand, parseCloudRequest } from "./cloud.js";
-import { type DesktopAccount, isUuid, hostId as parseHostId, uuidPattern } from "./identity.js";
+import { type DesktopAccount, isUuid, hostId as parseHostId } from "./identity.js";
 import { desktopWorldSource } from "./world-source.js";
 
 function rootsMatch(roots: unknown, matches?: (path: string) => boolean): roots is string[] {
@@ -60,12 +58,7 @@ export async function matchesLocalProjectRoot(cwd: string, roots: readonly strin
     return (await Promise.all(roots.map(resolvedDirectory))).includes(directory);
 }
 
-type DesktopFields = Record<string, unknown> & {
-    binding?: TodoComposerBinding;
-    options?: NonNullable<TodoSettings["worktree"]>;
-    expected?: ComposerDraft;
-    draft?: ComposerDraft;
-};
+type DesktopFields = Record<string, unknown>;
 
 interface ConversationWatch {
     kind: "watch-conversation";
@@ -80,37 +73,6 @@ function parseBoardRoute({ boardRoute }: DesktopFields): { boardRoute?: string }
     if (boardRoute === undefined) return {};
     if (!isUuid(boardRoute)) throw new Error("Invalid board navigation owner");
     return { boardRoute };
-}
-
-function parseTodoCommand(command: DesktopFields, owner: DesktopAccount & { hostId: string }) {
-    const { kind } = command;
-    if (kind === "todo-native-open") {
-        const { projectId, roots, binding } = command;
-        const target = parseNewTarget(projectId, roots, "Invalid TODO composer target");
-        if (
-            !binding ||
-            !uuidPattern.test(binding.id) ||
-            binding.hostId !== owner.hostId ||
-            binding.projectId !== target.projectId
-        )
-            throw new Error("Invalid TODO composer target");
-        return {
-            kind: "todo-native-open" as const,
-            ...owner,
-            ...target,
-            binding,
-            ...parseBoardRoute(command),
-        };
-    }
-    const { cwd, worktreesRoot, options } = command;
-    if (
-        !absolutePath(cwd) ||
-        !absolutePath(worktreesRoot) ||
-        !options ||
-        !["branch", "working-tree"].includes(options.startingState?.type)
-    )
-        throw new Error("Invalid TODO worktree target");
-    return { kind: "todo-worktree" as const, ...owner, cwd, worktreesRoot, options };
 }
 
 function parseProjectChange(name: unknown, roots: unknown) {
@@ -153,11 +115,6 @@ export type NativeProjectRegistryRequest = {
     hostId: string;
 } & ReturnType<typeof projectAction>;
 
-function composerId(id: unknown) {
-    if (!isUuid(id)) throw new Error("Invalid Composer session ID");
-    return id;
-}
-
 export function parseDesktopCommand(value: unknown) {
     if (typeof value !== "object" || value === null)
         throw new Error("Invalid board desktop request");
@@ -166,27 +123,6 @@ export function parseDesktopCommand(value: unknown) {
     switch (kind) {
         case "context":
             return { kind: "context" as const };
-        case "todo-native-status":
-            return { kind: "todo-native-status" as const };
-        case "todo-native-close":
-            return { kind: "todo-native-close" as const, id: composerId(id) };
-        case "composer-status":
-            return { kind: "composer-status" as const, id: composerId(id) };
-        case "composer-read":
-            return { kind: "composer-read" as const, id: composerId(id) };
-        case "composer-restore": {
-            const { draft, expected } = command;
-            if (
-                !isUuid(id) ||
-                !draft ||
-                !expected ||
-                draft.document?.type !== "doc" ||
-                !Array.isArray(draft.attachments) ||
-                !draft.settings?.permission
-            )
-                throw new Error("Invalid Composer restore request");
-            return { kind: "composer-restore" as const, id, draft, expected };
-        }
         case "local-project-root":
             return parseLocalProjectRoot(cwd, roots);
         case "watch-conversation":
@@ -258,9 +194,6 @@ function parseAuthenticatedCommand(command: DesktopFields) {
                 ...parseNewTarget(projectId, roots, "Invalid project target"),
                 ...parseBoardRoute(command),
             };
-        case "todo-native-open":
-        case "todo-worktree":
-            return parseTodoCommand(command, owner);
     }
     if (!validThreadId(threadId)) throw new Error("Invalid thread ID");
     if (kind === "open") {

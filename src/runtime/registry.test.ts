@@ -98,13 +98,8 @@ test("board storage bridges share account data and keep their channel permission
     assert.deepEqual(officialCache(otherAccount), []);
     assert.throws(() => desktopCache(null), /enhancer IPC rejected/);
     assert.throws(() => officialCache(null), /enhancer IPC rejected/);
-    const desktopTodos = desktop.get("codex-enhancer:todo-cache");
-    const officialTodos = official.get("codex-enhancer:todo-cache");
-    assert.ok(desktopTodos && officialTodos);
-    assert.deepEqual(desktopTodos(account), []);
-    officialTodos(account, cards);
-    assert.deepEqual(desktopTodos(account), cards);
-    assert.deepEqual(officialTodos(otherAccount), []);
+    assert.equal(desktop.has("codex-enhancer:todo-cache"), false);
+    assert.equal(official.has("codex-enhancer:todo-cache"), false);
     assert.equal(
         official.has("codex-enhancer:board-project-journal"),
         process.platform === "linux",

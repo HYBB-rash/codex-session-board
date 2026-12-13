@@ -1,19 +1,45 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { parseDesktopCommand } from "./main.js";
 import { findAppScope, resolveLocalProjectId, sideChatLinks } from "./world.js";
 import { desktopWorldSource } from "./world-source.js";
 
 test("the packaged desktop command runs only in the native top-level page", async () => {
     const location = { origin: "app://-", pathname: "/index.html" };
     const window = { top: {} };
-    const source = desktopWorldSource({ kind: "todo-native-status" });
+    const source = desktopWorldSource({ kind: "context" });
     await assert.rejects(
-        runInNewContext(source, { window, location }),
+        runInNewContext(source, { window, location, document: { querySelectorAll: () => [] } }),
         /Codex desktop window is unavailable/,
     );
     window.top = window;
-    assert.equal(await runInNewContext(source, { window, location }), false);
+    await assert.rejects(
+        runInNewContext(source, { window, location, document: { querySelectorAll: () => [] } }),
+        /Codex desktop module loader is unavailable/,
+    );
+});
+
+test("retired composer commands have no desktop route", () => {
+    for (const kind of [
+        "todo-native-open",
+        "todo-native-status",
+        "todo-native-close",
+        "todo-worktree",
+        "composer-status",
+        "composer-read",
+        "composer-restore",
+    ])
+        assert.throws(() =>
+            parseDesktopCommand({
+                kind,
+                id: crypto.randomUUID(),
+                hostId: "local",
+                accountId: "a",
+                userId: "u",
+                threadId: crypto.randomUUID(),
+            }),
+        );
 });
 
 test("the desktop shell recognizes the branded AppScope in memo and ref hooks", () => {
