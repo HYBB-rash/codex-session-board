@@ -10,7 +10,6 @@ import { observeCloudRecord } from "../../extensions/lifecycle.js";
 import { cloudCatalogueStore } from "../../runtime/board/authority/cloud-catalog-store.js";
 import type { PendingCloudWrite } from "../../runtime/board/authority/cloud-write-journal.js";
 import { cloudWorkspaceScope } from "../../runtime/board/authority/storage.js";
-import type { CloudCatalogRefresh } from "../../runtime/board/cloud-catalog-refresh.js";
 import { cloudConfirmationChannel } from "../../runtime/board/cloud-confirmation.js";
 import type { CdpConnection } from "./attach.js";
 import { invokeOfficialBoard, officialBoardChannels } from "./board.js";
@@ -23,7 +22,7 @@ const workspace = "codex-enhancer:cloud-workspace";
 const records = "codex-enhancer:cloud-board-records";
 const pending = "codex-enhancer:cloud-pending-writes";
 const catalogue = "codex-enhancer:cloud-catalogue";
-const readDirectory = "codex-enhancer:cloud-directory";
+const readDirectory = { ...account, kind: "cloud", action: "client-directory" };
 
 function thread(id: string) {
     assert(isThreadId(id));
@@ -287,95 +286,6 @@ test("a retired Codex visit can release only its original archive or restore res
     assert.deepEqual(saved.columnSorts, current.columnSorts);
 });
 
-test("official windows share both catalogue reads and a recent result, while manual refresh reads again", async (t) => {
-    t.mock.timers.enable({ apis: ["Date"], now: 1000 });
-    const directory = mkdtempSync(join(tmpdir(), "official-cloud-shared-directory-"));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-    const channels = officialBoardChannels(directory);
-    const first = fixture(directory, channels);
-    const second = fixture(directory, channels);
-    const rows = { conversations: [], projects: [], issues: [], conflicts: [] };
-    first.native.push(account);
-    await first.request(workspace, { accountScope: scope, enabled: true });
-    const pass = deferred<typeof rows>();
-    first.native.push(account, pass.promise, rows, account);
-    const scanning = first.request(readDirectory, scope, false);
-    await t.waitFor(() => assert.equal(first.calls(), 3));
-    second.native.push(account, account);
-    const forwarded = second.request(readDirectory, scope, false);
-    await t.waitFor(() => assert.equal(second.calls(), 1));
-    pass.resolve(rows);
-    const result = (await scanning) as CloudCatalogRefresh;
-    assert.deepEqual(await forwarded, result);
-    assert.equal(first.calls(), 5);
-    assert.equal(second.calls(), 2);
-
-    second.native.push(account, account);
-    assert.deepEqual(await second.request(readDirectory, scope, false), result);
-    assert.equal(second.calls(), 4);
-    t.mock.timers.tick(5000);
-    second.native.push(account, rows, { ...rows, rateLimited: true }, account);
-    const limited = (await second.request(readDirectory, scope, true)) as CloudCatalogRefresh;
-    assert.equal(limited.catalog.complete, false);
-    assert.equal(cloudCatalogueStore(directory).snapshot(scope)?.checkedAt, 1000);
-    assert.equal(second.calls(), 8);
-    first.native.push(account, account);
-    const skipped = (await first.request(readDirectory, scope, true)) as CloudCatalogRefresh;
-    assert.equal(skipped.pausedUntil, limited.pausedUntil);
-    await assert.rejects(
-        first.request(desktop, {
-            ...account,
-            kind: "cloud",
-            action: "read",
-            id: "00000000-0000-4000-8000-000000000023",
-            observe: true,
-        }),
-        new RegExp(`rate limited.*${limited.pausedUntil}`),
-    );
-    assert.equal(first.calls(), 7);
-});
-
-test("a cloud detail rate limit pauses other windows and the catalogue until one shared deadline", async (t) => {
-    t.mock.timers.enable({ apis: ["Date"], now: 1000000 });
-    const directory = mkdtempSync(join(tmpdir(), "official-cloud-shared-read-limit-"));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-    const channels = officialBoardChannels(directory);
-    const first = fixture(directory, channels);
-    const second = fixture(directory, channels);
-    const other = { ...account, accountId: "different-workspace" };
-    const otherScope = cloudWorkspaceScope(accountKey(other));
-    const id = "00000000-0000-4000-8000-000000000023";
-    const read = { ...account, kind: "cloud", action: "read", id, observe: true };
-    const head = { ...account, kind: "cloud", action: "history", archived: false, offset: 0 };
-    first.native.push(account);
-    await first.request(workspace, { accountScope: scope, enabled: true });
-    second.native.push(other);
-    await second.request(workspace, { accountScope: otherScope, enabled: true });
-
-    const response = deferred<unknown>();
-    first.native.push(response.promise);
-    const appLimited = assert.rejects(first.request(desktop, read), /429/);
-    response.reject(new Error("HTTP 429"));
-    await appLimited;
-
-    t.mock.timers.tick(20000);
-    await assert.rejects(second.request(desktop, read), /rate limited.*1060000/);
-    await assert.rejects(second.request(desktop, head), /rate limited.*1060000/);
-    assert.equal(second.calls(), 1, "paused reads reached the App");
-    second.native.push(account, account);
-    const held = (await second.request(readDirectory, scope, true)) as CloudCatalogRefresh;
-    assert.equal(held.pausedUntil, 1060000);
-    assert.equal(held.catalog.complete, false);
-    assert.equal(second.calls(), 3, "only identity verification should reach the App");
-
-    second.native.push({ id });
-    assert.deepEqual(await second.request(desktop, { ...read, ...other }), { id });
-    t.mock.timers.tick(40000);
-    second.native.push({ id });
-    assert.deepEqual(await second.request(desktop, read), { id });
-    assert.equal(second.calls(), 5);
-});
-
 test("official windows share only in-flight observations of the same cloud conversation", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-exact-read-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -423,133 +333,11 @@ test("official windows share only in-flight observations of the same cloud conve
     assert.equal(second.calls(), 4, "the completed observation must not be reused");
 });
 
-test("a remaining App window can take over a failed scan and cannot reuse it across identities", async (t) => {
-    const directory = mkdtempSync(join(tmpdir(), "official-cloud-directory-owner-"));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-    const channels = officialBoardChannels(directory);
-    const first = fixture(directory, channels);
-    const second = fixture(directory, channels);
-    const rows = { conversations: [], projects: [], issues: [], conflicts: [] };
-    first.native.push(account);
-    await first.request(workspace, { accountScope: scope, enabled: true });
-    const pass = deferred<typeof rows>();
-    first.native.push(account, pass.promise);
-    const scanning = assert.rejects(first.request(readDirectory, scope, false), /closed/);
-    await t.waitFor(() => assert.equal(first.calls(), 3));
-    second.native.push(account, rows, rows, account);
-    const forwarded = second.request(readDirectory, scope, false);
-    await t.waitFor(() => assert.equal(second.calls(), 1));
-    pass.reject(new Error("Window closed"));
-    await scanning;
-    await forwarded;
-    assert.equal(second.calls(), 4);
-
-    second.native.push(account, { ...account, userId: "another-user" });
-    await assert.rejects(second.request(readDirectory, scope, false), /工作区已变更/);
-    second.native.push(account);
-    await second.request(workspace, { accountScope: scope, enabled: false });
-    second.native.push(account);
-    await assert.rejects(second.request(readDirectory, scope, false), /已停用/);
-});
-
-test("official windows share the active first page only after checking each receiving workspace", async (t) => {
-    const directory = mkdtempSync(join(tmpdir(), "official-cloud-shared-head-"));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-    const channels = officialBoardChannels(directory);
-    const first = fixture(directory, channels);
-    const second = fixture(directory, channels);
-    const read = { ...account, kind: "cloud", action: "history", archived: false, offset: 0 };
-    const page = { rows: [], nextOffset: null };
-    first.native.push(account);
-    await first.request(workspace, { accountScope: scope, enabled: true });
-    const reading = deferred<typeof page>();
-    first.native.push(reading.promise);
-    const firstPage = first.request(desktop, read);
-    const secondPage = second.request(desktop, read);
-    assert.equal(first.calls(), 2);
-    assert.equal(second.calls(), 0);
-    second.native.push(account);
-    reading.resolve(page);
-    assert.deepEqual(await firstPage, page);
-    assert.deepEqual(await secondPage, page);
-    assert.equal(second.calls(), 1);
-
-    second.native.push({ ...account, userId: "another-user" });
-    await assert.rejects(second.request(desktop, read), /工作区已变更/);
-    second.native.push(page);
-    assert.deepEqual(await second.request(desktop, { ...read, archived: true }), page);
-    assert.equal(first.calls(), 2);
-
-    const verification = deferred<typeof account>();
-    second.native.push(verification.promise);
-    const stale = assert.rejects(second.request(desktop, read), /设置已变更/);
-    first.native.push(account, account);
-    await first.request(workspace, { accountScope: scope, enabled: false });
-    await first.request(workspace, { accountScope: scope, enabled: true });
-    verification.resolve(account);
-    await stale;
-    first.native.push(page);
-    assert.deepEqual(await first.request(desktop, read), page);
-    assert.equal(first.calls(), 5);
-});
-
-test("official windows share later history pages without mixing archive status or offsets", async (t) => {
-    const directory = mkdtempSync(join(tmpdir(), "official-cloud-archive-page-"));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-    const channels = officialBoardChannels(directory);
-    const first = fixture(directory, channels);
-    const second = fixture(directory, channels);
-    const query = { ...account, kind: "cloud", action: "history", archived: true, offset: 100 };
-    const page = { rows: [], nextOffset: 200 };
-    const final = { rows: [], nextOffset: null };
-    const active = { rows: [], nextOffset: 300 };
-    first.native.push(account);
-    await first.request(workspace, { accountScope: scope, enabled: true });
-    const pending = deferred<typeof page>();
-    first.native.push(pending.promise, final, active);
-    const activeQuery = { ...query, archived: false };
-    const requests = [
-        first.request(desktop, query),
-        second.request(desktop, query),
-        first.request(desktop, { ...query, offset: 200 }),
-        first.request(desktop, activeQuery),
-        second.request(desktop, activeQuery),
-    ];
-    assert.equal(first.calls(), 4);
-    assert.equal(second.calls(), 0);
-    second.native.push(account, account);
-    pending.resolve(page);
-    assert.deepEqual(await Promise.all(requests), [page, page, final, active, active]);
-    assert.equal(second.calls(), 2);
-});
-
-test("the remaining App window can take over the active first page when its sender closes", async (t) => {
-    const directory = mkdtempSync(join(tmpdir(), "official-cloud-head-owner-"));
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-    const channels = officialBoardChannels(directory);
-    const first = fixture(directory, channels);
-    const second = fixture(directory, channels);
-    const read = { ...account, kind: "cloud", action: "history", archived: false, offset: 0 };
-    const page = { rows: [], nextOffset: null };
-    first.native.push(account);
-    await first.request(workspace, { accountScope: scope, enabled: true });
-    const blocked = deferred<typeof page>();
-    first.native.push(blocked.promise);
-    const closing = assert.rejects(first.request(desktop, read), /closed/);
-    second.native.push(page);
-    const remaining = second.request(desktop, read);
-    assert.equal(second.calls(), 0);
-    blocked.reject(new Error("Window closed"));
-    await closing;
-    assert.deepEqual(await remaining, page);
-    assert.equal(second.calls(), 1);
-});
-
 test("the official bridge checks the workspace before enabling cloud reads or storing notes", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-board-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const { calls, native, request } = fixture(directory);
-    const read = { ...account, kind: "cloud", action: "history", archived: false, offset: 0 };
+    const read = readDirectory;
     await assert.rejects(request(desktop, read), /停用/);
     assert.equal(calls(), 0);
     native.push(account);
@@ -560,10 +348,11 @@ test("the official bridge checks the workspace before enabling cloud reads or st
     native.push(account);
     const setting = { accountScope: scope, enabled: true };
     assert.deepEqual(await request(workspace, setting), setting);
-    native.push({ rows: [], nextOffset: null });
-    assert.deepEqual(await request(desktop, read), { rows: [], nextOffset: null });
+    const page = { coverage: "local", conversations: [], projects: [], issues: [], conflicts: [] };
+    native.push(page);
+    assert.deepEqual(await request(desktop, read), page);
     const beforeInvalid = calls();
-    await assert.rejects(request(desktop, { ...read, offset: -1 }), /history window/);
+    await assert.rejects(request(desktop, { ...read, action: "sync-page" }), /Invalid App/);
     assert.equal(calls(), beforeInvalid);
     const id = JSON.stringify(["chatgpt", scope, boardId]);
     const record = { note: "Keep", version: 1, inputVersion: 0 };
@@ -887,6 +676,7 @@ test("only an App directory scan can save the enabled workspace catalogue", asyn
     assert.equal(await first.request(catalogue, scope), null);
 
     const appDirectory = {
+        coverage: "local",
         projects: [],
         conversations: [
             { ...saved.conversations[0], activity: { phase: "private" }, running: true },
@@ -894,16 +684,15 @@ test("only an App directory scan can save the enabled workspace catalogue", asyn
         conflicts: [],
         issues: [],
     };
-    first.native.push(account, appDirectory, appDirectory, account);
-    await first.request(readDirectory, scope, true);
+    first.native.push(appDirectory);
+    await first.request(desktop, readDirectory);
 
     const reopened = fixture(directory);
     reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), saved);
     t.mock.timers.tick(1000);
     const other = { ...account, userId: "other-user" };
-    reopened.native.push(account, appDirectory, appDirectory, other, account);
-    await assert.rejects(reopened.request(readDirectory, scope, true), /App 工作区已变更/);
+    reopened.native.push(account);
     assert.deepEqual(await reopened.request(catalogue, scope), saved);
     reopened.native.push(other);
     await assert.rejects(reopened.request(catalogue, scope), /App 工作区已变更/);
@@ -919,18 +708,18 @@ test("a catalogue cannot be saved after its workspace was disabled and re-enable
     const first = fixture(directory, channels);
     const second = fixture(directory, channels);
     const nativeDirectory = { projects: [], conversations: [], conflicts: [], issues: [] };
-    const verify = deferred<typeof account>();
+    const verify = deferred<typeof nativeDirectory>();
     const setting = { accountScope: scope, enabled: true };
     first.native.push(account);
     await first.request(workspace, setting);
-    first.native.push(account, nativeDirectory, nativeDirectory, verify.promise);
-    const old = first.request(readDirectory, scope, true);
-    await t.waitFor(() => assert.equal(first.calls(), 5));
+    first.native.push(verify.promise);
+    const old = first.request(desktop, readDirectory);
+    await t.waitFor(() => assert.equal(first.calls(), 2));
     second.native.push(account, account, account);
     await second.request(workspace, { ...setting, enabled: false });
     await second.request(workspace, setting);
-    verify.resolve(account);
-    await assert.rejects(old, /工作区设置已变更/);
+    verify.resolve(nativeDirectory);
+    await assert.rejects(old, /工作区已变更/);
     assert.equal(await second.request(catalogue, scope), null);
 });
 
