@@ -1047,10 +1047,13 @@ const fixture = `<!doctype html>
         throw new Error("the cloud archive fallback closed the full board");
     }
     content.append(draftEditor);
+    rightHeader.append(headerGroup);
     const openingDraft = openWideConversation(() => Promise.resolve(), undefined, {draft: "new"});
     archiveBoard.querySelector(loading).getAnimations()[0].finish();
     if (!await openingDraft) throw new Error("the wide board did not open its new-session popup");
     const draftPopup = archiveBoard.querySelector(scrim);
+    const draftFocus = document.querySelector("[data-codex-enhancer-conversation-toggle]");
+    if (!draftFocus) throw new Error("the native draft did not receive its titlebar controls");
     const newThread = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const draftId = "client-new-thread:" + newThread;
     const pending = {pendingChatStart: true, submittedThreadId: draftId};
@@ -1060,6 +1063,12 @@ const fixture = `<!doctype html>
       if (!draftPopup.isConnected || !archiveBoard.style.clipPath)
         throw new Error("submitting the first message closed the wide board or its popup");
     }
+    draftFocus.click();
+    if (!archiveBoard.inert || wideHost.canSwitchMode() || !draftPopup.isConnected)
+      throw new Error("the promoted draft could not enter focus mode");
+    draftFocus.click();
+    if (archiveBoard.inert || !archiveBoard.style.clipPath || !draftPopup.isConnected)
+      throw new Error("the promoted draft lost its original overlay when leaving focus mode");
     publishRoute({historyAction: "PUSH", location: {pathname: "/automations", search: ""}});
     await settle();
     if (document.querySelector(page) || workspace.inert || document.activeElement === expand)

@@ -232,16 +232,36 @@ async function confirmFirstTurn(client, text, request, previous) {
                 `window.navigationLive.scrim === document.querySelector('${scrim}') && !!document.querySelector('[data-codex-enhancer-mode]')`,
             ),
         );
-        mark("first-turn-confirmed", { threadId, turn: active.archiveTurnId, count: 1 });
+        const toggle = `document.querySelector('[data-codex-enhancer-conversation-toggle]')`;
+        await until(
+            () => client.evaluate(`!!${toggle}?.checkVisibility()`),
+            "first turn focus control",
+        );
+        await client.evaluate(`${toggle}.click()`);
+        await until(
+            () => client.evaluate(`window.navigationLive.panel.inert`),
+            "first turn focused",
+        );
+        await captureWindow(client, "first-turn-focus");
+        await client.evaluate(`${toggle}.click()`);
+        assert.ok(
+            await client.evaluate(
+                `!window.navigationLive.panel.inert && window.navigationLive.scrim === document.querySelector('${scrim}')`,
+            ),
+        );
+        mark("first-turn-confirmed", {
+            threadId,
+            turn: active.archiveTurnId,
+            count: 1,
+            focus: true,
+        });
         return promoted;
     } finally {
         reply.resolve();
     }
 }
 
-async function sendBoardDraft(client) {
-    const request = await boardRequest();
-    const before = await activeDirectory(request);
+async function openBoardDraft(client) {
     const open = `${root}?.getElementById('new-session')`;
     await until(
         () => client.evaluate(`Boolean(${open} && !${open}.disabled)`),
@@ -260,6 +280,30 @@ async function sendBoardDraft(client) {
     await client.evaluate(
         `window.navigationLive.scrim = document.querySelector('${scrim}'); ${editor}.focus()`,
     );
+}
+
+async function revisitDraft(client, view, text) {
+    const close = `document.querySelector('[data-codex-enhancer-conversation-close]')`;
+    await until(() => client.evaluate(`!!${close}?.checkVisibility()`), "draft close control");
+    await client.evaluate(`${close}.click()`);
+    await until(() => client.evaluate(`!document.querySelector('${scrim}')`), "draft closed");
+    await client.evaluate(`${root}.getElementById('board-collapse').click()`);
+    await view(client, "native");
+    assert.equal(await client.evaluate(`${editor}.textContent`), text);
+    await view(client, "enhancer");
+    await wideBoard(client);
+    await openBoardDraft(client);
+    await until(
+        () => client.evaluate(`${editor}.textContent === ${JSON.stringify(text)}`),
+        "draft restored",
+    );
+    await captureWindow(client, "restored-draft");
+}
+
+async function sendBoardDraft(client, view) {
+    const request = await boardRequest();
+    const before = await activeDirectory(request);
+    await openBoardDraft(client);
     assert.deepEqual(await activeDirectory(request), before);
     await captureWindow(client, "empty-draft");
     const text = "navigation acceptance first message from board draft";
@@ -272,7 +316,9 @@ async function sendBoardDraft(client) {
         "native draft send button",
     );
     assert.deepEqual(await activeDirectory(request), before);
-    mark("unsubmitted-draft", { active: before.length, additional: 0 });
+    await revisitDraft(client, view, text);
+    assert.deepEqual(await activeDirectory(request), before);
+    mark("unsubmitted-draft", { active: before.length, additional: 0, restored: true });
     const promoted = await confirmFirstTurn(client, text, request, before);
     await until(
         () => client.evaluate(`document.body.innerText.includes('isolated draft response')`),
@@ -289,10 +335,15 @@ async function sendBoardDraft(client) {
     mark("board-draft-promotion", { promoted, samePanel: true, sameScrim: true });
 }
 
-async function leaveByNativeNavigation(client, thread) {
+async function leaveByNativeNavigation(client, thread, unsent) {
     await seedIdentity(client);
     await client.evaluate(`document.querySelector('${scrim}').click()`);
     await openCard(client, thread);
+    await until(
+        () => client.evaluate(`${editor}.textContent === ${JSON.stringify(unsent)}`),
+        "original unsent reply",
+    );
+    mark("unsent-reply-restored", { thread });
     await client.evaluate(
         `document.querySelector('[data-codex-enhancer-conversation-toggle]').click()`,
     );
@@ -351,9 +402,9 @@ async function leaveByNativeNavigation(client, thread) {
     mark("user-navigation-retires-board", { ...result, from: thread });
 }
 
-export async function navigationLifecycle(client, thread, nextThread) {
+export async function navigationLifecycle(client, thread, nextThread, unsent, view) {
     await archiveCurrent(client, thread);
-    await sendBoardDraft(client);
-    await leaveByNativeNavigation(client, nextThread);
+    await sendBoardDraft(client, view);
+    await leaveByNativeNavigation(client, nextThread, unsent);
     if (process.env.HOST_TASKS_LIVE === "1") await verifyExternalArchive(client);
 }

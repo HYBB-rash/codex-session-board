@@ -652,6 +652,23 @@ function syncCardRoute(host: HostState, conversation: ConversationOverlay): void
     place(host);
 }
 
+function watchNewConversation(
+    host: HostState,
+    page: HostedPage,
+    conversation: ConversationOverlay,
+) {
+    conversation.stopWatching = page.workspace.navigation.subscribe((event) => {
+        if ("end" in event || page.conversation !== conversation) return;
+        const draft = event.page.kind === "draft";
+        const submitted = event.reason === "draft-submitted" && event.page.kind === "conversation";
+        if (event.reason === "native-navigation") return;
+        if (draft || submitted) {
+            conversation.scrim.setAttribute(routeStatus, "current");
+            syncCardRoute(host, conversation);
+        }
+    });
+}
+
 function watchCardRoute(
     host: HostState,
     conversation: ConversationOverlay,
@@ -896,6 +913,7 @@ async function openConversation(
         place(host);
         target.focus({ preventScroll: true });
         if (destination) watchCardRoute(host, conversation, destination);
+        else if (options?.draft === "new") watchNewConversation(host, page, conversation);
         return "opened";
     } catch (error) {
         if (host.page?.conversation !== conversation) return conversation.end;

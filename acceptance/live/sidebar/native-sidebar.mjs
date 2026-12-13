@@ -165,8 +165,7 @@ async function navigation(client, threadId) {
     mark("task-navigation-context", identity);
 }
 
-async function nativeInput(client) {
-    const draft = "sidebar switch preserves this unsent native draft";
+async function nativeInput(client, draft) {
     await client.evaluate(`window.__sidebarLiveEditor = ${editor}; ${editor}.focus()`);
     await client.send("Input.insertText", { text: draft });
     await view(client, "native");
@@ -717,9 +716,11 @@ async function run(client) {
     await view(client, "enhancer");
     if (process.env.HOST_TASKS_LIVE === "1") await verifyHostDecision(client, first, second);
     await navigation(client, first);
-    await nativeInput(client);
+    const unsent = "sidebar switch preserves this unsent native draft";
+    await nativeInput(client, unsent);
     await overlay(client, second);
-    if (process.env.NAVIGATION_LIVE === "1") await navigationLifecycle(client, second, first);
+    if (process.env.NAVIGATION_LIVE === "1")
+        await navigationLifecycle(client, second, first, unsent, view);
     await sidebarDropdown(client);
     await boardDropdown(client);
     mark("native-dropdowns", { sidebarTab: true, boardEscape: true, outsideFocus: true });
