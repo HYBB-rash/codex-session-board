@@ -17,7 +17,6 @@ import {
     type HostConnection,
     isCurrentConnection,
     isThreadId,
-    type WindowRequest,
 } from "../extensions/desktop/connection.js";
 import { boardNewConversation } from "../extensions/desktop/conversation-route.js";
 import {
@@ -55,14 +54,19 @@ import { createNativeSends } from "./board/native-send.js";
 import { bindBoardNavigation } from "./board/navigation.js";
 import { observeBoardChanges } from "./board/observation.js";
 import { createTaskSidebarBoard, type TaskSidebarBoard } from "./board/task-sidebar.js";
+import { createWindowStops, stopButtonThread } from "./board/window-stop.js";
 import { startUiHost, type UiHost, type UiHostOptions } from "./host.js";
 import { whileActive } from "./requests.js";
 import { usesWindowRpc } from "./sidebar-tasks.js";
-import { windowRpc } from "./window-rpc.js";
+import { type WindowRead, windowRpc } from "./window-rpc.js";
+import { bindWindowStop } from "./window-stop-marker.js";
 
-async function nativeRpc(request?: WindowRequest): Promise<unknown> {
-    if (!webFrame) return windowRpc(request);
-    return webFrame.executeJavaScript(`(${windowRpc.toString()})(${JSON.stringify(request)})`);
+async function nativeRpc(request?: WindowRead, owner?: string): Promise<unknown> {
+    if (!webFrame) return windowRpc(request, owner, bindWindowStop);
+    const bind = request ? "undefined" : bindWindowStop.toString();
+    return webFrame.executeJavaScript(
+        `(${windowRpc.toString()})(${JSON.stringify(request)},${JSON.stringify(owner)},${bind})`,
+    );
 }
 
 function proof(stage: string, extra: Record<string, unknown> = {}): void {
@@ -107,6 +111,7 @@ function observeDesktop(
     desktop: DesktopConnection,
     board: BoardService,
     sends: ReturnType<typeof createNativeSends>,
+    stop: ReturnType<typeof createWindowStops>,
     observeCloud: () => Promise<void>,
     signal: AbortSignal,
 ): void {
@@ -132,11 +137,16 @@ function observeDesktop(
     window.addEventListener(
         "click",
         (event) => {
-            if (
-                !event.isTrusted ||
-                !event.composedPath().some((node) => node instanceof HTMLButtonElement)
-            )
+            if (!event.isTrusted) return;
+            const button = event
+                .composedPath()
+                .find((node): node is HTMLButtonElement => node instanceof HTMLButtonElement);
+            if (!button) return;
+            if (usesWindowRpc()) {
+                const thread = stopButtonThread(button);
+                if (thread) void stop.check(thread, event.timeStamp);
                 return;
+            }
             buttonClick = event;
             queueMicrotask(() => {
                 if (buttonClick === event && !event.eventPhase) buttonClick = undefined;
@@ -334,10 +344,19 @@ function startSessionServices(
     connectResults: ConnectResults,
     signal: AbortSignal,
 ): UiHostOptions {
+    const stopOwner = crypto.randomUUID();
+    const readWindow = (request?: WindowRead) => nativeRpc(request, stopOwner);
+    signal.addEventListener(
+        "abort",
+        () => {
+            if (usesWindowRpc()) void readWindow("release-user-stop").catch(() => undefined);
+        },
+        { once: true },
+    );
     const desktop = createDesktopConnection(
         {
             bootstrap: () => ipcRenderer.sendSync("codex_desktop:get-initial-sidebar-bootstrap"),
-            windowRpc: () => (usesWindowRpc() ? nativeRpc : undefined),
+            windowRpc: () => (usesWindowRpc() ? readWindow : undefined),
             recordWatch: (host, id, action) =>
                 whileActive(signal, () => ipcRenderer.invoke(fileWatchChannel, host, id, action)),
             send: (packet) => ipcRenderer.invoke("codex_desktop:message-from-view", packet),
@@ -445,18 +464,29 @@ function startSessionServices(
         },
         signal,
     );
+    const stop = createWindowStops(
+        desktop,
+        {
+            target: board.nativeSendTarget,
+            read: readWindow,
+            receipt: board.stopReceipt,
+            reconcile: board.reconcile,
+        },
+        signal,
+    );
     let changeAccount: string | undefined;
     const stopChanges = board.watchCloudAccount(() => {
         const scope = board.accountScope();
         if (changeAccount === scope) return;
         changeAccount = scope;
         sends.clear();
+        stop.clear();
         changes.dropOtherAccounts(scope);
     });
     signal.addEventListener("abort", stopChanges, { once: true });
     recent = connectResults(board, signal, () => activeBoard()?.owner);
     relay(board, signal);
-    observeDesktop(desktop, board, sends, () => cloud.observeInBackground("timer"), signal);
+    observeDesktop(desktop, board, sends, stop, () => cloud.observeInBackground("timer"), signal);
     return {
         fetchState: () => ipcRenderer.invoke("codex-enhancer:ui-items"),
         subscribe(listener, uiSignal) {

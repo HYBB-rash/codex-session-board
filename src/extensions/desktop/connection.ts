@@ -866,6 +866,9 @@ export function createDesktopConnection(transport: DesktopTransport, signal?: Ab
             });
         },
         capture: captureHost,
+        windowClient(connection: HostConnection) {
+            return currentHost(connection).client;
+        },
         assertCurrent(connection: HostConnection): void {
             currentHost(connection);
         },
