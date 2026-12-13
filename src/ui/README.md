@@ -20,7 +20,7 @@ New sessions and TODOs share [target selection](connection/new/target.ts). New-s
 
 ## Edit drafts
 
-The board and task sidebar share the [editor](edit/SessionEditor.vue). Submitting captures the draft and closes the editor. Reopening after rejection restores the submitted state, note and deferral reason. Rechecking reads the latest revision. [Draft keys](edit/drafts.ts) include host, conversation and available account scope. Reading and clearing legacy keys follow one rule. Unavailable browser storage falls back to memory. [Edit confirmation](../../docs/subsystems/board-edits.md) · [Record recovery](../../docs/subsystems/recovery.md)
+The board and sidebar share the [editor](edit/SessionEditor.vue). Desktop keeps the form open through confirmation. On rejection, recheck, save or cancel. Disconnection retires the form. Late receipts cannot release a later edit. Web and MCP close on submit and restore rejected drafts on reopen. [Notes](edit/drafts.ts) use account, host and session keys with an in-memory fallback. [Confirmation](../../docs/subsystems/board-edits.md) · [Recovery](../../docs/subsystems/recovery.md)
 
 The [browser regression](../../acceptance/board-interaction.test.mjs) `session placement updates immediately and reconciles without internal status feedback` covers immediate placement while a receipt is held, a lost response after a successful write, rejection from a stale receipt, and draft recovery.
 

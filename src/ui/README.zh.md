@@ -20,7 +20,7 @@
 
 ## 编辑草稿
 
-看板和桌面任务侧栏共用[编辑器](edit/SessionEditor.vue)。提交时先捕获草稿并关闭编辑器。拒绝后重新打开可恢复状态、备注和搁置原因，重新核对读回最新版本。[草稿键](edit/drafts.ts)包含宿主、会话和可用的账号范围。读取和清理旧键共用同一适用条件。浏览器存储不可用时保留内存副本。 [编辑确认规则](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
+看板与任务侧栏共用[编辑器](edit/SessionEditor.vue)。桌面保存期间保留表单，拒绝后可重新核对、保存或取消。断线撤下表单，同一会话的旧回执不能结束后续编辑。网页和 MCP 提交后关窗，失败可重开恢复。[备注草稿](edit/drafts.ts)按账号、主机和会话隔离，存储不可用时保留内存副本。[编辑确认](../../docs/subsystems/board-edits.zh.md) · [记录恢复](../../docs/subsystems/recovery.zh.md)
 
 [浏览器回归](../../acceptance/board-interaction.test.mjs)的 `session placement updates immediately and reconciles without internal status feedback` 覆盖无回执时的即时落位、已生效但丢失的回执、旧回执回退和草稿恢复。
 
