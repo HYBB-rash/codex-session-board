@@ -2495,6 +2495,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         desktop.assertCurrent(connection);
     }
 
+    function checkVisibleTurn(connection: HostConnection, threadId: ThreadId) {
+        const id = encodeCardId(connection.hostId, threadId);
+        const observed = currentHistoryRead(connection.hostId, id);
+        return (latest: Turn | undefined) => {
+            if (latest || !observed?.knownTurn || !isCurrentConnection(desktop, connection)) return;
+            if (currentHistoryRead(connection.hostId, id) !== observed) return;
+            observed.phaseUncertain = true;
+            delete observed.stable;
+            notice(connection.hostId, threadId);
+            publishSnapshot();
+        };
+    }
+
     async function inspectThread(connection: HostConnection, id: ThreadId) {
         const thread = await desktop.read(connection, id, false);
         const latest = (await desktop.turns(connection, id, "summary")).data[0];
@@ -2650,7 +2663,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         let latest: Turn | undefined;
         const orderedTurns: string[] = [];
         for await (const { data, nextCursor } of pages) {
-            if (!data.length && nextCursor) throw new Error("宿主轮次分页缺失，请重新核对");
+            if (!data.length && nextCursor) return { latest: undefined, orderedTurns: [] };
             latest ??= data[0];
             orderedTurns.push(...data.map(({ id }) => id));
             if (!previous || orderedTurns.includes(previous)) break;
@@ -2749,6 +2762,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const submittedSection = nativeSectionVersion(card.id, edit.sectionVersion, connection);
         const context = await freshContext();
         const current = runtime.records[edit.id] ?? emptyRecord;
+        const checkTurn = checkVisibleTurn(connection, card.threadId);
         const lifecycle =
             edit.intent !== "save-note"
                 ? await inspectLifecycle(connection, card.threadId, current)
@@ -2756,6 +2770,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const { thread: before, latest } =
             lifecycle ?? (await inspectThread(connection, card.threadId));
         requireEditableCard(await verifyActiveTarget(edit.id, connection, context));
+        if (lifecycle) checkTurn(latest);
         const from = taskPlacement(card.hostId, before);
         const evidence = lifecycle?.phase ?? "unverified";
         const input = newInputRevision(current, latest);
@@ -3425,8 +3440,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     ) {
         const card = await archivableTarget(item.id, connection);
         const context = await freshContext(owner);
+        const checkTurn = checkVisibleTurn(connection, card.threadId);
         const { thread: before, latest } = await inspectThread(connection, card.threadId);
         requireAccountVisit(owner);
+        checkTurn(latest);
         requireExecutionIdentity(connection, before, latest);
         const position = taskPlacement(card.hostId, before);
         const record = runtime.records[item.id] ?? emptyRecord;
@@ -3436,6 +3453,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const boundary = await readBoundary(connection, card.threadId, latest, before.status);
         verifyArchiveInput(item, before, latest, boundary);
         const confirmed = (await desktop.turns(connection, card.threadId, "summary")).data[0];
+        checkTurn(confirmed);
         if (
             confirmed?.id !== latest?.id ||
             confirmed?.status !== latest?.status ||

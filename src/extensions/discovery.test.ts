@@ -242,7 +242,16 @@ function fixture(testContext: TestContext, maxPages = 3) {
         proof: (stage, detail) => proofs.push({ stage, detail }),
         updateStatus: async () => assert.fail("Discovery must not change release"),
     });
-    return { native, service, desktop, records, ledgers, settings, proofs };
+    return {
+        native,
+        service,
+        desktop,
+        records,
+        ledgers,
+        settings,
+        proofs,
+        hostRecord: journal.record,
+    };
 }
 
 test("the desktop board can display its verified workspace while native thread discovery is pending", {
@@ -2462,6 +2471,10 @@ test("resume automatic checks the current turn even when a scan is waiting, and 
         service.update({ ...revision(), intent: "resume-automatic" }),
         /尚未确认当前轮次/,
     );
+    assert.equal(service.snapshot().recoveringSessions[0]?.lastState, "deferred");
+    assert.deepEqual(service.snapshot().sessions, []);
+    history = [previous];
+    await service.request("/api/refresh");
     const [stale] = service.snapshot().sessions;
     assert(stale);
     assert.equal(stale.state, "deferred");
@@ -6114,25 +6127,43 @@ test("a missing newest page cannot expose a completed predecessor or certify an 
     assert.equal(service.snapshot().recoveringSessions[0]?.threadId, first);
 });
 
-test("a historical turn disappearing at edit or archive preflight cannot authorize an empty session", async (context) => {
-    const { service, native } = fixture(context);
-    const { writes } = archiveFixture(native);
-    native.history = completedHistory;
-    await service.refresh();
-    const card = service.snapshot().sessions.find((row) => row.id === second);
-    assert.ok(card?.canArchive && card.canDefer);
-    native.read = (_host, id) => row(id, { status: { type: "idle" } });
-    native.history = () => [];
-    const { turnId: _turnId, inputKey: _inputKey, ...legacy } = archiveClick(card);
-    await assert.rejects(service.update({ ...legacy, intent: "defer" }), /尚未确认/);
-    const result = (await service.request("/api/archive", legacy)) as { item: { status: string } };
-    assert.equal(result.item.status, "rejected");
-    assert.deepEqual(writes, []);
-    assert.equal(
-        service.snapshot().sessions.find((row) => row.id === second)?.version,
-        card.version,
-    );
-});
+for (const action of ["defer", "resume-automatic", "archive", "archive-confirmation"] as const) {
+    test(`a historical turn disappearing at ${action} cannot authorize an empty session`, async (context) => {
+        const { service, native, hostRecord } = fixture(context);
+        const { writes } = archiveFixture(native);
+        await service.refresh();
+        const card = service.snapshot().sessions.find((row) => row.id === second);
+        assert.ok(card?.canArchive && card.canDefer);
+        assert.equal(card.version, 0);
+        assert.equal(hostRecord(second), undefined);
+        native.read = (_host, id) => row(id, { status: { type: "idle" } });
+        let reads = 0;
+        native.history = () =>
+            action === "archive-confirmation" && ++reads === 1 ? completedHistory() : [];
+        const { turnId: _turnId, inputKey: _inputKey, ...legacy } = archiveClick(card);
+        if (action === "defer" || action === "resume-automatic")
+            await assert.rejects(service.update({ ...legacy, intent: action }), /尚未确认/);
+        else {
+            const result = (await service.request("/api/archive", legacy)) as {
+                item: { status: string };
+            };
+            assert.equal(result.item.status, action === "archive" ? "rejected" : "newInput");
+        }
+        assert.deepEqual(writes, []);
+        assert.equal(service.snapshot().recoveringSessions[0]?.threadId, second);
+        assert.equal(hostRecord(second), undefined);
+        assert.equal(
+            service.snapshot().sessions.some((row) => row.id === second),
+            false,
+        );
+        native.history = completedHistory;
+        await service.request("/api/refresh");
+        const recovered = service.snapshot().sessions.find((row) => row.id === second);
+        assert.ok(recovered?.canArchive && recovered.canDefer && !recovered.manual);
+        assert.equal(recovered.version, card.version + 1);
+        assert.equal(hostRecord(second)?.execution?.termination, "completed");
+    });
+}
 
 test("a directory event during a scan cannot be acknowledged by an older listing", {
     timeout: 5000,
