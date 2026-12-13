@@ -40,11 +40,8 @@ else
     current_cli="$installer/dist/bin/codex-enhancer.js"
     node "$current_cli" install --copy
     node "$current_cli" update "$installer"
-    mv --exchange --no-copy -T -- "$candidate/dist" "$deployment/dist"
-    if ! mv --exchange --no-copy -T -- "$candidate/release.json" "$deployment/release.json"; then
-        mv --exchange --no-copy -T -- "$candidate/dist" "$deployment/dist"
-        exit 1
-    fi
+    node -e 'require(process.argv[1]).replaceCopyInstaller(process.argv[2])' \
+        "$installer/dist/installer/release/store.js" "$deployment"
 fi
 
 auth_home="$(realpath -m -- "${CODEX_HOME:-$HOME/.codex}")"

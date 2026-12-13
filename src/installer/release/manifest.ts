@@ -44,7 +44,7 @@ export function releaseFiles(directory: string, current = directory): ReleaseFil
     return [{ path: relative.split(path.sep).join("/"), sha256: sha256File(current) }];
 }
 
-function filesMatch(expected: ReleaseFile[], actual: ReleaseFile[]): boolean {
+export function filesMatch(expected: ReleaseFile[], actual: ReleaseFile[]): boolean {
     if (expected.length !== actual.length) return false;
     const ordered = (files: ReleaseFile[]) =>
         files.toSorted((left, right) => left.path.localeCompare(right.path));

@@ -21,7 +21,7 @@ import {
     verifyRelease,
     versionManifest,
 } from "./manifest.js";
-import { activeRelease, selectRelease } from "./store.js";
+import { activeRelease, replaceCopyInstaller, selectRelease, stageCopyInstaller } from "./store.js";
 
 const load = createRequire(__filename);
 
@@ -216,4 +216,44 @@ test("a retired native bridge cannot be included in a newly generated package ma
     mkdirSync(path.join(dist, "installer"));
     writeFileSync(path.join(dist, "installer/todo-native-bridge.js"), "obsolete");
     assert.throws(() => versionManifest(dist, "1.0.0", releasePlatform()), /session-only/);
+});
+
+test("staging resumes a copy interrupted after the directory exchange only with exact release bytes", (context) => {
+    const root = scratch(context);
+    const deployment = fixture(root, "0.9.26");
+    const candidate = fixture(root, "1.0.0");
+    const store = path.join(deployment, "state/releases");
+    const manifest = path.join(deployment, releaseManifestName);
+    const original = sha256File(manifest);
+    const staged = stageCopyInstaller(candidate, deployment);
+    selectRelease(staged, store);
+    const pending = path.join(store, `copy-${original}.json`);
+    cpSync(path.join(candidate, releaseManifestName), pending);
+    const deployed = path.join(deployment, "dist");
+    writeFileSync(path.join(deployed, "runtime/main.js"), "unknown");
+    assert.throws(() => stageCopyInstaller(candidate, deployment), /SHA-256/);
+    assert.equal(sha256File(manifest), original);
+    cpSync(path.join(candidate, "dist"), deployed, { recursive: true });
+    assert.equal(stageCopyInstaller(candidate, deployment), staged);
+    assert.equal(sha256File(manifest), sha256File(path.join(staged, releaseManifestName)));
+    assert.equal(verifyRelease(deployment).version, "1.0.0");
+    assert.equal(stageCopyInstaller(candidate, deployment), staged);
+});
+
+test("the Linux copy installer promotes the selected files and retains the immutable release", {
+    skip: process.platform !== "linux",
+}, (context) => {
+    const root = scratch(context);
+    const deployment = fixture(root, "0.9.26");
+    const candidate = fixture(root, "1.0.0");
+    const store = path.join(deployment, "state/releases");
+    const staged = stageCopyInstaller(candidate, deployment);
+    assert.throws(() => replaceCopyInstaller(deployment), /no active/);
+    selectRelease(staged, store);
+    rmSync(candidate, { recursive: true });
+    replaceCopyInstaller(deployment);
+    assert.equal(verifyRelease(deployment).version, "1.0.0");
+    assert.equal(verifyRelease(staged).version, "1.0.0");
+    replaceCopyInstaller(deployment);
+    assert.equal(activeRelease(store)?.version, "1.0.0");
 });

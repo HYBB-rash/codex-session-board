@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
     copyFileSync,
     cpSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     readdirSync,
     readFileSync,
@@ -21,12 +23,15 @@ import {
     allowErrno,
     publishFile,
     setSystemReleasePermissions,
+    syncPath,
     withTemporaryDirectorySync,
 } from "../system-files.js";
 import {
+    filesMatch,
     needsSessionUpgrade,
     type ReleaseManifest,
     readReleaseManifest,
+    releaseFiles,
     releaseManifestPath,
     releasePlatform,
     verifyRelease,
@@ -159,19 +164,82 @@ function storedRelease(store: string, id: string): ReleaseManifest {
     return verifyStoreRelease(store, path.join(store, id), id);
 }
 
-export function stageCopyInstaller(candidate: string, deployment: string) {
-    needsSessionUpgrade(deployment, releasePlatform());
-    assertRemovalSafe(path.join(deployment, "dist"));
+function pendingCopy(store: string, deployment: string) {
+    return path.join(store, `copy-${sha256File(releaseManifestPath(deployment))}.json`);
+}
+
+function finishCopyExchange(store: string, deployment: string) {
+    const pending = pendingCopy(store, deployment);
+    const info = lstatSync(pending, { throwIfNoEntry: false });
+    if (!info) return;
+    const active = activeRelease(store);
+    if (
+        !info.isFile() ||
+        info.nlink !== 1 ||
+        !active ||
+        sha256File(pending) !== releasePointer(store)?.current
+    )
+        throw new Error("cannot verify the interrupted copy upgrade");
+    if (filesMatch(active.files, releaseFiles(path.join(deployment, "dist")))) {
+        renameSync(pending, releaseManifestPath(deployment));
+        syncPath(deployment);
+    } else {
+        needsSessionUpgrade(deployment, releasePlatform());
+        unlinkSync(pending);
+    }
+    syncPath(store);
+}
+
+function withCopyInstaller<Result>(deployment: string, run: (store: string) => Result) {
     const store = path.join(deployment, "state/releases");
+    if (!existsSync(store)) needsSessionUpgrade(deployment, releasePlatform());
     mkdirSync(store, { recursive: true, mode: 0o700 });
     return withDirectoryLock(
         path.join(store, ".activating"),
         () => {
-            const staged = stageRelease(candidate, store);
-            return path.join(store, staged.id);
+            finishCopyExchange(store, deployment);
+            needsSessionUpgrade(deployment, releasePlatform());
+            assertRemovalSafe(path.join(deployment, "dist"));
+            return run(store);
         },
         "copy upgrade",
     );
+}
+
+export function stageCopyInstaller(candidate: string, deployment: string) {
+    return withCopyInstaller(deployment, (store) =>
+        path.join(store, stageRelease(candidate, store).id),
+    );
+}
+
+export function replaceCopyInstaller(deployment: string) {
+    withCopyInstaller(deployment, (store) => {
+        const id = releasePointer(store)?.current;
+        if (!id) throw new Error("no active copy upgrade");
+        const active = path.join(store, id);
+        verifyRelease(active, releasePlatform(), id);
+        if (id === sha256File(releaseManifestPath(deployment))) return;
+        withTemporaryDirectorySync(path.join(store, ".copy-"), (candidate) => {
+            cpSync(path.join(active, "dist"), path.join(candidate, "dist"), { recursive: true });
+            copyFileSync(releaseManifestPath(active), releaseManifestPath(candidate));
+            verifyRelease(candidate, releasePlatform(), id);
+            syncPath(releaseManifestPath(candidate));
+            const pending = pendingCopy(store, deployment);
+            renameSync(releaseManifestPath(candidate), pending);
+            syncPath(store);
+            execFileSync("/usr/bin/mv", [
+                "--exchange",
+                "--no-copy",
+                "-T",
+                "--",
+                path.join(candidate, "dist"),
+                path.join(deployment, "dist"),
+            ]);
+            syncPath(deployment);
+            finishCopyExchange(store, deployment);
+            verifyRelease(deployment, releasePlatform(), id);
+        });
+    });
 }
 
 export function selectRelease(candidate: string | null, store = releaseStore()): ReleaseManifest {
