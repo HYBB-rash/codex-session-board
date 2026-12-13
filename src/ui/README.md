@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 [Desktop](entry/desktop/mount.ts) mounts in Shadow DOM and opens native conversations. [Web](entry/standalone/web.ts) and [MCP](entry/standalone/mcp.ts) preview replies. All share [mount](mount.tsx), [page](BoardPage.vue) and [controller](controller.ts). All Tasks highlights the [main conversation](../../docs/subsystems/desktop-requests.md). [Card placement](../../docs/subsystems/session-board.md)
 
-The controller rejects stale reads. Account changes and service loss [remount](mount.tsx) the board. Losing one host retires its editors without losing account-bound note drafts. Withdrawn sessions bypass refresh deferral.
+Account changes and service loss [remount](mount.tsx) the board. The [controller](controller.ts) checks session identity and the current visit against the unfiltered active and archive snapshots. A revoked client or a new connection for the same ID retires that session’s editor, preview, transcript, copy dialog, [recent results](archive/recent-results.ts), outstanding reads and notices. Unsent notes remain scoped to their owners. Search and pagination affect presentation only. See the [subscription and rendering regression](../../acceptance/board-interaction-publishing.mjs).
 
 One [health reading](health/banner.tsx) updates empty-column hints, the connection summary, and open details.
 
@@ -14,7 +14,7 @@ One [health reading](health/banner.tsx) updates empty-column hints, the connecti
 
 [Desktop builds](entry/desktop/vite.config.mts) exclude Vue DevTools [timers](../../acceptance/preload-reentry-fixture.cjs).
 
-The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Project search uses [host and directory facts](browse/project-choices.ts) supplied by each caller, so narrowing a list cannot grant eligibility. The form or immediate action retains its own confirmation and recovery boundary.
+The [dropdown boundary](../../scripts/check-dropdown-boundary.mjs) shares presentation and focus handling. Project search uses [host and directory facts](browse/project-choices.ts) supplied by each caller, so narrowing a list cannot grant eligibility. ChatGPT Chat and ChatGPT Work identify origins only. Drafts can select an existing project. Use the native menu for project moves. The form or immediate action retains its own confirmation and recovery boundary.
 
 New sessions and TODOs share [target selection](connection/new/target.ts). New-session recovery reuses the original operation or request ID. The [project panel](projects/ProjectManager.vue) discards reads after close and restores list focus.
 
@@ -28,8 +28,8 @@ The [browser regression](../../acceptance/board-interaction.test.mjs) `session p
 
 [Columns](SessionColumns.vue) share counts, jumps and sorting. Only session columns accept drops. [Session cards](card.tsx) handle pointer and keyboard activation in both placements. [TODO buttons](todo-card.tsx) share markup with separate availability rules.
 
-The [reply preview](preview/ReplyPreview.vue) ties each receipt to the opening that requested it and derives the displayed status from that receipt. Closing and reopening the same card starts another read. A late receipt cannot replace the text currently being read. The newer-reply action remains available if a later snapshot reports the older turn. The [board controller](controller.ts) manages session navigation and allows only one open request at a time. A failed request leaves the preview open for retry. When closing a preview requires focus restoration, it looks up the current visible, enabled title by card ID and falls back to the host filter. The [window host](../runtime/host.ts) owns routing and focus for a native desktop overlay.
+The [reply preview](preview/ReplyPreview.vue) accepts receipts only for its current opening. A stale snapshot preserves the newer-reply option. The [controller](controller.ts) serializes navigation and keeps failed previews retryable. Focus returns to the card title or host picker. The [window host](../runtime/host.ts) owns native overlays.
 
 The editor, previews and board layout use one [card ID selector](session.ts) for focus and scroll restoration. Dismissal and native navigation use different [focus rules](../../docs/subsystems/session-board.md#native-overlay-focus).
 
-The browser cases `preview accepts an empty reply, retries failures and ignores closed requests` and `preview keeps the newer reply offer after a stale snapshot and gates session navigation` cover empty replies, retries, late receipts, stale directory snapshots and navigation confirmation. The [route test](../extensions/desktop/conversation-route.test.ts) `native navigation invalidates a reused conversation even when the router returns to it` covers leaving the target and returning. The [host mount fixture](../../acceptance/verify-host-mount.mjs) checks focus after close when the card DOM has been replaced. An account change or reconnect during that sequence still needs verification on a real desktop.
+[Browser cases](../../acceptance/board-interaction.test.mjs) exercise empty replies, retries and stale receipts. [Route tests](../extensions/desktop/conversation-route.test.ts) cover returning to a conversation. The [mount fixture](../../acceptance/verify-host-mount.mjs) checks focus after DOM replacement. A simultaneous account or connection change still needs verification on a real desktop.
