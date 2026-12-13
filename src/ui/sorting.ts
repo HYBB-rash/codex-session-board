@@ -141,6 +141,7 @@ function confirmedReplyRows(
 interface SortPorts extends Omit<BoardWritePorts, "busy"> {
     canChange(): boolean;
     setSaving(value?: true): void;
+    showSorts(columnSorts: Record<string, SortPreference>): void;
     request(path: "/api/column-sort", body: SortPreference & { state: string }): Promise<unknown>;
 }
 
@@ -150,37 +151,44 @@ interface SortResult {
     preference?: SortPreference;
 }
 
+function confirmedSort(result: SortResult | null, state: string, preference: SortPreference) {
+    const saved = result?.preference;
+    if (
+        result?.ok !== true ||
+        result.state !== state ||
+        !saved ||
+        saved.field !== preference.field ||
+        saved.direction !== preference.direction ||
+        !Number.isSafeInteger(saved.version) ||
+        saved.version < preference.version
+    )
+        throw new Error("排序回执无法确认，请刷新核对。");
+    return saved;
+}
+
 export function createColumnSortSave(ports: SortPorts): SortMenuProps["save"] {
     return async (state, preference) => {
         if (!ports.canChange()) return;
         const previous = ports.snapshot().columnSorts ?? {};
         ports.setSaving(true);
         ports.invalidateSnapshot();
-        ports.snapshot().columnSorts = { ...previous, [state]: preference };
+        const staged = { ...previous, [state]: preference };
+        ports.showSorts(staged);
         try {
             ports.render(state);
             const result = (await ports.request("/api/column-sort", {
                 state,
                 ...preference,
             })) as SortResult | null;
-            const saved = result?.preference;
-            if (
-                result?.ok !== true ||
-                result.state !== state ||
-                !saved ||
-                saved.field !== preference.field ||
-                saved.direction !== preference.direction ||
-                !Number.isSafeInteger(saved.version) ||
-                saved.version < preference.version
-            )
-                throw new Error("排序回执无法确认，请刷新核对。");
-            const data = ports.snapshot();
-            data.columnSorts = { ...previous, [state]: saved };
+            if (ports.snapshot().columnSorts !== staged) return;
+            const saved = confirmedSort(result, state, preference);
+            ports.showSorts({ ...previous, [state]: saved });
             const order = saved.direction === "asc" ? "旧的在前" : "新的在前";
-            const label = data.states[state];
+            const label = ports.snapshot().states[state];
             ports.announce(`${label}已选择${timeLabels[saved.field]}，${order}。`);
         } catch (error) {
-            ports.snapshot().columnSorts = previous;
+            if (ports.snapshot().columnSorts !== staged) return;
+            ports.showSorts(previous);
             ports.announce(errorText(error), true);
         } finally {
             ports.invalidateSnapshot();

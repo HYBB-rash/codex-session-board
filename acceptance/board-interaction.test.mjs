@@ -5164,3 +5164,61 @@ async function restoredPage(host) {
 }
 test("restoring a cached page discards suspended readers and mounts one fresh board", (context) =>
     isolatedWebCheck(context, restoredPage));
+
+async function independentSort(mount) {
+    const panel = document.querySelector("main");
+    const first = {
+        accountScope: "fixture",
+        states: { review: "待审阅" },
+        sessions: [{ ...initialCard(), accessId: "first" }],
+        health: {},
+        projectCatalog: { loaded: true, items: [] },
+    };
+    const newer = {
+        ...first,
+        sessions: [{ ...initialCard(), title: "下一次访问", accessId: "next" }],
+        columnSorts: { review: { field: "created_at", direction: "desc", version: 5 } },
+    };
+    const saving = Promise.withResolvers();
+    const changed = Promise.withResolvers();
+    let reads = 0;
+    let edit;
+    const unmount = mount(
+        panel,
+        async (path, body) => {
+            if (path === "/api/sessions") return [first, newer][reads++] ?? changed.promise;
+            if (path === "/api/column-sort") {
+                edit = body;
+                return saving.promise;
+            }
+            return {};
+        },
+        () => {},
+        { open() {}, close() {} },
+    );
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const trigger = () => find("#column-review .column-sort");
+    try {
+        (await until(trigger, "missing sort control")).click();
+        find('#sort-review [data-direction="asc"]').click();
+        await until(() => edit && trigger().value === "asc", "sort was not staged");
+        requireInBrowser(!first.columnSorts, "sorting altered the published snapshot");
+        find("#refresh").click();
+        await until(
+            () => find(".card-title").textContent.includes("下一次访问"),
+            "new visit missing",
+        );
+        saving.resolve({ ok: true, state: edit.state, preference: { ...edit, version: 1 } });
+        await until(() => reads >= 3 && !trigger().disabled, "sort did not settle");
+        requireInBrowser(
+            newer.columnSorts.review.version === 5 && trigger().value === "desc",
+            "a late sort acknowledgement replaced a newer publication",
+        );
+    } finally {
+        unmount();
+        changed.resolve(newer);
+    }
+}
+test("optimistic sorting and its receipt stay separate from published snapshots", (context) =>
+    desktopBoardCheck(context, independentSort, []));

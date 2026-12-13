@@ -296,6 +296,9 @@ export function startBoardPage(
             ...page,
             canChange: canChangeColumnSort,
             setSaving,
+            showSorts(columnSorts) {
+                accepted.value = { ...snapshot(), columnSorts };
+            },
         });
         return mountBoard(
             {
