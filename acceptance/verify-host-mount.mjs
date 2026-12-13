@@ -8,6 +8,54 @@ import { promisify } from "node:util";
 
 const runtime = resolve(process.argv[2] ?? "dist/runtime");
 const browser = process.env.BOARD_TEST_BROWSER ?? "google-chrome";
+function verifyMenuIntegration({ createModeMenu }) {
+    const surface = document.createElement("div");
+    surface.innerHTML = `<button aria-label="Switch mode Work" aria-expanded="true" aria-controls="test-choices"><span class="sr-only">Work</span></button>
+        <div id="test-choices" role="menu">
+          <div role="menuitem" tabindex="-1"><div><span><span>Work</span><span>ChatGPT</span></span><svg></svg></div></div>
+          <div role="menuitem" tabindex="-1">Codex</div>
+        </div>`;
+    document.body.append(surface);
+    const button = surface.querySelector("button");
+    const menu = surface.querySelector('[role="menu"]');
+    const choice = () => menu.querySelector("[data-codex-enhancer-choice]");
+    let allowed = true;
+    const toggles = [];
+    const mode = createModeMenu(
+        () => allowed,
+        (active) => toggles.push(active),
+    );
+    function observe(value) {
+        surface.setAttribute("data-codex-enhancer-product-mode", value);
+        mode.reconcile(surface, button);
+        if (menu.childElementCount !== 3 || !choice()) throw Error("missing or duplicate mode");
+    }
+    observe("work");
+    const press = (key) =>
+        document.activeElement.dispatchEvent(
+            new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+    menu.children[1].focus();
+    press("ArrowDown");
+    if (document.activeElement !== choice()) throw Error("third mode unreachable");
+    press("Enter");
+    choice().click();
+    allowed = false;
+    menu.firstElementChild.click();
+    allowed = true;
+    menu.children[1].click();
+    observe("work");
+    if (toggles.join() !== "true" || !button.ariaLabel.includes("Enhancer"))
+        throw Error("a repeated, blocked or unconfirmed choice changed the sidebar");
+    observe("codex");
+    const retired = choice();
+    mode.stop();
+    retired.click();
+    if (toggles.join() !== "true,false" || choice() || button.ariaLabel !== "Switch mode Work")
+        throw Error("stopping the menu retained the choice, label or handler");
+    surface.remove();
+}
+
 const fixture = `<!doctype html>
 <meta charset="utf-8">
 <title>Enhancer mount fixture</title>
@@ -102,6 +150,7 @@ const fixture = `<!doctype html>
       new Function("exports", "require", source)(exported, requireFrom(name));
       dependencies.set(modulePath(name), exported);
     }
+    (${verifyMenuIntegration})(requireFrom("./host.js")("./mode-menu.js"));
     const runtime = {};
     new Function("exports", "require", sources["./host.js"])(runtime, requireFrom("./host.js"));
     row.hidden = true;
