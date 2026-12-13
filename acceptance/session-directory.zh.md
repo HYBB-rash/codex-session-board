@@ -87,3 +87,7 @@ node --test acceptance/verify-directory-overlap.mjs
 `e3283bf0` 在[窗口目录回归](session-directory.test.mjs)中保留第一页读取后收到的改名回执，第二页返回的另一条身份也可见。此前任何单条新回执都会导致整批刷新作废。
 
 Chat 与 Work 各模拟一次第二页挂起时的窗口断线。离线快照隐藏全部会话。重新连接后，重复项只有一张卡片，另一条缺少详情的会话保留上次确认状态。旧访问的分页和首发回调均未生效，恢复详情后没有额外保存。这里直接调用窗口的断线处理函数，未模拟真实网络。Electron 夹具另验[宿主断线与重入](work-4b-recovery.zh.md#断线时的窗口与订阅)。
+
+## 选中会话后的来源核对
+
+`9677c6e2` 的[桌面入口回归](../src/extensions/desktop/cloud-client-data.test.ts)模拟选中 Chat 后目录只返回同 ID 的 Work。修复前单条读取能返回该 Work，修复后读取、打开、归档正文和改名均未通过来源核对。请求携带 `expectedOrigin`，显式 `null` 表示 Chat，旧请求可省略该字段。新看板在已选中目标时传递它。原生动作发出后的并发变化仍由原生客户端裁定。
