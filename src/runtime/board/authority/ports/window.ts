@@ -20,5 +20,4 @@ export function createCloudBoard(desktop: DesktopConnection, ports: CloudBoardPo
             ),
     });
 }
-export type { CloudCatalogueSnapshot } from "../cloud-catalog-store.js";
 export type { PendingCloudWrite } from "../cloud-write-journal.js";

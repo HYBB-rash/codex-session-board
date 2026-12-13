@@ -551,9 +551,10 @@ test("a confirmed native archive is recoverable when saving its catalogue result
     assert.deepEqual(saved?.change, change);
     reopened.native.push(archived);
     await reopened.request(desktop, { ...account, kind: "cloud", action: "read", id: boardId });
-    reopened.native.push(account, account);
+    reopened.native.push(account);
     assert.deepEqual(await reopened.request(pending, scope), []);
-    const cached = (await reopened.request(catalogue, scope)) as { conversations: unknown[] };
+    const cached = cloudCatalogueStore(directory).snapshot(scope);
+    assert(cached);
     assert.deepEqual(cached.conversations, [{ ...archived, archiveConfirmedAt: 2000 }]);
 });
 
@@ -671,9 +672,9 @@ test("only an App directory scan can save the enabled workspace catalogue", asyn
     };
     first.native.push(account);
     await first.request(workspace, { accountScope: scope, enabled: true });
-    first.native.push(account);
-    await assert.rejects(first.request(catalogue, scope, saved), /只读/);
-    assert.equal(await first.request(catalogue, scope), null);
+    await assert.rejects(first.request(catalogue, scope, saved), /未知的看板通道/);
+    await assert.rejects(first.request(catalogue, scope), /未知的看板通道/);
+    assert.equal(cloudCatalogueStore(directory).snapshot(scope), null);
 
     const appDirectory = {
         coverage: "local",
@@ -688,17 +689,16 @@ test("only an App directory scan can save the enabled workspace catalogue", asyn
     await first.request(desktop, readDirectory);
 
     const reopened = fixture(directory);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), saved);
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), saved);
     t.mock.timers.tick(1000);
+    reopened.native.push({ ...appDirectory, conversations: [] });
+    const read = (await reopened.request(desktop, readDirectory)) as { conversations: unknown[] };
+    assert.deepEqual(read.conversations, [{ ...saved.conversations[0], storedOnly: true }]);
     const other = { ...account, userId: "other-user" };
+    await assert.rejects(reopened.request(desktop, { ...readDirectory, ...other }), /已停用/);
     reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), saved);
-    reopened.native.push(other);
-    await assert.rejects(reopened.request(catalogue, scope), /App 工作区已变更/);
-    reopened.native.push(account, account);
     await reopened.request(workspace, { accountScope: scope, enabled: false });
-    await assert.rejects(reopened.request(catalogue, scope), /已停用/);
+    await assert.rejects(reopened.request(desktop, readDirectory), /已停用/);
 });
 
 test("a catalogue cannot be saved after its workspace was disabled and re-enabled", async (t) => {
@@ -715,12 +715,12 @@ test("a catalogue cannot be saved after its workspace was disabled and re-enable
     first.native.push(verify.promise);
     const old = first.request(desktop, readDirectory);
     await t.waitFor(() => assert.equal(first.calls(), 2));
-    second.native.push(account, account, account);
+    second.native.push(account, account);
     await second.request(workspace, { ...setting, enabled: false });
     await second.request(workspace, setting);
     verify.resolve(nativeDirectory);
     await assert.rejects(old, /工作区已变更/);
-    assert.equal(await second.request(catalogue, scope), null);
+    assert.equal(cloudCatalogueStore(directory).snapshot(scope), null);
 });
 
 test("a cloud archive confirmation survives reopening before the first catalogue scan", async (t) => {
@@ -753,8 +753,7 @@ test("a cloud archive confirmation survives reopening before the first catalogue
     assert.deepEqual(await first.request(desktop, change), { status: "confirmed", row: confirmed });
 
     const reopened = fixture(directory);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         checkedAt: 0,
         projects: [],
         conversations: [confirmed],
@@ -778,14 +777,14 @@ test("a cloud archive confirmation survives reopening before the first catalogue
         conversations: [{ ...archived, archiveConfirmedAt: 1 }],
     };
     cloudCatalogueStore(directory).merge(scope, incoming);
-    reopened.native.push(account, { status: "confirmed", row: active }, account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    reopened.native.push({ status: "confirmed", row: active });
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...incoming,
         checkedAt: 0,
         conversations: [confirmed],
     });
     await reopened.request(desktop, { ...change, change: { ...change.change, archived: false } });
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...incoming,
         checkedAt: 0,
         conversations: [active],
@@ -842,9 +841,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
             change: edit,
         });
     }
-    const reopened = fixture(directory);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...saved,
         conversations: [confirmed, restored],
     });
@@ -855,8 +852,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
     };
     const earlierRead = { ...saved, checkedAt: 1001, conversations: [chat, work, extra] };
     cloudCatalogueStore(directory).merge(scope, earlierRead);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...earlierRead,
         conversations: [confirmed, restored, extra],
     });
@@ -866,8 +862,7 @@ test("confirmed App edits survive a reopen and a catalogue started before their 
         conversations: [{ ...archived, title: "Newer App title" }, restored],
     };
     cloudCatalogueStore(directory).merge(scope, currentRead);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...currentRead,
         conversations: [{ ...confirmed, title: "Newer App title" }, restored, extra],
     });
@@ -929,8 +924,7 @@ test("another window can confirm a pending cloud archive and immediately restore
     const staleRead = other.request(desktop, read);
     assert.deepEqual(await other.request(desktop, { ...read, observe: true }), confirmed);
     const reopened = fixture(directory);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...saved,
         conversations: [confirmed],
     });
@@ -944,8 +938,7 @@ test("another window can confirm a pending cloud archive and immediately restore
     );
     delayed.resolve(archived);
     assert.deepEqual(await staleRead, archived);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), saved);
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), saved);
 });
 
 test("an observed App change survives reopening without accepting a delayed older observation", async (t) => {
@@ -967,10 +960,10 @@ test("an observed App change survives reopening without accepting a delayed olde
     const observe = { ...read, observe: true };
     const { native, request } = fixture(directory);
     cloudCatalogueStore(directory).merge(scope, saved);
-    native.push(account, archived, account);
+    native.push(account, archived);
     await request(workspace, { accountScope: scope, enabled: true });
     assert.deepEqual(await request(desktop, read), archived);
-    assert.deepEqual(await request(catalogue, scope), saved);
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), saved);
 
     let finishStale!: (result: typeof archived) => void;
     native.push(
@@ -982,9 +975,7 @@ test("an observed App change survives reopening without accepting a delayed olde
     assert.equal(native.length, 0);
     native.push(archived);
     await request(desktop, observe);
-    const reopened = fixture(directory);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...saved,
         conversations: [archived],
     });
@@ -995,8 +986,7 @@ test("an observed App change survives reopening without accepting a delayed olde
     await stale;
     const olderDirectory = { ...saved, checkedAt: 1001 };
     cloudCatalogueStore(directory).merge(scope, olderDirectory);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...saved,
         conversations: [restored],
     });
@@ -1022,8 +1012,7 @@ test("cloud catalogue replies retain their time through summary reads and can be
     await request(workspace, { accountScope: scope, enabled: true });
     await request(desktop, observe);
     const reopened = fixture(directory);
-    reopened.native.push(account);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...snapshot,
         conversations: [{ ...row, recentReplyAt: 18 }],
     });
@@ -1031,16 +1020,16 @@ test("cloud catalogue replies retain their time through summary reads and can be
     const current = { ...row, updatedAt: 50, title: "Renamed" };
     const next = { ...snapshot, checkedAt: Date.now() + 1, conversations: [current] };
     cloudCatalogueStore(directory).merge(scope, next);
-    reopened.native.push({ ...current, activity: null }, account);
+    reopened.native.push({ ...current, activity: null });
     await reopened.request(desktop, observe);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...next,
         conversations: [{ ...current, recentReplyAt: 18 }],
     });
 
-    reopened.native.push({ ...current, activity: { replyAt: null } }, account);
+    reopened.native.push({ ...current, activity: { replyAt: null } });
     await reopened.request(desktop, observe);
-    assert.deepEqual(await reopened.request(catalogue, scope), {
+    assert.deepEqual(cloudCatalogueStore(directory).snapshot(scope), {
         ...next,
         conversations: [{ ...current, recentReplyAt: null }],
     });

@@ -400,14 +400,6 @@ export function createCloudHost(
             if (!allowed(accountKey(owner), scope)) return;
             return confirmations.get(revision) === event ? event.value : undefined;
         },
-        async catalogue(args: readonly unknown[], execute: Execute) {
-            const [scope] = args;
-            if (args.length > 1) throw new Error("云端目录缓存对窗口只读");
-            if (typeof scope !== "string") throw new Error("无效的云端工作区");
-            const account = accountKey(await checkedOwner(scope, execute));
-            requireEnabled(account, scope);
-            return catalogue.snapshot(scope);
-        },
         async setWorkspace(input: unknown, execute: Execute) {
             if (!isRecord(input)) throw new Error("云端工作区设置无效");
             const { accountScope, enabled } = input;

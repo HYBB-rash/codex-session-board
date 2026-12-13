@@ -20,7 +20,7 @@ import { allowErrno, atomicWrite, withRecordLock } from "../../../installer/syst
 import { object } from "../../../object.js";
 import { runBoardStorageWrite } from "./storage-worker.js";
 
-export type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "projects"> & {
+type CloudCatalogueSnapshot = Pick<CloudDirectory, "conversations" | "projects"> & {
     checkedAt: number;
     conflicts?: ThreadId[];
     withdrawn?: ThreadId[];
