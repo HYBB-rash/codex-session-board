@@ -86,6 +86,8 @@ test("board storage bridges share account data and keep their channel permission
     context.after(() => rmSync(directory, { recursive: true, force: true }));
     const desktop = boardStorageChannels(directory, "desktop");
     const official = boardStorageChannels(directory, "official");
+    for (const channels of [desktop, official])
+        assert.equal(channels.has("codex-enhancer:todo-cache"), false);
     const desktopCache = desktop.get("codex-enhancer:task-cache");
     const officialCache = official.get("codex-enhancer:task-cache");
     assert.ok(desktopCache && officialCache);

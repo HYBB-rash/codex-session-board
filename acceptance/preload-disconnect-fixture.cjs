@@ -156,6 +156,8 @@ const ipc = {
                     autoOpen: false,
                 };
             case "codex-enhancer:board-desktop":
+                if (/^(?:todo-|composer-(?:read|status|restore))/.test(input.kind))
+                    retiredIpc.push(input.kind);
                 return desktop(input);
             case "codex_desktop:message-from-view": {
                 const { hostId, request } = input;
