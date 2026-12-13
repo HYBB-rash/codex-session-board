@@ -21,25 +21,33 @@ export function interactionState(
     event?: KeyboardEvent,
 ): InteractionState {
     const state: InteractionState = { surface };
-    const path = event?.composedPath() ?? [];
-    const within = (selector: string) =>
-        path.some((node) => node instanceof Element && node.matches(selector));
     if (surface === "conversation" || surface === "focus") {
         if (visible("[data-codex-enhancer-todo-submit][aria-busy=true]")) state.edit = "saving";
         else if (visible(nativeEditor)) state.edit = "inline";
-    } else if (root?.querySelector("dialog[open]")) state.edit = "editor";
-    if (event?.key !== "Escape" || (surface === "native" && !state.edit)) return state;
+    } else {
+        const dialog = root?.querySelector("dialog[open]");
+        if (dialog) state.edit = dialog.ariaBusy === "true" ? "saving" : "editor";
+    }
+    if (event?.key === "Escape" && (surface !== "native" || state.edit))
+        identifyPopup(state, event, root);
+    return state;
+}
+
+function identifyPopup(state: InteractionState, event: KeyboardEvent, root?: ShadowRoot | null) {
+    const path = event.composedPath();
+    const within = (selector: string) =>
+        path.some((node) => node instanceof Element && node.matches(selector));
     if (
-        root?.querySelector(":popover-open, #reply-reader:not([hidden])") ||
+        root?.querySelector(":popover-open") ||
+        (!state.edit && root?.querySelector("#reply-reader:not([hidden])")) ||
         within(".recent-bubble, [data-action=side-chat-activity][aria-expanded=true]")
     )
         state.popup = "board-popup";
     else if (
         visible(nativePopup) ||
-        within(`dialog, [role=dialog], [role=menu], [${escapeBoundary}]:not(html)`)
+        (!state.edit && within(`dialog, [role=dialog], [role=menu], [${escapeBoundary}]:not(html)`))
     )
         state.popup = "native-popup";
-    return state;
 }
 
 function shortcut(event: KeyboardEvent) {
@@ -47,7 +55,12 @@ function shortcut(event: KeyboardEvent) {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     if (key === "k" && !event.shiftKey) return "native-search";
-    if (key === "b" && !event.shiftKey) return "native-navigation";
+    if (
+        key === "b" &&
+        !event.shiftKey &&
+        !(event.target instanceof HTMLElement && event.target.isContentEditable)
+    )
+        return "native-navigation";
     return;
 }
 

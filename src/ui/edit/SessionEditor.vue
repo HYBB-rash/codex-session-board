@@ -3,6 +3,7 @@
     ref="dialog"
     id="editor"
     aria-labelledby="editor-heading"
+    :aria-busy="busy"
     :closedby="busy ? 'none' : 'closerequest'"
     @keydown.esc="busy && $event.preventDefault()"
     @cancel.prevent="cancel"
@@ -66,8 +67,10 @@ import { type Choice, Selection } from "../shared/selection";
 import { failedEdit, readDraft, writeDraft } from "./drafts";
 import { type EditorPorts, stateEdit } from "./edits";
 
+const props = defineProps<{ confirmBeforeClose?: boolean }>();
 const dialog = ref<HTMLDialogElement>();
 type Edit = {
+    visit: symbol;
     card: BoardSession;
     ports: EditorPorts;
     fixedState: "deferred" | undefined;
@@ -107,13 +110,13 @@ async function open(
 ) {
     if (active.value || !dialog.value || !ports.present(card)) return;
     const fixedState = typeof target === "object" ? target.fixedState : undefined;
-    active.value = { card, ports, fixedState };
+    active.value = { card, ports, fixedState, visit: Symbol() };
     states.value = options;
     retained = readDraft(card);
     editedNote.value = retained ?? undefined;
     const recovery = failedEdit(card);
     editedDeferReason.value = recovery?.deferReason;
-    title.value = card.title;
+    title.value = recovery?.title ?? card.title;
     state.value = (typeof target === "string" ? target : fixedState) || recovery?.state || editorState(card);
     failed.value = Boolean(recovery);
     notice.value = recovery?.message ?? (retained === null ? "" : "已恢复上次未保存的备注，请核对当前状态后保存。");
@@ -126,10 +129,26 @@ async function open(
 watch(
     () => active.value && !active.value.ports.present(active.value.card),
     (revoked) => {
-        if (revoked) dismiss();
+        if (revoked) {
+            retainInterruptedEdit();
+            dismiss();
+        }
     },
     { flush: "sync" },
 );
+
+function retainInterruptedEdit() {
+    const card = session.value;
+    if (!props.confirmBeforeClose || !card) return;
+    const renamed = title.value !== card.title;
+    if (!renamed && editedDeferReason.value === undefined && state.value === editorState(card)) return;
+    failedEdit(card, {
+        state: state.value,
+        deferReason: deferReason.value,
+        ...(renamed && { title: title.value }),
+        message: "已恢复上次未完成的编辑，请核对后保存。",
+    });
+}
 
 function changeNote(value: string) {
     editedNote.value = value;
@@ -139,6 +158,7 @@ function changeNote(value: string) {
 function cancel() {
     if (busy.value || !session.value) return;
     writeDraft(session.value, retained);
+    if (props.confirmBeforeClose) failedEdit(session.value, null);
     dismiss();
 }
 
@@ -168,6 +188,7 @@ function reasonForSave() {
 
 function applyLatest(edit: Edit, latest: BoardSession) {
     if (active.value !== edit) return;
+    if (title.value === edit.card.title) title.value = latest.title;
     active.value = { ...edit, card: latest };
     if (!states.value[state.value] && state.value !== "auto") state.value = edit.fixedState || editorState(latest);
     failed.value = false;
@@ -226,7 +247,7 @@ async function rename() {
             notice.value = errorText(error);
         }
     } finally {
-        busy.value = false;
+        if (active.value?.visit === edit.visit) busy.value = false;
     }
 }
 
@@ -237,7 +258,7 @@ async function refresh(edit: Edit) {
     } catch (error) {
         if (active.value === edit) notice.value = errorText(error);
     } finally {
-        busy.value = false;
+        if (active.value?.visit === edit.visit) busy.value = false;
     }
 }
 
@@ -246,28 +267,48 @@ async function submit(action: "save" | "refresh") {
     if (!edit || busy.value) return;
     const { card, ports } = edit;
     if (action === "refresh") return refresh(edit);
+    if (props.confirmBeforeClose && ports.rename && card.canRename && title.value !== card.title) {
+        notice.value = "请先保存标题，或将标题改回原值。";
+        return;
+    }
     const reason = reasonForSave();
-    if (reason === "") return;
+    if (reason !== "") await saveEdit(edit, reason);
+}
+
+async function saveEdit(edit: Edit, reason: string | undefined) {
+    const { card, ports } = edit;
+    const current = () => !props.confirmBeforeClose || active.value?.visit === edit.visit;
     const stateChoice = state.value;
     const content = note.value;
     const target = card.lifecycleManaged ? (stateChoice === "auto" ? null : stateChoice) : undefined;
     const request = stateEdit(card, target, content, reason);
     writeDraft(card, content);
-    const saving = ports.save(card, request);
-    dismiss();
+    busy.value = true;
     try {
+        const saving = ports.save(card, request);
+        if (!props.confirmBeforeClose) dismiss();
         await saving;
+        if (!current()) return;
         writeDraft(card, null);
         failedEdit(card, null);
+        if (props.confirmBeforeClose) dismiss();
     } catch (error) {
+        if (!current()) return;
         const message = `修改未保存，草稿已保留。${errorText(error)}`;
+        if (props.confirmBeforeClose) {
+            failed.value = true;
+            notice.value = message;
+        }
         failedEdit(card, { state: stateChoice, deferReason: reason ?? "", message });
         ports.failed(message, card);
+    } finally {
+        if (active.value?.visit === edit.visit) busy.value = false;
     }
 }
 
-defineExpose({ open, close: () => dialog.value?.close() });
+defineExpose({ open });
 onBeforeUnmount(() => {
+    retainInterruptedEdit();
     active.value = undefined;
 });
 </script>

@@ -903,6 +903,12 @@ async function checkProjectManagement({ find, child }, { calls }) {
     await until(submit, "create did not open");
     fill(0, "新增项目");
     fill(1, "/tmp/created");
+    find(".project-manager-header button").click();
+    requireInBrowser(
+        manager()?.getAttribute("closedby") === "closerequest" &&
+            find(".project-manager-form input").value === "新增项目",
+        "the panel close bypassed project editing",
+    );
     submit().click();
     await until(
         () => find(".project-manager-row")?.textContent.includes("新增项目") && create()?.disabled,
@@ -3042,6 +3048,168 @@ test("desktop session and TODO card priority controls support focus, failure and
         checkPriorityRetry,
         checkRevokedPriority,
     ]));
+
+async function pendingEditFixture(mount) {
+    const card = { ...initialCard(), accountScope: "d".repeat(64) };
+    const writes = [];
+    const panel = document.querySelector("main");
+    const request = async (path, body) => {
+        if (path === "/api/state") {
+            const pending = Promise.withResolvers();
+            writes.push({ body, ...pending });
+            return pending.promise;
+        }
+        if (path === "/api/sessions")
+            return {
+                accountScope: card.accountScope,
+                states: { review: "待审阅", deferred: "待处理" },
+                sessions: [{ ...card }],
+                health: { connected: true, nativeVerified: true },
+                projectCatalog: { loaded: true, items: [] },
+            };
+        return {};
+    };
+    const unmount = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const open = async () => {
+        (await until(() => find('[data-action="adjust"]:enabled'), "adjust missing")).click();
+        return until(() => find("#editor[open] #note"), "editor missing");
+    };
+    try {
+        const note = await open();
+        note.value = "等待回执的编辑";
+        note.dispatchEvent(new Event("input", { bubbles: true }));
+        const dialog = find("#editor");
+        find("#save").click();
+        find("#edit-form").requestSubmit();
+        await until(
+            () => writes.length && dialog.ariaBusy === "true",
+            "save released the editor before its receipt",
+        );
+        dialog.requestClose();
+        find("#cancel").click();
+        const esc = new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+        });
+        requireInBrowser(
+            !note.dispatchEvent(esc) && dialog.open && note.readOnly && writes.length === 1,
+            "cancel or duplicate submit bypassed saving",
+        );
+        writes[0].reject(Error("故障回执"));
+        await until(
+            () => find("#notice").textContent.includes("故障回执"),
+            "receipt failure missing",
+        );
+        requireInBrowser(
+            dialog.open && !note.readOnly && note.value === "等待回执的编辑",
+            "lost failed edit",
+        );
+        find("#cancel").click();
+        requireInBrowser(
+            !dialog.open && (await open()).value === card.note,
+            "cancel leaked the rejected draft",
+        );
+        note.value = "仅保存一次";
+        note.dispatchEvent(new Event("input", { bubbles: true }));
+        find("#save").click();
+        await until(
+            () => writes.length === 2 && dialog.open,
+            "retry did not await its own receipt",
+        );
+        card.note = writes[1].body.note;
+        card.version++;
+        writes[1].resolve({ ok: true, session: card });
+        await until(() => !dialog.open, "a confirmed save did not release the editor");
+        requireInBrowser(
+            (await open()).value === "仅保存一次" && writes.length === 2,
+            "saved note was replaced",
+        );
+    } finally {
+        unmount();
+    }
+}
+
+test("desktop editor retains ownership through failure, cancel and a single confirmed save", (context) =>
+    desktopBoardCheck(context, pendingEditFixture, []));
+
+async function retiredEditFixture(mount) {
+    const card = { ...initialCard(), accountScope: "e".repeat(64) };
+    const writes = [];
+    const other = { ...card, id: "other", threadId: "other", title: "另一条会话" };
+    let online = true;
+    const panel = document.querySelector("main");
+    const request = async (path) => {
+        if (path === "/api/state") {
+            const pending = Promise.withResolvers();
+            writes.push(pending);
+            return pending.promise;
+        }
+        if (path === "/api/sessions")
+            return {
+                accountScope: card.accountScope,
+                states: { review: "待审阅", deferred: "待处理" },
+                sessions: online ? [{ ...card }, other] : [other],
+                health: { connected: true, nativeVerified: true },
+                projectCatalog: { loaded: true, items: [] },
+            };
+        return {};
+    };
+    const unmount = mount(panel, request, () => {}, { open() {}, close() {} });
+    const root = panel.firstElementChild.shadowRoot;
+    const find = (selector) => root.querySelector(selector);
+    const row = (record) => find(`article[data-id="${record.id}"]`);
+    const edit = async (record, value) => {
+        const note = await openRemoteNote(root, () => row(record)?.querySelector(".card-title"));
+        const previous = note.value;
+        note.value = value;
+        note.dispatchEvent(new Event("input", { bubbles: true }));
+        return previous;
+    };
+    try {
+        await edit(card, "断开前");
+        find("#save").click();
+        await until(() => writes[0], "first save missing");
+        online = false;
+        find("#refresh").click();
+        await until(() => !find("#editor[open]") && !row(card), "lost access left a saving editor");
+        online = true;
+        find("#refresh").click();
+        await until(() => row(card), "missing reconnected card");
+        requireInBrowser(
+            row(card).querySelector('[data-action="adjust"]').disabled,
+            "unconfirmed write allowed a duplicate",
+        );
+        await edit(other, "恢复后");
+        find("#save").click();
+        await until(() => writes[1], "second save missing");
+        writes[0].reject(Error("迟到的失败"));
+        await until(
+            () => !row(card)?.querySelector('[data-action="adjust"]')?.disabled,
+            "old write did not settle",
+        );
+        requireInBrowser(
+            find("#editor").open &&
+                find("#note").readOnly &&
+                find("#note").value === "恢复后" &&
+                !find("#notice").textContent.includes("迟到"),
+            "old failure ended a new save",
+        );
+        writes[1].resolve({ ok: true, session: { ...other, note: "恢复后", version: 4 } });
+        await until(() => !find("#editor[open]"), "current receipt did not release the editor");
+        requireInBrowser(
+            (await edit(card, "重新核对")) === "断开前",
+            "disconnect discarded pending content",
+        );
+    } finally {
+        unmount();
+    }
+}
+
+test("a disconnected editor protects its draft without ending the next active save", (context) =>
+    desktopBoardCheck(context, retiredEditFixture, [openRemoteNote]));
 
 async function disconnectedEditorFixture(mount) {
     const host = { hostId: "remote-ssh:fixture", hostLabel: "测试主机" };

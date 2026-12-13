@@ -5,11 +5,12 @@
     aria-labelledby="project-manager-title"
     @cancel="cancel"
     @close="clear"
-    :closedby="busy ? 'none' : 'any'">
+    :aria-busy="busy"
+    :closedby="busy ? 'none' : editor ? 'closerequest' : 'any'">
     <section class="project-manager-content" :aria-busy="busy || loading">
         <header class="project-manager-header wrap-row">
             <h2 id="project-manager-title">{{ title }}</h2>
-            <button type="button" class="quiet" :disabled="busy" @click="close">关闭</button>
+            <button type="button" class="quiet" :disabled="busy || !!editor" @click="close">关闭</button>
         </header>
         <form v-if="editor" class="project-manager-form" @submit.prevent="submit">
             <p class="project-host">{{ editedHost?.label }}</p>
@@ -266,7 +267,7 @@ function clear() {
 }
 
 function close() {
-    if (!busy.value) dialog.value?.close();
+    if (!busy.value && !editor.value) dialog.value?.close();
 }
 
 function cancel(event: Event) {

@@ -70,7 +70,7 @@
         </ul>
     </details>
 </div>
-<div class="task-editor"><SessionEditor :key="model?.accountScope ?? ''" ref="editor" /></div>
+<div class="task-editor"><SessionEditor :key="model?.accountScope ?? ''" ref="editor" confirm-before-close /></div>
 </template>
 
 <script setup lang="ts">

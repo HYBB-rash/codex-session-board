@@ -899,6 +899,9 @@ const fixture = `<!doctype html>
         await openWideConversation(() => { throw new Error("left the editor"); }) ||
         !editorDialog.open || !editorDialog.isConnected || editorDialog.firstChild.value !== "unsaved")
       throw new Error("a command, click or parent action bypassed the open board editor");
+    editorDialog.ariaBusy = "true";
+    if (escapeFrom(editorDialog.firstChild) || canSwitch() || !editorDialog.open || !covered.isConnected)
+      throw new Error("a save lost the board to Escape or mode selection");
     editorDialog.close();
     editorDialog.remove();
     if (!canSwitch() || !wideHost.canSwitchMode() || !modeControl.dispatchEvent(pointer()))
