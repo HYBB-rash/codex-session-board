@@ -931,20 +931,34 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             : undefined;
     }
 
+    function withdrawAccount(previous: BoardAccountContext | undefined) {
+        if (!previous || previous[accountVisit] !== runtime.context?.[accountVisit]) return;
+        runtime.context = undefined;
+        runtime.accountScope = null;
+        runtime.runtimeDirty.clear();
+        stoppedTurns.clear();
+        sideChats.clear();
+        ports.authority(undefined);
+        publishSnapshot();
+    }
+
+    async function readAccount(previous = runtime.context) {
+        try {
+            return await desktop.context();
+        } catch (error) {
+            withdrawAccount(previous);
+            throw error;
+        }
+    }
+
     async function prepareBoardAccount(): Promise<BoardAccountContext> {
-        const context = await desktop.context();
+        const context = await readAccount();
         const account = accountKey(context);
         const previous = runtime.context;
         const visit =
             previous && account === accountKey(previous) ? previous[accountVisit] : undefined;
         const switched = visit === undefined;
-        if (switched && previous) {
-            runtime.context = undefined;
-            runtime.accountScope = null;
-            sideChats.clear();
-            ports.authority(undefined);
-            publishSnapshot();
-        }
+        if (switched) withdrawAccount(previous);
         const startingRevision = cloudSettingsRevision;
         const settings = await ports.settings(account);
         if (switched || settings.taskState !== runtime.settings.taskState)
@@ -975,9 +989,11 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     async function refreshBoardHosts(context: SidebarContext, account: string) {
         const hosts = await desktop.discoverHosts();
         await Promise.all(hosts.map((host) => refreshHost(host, context)));
+        requireAccountVisit(context);
         await Promise.all(hosts.filter(isSshHost).map((host) => finishSshTasks(host, context)));
         if (projectManagementEnabled()) await refreshProjectDiscovery(context, account);
         else runtime.projectAliases = [];
+        requireAccountVisit(context);
         if (runtime.settings.taskState === "host") await refreshTaskRoutes(context);
         requireAccount(account);
         return hosts.filter(
@@ -2221,7 +2237,40 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return pending;
     }
 
-    function snapshot() {
+    function snapshot(): ReturnType<typeof activeSnapshot> & { offline?: boolean } {
+        if (runtime.context) return activeSnapshot();
+        return {
+            offline: true,
+            accountScope: "",
+            hostTaskState: true,
+            migrationRequired: false,
+            recentResults: false,
+            states: visibleStates("four"),
+            sessions: [],
+            recoveringSessions: [],
+            archivedSessions: [],
+            health: {
+                ...health(localHostId, undefined),
+                nativeConnections: false,
+                remoteRegistry: [],
+                remoteHosts: [],
+                unsupportedRemoteHosts: [],
+                remoteConnections: [],
+            },
+            projectCatalog: {
+                loaded: false,
+                items: [],
+                remoteHosts: [],
+                error: undefined,
+                cached: false,
+            },
+            recentReplySort: false,
+            columnSorts: {},
+            pendingDrafts: [],
+        };
+    }
+
+    function activeSnapshot() {
         const local = runtime.hosts.get(localHostId);
         const states = visibleStates(runtime.settings.mode);
         const boardSessions: Card[] = [];
@@ -2484,9 +2533,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         expected: SidebarContext = requiredContext(),
     ): Promise<BoardAccountContext> {
         const account = accountKey(expected);
-        const context = await desktop.context();
+        requireAccountVisit(expected);
+        const context = await readAccount();
         const visit = requireAccountVisit(expected);
-        if (account !== accountKey(context)) throw new Error("Codex 账号已变更");
+        if (account !== accountKey(context)) {
+            withdrawAccount(runtime.context);
+            throw new Error("Codex 账号已变更");
+        }
         return bindAccountVisit(context, visit);
     }
 
@@ -4568,7 +4621,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             signal?.throwIfAborted();
             let previous: string | undefined;
             const update = () => {
-                if (!runtime.context) return;
+                if (!runtime.context && previous === undefined) return;
                 const next = snapshot();
                 const key = JSON.stringify(next, (name, value) =>
                     ["lastScanAt", "lastSuccessAt", "taskStateConfirmedAt", "capturedAt"].includes(

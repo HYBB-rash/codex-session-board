@@ -283,7 +283,9 @@ test("the desktop board can display its verified workspace while native thread d
         await assert.rejects(service.desktopSnapshot(), /Codex 账号已变更/);
         native.accountId = "account";
         listing.resolve({ data: [row(first)], nextCursor: null });
-        await refresh;
+        await assert.rejects(refresh, /账号已变更/);
+        assert.equal(visible.at(-1), 0);
+        await service.refresh();
         assert.equal(visible.at(-1), 1);
 
         native.accountId = "another-account";
@@ -2835,7 +2837,8 @@ for (const change of ["new turn", "new connection", "new account", "failed read"
         if (change === "new connection") reconnectLocal(attempt.desktop);
         if (change === "new account") attempt.native.accountId = "replacement";
         if (change === "failed read") attempt.failRead();
-        await resume();
+        if (change === "new account") await assert.rejects(resume(), /账号已变更/);
+        else await resume();
         assert.ok(["newInput", "rejected"].includes(await outcome));
         assert.deepEqual(attempt.writes, []);
     });
@@ -2918,7 +2921,10 @@ for (const result of ["same turn", "unavailable", "new connection", "new account
             await assert.rejects(opening);
             assert.deepEqual(opened, []);
         }
-        await scan;
+        if (result === "new account") {
+            await assert.rejects(scan, /账号已变更/);
+            assert.equal(service.snapshot().offline, true);
+        } else await scan;
     });
 }
 
@@ -5109,8 +5115,9 @@ test("a late second Codex page cannot publish either page after an account switc
     const initial = service.snapshot().accountScope;
     native.accountId = "next";
     release.resolve();
-    await pending;
+    await assert.rejects(pending, /账号已变更/);
     const discarded = service.snapshot();
+    assert.equal(discarded.offline, true);
     assert.equal(discarded.health.scanComplete, false);
     assert.deepEqual([...discarded.sessions, ...discarded.recoveringSessions], []);
     await service.refresh();
@@ -6242,4 +6249,43 @@ test("an execution receipt copied to a different thread, ledger or account canno
         await writeFile(file, JSON.stringify(wrong));
         await assert.rejects(store.read(target, first, 1), /执行证据/);
     }
+});
+
+test("loss of the account during a read revokes the published visit before any replacement discovery", async (context) => {
+    const { native, service, desktop } = fixture(context);
+    const thread = row(first, { status: { type: "idle" }, updatedAt: Date.now() / 1000 });
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    native.history = () => [
+        { id: "closed", status: "completed", items: [{ type: "userMessage", id: "known" }] },
+    ];
+    await service.refresh();
+    const before = service.snapshot().sessions[0];
+    assert(before?.canArchive);
+    const receipts: ReturnType<typeof service.snapshot>[] = [];
+    context.after(service.subscribe((current) => receipts.push(current)));
+    const original = desktop.context;
+    const pause = deferred<void>();
+    desktop.context = async () => {
+        await pause.promise;
+        throw new Error("账号不可用");
+    };
+    const reading = service.desktopSnapshot();
+    const denied = assert.rejects(reading, /账号不可用/);
+    pause.resolve();
+    await denied;
+    assert.equal(service.accountScope(), undefined);
+    const retired = receipts.at(-1);
+    assert(retired && retired.accountScope === "");
+    assert.deepEqual(retired.sessions, []);
+    assert.deepEqual(retired.recoveringSessions, []);
+    assert.deepEqual(retired.archivedSessions, []);
+    assert.equal(retired.health.connected, false);
+    assert.equal(service.nativeSendTarget(localHostId, first), undefined);
+    desktop.context = original;
+    await service.refresh();
+    const restored = service.snapshot().sessions[0];
+    assert(restored?.canArchive);
+    assert.notEqual(restored.accessId, before.accessId);
+    await assert.rejects(service.request("/api/archive", archiveClick(before)));
 });
