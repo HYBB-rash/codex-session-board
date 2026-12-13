@@ -3,7 +3,7 @@ module.exports = function observeNativeSubmit(action) {
     function onAction(event) {
         if (event.type === "keydown" && event.key !== "Enter") return;
         if (event.type === "click" && !event.target.closest('button[aria-label="Send"]')) return;
-        events.push(event.type);
+        events.push({ type: event.type, trusted: event.isTrusted });
     }
     if (action === "start") {
         window.readNativeSubmitEvents = () => {

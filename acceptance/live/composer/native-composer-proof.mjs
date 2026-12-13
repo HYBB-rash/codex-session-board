@@ -58,19 +58,34 @@ export function assertFirstTurn({
         ),
     );
     assert.equal(sent.length, 1);
-    if (attachments) {
-        assert.equal(sent[0].model, "gpt-6.1-sol");
-        assert.equal(sent[0].reasoning.effort, "medium");
-        assert.ok(prompt.includes(attachments.file));
-        const images = users[0].content.filter(({ type }) => type === "localImage");
-        assert.equal(images.length, 1);
-        assert.ok(prompt.includes(images[0].path));
-        const modelImages = sent[0].input.flatMap(
-            ({ content }) => content?.filter(({ type }) => type === "input_image") ?? [],
-        );
-        assert.equal(modelImages.length, 1);
-        assert.equal(modelImages[0].image_url, `data:image/png;base64,${attachments.png}`);
-    }
+    if (attachments) assertAttachments(attachments, sent[0], prompt, users[0]);
+    verifyStarts(desktopLog, draft, threadId);
+    return {
+        threadId,
+        draft,
+        turnId: turn.id,
+        messageId: users[0].clientId,
+        cwd: thread.cwd,
+        projectId: thread.projectId,
+        model: sent[0].model,
+    };
+}
+
+function assertAttachments(attachments, request, prompt, user) {
+    assert.equal(request.model, "gpt-6.1-sol");
+    assert.equal(request.reasoning.effort, "medium");
+    assert.ok(prompt.includes(attachments.file));
+    const images = user.content.filter(({ type }) => type === "localImage");
+    assert.equal(images.length, 1);
+    assert.ok(prompt.includes(images[0].path));
+    const modelImages = request.input.flatMap(
+        ({ content }) => content?.filter(({ type }) => type === "input_image") ?? [],
+    );
+    assert.equal(modelImages.length, 1);
+    assert.equal(modelImages[0].image_url, `data:image/png;base64,${attachments.png}`);
+}
+
+function verifyStarts(desktopLog, draft, threadId) {
     for (const method of ["thread/start", "turn/start"]) {
         const rows = starts(desktopLog, method);
         assert.equal(rows.length, method === "thread/start" && draft ? 2 : 1, `${method} count`);
@@ -82,13 +97,4 @@ export function assertFirstTurn({
 
         if (method === "turn/start") assert.ok(fields.includes(`conversationId=${threadId}`));
     }
-    return {
-        threadId,
-        draft,
-        turnId: turn.id,
-        messageId: users[0].clientId,
-        cwd: thread.cwd,
-        projectId: thread.projectId,
-        model: sent[0].model,
-    };
 }

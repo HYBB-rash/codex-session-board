@@ -30,6 +30,15 @@ async function selectModelAndEffort() {
     await focus();
 }
 
+async function dropFile(point, fixture) {
+    for (const type of ["dragEnter", "dragOver", "drop"])
+        await send("Input.dispatchDragEvent", {
+            type,
+            ...point,
+            data: { items: [], files: [fixture], dragOperationsMask: 1 },
+        });
+}
+
 export async function prepareAttachments() {
     await selectModelAndEffort();
     await button("Add files and more");
@@ -46,6 +55,12 @@ export async function prepareAttachments() {
         throw error;
     });
     await focus();
+    await pasteImage();
+    await verifyFile();
+    return { png, file: fixture };
+}
+
+async function pasteImage() {
     await call((base64) => {
         const editable = [
             ...document.querySelectorAll(".ProseMirror[contenteditable=true]"),
@@ -64,23 +79,22 @@ export async function prepareAttachments() {
             }),
         );
     }, png);
+}
+
+const fixture = "/home/tester/composer-fixture.txt";
+
+async function verifyFile() {
     const image = () =>
         evaluate(
             `[...document.querySelectorAll('img')].some(x=>x.checkVisibility() && /^(blob:|data:image)/.test(x.src))`,
         );
     await until(image, "visible native attached image");
-    const fixture = "/home/tester/composer-fixture.txt";
     const fileBytes = "real file attachment in isolated profile";
     await writeFile(fixture, fileBytes, { flag: "wx" });
     const point = await evaluate(
         `(() => {const rect=${editor}.getBoundingClientRect();return {x:rect.x + rect.width/2, y:rect.y + rect.height/2}})()`,
     );
-    for (const type of ["dragEnter", "dragOver", "drop"])
-        await send("Input.dispatchDragEvent", {
-            type,
-            ...point,
-            data: { items: [], files: [fixture], dragOperationsMask: 1 },
-        });
+    await dropFile(point, fixture);
     const fileChip = () =>
         evaluate(
             `Boolean(document.querySelector('button[aria-label="Remove composer-fixture.txt"]'))`,
@@ -89,13 +103,7 @@ export async function prepareAttachments() {
     await button("Remove composer-fixture.txt");
     await until(async () => !(await fileChip()), "native file chip removed");
     assert.ok(await image());
-    for (const type of ["dragEnter", "dragOver", "drop"])
-        await send("Input.dispatchDragEvent", {
-            type,
-            ...point,
-            data: { items: [], files: [fixture], dragOperationsMask: 1 },
-        });
+    await dropFile(point, fixture);
     await until(fileChip, "native file chip reattached");
     mark("ordinary-attachments", { image: true, file: true, plan: true });
-    return { png, file: fixture };
 }

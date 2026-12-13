@@ -13,12 +13,15 @@ import {
     press,
     pressEnter,
     ready,
+    send,
     sendButton,
     type,
 } from "./native-composer-ui.mjs";
 import { prepareWorktree, proveWorktree } from "./native-composer-worktree.mjs";
 
 export async function ordinarySend(scenario) {
+    assert.equal(process.cwd(), "/home/tester/runtime");
+    assert.ok(["ordinary", "enter", "windows", "worktree", "attachments"].includes(scenario));
     await ready();
     if (scenario === "windows") return twoWindows();
     const project = scenario === "worktree" ? await prepareWorktree() : undefined;
@@ -36,10 +39,21 @@ export async function ordinarySend(scenario) {
     await unsent(project);
     await call(observeNativeSubmit, "start");
     if (scenario === "enter") await pressEnter();
-    else await evaluate(`${sendButton}.click()`);
+    else {
+        const point = await evaluate(
+            `(()=>{const rect=${sendButton}.getBoundingClientRect();return {x:rect.x+rect.width/2, y:rect.y+rect.height/2}})()`,
+        );
+        for (const type of ["mousePressed", "mouseReleased"])
+            await send("Input.dispatchMouseEvent", {
+                type,
+                ...point,
+                button: "left",
+                clickCount: 1,
+            });
+    }
     const proof = await readFirstTurn(marker, project, attachments);
     assert.deepEqual(await call(observeNativeSubmit, "read"), [
-        scenario === "enter" ? "keydown" : "click",
+        { type: scenario === "enter" ? "keydown" : "click", trusted: true },
     ]);
     if (scenario === "worktree") await proveWorktree(proof);
 

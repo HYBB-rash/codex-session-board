@@ -20,7 +20,7 @@ mkdir -p "$CODEX_HOME" "$root/state/session-board" "$HOME/runtime/logs"
 cp "$(dirname "$0")"/native-composer-{*.mjs,callback-fixture.cjs} "$HOME/runtime/"
 cd "$HOME/runtime"
 ln -s "$candidate/dist" dist
-printf '{"port":18767}\n' > "$root/state/session-board/config.json"
+printf '{"port":18767,"taskState":"host"}\n' > "$root/state/session-board/config.json"
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > "$CODEX_HOME/auth.json"
 cat > "$CODEX_HOME/config.toml" <<'CONFIG'
 model_provider = "fixture"

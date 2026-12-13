@@ -35,7 +35,7 @@ install -m 644 /suite/native-composer-*.mjs /suite/native-composer-callback-fixt
 export APP_BUILD=$(jq -r .version "$CODEX_ENHANCER_SOURCE/resources/linux-package-metadata.json")
 node dist/bin/codex-enhancer.js install --copy
 mkdir -p state/codex-home state/session-board
-printf '{"port":18767}\n' > state/session-board/config.json
+printf '{"port":18767,"taskState":"host"}\n' > state/session-board/config.json
 printf '{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key-not-secret"}\n' > state/codex-home/auth.json
 cat > state/codex-home/config.toml <<'CONFIG'
 model_provider = "fixture"
