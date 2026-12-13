@@ -7,7 +7,7 @@ fi
 candidate=$(realpath "${1:?extracted Linux candidate}")
 export COMPOSER_LIVE_SCENARIO=${2:?scenario} APP_BUILD=${3:?expected RPM build}
 case $COMPOSER_LIVE_SCENARIO in
-    ordinary|enter|attachments|worktree|windows) ;;
+    ordinary|enter|attachments|worktree|windows|stop|lifecycle) ;;
     *) exit 2 ;;
 esac
 [[ $(rpm -q chatgpt) == "chatgpt-$APP_BUILD-1.x86_64" ]]
@@ -17,7 +17,14 @@ unset WAYLAND_DISPLAY XAUTHORITY XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XD
 root="$HOME/.local/share/codex-enhancer/official"
 cli="$candidate/dist/bin/codex-enhancer.js"
 mkdir -p "$CODEX_HOME" "$root/state/session-board" "$HOME/runtime/logs"
-cp "$(dirname "$0")"/native-composer-{*.mjs,callback-fixture.cjs} "$HOME/runtime/"
+suite=$(realpath "$(dirname "$0")")
+cp "$suite"/native-composer-{*.mjs,callback-fixture.cjs} "$HOME/runtime/"
+if [[ $COMPOSER_LIVE_SCENARIO == stop || $COMPOSER_LIVE_SCENARIO == lifecycle ]]; then
+    cp "$suite"/../sidebar/*.mjs "$HOME/runtime/"
+    ln -s "$root/state/session-board" "$HOME/runtime/state/session-board"
+    mkdir -p "$CODEX_HOME/rules"
+    printf '%s\n' 'prefix_rule(pattern=["echo"], decision="prompt", justification="Isolated lifecycle test")' > "$CODEX_HOME/rules/default.rules"
+fi
 cd "$HOME/runtime"
 ln -s "$candidate/dist" dist
 printf '{"port":18767,"taskState":"host"}\n' > "$root/state/session-board/config.json"
@@ -69,7 +76,12 @@ cat "$root/state/official/launch.json" "$root/state/official/board.json"
 APP_CDP_PORT=$(head -1 "$HOME/.config/Codex/DevToolsActivePort")
 export APP_CDP_PORT
 ln -s "$root/logs/official.log" logs/desktop.log
-node native-composer-fidelity.mjs
+if [[ $COMPOSER_LIVE_SCENARIO == stop || $COMPOSER_LIVE_SCENARIO == lifecycle ]]; then
+    LIFECYCLE_LIVE=$COMPOSER_LIVE_SCENARIO node native-sidebar.mjs
+else
+    node native-composer-fidelity.mjs
+fi
 node "$cli" official status | tee logs/status.json
 jq -e '.app.running and .board.running and .board.injected' logs/status.json
-node "$cli" official stop
+node "$cli" official stop | tee logs/stopped.json
+jq -e '.stopped.app and .stopped.board' logs/stopped.json
