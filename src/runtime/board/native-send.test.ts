@@ -152,3 +152,64 @@ test("account changes and host reconnects invalidate old send attempts", (t) => 
     board.receive({ type: "codex-app-server-connection-changed", state: "connected" });
     assert.equal(board.state(), "review");
 });
+
+test("a user stop requires a direct native action and matching live route, turn and receipt", (t) => {
+    const life = new AbortController();
+    t.after(() => life.abort());
+    const desktop = createDesktopConnection(
+        {
+            bootstrap: () => ({ catalogHostIds: [localHostId, remote] }),
+            send: async () => {},
+            sidebar: async () => {},
+        },
+        life.signal,
+    );
+    desktop.knownHosts();
+    const card = { id: thread, threadId, hostId: localHostId, accountScope: "first" };
+    const stops: string[] = [];
+    const sends = createNativeSends(
+        desktop,
+        {
+            target: () => ({ card, liveTurn: "held" }),
+            stopReceipt: ({ hostId }, thread, turn) => stops.push([hostId, thread, turn].join("/")),
+            changed() {},
+            async refresh() {},
+        },
+        life.signal,
+    );
+    const stop = (id: string, trusted = true, turnId = "held") =>
+        sends.outgoing(
+            {
+                type: "mcp-request",
+                hostId: localHostId,
+                request: { id, method: "turn/interrupt", params: { threadId, turnId } },
+            },
+            trusted,
+        );
+    const reply = (id: string, hostId = localHostId, error?: string) =>
+        sends.receive({ type: "mcp-response", hostId, message: { id, result: {}, error } });
+    stop("other", false);
+    reply("other");
+    stop("old", true, "earlier");
+    reply("old");
+    stop("error");
+    reply("error", localHostId, "denied");
+    stop("disconnect");
+    for (const state of ["disconnected", "connected"])
+        desktop.receive({
+            type: "codex-app-server-connection-changed",
+            hostId: localHostId,
+            state,
+        });
+    reply("disconnect");
+    stop("confirmed");
+    reply("confirmed", remote);
+    assert.deepEqual(stops, []);
+    reply("confirmed");
+    reply("confirmed");
+    assert.deepEqual(stops, [`local/${thread}/held`]);
+    stop("retired");
+    sends.clear();
+    reply("retired");
+    assert.equal(stops.length, 1);
+});

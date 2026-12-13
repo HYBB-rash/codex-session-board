@@ -12,6 +12,13 @@ export interface Phase {
     reason: string;
     terminal: boolean;
     termination?: Termination;
+    observedOn?: {
+        scope: string;
+        thread: string;
+        route: string;
+        epoch: string;
+        visit: string;
+    };
 }
 
 interface RuntimeDecision {

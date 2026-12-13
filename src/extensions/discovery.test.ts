@@ -5536,3 +5536,29 @@ test("healthy SSH refresh never publishes temporary recovery while rechecking 33
         samples.map(() => [33, 0]),
     );
 });
+
+test("a scoped stop receipt does not end a turn without a durable boundary", async (context) => {
+    const { native, desktop, service, settings } = fixture(context);
+    const directory = await taskFilesFixture(context, native);
+    await mkdir(join(directory, "one"));
+    settings.taskState = "host";
+    const thread = row(first, { status: { type: "active" }, updatedAt: Date.now() / 1000 });
+    const turn: Turn = { id: "target", status: "inProgress", items: [] };
+    native.list = (_host, { archived }) => ({ data: archived ? [] : [thread], nextCursor: null });
+    native.read = () => thread;
+    native.history = () => [turn];
+    await service.refresh();
+    service.stopReceipt(desktop.capture(localHostId), first, turn.id);
+    thread.status = { type: "idle" };
+    turn.status = "interrupted";
+    await service.refresh();
+    assert.equal(service.snapshot().recoveringSessions.length, 1);
+    native.timeline = () => [
+        { type: "turnCompleted", turnId: turn.id, status: turn.status, position: 2 },
+    ];
+    service.notice(localHostId, first);
+    await service.refresh();
+    const [card] = service.snapshot().sessions;
+    assert(card && card.state === "review" && card.canArchive && card.canDefer);
+    assert.match(card.reason ?? "", /停止/);
+});

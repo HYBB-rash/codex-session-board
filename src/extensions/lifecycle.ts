@@ -34,6 +34,7 @@ function compatiblePhase(previous: Phase, phase: Phase) {
     if (!previous.terminal) return true;
     if (!phase.terminal) return false;
     if (previous.key === phase.key) return true;
+    if (previous.termination === "interrupted" && phase.termination === "user-stop") return true;
     if (previous.termination) return false;
     return (
         previous.key === JSON.stringify([previous.turnId, previous.state, []]) &&

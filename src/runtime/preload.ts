@@ -164,10 +164,29 @@ function observeDesktop(
         },
         { signal },
     );
+    let buttonClick: MouseEvent | undefined;
+    window.addEventListener(
+        "click",
+        (event) => {
+            if (
+                !event.isTrusted ||
+                !event.composedPath().some((node) => node instanceof HTMLButtonElement)
+            )
+                return;
+            buttonClick = event;
+            queueMicrotask(() => {
+                if (buttonClick === event && !event.eventPhase) buttonClick = undefined;
+            });
+        },
+        { signal, capture: true },
+    );
     window.addEventListener(
         "codex-message-from-view",
         (event) => {
-            sends.outgoing((event as CustomEvent<unknown>).detail);
+            sends.outgoing(
+                (event as CustomEvent<unknown>).detail,
+                Boolean(buttonClick?.eventPhase),
+            );
         },
         { signal, capture: true },
     );
@@ -459,6 +478,7 @@ function startSessionServices(
         desktop,
         {
             target: board.nativeSendTarget,
+            stopReceipt: board.stopReceipt,
             refresh: board.refresh,
             changed: changes.nativeChanged,
         },

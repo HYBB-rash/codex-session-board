@@ -584,6 +584,7 @@ export type { TodoDraftWrite } from "./todo/draft-write.js";
 export function createBoardService(desktop: DesktopConnection, ports: BoardPorts) {
     const { signal } = ports;
     let cloudSettingsRevision = 0;
+    const stoppedTurns = new Map<string, { turn: string; epoch: string; visit: string }>();
     const runtime = {
         hosts: new Map<HostId, HostSnapshot>(),
         context: undefined as BoardAccountContext | undefined,
@@ -1068,6 +1069,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
     }
 
     async function loadAccount(account: string, shared: boolean): Promise<void> {
+        stoppedTurns.clear();
         const [{ records, legacyCachedCards }, ledger, accountScope, taskCache, todoCache] =
             await Promise.all([
                 ports.load(account),
@@ -2456,6 +2458,13 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         current: CardRecord,
         timeout?: number,
     ) {
+        const observedOn = {
+            scope: requiredScope(),
+            thread: id,
+            visit: activeVisit(),
+            route: connection.hostId,
+            epoch: connection.epoch,
+        };
         const before = await desktop.read(connection, id, false, timeout);
         const { latest, orderedTurns } = await readLifecycleTurns(
             connection,
@@ -2463,14 +2472,33 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             current.execution?.turnId,
             timeout,
         );
+        const boundary = await readBoundary(connection, id, latest, before.status, timeout);
         const thread = await desktop.read(connection, id, false, timeout);
         desktop.assertCurrent(connection);
-        const boundary = await readBoundary(connection, id, latest, before.status, timeout);
+        if (observedOn.visit !== activeVisit()) throw new Error("Codex 账号已变更");
         const first = hostEditEvidence(before.status, latest, boundary);
         const last = hostEditEvidence(thread.status, latest, boundary);
         const ordered = typeof last !== "object" || canUseHostPhase(last, current, orderedTurns);
-        const phase: EditEvidence = ordered && sameJsonValue(first, last) ? last : "unverified";
+        const phase: EditEvidence =
+            ordered && sameJsonValue(first, last) ? bindPhase(last, observedOn) : "unverified";
         return { thread, latest: ordered ? latest : undefined, phase, orderedTurns };
+    }
+
+    function bindPhase(
+        evidence: EditEvidence,
+        observedOn: NonNullable<Phase["observedOn"]>,
+    ): EditEvidence {
+        return typeof evidence === "object" ? { ...evidence, observedOn } : evidence;
+    }
+
+    function confirmedStop(connection: HostConnection, thread: ThreadId, turn: string) {
+        const id = encodeCardId(connection.hostId, thread);
+        const previous = runtime.records[id]?.execution;
+        if (previous?.turnId === turn && previous.termination === "user-stop") return true;
+        const stop = stoppedTurns.get(id);
+        return (
+            stop?.visit === activeVisit() && stop.epoch === connection.epoch && stop.turn === turn
+        );
     }
 
     async function readBoundary(
@@ -2486,9 +2514,10 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 !(status.type === "systemError" && turn.status === "failed"))
         )
             return;
-        return (await desktop.terminalBoundary(connection, id, turn, timeout))
-            ? turn.status
-            : undefined;
+        if (!(await desktop.terminalBoundary(connection, id, turn, timeout))) return;
+        if (turn.status === "interrupted" && confirmedStop(connection, id, turn.id))
+            return "user-stop" as const;
+        return turn.status;
     }
 
     async function readLifecycleTurns(
@@ -2746,7 +2775,15 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         const target = currentTaskTarget(connection, threadId);
         const account = accountKey(owner);
         const beforeCommit = () => {
-            requireAccountVisit(owner);
+            const visit = requireAccountVisit(owner);
+            const phase =
+                lifecycle?.kind === "observe"
+                    ? lifecycle.phase
+                    : lifecycle?.kind === "intent"
+                      ? lifecycle.evidence
+                      : undefined;
+            if (typeof phase === "object" && phase.observedOn?.visit !== visit)
+                throw new Error("执行观察已过期");
             checkRouteBeforeWrite(connection, threadId);
             if (operation && canonicalSessionHost(hostId, threadId) !== hostId)
                 throw new Error("会话路由已变更，请重新核对");
@@ -4531,6 +4568,18 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         },
         snapshot,
         desktopSnapshot,
+        stopReceipt(connection: HostConnection, threadId: ThreadId, turn: string) {
+            const id = encodeCardId(connection.hostId, threadId);
+            const phase = runtime.records[id]?.execution;
+            if (
+                !runtime.context ||
+                phase?.turnId !== turn ||
+                !isCurrentConnection(desktop, connection)
+            )
+                return;
+            stoppedTurns.set(id, { turn, epoch: connection.epoch, visit: activeVisit() });
+            notice(connection.hostId, threadId);
+        },
         nativeSendTarget(route: HostId, threadId: ThreadId) {
             const { context } = runtime;
             const host = runtime.hosts.get(route);
@@ -4552,7 +4601,12 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             )
                 return;
             const phaseKey = runtime.records[card.id]?.phaseKey;
-            return { card, ...(phaseKey && { phaseKey }) };
+            const phase = runtime.records[card.id]?.execution;
+            return {
+                card,
+                ...(phaseKey && { phaseKey }),
+                ...(phase && !phase.terminal && { liveTurn: phase.turnId }),
+            };
         },
         accountScope: () => (runtime.context ? (runtime.accountScope ?? undefined) : undefined),
         cloudAccount() {

@@ -14,12 +14,13 @@ import type { Card } from "../../extensions/service.js";
 import { object } from "../../object.js";
 
 type SendCard = Pick<Card, "id" | "accountScope" | "hostId" | "threadId">;
-type Target = { card: SendCard; phaseKey?: string };
+type Target = { card: SendCard; phaseKey?: string; liveTurn?: string };
 
 interface NativeSendPorts {
     target(host: HostId, thread: ThreadId): Target | undefined;
     refresh(): Promise<unknown>;
     changed(): void;
+    stopReceipt?(connection: HostConnection, thread: ThreadId, turn: string): void;
 }
 
 type Attempt = {
@@ -96,6 +97,54 @@ export function createNativeSends(
     signal: AbortSignal,
 ) {
     const pending = new Map<string, Attempt>();
+    const interrupts = new Map<string, Attempt>();
+    function interrupt(host: HostId, value: unknown, expiresAt: unknown) {
+        const request = object<"method" | "params" | "id">(value);
+        if (request?.method !== "turn/interrupt" || typeof request.id !== "string") return;
+        const params = object<"threadId" | "turnId">(request.params);
+        if (!isThreadId(params?.threadId) || typeof params.turnId !== "string" || !params.turnId)
+            return;
+        const target = ports.target(host, params.threadId);
+        if (!target || target.liveTurn !== params.turnId) return;
+        const key = JSON.stringify([host, request.id]);
+        if (interrupts.has(key)) return;
+        try {
+            const connection = desktop.capture(host);
+            interrupts.set(key, {
+                connection,
+                card: target.card,
+                requestId: request.id,
+                turnId: params.turnId,
+                timer: setTimeout(() => interrupts.delete(key), sendTimeout(expiresAt)),
+            });
+        } catch {
+            return;
+        }
+    }
+    function confirmInterrupt(host: HostId, value: unknown) {
+        const message = object<"id" | "result" | "error">(value);
+        if (typeof message?.id !== "string") return;
+        const key = JSON.stringify([host, message.id]);
+        const attempt = interrupts.get(key);
+        if (!attempt) return;
+        interrupts.delete(key);
+        clearTimeout(attempt.timer);
+        if (
+            message.error != null ||
+            !object(message.result) ||
+            !isCurrentConnection(desktop, attempt.connection)
+        )
+            return;
+        const current = ports.target(host, attempt.card.threadId);
+        if (
+            current?.card.accountScope !== attempt.card.accountScope ||
+            current?.card.id !== attempt.card.id ||
+            !attempt.turnId
+        )
+            return;
+        ports.stopReceipt?.(attempt.connection, attempt.card.threadId, attempt.turnId);
+        void ports.refresh().catch(() => undefined);
+    }
     const requests = new Map<HostId, Map<string, Attempt>>();
 
     function forget(attempt: Attempt) {
@@ -107,13 +156,7 @@ export function createNativeSends(
         return pending.delete(attempt.card.id);
     }
 
-    signal.addEventListener(
-        "abort",
-        () => {
-            for (const attempt of pending.values()) forget(attempt);
-        },
-        { once: true },
-    );
+    signal.addEventListener("abort", clear, { once: true });
 
     function current(attempt: Attempt) {
         const { connection, card } = attempt;
@@ -153,13 +196,18 @@ export function createNativeSends(
         readback(attempt);
     }
 
-    function outgoing(value: unknown) {
+    function outgoing(value: unknown, trustedButton = false) {
         if (signal.aborted) return;
         const packet = object<"type" | "hostId" | "request" | "expiresAtMs">(value);
         if (packet?.type !== "mcp-request") return;
         const host = packetHost(packet.hostId);
+        if (!host) return;
+        if (trustedButton) interrupt(host, packet.request, packet.expiresAtMs);
+        trackSend(host, packet);
+    }
+    function trackSend(host: HostId, packet: { request?: unknown; expiresAtMs?: unknown }) {
         const request = sendRequest(packet.request);
-        if (!host || !request || requests.get(host)?.has(request.id)) return;
+        if (!request || requests.get(host)?.has(request.id)) return;
         const target = ports.target(host, request.threadId);
         if (!target) return;
         let connection: HostConnection;
@@ -221,18 +269,24 @@ export function createNativeSends(
         else if (info.stage === "outcome-unknown") readback(attempt);
     }
 
+    function retire(attempts: Map<string, Attempt>) {
+        for (const attempt of attempts.values())
+            if (!isCurrentConnection(desktop, attempt.connection)) settle(attempt);
+    }
+
     function receive(value: unknown) {
         if (signal.aborted) return;
         const packet = object<"type" | "hostId" | "method" | "params" | "message" | "update">(
             value,
         );
         const host = packetHost(packet?.hostId);
-        const hostRequests = host && requests.get(host);
-        if (!packet || !hostRequests) return;
+        if (!packet || !host) return;
+        if (packet.type === "mcp-response") confirmInterrupt(host, packet.message);
+        const hostRequests = requests.get(host);
+        if (!hostRequests) return;
         switch (packet.type) {
             case "codex-app-server-connection-changed":
-                for (const attempt of hostRequests.values())
-                    if (!isCurrentConnection(desktop, attempt.connection)) settle(attempt);
+                retire(hostRequests);
                 break;
             case "mcp-response":
                 response(packet.message, hostRequests);
@@ -265,12 +319,20 @@ export function createNativeSends(
                 snapshot.accountScope !== attempt.card.accountScope
             )
                 return row;
-            return { ...row, state: "in_progress", deferReason: null, canArchive: false };
+            return {
+                ...row,
+                state: "in_progress",
+                deferReason: null,
+                canArchive: false,
+                canDefer: false,
+            };
         });
         return { ...snapshot, sessions };
     }
 
     function clear() {
+        for (const attempt of interrupts.values()) clearTimeout(attempt.timer);
+        interrupts.clear();
         for (const attempt of pending.values()) forget(attempt);
     }
 

@@ -469,6 +469,26 @@ export function createTaskStore(desktop: DesktopConnection) {
             throw taskConflict("同版本的宿主任务读回已变更，请重新核对");
     }
 
+    function verifyObservation(current: Target, thread: string, change?: HostLifecycleWrite) {
+        const phase =
+            change?.kind === "observe"
+                ? change.phase
+                : change?.kind === "intent"
+                  ? change.evidence
+                  : undefined;
+        if (typeof phase !== "object") return;
+        const source = phase.observedOn;
+        if (
+            !source ||
+            source.thread !== thread ||
+            source.scope !== current.scope ||
+            !isUuid(source.visit) ||
+            source.route !== current.connection.hostId ||
+            source.epoch !== current.connection.epoch
+        )
+            throw new Error("本轮执行证据与当前会话或连接不符");
+    }
+
     function validateWrite(
         current: Target,
         thread: string,
@@ -479,6 +499,7 @@ export function createTaskStore(desktop: DesktopConnection) {
     ) {
         const { version } = record;
         if (!validRevision(thread, version)) throw new Error("目标任务版本无效");
+        verifyObservation(current, thread, lifecycle);
         if (
             Object.hasOwn(record, "state") ||
             Object.hasOwn(record, "title") ||
