@@ -8,6 +8,8 @@
 
 [启动补丁](startup-archive.ts)只添加加载器。旧加载器或已退役的渲染补丁即使已有启动标记，仍需从核实过的原件重建。构建未知、归档变化、备份缺失或签名不符时停止替换。替换失败后恢复先前的归档、加载器链接和凭证。卸载核对目标和备份。[安装](install.ts) · [卸载](restore.ts) · [失败与重试](install.test.ts)
 
+[Linux 托管副本](../../scripts/install-copy.sh)先在[发行库](release/store.ts)暂存新版安装器，再由新版执行升级。若交换目录时中断，重跑脚本只有在文件与已选版本逐项相符时才会补交清单。两个版本均不匹配时停止升级。
+
 macOS 新建或复用官方应用包备份前先核对原版签名。[应用包事务](mac/copy.ts)恢复时核对签名和 ASAR。旧式签名备份和恢复使用相同的相对路径和指纹顺序。[plist 操作](mac/plist.ts) · [签名测试](mac/copy-signature.test.ts)
 
 ## 恢复 Fedora 原地安装

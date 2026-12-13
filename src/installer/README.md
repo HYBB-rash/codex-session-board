@@ -8,6 +8,8 @@ The [CLI](../bin/codex-enhancer.ts) uses `install` for the official launcher, `i
 
 The [startup patch](startup-archive.ts) adds only the loader. A stale loader or retired renderer requires a rebuild from the verified original, even when a loader already exists. Refuse an unknown build, changed archive, missing backup or invalid signature. The installer restores the previous archive, loader link and receipt after a failed replacement. Uninstall checks both target and backup. [Install](install.ts) · [Restore](restore.ts) · [Failure and retry](install.test.ts)
 
+For the [Linux managed copy](../../scripts/install-copy.sh), the [release store](release/store.ts) stages the installer before running it. If the directory exchange is interrupted, rerunning the script can finish the pending manifest only when the files match the selected release. A mismatch with both releases stops the upgrade.
+
 macOS checks the original signature before creating or reusing an official bundle backup. The [bundle transaction](mac/copy.ts) verifies both the signature and ASAR during recovery. Legacy signature backup and restore use the same relative paths and fingerprint order. [Plist operations](mac/plist.ts) · [Signature test](mac/copy-signature.test.ts)
 
 ## Recovering a Fedora system installation
