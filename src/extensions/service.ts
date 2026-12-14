@@ -2248,7 +2248,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         timeout?: number,
     ) {
         const sequence = ++runtime.historySequence;
-        const known = hasTurnHistory(current, currentHistoryRead(connection.hostId, id));
+        let known = hasTurnHistory(current, currentHistoryRead(connection.hostId, id));
         try {
             const { page, outcome } = await firstPage(
                 connection,
@@ -2259,6 +2259,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
                 timeout,
             );
             const read = page.data[0];
+            known ||= !!read;
             if (!read && outcome) {
                 rememberTurnRead(
                     connection,
@@ -2276,7 +2277,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             const check = initialTurnCheck(thread, page, timeout !== undefined, known, current);
             const inspected =
                 check === "verify"
-                    ? await inspectLifecycle(connection, thread.id, current, timeout, true)
+                    ? await inspectLifecycle(connection, thread.id, current, timeout, page)
                     : undefined;
             requireAccountVisit(context);
             desktop.assertCurrent(connection);
@@ -2993,7 +2994,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         id: ThreadId,
         current: CardRecord,
         timeout?: number,
-        observing = false,
+        initial?: { data: Turn[] },
     ) {
         const observedOn = {
             scope: requiredScope(),
@@ -3009,16 +3010,19 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
             id,
             current.execution?.turnId,
             timeout,
+            initial,
         );
         requirePersistentIdentity(connection, before);
         if (before.source === "exec" && !turnInput(latest)) {
-            if (!observing) throw new Error("独立执行会话的输入尚未核实");
+            if (!initial) throw new Error("独立执行会话的输入尚未核实");
+            await confirmTurn(connection, id, latest, timeout);
             return { thread: before, latest, phase: "unverified" as const, orderedTurns };
         }
         const correction = await verifyCorrection(connection, id, current, latest, timeout);
         const end = await readBoundary(connection, id, latest, before.status, timeout);
         const boundary = end === "missing" ? undefined : end;
         const thread = await desktop.read(connection, id, false, timeout);
+        await confirmTurn(connection, id, latest, timeout);
         desktop.assertCurrent(connection);
         if (observedOn.visit !== activeVisit()) throw new Error("Codex 账号已变更");
         requirePersistentIdentity(connection, thread);
@@ -3131,7 +3135,32 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         return turn.status;
     }
 
+    async function confirmTurn(
+        connection: HostConnection,
+        id: ThreadId,
+        latest: Turn | undefined,
+        timeout?: number,
+    ) {
+        const confirmed = (await desktop.turns(connection, id, "summary", null, timeout)).data[0];
+        if (sameTurn(latest, confirmed)) return;
+        notice(connection.hostId, id);
+        throw new NewInputError("核对期间轮次、输入或执行状态已变更，请重新核对");
+    }
+
     async function readLifecycleTurns(
+        connection: HostConnection,
+        id: ThreadId,
+        previous: string | undefined,
+        timeout?: number,
+        initial?: { data: Turn[] },
+    ) {
+        const head = initial?.data[0];
+        if (initial && (!previous || head?.id === previous))
+            return { latest: head, orderedTurns: head ? [head.id] : [] };
+        return orderedHistory(connection, id, previous, timeout);
+    }
+
+    async function orderedHistory(
         connection: HostConnection,
         id: ThreadId,
         previous: string | undefined,
@@ -3145,8 +3174,7 @@ export function createBoardService(desktop: DesktopConnection, ports: BoardPorts
         );
         let latest: Turn | undefined;
         const orderedTurns: string[] = [];
-        for await (const { data, nextCursor } of pages) {
-            if (!data.length && nextCursor) return { latest: undefined, orderedTurns: [] };
+        for await (const { data } of pages) {
             latest ??= data[0];
             orderedTurns.push(...data.map(({ id }) => id));
             if (!previous || orderedTurns.includes(previous)) break;
