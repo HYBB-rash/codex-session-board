@@ -29,7 +29,7 @@ import { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import { createHistorySync } from "./cloud-history-sync.js";
 import { createCloudRecordEvidence } from "./cloud-record-evidence.js";
 import { cloudWriteJournal, type PendingCloudWrite } from "./cloud-write-journal.js";
-import type { JournalWrite } from "./cloud-write-store.js";
+import { type JournalWrite, matchesArchiveIdentity } from "./cloud-write-store.js";
 import { cloudWorkspaceScope, saveCloudWorkspace } from "./storage.js";
 
 type Execute = (script: string) => Promise<unknown>;
@@ -99,12 +99,7 @@ export function createCloudHost(
 
     function settleRead(scope: string, write: JournalWrite, row: CloudConversation, undo?: string) {
         const { id, change, receipt } = write;
-        if (
-            row.storedOnly ||
-            row.id !== id ||
-            (write.archive && row.origin !== write.archive.origin)
-        )
-            return;
+        if (change.kind === "archive" && !matchesArchiveIdentity(write, row)) return;
         if (
             undo &&
             (undo !== receipt ||

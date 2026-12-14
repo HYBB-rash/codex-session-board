@@ -81,7 +81,7 @@ function fixture(t, archived = true, legacy = true) {
         await cloud.synchronize({ accountScope, mode: "start" }, execute, {});
         await new Promise((resolve) => setImmediate(resolve));
     };
-    return { row, write, pending, saved, run, storage, catalogue };
+    return { directory, row, write, pending, saved, run, storage, catalogue };
 }
 
 for (const archived of [true, false]) {
@@ -180,4 +180,20 @@ test("a stale passive archive cannot replace the receipt of a later restore", (t
         projects: [],
     });
     assert.equal(saved().archived, true);
+});
+
+test("legacy archive readback cannot use an identically numbered chat of a different origin", async (t) => {
+    const { directory, row, write, pending, storage } = fixture(t);
+    const chat = {
+        ...write,
+        change: { ...write.change, turn: cloudArchiveSelection({ ...row, origin: null }, 0) },
+    };
+    assert(storage.replace(accountScope, row.id, write, chat));
+    const { cloud } = createBoardAuthority(directory, "official");
+    await cloud.desktop(
+        { ...owner, kind: "cloud", action: "read", id: row.id },
+        async () => ({ ...row, archived: true }),
+        {},
+    );
+    assert.deepEqual(pending(), [chat]);
 });

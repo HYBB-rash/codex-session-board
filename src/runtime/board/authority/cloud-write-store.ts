@@ -1,12 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { isCloudProjectId } from "../../../extensions/cloud-directory.js";
+import {
+    type CloudConversation,
+    isCloudProjectId,
+    sameCloudTime,
+} from "../../../extensions/cloud-directory.js";
 import {
     type CloudChange,
+    readCloudArchiveTurn,
     supportedCloudChange,
+    writableCloudOrigin,
 } from "../../../extensions/desktop/cloud-mutation.js";
-import { isThreadId, type ThreadId } from "../../../extensions/desktop/identity.js";
+import { isThreadId, isUuid, type ThreadId } from "../../../extensions/desktop/identity.js";
 import { createCardCache } from "../../../extensions/records.js";
 import { withRecordLock } from "../../../installer/system-files.js";
 import { runBoardStorageWrite } from "./storage-worker.js";
@@ -22,6 +28,40 @@ export type JournalWrite = PendingCloudWrite & {
     archive?: { origin: string | null; generation: string; clientStartedAt?: number };
     writer?: { pid: number; created: string };
 };
+
+function selectionMatches({ change, archive }: JournalWrite, row: CloudConversation) {
+    if (archive) return archive.origin === row.origin;
+    if (change.kind !== "archive" || !change.turn) return true;
+    const turn = readCloudArchiveTurn(change.turn);
+    if (!turn) return false;
+    if (!("snapshot" in turn)) return true;
+    try {
+        const values: unknown = JSON.parse(turn.snapshot);
+        return Array.isArray(values) && values[0] === row.origin;
+    } catch {
+        return false;
+    }
+}
+
+export function matchesArchiveIdentity(write: JournalWrite, row: CloudConversation) {
+    const { change } = write;
+    if (
+        change.kind !== "archive" ||
+        typeof change.archived !== "boolean" ||
+        !Number.isFinite(change.updatedAt)
+    )
+        return false;
+    const updated = row.updatedAt ?? 0;
+    return (
+        isUuid(write.receipt) &&
+        write.id === row.id &&
+        writableCloudOrigin(row.origin) &&
+        !row.storedOnly &&
+        !row.nativeReadOnly &&
+        (updated >= change.updatedAt || sameCloudTime(updated, change.updatedAt)) &&
+        selectionMatches(write, row)
+    );
+}
 
 type HistoricalProjectWrite = Omit<JournalWrite, "change"> & {
     change: { kind: "project"; projectId: string | null; previousProjectId: string | null };

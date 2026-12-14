@@ -3,15 +3,12 @@ import type {
     HistoryBatch,
     HistoryPageRequest,
 } from "../../../extensions/desktop/cloud-history.js";
-import {
-    cloudWriteRetryDelayMs,
-    writableCloudOrigin,
-} from "../../../extensions/desktop/cloud-mutation.js";
+import { cloudWriteRetryDelayMs } from "../../../extensions/desktop/cloud-mutation.js";
 import type { ThreadId } from "../../../extensions/desktop/identity.js";
 import type { cloudCatalogueStore } from "./cloud-catalog-store.js";
 import type { cloudWriteJournal } from "./cloud-write-journal.js";
 import { cloudWriterActive } from "./cloud-write-owner.js";
-import type { JournalWrite } from "./cloud-write-store.js";
+import { type JournalWrite, matchesArchiveIdentity } from "./cloud-write-store.js";
 
 type Journal = ReturnType<typeof cloudWriteJournal>;
 type Catalogue = ReturnType<typeof cloudCatalogueStore>;
@@ -22,32 +19,6 @@ function knownRows(catalogue: Catalogue, scope: string) {
     return new Map(
         stored?.conversations.filter((row) => !excluded.has(row.id)).map((row) => [row.id, row]),
     );
-}
-
-function eligible(
-    write: JournalWrite,
-    previous: CloudConversation | undefined,
-    row: CloudConversation,
-) {
-    if (
-        write.change.kind !== "archive" ||
-        !previous ||
-        previous.origin !== row.origin ||
-        !writableCloudOrigin(row.origin) ||
-        row.nativeReadOnly ||
-        row.storedOnly ||
-        (row.updatedAt ?? 0) < write.change.updatedAt
-    )
-        return false;
-    if (write.archive) return write.archive.origin === row.origin;
-    const turn = write.change.turn;
-    if (!turn || !("snapshot" in turn)) return true;
-    try {
-        const values: unknown = JSON.parse(turn.snapshot);
-        return Array.isArray(values) && values[0] === row.origin;
-    } catch {
-        return false;
-    }
 }
 
 function previousClient(write: JournalWrite, startedAt: number | undefined) {
@@ -88,7 +59,8 @@ export function reconcileArchiveHistory(
                 seen.has(row.id) ||
                 page.archived !== row.archived ||
                 !complete ||
-                !eligible(write, before.get(row.id), row)
+                before.get(row.id)?.origin !== row.origin ||
+                !matchesArchiveIdentity(write, row)
             )
                 targets.delete(row.id);
             else seen.set(row.id, row);

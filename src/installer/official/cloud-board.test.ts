@@ -451,6 +451,7 @@ for (const unavailable of ["archived", "interrupted"] as const) {
 }
 
 const initialSelection = { version: 0, snapshot: "initial" };
+const workSelection = { version: 0, snapshot: JSON.stringify(["tpp", null, null, false]) };
 
 test("the official bridge journals uncertain cloud writes and rejects writes after disable", async (t) => {
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-board-"));
@@ -522,7 +523,7 @@ test("a confirmed native archive is recoverable when saving its catalogue result
     const directory = mkdtempSync(join(tmpdir(), "official-cloud-recovery-save-"));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const first = fixture(directory);
-    const change = { kind: "archive", archived: true, updatedAt: 0, turn: initialSelection };
+    const change = { kind: "archive", archived: true, updatedAt: 0, turn: workSelection };
     const write = {
         ...account,
         kind: "cloud",
@@ -900,7 +901,7 @@ test("another window can confirm a pending cloud archive and immediately restore
         id: boardId,
         boardRoute: boardId,
         generation: boardId,
-        change: { kind: "archive", updatedAt: 0, archived: true, turn: initialSelection },
+        change: { kind: "archive", updatedAt: 0, archived: true, turn: workSelection },
     };
     const read = { ...account, kind: "cloud", action: "read", id: boardId };
     const channels = officialBoardChannels(directory);
